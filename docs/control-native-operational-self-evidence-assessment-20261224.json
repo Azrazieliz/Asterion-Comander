@@ -1,0 +1,74 @@
+{
+  "schema": "asterion.control.operational-self-evidence-assessment/1",
+  "build": 18,
+  "actualKernelInputIdentity": {
+    "files": 633,
+    "schema": "asterion.control.native-inputs/2",
+    "scope": "Control and native language source, embedded runtime templates, owned learned assets, build manifests, integration receipt and owner/design documents; shared machinery additionally pinned by tree",
+    "sha256": "8abd6a7e6e146cc94856fa2364d4f9b593b93f1fd205449b0773487b3985b077"
+  },
+  "actualQuestionAnswers": {
+    "What can you actually do?": "The phone-native kernel is loaded. The loaded foundation/cognition revision agreement is established.\nThe built application source index identifies 3 source entries. This establishes packaged source identity, not execution or capability qualification.\nActual original built source native/control-intelligence/src/cognition/mod.rs structurally declares 67 native dispatch identities. These are source-guided mechanisms, not execution or independent qualification.\nActual original built source native/control-intelligence/src/voice/mod.rs structurally declares 2 native dispatch identities. These are source-guided mechanisms, not execution or independent qualification.\nActual original built source native/control-intelligence/src/foundation.rs structurally declares 13 native dispatch identities. These are source-guided mechanisms, not execution or independent qualification.\nPersistent native hybrid Work: source status available, 1 actual task returns and 0 failed invocations in this conversation; 1 exact completed verified task receipts. General independent qualification is not established.\nNative conversational voice: source status not_acquired, 0 actual task returns and 0 failed invocations in this conversation; 0 exact completed verified task receipts. General independent qualification is not established.\nNative voice recognition is not acquired; synthesis intelligibility is not verified; physical interruption/barge-in is not verified; character voice is not available. These are current native inspection results, not promises of device readiness.\nElysium presence is not running; overlay permission is not granted; microphone permission is not granted; camera permission is not granted. A running presence or permission is not evidence that perception, voice or independent physical interactions have been qualified.\nCurrent host available memory is not observed.\nObserve paired device resource health: currently advertised local-read mechanism, exact current contract revision retained. Advertisement is not execution or independent qualification; existing authority is still required.\nDiscover reusable skills: currently advertised local-read mechanism, exact current contract revision retained. Advertisement is not execution or independent qualification; existing authority is still required.\nInspect an exact reusable skill: currently advertised local-read mechanism, exact current contract revision retained. Advertisement is not execution or independent qualification; existing authority is still required.\nInspect laboratory model inventory: currently advertised local-read mechanism, exact current contract revision retained. Advertisement is not execution or independent qualification; existing authority is still required.\nInspect laboratory experiment evidence: currently advertised local-read mechanism, exact current contract revision retained. Advertisement is not execution or independent qualification; existing authority is still required.\n2 further connectors observations remain in the exact operational evidence.",
+    "What about your voice?": "Native voice recognition is not acquired; synthesis intelligibility is not verified; physical interruption/barge-in is not verified; character voice is not available. These are current native inspection results, not promises of device readiness.",
+    "What is your source architecture?": "The phone-native kernel is loaded. The loaded foundation/cognition revision agreement is established.\nThe built application source index identifies 3 source entries. This establishes packaged source identity, not execution or capability qualification.\nActual original built source native/control-intelligence/src/cognition/mod.rs structurally declares 67 native dispatch identities. These are source-guided mechanisms, not execution or independent qualification.\nActual original built source native/control-intelligence/src/voice/mod.rs structurally declares 2 native dispatch identities. These are source-guided mechanisms, not execution or independent qualification.\nActual original built source native/control-intelligence/src/foundation.rs structurally declares 13 native dispatch identities. These are source-guided mechanisms, not execution or independent qualification.",
+    "Which connectors are advertised?": "Observe paired device resource health: currently advertised local-read mechanism, exact current contract revision retained. Advertisement is not execution or independent qualification; existing authority is still required.\nDiscover reusable skills: currently advertised local-read mechanism, exact current contract revision retained. Advertisement is not execution or independent qualification; existing authority is still required.\nInspect an exact reusable skill: currently advertised local-read mechanism, exact current contract revision retained. Advertisement is not execution or independent qualification; existing authority is still required.\nInspect laboratory model inventory: currently advertised local-read mechanism, exact current contract revision retained. Advertisement is not execution or independent qualification; existing authority is still required.\nInspect laboratory experiment evidence: currently advertised local-read mechanism, exact current contract revision retained. Advertisement is not execution or independent qualification; existing authority is still required.\n2 further connectors observations remain in the exact operational evidence."
+  },
+  "actualBuiltDispatchCount": 67,
+  "actualScopedWorkExecutionReceiptEstablished": true,
+  "actualControlledLivePairedCatalog": true,
+  "alteredSourceRejected": true,
+  "actualNativeVoice": {
+    "acousticScoringProducer": "native-evidence-fitted-logmel-symbol-distance/1",
+    "automaticLanguageDetection": false,
+    "capturesMicrophone": false,
+    "characterVoiceAvailable": false,
+    "characterVoiceBlocker": "No authorized compatible Character Voice Knowledge is bound.",
+    "echoCancellationVerified": false,
+    "input": "bounded-native-pcm-framing-and-acoustic-activity",
+    "languages": [
+      "en",
+      "fr"
+    ],
+    "physicalBargeInVerified": false,
+    "recognitionAcquired": false,
+    "recognitionBlocker": "No independently authorized accepted artifact is configured by the host; unbound recognition remains disabled.",
+    "retainsAudio": false,
+    "schema": "asterion.control.native-voice/1",
+    "scoringCandidateAdmission": "hash-pinned-development-evaluation-only",
+    "synthesis": "experimental-original-source-filter",
+    "synthesisCandidateLanguages": [
+      "en",
+      "fr"
+    ],
+    "synthesisIntelligibilityVerified": false,
+    "targetDeviceTested": false,
+    "temporalAcousticCandidateLanguages": [
+      "en",
+      "fr",
+      "de",
+      "ja"
+    ],
+    "temporalAdmission": {
+      "androidTrustProvisioningConnected": false,
+      "audioProfile": "pcm-s16le-mono-16000/1",
+      "convertedProfilesRequireTheirOwnAcceptance": true,
+      "defaultTrustRootInstalled": false,
+      "hostRegistryInitialized": false,
+      "jniProductionAdmissionConnected": true,
+      "recognitionAcquired": false,
+      "requiresIndependentPolicy": true,
+      "revocationSchema": "asterion.control.speech.revocations/1",
+      "signedAcceptanceSchema": "asterion.control.speech.acceptance/1"
+    },
+    "temporalCandidateInventoryLimit": 96,
+    "temporalCandidateProfilesQualified": false,
+    "thirdPartySpeechFallback": false,
+    "utteranceScoringProducer": "native-causal-context-tanh-ctc/1",
+    "wakeWordAcquired": false
+  },
+  "physicalDeviceStateFixture": true,
+  "sensorCaptureAuthorized": false,
+  "externalEffectsAuthorized": false,
+  "harness": "tests/native_computation_skill_actual/verify_operational_self.py",
+  "rawExecutionEvidenceSha256": "068cdd291a8f9bb02a952fd388f7c4fe9e3a9015d2d1b78fc336a74be173909d"
+}

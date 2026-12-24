@@ -24,7 +24,7 @@ fn segments(source:&str)->Option<Vec<Span>>{
  if !(2..=8).contains(&result.len()){return None;}Some(result)
 }
 fn allowed(act:&Value)->bool{
- matches!(act.as_str(),Some("assert"|"query"|"rule"|"count-query"|"alternative-query"|"counterfactual-query"|"topic-summary"|"pattern-discovery"|"source-social-act"))
+ matches!(act.as_str(),Some("assert"|"query"|"rule"|"count-query"|"alternative-query"|"counterfactual-query"|"topic-summary"|"pattern-discovery"|"concept-induction"|"source-social-act"|"communication-preference"|"owner-reported-state"|"judgment-comparison"))
 }
 fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Option<Interaction>,String>{
  let q=json!({"text":span.text,"sourceId":s.source,"language":s.language,"model":s.model,"knowledge":s.knowledge,"discourse":s.discourse,"nativeLearning":s.learning,"selfModel":s.experiences,"time":s.time,"objectiveAnalysisAuthorized":false});
@@ -33,7 +33,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
  // Reuse all native independent language routes; no manual relation or
  // question answer is supplied to the child. Admission is checked before
  // any semantic state update or evaluation step.
- let acquired=foreign_first(&mut c,grant,cancel)?||scenario_first(&mut c,grant,cancel)?||topic_first(&mut c)?||pattern_first(&mut c)?||
+ let acquired=foreign_first(&mut c,grant,cancel)?||pragmatic_first(&mut c,grant,cancel)?||judgment_first(&mut c,grant,cancel)?||scenario_first(&mut c,grant,cancel)?||concept_induction_first(&mut c)?||topic_first(&mut c)?||pattern_first(&mut c)?||
   open_dialogue::rule_first(&mut c,grant,cancel)?||open_dialogue::structural_priority(&mut c,grant,cancel)?||
   open_dialogue::elliptical_query(&mut c)?||interpret(&mut c,cancel)?;
  if !acquired&&c.meaning.is_null(){

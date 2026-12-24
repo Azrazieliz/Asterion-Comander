@@ -160,3 +160,8 @@ pub(super) fn construct_planning(q:&Value,cancel:&AtomicBool)->Result<Value,Stri
 #[path="learned_state_goal_planner.rs"] mod learned_state_goal_planner;
 pub(super) fn probe_learned_state_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{learned_state_goal_planner::probe(original,root,projects)}
 pub(super) fn construct_learned_state_planning(q:&Value,cancel:&AtomicBool)->Result<Value,String>{learned_state_goal_planner::construct(q,cancel)}
+
+#[path="bounded_source_search.rs"] mod bounded_source_search;
+#[path="multi_skill_goal_planner.rs"] mod multi_skill_goal_planner;
+pub(super) fn probe_multi_skill_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{multi_skill_goal_planner::probe(original,root,projects)}
+pub(super) fn construct_multi_skill_planning(q:&Value,cancel:&AtomicBool)->Result<Value,String>{multi_skill_goal_planner::construct(q,cancel)}

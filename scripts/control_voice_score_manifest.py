@@ -94,7 +94,35 @@ def main():
     if permissions_path.exists() or manifest_path.exists():
         raise ValueError("New scoring manifest and permission files required")
     audit = exact_json(root/"original-source-receipt.json",args.audit_sha256)
-    if not audit["sourcePlan"]["chapterMetadata"]["bothExactCopiesIdentical"] or audit["activationAuthorized"] is not False:
+    source_plan = audit["sourcePlan"]
+    if source_plan.get("schema") == "asterion.control.minilibrispeech-original-cohort/1":
+        # The official Mini LibriSpeech distribution exposes its original
+        # chapter metadata in the training archive (not a second dev copy).
+        # Verify the exact published packages and their pre-audio source plan;
+        # never manufacture a second identical metadata acquisition.
+        archive_directory = root.parent / "archives"
+        expected = {"train-clean-5.tar.gz":"5df7d4e78065366204ca6845bb08f490",
+                    "dev-clean-2.tar.gz":"6d7ab67ac6a1d2c993d050e16d61080d"}
+        if (source_plan.get("officialSource") != "https://openslr.org/31/" or
+                source_plan.get("license") != "CC BY 4.0" or
+                source_plan.get("selectionBeforeWaveformOrTranscriptRead") is not True or
+                exact_json(root/"source-plan.json",audit["sourcePlanSha256"]) != source_plan or
+                sha(root/"CHAPTERS.TXT") != source_plan.get("chapterMetadataSha256") or
+                sha(root/"LICENSE.TXT") != source_plan.get("licenseSha256") or
+                set(source_plan.get("sourceArchives",{})) != set(expected)):
+            raise ValueError("Official Mini LibriSpeech source identity changed")
+        for name, md5 in expected.items():
+            path = archive_directory/name
+            pin = source_plan["sourceArchives"][name]
+            if path.is_symlink() or path.stat().st_size != pin["bytes"] or sha(path) != pin["sha256"] or pin["officialMd5"] != md5:
+                raise ValueError("Official original archive changed")
+            with path.open("rb") as stream:
+                if hashlib.file_digest(stream, "md5").hexdigest() != md5:
+                    raise ValueError("Official raw archive checksum changed")
+        audit_work_ok = True
+    else:
+        audit_work_ok = source_plan["chapterMetadata"]["bothExactCopiesIdentical"] is True
+    if not audit_work_ok or audit["activationAuthorized"] is not False:
         raise ValueError("Audited original work identities and unactivated source receipt required")
     fit_path = within(root,args.fit_plan)
     fit_pin = sha(fit_path)

@@ -4,6 +4,7 @@
 //! neither shared physical identity nor human intent is asserted.
 use serde_json::{json,Value};use std::{collections::{BTreeSet,VecDeque},sync::atomic::{AtomicBool,Ordering}};
 use super::engineering::resident_bytes;
+#[path="vision_temporal_sequence.rs"] mod sequence;
 fn check(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native temporal visual reasoning".into())}else{Ok(())}}
 struct Frame{hash:String,w:usize,h:usize,rgb:Vec<[f64;3]>,lum:Vec<f64>,grad:Vec<[f64;2]>}
 fn read(v:&Value,c:&AtomicBool)->Result<Frame,String>{
@@ -61,12 +62,52 @@ pub(super) fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let frames=rows.iter().map(|v|read(v,c)).collect::<Result<Vec<_>,_>>()?;if frames.windows(2).any(|p|p[0].w!=p[1].w||p[0].h!=p[1].h){return Err("E_VISUAL_INPUT: common normalized frame extent required".into());}
  let mut results=vec![];let mut complete=true;for(i,p)in frames.windows(2).enumerate(){check(c)?;let(a,b)=(&p[0],&p[1]);let(matches,ambiguous,exhausted)=match_patches(a,b,radius,&mut work,max,c)?;let global=patch_global(&matches);let(dx,dy,n)=global.unwrap_or((0,0,0));let(comps,changed,overlap,omitted,threshold,median_difference)=components(a,b,dx,dy,c)?;let tracks=if global.is_some(){local_tracks(a,b,&matches,(dx,dy),c)?}else{vec![]};
  results.push(json!({"firstOrdinal":i,"secondOrdinal":i+1,"firstRasterSha256":a.hash,"secondRasterSha256":b.hash,"normalizedGridExtent":[a.w,a.h],"globalAlignmentEstablished":global.is_some(),"globalRasterTranslationGrid":[dx,dy],"translationSupportPatches":n,"distinctiveMatchedPatchCount":matches.len(),"ambiguousMatchedPatchCount":ambiguous,"alignmentConditionalOnObservedRasterTexture":true,"changedGridCells":changed,"alignedComparableGridCells":overlap,"uncomparedBorderGridCells":a.w*a.h-overlap as usize,"changeThreshold":threshold,"medianOriginalRgbDifference":median_difference,"globalUniformColorChangeCandidate":median_difference>=18.,"smallChangedGridCellsOmitted":omitted,"localizedChangeComponents":comps,"localMotionHypotheses":tracks,"cameraMovementEstablished":false,"actualTimeOrSpeedEstablished":false,"physicalObjectIdentityEstablished":false,"searchExhausted":exhausted}));if exhausted{complete=false;break;}}
+ let continuity=sequence::graph(&results,c)?;
  let mut answer=format!("I compared {} original preview frames in their supplied order.",frames.len());
  for row in &results{let pair=row["firstOrdinal"].as_u64().unwrap_or(0)+1;let next=row["secondOrdinal"].as_u64().unwrap_or(0)+1;answer.push_str(&format!("\n• Frames {pair} → {next}: {} of {} comparable raster cells changed above the measured threshold; {} localized change regions. ",row["changedGridCells"],row["alignedComparableGridCells"],row["localizedChangeComponents"].as_array().map(Vec::len).unwrap_or(0)));
   if row["globalAlignmentEstablished"]==true {answer.push_str(&format!("A consistent image translation was supported by {} distinctive patches; {} remaining localized motion candidates. ",row["translationSupportPatches"],row["localMotionHypotheses"].as_array().map(Vec::len).unwrap_or(0)));}else{answer.push_str("No reliable global alignment was established; differences are same-coordinate raster measurements. ");}
   if row["globalUniformColorChangeCandidate"]==true{answer.push_str("A broad original-frame color change was detected. ");}
  }
+ if continuity["multiPairTrackCount"].as_u64().unwrap_or(0)>0{answer.push_str(&format!("I followed {} visually supported local movement trajectories across multiple frame pairs. ",continuity["multiPairTrackCount"]));}
  if !complete{answer.push_str("The observation budget ended before every frame pair was compared. ");}
  answer.push_str("These are source-pixel observations and candidate visual motion, not proof of camera motion, physical identity or real-world events.");
- Ok(json!({"schema":"asterion.control.original-temporal-visual-evidence/1","state":if complete{"compared"}else{"bounded-incomplete"},"answer":answer,"sourceFrameCount":frames.len(),"sourceFrameHashes":frames.iter().map(|f|&f.hash).collect::<Vec<_>>(),"pairComparisons":results,"actualPatchComparisonWork":work,"patchComparisonGrant":max,"allFramePairsCompared":complete,"semanticWorldEventEstablished":false,"externalModel":false,"externalEffectsAuthorized":false}))
+ Ok(json!({"schema":"asterion.control.original-temporal-visual-evidence/1","state":if complete{"compared"}else{"bounded-incomplete"},"answer":answer,"sourceFrameCount":frames.len(),"sourceFrameHashes":frames.iter().map(|f|&f.hash).collect::<Vec<_>>(),"pairComparisons":results,"temporalContinuity":continuity,"actualPatchComparisonWork":work,"patchComparisonGrant":max,"allFramePairsCompared":complete,"semanticWorldEventEstablished":false,"externalModel":false,"externalEffectsAuthorized":false}))
+}
+
+/// Renewable recording analysis: each invocation consumes explicitly submitted
+/// consecutive source frames, overlapping the previous boundary by exactly one
+/// original raster. Checkpoint evidence is self-consistency-pinned; authority
+/// and provenance of a submitted recording remain the host's responsibility.
+pub(super) fn stream(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let root=q["recordingSourceRoot"].as_str().filter(|v|!v.is_empty()&&v.len()<=1024).ok_or("E_VISUAL_INPUT: recording source identity")?;
+ let declared=q["declaredOriginalFrameCount"].as_u64().filter(|x|*x>=2).ok_or("E_VISUAL_INPUT: declared original frame extent")?;
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
+ if resident_bytes(q)?.saturating_mul(2)>memory{return Err("E_RESOURCE: renewable recording evidence requires additional memory".into())}
+ let start=q["firstOrdinal"].as_u64().ok_or("E_VISUAL_INPUT: original frame ordinal")?;
+ let mut prior_pairs=Vec::new();let mut hashes=Vec::new();
+ let prior=&q["checkpoint"];
+ if !prior.is_null(){
+  let body=&prior["body"];let pin=asterion_store::persistence::hash(&serde_json::to_vec(body).map_err(|e|e.to_string())?);
+  if prior["digest"]!=pin||body["schema"]!="asterion.control.temporal-recording-checkpoint/1"||body["recordingSourceRoot"]!=root||body["declaredOriginalFrameCount"]!=declared||body["complete"]==true{return Err("E_EVIDENCE: recording checkpoint identity changed or completed".into())}
+  prior_pairs=body["pairs"].as_array().ok_or("E_EVIDENCE: checkpoint pair evidence")?.clone();
+  hashes=body["originalFrameHashes"].as_array().ok_or("E_EVIDENCE: checkpoint source hashes")?.clone();
+  if hashes.len()!=prior_pairs.len()+1||start.checked_add(1)!=Some(hashes.len()as u64){return Err("E_EVIDENCE: recording ordinal continuity changed".into())}
+  for(i,p)in prior_pairs.iter().enumerate(){if p["firstOrdinal"]!=i as u64||p["secondOrdinal"]!=i as u64+1||p["firstRasterSha256"]!=hashes[i]||p["secondRasterSha256"]!=hashes[i+1]||p["searchExhausted"]!=false{return Err("E_EVIDENCE: recording checkpoint source sequence changed".into())}}
+ }else if start!=0{return Err("E_VISUAL_INPUT: recording must start at ordinal zero".into())}
+ let result=query(q,c)?;
+ if result["allFramePairsCompared"]!=true{return Ok(json!({"schema":"asterion.control.temporal-recording-analysis/1","state":"renewable-resource-required","checkpoint":prior,"currentSegment":result,"consumedAdditionalFrames":0,"allDeclaredFramesCompared":false,"externalModel":false,"externalEffectsAuthorized":false}))}
+ let actual=result["sourceFrameHashes"].as_array().ok_or("E_EVIDENCE: original raster hash extent")?;
+ if !hashes.is_empty()&&hashes.last()!=actual.first(){return Err("E_EVIDENCE: original recording overlap raster changed".into())}
+ let new_last=start.checked_add(actual.len()as u64-1).ok_or("E_RESOURCE: recording ordinal overflow")?;
+ if new_last>=declared{return Err("E_VISUAL_INPUT: supplied frame extends beyond declared recording".into())}
+ if hashes.is_empty(){hashes.extend(actual.iter().cloned());}else{hashes.extend(actual.iter().skip(1).cloned());}
+ for mut row in result["pairComparisons"].as_array().ok_or("E_EVIDENCE: original recording pair evidence")?.clone(){
+  row["firstOrdinal"]=json!(start+row["firstOrdinal"].as_u64().ok_or("E_EVIDENCE: pair ordinal")?);row["secondOrdinal"]=json!(start+row["secondOrdinal"].as_u64().ok_or("E_EVIDENCE: pair ordinal")?);prior_pairs.push(row);
+ }
+ let all=new_last+1==declared;
+ let continuity=sequence::graph(&prior_pairs,c)?;
+ let body=json!({"schema":"asterion.control.temporal-recording-checkpoint/1","recordingSourceRoot":root,"declaredOriginalFrameCount":declared,"originalFrameHashes":hashes,"pairs":prior_pairs,"complete":all});
+ if resident_bytes(&body)?.saturating_mul(3)>memory{return Err("E_RESOURCE: recording checkpoint requires additional memory".into())}
+ let digest=asterion_store::persistence::hash(&serde_json::to_vec(&body).map_err(|e|e.to_string())?);
+ Ok(json!({"schema":"asterion.control.temporal-recording-analysis/1","state":if all{"compared-declared-recording"}else{"awaiting-next-original-segment"},"recordingSourceRoot":root,"declaredOriginalFrameCount":declared,"comparedOriginalFrameCount":new_last+1,"nextFirstOrdinal":if all{Value::Null}else{json!(new_last)},"allDeclaredFramesCompared":all,"allDecodedOriginalRecordingFramesIndependentlyEstablished":false,"temporalContinuity":continuity,"currentSegmentPatchWork":result["actualPatchComparisonWork"],"checkpoint":{"body":body,"digest":digest},"externalModel":false,"externalEffectsAuthorized":false}))
 }

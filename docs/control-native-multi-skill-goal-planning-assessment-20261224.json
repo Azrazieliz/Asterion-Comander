@@ -1,0 +1,5231 @@
+{
+  "actualIndependentlyConstructedSourceSkills": 2,
+  "actualIndependentNewMultiSkillGoals": 2,
+  "actualOriginalSearchAlgorithmAndSkillTransitionImplementationsNotProvided": true,
+  "actualNativeProspectiveCases": 12,
+  "actualIndependentFreshEngineeringCases": 74,
+  "actualCompleteCrossSkillActionPathsAndStateTracesValidated": true,
+  "actualHeterogeneousEventTypesPreserved": true,
+  "actualInvalidUnavailableGoalRejected": true,
+  "actualPythonAndJavaCompiledAndExecuted": true,
+  "sourceSkillReports": [
+    {
+      "label": "supply acquisition",
+      "nativeProgramDigest": "1797171190f54e0944bd06a145c007055000a7ab0b71a79498157617f01f0ea8",
+      "actualIndependentOriginalSourceTransitionTrace": [
+        {
+          "inventory": 5,
+          "budget": 4,
+          "progress": 1
+        },
+        {
+          "inventory": 9,
+          "budget": 0,
+          "progress": 1
+        }
+      ]
+    },
+    {
+      "label": "product assembly",
+      "nativeProgramDigest": "54baede28cb91d9fac40a4f3b5c72a6ac353468997104a9b24f43af790ee7719",
+      "actualIndependentOriginalSourceTransitionTrace": [
+        {
+          "inventory": 0,
+          "budget": 14,
+          "progress": 3
+        },
+        {
+          "inventory": 0,
+          "budget": 14,
+          "progress": 3
+        }
+      ]
+    }
+  ],
+  "reports": [
+    {
+      "nativeContract": {
+        "actionReceipt": "exact skill name and zero-based original available-event index, preserving heterogeneous event schemas",
+        "actualExternalActionsAuthorized": false,
+        "algorithm": "derive common state and separate typed action interfaces from actual independently qualified source behavior; link exact owned mechanisms; bounded shortest-path search over their combined transitions",
+        "complete": true,
+        "externalEffectsAuthorized": false,
+        "originalAlgorithmSpecified": false,
+        "originalObjective": "Build a shortest multi-skill planner from supply acquisition and product assembly. Goal progress at least 5 and budget at least 3. Within 4 actions.",
+        "publicationAuthorized": false,
+        "schema": "asterion.control.multi-skill-goal-planning-contract/1",
+        "semantics": {
+          "goal": {
+            "items": [
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "progress"
+                },
+                "op": "ge",
+                "right": {
+                  "kind": "literal",
+                  "value": 5
+                }
+              },
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "budget"
+                },
+                "op": "ge",
+                "right": {
+                  "kind": "literal",
+                  "value": 3
+                }
+              }
+            ],
+            "kind": "all"
+          },
+          "maximum": 4,
+          "skills": [
+            {
+              "digest": "1797171190f54e0944bd06a145c007055000a7ab0b71a79498157617f01f0ea8",
+              "label": "supply acquisition",
+              "name": "supply_acquisition",
+              "port": {
+                "action_discriminator": null,
+                "action_values": [],
+                "event": {
+                  "limit": "integer",
+                  "price": "integer"
+                },
+                "events": "/problem/events",
+                "fixed_context": {
+                  "problem": {
+                    "events": [],
+                    "initial": null
+                  }
+                },
+                "initial": "/problem/initial",
+                "state": {
+                  "budget": "integer",
+                  "inventory": "integer",
+                  "progress": "integer"
+                },
+                "trace": ""
+              },
+              "source_root": "utterance:ae055597b94a2ae7875bc91140cc2519cd6a26ab5058a5b154006e3648fbca1c"
+            },
+            {
+              "digest": "54baede28cb91d9fac40a4f3b5c72a6ac353468997104a9b24f43af790ee7719",
+              "label": "product assembly",
+              "name": "product_assembly",
+              "port": {
+                "action_discriminator": null,
+                "action_values": [],
+                "event": {
+                  "demand": "integer",
+                  "revenue": "integer"
+                },
+                "events": "/problem/events",
+                "fixed_context": {
+                  "problem": {
+                    "events": [],
+                    "initial": null
+                  }
+                },
+                "initial": "/problem/initial",
+                "state": {
+                  "budget": "integer",
+                  "inventory": "integer",
+                  "progress": "integer"
+                },
+                "trace": ""
+              },
+              "source_root": "utterance:fa76390de3b2cc42923a1f55af1785e81a1cdb23a83d9cd056c970df6a18e833"
+            }
+          ]
+        },
+        "sourceRoot": "utterance:864d1d860d034b1f16e150a8705eacfc0da8cb0d69eef931a54f60a9293b7558",
+        "typedPorts": {
+          "basis": "exact original field declarations and source-defined generated output semantics",
+          "input": {
+            "fields": {
+              "available": {
+                "fields": {
+                  "product_assembly": {
+                    "item": {
+                      "fields": {
+                        "demand": {
+                          "kind": "integer",
+                          "nullable": false,
+                          "optional": false
+                        },
+                        "revenue": {
+                          "kind": "integer",
+                          "nullable": false,
+                          "optional": false
+                        }
+                      },
+                      "kind": "record",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "kind": "array",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "supply_acquisition": {
+                    "item": {
+                      "fields": {
+                        "limit": {
+                          "kind": "integer",
+                          "nullable": false,
+                          "optional": false
+                        },
+                        "price": {
+                          "kind": "integer",
+                          "nullable": false,
+                          "optional": false
+                        }
+                      },
+                      "kind": "record",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "kind": "array",
+                    "nullable": false,
+                    "optional": false
+                  }
+                },
+                "kind": "record",
+                "nullable": false,
+                "optional": false
+              },
+              "initial": {
+                "fields": {
+                  "budget": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "inventory": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "progress": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  }
+                },
+                "kind": "record",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "output": {
+            "fields": {
+              "actions": {
+                "item": {
+                  "fields": {
+                    "actionIndex": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "skill": {
+                      "kind": "string",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "cost": {
+                "kind": "integer",
+                "nullable": true,
+                "optional": false
+              },
+              "states": {
+                "item": {
+                  "fields": {
+                    "budget": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "inventory": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "progress": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "status": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "schema": "asterion.control.source-typed-ports/1"
+        }
+      },
+      "actualIndependentCases": [
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 10,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 3
+                  },
+                  {
+                    "price": 1,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 4
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            4
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 4,
+            "states": [
+              {
+                "inventory": 0,
+                "budget": 10,
+                "progress": 0
+              },
+              {
+                "budget": 4,
+                "inventory": 3,
+                "progress": 0
+              },
+              {
+                "budget": 0,
+                "inventory": 5,
+                "progress": 0
+              },
+              {
+                "budget": 6,
+                "inventory": 2,
+                "progress": 3
+              },
+              {
+                "budget": 10,
+                "inventory": 0,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 4,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 0,
+                "inventory": 0,
+                "budget": 10
+              },
+              {
+                "progress": 0,
+                "inventory": 3,
+                "budget": 4
+              },
+              {
+                "progress": 0,
+                "inventory": 5,
+                "budget": 0
+              },
+              {
+                "progress": 3,
+                "inventory": 2,
+                "budget": 6
+              },
+              {
+                "progress": 5,
+                "inventory": 0,
+                "budget": 10
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 2,
+                "budget": 8,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 3
+                  },
+                  {
+                    "price": 1,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 4
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "inventory": 2,
+                "budget": 8,
+                "progress": 0
+              },
+              {
+                "budget": 2,
+                "inventory": 5,
+                "progress": 0
+              },
+              {
+                "budget": 8,
+                "inventory": 2,
+                "progress": 3
+              },
+              {
+                "budget": 12,
+                "inventory": 0,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 0,
+                "inventory": 2,
+                "budget": 8
+              },
+              {
+                "progress": 0,
+                "inventory": 5,
+                "budget": 2
+              },
+              {
+                "progress": 3,
+                "inventory": 2,
+                "budget": 8
+              },
+              {
+                "progress": 5,
+                "inventory": 0,
+                "budget": 12
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 10,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 4
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 10,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 3
+                  },
+                  {
+                    "price": 1,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 10,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 12,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 1,
+                    "limit": 3
+                  },
+                  {
+                    "price": 4,
+                    "limit": 3
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 6,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 3,
+                    "limit": 0
+                  },
+                  {
+                    "price": 2,
+                    "limit": 4
+                  },
+                  {
+                    "price": 5,
+                    "limit": 3
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 2
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            1
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 1,
+            "states": [
+              {
+                "inventory": 4,
+                "budget": 6,
+                "progress": 2
+              },
+              {
+                "budget": 12,
+                "inventory": 1,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 1,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 2,
+                "inventory": 4,
+                "budget": 6
+              },
+              {
+                "progress": 5,
+                "inventory": 1,
+                "budget": 12
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 6,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 1,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 3
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 0,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "inventory": 1,
+                "budget": 6,
+                "progress": 3
+              },
+              {
+                "budget": 4,
+                "inventory": 3,
+                "progress": 3
+              },
+              {
+                "budget": 13,
+                "inventory": 0,
+                "progress": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 3,
+                "inventory": 1,
+                "budget": 6
+              },
+              {
+                "progress": 3,
+                "inventory": 3,
+                "budget": 4
+              },
+              {
+                "progress": 6,
+                "inventory": 0,
+                "budget": 13
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 5,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 4
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 6,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 1,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 10,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 5,
+                    "limit": 1
+                  },
+                  {
+                    "price": 2,
+                    "limit": 2
+                  },
+                  {
+                    "price": 3,
+                    "limit": 3
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 2,
+                    "revenue": 4
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 0,
+                    "revenue": 1
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "inventory": 4,
+                "budget": 10,
+                "progress": 1
+              },
+              {
+                "budget": 18,
+                "inventory": 2,
+                "progress": 3
+              },
+              {
+                "budget": 26,
+                "inventory": 0,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 1,
+                "inventory": 4,
+                "budget": 10
+              },
+              {
+                "progress": 3,
+                "inventory": 2,
+                "budget": 18
+              },
+              {
+                "progress": 5,
+                "inventory": 0,
+                "budget": 26
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 3,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 4
+                  },
+                  {
+                    "price": 5,
+                    "limit": 2
+                  },
+                  {
+                    "price": 4,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 4,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 1
+                  },
+                  {
+                    "price": 4,
+                    "limit": 1
+                  },
+                  {
+                    "price": 5,
+                    "limit": 1
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 5
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "inventory": 1,
+                "budget": 4,
+                "progress": 3
+              },
+              {
+                "budget": 2,
+                "inventory": 2,
+                "progress": 3
+              },
+              {
+                "budget": 12,
+                "inventory": 0,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 3,
+                "inventory": 1,
+                "budget": 4
+              },
+              {
+                "progress": 3,
+                "inventory": 2,
+                "budget": 2
+              },
+              {
+                "progress": 5,
+                "inventory": 0,
+                "budget": 12
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 10,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 5,
+                    "limit": 2
+                  },
+                  {
+                    "price": 3,
+                    "limit": 3
+                  },
+                  {
+                    "price": 3,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 0
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            1
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 1,
+            "states": [
+              {
+                "inventory": 3,
+                "budget": 10,
+                "progress": 3
+              },
+              {
+                "budget": 10,
+                "inventory": 0,
+                "progress": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 1,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 3,
+                "inventory": 3,
+                "budget": 10
+              },
+              {
+                "progress": 6,
+                "inventory": 0,
+                "budget": 10
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 10,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 3,
+                    "limit": 0
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 1
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            1
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 1,
+            "states": [
+              {
+                "inventory": 3,
+                "budget": 10,
+                "progress": 3
+              },
+              {
+                "budget": 13,
+                "inventory": 0,
+                "progress": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 1,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 3,
+                "inventory": 3,
+                "budget": 10
+              },
+              {
+                "progress": 6,
+                "inventory": 0,
+                "budget": 13
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 9,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 5,
+                    "limit": 0
+                  },
+                  {
+                    "price": 4,
+                    "limit": 3
+                  },
+                  {
+                    "price": 1,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 9,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 0,
+                    "revenue": 4
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 0
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            4
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 2,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 4,
+            "states": [
+              {
+                "inventory": 1,
+                "budget": 9,
+                "progress": 1
+              },
+              {
+                "budget": 5,
+                "inventory": 3,
+                "progress": 1
+              },
+              {
+                "budget": 1,
+                "inventory": 5,
+                "progress": 1
+              },
+              {
+                "budget": 1,
+                "inventory": 2,
+                "progress": 4
+              },
+              {
+                "budget": 7,
+                "inventory": 0,
+                "progress": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 4,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 2,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 1,
+                "inventory": 1,
+                "budget": 9
+              },
+              {
+                "progress": 1,
+                "inventory": 3,
+                "budget": 5
+              },
+              {
+                "progress": 1,
+                "inventory": 5,
+                "budget": 1
+              },
+              {
+                "progress": 4,
+                "inventory": 2,
+                "budget": 1
+              },
+              {
+                "progress": 6,
+                "inventory": 0,
+                "budget": 7
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 2,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 4,
+                    "limit": 3
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 0,
+                    "revenue": 0
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 3,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 1,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 0,
+                    "revenue": 3
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "inventory": 1,
+                "budget": 3,
+                "progress": 2
+              },
+              {
+                "budget": 1,
+                "inventory": 3,
+                "progress": 2
+              },
+              {
+                "budget": 10,
+                "inventory": 0,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 2,
+                "inventory": 1,
+                "budget": 3
+              },
+              {
+                "progress": 2,
+                "inventory": 3,
+                "budget": 1
+              },
+              {
+                "progress": 5,
+                "inventory": 0,
+                "budget": 10
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 14,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 4,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 3,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 0,
+                    "revenue": 3
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 1
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 2
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 2,
+                "budget": 8,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 5,
+                    "limit": 3
+                  },
+                  {
+                    "price": 5,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 0,
+                    "revenue": 4
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "inventory": 2,
+                "budget": 8,
+                "progress": 3
+              },
+              {
+                "budget": 11,
+                "inventory": 1,
+                "progress": 4
+              },
+              {
+                "budget": 14,
+                "inventory": 0,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 3,
+                "inventory": 2,
+                "budget": 8
+              },
+              {
+                "progress": 4,
+                "inventory": 1,
+                "budget": 11
+              },
+              {
+                "progress": 5,
+                "inventory": 0,
+                "budget": 14
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 5,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 1,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 1,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 4,
+                    "limit": 3
+                  },
+                  {
+                    "price": 1,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 2,
+                "budget": 14,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 2
+                  },
+                  {
+                    "price": 3,
+                    "limit": 0
+                  },
+                  {
+                    "price": 3,
+                    "limit": 0
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 1
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            1
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 1,
+            "states": [
+              {
+                "inventory": 2,
+                "budget": 14,
+                "progress": 3
+              },
+              {
+                "budget": 18,
+                "inventory": 0,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 1,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 3,
+                "inventory": 2,
+                "budget": 14
+              },
+              {
+                "progress": 5,
+                "inventory": 0,
+                "budget": 18
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 4,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": [
+                  {
+                    "demand": 1,
+                    "revenue": 1
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 1
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "inventory": 4,
+                "budget": 4,
+                "progress": 1
+              },
+              {
+                "budget": 6,
+                "inventory": 2,
+                "progress": 3
+              },
+              {
+                "budget": 8,
+                "inventory": 0,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 1,
+                "inventory": 4,
+                "budget": 4
+              },
+              {
+                "progress": 3,
+                "inventory": 2,
+                "budget": 6
+              },
+              {
+                "progress": 5,
+                "inventory": 0,
+                "budget": 8
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 1,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 4,
+                    "limit": 2
+                  },
+                  {
+                    "price": 5,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 2,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 0
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 7,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 1
+                  },
+                  {
+                    "price": 3,
+                    "limit": 1
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 2,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 0,
+                    "revenue": 0
+                  },
+                  {
+                    "demand": 0,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "inventory": 0,
+                "budget": 7,
+                "progress": 3
+              },
+              {
+                "budget": 5,
+                "inventory": 1,
+                "progress": 3
+              },
+              {
+                "budget": 3,
+                "inventory": 2,
+                "progress": 3
+              },
+              {
+                "budget": 7,
+                "inventory": 0,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 3,
+                "inventory": 0,
+                "budget": 7
+              },
+              {
+                "progress": 3,
+                "inventory": 1,
+                "budget": 5
+              },
+              {
+                "progress": 3,
+                "inventory": 2,
+                "budget": 3
+              },
+              {
+                "progress": 5,
+                "inventory": 0,
+                "budget": 7
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 8,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 1,
+                    "limit": 0
+                  },
+                  {
+                    "price": 5,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 3
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 1
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            4
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 4,
+            "states": [
+              {
+                "inventory": 0,
+                "budget": 8,
+                "progress": 3
+              },
+              {
+                "budget": 3,
+                "inventory": 1,
+                "progress": 3
+              },
+              {
+                "budget": 6,
+                "inventory": 0,
+                "progress": 4
+              },
+              {
+                "budget": 1,
+                "inventory": 1,
+                "progress": 4
+              },
+              {
+                "budget": 4,
+                "inventory": 0,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 4,
+            "actions": [
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 3,
+                "inventory": 0,
+                "budget": 8
+              },
+              {
+                "progress": 3,
+                "inventory": 1,
+                "budget": 3
+              },
+              {
+                "progress": 4,
+                "inventory": 0,
+                "budget": 6
+              },
+              {
+                "progress": 4,
+                "inventory": 1,
+                "budget": 1
+              },
+              {
+                "progress": 5,
+                "inventory": 0,
+                "budget": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 6,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 3,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 0,
+                    "revenue": 2
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 0,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 1
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            1
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 1,
+            "states": [
+              {
+                "inventory": 3,
+                "budget": 0,
+                "progress": 2
+              },
+              {
+                "budget": 3,
+                "inventory": 0,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 1,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 2,
+                "inventory": 3,
+                "budget": 0
+              },
+              {
+                "progress": 5,
+                "inventory": 0,
+                "budget": 3
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 5,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 2
+                  },
+                  {
+                    "price": 3,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 0,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 3
+                  },
+                  {
+                    "price": 1,
+                    "limit": 3
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 6,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 4,
+                    "limit": 1
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 14,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 1,
+                    "limit": 3
+                  },
+                  {
+                    "price": 1,
+                    "limit": 0
+                  },
+                  {
+                    "price": 3,
+                    "limit": 0
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 2,
+                "budget": 9,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": [
+                  {
+                    "demand": 2,
+                    "revenue": 0
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 4
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        }
+      ],
+      "nativeProspectives": 6
+    },
+    {
+      "nativeContract": {
+        "actionReceipt": "exact skill name and zero-based original available-event index, preserving heterogeneous event schemas",
+        "actualExternalActionsAuthorized": false,
+        "algorithm": "derive common state and separate typed action interfaces from actual independently qualified source behavior; link exact owned mechanisms; bounded shortest-path search over their combined transitions",
+        "complete": true,
+        "externalEffectsAuthorized": false,
+        "originalAlgorithmSpecified": false,
+        "originalObjective": "Build a shortest multi-skill planner from supply acquisition and product assembly. Goal inventory at least 4 and budget at least 10 and progress at least 3. Within 4 actions.",
+        "publicationAuthorized": false,
+        "schema": "asterion.control.multi-skill-goal-planning-contract/1",
+        "semantics": {
+          "goal": {
+            "items": [
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "inventory"
+                },
+                "op": "ge",
+                "right": {
+                  "kind": "literal",
+                  "value": 4
+                }
+              },
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "budget"
+                },
+                "op": "ge",
+                "right": {
+                  "kind": "literal",
+                  "value": 10
+                }
+              },
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "progress"
+                },
+                "op": "ge",
+                "right": {
+                  "kind": "literal",
+                  "value": 3
+                }
+              }
+            ],
+            "kind": "all"
+          },
+          "maximum": 4,
+          "skills": [
+            {
+              "digest": "1797171190f54e0944bd06a145c007055000a7ab0b71a79498157617f01f0ea8",
+              "label": "supply acquisition",
+              "name": "supply_acquisition",
+              "port": {
+                "action_discriminator": null,
+                "action_values": [],
+                "event": {
+                  "limit": "integer",
+                  "price": "integer"
+                },
+                "events": "/problem/events",
+                "fixed_context": {
+                  "problem": {
+                    "events": [],
+                    "initial": null
+                  }
+                },
+                "initial": "/problem/initial",
+                "state": {
+                  "budget": "integer",
+                  "inventory": "integer",
+                  "progress": "integer"
+                },
+                "trace": ""
+              },
+              "source_root": "utterance:ae055597b94a2ae7875bc91140cc2519cd6a26ab5058a5b154006e3648fbca1c"
+            },
+            {
+              "digest": "54baede28cb91d9fac40a4f3b5c72a6ac353468997104a9b24f43af790ee7719",
+              "label": "product assembly",
+              "name": "product_assembly",
+              "port": {
+                "action_discriminator": null,
+                "action_values": [],
+                "event": {
+                  "demand": "integer",
+                  "revenue": "integer"
+                },
+                "events": "/problem/events",
+                "fixed_context": {
+                  "problem": {
+                    "events": [],
+                    "initial": null
+                  }
+                },
+                "initial": "/problem/initial",
+                "state": {
+                  "budget": "integer",
+                  "inventory": "integer",
+                  "progress": "integer"
+                },
+                "trace": ""
+              },
+              "source_root": "utterance:fa76390de3b2cc42923a1f55af1785e81a1cdb23a83d9cd056c970df6a18e833"
+            }
+          ]
+        },
+        "sourceRoot": "utterance:a9da87201ee9edee819f780da7afb0f524223e591804a67b13e8be26e99d6085",
+        "typedPorts": {
+          "basis": "exact original field declarations and source-defined generated output semantics",
+          "input": {
+            "fields": {
+              "available": {
+                "fields": {
+                  "product_assembly": {
+                    "item": {
+                      "fields": {
+                        "demand": {
+                          "kind": "integer",
+                          "nullable": false,
+                          "optional": false
+                        },
+                        "revenue": {
+                          "kind": "integer",
+                          "nullable": false,
+                          "optional": false
+                        }
+                      },
+                      "kind": "record",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "kind": "array",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "supply_acquisition": {
+                    "item": {
+                      "fields": {
+                        "limit": {
+                          "kind": "integer",
+                          "nullable": false,
+                          "optional": false
+                        },
+                        "price": {
+                          "kind": "integer",
+                          "nullable": false,
+                          "optional": false
+                        }
+                      },
+                      "kind": "record",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "kind": "array",
+                    "nullable": false,
+                    "optional": false
+                  }
+                },
+                "kind": "record",
+                "nullable": false,
+                "optional": false
+              },
+              "initial": {
+                "fields": {
+                  "budget": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "inventory": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "progress": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  }
+                },
+                "kind": "record",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "output": {
+            "fields": {
+              "actions": {
+                "item": {
+                  "fields": {
+                    "actionIndex": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "skill": {
+                      "kind": "string",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "cost": {
+                "kind": "integer",
+                "nullable": true,
+                "optional": false
+              },
+              "states": {
+                "item": {
+                  "fields": {
+                    "budget": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "inventory": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "progress": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "status": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "schema": "asterion.control.source-typed-ports/1"
+        }
+      },
+      "actualIndependentCases": [
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 10,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 3
+                  },
+                  {
+                    "price": 1,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 4
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            4
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              }
+            ],
+            "cost": 4,
+            "states": [
+              {
+                "inventory": 0,
+                "budget": 10,
+                "progress": 0
+              },
+              {
+                "budget": 4,
+                "inventory": 3,
+                "progress": 0
+              },
+              {
+                "budget": 12,
+                "inventory": 1,
+                "progress": 2
+              },
+              {
+                "budget": 14,
+                "inventory": 0,
+                "progress": 3
+              },
+              {
+                "budget": 10,
+                "inventory": 4,
+                "progress": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 4,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              }
+            ],
+            "states": [
+              {
+                "progress": 0,
+                "inventory": 0,
+                "budget": 10
+              },
+              {
+                "progress": 0,
+                "inventory": 3,
+                "budget": 4
+              },
+              {
+                "progress": 2,
+                "inventory": 1,
+                "budget": 12
+              },
+              {
+                "progress": 3,
+                "inventory": 0,
+                "budget": 14
+              },
+              {
+                "progress": 3,
+                "inventory": 4,
+                "budget": 10
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 2,
+                "budget": 8,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 3
+                  },
+                  {
+                    "price": 1,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 4
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            4
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 4,
+            "states": [
+              {
+                "inventory": 2,
+                "budget": 8,
+                "progress": 0
+              },
+              {
+                "budget": 2,
+                "inventory": 5,
+                "progress": 0
+              },
+              {
+                "budget": 8,
+                "inventory": 2,
+                "progress": 3
+              },
+              {
+                "budget": 4,
+                "inventory": 6,
+                "progress": 3
+              },
+              {
+                "budget": 12,
+                "inventory": 4,
+                "progress": 5
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 4,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 0,
+                "inventory": 2,
+                "budget": 8
+              },
+              {
+                "progress": 0,
+                "inventory": 5,
+                "budget": 2
+              },
+              {
+                "progress": 3,
+                "inventory": 2,
+                "budget": 8
+              },
+              {
+                "progress": 3,
+                "inventory": 6,
+                "budget": 4
+              },
+              {
+                "progress": 5,
+                "inventory": 4,
+                "budget": 12
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 10,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 4
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 10,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 3
+                  },
+                  {
+                    "price": 1,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 10,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 1,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": [
+                  {
+                    "demand": 1,
+                    "revenue": 3
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 1
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 1
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 5,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 4
+                  },
+                  {
+                    "price": 5,
+                    "limit": 1
+                  },
+                  {
+                    "price": 1,
+                    "limit": 0
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 1,
+                    "revenue": 1
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 13,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": [
+                  {
+                    "demand": 0,
+                    "revenue": 4
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 4,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 1,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 0,
+                    "revenue": 4
+                  },
+                  {
+                    "demand": 0,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 5
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 2,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "inventory": 4,
+                "budget": 4,
+                "progress": 1
+              },
+              {
+                "budget": 2,
+                "inventory": 6,
+                "progress": 1
+              },
+              {
+                "budget": 12,
+                "inventory": 4,
+                "progress": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 2,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 1,
+                "inventory": 4,
+                "budget": 4
+              },
+              {
+                "progress": 1,
+                "inventory": 6,
+                "budget": 2
+              },
+              {
+                "progress": 3,
+                "inventory": 4,
+                "budget": 12
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 10,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 5,
+                    "limit": 2
+                  },
+                  {
+                    "price": 2,
+                    "limit": 4
+                  },
+                  {
+                    "price": 1,
+                    "limit": 0
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 1,
+                    "revenue": 1
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 1
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            4
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 2,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 2,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 2,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 4,
+            "states": [
+              {
+                "inventory": 3,
+                "budget": 10,
+                "progress": 0
+              },
+              {
+                "budget": 2,
+                "inventory": 7,
+                "progress": 0
+              },
+              {
+                "budget": 5,
+                "inventory": 6,
+                "progress": 1
+              },
+              {
+                "budget": 8,
+                "inventory": 5,
+                "progress": 2
+              },
+              {
+                "budget": 11,
+                "inventory": 4,
+                "progress": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 4,
+            "actions": [
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 2,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 2,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 2,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 0,
+                "inventory": 3,
+                "budget": 10
+              },
+              {
+                "progress": 0,
+                "inventory": 7,
+                "budget": 2
+              },
+              {
+                "progress": 1,
+                "inventory": 6,
+                "budget": 5
+              },
+              {
+                "progress": 2,
+                "inventory": 5,
+                "budget": 8
+              },
+              {
+                "progress": 3,
+                "inventory": 4,
+                "budget": 11
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 10,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 3,
+                    "limit": 4
+                  },
+                  {
+                    "price": 3,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 1,
+                    "revenue": 1
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 4
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "inventory": 4,
+                "budget": 10,
+                "progress": 0
+              },
+              {
+                "budget": 1,
+                "inventory": 7,
+                "progress": 0
+              },
+              {
+                "budget": 13,
+                "inventory": 4,
+                "progress": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 0,
+                "inventory": 4,
+                "budget": 10
+              },
+              {
+                "progress": 0,
+                "inventory": 7,
+                "budget": 1
+              },
+              {
+                "progress": 3,
+                "inventory": 4,
+                "budget": 13
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 2,
+                "budget": 9,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 4,
+                    "limit": 0
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 1,
+                    "revenue": 1
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 0,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 5,
+                    "limit": 2
+                  },
+                  {
+                    "price": 1,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 0
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 2,
+                "budget": 11,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 3,
+                    "limit": 0
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 2,
+                    "revenue": 1
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 1
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 0
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 1,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 4
+                  },
+                  {
+                    "price": 4,
+                    "limit": 3
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 2,
+                    "revenue": 3
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 3
+                  },
+                  {
+                    "demand": 0,
+                    "revenue": 1
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 2,
+                "budget": 7,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 4,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 0,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 3,
+                    "limit": 4
+                  },
+                  {
+                    "price": 1,
+                    "limit": 1
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 10,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": [
+                  {
+                    "demand": 1,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 5
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 2,
+                "budget": 1,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 5
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 2,
+                "budget": 0,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": [
+                  {
+                    "demand": 0,
+                    "revenue": 4
+                  },
+                  {
+                    "demand": 0,
+                    "revenue": 3
+                  },
+                  {
+                    "demand": 0,
+                    "revenue": 1
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 14,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 4,
+                    "limit": 0
+                  },
+                  {
+                    "price": 5,
+                    "limit": 4
+                  },
+                  {
+                    "price": 4,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 2,
+                    "revenue": 5
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 0
+                  },
+                  {
+                    "demand": 0,
+                    "revenue": 4
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "inventory": 4,
+                "budget": 14,
+                "progress": 0
+              },
+              {
+                "budget": 24,
+                "inventory": 2,
+                "progress": 2
+              },
+              {
+                "budget": 4,
+                "inventory": 6,
+                "progress": 2
+              },
+              {
+                "budget": 14,
+                "inventory": 4,
+                "progress": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 0,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 0,
+                "inventory": 4,
+                "budget": 14
+              },
+              {
+                "progress": 2,
+                "inventory": 2,
+                "budget": 24
+              },
+              {
+                "progress": 2,
+                "inventory": 6,
+                "budget": 4
+              },
+              {
+                "progress": 4,
+                "inventory": 4,
+                "budget": 14
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 4,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 5,
+                    "limit": 1
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 2,
+                    "revenue": 1
+                  },
+                  {
+                    "demand": 0,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 8,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 0
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 9,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 1,
+                    "limit": 1
+                  },
+                  {
+                    "price": 3,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 1,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 5
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 2,
+                "skill": "product_assembly"
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "inventory": 4,
+                "budget": 9,
+                "progress": 1
+              },
+              {
+                "budget": 3,
+                "inventory": 6,
+                "progress": 1
+              },
+              {
+                "budget": 13,
+                "inventory": 4,
+                "progress": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              },
+              {
+                "actionIndex": 2,
+                "skill": "product_assembly"
+              }
+            ],
+            "states": [
+              {
+                "progress": 1,
+                "inventory": 4,
+                "budget": 9
+              },
+              {
+                "progress": 1,
+                "inventory": 6,
+                "budget": 3
+              },
+              {
+                "progress": 3,
+                "inventory": 4,
+                "budget": 13
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 6,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 4,
+                    "limit": 1
+                  },
+                  {
+                    "price": 5,
+                    "limit": 1
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 2,
+                "budget": 13,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 3,
+                    "limit": 4
+                  },
+                  {
+                    "price": 4,
+                    "limit": 0
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 0,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 5,
+                    "limit": 3
+                  },
+                  {
+                    "price": 5,
+                    "limit": 0
+                  },
+                  {
+                    "price": 1,
+                    "limit": 3
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 2,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 1,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 6,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 4,
+                    "limit": 1
+                  },
+                  {
+                    "price": 3,
+                    "limit": 4
+                  },
+                  {
+                    "price": 2,
+                    "limit": 0
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 2,
+                "budget": 14,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 3,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 2,
+                    "revenue": 1
+                  },
+                  {
+                    "demand": 0,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 0,
+                    "revenue": 2
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 14,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 4,
+                    "limit": 4
+                  },
+                  {
+                    "price": 1,
+                    "limit": 4
+                  },
+                  {
+                    "price": 1,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 0,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "inventory": 1,
+                "budget": 14,
+                "progress": 2
+              },
+              {
+                "budget": 17,
+                "inventory": 0,
+                "progress": 3
+              },
+              {
+                "budget": 13,
+                "inventory": 4,
+                "progress": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "actionIndex": 1,
+                "skill": "product_assembly"
+              },
+              {
+                "actionIndex": 1,
+                "skill": "supply_acquisition"
+              }
+            ],
+            "states": [
+              {
+                "progress": 2,
+                "inventory": 1,
+                "budget": 14
+              },
+              {
+                "progress": 3,
+                "inventory": 0,
+                "budget": 17
+              },
+              {
+                "progress": 3,
+                "inventory": 4,
+                "budget": 13
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 11,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 1,
+                    "limit": 4
+                  },
+                  {
+                    "price": 5,
+                    "limit": 4
+                  },
+                  {
+                    "price": 4,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 2,
+                    "revenue": 3
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            0
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": 0,
+            "states": [
+              {
+                "inventory": 4,
+                "budget": 11,
+                "progress": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 0,
+            "actions": [],
+            "states": [
+              {
+                "progress": 3,
+                "inventory": 4,
+                "budget": 11
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 3,
+                "budget": 8,
+                "progress": 2
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 2,
+                    "limit": 4
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 2,
+                    "revenue": 3
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 0
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 0,
+                "budget": 10,
+                "progress": 1
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 5,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 3,
+                    "revenue": 3
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 3,
+                    "revenue": 3
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 4,
+                "budget": 6,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 5,
+                    "limit": 4
+                  },
+                  {
+                    "price": 4,
+                    "limit": 2
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 1,
+                    "revenue": 2
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 4,
+                "progress": 0
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 1,
+                    "limit": 0
+                  }
+                ],
+                "product_assembly": [
+                  {
+                    "demand": 1,
+                    "revenue": 2
+                  },
+                  {
+                    "demand": 2,
+                    "revenue": 4
+                  },
+                  {
+                    "demand": 1,
+                    "revenue": 2
+                  }
+                ]
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "inventory": 1,
+                "budget": 10,
+                "progress": 3
+              },
+              "available": {
+                "supply_acquisition": [
+                  {
+                    "price": 1,
+                    "limit": 1
+                  },
+                  {
+                    "price": 4,
+                    "limit": 2
+                  },
+                  {
+                    "price": 4,
+                    "limit": 1
+                  }
+                ],
+                "product_assembly": []
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        }
+      ],
+      "nativeProspectives": 6
+    }
+  ],
+  "externalEffectsAuthorized": false
+}

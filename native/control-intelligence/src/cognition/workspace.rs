@@ -38,6 +38,8 @@ mod integration_dialogue;
 mod observed_relational_dialogue;
 mod native_skill_dialogue;
 mod hybrid_workflow_dialogue;
+mod operational_self_dialogue;
+mod visual_page_translation;
 mod research_compare;
 mod original_construction;
 mod paraphrase_feedback;
@@ -84,7 +86,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized"]{
@@ -169,6 +171,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(original_construction::roots(s).map(str::to_owned));
     sources.extend(native_skill_dialogue::roots(s).map(str::to_owned));
     sources.extend(hybrid_workflow_dialogue::roots(s).map(str::to_owned));
+    sources.extend(operational_self_dialogue::roots(s).map(str::to_owned));
     sources.extend(dialogue::discourse_roots(s));
     sources.extend(dialogue::role_equivalence_roots(s));
     sources.extend(integration_dialogue::roots(s).map(str::to_owned));
@@ -229,8 +232,11 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
     let history=dialogue::surviving_history(s,&removed);
+    let pragmatic=dialogue::pragmatic_retained(s,&removed);
     let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
+    if let Some(fields)=pragmatic.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
+    operational_self_dialogue::retract(s,&removed);
     original_construction::retract(s,&removed);
     native_skill_dialogue::retract(s,&removed);
     hybrid_workflow_dialogue::retract(s,&removed);
@@ -247,7 +253,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // revoked turn. Reparse only the original text, never the expanded form.
     let operand_revoked=s.meaning["operandSources"].as_array().into_iter().flatten()
         .filter_map(Value::as_str).any(|id|removed.contains(id));
-    let context_bound=s.meaning.get("selectionBinding").is_some()||matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"|"conversation-sequence"|"topic-summary"|"pattern-discovery"|"concept-induction"))||read_only_context(&s.meaning)||
+    let context_bound=s.meaning.get("selectionBinding").is_some()||matches!(s.meaning["act"].as_str(),Some("formal-computation"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"|"conversation-sequence"|"topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"))||read_only_context(&s.meaning)||
         matches!(s.meaning["act"].as_str(),Some("teach-context"|"teach-context-correction"|"rollback-context"|"confirm-equivalent-wording"|"request-source-edit"|"count-query"|"alternative-query"));
     for key in ["model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning"]{s.input_bindings.remove(key);}
     let reviewed_revoked=s.evidence.roots().any(|root|removed.contains(root));
@@ -285,7 +291,7 @@ fn rebase(s:&mut Interaction,q:&Value)->Result<(),String>{
     s.context_revisions.insert(revision.clone());s.latest_context_revision=revision.clone();
     // A deictic reading and its correction target are valid for one head.
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning.get("selectionBinding").is_some()||s.meaning["composition"]=="relational-discourse/1"||read_only_context(&s.meaning)||
-        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"|"conversation-sequence"|"topic-summary"|"pattern-discovery"|"concept-induction"))||matches!(s.phase.as_str(),"adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"linguistic-ground"|"linguistic-goal-ground"|"linguistic-investigate")||
+        matches!(s.meaning["act"].as_str(),Some("formal-computation"|"invoke"|"translate"|"apply-concept"|"compose-concepts"|"discover-composition"|"counterfactual-query"|"causal-query"|"conversation-sequence"|"topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"))||matches!(s.phase.as_str(),"adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"linguistic-ground"|"linguistic-goal-ground"|"linguistic-investigate")||
         matches!(s.meaning["act"].as_str(),Some("teach-relation"|"rollback-learning"|"teach-context"|"teach-context-correction"|"rollback-context"|"confirm-equivalent-wording"|"request-source-edit")){
         s.context_learning_receipt=Value::Null;s.paraphrase_receipt=Value::Null;s.objective_analysis=Value::Null;s.compound=Value::Null;
         s.meaning=Value::Null;s.interpretations=Value::Null;s.pending=None;
@@ -876,6 +882,7 @@ fn clarify_source_edit(s:&mut Interaction)->bool{
 
 fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Result<(),String>{
     match s.phase.as_str(){
+        "visual-page-translation"=>visual_page_translation::advance(s,grant,cancel)?,
         "evidence-acquire"=>evidence::advance(s,grant,cancel)?,
         "reviewed-prerequisite-admission"=>advance_reviewed_planning(s,grant)?,
         "adapt"=>adaptation::advance(s,grant,cancel)?,
@@ -898,6 +905,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
+            if s.pending.is_none()&&visual_page_translation::begin(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&operational_self_dialogue::begin(s)?{return Ok(());}
             if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_interface_feedback::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::answer(s,grant,cancel)?{return Ok(());}
@@ -929,6 +938,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::foreign_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::scenario_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pattern_first(s)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::pragmatic_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::judgment_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::concept_induction_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::topic_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::sequence_first(s,grant,cancel)?{return Ok(());}
@@ -1415,7 +1426,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 },
                 "goal"=>{let requested=atoms(&s.meaning)?;if evidence::project_image_relations(s,&requested,grant,cancel)?&&selection::ground_goal(s,grant,time,cancel)?{s.meaning["utteranceSource"]=json!(s.source);s.phase="reason".into();}},
                 "query"|"count-query"|"alternative-query"=>{let requested=atoms(&s.meaning)?;if evidence::project_image_relations(s,&requested,grant,cancel)?{s.phase="reason".into();}},
-                "topic-summary"|"pattern-discovery"|"concept-induction"=>s.phase="reason".into(),
+                "topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"=>s.phase="reason".into(),
                 "concept-catalog"=>s.phase="concept-catalog".into(),
                 "apply-concept"=>{match concept_input::prepare(s,grant,cancel){
                     Ok(true)=>match concept_reference(&s.model,&s.meaning,false){Ok(_)=>s.phase="grounded-concept".into(),Err(e)=>reject(s,"operational-concept-evidence",json!({"detail":e}))},
@@ -1621,6 +1632,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
         },
         "answer"=>{
+            if s.meaning["act"]=="judgment-comparison"{return dialogue::judgment_finish(s,grant,cancel);}
             if s.meaning["act"]=="concept-induction"{return dialogue::concept_induction_finish(s,grant,cancel);}
             if s.meaning["act"]=="pattern-discovery"{return dialogue::pattern_finish(s,grant,cancel);}
             if s.meaning["act"]=="topic-summary"{return dialogue::topic_finish(s,grant,cancel);}
@@ -2023,6 +2035,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let feedback_budget=limit.saturating_sub(s.total_work-before).min(8192) as usize;
     dialogue::pattern_feedback(&mut s,feedback_budget,cancel);
     dialogue::concept_induction_feedback(&mut s,feedback_budget,cancel);
+    dialogue::pragmatic_finalize(&mut s,&grant,cancel);
     dialogue::evidence_inquiry_feedback(&mut s,feedback_budget,cancel);
     dialogue::conversational_gap(&mut s);
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
@@ -2109,7 +2122,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(candidate)=s.discourse.get("originalConstructionAcquisition"){body.entry("originalConstructionAcquisition").or_insert_with(||candidate.clone());}
         // Ordinary conversation must never erase the owned project or its
         // separately acquired source history when the immediate focus changes.
-        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning","nativeClassTaxonomy","activeSourceInvestigation"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
+        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning","nativeClassTaxonomy","activeSourceInvestigation","nativeConceptHypotheses","nativeCommunicationPreferences","nativeCommunicationStrategy","lastOwnerReportedState","lastOperationalSelfObservation"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
         if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
             body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
         }

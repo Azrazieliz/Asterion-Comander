@@ -277,16 +277,20 @@ fn rust_objective_guard(program:&Value,binding:&Value,report:&Value)->Option<Val
 }
 fn seed_frontier(program:&Value,binding:&Value,report:&Value,snapshot:&Value,linked:&Value,memory:u64,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
  let mut seen=vec![digest("control.objective.repair.program",program)?];let mut candidates=vec![];
- // Exact source-spelling opportunities are re-lowered before joining the
- // ordinary prospective evidence assessor. Synthetic IR variants remain
- // available without displacing independently reconstructed source edits.
+ // Evidence-derived structural construction precedes local mutation when
+ // actual requirements/observations provide a new computation. All such
+ // candidates still require exact original source reification and replay.
+ let mut structural=vec![];if let Some(v)=rust_objective_guard(program,binding,report){structural.push(v);}structural.extend(super::transfer_behavior_regions::derive(program,binding,report,memory,c)?);structural.extend(super::transfer_value_regions::derive(program,binding,report,memory,c)?);
+ for mutation in structural{let chain=json!([mutation]);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id}));}}
+ // Exact source-spelling opportunities remain a separately re-lowered
+ // candidate family before unconstrained local semantic variations.
  let source_candidates=if binding["schema"]=="asterion.control.python-source-binding/1"{super::python_source::source_token_frontier(snapshot,linked,memory,c)?}
  else if linked["entry"]["language"]=="rust"{super::rust_source_frontier::frontier(snapshot,linked,memory,c)?}else{vec![]};
  for chain in source_candidates{
   let chain=json!(chain);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
   if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id}));}
  }
- let mut alternatives=vec![];if let Some(construction)=rust_objective_guard(program,binding,report){alternatives.push(construction);}alternatives.extend(super::transfer_behavior_regions::derive(program,binding,report,memory,c)?);alternatives.extend(variants(program,binding,c)?);if let Some(construction)=composed_output_mutation(program,binding,report){alternatives.push(construction);}
+ let mut alternatives=variants(program,binding,c)?;if let Some(construction)=composed_output_mutation(program,binding,report){alternatives.push(construction);}
  if let Some(construction)=guarded_output_mutation(program,binding,report){alternatives.push(construction);}
  for mutation in alternatives{
   let chain=json!([mutation]);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
@@ -313,7 +317,7 @@ fn expand_parent(state:&mut Value,memory:u64,c:&AtomicBool)->Result<(),String>{
  state["nextFrontier"].as_array_mut().ok_or("E_CHECKPOINT: next breadth frontier")?.extend(successors);
  state["expandAt"]=json!(at+1);Ok(())
 }
-fn emit_program(snapshot:&Value,entry:&Value,linked:&Value,program:&Value,allow_minimal:bool)->Result<(Value,Value),String>{
+fn emit_program(snapshot:&Value,entry:&Value,linked:&Value,program:&Value,allow_minimal:bool,c:&AtomicBool)->Result<(Value,Value),String>{
  analysis::pure_closed(program)?;
  let binding=&linked["originalEntryBinding"];let path=binding["sourcePath"].as_str().ok_or("E_SOURCE: exact original source path")?;
  let mut revised=snapshot.clone();let file=revised["files"].as_array_mut().ok_or("E_SOURCE: exact original source")?.iter_mut().find(|f|f["path"]==path).ok_or("E_SOURCE: source edit unit absent")?;
@@ -327,7 +331,7 @@ fn emit_program(snapshot:&Value,entry:&Value,linked:&Value,program:&Value,allow_
     }
    }else{crate::reasoning::source::java_values::emit(binding,source,program,linked,entry)}
   },
-  Some("rust")=>super::rust_source::structural_boolean_patch(snapshot,linked,program),
+  Some("rust")=>super::rust_source::structural_root_patch(snapshot,linked,program,c),
   Some("python")=>super::python_source::emit(&json!({"binding":binding,"source":source,"program":program})),
   _=>Err("E_UNSUPPORTED: original source reconstruction for this language is not available in objective repair".into())
  }?;
@@ -346,6 +350,7 @@ fn remap_callable_names(value:&mut Value,rename:&std::collections::BTreeMap<Stri
  Value::Object(node)=>{if node.get("op").and_then(Value::as_str)==Some("call"){let Some(name)=node.get("name").and_then(Value::as_str).and_then(|id|rename.get(id))else{return false;};node.insert("name".into(),json!(name));}node.values_mut().all(|v|remap_callable_names(v,rename))},
  Value::Array(values)=>values.iter_mut().all(|v|remap_callable_names(v,rename)),_=>true}}
 fn emit_interprocedural(snapshot:&Value,entry:&Value,original:&Value,program:&Value,memory:u64,c:&AtomicBool)->Result<Option<(Value,Value)>,String>{
+ if entry["language"]=="rust"{return super::rust_structural_source::materialize(snapshot,original,program,memory,c);}
  let root=original["program"]["body"]["name"].as_str().unwrap_or("");
  let old=original["program"]["functions"].as_object().ok_or("E_SCOPE: linked source functions")?;let new=program["functions"].as_object().ok_or("E_SCOPE: candidate linked source functions")?;
  if old.len()!=new.len()||old.keys().ne(new.keys()){return Ok(None);}
@@ -373,7 +378,7 @@ fn emit_interprocedural(snapshot:&Value,entry:&Value,original:&Value,program:&Va
   let mut expected=original["program"]["functions"][id].clone();if !remap_callable_names(&mut expected,&rename)||helper_program["functions"][current]!=expected{return Err("E_EVIDENCE: independently linked helper differs from original reached declaration".into());}
   let mut replacement=program["functions"][id].clone();if !remap_callable_names(&mut replacement,&rename){return Err("E_EVIDENCE: candidate invokes an unlinked source callable".into());}
   helper_program["functions"][current]=replacement;analysis::pure_closed(&helper_program)?;
-  let (next,mut proposal)=emit_program(&revised,&helper,&linked,&helper_program,true)?;revised=next;
+  let (next,mut proposal)=emit_program(&revised,&helper,&linked,&helper_program,true,c)?;revised=next;
   proposal["originalReachedHelper"]=symbol.clone();proposal["originalCallableIdentity"]=json!(id);proposal["currentCallableIdentity"]=json!(current);proposals.push(proposal);
  }
  let mut proposal=if proposals.len()==1{proposals.pop().unwrap()}else{
@@ -406,7 +411,7 @@ pub(super) fn alpha_relinked_program(original:&Value,linked:&Value)->Result<Opti
   if a["sourcePath"]==b["sourcePath"]&&a["entry"]==b["entry"]&&a["originalDeclaredValueSignature"].is_object()&&a["originalDeclaredValueSignature"]==b["originalDeclaredValueSignature"]&&original["program"]["functions"].as_object().is_some_and(|o|o.is_empty())&&linked["program"]["functions"].as_object().is_some_and(|o|o.is_empty()){
    analysis::pure_closed(&linked["program"])?;return Ok(Some((linked["program"].clone(),0)));
   }
-  return Ok(None);
+  if !original["resolvedSymbols"].is_array()||!linked["resolvedSymbols"].is_array(){return Ok(None);}
  }
  fn signatures(linked:&Value)->Option<std::collections::BTreeMap<String,String>>{
   let mut out=std::collections::BTreeMap::new();
@@ -448,7 +453,7 @@ pub(super) fn alpha_relinked_program(original:&Value,linked:&Value)->Result<Opti
 }
 fn relink_candidate(snapshot:&Value,entry:&Value,original:&Value,program:&Value,mut revised:Value,mut proposal:Value,memory:u64,c:&AtomicBool)->Result<(Value,Value,Value),String>{
  let first=link(&revised,entry,memory,c);
- if proposal["nativeStructuralBooleanReconstruction"]==true{
+ if proposal["nativeStructuralRootReconstruction"]==true||proposal["nativeStructuralBooleanReconstruction"]==true{
   let linked=first?;let intended=digest("control.engineering.source",program)?;if linked["programDigest"]!=intended{return Err("E_EVIDENCE: structural Rust reconstruction did not independently reproduce frozen semantic expression".into());}
   proposal["actualCallerRelinkExactProgramDigest"]=json!(true);proposal["actualCallerRelinkedProgramDigest"]=linked["programDigest"].clone();return Ok((revised,proposal,linked));
  }
@@ -458,7 +463,7 @@ fn relink_candidate(snapshot:&Value,entry:&Value,original:&Value,program:&Value,
   let Some((relinked,relocations))=alpha else{return Err("E_EVIDENCE: changed helper did not preserve the exact public linkage".into());};
   let equal=digest("control.engineering.source",&relinked)?==intended;
   if !equal{let proof=super::source_alias_proof::prove(program,&relinked,memory,c)?;if proof["state"]!="lexical-source-equivalent"{return Err("E_EVIDENCE: original helper source repair did not reproduce intended caller semantics".into());}proposal["actualCallerRelinkLexicalAliasProof"]=proof;}
-  proposal["actualCallerRelinkExactProgramDigest"]=json!(exact);proposal["actualCallerRelinkAlphaEquivalent"]=json!(equal);proposal["actualCallerRelinkLexicalAliasEquivalent"]=json!(!equal);proposal["actualCallerIdentityRelocations"]=json!(relocations);proposal["actualCallerRelinkedProgramDigest"]=linked["programDigest"].clone();
+  proposal["actualCallerRelinkExactProgramDigest"]=json!(exact);proposal["actualCallerRelinkAlphaEquivalent"]=json!(equal);proposal["actualCallerRelinkLexicalAliasEquivalent"]=json!(!equal);proposal["actualCallerIdentityRelocations"]=json!(relocations);proposal["actualCallerRelinkedProgramDigest"]=linked["programDigest"].clone();if proposal["nativeStructuralMultiDeclarationReconstruction"]==true{proposal["entireOriginalRustRepositoryClosureRelinked"]=json!(true);}
   return Ok((revised,proposal,linked));
  }
  if proposal["minimalSourceTokenEdits"]==true{
@@ -482,7 +487,7 @@ fn relink_candidate(snapshot:&Value,entry:&Value,original:&Value,program:&Value,
   }
   // Changed precedence or an unavailable exact source span must not
   // masquerade as an equivalent token patch.
-  (revised,proposal)=emit_program(snapshot,entry,original,program,false)?;
+  (revised,proposal)=emit_program(snapshot,entry,original,program,false,c)?;
   proposal["sourceTokenPatchFallback"]=json!("exact source relinking did not reproduce intended semantic program");
   let linked=link(&revised,entry,memory,c)?;
   return Ok((revised,proposal,linked));
@@ -499,8 +504,8 @@ pub(super) fn materialize_verified_transfer(snapshot:&Value,entry:&Value,origina
  analysis::pure_closed(program)?;let intended=digest("control.engineering.source",program)?;
  if original["programDigest"]==intended{return Err("E_EVIDENCE: transferred source candidate is unchanged".into());}
  let (revised,proposal)=if entry["language"]=="rust"{
-  match super::rust_source_frontier::materialize_frozen_candidate(snapshot,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true)?}
- }else{match emit_interprocedural(snapshot,entry,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true)?}};
+  match super::rust_source_frontier::materialize_frozen_candidate(snapshot,original,program,memory,c)?{Some(v)=>v,None=>match emit_interprocedural(snapshot,entry,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true,c)?}}
+ }else{match emit_interprocedural(snapshot,entry,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true,c)?}};
  let (_,proposal,linked)=relink_candidate(snapshot,entry,original,program,revised,proposal,memory,c)?;
  let exact=linked["programDigest"]==intended;let alpha=if exact{Some((linked["program"].clone(),0))}else{alpha_relinked_program(original,&linked)?};
  let Some((relinked,relocations))=alpha else{return Err("E_EVIDENCE: transferred source did not preserve original callable correspondence".into());};
@@ -569,7 +574,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=state["report"]["sourceEntries"][target]["entry"].clone();
   let (revised,proposal)=match super::python_source::materialize_source_token_witness(&q["snapshot"],&state["original"],&program,&edits).and_then(|witness|match witness{
    Some(v)=>Ok(v),None=>super::rust_source_frontier::materialize(&q["snapshot"],&state["original"],&program,&edits,available,c).and_then(|rust_witness|match rust_witness{
-    Some(v)=>Ok(v),None=>emit_interprocedural(&q["snapshot"],&entry,&state["original"],&program,available,c).and_then(|r|match r{Some(v)=>Ok(v),None=>emit_program(&q["snapshot"],&entry,&state["original"],&program,true)})
+    Some(v)=>Ok(v),None=>emit_interprocedural(&q["snapshot"],&entry,&state["original"],&program,available,c).and_then(|r|match r{Some(v)=>Ok(v),None=>emit_program(&q["snapshot"],&entry,&state["original"],&program,true,c)})
    })
   }){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-emission",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
   let (revised,proposal,linked)=match relink_candidate(&q["snapshot"],&entry,&state["original"],&program,revised,proposal,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-relink",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};

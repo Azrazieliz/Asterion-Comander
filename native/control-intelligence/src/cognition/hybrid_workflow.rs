@@ -20,6 +20,10 @@ pub(crate) mod hybrid_research;
 mod hybrid_foreach;
 #[path="hybrid_collection_inference.rs"]
 mod hybrid_collection_inference;
+#[path="hybrid_semantic_fields.rs"]
+mod hybrid_semantic_fields;
+#[path="hybrid_collection_clarification.rs"]
+mod hybrid_collection_clarification;
 #[path="hybrid_reviewed_proposal.rs"]
 mod hybrid_reviewed_proposal;
 #[path="hybrid_conditional.rs"]
@@ -135,11 +139,11 @@ fn checkpoint(v:Value)->Result<Value,String>{seal("control.hybrid-workflow.curso
 fn completed(v:&mut Value,node:&Value,inputs:&Value,output:Value,receipt:Value)->Result<(),String>{
  let key=field(node,"id")?;let mut evidence=json!({"node":key,"kind":node["kind"],"inputDigest":pin("control.hybrid-workflow.node-input",inputs)?,"outputDigest":pin("control.hybrid-workflow.node-output",&output)?,"receipt":receipt});
  if v["definition"]["body"]["bindingEvidenceVersion"]==1{let (actual,bindings)=input_with_bindings(&v["definition"]["body"],&v["outputs"],node)?;if actual!=*inputs{return Err("E_INTEGRITY: workflow binding inputs changed".into());}evidence["resultBindings"]=bindings;}
- v["outputs"][key]=output;v["receipts"].as_array_mut().ok_or("E_INVARIANT: execution receipts")?.push(evidence);v["next"]=json!(v["next"].as_u64().unwrap()+1);v["pending"]=Value::Null;v["nativeCursor"]=Value::Null;v["researchCursor"]=Value::Null;v["foreachCursor"]=Value::Null;Ok(())
+ v["outputs"][key]=output;v["receipts"].as_array_mut().ok_or("E_INVARIANT: execution receipts")?.push(evidence);v["next"]=json!(v["next"].as_u64().unwrap()+1);v["pending"]=Value::Null;v["nativeCursor"]=Value::Null;v["researchCursor"]=Value::Null;v["foreachCursor"]=Value::Null;v["awaitingCollectionChoice"]=Value::Null;v["foreachClarification"]=Value::Null;Ok(())
 }
 pub(crate) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;bound(q,memory(q))?;let body=verify("control.hybrid-workflow.definition",&q["definition"])?;checked_graph(body)?;let run=field(q,"requestId")?;if !id(run){return Err("E_TYPE: hybrid request identity".into());}
- let v=json!({"definition":q["definition"],"run":run,"next":0,"outputs":{},"receipts":[],"pending":null,"nativeCursor":null,"researchCursor":null,"foreachCursor":null,"totalNativeWork":0});
+ let v=json!({"definition":q["definition"],"run":run,"next":0,"outputs":{},"receipts":[],"pending":null,"nativeCursor":null,"researchCursor":null,"foreachCursor":null,"awaitingCollectionChoice":null,"foreachClarification":null,"totalNativeWork":0});
  Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"externalEffectsAuthorized":false}))
 }
 fn validate_cursor(v:&Value)->Result<(),String>{
@@ -158,7 +162,7 @@ fn validate_cursor(v:&Value)->Result<(),String>{
 pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let m=memory(q);bound(q,m)?;let mut v=verify("control.hybrid-workflow.cursor",&q["checkpoint"])?.clone();validate_cursor(&v)?;
  let body=v["definition"]["body"].clone();let ns=nodes(&body)?;let at=v["next"].as_u64().unwrap()as usize;if at==ns.len(){if !q["observation"].is_null()||!q["observations"].is_null(){return Err("E_SCOPE: no pending connector request".into());}return Ok(json!({"state":"completed","workflowDigest":v["definition"]["digest"],"requestId":v["run"],"outputs":v["outputs"],"receipts":v["receipts"],"totalNativeWork":v["totalNativeWork"],"externalEffectsAuthorized":false,"worldTruthIndependentlyEstablished":false}));}
- let node=&ns[at];let inputs=input(&body,&v["outputs"],node)?;let run=field(&v,"run")?.to_owned();
+ let node=&ns[at];if !q["collectionClarification"].is_null()&&node["kind"]!="foreach"{return Err("E_SCOPE: collection clarification cannot enter other workflow stage".into());}let inputs=input(&body,&v["outputs"],node)?;let run=field(&v,"run")?.to_owned();
  if node["kind"]=="read"&&body.get("executionFrontiers").is_some(){
   let ready=hybrid_workflow_scheduling::ready_reads(ns,body["links"].as_array().unwrap(),at,&v["outputs"])?;
   if ready.len()>1||v["pending"]["kind"]=="read-batch"{
@@ -205,8 +209,9 @@ pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  }else if node["kind"]=="foreach"{
   if !q["observation"].is_null()||!v["pending"].is_null()||!v["nativeCursor"].is_null(){return Err("E_SCOPE: foreach only consumes prior exact result collection".into());}
   let held=engineering::resident_bytes(&v)?.saturating_mul(2);let available=m.checked_sub(held).filter(|n|*n>0).ok_or("E_RESOURCE: native collection child memory")?;let work=q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(10000);
-  let result=hybrid_foreach::advance(node,&v["outputs"],&run,&v["foreachCursor"],&json!({"memoryBytes":available,"steps":work}),cancel)?;let used=result["stepsThisGrant"].as_u64().unwrap_or(0);if used>work{return Err("E_RESOURCE: native collection child exceeded grant".into());}v["totalNativeWork"]=json!(v["totalNativeWork"].as_u64().unwrap_or(0).saturating_add(used));
-  match result["state"].as_str(){Some("completed")=>{hybrid_foreach::verify_completed(node,&v["outputs"],&run,&result)?;let receipt=json!({"foreachDigest":pin("control.hybrid-workflow.foreach",&result)?,"sourceNode":result["sourceNode"],"collectionDigest":result["collectionDigest"],"selectionEvidence":result["selectionEvidence"],"itemCount":result["itemCount"],"actualEveryItemExecuted":true});completed(&mut v,node,&inputs,result,receipt)?;},Some("suspended")=>{v["foreachCursor"]=result["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"blocker":result["blocker"],"externalEffectsAuthorized":false}));},Some("blocked")=>return Ok(json!({"state":"blocked","node":node["id"],"actualNativeBlocker":result,"completedReceipts":v["receipts"],"externalEffectsAuthorized":false})),_=>return Err("E_INVARIANT: unknown collection execution state".into())}
+  if !q["collectionClarification"].is_null(){if v["awaitingCollectionChoice"]["kind"]!="owner-collection-clarification"||!v["foreachClarification"].is_null(){return Err("E_SCOPE: no actual original collection ambiguity awaits clarification".into());}let output=v["outputs"].get(field(node,"sourceNode")?).ok_or("E_EVIDENCE: exact retained collection source missing")?;hybrid_collection_clarification::select(node,output,&q["collectionClarification"])?;v["foreachClarification"]=q["collectionClarification"].clone();v["awaitingCollectionChoice"]=Value::Null;}
+  let result=hybrid_foreach::advance(node,&v["outputs"],&run,&v["foreachCursor"],&v["foreachClarification"],&json!({"memoryBytes":available,"steps":work}),cancel)?;let used=result["stepsThisGrant"].as_u64().unwrap_or(0);if used>work{return Err("E_RESOURCE: native collection child exceeded grant".into());}v["totalNativeWork"]=json!(v["totalNativeWork"].as_u64().unwrap_or(0).saturating_add(used));
+  match result["state"].as_str(){Some("completed")=>{hybrid_foreach::verify_completed(node,&v["outputs"],&run,&result)?;let receipt=json!({"foreachDigest":pin("control.hybrid-workflow.foreach",&result)?,"sourceNode":result["sourceNode"],"collectionDigest":result["collectionDigest"],"selectionEvidence":result["selectionEvidence"],"itemCount":result["itemCount"],"actualEveryItemExecuted":true});completed(&mut v,node,&inputs,result,receipt)?;},Some("suspended")=>{v["foreachCursor"]=result["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"blocker":result["blocker"],"externalEffectsAuthorized":false}));},Some("awaiting-clarification")=>{let mut blocker=result["actualStructuralBlocker"].clone();blocker["kind"]=json!("owner-collection-clarification");blocker["originalNodeDigest"]=json!(pin("control.hybrid-foreach.node",node)?);blocker["sourceOutputDigest"]=json!(pin("control.hybrid-workflow.node-output",&v["outputs"][field(node,"sourceNode")?])?);v["awaitingCollectionChoice"]=blocker.clone();v["foreachClarification"]=Value::Null;return Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"blocker":blocker,"externalEffectsAuthorized":false}));},Some("blocked")=>return Ok(json!({"state":"blocked","node":node["id"],"actualNativeBlocker":result,"completedReceipts":v["receipts"],"externalEffectsAuthorized":false})),_=>return Err("E_INVARIANT: unknown collection execution state".into())}
  }else if node["kind"]=="research-analysis"{
   if !q["observation"].is_null()||!v["pending"].is_null()||!v["nativeCursor"].is_null(){return Err("E_SCOPE: research analysis consumes only prior actual source observations".into());}
   let actual=hybrid_report::actual_sources(node,&v)?;let held=engineering::resident_bytes(&v)?.saturating_mul(2);let available=m.checked_sub(held).filter(|n|*n>0).ok_or("E_RESOURCE: native research child memory")?;let work=q["grant"]["primitiveWork"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(20000);
@@ -233,6 +238,7 @@ pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  }
  Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"externalEffectsAuthorized":false}))
 }
+pub(crate) fn prepare_collection_clarification(checkpoint:&Value,source:&str,collection:&str,fields:Value)->Result<Value,String>{hybrid_collection_clarification::from_owner(checkpoint,source,collection,fields)}
 pub(crate) fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{hybrid_objective::formulate(q,cancel)}
 pub(crate) fn complete_objective(q:&Value,cancel:&AtomicBool)->Result<Value,String>{hybrid_objective::complete(q,cancel)}
 pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q["operation"].as_str(){Some("cognition.integration.hybrid_workflow.research_start")=>hybrid_research::start(q,cancel),Some("cognition.integration.hybrid_workflow.research_advance")=>hybrid_research::advance(q,cancel),Some("cognition.integration.hybrid_workflow.formulate")=>formulate(q,cancel),Some("cognition.integration.hybrid_workflow.complete_objective")=>complete_objective(q,cancel),Some("cognition.integration.hybrid_workflow.compile")=>compile(q,cancel),Some("cognition.integration.hybrid_workflow.start")=>start(q,cancel),Some("cognition.integration.hybrid_workflow.advance")=>advance(q,cancel),_=>Err("E_INPUT: hybrid workflow operation".into())}}

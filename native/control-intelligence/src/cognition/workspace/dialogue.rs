@@ -1094,7 +1094,7 @@ pub(super) fn pattern_first(s:&mut Interaction)->Result<bool,String>{pattern_dis
 pub(super) fn pattern_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{pattern_discovery::finish(s,grant,cancel)}
 
 mod discourse_dependencies;
-pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{discourse_dependencies::roots(s)}
+pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots}
 
 mod pattern_feedback;
 pub(super) fn pattern_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){
@@ -1133,3 +1133,13 @@ pub(super) fn concept_induction_first(s:&mut Interaction)->Result<bool,String>{c
 pub(super) fn concept_induction_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{concept_induction::finish(s,grant,cancel)}
 
 pub(super) fn concept_induction_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){if let Err(detail)=concept_induction::observe(s,budget,cancel){if s.answers.is_object(){s.answers["nativeConceptFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
+
+mod pragmatic_dialogue;
+pub(super) fn pragmatic_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{pragmatic_dialogue::begin(s,grant,cancel)}
+pub(super) fn pragmatic_finalize(s:&mut Interaction,grant:&Value,cancel:&AtomicBool){if let Err(detail)=pragmatic_dialogue::finalize(s,grant,cancel){if s.answers.is_object(){s.answers["nativePragmaticPlanError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
+pub(super) fn pragmatic_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{pragmatic_dialogue::retained_after_retraction(s,removed)}
+pub(super) fn pragmatic_roots(s:&Interaction)->BTreeSet<String>{pragmatic_dialogue::roots(s)}
+
+mod judgment_dialogue;
+pub(super) fn judgment_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{judgment_dialogue::begin(s,grant,cancel)}
+pub(super) fn judgment_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{judgment_dialogue::finish(s,grant,cancel)}

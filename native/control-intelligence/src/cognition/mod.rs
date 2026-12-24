@@ -37,6 +37,7 @@ use std::sync::atomic::AtomicBool;
 
 pub(crate) mod integration;
 mod integration_report;
+mod operational_self;
 mod native_skill;
 mod native_skill_observation;
 mod hybrid_workflow;
@@ -71,6 +72,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.supervised_scene_hypotheses"{return vision::supervised_scene_query(request,cancel);}
     if op=="cognition.vision.metric_rank"{return vision_metric::rank_query(request,cancel);}
     if op=="cognition.vision.temporal.compare"{return vision_temporal::query(request,cancel);}
+    if op=="cognition.vision.temporal.sequence"{return vision_temporal::stream(request,cancel);}
     if op=="cognition.vision.active_perception"{return vision_active_perception::query(request,cancel);}
     if op=="cognition.vision.ocr.lexical_candidates"{return vision_ocr_lexical::execute(request,cancel);}
     if op=="cognition.vision.table.reconstruct"{return vision_table::execute(request,cancel);}
@@ -109,6 +111,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.integration.observe"{return integration::observe(request,cancel);}
     if op=="cognition.integration.catalog.compose"{return integration::compose_catalog(request);}
     if op=="cognition.integration.report"{return integration_report::create(request,cancel);}
+    if op=="cognition.operational_self.query"{return operational_self::execute(request,cancel);}
     if op=="cognition.integration.document.read"{return integration_report::read_document(request,cancel);}
     if op=="cognition.integration.skill.create"{return integration::create_skill(request,cancel);}
     if op.starts_with("cognition.integration.hybrid_workflow."){return hybrid_workflow::execute(request,cancel);}

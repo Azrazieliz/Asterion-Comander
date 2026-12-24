@@ -1,0 +1,67 @@
+{
+  "schema": "asterion.control.hybrid-collection-clarification-assessment/1",
+  "build": 18,
+  "actualUnfamiliarServiceFixture": true,
+  "runs": [
+    {
+      "actualOriginalSourceReceipt": "68c430383108b72be513ea665cf4a37f6f8f94d92aee589bd9bf2492a0a2e633",
+      "actualOwnerClarification": {
+        "collectionPath": "/pendingRoster",
+        "externalEffectsAuthorized": false,
+        "fieldChoices": {},
+        "nodeDigest": "5ea89cdb57a34251d9dd8dcf7199d43ab890e2c78c17127522edd9992107e247",
+        "ownerSource": "utterance:b22dc5b56320f1c7d3d4fea2dd9c27ccdd93c4d25530951382cd46f23fe259f2",
+        "schema": "asterion.control.hybrid-collection-clarification/1",
+        "sourceOutputDigest": "ad9be85162b883ea314aa0eaa2b855ecc772a11eb797dbeb5578c141568200cb"
+      },
+      "actualResultCount": 3,
+      "actualCollectionPath": "/pendingRoster",
+      "actualNativeResults": [
+        {
+          "step1": {
+            "stage1": 8,
+            "stage2": 11,
+            "stage3": 6
+          },
+          "step2": {
+            "stage1": 9,
+            "stage2": 14,
+            "stage3": 19
+          }
+        },
+        {
+          "step1": {
+            "stage1": 10,
+            "stage2": 13,
+            "stage3": 8
+          },
+          "step2": {
+            "stage1": 11,
+            "stage2": 16,
+            "stage3": 21
+          }
+        },
+        {
+          "step1": {
+            "stage1": 12,
+            "stage2": 15,
+            "stage3": 10
+          },
+          "step2": {
+            "stage1": 13,
+            "stage2": 18,
+            "stage3": 23
+          }
+        }
+      ],
+      "actualSourceInvocations": 1,
+      "freshProcessResumed": true
+    }
+  ],
+  "externalEffectsAuthorized": false,
+  "physicalAndroidExecution": false,
+  "actualNativeExecutionEstablished": true,
+  "semanticMeaningTransferAcrossUnfamiliarFieldNamesQualified": false,
+  "qualificationLimit": "Actual controlled unfamiliar worker source. Native field transfer version number\u2192revisionNumber did not settle independently; retained owner clarification is verified. Physical Android unqualified.",
+  "harness": "tests/native_computation_skill_actual/verify_collection_clarification.py"
+}

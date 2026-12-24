@@ -104,6 +104,19 @@ fn best_contract_scores(s:&Value)->BTreeMap<String,(u64,u64)>{
   best.entry(span).and_modify(|v|*v=(*v).max(score)).or_insert(score);
  }}best
 }
+fn exact_name_mention(objective:&str,name:&str)->bool{
+ if name.is_empty(){return false;}objective.match_indices(name).any(|(start,_)|{
+  let ident=|c:char|c.is_alphanumeric()||c=='_';
+  objective[..start].chars().next_back().is_none_or(|c|!ident(c))&&objective[start+name.len()..].chars().next().is_none_or(|c|!ident(c))
+ })
+}
+fn explicit_observation_names(rows:&[Value],objective:&str)->BTreeSet<String>{
+ let names=rows.iter().filter_map(|row|row["entry"]["symbol"].as_str()).filter(|name|exact_name_mention(objective,name)).map(str::to_owned).collect::<BTreeSet<_>>();
+ // A normal descriptive word can also be a source symbol. Multiple exact
+ // symbol mentions with an identifier-like spelling establish a distinct
+ // multi-role request; otherwise preserve broad original role evaluation.
+ if names.len()>1&&names.iter().any(|name|name.contains('_')||name.chars().any(|c|c.is_uppercase())){names}else{BTreeSet::new()}
+}
 fn observation_role(objective:&str,entry:&Value)->(u64,u64){
  let mut desired=words(objective);for n in ["investigate","observe","diagnose","behavior","source","original","nested","json","the","and","of","for","in","an","a","what","how"]{desired.remove(n);}
  let symbol=words(entry["symbol"].as_str().unwrap_or(""));let mut role=words(entry["path"].as_str().unwrap_or(""));role.extend(symbol.iter().cloned());
@@ -112,15 +125,17 @@ fn observation_role(objective:&str,entry:&Value)->(u64,u64){
 }
 fn prepare_bounds(s:&mut Value,objective:&str,diagnostic:bool,broad:bool)->Result<(),String>{
  let priorities=s["sourceImpactInvestigation"]["rankedPriorities"].clone();
+ let explicit=if broad{explicit_observation_names(s["candidates"].as_array().ok_or("E_REVISION: original source role candidates")?,objective)}else{BTreeSet::new()};
+ s["explicitObservationSymbolMentions"]=json!(explicit);
  let rows=s["candidates"].as_array_mut().ok_or("E_REVISION: original source role candidates")?;
- for (i,row)in rows.iter_mut().enumerate(){row["originalSourceOrder"]=json!(i);if diagnostic{row["entry"]["diagnosticExceptionalContracts"]=json!(true);}row["roleUpperBounds"]=json!(repository_probe_objective::role_upper_bounds(objective,&row["entry"])?);if broad{row["sourceBehaviorRoleScore"]=json!(observation_role(objective,&row["entry"]));}}
+ for (i,row)in rows.iter_mut().enumerate(){row["originalSourceOrder"]=json!(i);if diagnostic{row["entry"]["diagnosticExceptionalContracts"]=json!(true);}row["roleUpperBounds"]=json!(repository_probe_objective::role_upper_bounds(objective,&row["entry"])?);if broad{let symbol=row["entry"]["symbol"].as_str().unwrap_or("");let score=if explicit.is_empty()||explicit.contains(symbol){observation_role(objective,&row["entry"])}else{(0,0)};row["sourceBehaviorRoleScore"]=json!(score);}}
  // Only search order is changed. All equal or potentially better lexical
  // bounds are still submitted for original typed linkage.
  rows.sort_by_key(|row|std::cmp::Reverse((if broad{pair(&row["sourceBehaviorRoleScore"])}else{row["roleUpperBounds"].as_array().into_iter().flatten().map(|b|pair(&b["score"])).max().unwrap_or((0,0))},
     priorities[row["entry"]["path"].as_str().unwrap_or("")].as_u64().unwrap_or(0))));
  Ok(())
 }
-fn discovery(s:&Value)->Value{json!({"sourceIndexDigest":s["indexDigest"],"indexedSourceUnits":s["indexedSourceUnits"],"sourceManifestEntries":s["sourceManifestEntries"],"unresolvedSourceUnits":s["unresolvedSourceUnits"],"retiredDeepIndexUnits":s["retiredDeepIndexUnits"],"compactDeclarationDiscovery":true,"globalCallGraphRetainedForDiscovery":s["sourceImpactInvestigation"].is_object(),"sourceImpactInvestigation":s["sourceImpactInvestigation"],"strictRoleDominancePreservesAllEqualOrBetterCandidates":true,"admittedTypedEntries":s["candidateCount"],"unadmittedFunctionDeclarations":s["unsupported"],"evaluatedEntryCandidates":s["evaluated"],"selectedEntries":s["selected"],"ambiguousSourceSpans":s["ambiguity"],"linkedReturnShapeRoleTieBreaks":s["linkedReturnShapeRoleTieBreaks"],"ownerSuppliedEntryPoints":false,"independentSourceEvaluationEstablished":false})}
+fn discovery(s:&Value)->Value{json!({"sourceIndexDigest":s["indexDigest"],"indexedSourceUnits":s["indexedSourceUnits"],"sourceManifestEntries":s["sourceManifestEntries"],"unresolvedSourceUnits":s["unresolvedSourceUnits"],"retiredDeepIndexUnits":s["retiredDeepIndexUnits"],"compactDeclarationDiscovery":true,"globalCallGraphRetainedForDiscovery":s["sourceImpactInvestigation"].is_object(),"sourceImpactInvestigation":s["sourceImpactInvestigation"],"strictRoleDominancePreservesAllEqualOrBetterCandidates":true,"admittedTypedEntries":s["candidateCount"],"unadmittedFunctionDeclarations":s["unsupported"],"evaluatedEntryCandidates":s["evaluated"],"selectedEntries":s["selected"],"ambiguousSourceSpans":s["ambiguity"],"linkedReturnShapeRoleTieBreaks":s["linkedReturnShapeRoleTieBreaks"],"explicitObservationSymbolMentions":s["explicitObservationSymbolMentions"],"ownerSuppliedEntryPoints":false,"independentSourceEvaluationEstablished":false})}
 fn finish(s:&Value,reason:&str)->Result<Value,String>{Ok(json!({"schema":"asterion.control.source-autodiscovered-repair/1","state":"source-entry-discovery-unresolved","complete":true,"objectiveComplete":false,"reason":reason,"entryDiscovery":discovery(s),"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let broad=q["observeSourceBehavior"]==true;if broad&&q["diagnoseOnly"]!=true{return Err("E_SCOPE: broad source behavior observation is read-only".into());}let id=pin(q)?;let objective=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_SOURCE: original natural-language objective")?;
@@ -220,7 +235,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     let known=best_contract_scores(&s);
     if broad&&pair(&assessed["sourceBehaviorRoleScore"])==(0,0){
      assessed["status"]=json!("no-original-symbol-role-overlap");
-    }else if broad&&s["evaluated"].as_array().into_iter().flatten().any(|r|r["status"]=="source-behavior-role-candidate"&&pair(&r["sourceBehaviorRoleScore"])>pair(&assessed["sourceBehaviorRoleScore"])){
+    }else if broad&&s["evaluated"].as_array().into_iter().flatten().any(|r|r["status"]=="source-behavior-role-candidate"&&(s["explicitObservationSymbolMentions"].as_array().is_none_or(Vec::is_empty)||r["entry"]["symbol"]==entry["symbol"])&&pair(&r["sourceBehaviorRoleScore"])>pair(&assessed["sourceBehaviorRoleScore"])){
      assessed["status"]=json!("strictly-dominated-by-linked-observation-role");
     }else if !broad&&bounds.is_empty(){
      assessed["status"]=json!(if assessed["declarationTypedScopeRejected"].as_u64().unwrap_or(0)>0{"no-typed-objective-at-exact-declaration"}else{"no-explicit-source-role-scope"});
@@ -264,14 +279,19 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     continue;
    }
    if broad{
-    let best=s["evaluated"].as_array().into_iter().flatten().filter(|r|r["status"]=="source-behavior-role-candidate").map(|r|pair(&r["sourceBehaviorRoleScore"])).max();
-    let best_lexical=s["evaluated"].as_array().into_iter().flatten().map(|r|pair(&r["sourceBehaviorRoleScore"])).max();
-    if best_lexical.is_some_and(|lexical|best.is_none_or(|linked|lexical>linked)){
-      return finish(&s,"The best original natural role could not be linked; a less relevant callable is not substituted.");
+    let explicit=s["explicitObservationSymbolMentions"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>();
+    let groups=if explicit.is_empty(){vec![None]}else{explicit.into_iter().map(Some).collect::<Vec<_>>()};
+    let mut selected=vec![];let mut ambiguous=vec![];
+    for group in groups{
+     let rows=s["evaluated"].as_array().into_iter().flatten().filter(|r|group.is_none_or(|name|r["entry"]["symbol"]==name)).collect::<Vec<_>>();
+     let best=rows.iter().filter(|r|r["status"]=="source-behavior-role-candidate").map(|r|pair(&r["sourceBehaviorRoleScore"])).max();
+     let best_lexical=rows.iter().map(|r|pair(&r["sourceBehaviorRoleScore"])).max();
+     if best_lexical.is_some_and(|lexical|best.is_none_or(|linked|lexical>linked)){return finish(&s,"The best original natural role could not be linked; a less relevant callable is not substituted.");}
+     let entries=rows.iter().filter(|r|r["status"]=="source-behavior-role-candidate"&&Some(pair(&r["sourceBehaviorRoleScore"]))==best).map(|r|r["entry"].clone()).collect::<Vec<_>>();
+     if entries.len()!=1{ambiguous.push(json!({"explicitSymbolMention":group,"candidateEntries":entries}));}else{selected.extend(entries);}
     }
-    let entries=s["evaluated"].as_array().into_iter().flatten().filter(|r|r["status"]=="source-behavior-role-candidate"&&Some(pair(&r["sourceBehaviorRoleScore"]))==best).map(|r|r["entry"].clone()).collect::<Vec<_>>();
-    if entries.len()!=1{s["ambiguity"]=json!(entries);return finish(&s,"Broad read-only observation could not uniquely bind an original source role.");}
-    s["selected"]=json!(entries);s["candidates"]=Value::Null;s["phase"]=json!("diagnose");return suspended(&s,Value::Null);
+    if !ambiguous.is_empty()||selected.is_empty(){s["ambiguity"]=json!(ambiguous);return finish(&s,"Broad read-only observation could not uniquely bind every original source role.");}
+    s["selected"]=json!(selected);s["candidates"]=Value::Null;s["phase"]=json!("diagnose");return suspended(&s,Value::Null);
    }
    let mut spans=BTreeMap::<String,Vec<(usize,(u64,u64,u64))>>::new();
    for (i,row) in s["evaluated"].as_array().unwrap().iter().enumerate(){for rule in row["contracts"].as_array().into_iter().flatten(){
@@ -299,7 +319,13 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    }
   }
   Some("diagnose")=>{
-   let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":grant,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true,"includeRepositoryAuthoredEvidence":q["includeRepositoryAuthoredEvidence"]==true,"sourceDerivedStructuralProbes":broad||q["sourceDerivedStructuralProbes"]==true});
+   // An explicitly named multi-role or explicitly constrained read-only
+   // exploration retains the representative typed domain, in addition to
+   // source structure/requirement witnesses. Broad unspecified exploration
+   // may use the more efficient source-directed seed only.
+   let selected_contracts=s["evaluated"].as_array().into_iter().flatten().any(|r|s["selected"].as_array().into_iter().flatten().any(|e|*e==r["entry"])&&r["contracts"].as_array().is_some_and(|v|!v.is_empty()));
+   let targeted=q["targetedObjectiveProbes"]==true&&!(broad&&(s["explicitObservationSymbolMentions"].as_array().is_some_and(|v|v.len()>1)||selected_contracts));
+   let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":grant,"targetedObjectiveProbes":targeted,"includeRepositoryAuthoredEvidence":q["includeRepositoryAuthoredEvidence"]==true,"sourceDerivedStructuralProbes":broad||q["sourceDerivedStructuralProbes"]==true});
    if !s["child"].is_null(){child["checkpoint"]=s["child"].clone();}
    let mut result=super::repository_probes::run(&child,c)?;
    if result["complete"]==true{result["entryDiscovery"]=discovery(&s);result["ownerSuppliedEntryPoints"]=json!(false);result["diagnoseOnly"]=json!(true);result["broadOriginalSourceObservation"]=json!(broad);result["originalSnapshotModified"]=json!(false);return Ok(result);}

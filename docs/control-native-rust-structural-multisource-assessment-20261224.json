@@ -1,0 +1,200 @@
+{
+  "schema": "asterion.control.actual-native-rust-structural-multisource-qualification/1",
+  "actualNativeBuild": "build18-host-only",
+  "actualSelectedStructuralRules": [
+    "03fdcddc9ba1d843e923cd0d9a7e07f93edf969e3091de007d3fa7a454b803d8",
+    "0b40506942f32c0251f603792b544c724ddb2a336779467abb1b2c42cd2b3d81"
+  ],
+  "actualSelectedNativeSourceEdits": [
+    {
+      "after": {
+        "condition": {
+          "items": [
+            {
+              "name": "verified",
+              "op": "var"
+            },
+            {
+              "name": "consented",
+              "op": "var"
+            }
+          ],
+          "op": "and"
+        },
+        "else": {
+          "op": "const",
+          "value": false
+        },
+        "op": "if",
+        "then": {
+          "condition": {
+            "name": "local",
+            "op": "var"
+          },
+          "else": {
+            "name": "remote",
+            "op": "var"
+          },
+          "op": "if",
+          "then": {
+            "op": "not",
+            "value": {
+              "name": "remote",
+              "op": "var"
+            }
+          }
+        }
+      },
+      "before": {
+        "condition": {
+          "items": [
+            {
+              "name": "verified",
+              "op": "var"
+            },
+            {
+              "name": "consented",
+              "op": "var"
+            }
+          ],
+          "op": "or"
+        },
+        "else": {
+          "op": "const",
+          "value": false
+        },
+        "op": "if",
+        "then": {
+          "condition": {
+            "name": "local",
+            "op": "var"
+          },
+          "else": {
+            "name": "remote",
+            "op": "var"
+          },
+          "op": "if",
+          "then": {
+            "op": "const",
+            "value": true
+          }
+        }
+      },
+      "path": "/functions/_asterion_rust_1afdcc45d9c5ffb4c1da_admit/body",
+      "rootOperation": "if",
+      "ruleDigest": "0b40506942f32c0251f603792b544c724ddb2a336779467abb1b2c42cd2b3d81",
+      "ruleDigests": [
+        "0b40506942f32c0251f603792b544c724ddb2a336779467abb1b2c42cd2b3d81"
+      ]
+    },
+    {
+      "after": {
+        "condition": {
+          "name": "muted",
+          "op": "var"
+        },
+        "else": {
+          "items": [
+            {
+              "name": "reviewed",
+              "op": "var"
+            },
+            {
+              "name": "urgent",
+              "op": "var"
+            }
+          ],
+          "op": "or"
+        },
+        "op": "if",
+        "then": {
+          "items": [
+            {
+              "name": "fallback",
+              "op": "var"
+            },
+            {
+              "name": "reviewed",
+              "op": "var"
+            }
+          ],
+          "op": "and"
+        }
+      },
+      "before": {
+        "condition": {
+          "items": [
+            {
+              "name": "reviewed",
+              "op": "var"
+            },
+            {
+              "name": "urgent",
+              "op": "var"
+            }
+          ],
+          "op": "and"
+        },
+        "else": {
+          "name": "fallback",
+          "op": "var"
+        },
+        "op": "if",
+        "then": {
+          "op": "not",
+          "value": {
+            "name": "muted",
+            "op": "var"
+          }
+        }
+      },
+      "path": "/functions/_asterion_rust_f9b9fb846cf86e2c5c17_notify/body",
+      "rootOperation": "if",
+      "ruleDigest": "03fdcddc9ba1d843e923cd0d9a7e07f93edf969e3091de007d3fa7a454b803d8",
+      "ruleDigests": [
+        "03fdcddc9ba1d843e923cd0d9a7e07f93edf969e3091de007d3fa7a454b803d8"
+      ]
+    }
+  ],
+  "candidateFrozenBeforeHoldout": true,
+  "actualChangedOriginalSourceUnits": [
+    "src/notice.rs",
+    "src/policy.rs"
+  ],
+  "actualSourceOwnerReconstructionProofs": [
+    {
+      "actualOwnerSourceRelinkedBeforeDigest": "48580dd3f952703552c40f68884ff247743afbd2379b0f570bcb3263f22994bc",
+      "candidateOwnerSemanticDigest": "43f8f18567e80abea237399d2f1fdcfb8cfd622dbe88cf0cf04dd8896954d888",
+      "captureAvoidingNamedInputProjection": true,
+      "exactOriginalSourceOwner": {
+        "module": "crate::policy",
+        "path": "src/policy.rs",
+        "qualifiedSymbol": "_asterion_rust_1afdcc45d9c5ffb4c1da_admit",
+        "sourceSha256": "8a63b644adbde46c7d291d14bd10530b325e3baa7bb3cfeda7f771d83b0a921c",
+        "symbol": "admit"
+      },
+      "originalFormalSignaturePreserved": true,
+      "originalQualifiedSymbol": "_asterion_rust_1afdcc45d9c5ffb4c1da_admit"
+    },
+    {
+      "actualOwnerSourceRelinkedBeforeDigest": "c79859c76cf46c9e3f6bf880e99bdfbf52052abc1ae40f5285b8eded43046162",
+      "candidateOwnerSemanticDigest": "67ca2b5d38685c99bd0cca466e9dc0153934d2a42219c7d5ade29711f1d59a6a",
+      "captureAvoidingNamedInputProjection": true,
+      "exactOriginalSourceOwner": {
+        "module": "crate::notice",
+        "path": "src/notice.rs",
+        "qualifiedSymbol": "_asterion_rust_f9b9fb846cf86e2c5c17_notify",
+        "sourceSha256": "817dcbc00b29138693a55ae73d54a15529830f082c39fa5b474d78e7ce5ced42",
+        "symbol": "notify"
+      },
+      "originalFormalSignaturePreserved": true,
+      "originalQualifiedSymbol": "_asterion_rust_f9b9fb846cf86e2c5c17_notify"
+    }
+  ],
+  "wholeOriginalRustRepositoryClosureRelinked": true,
+  "exactFullCallerSemanticDigest": true,
+  "actualIndependentRustcInputCases": 256,
+  "actualIndependentOriginalPublicCallerWorkflows": 3,
+  "scope": "Native structural multi-branch algorithm acquisition and coordination in original owned Rust declaration bodies across two dependency files, exact full original caller and independently executed host outcomes. Not arbitrary source language/architecture support.",
+  "activationAuthorized": false
+}

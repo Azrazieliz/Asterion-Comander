@@ -1,0 +1,56 @@
+{
+  "schema": "asterion.control.original-open-speech-acquisition-assessment/1",
+  "officialSource": "https://openslr.org/31/",
+  "license": "CC BY 4.0",
+  "officialArchiveVerification": {
+    "train-clean-5.tar.gz": {
+      "officialMd5": "5df7d4e78065366204ca6845bb08f490",
+      "sha256": "47805806c8b15f7549f3c51bd6b7da72ec0128a34d32830c8014a88658c0292d",
+      "bytes": 332954390
+    },
+    "dev-clean-2.tar.gz": {
+      "officialMd5": "6d7ab67ac6a1d2c993d050e16d61080d",
+      "sha256": "176ec501490eced2d6c1f89f4f0ddc7dfe799e649e5322f8ba49fe3ff50c8012",
+      "bytes": 126046265
+    }
+  },
+  "chapterMetadataSha256": "2e9db25c250a143b031ca003180acfce84b364e31fbc79250e306303e6f25306",
+  "sourcePlanSha256": "1d3218fe95508886b454fce2c96b638a7e67ccb83bb4463aac015f3b9cd8a55a",
+  "sourceReceiptSha256": "34ed8ab80e0889becb574669fc119378bb94b846133362c14aa602aa5d7d3715",
+  "fitInventorySha256": "2877e35a443992cdecdea1fccf53091701acdfecae5c7c4cefab98821ca68803",
+  "separatedBeforeLabelsOrWaveformAccess": true,
+  "partitionDisjointOriginalWorkAndSpeakers": true,
+  "exactOriginalLosslessPCM16": true,
+  "partitions": {
+    "fit": {
+      "recordings": 128,
+      "speakers": 16,
+      "books": 16,
+      "librivoxProjects": 16,
+      "samples": 26400719,
+      "seconds": 1650.0449375,
+      "refused": 0
+    },
+    "calibration": {
+      "recordings": 40,
+      "speakers": 8,
+      "books": 8,
+      "librivoxProjects": 8,
+      "samples": 4442400,
+      "seconds": 277.65,
+      "refused": 0
+    },
+    "evaluation": {
+      "recordings": 40,
+      "speakers": 8,
+      "books": 8,
+      "librivoxProjects": 8,
+      "samples": 5762640,
+      "seconds": 360.165,
+      "refused": 0
+    }
+  },
+  "recognitionAcquired": false,
+  "activationAuthorized": false,
+  "externalWeights": false
+}

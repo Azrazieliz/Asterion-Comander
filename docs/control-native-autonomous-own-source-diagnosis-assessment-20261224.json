@@ -1,0 +1,235 @@
+{
+  "schema": "asterion.control.actual-native-own-source-deficiency-discovery/1",
+  "actualNativeBuild": "build18-host-only",
+  "actualOriginalFailedSynthesisReceipt": "6438476c2fc8d6942061d2f2d429b2d3551212d8efe98e099ace91e3eb244b7a",
+  "actualReplayOfExcludedStructuredFit": [
+    {
+      "actual": 5,
+      "expectedOriginalFit": 5,
+      "nativeReceipt": {
+        "independentProof": false,
+        "inputDigest": "63619e43ae157f10f3202e01b65dca5fd3e4bee9b396b92d778f691d670fc595",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 83,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "8edc4d5f4eaa59fef14b245431aa8a1d2533719bdcbadd3a0bca183b627dd1b4",
+        "stepsThisGrant": 7,
+        "totalNativeWork": 83,
+        "totalSteps": 7,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "originalFitId": "0",
+      "sourceRoot": "independent-workload-regression-0"
+    },
+    {
+      "actual": 4,
+      "expectedOriginalFit": 4,
+      "nativeReceipt": {
+        "independentProof": false,
+        "inputDigest": "c0abf6bbf0b189d56b923623624c6b97466c98ae8cbc72de80c14cfee483ccc4",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 83,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "8edc4d5f4eaa59fef14b245431aa8a1d2533719bdcbadd3a0bca183b627dd1b4",
+        "stepsThisGrant": 7,
+        "totalNativeWork": 83,
+        "totalSteps": 7,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "originalFitId": "1",
+      "sourceRoot": "independent-workload-regression-1"
+    },
+    {
+      "actual": 4,
+      "expectedOriginalFit": 4,
+      "nativeReceipt": {
+        "independentProof": false,
+        "inputDigest": "0b4e704ad3e8f81992726fc17e8e5911477d9397b4fc63119f5fb68fc13c4e44",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 83,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "8edc4d5f4eaa59fef14b245431aa8a1d2533719bdcbadd3a0bca183b627dd1b4",
+        "stepsThisGrant": 7,
+        "totalNativeWork": 83,
+        "totalSteps": 7,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "originalFitId": "2",
+      "sourceRoot": "independent-workload-regression-2"
+    },
+    {
+      "actual": 11,
+      "expectedOriginalFit": 11,
+      "nativeReceipt": {
+        "independentProof": false,
+        "inputDigest": "d3d87da1359f7fb22bfc036ac015f5f0050ae19116312c7ce6151b6e0c94403e",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 83,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "8edc4d5f4eaa59fef14b245431aa8a1d2533719bdcbadd3a0bca183b627dd1b4",
+        "stepsThisGrant": 7,
+        "totalNativeWork": 83,
+        "totalSteps": 7,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "originalFitId": "3",
+      "sourceRoot": "independent-workload-regression-3"
+    }
+  ],
+  "actualSourceDispatchDiscovered": {
+    "entry": "run",
+    "module": "behavioral_agenda",
+    "originalSourceByteSpan": [
+      18684,
+      18768
+    ],
+    "path": "native/control-intelligence/src/cognition/engineering.rs"
+  },
+  "actualSourceAdmissionGateDiscovered": {
+    "conjoinedActualOutputVerificationByteSpan": [
+      6011,
+      6136
+    ],
+    "nativeActualOriginalDecision": {
+      "input": {
+        "actual": "integer",
+        "wanted": "number"
+      },
+      "nativeExecutionReceipt": {
+        "independentProof": false,
+        "inputDigest": "2ca183cec706bb546e7847a094d954b8d7844e37c39c962601c55a8353d66f66",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 203,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "65803bc106c0007379671075a5ca8450259f64aea1ba50b86f6a85d8b5eb8052",
+        "stepsThisGrant": 17,
+        "totalNativeWork": 203,
+        "totalSteps": 17,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "output": false
+    },
+    "path": "native/control-intelligence/src/cognition/engineering/behavioral_agenda.rs",
+    "predicateCallByteSpan": [
+      5977,
+      6009
+    ],
+    "predicateOriginalArgumentSpans": [
+      [
+        5988,
+        5993
+      ],
+      [
+        5994,
+        6008
+      ]
+    ],
+    "sourceSha256": "724d9d8fbf0d5b0f528c6755aed58da9852f73941711d05df23d99074090ef55",
+    "symbol": "compatible"
+  },
+  "actualIndependentOwnedSourceReferenceDecisions": [
+    {
+      "actualDecision": {
+        "input": {
+          "actual": "integer",
+          "expected": "number"
+        },
+        "nativeExecutionReceipt": {
+          "independentProof": false,
+          "inputDigest": "2fcc60d8f53cafe5207297ebc34630ecafb83c5b8ae28b531bfb65ddb0fc4b03",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 508,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "061216d043fdc2a119ad8ef0bccc6bc3ea67d0a82945959152be6451454f69c2",
+          "stepsThisGrant": 47,
+          "totalNativeWork": 508,
+          "totalSteps": 47,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "output": true
+      },
+      "originalProgramDigest": "04c97162ecd7cd30894e4a4a7b7ce91958333a7c3827593f937b4ec0e555cc5b",
+      "originalRoleCorrespondence": {
+        "actual": "actual",
+        "wanted": "expected"
+      },
+      "sourcePath": "native/control-intelligence/src/cognition/engineering/analysis.rs",
+      "sourceSha256": "ca0ddb8ab938a3743957642b653719064950180c11a2dc46837ba8cfa094250e",
+      "sourceSymbol": "compatible"
+    },
+    {
+      "actualDecision": {
+        "input": {
+          "actual": "integer",
+          "wanted": "number"
+        },
+        "nativeExecutionReceipt": {
+          "independentProof": false,
+          "inputDigest": "2ca183cec706bb546e7847a094d954b8d7844e37c39c962601c55a8353d66f66",
+          "lifetimeAllowance": null,
+          "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+          "nativeWorkThisGrant": 508,
+          "remainingFrames": 0,
+          "revision": 1,
+          "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+          "sourceProgramDigest": "006f39dde503d6985a4182169655468ef6c17b20e36cc8efca637f4426c828b1",
+          "stepsThisGrant": 47,
+          "totalNativeWork": 508,
+          "totalSteps": 47,
+          "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+        },
+        "output": true
+      },
+      "originalProgramDigest": "c873a5e11485846298dec73ba55dd8fd9c7b0b49145b665a9de6350beaee86ab",
+      "originalRoleCorrespondence": {
+        "actual": "actual",
+        "wanted": "wanted"
+      },
+      "sourcePath": "native/control-intelligence/src/cognition/induction.rs",
+      "sourceSha256": "6c8306b09ddccce4b2e89e8409e987073d5453de42285ebf42e615e01da22b57",
+      "sourceSymbol": "compatible"
+    }
+  ],
+  "derivedRepairObjective": "When actual is \"integer\" and wanted is \"number\", compatible must return true. When actual is \"any\" and wanted is \"any\", compatible must return true. When actual is \"any\" and wanted is \"integer\", compatible must return false. When actual is \"any\" and wanted is \"number\", compatible must return false. When actual is \"integer\" and wanted is \"any\", compatible must return true. When actual is \"integer\" and wanted is \"integer\", compatible must return true. When actual is \"number\" and wanted is \"any\", compatible must return true. When actual is \"number\" and wanted is \"integer\", compatible must return false. When actual is \"number\" and wanted is \"number\", compatible must return true.",
+  "callerSuppliedDefectLocation": false,
+  "callerSuppliedRepairObjective": false,
+  "callerSuppliedTargetExpectedOutput": false,
+  "actualNativeIsolatedSourceRepair": {
+    "after": "{\n    (((wanted == \"any\") || (actual == wanted)) || ((actual == \"integer\") && (wanted == \"number\")))\n}",
+    "before": "{wanted==\"any\"||actual==wanted}",
+    "endByte": 1570,
+    "startByte": 1539
+  },
+  "exactSourceSemanticRelink": true,
+  "actualIndependentRustcTypePairs": 121,
+  "actualChangedPairs": [
+    [
+      "integer",
+      "number"
+    ]
+  ],
+  "completeKernelImprovementReplayedSeparately": "build16 original vs build17 exact native-generated source repair",
+  "qualificationScope": "native discovered actual owned behavioral synthesis admission deficiency from original failed continuation and independently executed owned source predicates; comparator predicates are distinct original source implementations in same repository, not independent human author claim; general arbitrary self-diagnosis, automatic production rebuild or activation not established",
+  "productionKernelActivated": false,
+  "autonomouslyDiagnosedExactSourceMatchesPreviouslyCompleteKernelQualifiedCandidate": true,
+  "actualAutonomouslyDiagnosedCandidateSourceSha256": "71492e749e6af2cec28941765f9a072bd6fbf5d184556f116520ee2957ceea5b",
+  "completeKernelEvidence": "Build17 compiled from exactly this source SHA, and independently admitted the structured workload composition that actual Build16 rejected. Build18 produced byte-identical source correction with no externally supplied defect or target expectation."
+}

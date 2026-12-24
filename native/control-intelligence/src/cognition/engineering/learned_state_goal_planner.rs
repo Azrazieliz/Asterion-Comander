@@ -51,22 +51,13 @@ fn goal(spec:&PlanningGoal,state:Value)->Result<Value,String>{spec.goal.lower(&s
 fn build(spec:&PlanningGoal,source:&Value)->Result<Value,String>{
  let (functions,entry)=super::super::mechanism_linker::link(source,"learned_transition")?;
  let actions=json!({"op":"input","path":"/problem/actions"});let initial=json!({"op":"input","path":"/problem/initial"});
- let start=rec(vec![("state",v("initial")),("actions",c(json!([]))),("states",json!({"op":"array","items":[v("initial")]}))]);
- let start=letv("start",start,rec(vec![("frontier",json!({"op":"array","items":[v("start")]})),("seen",json!({"op":"array","items":[v("initial")]})),("solution",iff(goal(spec,v("initial"))?,v("start"),c(Value::Null)))]));
  let call=json!({"op":"call","name":entry,"args":[rec_map(BTreeMap::from([(spec.interface.initial.clone(),g(v("node"),"state")),(spec.interface.events.clone(),json!({"op":"array","items":[v("action")]}))]))]});
  let trace=if spec.interface.trace.is_empty(){call}else{json!({"op":"get","value":call,"path":spec.interface.trace})};
- let new=rec(vec![("state",v("next")),("actions",append(g(v("node"),"actions"),v("action"))),("states",append(g(v("node"),"states"),v("next")))]);
- let acc=v("layer");let insert=letv("new",new,rec(vec![("frontier",append(g(acc.clone(),"frontier"),v("new"))),("seen",append(g(acc.clone(),"seen"),v("next"))),("solution",iff(goal(spec,v("next"))?,v("new"),g(acc.clone(),"solution")))]));
- let one=iff(cmp("ne",g(acc.clone(),"solution"),c(Value::Null)),acc.clone(),letv("next",at(trace),iff(cmp("in",v("next"),g(acc.clone(),"seen")),acc.clone(),insert)));
- let expand=fold(v("actions"),v("next_layer"),"action","layer",one);
- let round=fold(g(v("search"),"frontier"),rec(vec![("frontier",c(json!([]))),("seen",g(v("search"),"seen")),("solution",c(Value::Null))]),"node","next_layer",expand);
- let iteration=json!({"op":"iterate","stateName":"search","indexName":"ordinal","initial":start,"maximum":c(json!(spec.maximum)),"condition":and(vec![cmp("ne",len(g(v("search"),"frontier")),c(json!(0))),cmp("eq",g(v("search"),"solution"),c(Value::Null))]),"body":round});
- let solution=g(g(v("done"),"state"),"solution");let output=iff(cmp("ne",solution.clone(),c(Value::Null)),rec(vec![("status",c(json!("planned"))),("cost",len(g(solution.clone(),"actions"))),("actions",g(solution.clone(),"actions")),("states",g(solution,"states"))]),iff(cmp("eq",len(g(g(v("done"),"state"),"frontier")),c(json!(0))),status("unreachable"),status("horizon_exhausted")));
  let valid_actions=fold(v("actions"),c(json!(true)),"action_check","valid_action",and(vec![v("valid_action"),cmp("in",g(v("action_check"),&spec.interface.action_key),c(json!(spec.interface.action_values)))]));
  let allowed=and(vec![cmp("le",len(v("actions")),c(json!(16))),valid_actions]);
- let body=letv("initial",initial,letv("actions",actions,iff(allowed,letv("done",iteration,output),status("invalid"))));
- let p=program(body,&functions);analysis::pure_closed(&p)?;Ok(p)
+ super::bounded_source_search::build(initial,actions,allowed,at(trace),goal(spec,v("initial"))?,goal(spec,v("next"))?,v("action"),spec.maximum,&functions)
 }
+
 fn eval_goal(spec:&PlanningGoal,state:&Value)->Result<bool,String>{let fields=spec.interface.state.iter().filter(|(_,t)|*t=="integer").map(|(k,_)|state[k].as_i64().map(|n|(k.clone(),n)).ok_or("E_TYPE: goal state integer")).collect::<Result<BTreeMap<_,_>,_>>()?;spec.goal.eval(&fields)}
 fn source_step(spec:&PlanningGoal,source:&Value,state:&Value,event:&Value,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let input=json!(BTreeMap::from([(spec.interface.initial.clone(),state.clone()),(spec.interface.events.clone(),json!([event]))]));

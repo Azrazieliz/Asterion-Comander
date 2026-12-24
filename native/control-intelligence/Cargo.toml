@@ -3,11 +3,18 @@ name = "control-intelligence"
 version = "0.1.0"
 edition = "2021"
 build = "build.rs"
+[features]
+# The phone and normal kernel always use the full native runtime. Offline
+# acoustic acquisition can compile the exact same voice modules independently
+# rather than relinking the whole engineering and language intelligence.
+default = ["full-runtime"]
+full-runtime = ["dep:control-language-structure", "dep:jni", "dep:rustpython-parser", "dep:syn", "dep:proc-macro2", "dep:quote", "dep:num-bigint", "dep:num-rational", "dep:num-traits", "dep:unicode-normalization"]
 [lib]
 crate-type = ["rlib", "cdylib"]
 [[bin]]
 name = "control-kernel"
 path = "src/bin/control-kernel.rs"
+required-features = ["full-runtime"]
 [[bin]]
 name = "control-voice-prepare"
 path = "src/bin/control-voice-prepare.rs"
@@ -21,24 +28,24 @@ path = "src/bin/control-voice-score.rs"
 name = "control-voice-calibrate"
 path = "src/bin/control-voice-calibrate.rs"
 [dependencies]
-control-language-structure = { path = "../control-language-structure" }
+control-language-structure = { path = "../control-language-structure", optional = true }
 asterion-store = { path = "../../shared/asterion-files/native" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
-num-bigint = "0.4"
-num-rational = "0.4"
-num-traits = "0.2"
+num-bigint = { version = "0.4", optional = true }
+num-rational = { version = "0.4", optional = true }
+num-traits = { version = "0.2", optional = true }
 tempfile = "3"
 getrandom = "=0.3.4"
-jni = { version = "0.21", default-features = false }
+jni = { version = "0.21", default-features = false, optional = true }
 fs2 = "0.4"
 ed25519-dalek = "=2.2.0"
-rustpython-parser = { version = "=0.4.0", default-features = false, features = ["num-bigint", "location"] }
-unicode-normalization = "=0.1.26"
-syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit", "visit-mut"] }
-proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
-quote = "=1.0.47"
+rustpython-parser = { version = "=0.4.0", default-features = false, features = ["num-bigint", "location"], optional = true }
+unicode-normalization = { version = "=0.1.26", optional = true }
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit", "visit-mut"], optional = true }
+proc-macro2 = { version = "=1.0.107", features = ["span-locations"], optional = true }
+quote = { version = "=1.0.47", optional = true }
 [build-dependencies]
 sha2 = "0.10"
 [profile.dev]

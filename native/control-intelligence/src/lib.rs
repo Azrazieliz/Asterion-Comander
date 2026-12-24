@@ -1,19 +1,29 @@
 //! Control-specific mechanisms composed with the immutable shared WP09 runtime.
 //! Typed computation is not general language or intelligence qualification.
+#[cfg(feature = "full-runtime")]
 pub mod foundation;
+#[cfg(feature = "full-runtime")]
 mod character;
+#[cfg(feature = "full-runtime")]
 pub mod reasoning;
+#[cfg(feature = "full-runtime")]
 pub mod evolution;
+#[cfg(feature = "full-runtime")]
 pub mod cognition;
 pub mod voice;
+#[cfg(all(target_os = "android", not(feature = "full-runtime")))]
+compile_error!("Android Control requires the full native runtime");
 use serde_json::{json, Value};
 /// Public requests cannot introduce continuation state. A content digest detects
 /// changed bytes but does not authenticate a candidate-created proof or result.
+#[cfg(feature = "full-runtime")]
 pub fn dispatch(request:Value)->Result<Value,String>{dispatch_with_authority(request,false)}
 /// Trusted host entry for freshly produced or authenticated retained continuations.
 /// The host must not route a caller-supplied checkpoint here merely because the
 /// caller put it in a durable task. Authority is outside the request JSON.
+#[cfg(feature = "full-runtime")]
 pub fn dispatch_host(request:Value)->Result<Value,String>{dispatch_with_authority(request,true)}
+#[cfg(feature = "full-runtime")]
 fn dispatch_with_authority(mut request: Value, host_continuation:bool) -> Result<Value, String> {
     if !request.is_object() { return Err("E_TYPE: computation request object required".into()); }
     if request.get("operation").is_none() {
@@ -73,6 +83,7 @@ pub fn invoke_acoustic_fit_host_json(input:&str)->String{
     match outcome{Ok(Ok(result))=>json!({"ok":true,"result":result}),Ok(Err(error))=>json!({"ok":false,"error":error}),
         Err(_)=>json!({"ok":false,"error":"E_INTERNAL: contained native acoustic fitting failure"})}.to_string()
 }
+#[cfg(feature = "full-runtime")]
 #[no_mangle]
 pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invokeVoiceHost(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, request: jni::objects::JString,
@@ -81,9 +92,12 @@ pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invokeVoice
     match env.new_string(invoke_voice_host_json(&input)) { Ok(reply) => reply.into_raw(), Err(_) => std::ptr::null_mut() }
 }
 /// A failure envelope never falls back to another intelligence or a fabricated result.
+#[cfg(feature = "full-runtime")]
 pub fn invoke_json(input:&str)->String{invoke_with_authority(input,false)}
 /// The same failure envelope through the separately authorized host boundary.
+#[cfg(feature = "full-runtime")]
 pub fn invoke_host_json(input:&str)->String{invoke_with_authority(input,true)}
+#[cfg(feature = "full-runtime")]
 fn invoke_with_authority(input: &str, host_continuation:bool) -> String {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let value: Value = serde_json::from_str(input).map_err(|e| format!("E_SYNTAX: {e}"))?;
@@ -96,6 +110,7 @@ fn invoke_with_authority(input: &str, host_continuation:bool) -> String {
     };
     envelope.to_string()
 }
+#[cfg(feature = "full-runtime")]
 #[no_mangle]
 pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invoke(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, request: jni::objects::JString,
@@ -105,6 +120,7 @@ pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invoke(
 }
 /// Invoked only by the package-private host bridge after encrypted-task or live
 /// transient continuation provenance has been established by trusted Java code.
+#[cfg(feature = "full-runtime")]
 #[no_mangle]
 pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invokeAuthenticatedContinuation(
     mut env: jni::JNIEnv, _class: jni::objects::JClass, request: jni::objects::JString,
@@ -113,7 +129,7 @@ pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invokeAuthe
     match env.new_string(invoke_host_json(&input)) {Ok(reply) => reply.into_raw(),Err(_) => std::ptr::null_mut()}
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full-runtime"))]
 mod tests {
     use super::*;
     #[test] fn malformed_and_unknown_calls_fail_explicitly() {

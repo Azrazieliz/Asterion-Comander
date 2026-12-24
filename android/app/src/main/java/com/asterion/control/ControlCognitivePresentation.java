@@ -438,6 +438,16 @@ public final class ControlCognitivePresentation {
                     "asterion.control.source-backed-social-act/1".equals(speech.opt("schema"))&&
                     meaning.optString("speechAct").equals(speech.optString("speechAct"))&&speech.optJSONObject("sourceEvidence")!=null&&
                     Boolean.FALSE.equals(speech.opt("worldFactsAsserted"))&&Boolean.FALSE.equals(speech.opt("externalEffectsAuthorized"));
+            }else if(noEffects&&"visual-page-translation-completed-pass".equals(status)){
+                JSONArray operands=meaning.optJSONArray("operandSources"),rows=answers.optJSONArray("lineResults");String source=answers.optString("sourceRoot");boolean matched=false,all=true;
+                if(operands!=null)for(int i=0;i<operands.length();i++)matched|=source.equals(operands.optString(i));
+                verified=matched&&source.startsWith("reviewed-image:")&&"translate-visible-page".equals(meaning.opt("act"))&&
+                    "asterion.control.visual-page-translation/1".equals(answers.opt("schema"))&&rows!=null&&rows.length()>0&&Boolean.FALSE.equals(answers.opt("sourceAssertionsEstablished"));
+                if(verified)for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i),line=row==null?null:row.optJSONObject("source");JSONArray ids=line==null?null:line.optJSONArray("sourceFactIds");
+                    verified&=line!=null&&source.equals(line.optString("sourceRoot"))&&ids!=null&&ids.length()==3&&line.optJSONArray("bounds")!=null&&!line.optString("originalText").isBlank();
+                    if(row==null||!Boolean.TRUE.equals(row.opt("semanticTransfer")))all=false;else verified&="translated".equals(row.opt("status"))&&!row.optString("translation").isBlank()&&Boolean.TRUE.equals(line.opt("fullyAdmitted"));
+                }
+                verified&=Boolean.valueOf(all).equals(answers.opt("fullPageTranslationEstablished"));
             }else if(noEffects&&"visual-topology-hypothesis".equals(status)){
                 JSONObject graph=answers.optJSONObject("visualTopology");
                 verified=graph!=null&&"source-visual-topology-query".equals(meaning.opt("act"))&&
@@ -720,8 +730,18 @@ public final class ControlCognitivePresentation {
             if("capability-inventory".equals(status)&&answer!=null&&meaning!=null&&"invoke".equals(meaning.opt("act"))&&
                 plan!=null&&"catalog".equals(plan.opt("kind"))&&"capabilities".equals(plan.opt("resource"))&&noEffects&&
                 Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))&&Boolean.FALSE.equals(answers.opt("independentlyQualified"))&&
-                answers.opt("observedAtMs") instanceof Number)
-                return new Reply(answer,"completed");
+                answers.opt("observedAtMs") instanceof Number){
+                JSONObject current=answers.optJSONObject("operationalSelfEvidence");
+                if(current==null)return new Reply(answer,"completed");
+                JSONObject model=current.optJSONObject("model");
+                if("asterion.control.operational-self-answer/1".equals(current.opt("schema"))&&
+                    "answered-from-observed-operational-evidence".equals(current.opt("state"))&&model!=null&&
+                    "asterion.control.operational-self-model/1".equals(model.opt("schema"))&&model.optString("snapshotDigest").matches("[a-f0-9]{64}")&&
+                    Boolean.FALSE.equals(current.opt("sensorCaptured"))&&Boolean.FALSE.equals(current.opt("externalEffectsAuthorized"))&&
+                    Boolean.FALSE.equals(current.opt("generalIntelligenceQualificationEstablished"))&&answer.equals(current.optString("answer")))
+                    return new Reply(answer,"completed");
+                return new Reply("The current operational evidence could not be verified.","unresolved");
+            }
             if(("supported".equals(status)||"refuted".equals(status)||"formal-computed".equals(status)||"learning-updated".equals(status)||"provider-observation".equals(status)||"catalog".equals(status)||("verified-execution".equals(status)&&Boolean.TRUE.equals(result.opt("verified"))))&&
                 answer!=null)return completedQueryReply(envelope,result,answers,answer,historyOff);
             message="No complete answer was established.";

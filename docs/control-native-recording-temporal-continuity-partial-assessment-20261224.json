@@ -1,0 +1,537 @@
+{
+  "actualLosslessDecodedVideoFrames": 12,
+  "actualNativePairsCompared": 11,
+  "sourceQualifiedMultiPairTracks": 1,
+  "originalIndependentObjects": 2,
+  "partialQualification": true,
+  "secondObjectLongContinuityNotEstablished": true,
+  "graph": {
+    "multiPairTrackCount": 1,
+    "physicalIdentityEstablished": false,
+    "schema": "asterion.control.temporal-visual-continuity-graph/1",
+    "semanticWorldEventEstablished": false,
+    "sourceLinks": [
+      {
+        "extentAndAppearanceSupport": 0.9466666666666667,
+        "matchedDistinctivePatchCenters": 5,
+        "nextCandidateIndex": 1,
+        "physicalIdentityEstablished": false,
+        "previousCandidateIndex": 0,
+        "sharedFrameOrdinal": 1,
+        "sharedPatchFraction": 1.0,
+        "sharedRasterSha256": "07f0dd4f6b8c96a50e8f4b378081a09d088a2240330ef118e210a30d0b2c9ecd",
+        "trackIndex": 0
+      },
+      {
+        "extentAndAppearanceSupport": 0.95,
+        "matchedDistinctivePatchCenters": 4,
+        "nextCandidateIndex": 0,
+        "physicalIdentityEstablished": false,
+        "previousCandidateIndex": 1,
+        "sharedFrameOrdinal": 2,
+        "sharedPatchFraction": 0.8,
+        "sharedRasterSha256": "69620649fff327f4381e2d4144e32f692bd9287178e30bb9e96cdd5508d88851",
+        "trackIndex": 0
+      },
+      {
+        "extentAndAppearanceSupport": 0.95,
+        "matchedDistinctivePatchCenters": 4,
+        "nextCandidateIndex": 0,
+        "physicalIdentityEstablished": false,
+        "previousCandidateIndex": 0,
+        "sharedFrameOrdinal": 3,
+        "sharedPatchFraction": 0.8,
+        "sharedRasterSha256": "21db20bfdffeb7d97e5101e6b29734c5b0b7eb4bd2e071c347bb61ee0d33116c",
+        "trackIndex": 0
+      },
+      {
+        "extentAndAppearanceSupport": 0.95,
+        "matchedDistinctivePatchCenters": 4,
+        "nextCandidateIndex": 1,
+        "physicalIdentityEstablished": false,
+        "previousCandidateIndex": 0,
+        "sharedFrameOrdinal": 4,
+        "sharedPatchFraction": 0.6666666666666666,
+        "sharedRasterSha256": "011ce897c790adc2f63c475a28d351ee0ae6d949a25211d83eb3889a7b52a4ae",
+        "trackIndex": 0
+      },
+      {
+        "extentAndAppearanceSupport": 0.95,
+        "matchedDistinctivePatchCenters": 6,
+        "nextCandidateIndex": 0,
+        "physicalIdentityEstablished": false,
+        "previousCandidateIndex": 1,
+        "sharedFrameOrdinal": 5,
+        "sharedPatchFraction": 1.0,
+        "sharedRasterSha256": "4109a06afd07beccdba8e3c4f64f33c5817cc0469565a8fa4581a96e84d2d325",
+        "trackIndex": 0
+      },
+      {
+        "extentAndAppearanceSupport": 0.7760869565217392,
+        "matchedDistinctivePatchCenters": 6,
+        "nextCandidateIndex": 0,
+        "physicalIdentityEstablished": false,
+        "previousCandidateIndex": 0,
+        "sharedFrameOrdinal": 6,
+        "sharedPatchFraction": 0.8571428571428571,
+        "sharedRasterSha256": "011ce897c790adc2f63c475a28d351ee0ae6d949a25211d83eb3889a7b52a4ae",
+        "trackIndex": 0
+      },
+      {
+        "extentAndAppearanceSupport": 0.8195652173913043,
+        "matchedDistinctivePatchCenters": 5,
+        "nextCandidateIndex": 0,
+        "physicalIdentityEstablished": false,
+        "previousCandidateIndex": 0,
+        "sharedFrameOrdinal": 7,
+        "sharedPatchFraction": 0.8333333333333334,
+        "sharedRasterSha256": "21db20bfdffeb7d97e5101e6b29734c5b0b7eb4bd2e071c347bb61ee0d33116c",
+        "trackIndex": 0
+      },
+      {
+        "extentAndAppearanceSupport": 0.8195652173913043,
+        "matchedDistinctivePatchCenters": 5,
+        "nextCandidateIndex": 0,
+        "physicalIdentityEstablished": false,
+        "previousCandidateIndex": 0,
+        "sharedFrameOrdinal": 8,
+        "sharedPatchFraction": 0.8333333333333334,
+        "sharedRasterSha256": "69620649fff327f4381e2d4144e32f692bd9287178e30bb9e96cdd5508d88851",
+        "trackIndex": 0
+      },
+      {
+        "extentAndAppearanceSupport": 0.7760869565217392,
+        "matchedDistinctivePatchCenters": 5,
+        "nextCandidateIndex": 1,
+        "physicalIdentityEstablished": false,
+        "previousCandidateIndex": 0,
+        "sharedFrameOrdinal": 9,
+        "sharedPatchFraction": 0.8333333333333334,
+        "sharedRasterSha256": "07f0dd4f6b8c96a50e8f4b378081a09d088a2240330ef118e210a30d0b2c9ecd",
+        "trackIndex": 0
+      },
+      {
+        "extentAndAppearanceSupport": 0.95,
+        "matchedDistinctivePatchCenters": 3,
+        "nextCandidateIndex": 0,
+        "physicalIdentityEstablished": false,
+        "previousCandidateIndex": 1,
+        "sharedFrameOrdinal": 10,
+        "sharedPatchFraction": 0.6,
+        "sharedRasterSha256": "f65bde30586623768063d7860d0119ce6778fb273c1731e8beb4c616d4b5b25c",
+        "trackIndex": 0
+      }
+    ],
+    "trackCount": 4,
+    "tracks": [
+      {
+        "actualTimeOrSpeedEstablished": false,
+        "firstOrdinal": 0,
+        "lastOrdinal": 11,
+        "multiPairContinuitySupported": true,
+        "normalizedResidualDisplacement": [
+          0.03571428571428571,
+          0.0
+        ],
+        "normalizedResidualPathLength": 0.39285714285714274,
+        "observedDirectionReversals": 1,
+        "physicalIdentityEstablished": false,
+        "segments": [
+          {
+            "afterBounds": [
+              0.7232142857142857,
+              0.5952380952380952,
+              0.8660714285714286,
+              0.8690476190476191
+            ],
+            "beforeBounds": [
+              0.7589285714285714,
+              0.5952380952380952,
+              0.9017857142857143,
+              0.8690476190476191
+            ],
+            "candidateIndex": 0,
+            "distinctivePatchCount": 5,
+            "firstOrdinal": 0,
+            "firstRasterSha256": "f65bde30586623768063d7860d0119ce6778fb273c1731e8beb4c616d4b5b25c",
+            "normalizedResidualMovement": [
+              -0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 1,
+            "secondRasterSha256": "07f0dd4f6b8c96a50e8f4b378081a09d088a2240330ef118e210a30d0b2c9ecd"
+          },
+          {
+            "afterBounds": [
+              0.6607142857142857,
+              0.5952380952380952,
+              0.8660714285714286,
+              0.8690476190476191
+            ],
+            "beforeBounds": [
+              0.6964285714285714,
+              0.5952380952380952,
+              0.9017857142857143,
+              0.8690476190476191
+            ],
+            "candidateIndex": 1,
+            "distinctivePatchCount": 7,
+            "firstOrdinal": 1,
+            "firstRasterSha256": "07f0dd4f6b8c96a50e8f4b378081a09d088a2240330ef118e210a30d0b2c9ecd",
+            "normalizedResidualMovement": [
+              -0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 2,
+            "secondRasterSha256": "69620649fff327f4381e2d4144e32f692bd9287178e30bb9e96cdd5508d88851"
+          },
+          {
+            "afterBounds": [
+              0.6607142857142857,
+              0.5952380952380952,
+              0.8035714285714286,
+              0.8690476190476191
+            ],
+            "beforeBounds": [
+              0.6964285714285714,
+              0.5952380952380952,
+              0.8392857142857143,
+              0.8690476190476191
+            ],
+            "candidateIndex": 0,
+            "distinctivePatchCount": 5,
+            "firstOrdinal": 2,
+            "firstRasterSha256": "69620649fff327f4381e2d4144e32f692bd9287178e30bb9e96cdd5508d88851",
+            "normalizedResidualMovement": [
+              -0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 3,
+            "secondRasterSha256": "21db20bfdffeb7d97e5101e6b29734c5b0b7eb4bd2e071c347bb61ee0d33116c"
+          },
+          {
+            "afterBounds": [
+              0.5982142857142857,
+              0.5952380952380952,
+              0.8035714285714286,
+              0.8690476190476191
+            ],
+            "beforeBounds": [
+              0.6339285714285714,
+              0.5952380952380952,
+              0.8392857142857143,
+              0.8690476190476191
+            ],
+            "candidateIndex": 0,
+            "distinctivePatchCount": 6,
+            "firstOrdinal": 3,
+            "firstRasterSha256": "21db20bfdffeb7d97e5101e6b29734c5b0b7eb4bd2e071c347bb61ee0d33116c",
+            "normalizedResidualMovement": [
+              -0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 4,
+            "secondRasterSha256": "011ce897c790adc2f63c475a28d351ee0ae6d949a25211d83eb3889a7b52a4ae"
+          },
+          {
+            "afterBounds": [
+              0.5982142857142857,
+              0.5952380952380952,
+              0.7410714285714286,
+              0.8690476190476191
+            ],
+            "beforeBounds": [
+              0.6339285714285714,
+              0.5952380952380952,
+              0.7767857142857143,
+              0.8690476190476191
+            ],
+            "candidateIndex": 1,
+            "distinctivePatchCount": 6,
+            "firstOrdinal": 4,
+            "firstRasterSha256": "011ce897c790adc2f63c475a28d351ee0ae6d949a25211d83eb3889a7b52a4ae",
+            "normalizedResidualMovement": [
+              -0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 5,
+            "secondRasterSha256": "4109a06afd07beccdba8e3c4f64f33c5817cc0469565a8fa4581a96e84d2d325"
+          },
+          {
+            "afterBounds": [
+              0.6071428571428571,
+              0.5952380952380952,
+              0.8125,
+              0.8690476190476191
+            ],
+            "beforeBounds": [
+              0.5714285714285714,
+              0.5952380952380952,
+              0.7767857142857143,
+              0.8690476190476191
+            ],
+            "candidateIndex": 0,
+            "distinctivePatchCount": 8,
+            "firstOrdinal": 5,
+            "firstRasterSha256": "4109a06afd07beccdba8e3c4f64f33c5817cc0469565a8fa4581a96e84d2d325",
+            "normalizedResidualMovement": [
+              0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 6,
+            "secondRasterSha256": "011ce897c790adc2f63c475a28d351ee0ae6d949a25211d83eb3889a7b52a4ae"
+          },
+          {
+            "afterBounds": [
+              0.6071428571428571,
+              0.5952380952380952,
+              0.8125,
+              0.8690476190476191
+            ],
+            "beforeBounds": [
+              0.5714285714285714,
+              0.5952380952380952,
+              0.7767857142857143,
+              0.8690476190476191
+            ],
+            "candidateIndex": 0,
+            "distinctivePatchCount": 7,
+            "firstOrdinal": 6,
+            "firstRasterSha256": "011ce897c790adc2f63c475a28d351ee0ae6d949a25211d83eb3889a7b52a4ae",
+            "normalizedResidualMovement": [
+              0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 7,
+            "secondRasterSha256": "21db20bfdffeb7d97e5101e6b29734c5b0b7eb4bd2e071c347bb61ee0d33116c"
+          },
+          {
+            "afterBounds": [
+              0.6696428571428571,
+              0.5952380952380952,
+              0.875,
+              0.8690476190476191
+            ],
+            "beforeBounds": [
+              0.6339285714285714,
+              0.5952380952380952,
+              0.8392857142857143,
+              0.8690476190476191
+            ],
+            "candidateIndex": 0,
+            "distinctivePatchCount": 6,
+            "firstOrdinal": 7,
+            "firstRasterSha256": "21db20bfdffeb7d97e5101e6b29734c5b0b7eb4bd2e071c347bb61ee0d33116c",
+            "normalizedResidualMovement": [
+              0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 8,
+            "secondRasterSha256": "69620649fff327f4381e2d4144e32f692bd9287178e30bb9e96cdd5508d88851"
+          },
+          {
+            "afterBounds": [
+              0.7321428571428571,
+              0.5952380952380952,
+              0.9375,
+              0.8690476190476191
+            ],
+            "beforeBounds": [
+              0.6964285714285714,
+              0.5952380952380952,
+              0.9017857142857143,
+              0.8690476190476191
+            ],
+            "candidateIndex": 0,
+            "distinctivePatchCount": 7,
+            "firstOrdinal": 8,
+            "firstRasterSha256": "69620649fff327f4381e2d4144e32f692bd9287178e30bb9e96cdd5508d88851",
+            "normalizedResidualMovement": [
+              0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 9,
+            "secondRasterSha256": "07f0dd4f6b8c96a50e8f4b378081a09d088a2240330ef118e210a30d0b2c9ecd"
+          },
+          {
+            "afterBounds": [
+              0.7321428571428571,
+              0.5952380952380952,
+              0.9375,
+              0.8690476190476191
+            ],
+            "beforeBounds": [
+              0.6964285714285714,
+              0.5952380952380952,
+              0.9017857142857143,
+              0.8690476190476191
+            ],
+            "candidateIndex": 1,
+            "distinctivePatchCount": 6,
+            "firstOrdinal": 9,
+            "firstRasterSha256": "07f0dd4f6b8c96a50e8f4b378081a09d088a2240330ef118e210a30d0b2c9ecd",
+            "normalizedResidualMovement": [
+              0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 10,
+            "secondRasterSha256": "f65bde30586623768063d7860d0119ce6778fb273c1731e8beb4c616d4b5b25c"
+          },
+          {
+            "afterBounds": [
+              0.7946428571428571,
+              0.5952380952380952,
+              0.9375,
+              0.8690476190476191
+            ],
+            "beforeBounds": [
+              0.7589285714285714,
+              0.5952380952380952,
+              0.9017857142857143,
+              0.8690476190476191
+            ],
+            "candidateIndex": 0,
+            "distinctivePatchCount": 5,
+            "firstOrdinal": 10,
+            "firstRasterSha256": "f65bde30586623768063d7860d0119ce6778fb273c1731e8beb4c616d4b5b25c",
+            "normalizedResidualMovement": [
+              0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 11,
+            "secondRasterSha256": "21e95fcd28bfc843613a85cae28f1c084dfef6693d47962b5c74cc66f7edfa2e"
+          }
+        ],
+        "sourcePairCount": 11,
+        "trackIndex": 0
+      },
+      {
+        "actualTimeOrSpeedEstablished": false,
+        "firstOrdinal": 1,
+        "lastOrdinal": 2,
+        "multiPairContinuitySupported": false,
+        "normalizedResidualDisplacement": [
+          0.044642857142857144,
+          0.0
+        ],
+        "normalizedResidualPathLength": 0.044642857142857144,
+        "observedDirectionReversals": 0,
+        "physicalIdentityEstablished": false,
+        "segments": [
+          {
+            "afterBounds": [
+              0.24107142857142858,
+              0.09523809523809523,
+              0.32142857142857145,
+              0.2857142857142857
+            ],
+            "beforeBounds": [
+              0.19642857142857142,
+              0.09523809523809523,
+              0.2767857142857143,
+              0.2857142857142857
+            ],
+            "candidateIndex": 0,
+            "distinctivePatchCount": 2,
+            "firstOrdinal": 1,
+            "firstRasterSha256": "07f0dd4f6b8c96a50e8f4b378081a09d088a2240330ef118e210a30d0b2c9ecd",
+            "normalizedResidualMovement": [
+              0.044642857142857144,
+              0.0
+            ],
+            "secondOrdinal": 2,
+            "secondRasterSha256": "69620649fff327f4381e2d4144e32f692bd9287178e30bb9e96cdd5508d88851"
+          }
+        ],
+        "sourcePairCount": 1,
+        "trackIndex": 1
+      },
+      {
+        "actualTimeOrSpeedEstablished": false,
+        "firstOrdinal": 4,
+        "lastOrdinal": 5,
+        "multiPairContinuitySupported": false,
+        "normalizedResidualDisplacement": [
+          0.03571428571428571,
+          0.0
+        ],
+        "normalizedResidualPathLength": 0.03571428571428571,
+        "observedDirectionReversals": 0,
+        "physicalIdentityEstablished": false,
+        "segments": [
+          {
+            "afterBounds": [
+              0.35714285714285715,
+              0.09523809523809523,
+              0.5,
+              0.2857142857142857
+            ],
+            "beforeBounds": [
+              0.32142857142857145,
+              0.09523809523809523,
+              0.4642857142857143,
+              0.2857142857142857
+            ],
+            "candidateIndex": 0,
+            "distinctivePatchCount": 2,
+            "firstOrdinal": 4,
+            "firstRasterSha256": "011ce897c790adc2f63c475a28d351ee0ae6d949a25211d83eb3889a7b52a4ae",
+            "normalizedResidualMovement": [
+              0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 5,
+            "secondRasterSha256": "4109a06afd07beccdba8e3c4f64f33c5817cc0469565a8fa4581a96e84d2d325"
+          }
+        ],
+        "sourcePairCount": 1,
+        "trackIndex": 2
+      },
+      {
+        "actualTimeOrSpeedEstablished": false,
+        "firstOrdinal": 9,
+        "lastOrdinal": 10,
+        "multiPairContinuitySupported": false,
+        "normalizedResidualDisplacement": [
+          -0.03571428571428571,
+          0.0
+        ],
+        "normalizedResidualPathLength": 0.03571428571428571,
+        "observedDirectionReversals": 0,
+        "physicalIdentityEstablished": false,
+        "segments": [
+          {
+            "afterBounds": [
+              0.16071428571428573,
+              0.09523809523809523,
+              0.24107142857142858,
+              0.2857142857142857
+            ],
+            "beforeBounds": [
+              0.19642857142857142,
+              0.09523809523809523,
+              0.2767857142857143,
+              0.2857142857142857
+            ],
+            "candidateIndex": 0,
+            "distinctivePatchCount": 2,
+            "firstOrdinal": 9,
+            "firstRasterSha256": "07f0dd4f6b8c96a50e8f4b378081a09d088a2240330ef118e210a30d0b2c9ecd",
+            "normalizedResidualMovement": [
+              -0.03571428571428571,
+              0.0
+            ],
+            "secondOrdinal": 10,
+            "secondRasterSha256": "f65bde30586623768063d7860d0119ce6778fb273c1731e8beb4c616d4b5b25c"
+          }
+        ],
+        "sourcePairCount": 1,
+        "trackIndex": 3
+      }
+    ],
+    "unresolvedCompetingLinks": []
+  },
+  "finalVideoUnderstandingQualified": false,
+  "physicalAndroidExecution": false,
+  "additionalQualificationPending": "Independent second moving object did not establish a continuous track. Later region refinement and compact stream are source candidates only."
+}

@@ -1,0 +1,101 @@
+{
+  "schema": "asterion.control.actual-native-structured-output-source-induction/1",
+  "actualNativeBuild": "build18-host-only",
+  "actualOriginalSourceRelativeObservations": 58,
+  "actualFitOnlyOutputRelationSourceCount": 366,
+  "actualFitOnlyPairedSourceCount": 37,
+  "nativeInducedApplicableCondition": {
+    "args": [
+      {
+        "op": "input",
+        "path": "/available"
+      },
+      {
+        "items": [
+          {
+            "op": "input",
+            "path": "/required"
+          }
+        ],
+        "op": "array"
+      }
+    ],
+    "op": "compare",
+    "operator": "in"
+  },
+  "nativeInducedStructuredOutputExpression": {
+    "fields": {
+      "audit": {
+        "items": [
+          {
+            "op": "input",
+            "path": "/verified"
+          },
+          {
+            "op": "input",
+            "path": "/blocked"
+          }
+        ],
+        "op": "array"
+      },
+      "owner": {
+        "op": "input",
+        "path": "/owner"
+      },
+      "request": {
+        "op": "input",
+        "path": "/required"
+      },
+      "state": {
+        "condition": {
+          "args": [
+            {
+              "op": "input",
+              "path": "/blocked"
+            },
+            {
+              "items": [
+                {
+                  "op": "input",
+                  "path": "/verified"
+                }
+              ],
+              "op": "array"
+            }
+          ],
+          "op": "compare",
+          "operator": "in"
+        },
+        "else": {
+          "condition": {
+            "op": "input",
+            "path": "/blocked"
+          },
+          "else": {
+            "op": "const",
+            "value": "ready"
+          },
+          "op": "if",
+          "then": {
+            "op": "const",
+            "value": "pending"
+          }
+        },
+        "op": "if",
+        "then": {
+          "op": "const",
+          "value": "pending"
+        }
+      }
+    },
+    "op": "record"
+  },
+  "targetLiteralOutputSupplied": false,
+  "targetOutputStructureSupplied": false,
+  "selectionFinalReadDuringInduction": false,
+  "actualIndependentSourceRelink": true,
+  "actualHostCompilerOutput": "588 independent Rust structured outputs verified\n",
+  "actualIndependentRustcCases": 588,
+  "scope": "Native derived full nested JSON source representation and input-conditioned values from paired original observed behavior plus correctly observed neighboring original fit source behavior. Actual native and source host execution established, not arbitrary domain intelligence.",
+  "activationAuthorized": false
+}

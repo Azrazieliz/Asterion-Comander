@@ -2896,12 +2896,14 @@ public final class ControlCognitionRuntime {
             if(owner!=null&&conversation.equals(owner.optString("conversation_id"))&&
                 project.equals(owner.optString("project","General")))scoped.put(task);
         }
-        return new JSONObject().put("schema","asterion.control.capability-inventory/1")
+        JSONObject inventory=new JSONObject().put("schema","asterion.control.capability-inventory/1")
             .put("runtimeLoaded",NativeControlKernel.available())
             .put("observedAtMs",System.currentTimeMillis())
             .put("capabilities",capabilities(new JSONObject(),new JSONObject().put("tasks",scoped)))
             .put("localWorkCapabilities",ControlReviewedLocalWork.descriptors())
             .put("independentlyQualified",false).put("externalEffectsAuthorized",false);
+        try{inventory.put("operationalObservation",ControlOperationalSnapshot.capture(app,inventory,health,scoped,project,conversation,this::execute));}catch(Exception unavailable){inventory.put("operationalObservation",JSONObject.NULL);}
+        return inventory;
     }
     private JSONArray capabilities(JSONObject state,JSONObject work)throws Exception{
         JSONArray out=new JSONArray();for(String[] row:new String[][]{{"reasoning.solve_linear","Exact linear constraints"},{"reasoning.deduce","Evidence and proof checking"},

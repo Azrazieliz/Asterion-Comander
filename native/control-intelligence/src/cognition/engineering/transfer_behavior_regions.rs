@@ -72,7 +72,7 @@ fn regions(terms:&[Term],negative:&BTreeSet<usize>,seed:usize,work:&mut usize,ca
 /// Return several frozen structural proposals ranked by exact observed fit
 /// support and minimum predicate size. No selection/final observation is read.
 pub(super) fn derive(program:&Value,binding:&Value,report:&Value,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
- if binding["schema"]!="asterion.control.rust-source-binding/1"||binding["returnProjection"]!="boolean"||program["functions"].as_object().is_none_or(|v|!v.is_empty()){return Ok(vec![]);}
+ if binding["schema"]!="asterion.control.rust-source-binding/1"||binding["returnProjection"]!="boolean"{return Ok(vec![]);}
  if resident_bytes(report)?.saturating_mul(8)>memory{return Err("E_RESOURCE: observed correction-region induction admission".into());}
  let Some(fields)=binding["originalDeclaredValueSignature"]["parameters"].as_object()else{return Ok(vec![]);};if fields.is_empty()||fields.len()>12{return Ok(vec![]);}
  let fields=fields.iter().filter_map(|(name,ty)|Some((name.clone(),ty.as_str()?.to_owned()))).collect::<BTreeMap<_,_>>();if fields.keys().any(|v|v.contains('/')||v.contains('~')){return Ok(vec![]);}

@@ -77,6 +77,9 @@ mod symbolic_transducer_invention;
 mod declarative_transition_invention;
 mod protocol_goal_planner;
 mod transfer_behavior_regions;
+mod self_source_diagnosis;
+mod rust_structural_source;
+mod transfer_value_regions;
 mod relational_fixed_point_invention;
 mod declarative_interval_optimizer;
 mod incremental_product;
@@ -152,6 +155,7 @@ pub(crate) fn probe_event_project(original:&str,root:&str,projects:&Value)->Resu
 pub(crate) fn probe_project_dataflow(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{project_dataflow::probe(original,root,projects)}
 pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
 pub(crate) fn probe_protocol_goal_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{protocol_goal_planner::probe(original,root,projects)}
+pub(crate) fn probe_multi_skill_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{declarative_transition_invention::probe_multi_skill_planning(original,root,projects)}
 pub(crate) fn probe_learned_state_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{declarative_transition_invention::probe_learned_state_planning(original,root,projects)}
 pub(crate) fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if let Some(contract)=declarative_transition_invention::probe_planning(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.minimum-cost-planning","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
@@ -301,6 +305,10 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.repair_workflow" => repository_workflow::run(request,cancel),
         "cognition.engineering.repository.execute_workflow" => repository_execution::run(request,cancel),
         "cognition.engineering.repository.contracts" => repository_contracts::run(request,cancel),
+        "cognition.engineering.repository.probe_behavior" if request["observeSourceBehavior"]==true => {
+            if request["diagnoseOnly"]!=true||request.get("entries").is_some(){Err("E_SCOPE: broad source observation requires read-only autonomous entry discovery".into())}
+            else{repository_autodiscovery::run(request,cancel)}
+        },
         "cognition.engineering.repository.probe_behavior" => repository_probes::run(request,cancel),
         "cognition.engineering.repository.role_fit" | "cognition.engineering.repository.role_assess" => source_role_learning::execute(request,cancel),
         "cognition.engineering.repository.behavioral_compiler_assess" => repository_behavioral_compiler::assess(request,cancel),
@@ -332,6 +340,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.project.relational-fixed-point" => relational_fixed_point_invention::construct(request,cancel),
         "cognition.engineering.project.minimum-cost-planning" => declarative_transition_invention::construct_planning(request,cancel),
         "cognition.engineering.project.protocol-goal-planning" => protocol_goal_planner::construct(request,cancel),
+        "cognition.engineering.project.multi-skill-goal-planning" => declarative_transition_invention::construct_multi_skill_planning(request,cancel),
+        "cognition.engineering.self.source_repair" => self_source_diagnosis::run(request,cancel),
         "cognition.engineering.project.learned-state-goal-planning" => declarative_transition_invention::construct_learned_state_planning(request,cancel),
         "cognition.engineering.project.declarative-transition" => declarative_transition_invention::construct(request,cancel),
         "cognition.engineering.project.integrated-product" => integrated_product::construct(request,cancel),

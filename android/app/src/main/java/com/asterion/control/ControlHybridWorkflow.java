@@ -10,7 +10,9 @@ final class ControlHybridWorkflow {
     static JSONObject run(Context app,JSONObject owner,JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
         JSONObject plan=result.getJSONObject("plan");
         String text=owner.optString("text","").toLowerCase(Locale.ROOT).trim(),name=plan.getString("name");
-        boolean resume=text.equals("resume hybrid workflow "+name);
+        JSONObject clarification=plan.optJSONObject("collectionClarification");
+        boolean resume=text.equals("resume hybrid workflow "+name)||clarification!=null&&text.startsWith("resume hybrid workflow "+name+" using collection ");
+        if(clarification!=null){String raw=owner.optString("text","").trim(),prefix="resume hybrid workflow "+name+" using collection ";String choice=raw.substring(prefix.length());int fields=choice.toLowerCase(Locale.ROOT).indexOf(" with fields ");String path=fields<0?choice.trim():choice.substring(0,fields).trim();JSONObject originalFields=fields<0?new JSONObject():new JSONObject(choice.substring(fields+" with fields ".length()).trim());if(!ControlCognitiveTasks.requestSha256(originalFields).equals(ControlCognitiveTasks.requestSha256(clarification.getJSONObject("fieldChoices")))||!path.equals(clarification.optString("collectionPath"))||!Boolean.FALSE.equals(clarification.opt("externalEffectsAuthorized"))||!clarification.optString("ownerSource").equals(plan.optString("originalSource")))throw new SecurityException("exact_owner_collection_clarification_required");}
         if(!"hybrid-workflow-run".equals(plan.opt("kind"))||!(resume||text.equals("run hybrid workflow "+name)))
             throw new SecurityException("explicit_owner_hybrid_workflow_invocation_required");
         JSONObject context=result.getJSONObject("context"),discourse=context.getJSONObject("discourse");
@@ -25,19 +27,20 @@ final class ControlHybridWorkflow {
             JSONObject retained=cursors.getJSONObject(name);
             if(!ControlCognitiveTasks.requestSha256(retained).equals(ControlCognitiveTasks.requestSha256(plan.getJSONObject("retainedContinuation")))||!digest.equals(retained.opt("workflowDigest"))||!requestId.equals(retained.opt("requestId")))
                 throw new SecurityException("exact_hybrid_continuation_required");
-            sourceRoot=retained.getString("sourceRoot");state=new JSONObject().put("state","suspended").put("checkpoint",retained.getJSONObject("checkpoint"));
+            sourceRoot=retained.getString("sourceRoot");state=new JSONObject().put("state","suspended").put("checkpoint",retained.getJSONObject("checkpoint"));JSONObject blocked=retained.getJSONObject("checkpoint").getJSONObject("body").optJSONObject("awaitingCollectionChoice");if(blocked!=null)state.put("blocker",blocked);
         }else state=invoke.call(new JSONObject().put("operation",PREFIX+"start").put("definition",definition).put("requestId",requestId).put("grant",grant));
         // A bounded quantum can issue exact nonmutating reads and pure native
         // steps. No arbitrary service URL, mutation, credential or device action.
         for(int quantum=0;quantum<8;quantum++){
             if(Thread.currentThread().isInterrupted())throw new InterruptedException("hybrid_workflow_cancelled");
             String status=state.optString("state");
-            if("completed".equals(status)||"blocked".equals(status)||"primitive-grant".equals(state.optJSONObject("blocker")==null?"":state.getJSONObject("blocker").optString("kind")))break;
+            String blocker=state.optJSONObject("blocker")==null?"":state.getJSONObject("blocker").optString("kind");
+            if("completed".equals(status)||"blocked".equals(status)||"primitive-grant".equals(blocker)||"owner-collection-clarification".equals(blocker)&&clarification==null)break;
             JSONObject checkpoint=state.getJSONObject("checkpoint");
             // Retain the last exact native checkpoint before asking the host
             // for anything. A failed or offline read does not erase prior work.
             cursors.put(name,new JSONObject().put("workflowDigest",digest).put("requestId",requestId).put("sourceRoot",sourceRoot).put("checkpoint",checkpoint));
-            JSONObject step=new JSONObject().put("operation",PREFIX+"advance").put("checkpoint",checkpoint).put("grant",grant);
+            JSONObject step=new JSONObject().put("operation",PREFIX+"advance").put("checkpoint",checkpoint).put("grant",grant);if(clarification!=null){step.put("collectionClarification",clarification);clarification=null;}
             if("awaiting-read".equals(status)||"awaiting-reads".equals(status)){
                 boolean branch="awaiting-reads".equals(status);
                 JSONObject read=branch?state.getJSONArray("requests").getJSONObject(0).getJSONObject("request"):state.getJSONObject("request");
@@ -73,6 +76,7 @@ final class ControlHybridWorkflow {
                 .put("answers",answers).put("answer","Executed hybrid workflow "+name+" through "+receipts.length()+(report==null?" actual read/native nodes. Results: ":" actual read/document nodes. Results: ")+display);
         }
         String detail=suspended?"The workflow retained its exact cursor. Resume hybrid workflow "+name+" to continue.":"The workflow stopped before completion; actual partial receipts are retained.";
+        if(suspended&&state.optJSONObject("blocker")!=null&&"owner-collection-clarification".equals(state.getJSONObject("blocker").optString("kind")))detail="The actual source contained multiple possible collections or fields. Exact reads are retained. Candidate collection paths: "+state.getJSONObject("blocker").optJSONArray("candidatePaths")+". Say Resume hybrid workflow "+name+" using collection /chosenPath (with fields {\"/native/input\":\"/actualField\"} if needed).";
         if(suspended&&state.optJSONObject("blocker")!=null&&"primitive-grant".equals(state.getJSONObject("blocker").optString("kind")))detail="The exact source reads are retained. The next document or computation stage requires a larger admitted work grant; use the Work task to continue with resource admission.";
         return result.put("state","unresolved").put("phase","blocked").put("blocked",true).put("objectiveComplete",false).put("blockKind","hybrid-workflow-execution").put("blocker",new JSONObject().put("kind","hybrid-workflow-execution").put("detail",detail)).put("answers",answers).put("answer",detail);
     }

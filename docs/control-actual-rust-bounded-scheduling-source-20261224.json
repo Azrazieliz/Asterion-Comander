@@ -1,0 +1,5252 @@
+{
+  "schema": "asterion.control.actual-native-rust-bounded-stable-scheduling-source/1",
+  "originalSourcePath": "native/control-intelligence/src/cognition/hybrid_workflow_scheduling.rs",
+  "originalSourceSha256": "6505dba3adb9688103db8ed7664b1ef66fcd41f61109b9cd5d6cd1d60fc8d529",
+  "actualOriginalRustSourceSubsetFileCount": 67,
+  "nativeNoOwnerEntryInputsOrOutputs": true,
+  "sourceDerivedStructureEvidence": {
+    "generatedWitnessCount": 108,
+    "memoryLimited": false,
+    "ownedCallObserved": true,
+    "recursiveCallObserved": false,
+    "sourceObservedAccesses": [
+      {
+        "observations": [
+          "array-iteration"
+        ],
+        "path": [
+          "links"
+        ]
+      },
+      {
+        "observations": [
+          "array-iteration"
+        ],
+        "path": [
+          "nodes"
+        ]
+      }
+    ],
+    "sourceObservedArrayElementAccesses": [
+      {
+        "arrayPath": [
+          "links"
+        ],
+        "elementPath": [],
+        "observations": [
+          "type:object"
+        ]
+      },
+      {
+        "arrayPath": [
+          "links"
+        ],
+        "elementPath": [
+          {
+            "field": "fromNode"
+          }
+        ],
+        "observations": [
+          "element-field-access",
+          "type:string"
+        ]
+      },
+      {
+        "arrayPath": [
+          "links"
+        ],
+        "elementPath": [
+          {
+            "field": "toNode"
+          }
+        ],
+        "observations": [
+          "element-field-access",
+          "type:string"
+        ]
+      },
+      {
+        "arrayPath": [
+          "nodes"
+        ],
+        "elementPath": [],
+        "observations": [
+          "type:object"
+        ]
+      },
+      {
+        "arrayPath": [
+          "nodes"
+        ],
+        "elementPath": [
+          {
+            "field": "after"
+          }
+        ],
+        "observations": [
+          "array-iteration",
+          "element-field-access",
+          "type:array"
+        ]
+      },
+      {
+        "arrayPath": [
+          "nodes"
+        ],
+        "elementPath": [
+          {
+            "field": "after"
+          },
+          {
+            "each": true
+          }
+        ],
+        "observations": [
+          "type:string"
+        ]
+      },
+      {
+        "arrayPath": [
+          "nodes"
+        ],
+        "elementPath": [
+          {
+            "field": "id"
+          }
+        ],
+        "observations": [
+          "element-field-access",
+          "type:string"
+        ]
+      }
+    ],
+    "sourceObservedDynamicAccesses": [],
+    "sourceStructureDoesNotEstablishIntendedRequirements": true,
+    "syntheticContainerFieldsAreNotSourceRequirements": true
+  },
+  "nativeGeneratedActualHostComparedCases": [
+    {
+      "nativeGeneratedInput": {
+        "links": [],
+        "nodes": []
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "value": [
+          [],
+          []
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "value": [
+          [
+            {
+              "after": [],
+              "id": "sourceA"
+            },
+            {
+              "after": [],
+              "id": "sourceB"
+            }
+          ],
+          [
+            [
+              "sourceA",
+              "sourceB"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          },
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": null,
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": null,
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": false,
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": false,
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": true,
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": true,
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": 0,
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": 0,
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "",
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "value",
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "value",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "\u03b1\u03b2",
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "\u03b1\u03b2",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": {},
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": {},
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": {
+              "probeValue": true
+            },
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": {
+              "probeValue": true
+            },
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": [],
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": [],
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": [
+              true
+            ],
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": [
+              true
+            ],
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceA"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "value": [
+          [
+            {
+              "after": [],
+              "id": "sourceB"
+            },
+            {
+              "after": [],
+              "id": "sourceA"
+            }
+          ],
+          [
+            [
+              "sourceB"
+            ],
+            [
+              "sourceA"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": null
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": null
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": false
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": false
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": true
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": true
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": 0
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": 0
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": ""
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": ""
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "value"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "value"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "\u03b1\u03b2"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "\u03b1\u03b2"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": {}
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": {}
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": {
+              "probeValue": true
+            }
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": {
+              "probeValue": true
+            }
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": []
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": []
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": [
+              true
+            ]
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": [
+              true
+            ]
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "value": [
+          [
+            {
+              "after": [],
+              "id": "sourceA"
+            },
+            {
+              "after": [],
+              "id": "sourceB"
+            }
+          ],
+          [
+            [
+              "sourceA"
+            ],
+            [
+              "sourceB"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceB"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": []
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: duplicate graph schedule node",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceB"
+          },
+          {
+            "after": [],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              null
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              null
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              false
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              false
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              true
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              true
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              0
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              0
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              ""
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              ""
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              "value"
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              "value"
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              "\u03b1\u03b2"
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              "\u03b1\u03b2"
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              {}
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              {}
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              {
+                "probeValue": true
+              }
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              {
+                "probeValue": true
+              }
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              []
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              []
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              [
+                true
+              ]
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              [
+                true
+              ]
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              "sourceA"
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              "sourceA"
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              "sourceB"
+            ],
+            "id": "sourceA"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [
+              "sourceB"
+            ],
+            "id": "sourceA"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": null
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": null
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": false
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": false
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": true
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": true
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": 0
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": 0
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": ""
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": ""
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "value"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "value"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "\u03b1\u03b2"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "\u03b1\u03b2"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": {}
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": {}
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": {
+              "probeValue": true
+            }
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": {
+              "probeValue": true
+            }
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": []
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": []
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": [
+              true
+            ]
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": [
+              true
+            ]
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "nativeGeneratedInput": {
+        "links": [
+          {
+            "fromNode": "sourceA",
+            "toNode": "sourceA"
+          },
+          {
+            "fromNode": "sourceB",
+            "toNode": "sourceB"
+          }
+        ],
+        "nodes": [
+          {
+            "after": [],
+            "id": "sourceB"
+          },
+          {
+            "after": [],
+            "id": "sourceB"
+          }
+        ]
+      },
+      "exactCompiledOriginalHostOutcome": {
+        "error": "E_TYPE: duplicate graph schedule node",
+        "variant": "Err"
+      }
+    }
+  ],
+  "actualIndependentOriginalRustcHostCases": [
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "value": [
+          [],
+          []
+        ],
+        "variant": "Ok"
+      },
+      "nativeOriginalOutcome": {
+        "value": [
+          [],
+          []
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          }
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "value": [
+          [
+            {
+              "id": "a",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "a"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      },
+      "nativeOriginalOutcome": {
+        "value": [
+          [
+            {
+              "id": "a",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "a"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "b",
+            "kind": "native"
+          }
+        ],
+        "links": [
+          {
+            "fromNode": "a",
+            "toNode": "b"
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": {
+        "value": [
+          [
+            {
+              "id": "a",
+              "kind": "native"
+            },
+            {
+              "id": "b",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "a"
+            ],
+            [
+              "b"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      },
+      "nativeOriginalOutcome": {
+        "value": [
+          [
+            {
+              "id": "a",
+              "kind": "native"
+            },
+            {
+              "id": "b",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "a"
+            ],
+            [
+              "b"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "b",
+            "kind": "native",
+            "after": [
+              "a"
+            ]
+          },
+          {
+            "id": "c",
+            "kind": "native",
+            "after": [
+              "a",
+              "b"
+            ]
+          }
+        ],
+        "links": [
+          {
+            "fromNode": "a",
+            "toNode": "c"
+          },
+          {
+            "fromNode": "b",
+            "toNode": "c"
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": {
+        "value": [
+          [
+            {
+              "id": "a",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "a"
+              ],
+              "id": "b",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "a",
+                "b"
+              ],
+              "id": "c",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "a"
+            ],
+            [
+              "b"
+            ],
+            [
+              "c"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      },
+      "nativeOriginalOutcome": {
+        "value": [
+          [
+            {
+              "id": "a",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "a"
+              ],
+              "id": "b",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "a",
+                "b"
+              ],
+              "id": "c",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "a"
+            ],
+            [
+              "b"
+            ],
+            [
+              "c"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "b",
+            "kind": "native",
+            "after": [
+              "a",
+              "a"
+            ]
+          }
+        ],
+        "links": [
+          {
+            "fromNode": "a",
+            "toNode": "b"
+          },
+          {
+            "fromNode": "a",
+            "toNode": "b"
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": {
+        "value": [
+          [
+            {
+              "id": "a",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "a",
+                "a"
+              ],
+              "id": "b",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "a"
+            ],
+            [
+              "b"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      },
+      "nativeOriginalOutcome": {
+        "value": [
+          [
+            {
+              "id": "a",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "a",
+                "a"
+              ],
+              "id": "b",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "a"
+            ],
+            [
+              "b"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "a",
+            "kind": "native"
+          }
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_TYPE: duplicate graph schedule node",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_TYPE: duplicate graph schedule node",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {}
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "",
+            "kind": "native"
+          }
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": 7,
+            "kind": "native"
+          }
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_TYPE: workflow schedule node identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native",
+            "after": [
+              "a"
+            ]
+          }
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native",
+            "after": [
+              "missing"
+            ]
+          }
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_SCOPE: unknown or self ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native",
+            "after": [
+              null
+            ]
+          }
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_TYPE: explicit graph ordering dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native",
+            "after": {
+              "x": 1
+            }
+          }
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "value": [
+          [
+            {
+              "after": {
+                "x": 1
+              },
+              "id": "a",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "a"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      },
+      "nativeOriginalOutcome": {
+        "value": [
+          [
+            {
+              "after": {
+                "x": 1
+              },
+              "id": "a",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "a"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "b",
+            "kind": "native"
+          }
+        ],
+        "links": [
+          {
+            "fromNode": "missing",
+            "toNode": "b"
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "b",
+            "kind": "native"
+          }
+        ],
+        "links": [
+          {
+            "fromNode": "a",
+            "toNode": "missing"
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "b",
+            "kind": "native"
+          }
+        ],
+        "links": [
+          {
+            "fromNode": "a",
+            "toNode": "a"
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "b",
+            "kind": "native"
+          }
+        ],
+        "links": [
+          {
+            "toNode": "b"
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_TYPE: graph producer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "b",
+            "kind": "native"
+          }
+        ],
+        "links": [
+          {
+            "fromNode": "a"
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_TYPE: graph consumer identity",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "b",
+            "kind": "native"
+          }
+        ],
+        "links": [
+          {
+            "fromNode": "b",
+            "toNode": "a"
+          },
+          {
+            "fromNode": "a",
+            "toNode": "b"
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_SCOPE: hybrid workflow contains a dependency cycle",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_SCOPE: hybrid workflow contains a dependency cycle",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "\\",
+            "kind": "native"
+          },
+          {
+            "id": "\"",
+            "kind": "native"
+          },
+          {
+            "id": "\n",
+            "kind": "native"
+          },
+          {
+            "id": "\u03b1",
+            "kind": "native"
+          },
+          {
+            "id": "\ud83d\ude00",
+            "kind": "native"
+          },
+          {
+            "id": "end",
+            "kind": "native",
+            "after": [
+              "\ud83d\ude00",
+              "\u03b1",
+              "\"",
+              "\\",
+              "\n"
+            ]
+          }
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "value": [
+          [
+            {
+              "id": "\\",
+              "kind": "native"
+            },
+            {
+              "id": "\"",
+              "kind": "native"
+            },
+            {
+              "id": "\n",
+              "kind": "native"
+            },
+            {
+              "id": "\u03b1",
+              "kind": "native"
+            },
+            {
+              "id": "\ud83d\ude00",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "\ud83d\ude00",
+                "\u03b1",
+                "\"",
+                "\\",
+                "\n"
+              ],
+              "id": "end",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "\\",
+              "\"",
+              "\n",
+              "\u03b1",
+              "\ud83d\ude00"
+            ],
+            [
+              "end"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      },
+      "nativeOriginalOutcome": {
+        "value": [
+          [
+            {
+              "id": "\\",
+              "kind": "native"
+            },
+            {
+              "id": "\"",
+              "kind": "native"
+            },
+            {
+              "id": "\n",
+              "kind": "native"
+            },
+            {
+              "id": "\u03b1",
+              "kind": "native"
+            },
+            {
+              "id": "\ud83d\ude00",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "\ud83d\ude00",
+                "\u03b1",
+                "\"",
+                "\\",
+                "\n"
+              ],
+              "id": "end",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "\\",
+              "\"",
+              "\n",
+              "\u03b1",
+              "\ud83d\ude00"
+            ],
+            [
+              "end"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "n0",
+            "kind": "native"
+          },
+          {
+            "id": "n1",
+            "kind": "native",
+            "after": [
+              "n0"
+            ]
+          },
+          {
+            "id": "n2",
+            "kind": "native",
+            "after": [
+              "n1"
+            ]
+          },
+          {
+            "id": "n3",
+            "kind": "native",
+            "after": [
+              "n2"
+            ]
+          },
+          {
+            "id": "n4",
+            "kind": "native",
+            "after": [
+              "n3"
+            ]
+          },
+          {
+            "id": "n5",
+            "kind": "native",
+            "after": [
+              "n4"
+            ]
+          },
+          {
+            "id": "n6",
+            "kind": "native",
+            "after": [
+              "n5"
+            ]
+          },
+          {
+            "id": "n7",
+            "kind": "native",
+            "after": [
+              "n6"
+            ]
+          },
+          {
+            "id": "n8",
+            "kind": "native",
+            "after": [
+              "n7"
+            ]
+          },
+          {
+            "id": "n9",
+            "kind": "native",
+            "after": [
+              "n8"
+            ]
+          },
+          {
+            "id": "n10",
+            "kind": "native",
+            "after": [
+              "n9"
+            ]
+          },
+          {
+            "id": "n11",
+            "kind": "native",
+            "after": [
+              "n10"
+            ]
+          },
+          {
+            "id": "n12",
+            "kind": "native",
+            "after": [
+              "n11"
+            ]
+          },
+          {
+            "id": "n13",
+            "kind": "native",
+            "after": [
+              "n12"
+            ]
+          },
+          {
+            "id": "n14",
+            "kind": "native",
+            "after": [
+              "n13"
+            ]
+          },
+          {
+            "id": "n15",
+            "kind": "native",
+            "after": [
+              "n14"
+            ]
+          },
+          {
+            "id": "n16",
+            "kind": "native",
+            "after": [
+              "n15"
+            ]
+          },
+          {
+            "id": "n17",
+            "kind": "native",
+            "after": [
+              "n16"
+            ]
+          },
+          {
+            "id": "n18",
+            "kind": "native",
+            "after": [
+              "n17"
+            ]
+          },
+          {
+            "id": "n19",
+            "kind": "native",
+            "after": [
+              "n18"
+            ]
+          },
+          {
+            "id": "n20",
+            "kind": "native",
+            "after": [
+              "n19"
+            ]
+          },
+          {
+            "id": "n21",
+            "kind": "native",
+            "after": [
+              "n20"
+            ]
+          },
+          {
+            "id": "n22",
+            "kind": "native",
+            "after": [
+              "n21"
+            ]
+          },
+          {
+            "id": "n23",
+            "kind": "native",
+            "after": [
+              "n22"
+            ]
+          },
+          {
+            "id": "n24",
+            "kind": "native",
+            "after": [
+              "n23"
+            ]
+          },
+          {
+            "id": "n25",
+            "kind": "native",
+            "after": [
+              "n24"
+            ]
+          },
+          {
+            "id": "n26",
+            "kind": "native",
+            "after": [
+              "n25"
+            ]
+          },
+          {
+            "id": "n27",
+            "kind": "native",
+            "after": [
+              "n26"
+            ]
+          },
+          {
+            "id": "n28",
+            "kind": "native",
+            "after": [
+              "n27"
+            ]
+          },
+          {
+            "id": "n29",
+            "kind": "native",
+            "after": [
+              "n28"
+            ]
+          },
+          {
+            "id": "n30",
+            "kind": "native",
+            "after": [
+              "n29"
+            ]
+          },
+          {
+            "id": "n31",
+            "kind": "native",
+            "after": [
+              "n30"
+            ]
+          },
+          {
+            "id": "n32",
+            "kind": "native",
+            "after": [
+              "n31"
+            ]
+          },
+          {
+            "id": "n33",
+            "kind": "native",
+            "after": [
+              "n32"
+            ]
+          },
+          {
+            "id": "n34",
+            "kind": "native",
+            "after": [
+              "n33"
+            ]
+          }
+        ],
+        "links": [
+          {
+            "fromNode": "n0",
+            "toNode": "n1"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n2"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n3"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n4"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n5"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n6"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n7"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n8"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n9"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n10"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n11"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n12"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n13"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n14"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n15"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n16"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n17"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n18"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n19"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n20"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n21"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n22"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n23"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n24"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n25"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n26"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n27"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n28"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n29"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n30"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n31"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n32"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n33"
+          },
+          {
+            "fromNode": "n0",
+            "toNode": "n34"
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": {
+        "value": [
+          [
+            {
+              "id": "n0",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n0"
+              ],
+              "id": "n1",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n1"
+              ],
+              "id": "n2",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n2"
+              ],
+              "id": "n3",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n3"
+              ],
+              "id": "n4",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n4"
+              ],
+              "id": "n5",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n5"
+              ],
+              "id": "n6",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n6"
+              ],
+              "id": "n7",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n7"
+              ],
+              "id": "n8",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n8"
+              ],
+              "id": "n9",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n9"
+              ],
+              "id": "n10",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n10"
+              ],
+              "id": "n11",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n11"
+              ],
+              "id": "n12",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n12"
+              ],
+              "id": "n13",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n13"
+              ],
+              "id": "n14",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n14"
+              ],
+              "id": "n15",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n15"
+              ],
+              "id": "n16",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n16"
+              ],
+              "id": "n17",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n17"
+              ],
+              "id": "n18",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n18"
+              ],
+              "id": "n19",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n19"
+              ],
+              "id": "n20",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n20"
+              ],
+              "id": "n21",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n21"
+              ],
+              "id": "n22",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n22"
+              ],
+              "id": "n23",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n23"
+              ],
+              "id": "n24",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n24"
+              ],
+              "id": "n25",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n25"
+              ],
+              "id": "n26",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n26"
+              ],
+              "id": "n27",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n27"
+              ],
+              "id": "n28",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n28"
+              ],
+              "id": "n29",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n29"
+              ],
+              "id": "n30",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n30"
+              ],
+              "id": "n31",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n31"
+              ],
+              "id": "n32",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n32"
+              ],
+              "id": "n33",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n33"
+              ],
+              "id": "n34",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "n0"
+            ],
+            [
+              "n1"
+            ],
+            [
+              "n2"
+            ],
+            [
+              "n3"
+            ],
+            [
+              "n4"
+            ],
+            [
+              "n5"
+            ],
+            [
+              "n6"
+            ],
+            [
+              "n7"
+            ],
+            [
+              "n8"
+            ],
+            [
+              "n9"
+            ],
+            [
+              "n10"
+            ],
+            [
+              "n11"
+            ],
+            [
+              "n12"
+            ],
+            [
+              "n13"
+            ],
+            [
+              "n14"
+            ],
+            [
+              "n15"
+            ],
+            [
+              "n16"
+            ],
+            [
+              "n17"
+            ],
+            [
+              "n18"
+            ],
+            [
+              "n19"
+            ],
+            [
+              "n20"
+            ],
+            [
+              "n21"
+            ],
+            [
+              "n22"
+            ],
+            [
+              "n23"
+            ],
+            [
+              "n24"
+            ],
+            [
+              "n25"
+            ],
+            [
+              "n26"
+            ],
+            [
+              "n27"
+            ],
+            [
+              "n28"
+            ],
+            [
+              "n29"
+            ],
+            [
+              "n30"
+            ],
+            [
+              "n31"
+            ],
+            [
+              "n32"
+            ],
+            [
+              "n33"
+            ],
+            [
+              "n34"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      },
+      "nativeOriginalOutcome": {
+        "value": [
+          [
+            {
+              "id": "n0",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n0"
+              ],
+              "id": "n1",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n1"
+              ],
+              "id": "n2",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n2"
+              ],
+              "id": "n3",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n3"
+              ],
+              "id": "n4",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n4"
+              ],
+              "id": "n5",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n5"
+              ],
+              "id": "n6",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n6"
+              ],
+              "id": "n7",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n7"
+              ],
+              "id": "n8",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n8"
+              ],
+              "id": "n9",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n9"
+              ],
+              "id": "n10",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n10"
+              ],
+              "id": "n11",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n11"
+              ],
+              "id": "n12",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n12"
+              ],
+              "id": "n13",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n13"
+              ],
+              "id": "n14",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n14"
+              ],
+              "id": "n15",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n15"
+              ],
+              "id": "n16",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n16"
+              ],
+              "id": "n17",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n17"
+              ],
+              "id": "n18",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n18"
+              ],
+              "id": "n19",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n19"
+              ],
+              "id": "n20",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n20"
+              ],
+              "id": "n21",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n21"
+              ],
+              "id": "n22",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n22"
+              ],
+              "id": "n23",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n23"
+              ],
+              "id": "n24",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n24"
+              ],
+              "id": "n25",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n25"
+              ],
+              "id": "n26",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n26"
+              ],
+              "id": "n27",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n27"
+              ],
+              "id": "n28",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n28"
+              ],
+              "id": "n29",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n29"
+              ],
+              "id": "n30",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n30"
+              ],
+              "id": "n31",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n31"
+              ],
+              "id": "n32",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n32"
+              ],
+              "id": "n33",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "n33"
+              ],
+              "id": "n34",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "n0"
+            ],
+            [
+              "n1"
+            ],
+            [
+              "n2"
+            ],
+            [
+              "n3"
+            ],
+            [
+              "n4"
+            ],
+            [
+              "n5"
+            ],
+            [
+              "n6"
+            ],
+            [
+              "n7"
+            ],
+            [
+              "n8"
+            ],
+            [
+              "n9"
+            ],
+            [
+              "n10"
+            ],
+            [
+              "n11"
+            ],
+            [
+              "n12"
+            ],
+            [
+              "n13"
+            ],
+            [
+              "n14"
+            ],
+            [
+              "n15"
+            ],
+            [
+              "n16"
+            ],
+            [
+              "n17"
+            ],
+            [
+              "n18"
+            ],
+            [
+              "n19"
+            ],
+            [
+              "n20"
+            ],
+            [
+              "n21"
+            ],
+            [
+              "n22"
+            ],
+            [
+              "n23"
+            ],
+            [
+              "n24"
+            ],
+            [
+              "n25"
+            ],
+            [
+              "n26"
+            ],
+            [
+              "n27"
+            ],
+            [
+              "n28"
+            ],
+            [
+              "n29"
+            ],
+            [
+              "n30"
+            ],
+            [
+              "n31"
+            ],
+            [
+              "n32"
+            ],
+            [
+              "n33"
+            ],
+            [
+              "n34"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "b",
+            "kind": "native"
+          }
+        ],
+        "links": [
+          {
+            "fromNode": "a",
+            "toNode": "b"
+          },
+          {
+            "fromNode": "a",
+            "toNode": "bad"
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_SCOPE: unknown or self dataflow dependency",
+        "variant": "Err"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "b",
+            "kind": "read"
+          },
+          {
+            "id": "c",
+            "kind": "native"
+          },
+          {
+            "id": "d",
+            "kind": "read"
+          }
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "value": [
+          [
+            {
+              "id": "b",
+              "kind": "read"
+            },
+            {
+              "id": "d",
+              "kind": "read"
+            },
+            {
+              "id": "a",
+              "kind": "native"
+            },
+            {
+              "id": "c",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "b",
+              "d",
+              "a",
+              "c"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      },
+      "nativeOriginalOutcome": {
+        "value": [
+          [
+            {
+              "id": "b",
+              "kind": "read"
+            },
+            {
+              "id": "d",
+              "kind": "read"
+            },
+            {
+              "id": "a",
+              "kind": "native"
+            },
+            {
+              "id": "c",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "b",
+              "d",
+              "a",
+              "c"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native"
+          },
+          {
+            "id": "b",
+            "kind": "read"
+          },
+          {
+            "id": "c",
+            "kind": "read",
+            "after": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "id": "d",
+            "kind": "native",
+            "after": [
+              "a"
+            ]
+          }
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "value": [
+          [
+            {
+              "id": "b",
+              "kind": "read"
+            },
+            {
+              "id": "a",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "a",
+                "b"
+              ],
+              "id": "c",
+              "kind": "read"
+            },
+            {
+              "after": [
+                "a"
+              ],
+              "id": "d",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "b",
+              "a"
+            ],
+            [
+              "c",
+              "d"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      },
+      "nativeOriginalOutcome": {
+        "value": [
+          [
+            {
+              "id": "b",
+              "kind": "read"
+            },
+            {
+              "id": "a",
+              "kind": "native"
+            },
+            {
+              "after": [
+                "a",
+                "b"
+              ],
+              "id": "c",
+              "kind": "read"
+            },
+            {
+              "after": [
+                "a"
+              ],
+              "id": "d",
+              "kind": "native"
+            }
+          ],
+          [
+            [
+              "b",
+              "a"
+            ],
+            [
+              "c",
+              "d"
+            ]
+          ]
+        ],
+        "variant": "Ok"
+      }
+    },
+    {
+      "independentlyAuthoredGraphInput": {
+        "nodes": [
+          {
+            "id": "a",
+            "kind": "native",
+            "after": [
+              "b"
+            ]
+          },
+          {
+            "id": "b",
+            "kind": "native",
+            "after": [
+              "a"
+            ]
+          }
+        ],
+        "links": []
+      },
+      "compiledOriginalHostOutcome": {
+        "error": "E_SCOPE: hybrid workflow contains a dependency cycle",
+        "variant": "Err"
+      },
+      "nativeOriginalOutcome": {
+        "error": "E_SCOPE: hybrid workflow contains a dependency cycle",
+        "variant": "Err"
+      }
+    }
+  ],
+  "actualOriginalRustFunctionCompiledWithSerdeJson": true,
+  "nativePureLocalStateTransition": true,
+  "nativeOriginalMonotonicLoopProofs": [
+    {
+      "arbitraryStaticLoopCapUsed": false,
+      "boundAuthority": "actual original length guard, earlier exact nonempty iteration guard with Err return, and direct unconditional push in original finite for-loop",
+      "growingVector": "result",
+      "immutableBoundCollection": "nodes",
+      "nativeIterationCompletionAsserted": true,
+      "originalLoopSourceByteSpan": [
+        1690,
+        2356
+      ],
+      "runtimeProgressAsserted": true
+    }
+  ],
+  "actualDeviceOrAmbientCodeExecuted": false,
+  "intendedCorrectnessEstablished": false
+}

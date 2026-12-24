@@ -14,7 +14,13 @@ final class ControlCapabilityReadout {
             throw new SecurityException("native_capability_plan_required");
         JSONObject inventory=invoke.call(new JSONObject().put("operation","control.capabilities.read")
             .put("project",owner.optString("project","General")).put("conversation_id",owner.getString("conversation_id")));
-        String answer=render(inventory);
+        JSONObject snapshot=inventory.optJSONObject("operationalObservation"),nativeAnswer=null;
+        if(snapshot!=null){JSONObject candidate=invoke.call(new JSONObject().put("operation","cognition.operational_self.query").put("objective",owner.optString("text",plan.optString("originalOperationalQuestion","What are my current capabilities?"))).put("snapshot",snapshot).put("grant",owner.optJSONObject("grant")==null?new JSONObject():owner.getJSONObject("grant")));
+            if(!"asterion.control.operational-self-answer/1".equals(candidate.opt("schema"))||!"answered-from-observed-operational-evidence".equals(candidate.opt("state"))||!Boolean.FALSE.equals(candidate.opt("sensorCaptured"))||!Boolean.FALSE.equals(candidate.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(candidate.opt("generalIntelligenceQualificationEstablished")))throw new SecurityException("exact_native_operational_answer_required");
+            JSONObject model=candidate.getJSONObject("model");if(!snapshot.getString("scopeDigest").equals(model.optString("scopeDigest"))||!model.optString("snapshotDigest").matches("[a-f0-9]{64}"))throw new SecurityException("exact_operational_observation_scope_required");nativeAnswer=candidate;
+            JSONObject context=result.optJSONObject("context"),discourse=context==null?null:context.optJSONObject("discourse");if(discourse!=null)discourse.put("lastOperationalSelfObservation",new JSONObject().put("sourceRoot",meaning.getString("utteranceSource")).put("snapshotDigest",model.getString("snapshotDigest")).put("observedAtMs",model.getLong("observedAtMs")));
+        }
+        String answer=nativeAnswer==null?render(inventory):nativeAnswer.getString("answer");
         if(answer==null)return result.put("state","unresolved").put("phase","blocked").put("blocked",true)
             .put("objectiveComplete",false).put("blockKind","invocation")
             .put("blocker",new JSONObject().put("kind","invocation").put("detail","Live capability inventory unavailable"));
@@ -22,7 +28,7 @@ final class ControlCapabilityReadout {
             .put("blockKind",JSONObject.NULL).put("objectiveComplete",true)
              .put("answers",new JSONObject().put("status","capability-inventory").put("observedAtMs",inventory.getLong("observedAtMs"))
                 .put("localWorkCapabilities",inventory.optJSONArray("localWorkCapabilities")==null?new JSONArray():inventory.getJSONArray("localWorkCapabilities"))
-                .put("independentlyQualified",false).put("externalEffectsAuthorized",false)).put("answer",answer);
+                .put("independentlyQualified",false).put("externalEffectsAuthorized",false).put("operationalSelfEvidence",nativeAnswer==null?JSONObject.NULL:nativeAnswer)).put("answer",answer);
     }
     static String render(JSONObject inventory){
         if(inventory==null||!"asterion.control.capability-inventory/1".equals(inventory.opt("schema"))||
