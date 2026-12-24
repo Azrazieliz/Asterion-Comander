@@ -1,0 +1,28 @@
+name: Elysium screen host verification
+on:
+  push:
+    branches: [skydive/elysium-execution-perception]
+    paths:
+      - 'native/control-intelligence/**'
+      - 'android/app/src/main/java/com/asterion/control/**'
+      - 'tests/native_control/**'
+      - '.github/workflows/elysium-screen-host.yml'
+permissions:
+  contents: read
+jobs:
+  screen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build original native cognition and JNI
+        run: cargo build --locked --manifest-path native/control-intelligence/Cargo.toml --lib
+      - name: Run screen observation and real native dialogue
+        run: |
+          python3 -m pip install pytest
+          export CONTROL_JSON_JAR="$RUNNER_TEMP/json.jar"
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o "$CONTROL_JSON_JAR"
+          test -s native/control-intelligence/target/debug/libcontrol_intelligence.so
+          python3 -m pytest -v -rs tests/native_control/test_control_screen_context.py tests/native_control/test_screen_translation_jni.py
