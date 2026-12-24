@@ -63,6 +63,17 @@ public final class ControlProtocolRuntimeJniTest{
   JSONObject snapshot=runtime.snapshot();ElysiumInitiative.Proposal proposal=ElysiumInitiative.select(snapshot,new JSONObject(),false);
   check(proposal!=null&&inference.equals(proposal.id())&&proposal.current(snapshot),"Elysium did not recognize retained actual candidate");
   check(ElysiumInitiative.select(snapshot,new JSONObject(),true)==null,"Quiet Elysium unexpectedly initiated review");
-  System.out.println(new JSONObject().put("checks",checks).put("actualNativeKernel",true).put("durableInferenceQuanta",inferred.getLong("attempts")).put("durableProbeQuanta",probeTask.getLong("attempts")).put("allOriginalQuestionPages",all.length()).put("actualElysiumReviewCandidate",true).put("androidDeviceExecuted",false).put("ok",true));
+  String projectTask=submit(runtime,"protocol-project-actual",request("cognition.induction.protocol_project").put("candidate",candidate).put("title","Observed task app").put("originalObjective","Local observed task transition workspace."));
+  JSONObject project=await(runtime,projectTask,"blocked").getJSONObject("result");
+  JSONArray export=ControlCognitivePresentation.protocolProjectFiles(project);
+  check(export!=null&&export.length()==11&&ControlCognitivePresentation.learnedProtocolPreview(project).contains("Android and browser source"),"Actual retained source is not exportable through existing Work review");
+  String factorTask=submit(runtime,"protocol-factor-actual",request("cognition.semantic.exact_factor_map").put("domainCardinalities",new JSONArray().put(2).put(3))
+      .put("factors",new JSONArray().put(new JSONObject().put("variables",new JSONArray().put(0)).put("logScores",new JSONArray().put(0).put(1)))
+      .put(new JSONObject().put("variables",new JSONArray().put(0).put(1)).put("logScores",new JSONArray().put(1).put(JSONObject.NULL).put(3).put(2).put(4).put(0)))));
+  JSONObject fact=await(runtime,factorTask,"completed"),factor=fact.getJSONObject("result");
+  check(factor.getDouble("logScore")==5.0&&factor.getBoolean("globalMaximumEstablishedForSuppliedFactors")&&fact.getLong("attempts")>1,
+      "Actual durable native exact factor task did not resume and resolve");
+  check(ControlCognitivePresentation.learnedProtocolPreview(factor).contains("Exact optimum"),"Exact factor result did not have a user-readable preview");
+  System.out.println(new JSONObject().put("checks",checks).put("actualNativeKernel",true).put("durableInferenceQuanta",inferred.getLong("attempts")).put("durableProbeQuanta",probeTask.getLong("attempts")).put("allOriginalQuestionPages",all.length()).put("actualElysiumReviewCandidate",true).put("actualProjectSourceExportEligible",true).put("actualDurableFactorQuanta",fact.getLong("attempts")).put("androidDeviceExecuted",false).put("ok",true));
  }
 }

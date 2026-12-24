@@ -1,0 +1,408 @@
+{
+  "actualNativeSourceIdentityVerified": true,
+  "bankEditIdentities": 34964,
+  "bankHypothesisIdentities": 7610,
+  "bankSha256": "d49b9a8ce446213b063b3e61181b743e0aabf74a80a372182882dccf870d20e5",
+  "confirmedMeaningEstablished": false,
+  "detailedConclusion": "Joint native alignment features improve original caption-style relation classification but fail independent technical-language transfer. Do not equate relation classification with confirmed meaning. Candidate remains inactive.",
+  "externalModel": false,
+  "generalLanguageQualified": false,
+  "heldParametersUpdated": false,
+  "heldSourceManifest": {
+    "excludedKnownPremiseGroups": 33,
+    "held": {
+      "distinctPremiseGroups": 3312,
+      "labels": {
+        "contradiction": 3226,
+        "entailment": 3357,
+        "neutral": 3208
+      },
+      "rows": 9791,
+      "sourceSha256": "79b8e865c1a4bd1f3081c5b3ea61da1c8ed6d2a7e206ac4e207e30c8b14d0400"
+    },
+    "heldOpenedAfterSelectionFrozen": true,
+    "heldParametersUpdated": false,
+    "priorFitSelectionManifestSha256": "1d4816a2d857e8ffeb853ed6e791bee5de2b027928642ccbaafd62d28141f3c7",
+    "sourceTestParquetSha256": "4696deda851c4d2385f26b58f2e13f9ed9f08ea7b42a3f4c2b97a9d08448878c"
+  },
+  "jointImprovedOfficialTop1": true,
+  "jointImprovedTechnicalTop1": false,
+  "nativeSourceRows": 120000,
+  "originalAcquisitionManifest": {
+    "acquisitionSplit": "whole premise group SHA bucket<75; fit >=75; exclude validation exact premise; deterministic row sample per category",
+    "evidence": {
+      "acquire": {
+        "distinctPremiseGroups": 74822,
+        "labels": {
+          "contradiction": 40000,
+          "entailment": 40000,
+          "neutral": 40000
+        },
+        "rows": 120000,
+        "sourceSha256": "ca756b6e133d0fed10d40080c28be6cbdb698d1d59c26cf2fee2e6c8ff34d07c"
+      },
+      "fit": {
+        "distinctPremiseGroups": 17583,
+        "labels": {
+          "contradiction": 8000,
+          "entailment": 8000,
+          "neutral": 8000
+        },
+        "rows": 24000,
+        "sourceSha256": "c09de2d592aa0b615a0614571e34f47ad5377c87b1cc5f48609bf908c790a7cd"
+      },
+      "independentTechnicalHeld": {
+        "distinctPremiseGroups": 42,
+        "labels": {
+          "contradiction": 14,
+          "entailment": 14,
+          "neutral": 14
+        },
+        "rows": 42,
+        "sourceSha256": "993d262fab92cf164f1c8aca01b1fc071a5237ceebca2f89a6519bc573c236fb"
+      },
+      "selection": {
+        "distinctPremiseGroups": 3319,
+        "labels": {
+          "contradiction": 3278,
+          "entailment": 3329,
+          "neutral": 3235
+        },
+        "rows": 9842,
+        "sourceSha256": "6d4bd601e3a06789b938be63f690d43bf2ec83c0f388f493adf03ec3a6cb540f"
+      }
+    },
+    "externalModel": false,
+    "heldSourceNotOpened": true,
+    "originalPublisherMirror": "https://huggingface.co/datasets/stanfordnlp/snli/tree/main/plain_text",
+    "originalSource": "https://nlp.stanford.edu/projects/snli/",
+    "schema": "asterion.control.original-sentence-pair-acquisition/1",
+    "sourceGroupDefinition": "exact normalized original premise hash; original publisher parquet does not include image IDs, so no image-level disjoint claim",
+    "sourceGroupsDisjoint": true,
+    "sourceLicense": "CC BY-SA 4.0, Stanford NLP Group; https://creativecommons.org/licenses/by-sa/4.0/",
+    "sourceParquetSha256": {
+      "train": "ef9a7b25d97390a62aeda7abe26aec8640600f50b818eaeb9107097d60ac6620",
+      "validation": "00f5ed8deaed007fef3022f0215b287efbab815b1bb31ac3f3ff4f4129d41ffe"
+    }
+  },
+  "originalPremiseGroupsDisjoint": true,
+  "originalSourceManifestSha256": "1d4816a2d857e8ffeb853ed6e791bee5de2b027928642ccbaafd62d28141f3c7",
+  "profiles": {
+    "hypothesis": {
+      "actualNativeOfficialHeldAssessment": {
+        "actualNativeHeldAssessment": true,
+        "complete": true,
+        "fitSelectionHeldGroupsDisjoint": true,
+        "generalSelfEvolutionQualified": false,
+        "held": {
+          "classes": [
+            {
+              "averagePrecision": 0.6953748051051329,
+              "label": "entailment",
+              "rocAuc": 0.8105689270463206,
+              "verifiedNegative": 6434,
+              "verifiedPositive": 3357
+            },
+            {
+              "averagePrecision": 0.6739031723888935,
+              "label": "neutral",
+              "rocAuc": 0.8001788641339079,
+              "verifiedNegative": 6583,
+              "verifiedPositive": 3208
+            },
+            {
+              "averagePrecision": 0.676463718776559,
+              "label": "contradiction",
+              "rocAuc": 0.7922556824808333,
+              "verifiedNegative": 6565,
+              "verifiedPositive": 3226
+            }
+          ],
+          "knownLabelPairs": 29373,
+          "macroAveragePrecision": 0.6819138987568619,
+          "macroConstantPriorAveragePrecision": 0.3333333333333333,
+          "macroRocAuc": 0.8010011578870205,
+          "verifiedClasses": 3
+        },
+        "heldParametersUpdated": false,
+        "heldRows": 9791,
+        "heldSourceDigest": "288cd452d7aa194cba4e86e44a37119da2e1f2c47ee5704d2635fb6f24877682",
+        "modelDigest": "ffb08a951af4982fd8201a1f56ae6318cc645178735b94a40da25906600ec749",
+        "objectiveComplete": false,
+        "publicationAuthorized": false,
+        "schema": "asterion.control.native-feature-held-assessment/1",
+        "state": "held-assessed",
+        "successorActivated": false
+      },
+      "actualNativeTechnicalHeldAssessment": {
+        "actualNativeHeldAssessment": true,
+        "complete": true,
+        "fitSelectionHeldGroupsDisjoint": true,
+        "generalSelfEvolutionQualified": false,
+        "held": {
+          "classes": [
+            {
+              "averagePrecision": 0.4048864627436056,
+              "label": "entailment",
+              "rocAuc": 0.6147959183673469,
+              "verifiedNegative": 28,
+              "verifiedPositive": 14
+            },
+            {
+              "averagePrecision": 0.4103365382821941,
+              "label": "neutral",
+              "rocAuc": 0.5357142857142857,
+              "verifiedNegative": 28,
+              "verifiedPositive": 14
+            },
+            {
+              "averagePrecision": 0.3791291139672173,
+              "label": "contradiction",
+              "rocAuc": 0.5280612244897959,
+              "verifiedNegative": 28,
+              "verifiedPositive": 14
+            }
+          ],
+          "knownLabelPairs": 126,
+          "macroAveragePrecision": 0.39811737166433897,
+          "macroConstantPriorAveragePrecision": 0.3333333333333333,
+          "macroRocAuc": 0.5595238095238094,
+          "verifiedClasses": 3
+        },
+        "heldParametersUpdated": false,
+        "heldRows": 42,
+        "heldSourceDigest": "690aa271e3f16fa77ba41589446e85c7bc228f39f9615a639d9b0b67cced47b6",
+        "modelDigest": "ffb08a951af4982fd8201a1f56ae6318cc645178735b94a40da25906600ec749",
+        "objectiveComplete": false,
+        "publicationAuthorized": false,
+        "schema": "asterion.control.native-feature-held-assessment/1",
+        "state": "held-assessed",
+        "successorActivated": false
+      },
+      "nativeModelDigest": "ffb08a951af4982fd8201a1f56ae6318cc645178735b94a40da25906600ec749",
+      "officialHeld": {
+        "accuracy": 0.6202635073026248,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            2150,
+            642,
+            565
+          ],
+          [
+            625,
+            2052,
+            531
+          ],
+          [
+            683,
+            672,
+            1871
+          ]
+        ],
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6200262865102564,
+        "rawPredictionSha256": "c06e5967f5b2d5eb68e5677dac2244782ed57726fad9e0f1f44f6418a3e708e5",
+        "rows": 9791,
+        "top1": 6073
+      },
+      "profile": "hypothesis-only",
+      "selectedLearner": "logistic",
+      "selectedRegularization": 0.001,
+      "technicalHeld": {
+        "accuracy": 0.35714285714285715,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            3,
+            7,
+            4
+          ],
+          [
+            2,
+            8,
+            4
+          ],
+          [
+            2,
+            8,
+            4
+          ]
+        ],
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.35714285714285715,
+        "rawPredictionSha256": "ecd247ad4884ecd16438dd8ebb3efad181f0728e1a152546509b25eca62673ab",
+        "rows": 42,
+        "top1": 15
+      }
+    },
+    "joint": {
+      "actualNativeOfficialHeldAssessment": {
+        "actualNativeHeldAssessment": true,
+        "complete": true,
+        "fitSelectionHeldGroupsDisjoint": true,
+        "generalSelfEvolutionQualified": false,
+        "held": {
+          "classes": [
+            {
+              "averagePrecision": 0.8017493818902003,
+              "label": "entailment",
+              "rocAuc": 0.8806258900321858,
+              "verifiedNegative": 6434,
+              "verifiedPositive": 3357
+            },
+            {
+              "averagePrecision": 0.7080396643379677,
+              "label": "neutral",
+              "rocAuc": 0.8220013491639275,
+              "verifiedNegative": 6583,
+              "verifiedPositive": 3208
+            },
+            {
+              "averagePrecision": 0.7720180748280421,
+              "label": "contradiction",
+              "rocAuc": 0.855422478916307,
+              "verifiedNegative": 6565,
+              "verifiedPositive": 3226
+            }
+          ],
+          "knownLabelPairs": 29373,
+          "macroAveragePrecision": 0.7606023736854034,
+          "macroConstantPriorAveragePrecision": 0.3333333333333333,
+          "macroRocAuc": 0.8526832393708067,
+          "verifiedClasses": 3
+        },
+        "heldParametersUpdated": false,
+        "heldRows": 9791,
+        "heldSourceDigest": "7be2f6747a84e0d97176c30c642639b96912a31c9c8377e7029abbea2d8f5f94",
+        "modelDigest": "600a0bf89d3fae8675a2f2062cf281b392b42e739d32cd097523c885d769edd8",
+        "objectiveComplete": false,
+        "publicationAuthorized": false,
+        "schema": "asterion.control.native-feature-held-assessment/1",
+        "state": "held-assessed",
+        "successorActivated": false
+      },
+      "actualNativeTechnicalHeldAssessment": {
+        "actualNativeHeldAssessment": true,
+        "complete": true,
+        "fitSelectionHeldGroupsDisjoint": true,
+        "generalSelfEvolutionQualified": false,
+        "held": {
+          "classes": [
+            {
+              "averagePrecision": 0.4760678458176514,
+              "label": "entailment",
+              "rocAuc": 0.6403061224489796,
+              "verifiedNegative": 28,
+              "verifiedPositive": 14
+            },
+            {
+              "averagePrecision": 0.37249761190231323,
+              "label": "neutral",
+              "rocAuc": 0.5535714285714286,
+              "verifiedNegative": 28,
+              "verifiedPositive": 14
+            },
+            {
+              "averagePrecision": 0.40958991211916873,
+              "label": "contradiction",
+              "rocAuc": 0.4489795918367347,
+              "verifiedNegative": 28,
+              "verifiedPositive": 14
+            }
+          ],
+          "knownLabelPairs": 126,
+          "macroAveragePrecision": 0.41938512327971117,
+          "macroConstantPriorAveragePrecision": 0.3333333333333333,
+          "macroRocAuc": 0.5476190476190476,
+          "verifiedClasses": 3
+        },
+        "heldParametersUpdated": false,
+        "heldRows": 42,
+        "heldSourceDigest": "64e810556a49f98fea019a8a5edb21921b8b26636a4cf795b14e8ce88cd01f40",
+        "modelDigest": "600a0bf89d3fae8675a2f2062cf281b392b42e739d32cd097523c885d769edd8",
+        "objectiveComplete": false,
+        "publicationAuthorized": false,
+        "schema": "asterion.control.native-feature-held-assessment/1",
+        "state": "held-assessed",
+        "successorActivated": false
+      },
+      "nativeModelDigest": "600a0bf89d3fae8675a2f2062cf281b392b42e739d32cd097523c885d769edd8",
+      "officialHeld": {
+        "accuracy": 0.6944132366458993,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            2482,
+            514,
+            361
+          ],
+          [
+            502,
+            2111,
+            595
+          ],
+          [
+            447,
+            573,
+            2206
+          ]
+        ],
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6937373251803315,
+        "rawPredictionSha256": "99b94668ca574677331e21bf0296c568b0ab32bb05b3cf0baefa272348d67422",
+        "rows": 9791,
+        "top1": 6799
+      },
+      "profile": "joint-alignment",
+      "selectedLearner": "logistic",
+      "selectedRegularization": 0.0001,
+      "technicalHeld": {
+        "accuracy": 0.2857142857142857,
+        "confusionMatrixOriginalRowsPredictedColumns": [
+          [
+            7,
+            5,
+            2
+          ],
+          [
+            3,
+            3,
+            8
+          ],
+          [
+            6,
+            6,
+            2
+          ]
+        ],
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.28571428571428575,
+        "rawPredictionSha256": "b48bcb86712a0bfea15f5d4bd8b4632d28b777fe7a057349cfbe4040d054a12a",
+        "rows": 42,
+        "top1": 12
+      }
+    }
+  },
+  "runtimeActivation": false,
+  "schema": "asterion.control.original-sentence-pair-held-assessment/1",
+  "selectedBeforeHeld": "joint",
+  "selectionComparisonFrozenSha256": "c8e44912d1dcb7e8136742d34abebbcb7656a08e2a803a4a33e9cd799bd3c095",
+  "sourceLicense": "Stanford SNLI, CC BY-SA 4.0; original text and derived candidate bank/model not redistributed here",
+  "sourceRevision": "5c57e474de218d1fb5067169c9f51ce1bbaf2f7a",
+  "sourceTree": "7dc16587e9cd248017bcf7966b8cc62ec2c5e295",
+  "worldTruthEstablished": false
+}

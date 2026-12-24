@@ -137,6 +137,10 @@ final class ElysiumInitiative {
         }else if(plans!=null&&Boolean.FALSE.equals(plans.opt("contextualMeaningIsAcquired"))&&
             plans.optJSONArray("contextualMeaningCandidates")!=null&&plans.optJSONArray("contextualMeaningCandidates").length()>0){
             title="A possible interpretation needs clarification";detail="Context supports possible readings, but their meaning has not been learned or accepted.";
+        }else if(("cognition.induction.protocol_project".equals(operation)||"cognition.induction.protocol_project_revise".equals(operation))&&
+            ControlCognitivePresentation.protocolProjectFiles(result)!=null){
+            title="A learned workflow project is ready for source review";
+            detail="Control generated local Android and browser source from the inferred protocol. No publication or external action was authorized.";
         }else if(("cognition.induction.protocol_infer".equals(operation)||"cognition.induction.protocol_refine".equals(operation))&&
             "asterion.control.owned-observed-protocol/1".equals(result.opt("schema"))&&"candidate".equals(state)&&
             Boolean.TRUE.equals(result.opt("originalObservedTransitionsReplayed"))&&Boolean.FALSE.equals(result.opt("independentAssessmentEstablished"))&&

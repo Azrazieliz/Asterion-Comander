@@ -6,13 +6,27 @@ use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::{collections::BTreeSet,sync::atomic::{AtomicBool,Ordering}};
 
+// A durable checkpoint crosses Android's JSONObject writer, which
+// normalizes 1.0 into 1. Encode source-derived finite f64 bits rather than
+// relying on a host numeric spelling. Null alone denotes impossibility.
 mod finite_or_impossible{
  use serde::{Deserialize,Deserializer,Serialize,Serializer};
+ fn bits(v:f64)->String{format!("{:016x}",v.to_bits())}
+ fn finite<E:serde::de::Error>(text:&str)->Result<f64,E>{
+  if text.len()!=16{return Err(E::custom("invalid exact factor float extent"));}
+  let raw=u64::from_str_radix(text,16).map_err(|_|E::custom("invalid exact factor float bits"))?;
+  let value=f64::from_bits(raw);if !value.is_finite(){return Err(E::custom("nonfinite exact factor float"));}Ok(value)
+ }
  pub fn serialize<S:Serializer>(values:&[f64],serializer:S)->Result<S::Ok,S::Error>{
-  values.iter().map(|&v|if v==f64::NEG_INFINITY{None}else{Some(v)}).collect::<Vec<_>>().serialize(serializer)
+  values.iter().map(|&v|if v==f64::NEG_INFINITY{None}else{Some(bits(v))}).collect::<Vec<_>>().serialize(serializer)
  }
  pub fn deserialize<'de,D:Deserializer<'de>>(deserializer:D)->Result<Vec<f64>,D::Error>{
-  Ok(Vec::<Option<f64>>::deserialize(deserializer)?.into_iter().map(|v|v.unwrap_or(f64::NEG_INFINITY)).collect())
+  Vec::<Option<String>>::deserialize(deserializer)?.into_iter().map(|v|match v{Some(s)=>finite::<D::Error>(&s),None=>Ok(f64::NEG_INFINITY)}).collect()
+ }
+ pub mod optional{
+  use super::*;
+  pub fn serialize<S:Serializer>(value:&Option<f64>,serializer:S)->Result<S::Ok,S::Error>{value.map(bits).serialize(serializer)}
+  pub fn deserialize<'de,D:Deserializer<'de>>(deserializer:D)->Result<Option<f64>,D::Error>{Option::<String>::deserialize(deserializer)?.map(|s|finite::<D::Error>(&s)).transpose()}
  }
 }
 #[derive(Serialize,Deserialize)]
@@ -20,10 +34,10 @@ pub(super) struct Factor{pub variables:Vec<usize>,#[serde(with="finite_or_imposs
 #[derive(Serialize,Deserialize)]
 struct Decision{variable:usize,context:Vec<usize>,argmax:Vec<usize>}
 #[derive(Serialize,Deserialize)]
-struct PendingFactor{variable:usize,context:Vec<usize>,rows:usize,row:usize,value:usize,best:Option<f64>,best_value:usize,#[serde(with="finite_or_impossible")]scores:Vec<f64>,argmax:Vec<usize>}
+struct PendingFactor{variable:usize,context:Vec<usize>,rows:usize,row:usize,value:usize,#[serde(with="finite_or_impossible::optional")]best:Option<f64>,best_value:usize,#[serde(with="finite_or_impossible")]scores:Vec<f64>,argmax:Vec<usize>}
 #[derive(Serialize,Deserialize)]
 struct FactorCursor{schema:String,input_digest:String,domains:Vec<usize>,factors:Vec<Factor>,decisions:Vec<Decision>,remaining:BTreeSet<usize>,order:Vec<usize>,largest:usize,attempts:u64,pending:Option<PendingFactor>}
-const CURSOR_SCHEMA:&str="asterion.control.exact-factor-cursor/1";
+const CURSOR_SCHEMA:&str="asterion.control.exact-factor-cursor/2";
 pub(super) struct Maximum{pub assignment:Vec<usize>,pub log_score:f64,pub elimination_order:Vec<usize>,pub largest_factor_entries:usize}
 fn cancelled(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: exact discrete hypothesis inference".into())}else{Ok(())}}
 fn extent(domains:&[usize],vars:&[usize])->Result<usize,String>{
@@ -198,6 +212,15 @@ mod tests{
   let mut q=json!({"domainCardinalities":[2,3],"factors":[{"variables":[0],"logScores":[0,1]},{"variables":[0,1],"logScores":[1,null,3,2,4,0]}],"grant":{"steps":1,"memoryBytes":64<<20}});
   let mut slices=0;let result=loop{let r=execute(&q,&c).unwrap();if r["state"]!="suspended"{break r;}slices+=1;q["checkpoint"]=r["checkpoint"].clone();};
   assert!(slices>3);assert_eq!(result["assignment"],json!([1,1]));assert_eq!(result["logScore"],5.0);assert_eq!(result["worldTruthEstablished"],false);
+  let q=json!({"domainCardinalities":[2,3],"factors":[{"variables":[0],"logScores":[0,1]},{"variables":[0,1],"logScores":[1,null,3,2,4,0]}],"grant":{"steps":1,"memoryBytes":64<<20}});
+  let mut resumed=q.clone();let first=execute(&q,&c).unwrap();
+  // Current Android JSON transports never preserve integral float spelling.
+  // The exact score fields are now bit strings, so reserialization cannot
+  // turn a native 1.0 into 1 and invalidate the sealed cursor.
+  assert_eq!(first["checkpoint"]["state"]["pending"]["best"],"3ff0000000000000");
+  assert_eq!(first["checkpoint"]["state"]["factors"][1]["log_scores"][1],Value::Null);
+  resumed["checkpoint"]=serde_json::from_str(&first["checkpoint"].to_string()).unwrap();
+  assert_eq!(execute(&resumed,&c).unwrap()["state"],"suspended");
  }
  #[test]fn exact_factor_order_matches_many_heterogeneous_source_graphs(){
    let c=AtomicBool::new(false);let domains=[2,3,2,2];

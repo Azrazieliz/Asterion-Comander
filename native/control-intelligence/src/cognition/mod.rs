@@ -7,6 +7,7 @@ mod protocol_learning;
 pub mod feature_learning;
 pub mod acquisition;
 pub mod language;
+pub mod language_pair_learning;
 pub mod science;
 pub mod semantic;
 mod factor_graph;

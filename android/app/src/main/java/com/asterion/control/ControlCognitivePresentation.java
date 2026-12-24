@@ -2278,4 +2278,40 @@ public final class ControlCognitivePresentation {
         return out.append(')').toString();
     }
     private static String join(JSONArray items){if(items==null)return "";StringBuilder out=new StringBuilder();for(int i=0;i<items.length();i++){if(i>0)out.append(", ");out.append(String.valueOf(items.opt(i)));}return out.toString();}
+    /** A retained learned-protocol project is genuine generated source,
+     * not a compiled or independently qualified application. Export remains
+     * the existing owner-selected exact-source workflow. */
+    static JSONArray protocolProjectFiles(JSONObject result){
+        if(result==null||!"asterion.control.inferred-protocol-project-source/1".equals(result.opt("schema"))||
+            !"native-project-source-proposed".equals(result.opt("state"))||!Boolean.TRUE.equals(result.opt("complete"))||
+            !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+            !Boolean.TRUE.equals(result.opt("independentlyInferredMechanismReused"))||
+            !result.optString("sourceModelDigest").matches("[a-f0-9]{64}")||result.optJSONObject("interfacePlan")==null)return null;
+        JSONArray files=result.optJSONArray("generatedFiles");
+        if(files==null||files.length()==0)return null;
+        java.util.HashSet<String> seen=new java.util.HashSet<>();
+        for(int i=0;i<files.length();i++){
+            JSONObject f=files.optJSONObject(i);if(f==null||!(f.opt("source") instanceof String)||!f.optString("sha256").matches("[a-f0-9]{64}"))return null;
+            String path=f.optString("path");
+            if(path.isBlank()||path.startsWith("/")||path.contains("\\")||!seen.add(path))return null;
+            for(String part:path.split("/",-1))if(part.isEmpty()||part.equals(".")||part.equals("..")||!part.matches("[A-Za-z0-9_.-]+"))return null;
+        }
+        return files;
+    }
+    static String learnedProtocolPreview(JSONObject result){
+        if(result==null)return null;
+        if(protocolProjectFiles(result)!=null){
+            JSONObject plan=result.optJSONObject("interfacePlan");
+            return plan.optString("title","Learned local workflow")+"\n"+plan.optInt("stateCount")+" inferred states · "+plan.optInt("observedTransitions")+" observed transitions.\n"+
+                "Generated Android and browser source is ready to review or export. This local workflow is not independently qualified as a device application; no external action or publication was authorized.";
+        }
+        if("asterion.control.owned-observed-protocol/1".equals(result.opt("schema"))&&"candidate".equals(result.opt("state"))&&
+            Boolean.TRUE.equals(result.opt("originalObservedTransitionsReplayed"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&result.optJSONObject("candidate")!=null)
+            return "Inferred "+result.optJSONObject("candidate").optInt("inferredStates")+" protocol states and replayed the original observations. Independent assessment is still required; no model was activated.";
+        if("asterion.control.exact-discrete-factor-maximum/1".equals(result.opt("schema"))&&"maximum".equals(result.opt("state"))&&
+            Boolean.TRUE.equals(result.opt("globalMaximumEstablishedForSuppliedFactors"))&&Boolean.FALSE.equals(result.opt("worldTruthEstablished"))){
+            JSONArray assignment=result.optJSONArray("assignment");return assignment==null?null:"Exact optimum for "+assignment.length()+" supplied finite hypotheses: "+result.optString("logScore")+". The supplied constraints were solved; this does not establish world truth.";
+        }
+        return null;
+    }
 }

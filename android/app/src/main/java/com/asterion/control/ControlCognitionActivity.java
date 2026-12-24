@@ -2890,6 +2890,7 @@ public final class ControlCognitionActivity extends Activity {
         dialog.show();
     }
     private static JSONArray generatedSystemFiles(JSONObject result){
+        JSONArray protocol=ControlCognitivePresentation.protocolProjectFiles(result);if(protocol!=null)return protocol;
         if("asterion.control.interaction-result/1".equals(result.opt("schema"))&&"answered".equals(result.opt("state"))){
             JSONObject answers=result.optJSONObject("answers"),meaning=result.optJSONObject("meaning");
             if(answers==null||meaning==null||!"original-native-source-constructed".equals(answers.opt("status"))||
@@ -3144,6 +3145,8 @@ public final class ControlCognitionActivity extends Activity {
                 "This report does not establish completion.";
             return limit<=0?"":text.length()<=limit?text:"…";
         }
+        String protocolPreview=ControlCognitivePresentation.learnedProtocolPreview(result);
+        if(protocolPreview!=null)return limit<=0?"":protocolPreview.length()<=limit?protocolPreview:protocolPreview.substring(0,Math.max(0,limit-1))+"…";
         String language=ControlLanguageWorkPreview.render(operation,task,limit);
         return language==null?summary(task.opt("result"),limit):language;
     }
