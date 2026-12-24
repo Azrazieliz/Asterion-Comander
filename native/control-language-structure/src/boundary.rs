@@ -91,8 +91,8 @@ pub fn assess(model:&BoundaryModel,fit:&str,dev:&str,held:&str,c:&AtomicBool)->R
     Ok(json!({"modelRevision":model.revision,"heldSha256":hash(held.as_bytes()),"heldSentences":count,"heldWithoutTerminalPunctuation":missing,"heldPunctuationCandidates":rows.len(),"counts":result.summary(),"punctuationBoundaryF1":result.f1(),"heldParametersUpdated":false,"generalUnderstandingQualified":false}))
 }
 pub fn write_gzip(model:&BoundaryModel,out:impl Write)->Result<()>{validate(model)?;let mut writer=flate2::write::GzEncoder::new(out,flate2::Compression::best());serde_json::to_writer(&mut writer,model).map_err(|e|e.to_string())?;writer.finish().map_err(|e|e.to_string())?;Ok(())}
-pub fn read_gzip(input:impl Read,maximum:u64)->Result<BoundaryModel>{let mut limited=flate2::read::GzDecoder::new(input).take(maximum.saturating_add(1));let mut model:BoundaryModel=serde_json::from_reader(&mut limited).map_err(|e|e.to_string())?;
-    if limited.limit()==0{return Err("E_RESOURCE: native boundary component admission".into());}validate(&model)?;model.weights.shrink();Ok(model)}
+pub fn read_gzip(input:impl Read,maximum:u64)->Result<BoundaryModel>{let mut limited=std::io::BufReader::with_capacity(crate::DECODE_STREAM_BUFFER_BYTES,flate2::read::GzDecoder::new(input).take(maximum.saturating_add(1)));let mut model:BoundaryModel=serde_json::from_reader(&mut limited).map_err(|e|e.to_string())?;
+    if limited.get_ref().limit()==0{return Err("E_RESOURCE: native boundary component admission".into());}validate(&model)?;model.weights.shrink();Ok(model)}
 pub fn resident_bytes(model:&BoundaryModel)->u64{model.weights.resident()+65536}
 /// Preserve every byte of the original request. Learned punctuation
 /// boundaries and explicit blank lines are candidate sentence divisions;
