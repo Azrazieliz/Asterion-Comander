@@ -59,7 +59,13 @@ fn main() {
     if supplied!=0&&supplied!=pins.len(){panic!("complete Control build identity pins required; use with_control_native_identity.py");}
     for (key,value) in &pins{
         println!("cargo:rerun-if-env-changed={key}");
-        if supplied!=0&&std::env::var(key).ok().as_ref()!=Some(value){panic!("{key} does not match the actual source; a build environment cannot override provenance");}
+        if supplied!=0{
+            let observed=std::env::var(key).ok();
+            let matches=if *key=="ASTERION_CONTROL_SOURCE_ROOT"{
+                observed.as_ref().and_then(|p|std::fs::canonicalize(p).ok()).as_ref()==Some(&root)
+            }else{observed.as_ref()==Some(value)};
+            if !matches{panic!("{key} does not match the actual source; a build environment cannot override provenance");}
+        }
     }
     println!("cargo:rustc-env=CONTROL_BUILD_EXPLICIT_PIN={}",supplied==pins.len());
     println!("cargo:rustc-env=CONTROL_BUILD_INPUTS_SHA256={input_hash}");

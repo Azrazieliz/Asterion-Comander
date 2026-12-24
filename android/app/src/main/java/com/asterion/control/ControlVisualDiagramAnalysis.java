@@ -19,7 +19,7 @@ final class ControlVisualDiagramAnalysis {
         Diagram{nodes=List.copyOf(nodes);edges=List.copyOf(edges);}
         Diagram(int panel,List<Node> nodes,List<Edge> edges){this(panel,nodes,edges,true,0);}
     }
-    record Routing(List<Edge> edges,boolean admitted,int ambiguous){Routing{edges=List.copyOf(edges);}}
+    record Routing(List<Edge> edges,boolean admitted,int ambiguous,java.util.BitSet ambiguousPixels){Routing{edges=List.copyOf(edges);ambiguousPixels=(java.util.BitSet)ambiguousPixels.clone();}}
     private static int color(byte[] rgb,int w,int x,int y){int i=(y*w+x)*3;return (((rgb[i]&255)>>4)<<8)|(((rgb[i+1]&255)>>4)<<4)|((rgb[i+2]&255)>>4);}
     private static int distance(int a,int b){return Math.max(Math.abs((a>>8)-(b>>8)),Math.max(Math.abs(((a>>4)&15)-((b>>4)&15)),Math.abs((a&15)-(b&15))));}
     private static boolean contains(ControlVisualLayoutModel.Box p,ControlVisualLayoutModel.Box b){return p.intersection(b)==b.area();}
@@ -61,7 +61,7 @@ final class ControlVisualDiagramAnalysis {
     private static Arrowhead arrowhead(byte[] rgb,int w,ControlVisualLayoutModel.Box panel,List<Node> nodes,int node,int x0,int y0,int x1,int y1,int stroke){
         double length=Math.hypot(x1-x0,y1-y0);if(length<16)return null;
         double dx=(x1-x0)/length,dy=(y1-y0)/length;Arrowhead best=null;int bestScore=0;
-        for(int retreat=1;retreat<=4;retreat++)for(int backward=7;backward<=Math.min(14,(int)(length*.46));backward++)for(int offset=4;offset<=Math.min(9,backward);offset++){
+        for(int retreat=0;retreat<=4;retreat++)for(int backward=7;backward<=Math.min(14,(int)(length*.46));backward++)for(int offset=4;offset<=Math.min(9,backward);offset++){
             int tipX=(int)Math.round(x1-retreat*dx),tipY=(int)Math.round(y1-retreat*dy);
             if(!wingPixel(rgb,w,tipX,tipY,stroke,nodes,panel))continue;
             int yes=0,no=0,total=0;boolean valid=true;
@@ -138,6 +138,11 @@ final class ControlVisualDiagramAnalysis {
         return out;
     }
     private static long pair(int a,int b){return ((long)Math.min(a,b)<<32)|(Math.max(a,b)&0xffffffffL);}
+    private static int gapToOutline(int x,int y,ControlVisualLayoutModel.Box b){
+        return Math.max(x<b.left()?b.left()-x:x>=b.right()?x-b.right()+1:0,
+            y<b.top()?b.top()-y:y>=b.bottom()?y-b.bottom()+1:0);
+    }
+
     /** Segment actual continuous foreground routes outside node interiors.
      * A component touching more than two nodes or an ambiguous boundary is
      * explicit unresolved junction evidence, never a set of invented edges.
@@ -145,7 +150,7 @@ final class ControlVisualDiagramAnalysis {
     private static Routing routed(byte[] rgb,int w,ControlVisualLayoutModel.Box panel,List<Node> nodes,int bg,BooleanSupplier cancelled)throws InterruptedException{
         int pw=panel.width(),ph=panel.height(),area=Math.multiplyExact(pw,ph);
         long required=(long)area*48+(long)nodes.size()*128+(1L<<20);
-        if(required>remainingHeap())return new Routing(List.of(),false,0);
+        if(required>remainingHeap())return new Routing(List.of(),false,0,new java.util.BitSet());
         int[] owner=new int[area],near=new int[area],labels=new int[area],parent=new int[area],queue=new int[area];
         for(int i=0;i<nodes.size();i++){
             var b=nodes.get(i).bounds;int id=i+1;
@@ -154,32 +159,32 @@ final class ControlVisualDiagramAnalysis {
                 else if(near[p]==0)near[p]=id;else if(near[p]!=id)near[p]=-1;
             }
         }
-        int component=0,ambiguous=0;long evidenceBytes=0;var edges=new java.util.TreeMap<Long,Edge>();
+        int component=0,ambiguous=0;long evidenceBytes=0;var edges=new java.util.TreeMap<Long,Edge>();var ambiguousPixels=new java.util.BitSet(area);
         for(int start=0;start<area;start++){
             if((start&4095)==0)ControlVisualRaster.check(cancelled);if(owner[start]!=0||labels[start]!=0)continue;
             int sx=start%pw,sy=start/pw,stroke=color(rgb,w,panel.left()+sx,panel.top()+sy);if(distance(stroke,bg)<3)continue;
             int id=++component,head=0,tail=0;queue[tail++]=start;labels[start]=id;
-            var touches=new java.util.TreeSet<Integer>();boolean unclear=false;
+            var touches=new java.util.TreeSet<Integer>();var closest=new java.util.HashMap<Integer,Integer>();boolean unclear=false;
             while(head<tail){
                 if((head&2047)==0)ControlVisualRaster.check(cancelled);
                 int p=queue[head++],x=p%pw,y=p/pw;
-                if(near[p]>0)touches.add(near[p]);else if(near[p]<0)unclear=true;
+                if(near[p]>0){int n=near[p];touches.add(n);closest.merge(n,gapToOutline(panel.left()+x,panel.top()+y,nodes.get(n-1).bounds),Math::min);}else if(near[p]<0)unclear=true;
                 for(int ny=Math.max(0,y-1);ny<=Math.min(ph-1,y+1);ny++)for(int nx=Math.max(0,x-1);nx<=Math.min(pw-1,x+1);nx++){
                     int q=ny*pw+nx;if(owner[q]!=0||labels[q]!=0)continue;
                     int c=color(rgb,w,panel.left()+nx,panel.top()+ny);
                     if(distance(c,bg)>=3&&distance(c,stroke)<=1){labels[q]=id;queue[tail++]=q;}
                 }
             }
-            if(touches.size()>2||unclear&&touches.size()>=2){ambiguous++;continue;}
+            if(touches.size()>2||unclear&&touches.size()>=2){ambiguous++;for(int q=0;q<tail;q++)ambiguousPixels.set(queue[q]);continue;}
             if(touches.size()!=2||tail<7)continue;int a=touches.first(),b=touches.last();long key=pair(a,b);
             // Do not infer direct shortcuts through a larger connected junction.
             // Reuse the component membership for a shortest pixel-supported path.
             for(int i=0;i<tail;i++)parent[queue[i]]=-2;
-            int seeds=0;for(int i=0;i<tail;i++){int p=queue[i];if(near[p]==a){parent[p]=-1;queue[seeds++]=p;}}
+            int seeds=0;for(int i=0;i<tail;i++){int p=queue[i];if(near[p]==a&&gapToOutline(panel.left()+p%pw,panel.top()+p/pw,nodes.get(a-1).bounds)==closest.get(a)){parent[p]=-1;queue[seeds++]=p;}}
             head=0;tail=seeds;int end=-1;
             while(head<tail){
                 if((head&2047)==0)ControlVisualRaster.check(cancelled);
-                int p=queue[head++],x=p%pw,y=p/pw;if(near[p]==b){end=p;break;}
+                int p=queue[head++],x=p%pw,y=p/pw;if(near[p]==b&&gapToOutline(panel.left()+x,panel.top()+y,nodes.get(b-1).bounds)==closest.get(b)){end=p;break;}
                 for(int ny=Math.max(0,y-1);ny<=Math.min(ph-1,y+1);ny++)for(int nx=Math.max(0,x-1);nx<=Math.min(pw-1,x+1);nx++){
                     int q=ny*pw+nx;if(labels[q]==id&&parent[q]==-2){parent[q]=p;queue[tail++]=q;}
                 }
@@ -187,14 +192,40 @@ final class ControlVisualDiagramAnalysis {
             if(end<0)continue;var path=new ArrayList<Integer>();
             for(int p=end;p!=-1;p=parent[p])path.add((panel.top()+p/pw)*w+panel.left()+p%pw);
             if(path.size()<7)continue;java.util.Collections.reverse(path);
-            long extra=(long)path.size()*32+512;if(evidenceBytes+extra>remainingHeap())return new Routing(new ArrayList<>(edges.values()),false,ambiguous);
+            long extra=(long)path.size()*32+512;if(evidenceBytes+extra>remainingHeap())return new Routing(new ArrayList<>(edges.values()),false,ambiguous,ambiguousPixels);
             evidenceBytes+=extra;int first=path.get(0),last=path.get(path.size()-1),from=path.get(Math.min(path.size()-1,16)),to=path.get(Math.max(0,path.size()-17));
             var arrows=new ArrayList<Arrowhead>();Arrowhead towardA=arrowhead(rgb,w,panel,nodes,a,from%w,from/w,first%w,first/w,stroke),towardB=arrowhead(rgb,w,panel,nodes,b,to%w,to/w,last%w,last/w,stroke);
             if(towardA!=null)arrows.add(towardA);if(towardB!=null)arrows.add(towardB);
             Edge e=new Edge(a,b,first%w,first/w,last%w,last/w,path.size(),path.size(),stroke,arrows,path);
             Edge prior=edges.get(key);if(prior==null||e.rasterPath().size()<prior.rasterPath().size())edges.put(key,e);
         }
-        return new Routing(new ArrayList<>(edges.values()),true,ambiguous);
+        return new Routing(new ArrayList<>(edges.values()),true,ambiguous,ambiguousPixels);
+    }
+    /** Cheap source-supported straight-line proposals retain anti-aliased
+     * and slightly discontinuous strokes from the preceding visual analyzer,
+     * without quadratic full tracing of every distant outline pair. */
+    private static boolean straightPotential(byte[] rgb,int w,ControlVisualLayoutModel.Box panel,List<Node> nodes,int a,int b,int bg,java.util.BitSet ambiguous){
+        var first=nodes.get(a).bounds;var second=nodes.get(b).bounds;
+        double ax=centerX(first),ay=centerY(first),bx=centerX(second),by=centerY(second),dx=bx-ax,dy=by-ay;
+        int[] start=pointOutside(first,ax,ay,dx,dy),end=pointOutside(second,bx,by,-dx,-dy);
+        double length=Math.hypot(end[0]-start[0],end[1]-start[1]);if(length<7)return false;
+        int[] bins=new int[7*25];int count=0;int[] votes=new int[7*25];
+        for(int sample=1;sample<=7;sample++){
+            int x=(int)Math.round(start[0]+(end[0]-start[0])*sample/8d),y=(int)Math.round(start[1]+(end[1]-start[1])*sample/8d);
+            int[] local=new int[25];int n=0;
+            for(int oy=-2;oy<=2;oy++)for(int ox=-2;ox<=2;ox++){
+                int xx=x+ox,yy=y+oy;if(xx<panel.left()||xx>=panel.right()||yy<panel.top()||yy>=panel.bottom())continue;
+                if(ambiguous.get((yy-panel.top())*panel.width()+xx-panel.left()))return false;
+                int c=color(rgb,w,xx,yy);if(distance(c,bg)<3)continue;
+                boolean seen=false;for(int z=0;z<n;z++)if(local[z]==c)seen=true;if(!seen)local[n++]=c;
+            }
+            for(int z=0;z<count;z++){boolean found=false;for(int k=0;k<n;k++)if(distance(bins[z],local[k])<=1){found=true;break;}if(found)votes[z]++;}
+            for(int k=0;k<n;k++){boolean found=false;for(int z=0;z<count;z++)if(bins[z]==local[k]){found=true;break;}if(!found){bins[count]=local[k];votes[count++]=1;}}
+        }
+        boolean plausible=false;for(int i=0;i<count;i++)if(votes[i]>=4){plausible=true;break;}if(!plausible)return false;
+        int steps=(int)Math.ceil(length);for(int i=0;i<=steps;i++){int x=(int)Math.round(start[0]+(end[0]-start[0])*i/(double)steps),y=(int)Math.round(start[1]+(end[1]-start[1])*i/(double)steps);
+            if(x>=panel.left()&&x<panel.right()&&y>=panel.top()&&y<panel.bottom()&&ambiguous.get((y-panel.top())*panel.width()+x-panel.left()))return false;}
+        return true;
     }
     static List<Diagram> inspect(int w,int h,byte[] rgb,ControlImageMeasurements.Result measured,List<ControlVisualLayoutModel.Candidate> panels,BooleanSupplier cancelled)throws InterruptedException{
         var diagrams=new ArrayList<Diagram>();int panelIndex=0;
@@ -206,7 +237,13 @@ final class ControlVisualDiagramAnalysis {
                 Node node=new Node(first,new ControlVisualLayoutModel.Box(l,t,r+1,bottom+1),count);if(plausibleOutline(rgb,w,bounds,node))byBounds.put(node.bounds,node);
             }
             for(Node node:localOutlines(rgb,w,bounds,bg,cancelled))byBounds.putIfAbsent(node.bounds,node);
-            var nodes=new ArrayList<>(byBounds.values());if(nodes.size()<2)continue;
+            // Flat connector topology uses top-level outlined nodes. Small
+            // enclosed outlines can be glyphs or interior decorations, and
+            // must not invalidate an otherwise measurable diagram. Nested
+            // group semantics remain a separate unresolved interpretation.
+            var rawNodes=new ArrayList<>(byBounds.values());var nodes=new ArrayList<Node>();
+            for(Node candidate:rawNodes)if(rawNodes.stream().noneMatch(outer->outer!=candidate&&outer.bounds.area()>candidate.bounds.area()&&contains(outer.bounds,candidate.bounds)))nodes.add(candidate);
+            if(nodes.size()<2)continue;
             nodes.sort(Comparator.comparingInt((Node n)->n.bounds.top()).thenComparingInt(n->n.bounds.left()));
             boolean overlap=false;for(int i=0;i<nodes.size();i++)for(int j=i+1;j<nodes.size();j++)if(nodes.get(i).bounds.intersection(nodes.get(j).bounds)>0)overlap=true;if(overlap)continue;
             Routing routing=routed(rgb,w,bounds,nodes,bg,cancelled);var edges=new ArrayList<Edge>();
@@ -216,9 +253,13 @@ final class ControlVisualDiagramAnalysis {
                 // curved/orthogonal routes retain the actual pixel-path witness.
                 edges.add(direct==null?route:direct);
             }
-            // If physical routing memory was unavailable, preserve the
-            // pre-existing cancellable straight-stroke measurement pathway.
-            if(!routing.admitted()&&edges.isEmpty())for(int i=0;i<nodes.size();i++)for(int j=i+1;j<nodes.size();j++){ControlVisualRaster.check(cancelled);Edge edge=link(rgb,w,h,bounds,nodes,i,j,bg,cancelled);if(edge!=null)edges.add(edge);}
+            var found=new java.util.HashSet<Long>();for(Edge edge:edges)found.add(pair(edge.firstNode(),edge.secondNode()));
+            for(int i=0;i<nodes.size();i++)for(int j=i+1;j<nodes.size();j++){
+                ControlVisualRaster.check(cancelled);
+                if(found.contains(pair(i+1,j+1))||!straightPotential(rgb,w,bounds,nodes,i,j,bg,routing.ambiguousPixels()))continue;
+                Edge edge=link(rgb,w,h,bounds,nodes,i,j,bg,cancelled);if(edge!=null)edges.add(edge);
+            }
+            edges.sort(Comparator.comparingInt(Edge::firstNode).thenComparingInt(Edge::secondNode));
             if(!edges.isEmpty()||routing.ambiguous()>0||!routing.admitted())diagrams.add(new Diagram(panelIndex,nodes,edges,routing.admitted(),routing.ambiguous()));
         }return List.copyOf(diagrams);
     }

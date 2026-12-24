@@ -225,7 +225,7 @@ public final class ControlProjectKnowledgeJniTest{
         var labeledMeasured=ControlImageMeasurements.inspect("Analyze this visual layout",dw,dh,dw,dh,labeledPixels,()->false);
         var labeledLayout=layoutModel.inspect(dw,dh,labeledPixels,labeledMeasured,global,()->false);
         var local=ControlVisualTextLines.refineDiagramNodes(dw,dh,labeledPixels,labeledLayout,global,ignored->glyph,()->false);
-        check(labeledLayout.diagrams().size()==1&&labeledLayout.diagrams().get(0).nodes().size()==3&&local.interiorRegions().size()==3,"Measured labeled diagram did not expose actual local source regions");
+        check(labeledLayout.diagrams().size()==1&&labeledLayout.diagrams().get(0).nodes().size()==3&&local.interiorRegions().size()==3,"Measured labeled diagram did not expose actual local source regions: candidates="+labeledLayout.candidates()+", diagrams="+labeledLayout.diagrams().stream().map(d->d.nodes().size()+"/"+d.edges().size()).toList()+", regions="+local.interiorRegions().size());
         for(String label:labels)check(local.lines().stream().anyMatch(l->label.equals(l.tentative())),"Original node crop did not recover label candidate "+label);
         String labeledPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(labeledPixels));
         JSONObject labeledImage=ControlImageEvidence.source(labeledPin,dw,dh,dw,dh,labeledMeasured,local,null,labeledLayout);
@@ -285,6 +285,34 @@ public final class ControlProjectKnowledgeJniTest{
         var brokenMeasured=ControlImageMeasurements.inspect("Analyze this visual layout",w,h,w,h,broken,()->false);
         var brokenDiagrams=ControlVisualDiagramAnalysis.inspect(w,h,broken,brokenMeasured,layout.candidates(),()->false);
         check(brokenDiagrams.size()==1&&brokenDiagrams.get(0).edges().size()==2&&brokenDiagrams.get(0).edges().stream().noneMatch(e->e.firstNode()==1&&e.secondNode()==2),"Disconnected original route survived measurement");
+        var ambiguousImage=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        g=ambiguousImage.createGraphics();g.drawImage(image,0,0,null);g.setColor(new java.awt.Color(176,34,52));g.setStroke(new java.awt.BasicStroke(3));routeStroke(g,260,180,260,380,180,380);g.dispose();
+        byte[] ambiguousPixels=raster(ambiguousImage);var ambiguousMeasured=ControlImageMeasurements.inspect("Analyze this visual layout",w,h,w,h,ambiguousPixels,()->false);
+        var ambiguousDiagram=ControlVisualDiagramAnalysis.inspect(w,h,ambiguousPixels,ambiguousMeasured,layout.candidates(),()->false);
+        check(ambiguousDiagram.size()==1&&ambiguousDiagram.get(0).unresolvedConnectorComponents()>=1&&ambiguousDiagram.get(0).edges().stream().noneMatch(e->e.firstNode()==1&&e.secondNode()==3),"Ambiguous junction became an unsupported direct edge");
+        var labeledRouteImage=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        g=labeledRouteImage.createGraphics();g.drawImage(image,0,0,null);g.setStroke(new java.awt.BasicStroke(3));
+        g.setColor(new java.awt.Color(176,34,52));routeStroke(g,387,84,398,90,387,96);
+        g.setColor(new java.awt.Color(35,125,72));routeStroke(g,553,374,542,380,553,386);
+        g.setColor(java.awt.Color.BLACK);g.setFont(new java.awt.Font("SansSerif",0,23));
+        g.drawString("SOURCE",52,79);g.drawString("NEXUS",412,99);g.drawString("FILES",52,389);g.drawString("CONTROL",412,389);g.dispose();
+        byte[] labeledRoute=raster(labeledRouteImage);var learnedGlyph=ControlVisualTextLinesTest.learnedModel();
+        var global=ControlVisualTextLines.inspect(w,h,labeledRoute,ignored->learnedGlyph,()->false);
+        var labeledRouteMeasured=ControlImageMeasurements.inspect("Analyze this visual layout",w,h,w,h,labeledRoute,()->false);
+        var labeledRouteLayout=model.inspect(w,h,labeledRoute,labeledRouteMeasured,global,()->false);
+        check(labeledRouteLayout.diagrams().size()==1,"Labeled routed diagram was not recovered");
+        var directed=labeledRouteLayout.diagrams().get(0);var routedFlow=ControlVisualDiagramPaths.inspect(directed);
+        check(routedFlow.paths().stream().anyMatch(path->path.nodes().equals(java.util.List.of(1,2,4))),"Original routed arrows did not establish the actual two-hop flow: "+directed.edges().stream().map(e->e.firstNode()+"-"+e.secondNode()+":"+e.arrowheads()).toList());
+        var local=ControlVisualTextLines.refineDiagramNodes(w,h,labeledRoute,labeledRouteLayout,global,ignored->learnedGlyph,()->false);
+        for(String label:java.util.List.of("SOURCE","NEXUS","CONTROL"))check(local.lines().stream().anyMatch(l->label.equals(l.tentative())),"Actual routed node label not recognized: "+label);
+        String labelPin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(labeledRoute));
+        JSONObject labelEvidence=ControlImageEvidence.source(labelPin,w,h,w,h,labeledRouteMeasured,local,null,labeledRouteLayout);
+        JSONObject reasonRequest=new JSONObject().put("operation","cognition.semantic.reason").put("requestId","actual-labeled-routed-visual-proof").put("facts",labelEvidence.getJSONArray("facts")).put("rules",labelEvidence.getJSONArray("rules")).put("workGrant",10000).put("memoryBytes",256L<<20);
+        JSONObject reason=null;for(int z=0;z<100;z++){reason=NativeControlKernel.callAuthenticatedContinuation(reasonRequest);if(reason.getBoolean("complete"))break;reasonRequest.put("checkpoint",reason.getJSONObject("checkpoint"));}
+        check(reason!=null&&reason.getBoolean("complete"),"Actual routed visual native semantic proof did not complete");
+        boolean labelPath=false;JSONArray beliefs=reason.getJSONObject("checkpoint").getJSONArray("beliefs");
+        for(int i=0;i<beliefs.length();i++){JSONObject fact=beliefs.optJSONObject(i);if(fact==null)continue;JSONObject a=fact.getJSONObject("atom");if("image_diagram_labeled_flow_path_hypothesis".equals(a.opt("predicate"))){JSONArray names=a.getJSONArray("arguments").getJSONArray(1);if(names.toString().equals(new JSONArray(java.util.List.of("SOURCE","NEXUS","CONTROL")).toString())&&"hypothesis".equals(fact.opt("epistemic")))labelPath=true;}}
+        check(labelPath,"Native semantic source proof did not retain the actual routed labeled flow hypothesis");
         int lw=760,lh=490,columns=12,rows=12;var largeImage=new java.awt.image.BufferedImage(lw,lh,java.awt.image.BufferedImage.TYPE_INT_RGB);g=largeImage.createGraphics();
         g.setColor(java.awt.Color.WHITE);g.fillRect(0,0,lw,lh);g.setColor(new java.awt.Color(176,34,52));g.setStroke(new java.awt.BasicStroke(3));
         for(int row=0;row<rows;row++)for(int col=0;col<columns-1;col++){int x=18+col*58,y=18+row*36+11;g.drawLine(x+42,y,x+58,y);}
@@ -297,7 +325,7 @@ public final class ControlProjectKnowledgeJniTest{
         check(largeDiagrams.size()==1&&largeDiagrams.get(0).nodes().size()==144&&largeDiagrams.get(0).edges().size()==132&&largeDiagrams.get(0).routingResourceAdmitted(),"Large supplied diagram was truncated or lost connections: "+(largeDiagrams.isEmpty()?"none":largeDiagrams.get(0).nodes().size()+"/"+largeDiagrams.get(0).edges().size()));
         for(var edge:largeDiagrams.get(0).edges())check(edge.secondNode()==edge.firstNode()+1&&(edge.firstNode()-1)%columns!=columns-1,"Large graph acquired cross-row shortcut");
         String output=System.getenv("CONTROL_JNI_ROUTED_VISUAL_OUTPUT");
-        if(output!=null){java.nio.file.Path dir=java.nio.file.Path.of(output);Files.createDirectories(dir);javax.imageio.ImageIO.write(image,"png",dir.resolve("orthogonal-original.png").toFile());javax.imageio.ImageIO.write(largeImage,"png",dir.resolve("large-original.png").toFile());Files.writeString(dir.resolve("receipt.json"),new JSONObject().put("actualNativeContext",true).put("automaticLayoutRecoveredFromSourceStructure",true).put("learnedClassifierAloneAdmitted",false).put("originalRoutedNodes",4).put("originalRoutedEdges",3).put("brokenRouteRejected",true).put("largePanelSupplied",true).put("largeNodes",144).put("largeEdges",132).put("sourceBoundHypotheses",true).put("generalVisualQualified",false).toString());}
+        if(output!=null){java.nio.file.Path dir=java.nio.file.Path.of(output);Files.createDirectories(dir);javax.imageio.ImageIO.write(image,"png",dir.resolve("orthogonal-original.png").toFile());javax.imageio.ImageIO.write(largeImage,"png",dir.resolve("large-original.png").toFile());javax.imageio.ImageIO.write(labeledRouteImage,"png",dir.resolve("labeled-routed-original.png").toFile());javax.imageio.ImageIO.write(ambiguousImage,"png",dir.resolve("ambiguous-junction-original.png").toFile());Files.writeString(dir.resolve("receipt.json"),new JSONObject().put("actualNativeContext",true).put("automaticLayoutRecoveredFromSourceStructure",true).put("learnedClassifierAloneAdmitted",false).put("originalRoutedNodes",4).put("originalRoutedEdges",3).put("brokenRouteRejected",true).put("ambiguousJunctionUnresolved",true).put("actualNativeLabeledRoutedFlowProof",true).put("largePanelSupplied",true).put("largeNodes",144).put("largeEdges",132).put("sourceBoundHypotheses",true).put("generalVisualQualified",false).toString());}
     }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library unavailable");

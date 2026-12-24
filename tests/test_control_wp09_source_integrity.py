@@ -34,15 +34,15 @@ def fixture(tmp_path):
             return b"immutable-tree\n"
         if args == ("ls-tree", "-rz", "--full-tree", "immutable-revision"):
             return f"100644 blob {original_id}\toriginal.rs\0".encode()
-        if args == ("ls-files", "-z", "--", "shared/"):
-            return b"".join(("shared/" + name + "\0").encode() for name in tracked)
+        if args == ("ls-files", "--stage", "-z", "--", "shared/"):
+            return b"".join(("100644 "+original_id+" 0\tshared/" + name + "\0").encode() for name in tracked)
         raise AssertionError(args)
 
-    def run():
+    def run(windows=None):
         path.write_text(json.dumps(manifest))
         with patch.object(verifier, "ROOT", tmp_path), patch.object(verifier, "MANIFEST", path), \
              patch.object(verifier, "git", git), patch.object(verifier.subprocess, "run", return_value=SimpleNamespace(returncode=1, stdout="")):
-            return verifier.verify()
+            return verifier.verify(windows=windows)
 
     return manifest, tracked, added, run
 
@@ -86,3 +86,11 @@ def test_historical_tree_without_additions_remains_compatible(tmp_path):
     manifest.pop("sourceAdditions")
     tracked.remove("continuation.rs")
     assert run()["explicitAdditions"] == 0
+
+def test_windows_binds_git_index_mode_without_fabricating_posix_bits(tmp_path):
+    manifest,_,added,run=fixture(tmp_path)
+    added.chmod(0o755)
+    assert run(windows=True)["explicitAdditions"]==1
+    manifest["sourceAdditions"][0]["mode"]="100755"
+    with pytest.raises(ValueError,match="Git index mode"):
+        run(windows=True)

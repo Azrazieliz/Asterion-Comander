@@ -5,22 +5,39 @@ import hashlib
 import json
 import pathlib
 import subprocess
+import os
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 MANIFEST=ROOT/"native/control-intelligence/wp09-integration.json"
 def git(*args):return subprocess.check_output(["git","-C",str(ROOT),*args])
-def verify():
+def verified_mode(path,relative,mode,indexed,windows):
+    if indexed.get(relative)!=mode:raise ValueError("Changed imported source Git index mode: "+relative)
+    # NTFS checkout does not expose a POSIX executable bit. The exact Git
+    # index mode remains mandatory on Windows; POSIX additionally verifies
+    # the materialized executable attribute.
+    if not windows and (mode=="100755")!=bool(path.stat().st_mode&0o111):raise ValueError("Changed imported source executable mode: "+relative)
+def verify(windows=None):
+    if windows is None:windows=os.name=="nt"
     raw=MANIFEST.read_bytes();manifest=json.loads(raw);revision=manifest["upstreamRevision"]
     actual_tree=git("rev-parse",revision+"^{tree}").decode().strip()
     if actual_tree!=manifest["upstreamTree"]:raise ValueError("Exact imported WP09 commit/tree mismatch")
     patched={p["path"]:p for p in manifest["sourceCorrections"]}
     if len(patched)!=len(manifest["sourceCorrections"]):raise ValueError("Duplicate integration correction")
     prefix=ROOT/manifest["integrationPath"];checked=0;found=set();baseline=set()
+    integration=manifest["integrationPath"].rstrip("/")+"/"
+    indexed={}
+    for entry in git("ls-files","--stage","-z","--",integration).split(b"\0"):
+        if not entry:continue
+        info,name=entry.split(b"\t",1);mode,digest,stage=info.decode().split();name=name.decode("utf-8")
+        if not name.startswith(integration) or stage!="0" or mode not in ("100644","100755"):raise ValueError("Invalid shared source Git index input")
+        relative=name[len(integration):]
+        if relative in indexed:raise ValueError("Duplicate shared source Git index input")
+        indexed[relative]=mode
     for row in git("ls-tree","-rz","--full-tree",revision).split(b"\0"):
         if not row:continue
         metadata,name=row.split(b"\t",1);mode,kind,expected=metadata.decode().split();relative=name.decode("utf-8");path=prefix/relative
         baseline.add(relative)
         if kind!="blob" or mode not in ("100644","100755") or path.is_symlink():raise ValueError("Unsupported upstream source entry: "+relative)
-        if (mode=="100755")!=bool(path.stat().st_mode&0o111):raise ValueError("Changed imported source executable mode: "+relative)
+        verified_mode(path,relative,mode,indexed,windows)
         content=path.read_bytes()
         if relative in patched:
             correction=patched[relative];original=git("cat-file","blob",expected)
@@ -43,15 +60,14 @@ def verify():
         if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(prefix.resolve()):
             raise ValueError("Missing regular shared source addition: "+relative)
         mode=addition.get("mode","100644")
-        if mode not in ("100644","100755") or (mode=="100755")!=bool(path.stat().st_mode&0o111):
-            raise ValueError("Changed shared source addition executable mode: "+relative)
+        if mode not in ("100644","100755"):raise ValueError("Changed shared source addition executable mode: "+relative)
+        verified_mode(path,relative,mode,indexed,windows)
         if hashlib.sha256(path.read_bytes()).hexdigest()!=addition["integratedSha256"]:
             raise ValueError("Shared source addition differs: "+relative)
     # Build inputs tracked alongside the reference must be either original
     # files or explicitly bound additions. Generated, ignored build caches are
     # not source entries and do not weaken either byte-level verification.
-    integration=manifest["integrationPath"].rstrip("/")+"/"
-    tracked={p.decode("utf-8")[len(integration):] for p in git("ls-files","-z","--",integration).split(b"\0") if p}
+    tracked=set(indexed)
     if tracked!=baseline|declared:raise ValueError("Unrecorded or missing tracked shared sources: "+str(sorted(tracked^(baseline|declared))))
     for ref in ("refs/remotes/origin/upstream/asterion-files-wp09-20261212","refs/heads/upstream/asterion-files-wp09-20261212"):
         observed=subprocess.run(["git","-C",str(ROOT),"rev-parse","--verify",ref],text=True,capture_output=True)
