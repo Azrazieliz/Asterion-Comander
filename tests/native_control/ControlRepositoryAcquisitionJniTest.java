@@ -578,10 +578,33 @@ public final class ControlRepositoryAcquisitionJniTest {
         }
         String out=System.getenv("CONTROL_JNI_INTERFACE_REVISION_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("interface revision source output required");Files.writeString(java.nio.file.Path.of(out),outputs.toString());
     }
+    private static String hashFile(java.nio.file.Path path)throws Exception{
+        var digest=java.security.MessageDigest.getInstance("SHA-256");try(var in=Files.newInputStream(path)){byte[] buffer=new byte[65536];int read;while((read=in.read(buffer))>=0)if(read>0)digest.update(buffer,0,read);}
+        return java.util.HexFormat.of().formatHex(digest.digest());
+    }
+    private static JSONObject actualCandidateCompilerObservation(JSONObject original,JSONObject candidate,String javac,String dependency)throws Exception{
+        java.nio.file.Path root=Files.createTempDirectory("control-actual-compiler-continuation-"),src=root.resolve("source"),classes=root.resolve("classes");Files.createDirectories(classes);
+        try{
+            java.util.LinkedHashMap<String,String> all=new java.util.LinkedHashMap<>();JSONArray originalFiles=original.getJSONObject("snapshot").getJSONArray("files");
+            for(int i=0;i<originalFiles.length();i++){JSONObject f=originalFiles.getJSONObject(i);String source=f.getString("source");if(!hashText(source).equals(f.getString("sha256")))throw new SecurityException("original source fixture changed");all.put(f.getString("path"),source);}
+            JSONArray changed=candidate.getJSONArray("candidateFiles");for(int i=0;i<changed.length();i++){JSONObject f=changed.getJSONObject(i);String path=f.getString("path"),source=f.getString("source");
+                if(!all.containsKey(path)||!hashText(all.get(path)).equals(f.getString("beforeSha256"))||!hashText(source).equals(f.getString("sha256")))throw new SecurityException("candidate source pin changed");all.put(path,source);}
+            String toolHash=hashFile(java.nio.file.Path.of(javac)),artifactHash=hashFile(java.nio.file.Path.of(dependency));JSONArray signatures=original.getJSONArray("dependencySignatures");
+            for(int i=0;i<signatures.length();i++)if(!artifactHash.equals(signatures.getJSONObject(i).getString("artifactSha256")))throw new SecurityException("candidate compiler dependency artifact changed");
+            java.util.ArrayList<String> cmd=new java.util.ArrayList<>(List.of(javac,"--release","17","-cp",dependency,"-d",classes.toString()));JSONObject pins=new JSONObject();
+            for(var entry:all.entrySet()){java.nio.file.Path rel=java.nio.file.Path.of(entry.getKey());java.nio.file.Path file=src.resolve(rel).normalize();
+                if(rel.isAbsolute()||!file.startsWith(src)||!rel.equals(rel.normalize()))throw new SecurityException("noncanonical source path");Files.createDirectories(file.getParent());Files.writeString(file,entry.getValue());cmd.add(file.toString());pins.put(entry.getKey(),hashText(entry.getValue()));}
+            Process process=new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            String diagnostic=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);int exit=process.waitFor();
+            return new JSONObject().put("compiler","javac").put("compilerArtifactSha256",toolHash).put("dependencyArtifactSha256s",new JSONArray().put(artifactHash))
+                .put("exitCode",exit).put("diagnosticText",diagnostic).put("diagnosticSha256",hashText(diagnostic)).put("sourcePins",pins);
+        }finally{try(var files=Files.walk(root)){for(java.nio.file.Path path:files.sorted(java.util.Comparator.reverseOrder()).toList())Files.deleteIfExists(path);}}
+    }
     private static void retainedCompilerFeedback(ControlCognitionRuntime runtime)throws Exception{
         String path=System.getenv("CONTROL_JNI_COMPILER_FEEDBACK_INPUT"),out=System.getenv("CONTROL_JNI_COMPILER_FEEDBACK_OUTPUT");
         if(path==null||out==null)throw new IllegalArgumentException("actual compiler feedback paths required");
-        JSONArray requests=new JSONArray(Files.readString(java.nio.file.Path.of(path))),results=new JSONArray();
+        JSONArray requests=new JSONArray(Files.readString(java.nio.file.Path.of(path))),results=new JSONArray(),assessments=new JSONArray();
+        String javac=System.getenv("CONTROL_JNI_COMPILER_FEEDBACK_JAVAC");JSONArray classpaths=new JSONArray(System.getenv("CONTROL_JNI_COMPILER_FEEDBACK_CLASSPATHS"));if(javac==null||classpaths.length()!=requests.length())throw new IllegalArgumentException("actual authorized test compiler paths required");
         for(int i=0;i<requests.length();i++){
             JSONObject request=requests.getJSONObject(i),snapshot=request.getJSONObject("snapshot"),observation=request.getJSONObject("compilerObservation");
             JSONArray files=snapshot.getJSONArray("files");java.util.ArrayList<ControlRepositoryAcquisition.Selection> sources=new java.util.ArrayList<>();
@@ -594,11 +617,38 @@ public final class ControlRepositoryAcquisitionJniTest {
             String task=runtime.submitRepositoryCompilerRepair(index,digest,request.getString("objective"),observation,request.getJSONArray("dependencySignatures"));
             JSONObject result=await(tasks(runtime),task).getJSONObject("result");
             check("compiler-guided-source-candidate".equals(result.opt("state")),"Actual compiler feedback Work did not derive isolated source: "+result.toString());
-            check(result.getJSONArray("sourceAdaptations").length()==2&&result.getJSONArray("candidateFiles").length()==2&&result.getJSONArray("unresolvedDiagnostics").length()==0,"Actual native feedback did not encompass both original defects");
+            int errors=observation.getString("diagnosticText").split(": error:",-1).length-1;
+            check(result.getJSONArray("sourceAdaptations").length()==errors&&result.getJSONArray("candidateFiles").length()==errors&&result.getJSONArray("unresolvedDiagnostics").length()==0,"Actual native feedback did not encompass both original defects");
             check(!result.getBoolean("publicationAuthorized")&&!result.getBoolean("originalSnapshotModified")&&!result.getBoolean("candidateCompilerReexecutionObserved"),"Compiler source proposal falsely claims execution or authority");
             results.put(result);
+            java.util.HashSet<String> seenSource=new java.util.HashSet<>();
+            while("compiler-guided-source-candidate".equals(result.optString("state"))){
+                String priorDigest=ControlCognitiveTasks.requestSha256(result);
+                check(seenSource.add(ControlCognitiveTasks.requestSha256(new JSONObject().put("candidateFiles",result.getJSONArray("candidateFiles")))),"Repeated isolated source candidate was not stopped");
+                JSONObject observed=actualCandidateCompilerObservation(request,result,javac,classpaths.getString(i));
+                JSONObject stale=new JSONObject(observed.toString());stale.getJSONObject("sourcePins").put(files.getJSONObject(0).getString("path"),"0".repeat(64));
+                boolean changedRejected=false;try{runtime.submitRepositoryCompilerAssessment(task,priorDigest,stale);}catch(SecurityException expected){changedRejected=true;}
+                check(changedRejected,"candidate compiler receipt accepted different source bytes");
+                String next=runtime.submitRepositoryCompilerAssessment(task,priorDigest,observed);
+                JSONObject settled=await(tasks(runtime),next);
+                if(!settled.has("result")){
+                    JSONObject diagnostic=new JSONObject().put("status",settled.opt("status")).put("reason",settled.opt("reason")).put("error",settled.opt("error"));
+                    try{
+                        var field=ControlCognitionRuntime.class.getDeclaredField("cognition");field.setAccessible(true);ControlCognitiveStore store=(ControlCognitiveStore)field.get(runtime);
+                        JSONObject exact=new JSONObject(settled.getJSONObject("request").toString());ControlRepositoryAcquisition.validateContractCurrent(tasks(runtime),store,exact);exact.put("snapshot",ControlRepositoryAcquisition.hydrate(tasks(runtime),store,exact)).put("priorCompilerCandidate",ControlRepositoryAcquisition.hydrateCompilerCandidate(tasks(runtime),store,exact)).put("grant",new JSONObject().put("memoryBytes",128L<<20));
+                        JSONObject direct=NativeControlKernel.call(exact);diagnostic.put("directNativeState",direct.opt("state")).put("directNativeError",direct.opt("error"));
+                    }catch(Exception failure){diagnostic.put("diagnosticExceptionType",failure.getClass().getSimpleName()).put("diagnosticException",String.valueOf(failure.getMessage()));}
+                    throw new AssertionError("candidate receipt retained execution failed: "+diagnostic);
+                }
+                JSONObject assessed=settled.getJSONObject("result");
+                check(assessed.getBoolean("hostCompilerObservationVerifiedAgainstExactCandidatePins")&&!assessed.getBoolean("nativeInvokedCompiler")&&!assessed.getBoolean("publicationAuthorized")&&!assessed.getBoolean("originalSnapshotModified"),"compiler feedback continuation lost authority or evidence boundary");
+                task=next;result=assessed;
+            }
+            check("compiler-guided-source-candidate-compiled".equals(result.opt("state"))&&result.getBoolean("candidateCompilationSucceeded")&&result.getBoolean("candidateCompilerReexecutionObserved")&&!result.getBoolean("independentBehaviorEstablished"),"Actual retained Work did not close the compiler recheck loop: "+result.toString());
+            assessments.put(result);
+
         }
-        Files.writeString(java.nio.file.Path.of(out),results.toString());
+        Files.writeString(java.nio.file.Path.of(out),results.toString());Files.writeString(java.nio.file.Path.of(out+".assessments.json"),assessments.toString());
     }
     private static void retainedResourceEffectPipeline(ControlCognitionRuntime runtime)throws Exception{
         String[] objectives={

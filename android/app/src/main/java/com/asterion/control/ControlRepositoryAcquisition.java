@@ -223,6 +223,38 @@ final class ControlRepositoryAcquisition {
         return request.put("operation",OBJECTIVE_REPAIR_OPERATION).put("indexedFromTaskId",indexId).put("retainedIndexDigest",digest)
             .put("entries",new JSONArray()).put("probeObjective",objective).put("compilerObservation",new JSONObject(observation.toString())).put("dependencySignatures",new JSONArray(signatures.toString()));
     }
+    static JSONObject compilerContinuationRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String priorId,String resultDigest,JSONObject observation)throws Exception{
+        JSONObject task=tasks.task(priorId),old=task.getJSONObject("request"),result=task.getJSONObject("result");
+        if(!retained(old)||!OBJECTIVE_REPAIR_OPERATION.equals(old.opt("operation"))||!"compiler-guided-source-candidate".equals(result.opt("state"))||
+            !Boolean.FALSE.equals(result.opt("originalSnapshotModified"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||
+            task.optBoolean("workerActive",false)||task.optBoolean("deletionPending",false)||
+            !java.util.Set.of("completed","blocked").contains(task.optString("status"))||!ControlCognitiveTasks.requestSha256(result).equals(resultDigest))
+            throw new SecurityException("prior compiler candidate changed or revoked");
+        requireIndex(tasks,store,old.getString("indexedFromTaskId"),old.getString("retainedIndexDigest"));validateCurrent(store,old);
+        if(observation==null||!"javac".equals(observation.opt("compiler"))||!observation.has("exitCode")||
+            !hash(observation.getString("diagnosticText")).equals(observation.opt("diagnosticSha256"))||
+            !observation.optString("compilerArtifactSha256").matches("[a-f0-9]{64}"))throw new IllegalArgumentException("Exact candidate compiler observation required");
+        JSONObject pins=observation.getJSONObject("sourcePins"),expected=new JSONObject();JSONArray refs=old.getJSONArray("repositoryReferences");
+        for(int i=0;i<refs.length();i++){JSONObject ref=refs.getJSONObject(i);expected.put(ref.getString("path"),effectiveSourceSha256(ref));}
+        JSONArray changed=result.getJSONArray("candidateFiles");java.util.Set<String> seen=new java.util.HashSet<>();
+        for(int i=0;i<changed.length();i++){JSONObject f=changed.getJSONObject(i);String path=f.getString("path");if(!seen.add(path)||!expected.has(path)||!expected.getString(path).equals(f.getString("beforeSha256"))||!hash(f.getString("source")).equals(f.getString("sha256")))throw new SecurityException("isolated candidate source changed");expected.put(path,f.getString("sha256"));}
+        if(!ControlCognitiveTasks.requestSha256(expected).equals(ControlCognitiveTasks.requestSha256(pins)))throw new SecurityException("candidate compiler observation source changed");
+        JSONObject next=new JSONObject(old.toString());
+        if(!next.has("priorCompilerObservation"))next.put("priorCompilerObservation",new JSONObject(old.getJSONObject("compilerObservation").toString()));
+        next.put("compilerObservation",new JSONObject(observation.toString())).put("compilerContinuationParentTaskId",priorId).put("compilerContinuationParentResultDigest",resultDigest);
+        return next;
+    }
+    static JSONObject hydrateCompilerCandidate(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
+        if(!request.has("compilerContinuationParentTaskId"))throw new SecurityException("compiler continuation parent missing");
+        String id=request.getString("compilerContinuationParentTaskId"),digest=request.getString("compilerContinuationParentResultDigest");
+        JSONObject task=tasks.task(id),old=task.getJSONObject("request"),result=task.getJSONObject("result");
+        if(!retained(old)||!OBJECTIVE_REPAIR_OPERATION.equals(old.opt("operation"))||!"compiler-guided-source-candidate".equals(result.opt("state"))||
+            !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||task.optBoolean("workerActive",false)||task.optBoolean("deletionPending",false)||
+            !ControlCognitiveTasks.requestSha256(result).equals(digest))throw new SecurityException("retained compiler candidate changed");
+        for(String field:new String[]{"project","repositoryId","repositoryRevision","repositoryReferences","indexedFromTaskId","retainedIndexDigest"})
+            if(!ControlCognitiveTasks.requestSha256(new JSONObject().put("value",old.get(field))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",request.get(field)))))throw new SecurityException("compiler continuation scope changed");
+        validateCurrent(store,old);return new JSONObject(result.toString());
+    }
     static JSONObject sourceMechanismRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective)throws Exception{
         if(objective==null||objective.isBlank())throw new IllegalArgumentException("Describe the original computational objective");
         return probeRequest(tasks,store,indexId,digest,objective).put("operation",SOURCE_MECHANISM_OPERATION).put("objective",objective)
@@ -493,7 +525,7 @@ final class ControlRepositoryAcquisition {
             .put("contractTaskId",contractId).put("contractResultDigest",digest).put("contractFitSourceRoot",fitRoot);
     }
     static void validateContractCurrent(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request)throws Exception{
-        validateProductConstructionCurrent(tasks,store,request);validateProbeCurrent(tasks,store,request);
+        validateProductConstructionCurrent(tasks,store,request);validateProbeCurrent(tasks,store,request);if(request.has("compilerContinuationParentTaskId"))hydrateCompilerCandidate(tasks,store,request);
         if(PRODUCT_DESIGN_OPERATION.equals(request.opt("operation")))hydrateProductSourceIndex(tasks,store,request);
         if(ASSEMBLY_OPERATION.equals(request.opt("operation"))){hydrateAssembly(tasks,store,request);return;}
         if(!request.has("contractTaskId"))return;

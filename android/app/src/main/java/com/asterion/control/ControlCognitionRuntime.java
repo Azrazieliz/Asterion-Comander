@@ -124,6 +124,11 @@ public final class ControlCognitionRuntime {
                 ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
                 ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);validateReviewedGoalProjectPins(request);
                 request.put("snapshot",ControlRepositoryAcquisition.hydrate(tasks,cognition,request));
+                if(request.has("compilerContinuationParentTaskId")){
+                    if(request.has("priorCompilerCandidate"))throw new SecurityException("prior compiler candidate must be host loaded");
+                    request.put("priorCompilerCandidate",ControlRepositoryAcquisition.hydrateCompilerCandidate(tasks,cognition,request));
+                }
+
                 if(ControlRepositoryAcquisition.PRODUCT_DESIGN_OPERATION.equals(operation)){
                     if(request.has("reviewedSourceIndex"))throw new SecurityException("product_source_index_must_be_host_loaded");
                     request.put("reviewedSourceIndex",ControlRepositoryAcquisition.hydrateProductSourceIndex(tasks,cognition,request));
@@ -1011,6 +1016,10 @@ public final class ControlCognitionRuntime {
         JSONObject request=ControlRepositoryAcquisition.compilerRepairRequest(tasks,cognition,indexId,digest,objective,observation,signatures);
         return submit(new JSONObject().put("objective",objective).put("request",request),false,true);
     }
+    String submitRepositoryCompilerAssessment(String priorId,String resultDigest,JSONObject observation)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.compilerContinuationRequest(tasks,cognition,priorId,resultDigest,observation);
+        return submit(new JSONObject().put("objective",request.getString("probeObjective")).put("request",request),false,true);
+    }
     String submitRepositoryProbe(String indexId,String digest,String objective)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.probeRequest(tasks,cognition,indexId,digest,objective);
         return submit(new JSONObject().put("objective",objective.isBlank()?"Explore original repository behavior through typed cases":objective).put("request",request),false,true);
@@ -1083,7 +1092,7 @@ public final class ControlCognitionRuntime {
             ControlCorpusAcquisition.validateCurrent(cognition,request);
         }
         if(ControlRepositoryAcquisition.retained(request)){
-            if(!repositoryAuthority||request.has("snapshot")||request.has("maintenance")||request.has("reviewedSourceIndex"))throw new SecurityException("retained_repository_requires_owner_admission");
+            if(!repositoryAuthority||request.has("snapshot")||request.has("maintenance")||request.has("reviewedSourceIndex")||request.has("priorCompilerCandidate"))throw new SecurityException("retained_repository_requires_owner_admission");
             ControlRepositoryAcquisition.validateCurrent(cognition,request);
             ControlRepositoryAcquisition.validateGroundingCurrent(tasks,cognition,request);
             ControlRepositoryAcquisition.validateContractCurrent(tasks,cognition,request);validateReviewedGoalProjectPins(request);

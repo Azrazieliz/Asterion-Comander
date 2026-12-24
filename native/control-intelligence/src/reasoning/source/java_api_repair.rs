@@ -16,18 +16,20 @@ fn lexical(name:&str)->BTreeSet<String>{
  if !current.is_empty(){pieces.push(current);}pieces.into_iter().map(|mut p|{if p.ends_with("ies")&&p.len()>3{p.truncate(p.len()-3);p.push('y');}else if p.ends_with('s')&&p.len()>3&&!p.ends_with("ss"){p.pop();}p}).collect()
 }
 #[derive(Clone,Debug)]
-struct Diagnostic{path:String,line:usize,method:String,receiver:String,owner:String,text:String}
+struct Diagnostic{path:String,line:usize,method:String,receiver:String,owner:String,text:String,direct_iterator:bool}
 fn diagnostics(raw:&str)->Vec<Diagnostic>{
  let lines=raw.lines().collect::<Vec<_>>();let mut result=vec![];
  for(i,line)in lines.iter().enumerate(){
-  let Some(prefix)=line.strip_suffix(": error: cannot find symbol")else{continue;};
+  let (prefix,direct)=if let Some(p)=line.strip_suffix(": error: cannot find symbol"){(p,false)}else if let Some(p)=line.strip_suffix(": error: for-each not applicable to expression type"){(p,true)}else{continue;};
   let Some((path,line_number))=prefix.rsplit_once(':')else{continue;};let Ok(line_number)=line_number.parse::<usize>()else{continue;};
   let end=(i+1..lines.len()).find(|&j|lines[j].contains(": error:")).unwrap_or(lines.len());let mut method=None;let mut receiver=None;let mut owner=None;
   for row in &lines[i+1..end]{
+   if direct{if let Some(value)=row.trim().strip_prefix("found:").map(str::trim){owner=Some(value.to_owned());}continue;}
    if let Some(value)=row.trim().strip_prefix("symbol:").map(str::trim).and_then(|v|v.strip_prefix("method ")).and_then(|v|v.strip_suffix("()")){method=Some(value.to_owned());}
    if let Some(value)=row.trim().strip_prefix("location:").map(str::trim).and_then(|v|v.strip_prefix("variable ")){if let Some((r,t))=value.split_once(" of type "){receiver=Some(r.trim().to_owned());owner=Some(t.trim().to_owned());}}
   }
-  if let(Some(method),Some(receiver),Some(owner))=(method,receiver,owner){result.push(Diagnostic{path:path.to_owned(),line:line_number,method,receiver,owner,text:lines[i..end].join("\n")});}
+  if direct{if let Some(owner)=owner.filter(|v|v.starts_with("Iterator<")||v.starts_with("java.util.Iterator<")){result.push(Diagnostic{path:path.to_owned(),line:line_number,method:String::new(),receiver:String::new(),owner,text:lines[i..end].join("\n"),direct_iterator:true});}}
+  else if let(Some(method),Some(receiver),Some(owner))=(method,receiver,owner){result.push(Diagnostic{path:path.to_owned(),line:line_number,method,receiver,owner,text:lines[i..end].join("\n"),direct_iterator:false});}
  }result
 }
 #[derive(Clone)]
@@ -56,18 +58,28 @@ fn loop_candidate(source:&str,t:&[Token],p:&BTreeMap<usize,usize>,d:&Diagnostic,
   let Some(colon)=(i+2..close).find(|&n|t[n].word==":")else{continue;};
   // This generic lowering only admits a simple exact zero-argument
   // receiver call in an enhanced loop, never an arbitrary code replacement.
-  if colon<i+4||close!=colon+6||t[colon+1].word!=d.receiver||t[colon+2].word!="."||t[colon+3].word!=d.method||t[colon+3].line!=d.line||t[colon+4].word!="("||t[colon+5].word!=")"{continue;}
+  if colon<i+4||close<=colon+1{continue;}
   let variable=&t[colon-1];if !variable.identifier{continue;}
   let declaration=&source[t[i+2].byte..variable.end];let typ=t[i+2..colon-1].iter().filter(|x|x.word!="final").map(|x|x.word.as_str()).collect::<String>();
   if typ.is_empty()||(!typ.chars().all(|ch|ch.is_alphanumeric()||matches!(ch,'.'|'_'|'$'))){continue;}
-  let wanted=lexical(&d.method);let mut ranked=methods.iter().filter_map(|m|{
-   if m.name==d.method||!(typ=="var"||same_type(&m.element,&typ)){return None;}
-   let offered=lexical(&m.name);let common=wanted.intersection(&offered).count();if common==0{return None;}
-   Some((common,offered.len().abs_diff(wanted.len()),m))
-  }).collect::<Vec<_>>();
-  ranked.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.name.cmp(&b.2.name)));
-  let Some((common,difference,method))=ranked.first().copied()else{continue;};
-  if ranked.get(1).is_some_and(|r|r.0==common&&r.1==difference){continue;} // unresolved semantic tie, not fabricated certainty
+  let (element,expression,method_evidence)=if d.direct_iterator{
+   if !t[colon+1..close].iter().any(|token|token.line==d.line){continue;}
+   let Some((_,inside))=d.owner.split_once('<')else{continue;};let Some(element)=inside.strip_suffix('>')else{continue;};
+   if !element.chars().all(|v|v.is_alphanumeric()||matches!(v,'.'|'_'|'$'))||!(typ=="var"||same_type(element,&typ)){continue;}
+   let expression=source[t[colon+1].byte..t[close-1].end].to_owned();
+   (element.to_owned(),expression.clone(),json!({"compilerObservedIteratorType":d.owner,"originalIteratorExpression":expression,"replacementMethodInferred":false}))
+  }else{
+   if close!=colon+6||t[colon+1].word!=d.receiver||t[colon+2].word!="."||t[colon+3].word!=d.method||t[colon+3].line!=d.line||t[colon+4].word!="("||t[colon+5].word!=")"{continue;}
+   let wanted=lexical(&d.method);let mut ranked=methods.iter().filter_map(|m|{
+    if m.name==d.method||!(typ=="var"||same_type(&m.element,&typ)){return None;}
+    let offered=lexical(&m.name);let common=wanted.intersection(&offered).count();if common==0{return None;}
+    Some((common,offered.len().abs_diff(wanted.len()),m))
+   }).collect::<Vec<_>>();
+   ranked.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.name.cmp(&b.2.name)));
+   let Some((common,difference,method))=ranked.first().copied()else{continue;};
+   if ranked.get(1).is_some_and(|r|r.0==common&&r.1==difference){continue;}
+   (method.element.clone(),format!("{}.{}()",d.receiver,method.name),json!({"failedMethod":d.method,"receiver":d.receiver,"receiverType":d.owner,"replacementMethod":method.name,"availableSignature":method.declaration,"dependencyClass":method.owner,"dependencyArtifactSha256":method.artifact,"lexicalRoleOverlap":common,"replacementMethodInferred":true}))
+  };
   let body_start=close+1;let Some(body_tok)=t.get(body_start)else{continue;};
   let (body_end,interior)=if body_tok.word=="{"{
    let Some(&end)=p.get(&body_start)else{continue;};(end,&source[body_tok.end..t[end].byte])
@@ -79,8 +91,8 @@ fn loop_candidate(source:&str,t:&[Token],p:&BTreeMap<usize,usize>,d:&Diagnostic,
   };
   let used=t.iter().filter(|x|x.identifier).map(|x|x.word.as_str()).collect::<BTreeSet<_>>();
   let cursor=(0usize..).map(|n|format!("__controlIterator{n}")).find(|s|!used.contains(s.as_str())).ok_or("E_RESOURCE: fresh Java iterator scope")?;
-  let replacement=format!("for (java.util.Iterator<{}> {cursor} = {}.{}(); {cursor}.hasNext();) {{ {declaration} = {cursor}.next(); {interior} }}",method.element,d.receiver,method.name);
-  let start=tok.byte;let end=t[body_end].end;let proof=json!({"failedMethod":d.method,"receiver":d.receiver,"receiverType":d.owner,"compilerLine":d.line,"compilerDiagnostic":d.text,"replacementMethod":method.name,"availableSignature":method.declaration,"dependencyClass":method.owner,"dependencyArtifactSha256":method.artifact,"lexicalRoleOverlap":common,"iteratorElementType":method.element,"originalLoopVariableDeclaration":declaration,"originalBodySha256":sha(interior),"originalBodyPreserved":true,"receiverEvaluatedOnce":true,"freshCursor":cursor,"semanticEquivalenceEstablished":false});
+  let replacement=format!("for (java.util.Iterator<{element}> {cursor} = {expression}; {cursor}.hasNext();) {{ {declaration} = {cursor}.next(); {interior} }}");
+  let start=tok.byte;let end=t[body_end].end;let proof=json!({"compilerLine":d.line,"compilerDiagnostic":d.text,"methodEvidence":method_evidence,"iteratorElementType":element,"originalLoopVariableDeclaration":declaration,"originalBodySha256":sha(interior),"originalBodyPreserved":true,"receiverEvaluatedOnce":true,"freshCursor":cursor,"semanticEquivalenceEstablished":false});
   candidates.push(Edit{start,end,replacement,evidence:proof});
  }
  if candidates.len()!=1{return Ok(None);}Ok(candidates.pop())
@@ -95,7 +107,7 @@ pub(crate) fn propose(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let expected_count=raw.lines().filter(|l|l.contains(": error:")).count();
  for d in &parsed{check(c)?;let choices=map.iter().filter(|(p,_)|d.path==**p||d.path.ends_with(&format!("/{p}"))).collect::<Vec<_>>();
   if choices.len()!=1{unresolved.push(json!({"diagnostic":d.text,"reason":"compiler path identity ambiguous"}));continue;}
-  let (&path,&source)=choices[0];let t=tokens(source,"java",c)?;let paired=pairs(&t)?;let methods=available(q,d)?;
+  let (&path,&source)=choices[0];let t=tokens(source,"java",c)?;let paired=pairs(&t)?;let methods=if d.direct_iterator{vec![]}else{available(q,d)?};
   if let Some(e)=loop_candidate(source,&t,&paired,d,&methods)?{edits.entry(path).or_default().push(e);}
   else{unresolved.push(json!({"diagnostic":d.text,"reason":"no unique typed, lexically corresponding iterator adaptation"}));}
  }
@@ -122,5 +134,75 @@ mod tests{
   let mut changed=q.clone();changed["compilerObservation"]["sourcePins"]["Audit.java"]=json!("0".repeat(64));assert!(propose(&changed,&AtomicBool::new(false)).is_err());
   let mut ambiguous=q.clone();let extra="public class api.Roster {\n public java.util.Iterator<java.lang.String> members();\n public java.util.Iterator<java.lang.String> member();\n}";ambiguous["dependencySignatures"][0]["javap"]=json!(extra);ambiguous["dependencySignatures"][0]["signatureSha256"]=json!(sha(extra));
   assert_eq!(propose(&ambiguous,&AtomicBool::new(false)).unwrap()["state"],"compiler-feedback-unresolved");
+ }
+}
+
+
+// Consume an actual host compiler observation for the exact isolated prior
+// candidate. The original source snapshot is never replaced in its owner;
+// a failed compile supplies the next source derivation, not an arbitrary
+// fixed attempt limit. Repeated source identity is a substantive blocker.
+pub(crate) fn continue_candidate(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ check(c)?;
+ let original=&q["snapshot"];let prior=&q["priorCompilerCandidate"];let original_observation=&q["priorCompilerObservation"];let observed=&q["compilerObservation"];
+ let root=digest("control.compiler-feedback.source-repair",&json!({"snapshot":original,"observation":original_observation,"dependencySignatures":q["dependencySignatures"]}))?;
+ let prior_root=if prior["schema"]=="asterion.control.compiler-feedback-source-candidate/1"{&prior["inputDigest"]}else if prior["schema"]=="asterion.control.compiler-feedback-continuation/1"{&prior["originalCompilerInputDigest"]}else{return Err("E_REVISION: original compiler candidate schema".into());};
+ if prior_root!=&json!(root)||prior["state"]!="compiler-guided-source-candidate"||prior["publicationAuthorized"]!=false||prior["originalSnapshotModified"]!=false{return Err("E_REVISION: prior exact isolated compiler candidate changed".into());}
+ let mut current=original.clone();let originals=original["files"].as_array().ok_or("E_INPUT: original retained repository")?;
+ let mut source_pins=BTreeMap::new();let mut original_pins=BTreeMap::new();
+ for f in originals{check(c)?;let path=required_text(f,"path")?;let hash=sha(required_text(f,"source")?);if !canonical(path)||f["sha256"]!=hash||original_pins.insert(path.to_owned(),hash.clone()).is_some(){return Err("E_REVISION: original retained repository source changed".into());}source_pins.insert(path.to_owned(),hash);}
+ let mut cumulative=BTreeMap::<String,Value>::new();
+ for f in prior["candidateFiles"].as_array().ok_or("E_INPUT: prior exact compiler candidate files")?{
+  let path=required_text(f,"path")?;let source=required_text(f,"source")?;let digest=sha(source);
+  if f["sha256"]!=digest||f["beforeSha256"]!=original_pins.get(path).cloned().ok_or("E_REVISION: prior candidate source outside original repository")?||cumulative.insert(path.to_owned(),f.clone()).is_some(){return Err("E_REVISION: prior candidate original/replacement source digest changed".into());}
+  source_pins.insert(path.to_owned(),digest.clone());
+  let candidate=current["files"].as_array_mut().unwrap().iter_mut().find(|row|row["path"]==path).ok_or("E_REVISION: prior candidate source not retained")?;
+  candidate["source"]=json!(source);candidate["sha256"]=json!(digest);
+ }
+ let raw=observed["diagnosticText"].as_str().ok_or("E_INPUT: compiler diagnostic text may be empty but must be exact")?;
+ let exit=observed["exitCode"].as_i64().ok_or("E_INPUT: exact compiler result code")?;
+ if observed["compiler"]!="javac"||observed["diagnosticSha256"]!=sha(raw)||observed["sourcePins"]!=json!(source_pins){return Err("E_REVISION: actual compiler observation does not match exact current isolated candidate".into());}
+ let compiler=required_text(observed,"compilerArtifactSha256")?;
+ if compiler.len()!=64||!compiler.bytes().all(|v|v.is_ascii_hexdigit())||original_observation.get("compilerArtifactSha256").is_some_and(|v|v!=compiler){return Err("E_REVISION: compiler artifact differs from original observed tool".into());}
+ let artifacts=observed["dependencyArtifactSha256s"].as_array().ok_or("E_INPUT: exact compiler dependency artifact observations")?;
+ for dependency in q["dependencySignatures"].as_array().ok_or("E_INPUT: original dependency signatures")?{if !artifacts.contains(&dependency["artifactSha256"]){return Err("E_REVISION: compilation dependency differs from observed signature source".into());}}
+ let current_pin=digest("control.compiler-feedback.isolated-candidate-source",&json!(source_pins))?;
+ let mut history=if prior["schema"]=="asterion.control.compiler-feedback-continuation/1"{prior["compilationTrail"].as_array().cloned().ok_or("E_REVISION: prior compiler trail")?}else{vec![]};
+ if history.iter().any(|r|r["isolatedSourceDigest"]==current_pin){return Err("E_INTEGRITY: duplicate compiler observation for the same isolated source; no new revision".into());}
+ history.push(json!({"isolatedSourceDigest":current_pin,"compiler":"javac","compilerArtifactSha256":compiler,"dependencyArtifactSha256s":artifacts,"exitCode":exit,"diagnosticSha256":observed["diagnosticSha256"],"sourcePins":source_pins,"actualHostObservationSupplied":true,"nativeInvokedCompiler":false}));
+ let mut adaptations=prior["sourceAdaptations"].as_array().cloned().unwrap_or_default();let mut blockers=vec![];let mut next_pin=None;
+ let state=if exit==0{"compiler-guided-source-candidate-compiled"}else{
+  let mut next=q.clone();next["snapshot"]=current;next.as_object_mut().unwrap().remove("priorCompilerCandidate");next.as_object_mut().unwrap().remove("priorCompilerObservation");
+  let proposed=propose(&next,c)?;
+  blockers=proposed["unresolvedDiagnostics"].as_array().cloned().unwrap_or_default();
+  if proposed["state"]!="compiler-guided-source-candidate"{"compiler-feedback-stalled"}else{
+   let mut new_pins=source_pins.clone();let last_cumulative=cumulative.clone();
+   for f in proposed["candidateFiles"].as_array().ok_or("E_INVARIANT: continued compiler candidate files")?{
+    let path=required_text(f,"path")?;let after=required_text(f,"sha256")?;
+    if source_pins.get(path).is_none_or(|v|f["beforeSha256"]!=*v)||sha(required_text(f,"source")?)!=after{return Err("E_INVARIANT: continued compiler candidate source pin".into());}
+    new_pins.insert(path.to_owned(),after.to_owned());let before=original_pins.get(path).ok_or("E_REVISION: continued source outside original")?;
+    if after==before{cumulative.remove(path);}else{let mut row=f.clone();row["beforeSha256"]=json!(before);cumulative.insert(path.to_owned(),row);}
+   }
+   let pin=digest("control.compiler-feedback.isolated-candidate-source",&json!(new_pins))?;
+   if history.iter().any(|r|r["isolatedSourceDigest"]==pin){cumulative=last_cumulative;blockers.push(json!({"reason":"native continuation would repeat previously compiled source","sourceDigest":pin}));"compiler-feedback-stalled"}
+   else{next_pin=Some(pin);adaptations.extend(proposed["sourceAdaptations"].as_array().cloned().unwrap_or_default());"compiler-guided-source-candidate"}
+  }
+ };
+ Ok(json!({"schema":"asterion.control.compiler-feedback-continuation/1","state":state,"complete":true,"objectiveComplete":false,"originalCompilerInputDigest":root,"candidateFiles":cumulative.into_values().collect::<Vec<_>>(),"sourceAdaptations":adaptations,"compilationTrail":history,"nextIsolatedSourceDigest":next_pin,"unresolvedDiagnostics":blockers,"candidateCompilerReexecutionObserved":state!="compiler-guided-source-candidate","candidateCompilationSucceeded":exit==0,"hostCompilerObservationVerifiedAgainstExactCandidatePins":true,"nativeInvokedCompiler":false,"independentBehaviorEstablished":false,"originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false}))
+}
+#[cfg(test)]
+mod continuation_tests{
+ use super::*;
+ #[test]fn compiler_continuation_verifies_receipt_for_exact_candidate(){
+  let source="class Audit { void run(Roster r){ for(String member:r.members()) use(member); } }";
+  let raw="Audit.java:1: error: for-each not applicable to expression type\n  required: array or java.lang.Iterable\n  found: Iterator<String>\n1 error";
+  let sig="public class api.Roster {\n public java.util.Iterator<java.lang.String> members();\n}";
+  let q=json!({"snapshot":{"files":[{"path":"Audit.java","source":source,"sha256":sha(source)}]},"compilerObservation":{"compiler":"javac","compilerArtifactSha256":"b".repeat(64),"exitCode":1,"diagnosticText":raw,"diagnosticSha256":sha(raw),"sourcePins":{"Audit.java":sha(source)}},"dependencySignatures":[{"class":"api.Roster","javap":sig,"signatureSha256":sha(sig),"artifactSha256":"a".repeat(64)}]});
+  let c=AtomicBool::new(false);let candidate=propose(&q,&c).unwrap();assert_eq!(candidate["state"],"compiler-guided-source-candidate");let next=candidate["candidateFiles"][0]["source"].as_str().unwrap();assert!(next.contains("r.members()")&&next.contains("use(member);"));
+  let mut follow=q.clone();follow["priorCompilerCandidate"]=candidate.clone();follow["priorCompilerObservation"]=q["compilerObservation"].clone();follow["compilerObservation"]=json!({"compiler":"javac","compilerArtifactSha256":"b".repeat(64),"dependencyArtifactSha256s":["a".repeat(64)],"exitCode":0,"diagnosticText":"","diagnosticSha256":sha(""),"sourcePins":{"Audit.java":candidate["candidateFiles"][0]["sha256"]}});
+  let assessed=continue_candidate(&follow,&c).unwrap();assert_eq!(assessed["state"],"compiler-guided-source-candidate-compiled");assert_eq!(assessed["nativeInvokedCompiler"],false);assert_eq!(assessed["independentBehaviorEstablished"],false);
+  let mut bad=follow.clone();bad["compilerObservation"]["sourcePins"]["Audit.java"]=json!("0".repeat(64));assert!(continue_candidate(&bad,&c).is_err());
+  let mut bad=follow.clone();bad["compilerObservation"]["dependencyArtifactSha256s"]=json!(["0".repeat(64)]);assert!(continue_candidate(&bad,&c).is_err());
+  let mut bad=follow;bad["compilerObservation"]["exitCode"]=json!(1);bad["compilerObservation"]["diagnosticText"]=json!("Audit.java:1: error: unrelated type error");bad["compilerObservation"]["diagnosticSha256"]=json!(sha("Audit.java:1: error: unrelated type error"));assert_eq!(continue_candidate(&bad,&c).unwrap()["state"],"compiler-feedback-stalled");
  }
 }
