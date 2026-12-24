@@ -1,0 +1,1267 @@
+{
+  "actualRetainedWorkJni": {
+    "nativeLibrarySha256": "c6272d191bc31886f5d4fc85247071a01b5dc2e3676d7be72d70b67e4df8e287",
+    "result": {
+      "actualNativeKernel": true,
+      "androidDeviceExecuted": false,
+      "checks": 7,
+      "ok": true,
+      "scope": "native original dependency-recursion synthesis and isolated graph source"
+    },
+    "sourcesUnchangedDuringExecution": true
+  },
+  "independentActualRenderAndApkAssessment": {
+    "actualNativeEmittedSources": true,
+    "actualRetainedWorkSource": true,
+    "androidDeviceExecuted": false,
+    "developmentTemplateSmokeOnly": false,
+    "fixtureSha256": "a515c919fbda686c1e763eaf2f2d4078b3e2e542421ec94e21992a269b4ebb6b",
+    "generalInterfaceInventionQualified": false,
+    "reports": [
+      {
+        "actualAsyncWorkerEvaluation": true,
+        "actualBrowserRendered": true,
+        "affectedNodesVerified": 4,
+        "androidApkAssessment": {
+          "actualUnsignedApkAssembled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 11664,
+          "apkSha256": "12b5dcd8eacb796624972418acb48174abdb9ba59848b32aa4b2766e59660ab3",
+          "assetPinsVerified": true,
+          "badging": "package: name='com.asterion.generated.graph.g3438dba16acc' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nminSdkVersion:'26'\ntargetSdkVersion:'35'\napplication: label='relay graph' icon=''\nlaunchable-activity: name='com.asterion.generated.graph.g3438dba16acc.GraphActivity'  label='' icon=''\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+          "exactSourcePins": {
+            "AndroidManifest.xml": "1b315bdd9a8e5f52b9f159df7235e87c761b6d3f2fa7e4b895fe56b7f999fea6",
+            "assets/graph_contract.js": "8d08bb0212a85a5031d65ec234ee0429f071876328a29f43a0bf26e2d4b93eca",
+            "assets/graph_workspace.css": "d88bd4b47a5620782c0ed307aad318e9947aa4f774d1f9b1b319f2b040367e3e",
+            "assets/graph_workspace.html": "ca085c5002879fd5ad1eaa5d7e2d6ad14ab0ca0fdcf375c33315966d25d62e14",
+            "assets/graph_workspace.js": "6c24d628c4b388576697d57ac282fc26d7b653e8767389172af4f9adc98dcd9e",
+            "assets/graph_workspace_worker.js": "09045def13a127e9edd9c1ff6b5f87059fac23c0bcc70eabcd862a7d46514469",
+            "src/com/asterion/generated/graph/g3438dba16acc/GraphActivity.java": "491974a1cce20033163c26db3c28341d245dc30bb68ec993d1e28fbf34cf9bd9"
+          },
+          "permissions": [],
+          "toolSha256": {
+            "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+            "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+            "java": "a9671e22d7a1e033d7018d0259ba3853ca5a83f0292e0e6805bcf39cac9abf47",
+            "javac": "3d0e0460be0bbb1729c85977ddd442e40215da49b5811055ff2d9c5860c2331d",
+            "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+          }
+        },
+        "androidDeviceExecuted": false,
+        "config": {
+          "aggregate": "composed",
+          "arithmetic": "sub",
+          "dependencyField": "parents",
+          "digest": "3438dba16acc74e8105eb4a2d91a51a9d4cd055299630bf7f5451f84b8e4ea0b",
+          "emptyAggregate": "0",
+          "entity": "relay",
+          "localField": "input",
+          "resultField": "output"
+        },
+        "derivedOverflowRejected": true,
+        "desktop": {
+          "documentWidth": 1280,
+          "graphScrollable": true,
+          "nodeLabelContrast": 12.036100100243,
+          "visibleButtons": [
+            {
+              "height": 44,
+              "label": "+ Add node",
+              "width": 120.78125
+            },
+            {
+              "height": 95,
+              "label": "aOutput18",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "eOutput30",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "bOutput-3",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "cOutput-12",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "dOutput33",
+              "width": 166
+            },
+            {
+              "height": 44,
+              "label": "Save node",
+              "width": 278
+            },
+            {
+              "height": 44,
+              "label": "Delete node",
+              "width": 278
+            }
+          ],
+          "width": 1280
+        },
+        "exactGeneratedSourcePins": {
+          "graph_contract.js": "8d08bb0212a85a5031d65ec234ee0429f071876328a29f43a0bf26e2d4b93eca",
+          "graph_workspace.css": "d88bd4b47a5620782c0ed307aad318e9947aa4f774d1f9b1b319f2b040367e3e",
+          "graph_workspace.html": "ca085c5002879fd5ad1eaa5d7e2d6ad14ab0ca0fdcf375c33315966d25d62e14",
+          "graph_workspace.js": "6c24d628c4b388576697d57ac282fc26d7b653e8767389172af4f9adc98dcd9e",
+          "graph_workspace_worker.js": "09045def13a127e9edd9c1ff6b5f87059fac23c0bcc70eabcd862a7d46514469"
+        },
+        "exactSignedBoundariesVerified": true,
+        "independentValuesVerified": true,
+        "invalidCandidateRollbackChecks": 4,
+        "mobile": {
+          "documentWidth": 390,
+          "graphScrollable": true,
+          "nodeLabelContrast": 12.036100100243,
+          "visibleButtons": [
+            {
+              "height": 44,
+              "label": "+ Add node",
+              "width": 120.78125
+            },
+            {
+              "height": 95,
+              "label": "aOutput18",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "eOutput30",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "bOutput-3",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "cOutput-12",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "dOutput33",
+              "width": 166
+            },
+            {
+              "height": 44,
+              "label": "Save node",
+              "width": 336
+            },
+            {
+              "height": 44,
+              "label": "Delete node",
+              "width": 336
+            }
+          ],
+          "width": 390
+        },
+        "reloadPersistenceVerified": true,
+        "screenshots": {
+          "desktop": "afa85586404391702fe7fe7cf8c1374fa6053d4e6e1d365cb1f655d65584dc6d",
+          "mobile": "6a208c8f7826b9a4b86e3bac1929044184ae8c70ad3850b23358037a9843acef"
+        }
+      },
+      {
+        "actualAsyncWorkerEvaluation": true,
+        "actualBrowserRendered": true,
+        "affectedNodesVerified": 4,
+        "androidApkAssessment": {
+          "actualUnsignedApkAssembled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 11614,
+          "apkSha256": "fc7ca728b6860e7f1244fccf409f9fea76b4b5db18e4724b2fe554d344edfe14",
+          "assetPinsVerified": true,
+          "badging": "package: name='com.asterion.generated.graph.gfe39d077d858' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nminSdkVersion:'26'\ntargetSdkVersion:'35'\napplication: label='package graph' icon=''\nlaunchable-activity: name='com.asterion.generated.graph.gfe39d077d858.GraphActivity'  label='' icon=''\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+          "exactSourcePins": {
+            "AndroidManifest.xml": "171b8af869df18b898a4e902b597e12546aea73ac9ac42bc0de6ed632b4a48c2",
+            "assets/graph_contract.js": "6dce3a0c25f98c7f9af020853dd501237e1ade448889a32a59ea88aa83ebc5a0",
+            "assets/graph_workspace.css": "d88bd4b47a5620782c0ed307aad318e9947aa4f774d1f9b1b319f2b040367e3e",
+            "assets/graph_workspace.html": "ca085c5002879fd5ad1eaa5d7e2d6ad14ab0ca0fdcf375c33315966d25d62e14",
+            "assets/graph_workspace.js": "6c24d628c4b388576697d57ac282fc26d7b653e8767389172af4f9adc98dcd9e",
+            "assets/graph_workspace_worker.js": "09045def13a127e9edd9c1ff6b5f87059fac23c0bcc70eabcd862a7d46514469",
+            "src/com/asterion/generated/graph/gfe39d077d858/GraphActivity.java": "09f5b5953ea0c80d5bf32a3293b102a7678317cb08d2ba3beed55d8a9647bf8a"
+          },
+          "permissions": [],
+          "toolSha256": {
+            "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+            "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+            "java": "a9671e22d7a1e033d7018d0259ba3853ca5a83f0292e0e6805bcf39cac9abf47",
+            "javac": "3d0e0460be0bbb1729c85977ddd442e40215da49b5811055ff2d9c5860c2331d",
+            "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+          }
+        },
+        "androidDeviceExecuted": false,
+        "config": {
+          "aggregate": "sum",
+          "arithmetic": "add",
+          "dependencyField": "inputs",
+          "digest": "fe39d077d858395e58c72550eb571bc4978d23d27892bdd6083b0e512e3c0636",
+          "emptyAggregate": "0",
+          "entity": "package",
+          "localField": "price",
+          "resultField": "total"
+        },
+        "derivedOverflowRejected": true,
+        "desktop": {
+          "documentWidth": 1280,
+          "graphScrollable": true,
+          "nodeLabelContrast": 12.036100100243,
+          "visibleButtons": [
+            {
+              "height": 44,
+              "label": "+ Add node",
+              "width": 120.78125
+            },
+            {
+              "height": 95,
+              "label": "aTotal7",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "eTotal0",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "bTotal16",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "cTotal13",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "dTotal66",
+              "width": 166
+            },
+            {
+              "height": 44,
+              "label": "Save node",
+              "width": 278
+            },
+            {
+              "height": 44,
+              "label": "Delete node",
+              "width": 278
+            }
+          ],
+          "width": 1280
+        },
+        "exactGeneratedSourcePins": {
+          "graph_contract.js": "6dce3a0c25f98c7f9af020853dd501237e1ade448889a32a59ea88aa83ebc5a0",
+          "graph_workspace.css": "d88bd4b47a5620782c0ed307aad318e9947aa4f774d1f9b1b319f2b040367e3e",
+          "graph_workspace.html": "ca085c5002879fd5ad1eaa5d7e2d6ad14ab0ca0fdcf375c33315966d25d62e14",
+          "graph_workspace.js": "6c24d628c4b388576697d57ac282fc26d7b653e8767389172af4f9adc98dcd9e",
+          "graph_workspace_worker.js": "09045def13a127e9edd9c1ff6b5f87059fac23c0bcc70eabcd862a7d46514469"
+        },
+        "exactSignedBoundariesVerified": true,
+        "independentValuesVerified": true,
+        "invalidCandidateRollbackChecks": 4,
+        "mobile": {
+          "documentWidth": 390,
+          "graphScrollable": true,
+          "nodeLabelContrast": 12.036100100243,
+          "visibleButtons": [
+            {
+              "height": 44,
+              "label": "+ Add node",
+              "width": 120.78125
+            },
+            {
+              "height": 95,
+              "label": "aTotal7",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "eTotal0",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "bTotal16",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "cTotal13",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "dTotal66",
+              "width": 166
+            },
+            {
+              "height": 44,
+              "label": "Save node",
+              "width": 336
+            },
+            {
+              "height": 44,
+              "label": "Delete node",
+              "width": 336
+            }
+          ],
+          "width": 390
+        },
+        "reloadPersistenceVerified": true,
+        "screenshots": {
+          "desktop": "21a3e9aea1cd8d028ae790b40e982ac4a845d5bfe68a765172541ba762711470",
+          "mobile": "875b9f1430129244c3d1fbdf2325e887f31c3ffd1d400088f6675a8de183b083"
+        }
+      }
+    ],
+    "schema": "asterion.control.independent-graph-workspace-render/1",
+    "sourceWorkSha256": "dc1df4c7de3c27069a3a6242e969b44b4ebc47feac8a3614277d2a63230e4a19"
+  },
+  "independentCrossLanguageHostAssessment": {
+    "actualHostExecution": true,
+    "androidDeviceExecuted": false,
+    "generalEngineeringQualified": false,
+    "independentFixtureSha256": "a515c919fbda686c1e763eaf2f2d4078b3e2e542421ec94e21992a269b4ebb6b",
+    "originalNativeWorkSha256": "dc1df4c7de3c27069a3a6242e969b44b4ebc47feac8a3614277d2a63230e4a19",
+    "reports": [
+      {
+        "actualGeneratedSourcePins": {
+          "GraphSession3438dba16acc.java": "2554574ea952fbbc1dbb78f80398e50870a14c0601c9761fa000c881f0055092",
+          "Recurrence3438dba16acc.java": "71250a6cb156d3e2ce22e791e8f1b09c91e33eb738bb326903703a68072f20d8",
+          "graph_session.py": "ac22187e3a6fe1caaf6d83a83ac375b2dd483901f1ae2a78b4674ee05f0f806a",
+          "recurrence.py": "649dbe062f44e33534714437b9b760b29a521a409ef6c79ffa91d77fc76fa19d"
+        },
+        "actualPythonAndJavaExecuted": true,
+        "crossLanguageDurableRestart": true,
+        "exactIndependentBranchValues": true,
+        "invalidTransactionPreservedGraphChecks": 8,
+        "largeGraphNodes": 4096,
+        "largeGraphTailRecomputationCount": 1,
+        "mechanismDigest": "3438dba16acc74e8105eb4a2d91a51a9d4cd055299630bf7f5451f84b8e4ea0b",
+        "nativeGeneratedProspectiveGraphCasesExecuted": 6,
+        "originalObjective": "Create an incremental dependency graph. Each relay has input and parents. Derive output as (input times 3) plus maximum of output over parents minus (minimum of output over parents times 2) with empty zero. Reject unknown references and cycles. Recompute affected relays after updates. Preserve state between sessions.",
+        "transitiveInvalidationOnly": true
+      },
+      {
+        "actualGeneratedSourcePins": {
+          "GraphSessionfe39d077d858.java": "e1a76a6478696ed08a711b9648382f4e73caaeec5639837fcee5fadfbbb7e452",
+          "Recurrencefe39d077d858.java": "51b333ad99caf285feeacbd7456a3c0c5264e32c42bb4cac336b9732d8a6ef81",
+          "graph_session.py": "2c2cb730deca8a5f771c9369069ecff47af6f911d0c77c3efbfddb61dd38ee71",
+          "recurrence.py": "606e653ac56d0219c629beee5328651adfc55f7d6e7d19b3ff72de19fed22aec"
+        },
+        "actualPythonAndJavaExecuted": true,
+        "crossLanguageDurableRestart": true,
+        "exactIndependentBranchValues": true,
+        "invalidTransactionPreservedGraphChecks": 8,
+        "largeGraphNodes": 4096,
+        "largeGraphTailRecomputationCount": 1,
+        "mechanismDigest": "fe39d077d858395e58c72550eb571bc4978d23d27892bdd6083b0e512e3c0636",
+        "nativeGeneratedProspectiveGraphCasesExecuted": 6,
+        "originalObjective": "Build a dependency graph. Every package has a price and inputs. A package's total equals its price plus (sum of total among its inputs times 2). If there are no inputs, use zero for the aggregate. Reject missing references and cyclic dependencies. Only recalculate affected packages after updates, and retain state across restarts.",
+        "transitiveInvalidationOnly": true
+      }
+    ],
+    "schema": "asterion.control.independent-incremental-graph-host-assessment/1"
+  },
+  "independentlyAuthoredUnresolvedObjectivesRejected": 3,
+  "nativeFocusedTestsPassed": 2,
+  "originalDerivedContracts": [
+    {
+      "contract": {
+        "aggregate": "composed",
+        "aggregateKinds": [
+          "maximum",
+          "minimum"
+        ],
+        "algorithmDerived": "topological dependency evaluation with reverse descendant invalidation and original compositional recurrence",
+        "arithmetic": "sub",
+        "complete": true,
+        "dependencyField": "parents",
+        "durableRequested": true,
+        "emptyAggregate": 0,
+        "entity": "relay",
+        "fullOriginalObjectiveInterpreted": false,
+        "incrementalRequested": true,
+        "localField": "input",
+        "originalGraphValidationRequested": true,
+        "recurrenceExpression": {
+          "kind": "binary",
+          "left": {
+            "kind": "binary",
+            "left": {
+              "kind": "binary",
+              "left": {
+                "kind": "local"
+              },
+              "operator": "mul",
+              "right": {
+                "kind": "literal",
+                "value": 3
+              }
+            },
+            "operator": "add",
+            "right": {
+              "kind": "aggregate",
+              "operator": "maximum"
+            }
+          },
+          "operator": "sub",
+          "right": {
+            "kind": "binary",
+            "left": {
+              "kind": "aggregate",
+              "operator": "minimum"
+            },
+            "operator": "mul",
+            "right": {
+              "kind": "literal",
+              "value": 2
+            }
+          }
+        },
+        "resultField": "output",
+        "schema": "asterion.control.original-dependency-recurrence/1",
+        "scopeAssumptions": [
+          "distinct string identities, exact signed integers, dependencies are a set",
+          "unknown references and cycles reject entire candidate transaction"
+        ],
+        "sourceClauses": [
+          {
+            "id": "2df1f368cf9f1eb78ad422de801197755c60fed258baa4dbfa46e8c310c3dd41",
+            "source": {
+              "sourceRoot": "owner-original-objective:6fdda5e8dc7da295f7f4640e88e63c0cf6da38d79317029c18161da9caca56ff",
+              "span": [
+                0,
+                38
+              ],
+              "text": "Create an incremental dependency graph"
+            }
+          },
+          {
+            "id": "c050cd21cd18983abebbf32625321a412fee59725ceeae82dd36eb62fbd16205",
+            "source": {
+              "sourceRoot": "owner-original-objective:6fdda5e8dc7da295f7f4640e88e63c0cf6da38d79317029c18161da9caca56ff",
+              "span": [
+                39,
+                72
+              ],
+              "text": " Each relay has input and parents"
+            }
+          },
+          {
+            "id": "9f1378215264d8a4b01bdc46a0e296ab84ccd305a32b313fb467555ec11bf817",
+            "source": {
+              "sourceRoot": "owner-original-objective:6fdda5e8dc7da295f7f4640e88e63c0cf6da38d79317029c18161da9caca56ff",
+              "span": [
+                73,
+                205
+              ],
+              "text": " Derive output as (input times 3) plus maximum of output over parents minus (minimum of output over parents times 2) with empty zero"
+            }
+          },
+          {
+            "id": "e1675b782d3d95c9cf957c2d8be3a51033c58794ac214dd108769cc8128d87fa",
+            "source": {
+              "sourceRoot": "owner-original-objective:6fdda5e8dc7da295f7f4640e88e63c0cf6da38d79317029c18161da9caca56ff",
+              "span": [
+                206,
+                243
+              ],
+              "text": " Reject unknown references and cycles"
+            }
+          },
+          {
+            "id": "6275c3e261915c38e09defe748bd754e14dbea7d4f686a6789766587f347f3e2",
+            "source": {
+              "sourceRoot": "owner-original-objective:6fdda5e8dc7da295f7f4640e88e63c0cf6da38d79317029c18161da9caca56ff",
+              "span": [
+                244,
+                284
+              ],
+              "text": " Recompute affected relays after updates"
+            }
+          },
+          {
+            "id": "0424cae882ba0532242485eb9847ab95267e8315a5cd9284719a0019e877e93e",
+            "source": {
+              "sourceRoot": "owner-original-objective:6fdda5e8dc7da295f7f4640e88e63c0cf6da38d79317029c18161da9caca56ff",
+              "span": [
+                285,
+                317
+              ],
+              "text": " Preserve state between sessions"
+            }
+          }
+        ],
+        "unresolvedOriginalClauses": []
+      },
+      "nativeProspectiveAssessment": [
+        {
+          "id": "ff6bcb640efb48cb0794ee0303e18abf3b058f46c8032c674a0a8709e341b0b4",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "ae6fad1a8a7a5a597ba000f65768624ad3a49ec581083bbd5d2e206a08092541",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 486,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "aac4f8886b3d564b20f8c5dd8d294879953b3e1800e721986e6822efe3eaf634",
+            "stepsThisGrant": 35,
+            "totalNativeWork": 486,
+            "totalSteps": 35,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "fit"
+        },
+        {
+          "id": "27f582c6bcbe79a310662eeea97412af77da1073005c0a1e1ce682821a28d746",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "6dc35baacbb0939ed34bf6e6553d88f5f74305aa46d5edba7ff286ee70c07688",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 486,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "aac4f8886b3d564b20f8c5dd8d294879953b3e1800e721986e6822efe3eaf634",
+            "stepsThisGrant": 35,
+            "totalNativeWork": 486,
+            "totalSteps": 35,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "candidate-selection"
+        },
+        {
+          "id": "94ca217d303959474757cc9093c228910b1851555520017334f27e54b510770e",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "0c6edb01b22a00150679e786ff99aa848fe8017249316659b44979fee127a948",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 716,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "aac4f8886b3d564b20f8c5dd8d294879953b3e1800e721986e6822efe3eaf634",
+            "stepsThisGrant": 65,
+            "totalNativeWork": 716,
+            "totalSteps": 65,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "final-evaluation"
+        },
+        {
+          "id": "0014c322dc857744e95adf3ebcf85304fa854a4f01ea92b8481592425bfe0ae0",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "d63d7de4deef4a6ffde75817e2c4510d75bdb901861d2ec98375f910d3580434",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 1976,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "aac4f8886b3d564b20f8c5dd8d294879953b3e1800e721986e6822efe3eaf634",
+            "stepsThisGrant": 133,
+            "totalNativeWork": 1976,
+            "totalSteps": 133,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "fit"
+        },
+        {
+          "id": "3d71f49f86fe28178196b29fc2648504179c04d85807e8fa9a6e9b6a0d6cfc5f",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "6cfad537f4e1e488ccd6d7d1dc1104c46b1a9334f01e590d568e3e36dcabacb7",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 2606,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "aac4f8886b3d564b20f8c5dd8d294879953b3e1800e721986e6822efe3eaf634",
+            "stepsThisGrant": 167,
+            "totalNativeWork": 2606,
+            "totalSteps": 167,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "candidate-selection"
+        },
+        {
+          "id": "edfd2feac56b4bfc990d01a3ae350498ec11de8d8193a00e323dbe24da66c28a",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "8af346f4c994260c6b4342f7da6ea9fee9cdd601986a913b747ab73f4936e639",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 1346,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "aac4f8886b3d564b20f8c5dd8d294879953b3e1800e721986e6822efe3eaf634",
+            "stepsThisGrant": 99,
+            "totalNativeWork": 1346,
+            "totalSteps": 99,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "final-evaluation"
+        },
+        {
+          "id": "9b8f22f1709d817959ec8d2d65dd183866ac0588bcf00796afbbf684825a7867",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "88d76953e7f185de3cd77e4b753a9945bad2b4a8c7e1c91ca1e036cf7e4e304a",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 1976,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "aac4f8886b3d564b20f8c5dd8d294879953b3e1800e721986e6822efe3eaf634",
+            "stepsThisGrant": 133,
+            "totalNativeWork": 1976,
+            "totalSteps": 133,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "fit"
+        },
+        {
+          "id": "e27105396818fd1d3b9fc3d2471baef41fea079cc7e02e8416e7889edaa1371d",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "32907acb6046c22a125c40b432fb6679384b168d90576fd8dc5f68c70f043e5f",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 3236,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "aac4f8886b3d564b20f8c5dd8d294879953b3e1800e721986e6822efe3eaf634",
+            "stepsThisGrant": 201,
+            "totalNativeWork": 3236,
+            "totalSteps": 201,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "candidate-selection"
+        }
+      ],
+      "objective": "Create an incremental dependency graph. Each relay has input and parents. Derive output as (input times 3) plus maximum of output over parents minus (minimum of output over parents times 2) with empty zero. Reject unknown references and cycles. Recompute affected relays after updates. Preserve state between sessions.",
+      "program": {
+        "body": {
+          "args": [
+            {
+              "args": [
+                {
+                  "args": [
+                    {
+                      "op": "input",
+                      "path": "/problem/local"
+                    },
+                    {
+                      "op": "const",
+                      "value": 3
+                    }
+                  ],
+                  "op": "integer",
+                  "operator": "mul"
+                },
+                {
+                  "condition": {
+                    "args": [
+                      {
+                        "op": "length",
+                        "value": {
+                          "op": "input",
+                          "path": "/problem/dependencyValues"
+                        }
+                      },
+                      {
+                        "op": "const",
+                        "value": 0
+                      }
+                    ],
+                    "op": "compare",
+                    "operator": "eq"
+                  },
+                  "else": {
+                    "accumulatorName": "acc",
+                    "body": {
+                      "condition": {
+                        "args": [
+                          {
+                            "name": "acc",
+                            "op": "var"
+                          },
+                          {
+                            "op": "const",
+                            "value": null
+                          }
+                        ],
+                        "op": "compare",
+                        "operator": "eq"
+                      },
+                      "else": {
+                        "condition": {
+                          "args": [
+                            {
+                              "name": "dependency",
+                              "op": "var"
+                            },
+                            {
+                              "name": "acc",
+                              "op": "var"
+                            }
+                          ],
+                          "op": "compare",
+                          "operator": "gt"
+                        },
+                        "else": {
+                          "name": "acc",
+                          "op": "var"
+                        },
+                        "op": "if",
+                        "then": {
+                          "name": "dependency",
+                          "op": "var"
+                        }
+                      },
+                      "op": "if",
+                      "then": {
+                        "name": "dependency",
+                        "op": "var"
+                      }
+                    },
+                    "indexName": "ordinal",
+                    "initial": {
+                      "op": "const",
+                      "value": null
+                    },
+                    "itemName": "dependency",
+                    "op": "fold",
+                    "value": {
+                      "op": "input",
+                      "path": "/problem/dependencyValues"
+                    }
+                  },
+                  "op": "if",
+                  "then": {
+                    "op": "const",
+                    "value": 0
+                  }
+                }
+              ],
+              "op": "integer",
+              "operator": "add"
+            },
+            {
+              "args": [
+                {
+                  "condition": {
+                    "args": [
+                      {
+                        "op": "length",
+                        "value": {
+                          "op": "input",
+                          "path": "/problem/dependencyValues"
+                        }
+                      },
+                      {
+                        "op": "const",
+                        "value": 0
+                      }
+                    ],
+                    "op": "compare",
+                    "operator": "eq"
+                  },
+                  "else": {
+                    "accumulatorName": "acc",
+                    "body": {
+                      "condition": {
+                        "args": [
+                          {
+                            "name": "acc",
+                            "op": "var"
+                          },
+                          {
+                            "op": "const",
+                            "value": null
+                          }
+                        ],
+                        "op": "compare",
+                        "operator": "eq"
+                      },
+                      "else": {
+                        "condition": {
+                          "args": [
+                            {
+                              "name": "dependency",
+                              "op": "var"
+                            },
+                            {
+                              "name": "acc",
+                              "op": "var"
+                            }
+                          ],
+                          "op": "compare",
+                          "operator": "lt"
+                        },
+                        "else": {
+                          "name": "acc",
+                          "op": "var"
+                        },
+                        "op": "if",
+                        "then": {
+                          "name": "dependency",
+                          "op": "var"
+                        }
+                      },
+                      "op": "if",
+                      "then": {
+                        "name": "dependency",
+                        "op": "var"
+                      }
+                    },
+                    "indexName": "ordinal",
+                    "initial": {
+                      "op": "const",
+                      "value": null
+                    },
+                    "itemName": "dependency",
+                    "op": "fold",
+                    "value": {
+                      "op": "input",
+                      "path": "/problem/dependencyValues"
+                    }
+                  },
+                  "op": "if",
+                  "then": {
+                    "op": "const",
+                    "value": 0
+                  }
+                },
+                {
+                  "op": "const",
+                  "value": 2
+                }
+              ],
+              "op": "integer",
+              "operator": "mul"
+            }
+          ],
+          "op": "integer",
+          "operator": "sub"
+        },
+        "functions": {},
+        "numericPolicy": "strict-reference-v1",
+        "schema": "asterion.program/1"
+      }
+    },
+    {
+      "contract": {
+        "aggregate": "sum",
+        "aggregateKinds": [
+          "sum"
+        ],
+        "algorithmDerived": "topological dependency evaluation with reverse descendant invalidation and original compositional recurrence",
+        "arithmetic": "add",
+        "complete": true,
+        "dependencyField": "inputs",
+        "durableRequested": true,
+        "emptyAggregate": 0,
+        "entity": "package",
+        "fullOriginalObjectiveInterpreted": false,
+        "incrementalRequested": true,
+        "localField": "price",
+        "originalGraphValidationRequested": true,
+        "recurrenceExpression": {
+          "kind": "binary",
+          "left": {
+            "kind": "local"
+          },
+          "operator": "add",
+          "right": {
+            "kind": "binary",
+            "left": {
+              "kind": "aggregate",
+              "operator": "sum"
+            },
+            "operator": "mul",
+            "right": {
+              "kind": "literal",
+              "value": 2
+            }
+          }
+        },
+        "resultField": "total",
+        "schema": "asterion.control.original-dependency-recurrence/1",
+        "scopeAssumptions": [
+          "distinct string identities, exact signed integers, dependencies are a set",
+          "unknown references and cycles reject entire candidate transaction"
+        ],
+        "sourceClauses": [
+          {
+            "id": "8a15ae2e627ebf618519292de6d465931c2e2f928811cad11ed1fe4d48c4ffa2",
+            "source": {
+              "sourceRoot": "owner-original-objective:7c14c2908191a92d483942ec3e48b951e3bcf1280cc8df3b7f4bc7ff623ae9fe",
+              "span": [
+                0,
+                24
+              ],
+              "text": "Build a dependency graph"
+            }
+          },
+          {
+            "id": "ba88e20e90121375919322e742361ba4979f06b8e6e9138e139590360c069f90",
+            "source": {
+              "sourceRoot": "owner-original-objective:7c14c2908191a92d483942ec3e48b951e3bcf1280cc8df3b7f4bc7ff623ae9fe",
+              "span": [
+                25,
+                62
+              ],
+              "text": " Every package has a price and inputs"
+            }
+          },
+          {
+            "id": "fa51a2666c1636b860aefd61914dd8b7db6f2e475f8f1886d86e807a6c92069a",
+            "source": {
+              "sourceRoot": "owner-original-objective:7c14c2908191a92d483942ec3e48b951e3bcf1280cc8df3b7f4bc7ff623ae9fe",
+              "span": [
+                63,
+                143
+              ],
+              "text": " A package's total equals its price plus (sum of total among its inputs times 2)"
+            }
+          },
+          {
+            "id": "c9f87bc3b0560233d8d4b6b8a70dac292a68d110a57777f861c1ff1264544180",
+            "source": {
+              "sourceRoot": "owner-original-objective:7c14c2908191a92d483942ec3e48b951e3bcf1280cc8df3b7f4bc7ff623ae9fe",
+              "span": [
+                144,
+                195
+              ],
+              "text": " If there are no inputs, use zero for the aggregate"
+            }
+          },
+          {
+            "id": "a86f54c787c7a03c03761fa36cdb3a27aaaa15e9b9e853bf5bf5a9cc56427247",
+            "source": {
+              "sourceRoot": "owner-original-objective:7c14c2908191a92d483942ec3e48b951e3bcf1280cc8df3b7f4bc7ff623ae9fe",
+              "span": [
+                196,
+                246
+              ],
+              "text": " Reject missing references and cyclic dependencies"
+            }
+          },
+          {
+            "id": "ace55ea2568779ce0d68c91f42d68f71504a68601b8965abafd13b4ac37f75de",
+            "source": {
+              "sourceRoot": "owner-original-objective:7c14c2908191a92d483942ec3e48b951e3bcf1280cc8df3b7f4bc7ff623ae9fe",
+              "span": [
+                247,
+                330
+              ],
+              "text": " Only recalculate affected packages after updates, and retain state across restarts"
+            }
+          }
+        ],
+        "unresolvedOriginalClauses": []
+      },
+      "nativeProspectiveAssessment": [
+        {
+          "id": "ff6bcb640efb48cb0794ee0303e18abf3b058f46c8032c674a0a8709e341b0b4",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "ae6fad1a8a7a5a597ba000f65768624ad3a49ec581083bbd5d2e206a08092541",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 243,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "ed4f28c77a1fdf28890b05d74b947f7063d7b247373ff2370109eeee79ebbe21",
+            "stepsThisGrant": 18,
+            "totalNativeWork": 243,
+            "totalSteps": 18,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "fit"
+        },
+        {
+          "id": "27f582c6bcbe79a310662eeea97412af77da1073005c0a1e1ce682821a28d746",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "6dc35baacbb0939ed34bf6e6553d88f5f74305aa46d5edba7ff286ee70c07688",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 243,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "ed4f28c77a1fdf28890b05d74b947f7063d7b247373ff2370109eeee79ebbe21",
+            "stepsThisGrant": 18,
+            "totalNativeWork": 243,
+            "totalSteps": 18,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "candidate-selection"
+        },
+        {
+          "id": "94ca217d303959474757cc9093c228910b1851555520017334f27e54b510770e",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "0c6edb01b22a00150679e786ff99aa848fe8017249316659b44979fee127a948",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 288,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "ed4f28c77a1fdf28890b05d74b947f7063d7b247373ff2370109eeee79ebbe21",
+            "stepsThisGrant": 30,
+            "totalNativeWork": 288,
+            "totalSteps": 30,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "final-evaluation"
+        },
+        {
+          "id": "0014c322dc857744e95adf3ebcf85304fa854a4f01ea92b8481592425bfe0ae0",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "d63d7de4deef4a6ffde75817e2c4510d75bdb901861d2ec98375f910d3580434",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 378,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "ed4f28c77a1fdf28890b05d74b947f7063d7b247373ff2370109eeee79ebbe21",
+            "stepsThisGrant": 44,
+            "totalNativeWork": 378,
+            "totalSteps": 44,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "fit"
+        },
+        {
+          "id": "3d71f49f86fe28178196b29fc2648504179c04d85807e8fa9a6e9b6a0d6cfc5f",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "6cfad537f4e1e488ccd6d7d1dc1104c46b1a9334f01e590d568e3e36dcabacb7",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 423,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "ed4f28c77a1fdf28890b05d74b947f7063d7b247373ff2370109eeee79ebbe21",
+            "stepsThisGrant": 51,
+            "totalNativeWork": 423,
+            "totalSteps": 51,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "candidate-selection"
+        },
+        {
+          "id": "edfd2feac56b4bfc990d01a3ae350498ec11de8d8193a00e323dbe24da66c28a",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "8af346f4c994260c6b4342f7da6ea9fee9cdd601986a913b747ab73f4936e639",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 333,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "ed4f28c77a1fdf28890b05d74b947f7063d7b247373ff2370109eeee79ebbe21",
+            "stepsThisGrant": 37,
+            "totalNativeWork": 333,
+            "totalSteps": 37,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "final-evaluation"
+        },
+        {
+          "id": "9b8f22f1709d817959ec8d2d65dd183866ac0588bcf00796afbbf684825a7867",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "88d76953e7f185de3cd77e4b753a9945bad2b4a8c7e1c91ca1e036cf7e4e304a",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 378,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "ed4f28c77a1fdf28890b05d74b947f7063d7b247373ff2370109eeee79ebbe21",
+            "stepsThisGrant": 44,
+            "totalNativeWork": 378,
+            "totalSteps": 44,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "fit"
+        },
+        {
+          "id": "e27105396818fd1d3b9fc3d2471baef41fea079cc7e02e8416e7889edaa1371d",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "32907acb6046c22a125c40b432fb6679384b168d90576fd8dc5f68c70f043e5f",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 468,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "ed4f28c77a1fdf28890b05d74b947f7063d7b247373ff2370109eeee79ebbe21",
+            "stepsThisGrant": 58,
+            "totalNativeWork": 468,
+            "totalSteps": 58,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "candidate-selection"
+        }
+      ],
+      "objective": "Build a dependency graph. Every package has a price and inputs. A package's total equals its price plus (sum of total among its inputs times 2). If there are no inputs, use zero for the aggregate. Reject missing references and cyclic dependencies. Only recalculate affected packages after updates, and retain state across restarts.",
+      "program": {
+        "body": {
+          "args": [
+            {
+              "op": "input",
+              "path": "/problem/local"
+            },
+            {
+              "args": [
+                {
+                  "condition": {
+                    "args": [
+                      {
+                        "op": "length",
+                        "value": {
+                          "op": "input",
+                          "path": "/problem/dependencyValues"
+                        }
+                      },
+                      {
+                        "op": "const",
+                        "value": 0
+                      }
+                    ],
+                    "op": "compare",
+                    "operator": "eq"
+                  },
+                  "else": {
+                    "accumulatorName": "acc",
+                    "body": {
+                      "args": [
+                        {
+                          "name": "acc",
+                          "op": "var"
+                        },
+                        {
+                          "name": "dependency",
+                          "op": "var"
+                        }
+                      ],
+                      "op": "integer",
+                      "operator": "add"
+                    },
+                    "indexName": "ordinal",
+                    "initial": {
+                      "op": "const",
+                      "value": 0
+                    },
+                    "itemName": "dependency",
+                    "op": "fold",
+                    "value": {
+                      "op": "input",
+                      "path": "/problem/dependencyValues"
+                    }
+                  },
+                  "op": "if",
+                  "then": {
+                    "op": "const",
+                    "value": 0
+                  }
+                },
+                {
+                  "op": "const",
+                  "value": 2
+                }
+              ],
+              "op": "integer",
+              "operator": "mul"
+            }
+          ],
+          "op": "integer",
+          "operator": "add"
+        },
+        "functions": {},
+        "numericPolicy": "strict-reference-v1",
+        "schema": "asterion.program/1"
+      }
+    }
+  ],
+  "provenance": {
+    "actualAndroidDeviceExecuted": false,
+    "actualNativeGeneratedProspectiveCasesExecuted": true,
+    "finalProductRequirementsQualified": 0,
+    "formulaGrammarAndCompilersManuallyImplemented": true,
+    "fullNaturalLanguageCompetenceQualified": false,
+    "generalEngineeringQualified": false,
+    "generalInterfaceInventionQualified": false,
+    "independentOriginalObjectivesAndEvaluationCasesDeveloperAuthored": true,
+    "newDomainSpecificGeneratorImplementedForEachObjective": false,
+    "originalFormulaAndFieldBindingsGeneratedByControl": true
+  },
+  "schema": "asterion.control.compositional-graph-transfer-assessment/1",
+  "testedSourceCommit": "c051bdd25138605bec35f8a144d5874a0a0d95f6",
+  "testedSourceTree": "f96aaffa0271db042380918035bcb6b3dc4e2757"
+}

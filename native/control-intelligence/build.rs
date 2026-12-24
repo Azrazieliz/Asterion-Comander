@@ -5,11 +5,12 @@ use std::{path::{Path,PathBuf}, process::Command};
 // with_control_native_identity.py. Cargo's built-in manifest directory is not
 // a reliable invalidation input when target caches move across worktrees. Read
 // it at execution time and validate it against the explicitly watched pins.
-fn collect_rs(dir:&Path,paths:&mut Vec<PathBuf>){
-    for entry in std::fs::read_dir(dir).expect("read native source directory"){
-        let path=entry.expect("source entry").path();
-        if path.is_dir(){collect_rs(&path,paths);}
-        else if path.extension().is_some_and(|s|s=="rs"){paths.push(path);}
+fn collect_owned_inputs(dir:&Path,paths:&mut Vec<PathBuf>){
+    for entry in std::fs::read_dir(dir).expect("read native input directory"){
+        let entry=entry.expect("native input entry");
+        let kind=entry.file_type().expect("native input type");
+        if kind.is_dir(){collect_owned_inputs(&entry.path(),paths);}
+        else if kind.is_file(){paths.push(entry.path());}
     }
 }
 fn main() {
@@ -28,7 +29,12 @@ fn main() {
     println!("cargo:rustc-env=CONTROL_BUILD_TREE={tree}");
     println!("cargo:rustc-env=CONTROL_BUILD_SHARED_TREE={}",read(&["rev-parse","HEAD:shared/asterion-files"]));
     println!("cargo:rustc-env=CONTROL_BUILD_DIRTY={dirty}");
-    let mut paths=Vec::new();collect_rs(&manifest.join("src"),&mut paths);
+    let mut paths=Vec::new();
+    let language=root.join("native/control-language-structure");
+    for owned in [&manifest,&language]{
+        for directory in ["src","assets"]{collect_owned_inputs(&owned.join(directory),&mut paths);}
+    }
+    for name in ["Cargo.toml","Cargo.lock"]{paths.push(language.join(name));}
     for name in ["build.rs","Cargo.toml","Cargo.lock","wp09-integration.json"]{paths.push(manifest.join(name));}
     // These are compiled into language/bootstrap.rs. A revision alone must not
     // hide changed working input bytes or omissions from the native digest.
@@ -36,7 +42,7 @@ fn main() {
     let mut entries:Vec<(String,PathBuf)>=paths.into_iter().map(|p|{
         let relative=p.strip_prefix(&root).expect("Control source path").to_str().expect("UTF-8 source name").replace('\\',"/");(relative,p)
     }).collect();entries.sort_by(|a,b|a.0.cmp(&b.0));
-    let mut hasher=Sha256::new();hasher.update(b"asterion.control.native-inputs/1\0");
+    let mut hasher=Sha256::new();hasher.update(b"asterion.control.native-inputs/2\0");
     for (name,path) in &entries{
         let bytes=std::fs::read(path).expect("read bound native source");
         hasher.update((name.len()as u64).to_le_bytes());hasher.update(name.as_bytes());
@@ -44,7 +50,7 @@ fn main() {
         println!("cargo:rerun-if-changed={}",path.display());
     }
     // The directory watch detects newly added/removed modules as well.
-    println!("cargo:rerun-if-changed={}",manifest.join("src").display());
+    for owned in [&manifest,&language]{for directory in ["src","assets"]{println!("cargo:rerun-if-changed={}",owned.join(directory).display());}}
     let input_hash=format!("{:x}",hasher.finalize());
     let pins=[("ASTERION_CONTROL_SOURCE_ROOT",root.to_string_lossy().to_string()),
         ("ASTERION_CONTROL_SOURCE_REVISION",revision),("ASTERION_CONTROL_SOURCE_TREE",tree),
