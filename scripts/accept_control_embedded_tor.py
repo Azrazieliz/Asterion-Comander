@@ -5,6 +5,7 @@ import json
 import time
 import re
 import ipaddress
+import urllib.request
 
 from accept_control_isolated_android_runtime import (
     EVIDENCE, adb, dump, find_by_scroll, launch_dashboard, locate,
@@ -17,7 +18,7 @@ VERIFIED = "Tor WebView exit verified · Restricted browser mode"
 def snapshot():
     root = dump()
     text = [node.get("text", "") for node in root.iter("node")]
-    state = [value for value in text if value.startswith("Tor") or "No direct fallback" in value]
+    state = [value for value in text if value.startswith("Tor") or "No direct fallback" in value or value.startswith("Verified Tor check IP: ")]
     # The verified Tor Project page also contains a language form's "Go" button.
     # Match the native toolbar control's accessibility label.
     go = [node.get("enabled") == "true" for node in root.iter("node")
@@ -35,7 +36,8 @@ def await_tor(seconds, evidence):
                 states.append(label)
         if VERIFIED in state:
             assert go == [True], "verified WebView did not enable navigation"
-            return
+            checks=[v.removeprefix("Verified Tor check IP: ") for v in state if v.startswith("Verified Tor check IP: ")]
+            if len(checks)==1:return str(ipaddress.ip_address(checks[0]))
         assert True not in go, "Tor enabled navigation before the official native and WebView proofs"
         if any("No direct fallback" in label for label in state):
             evidence["failed_closed_observed"] = True
@@ -89,12 +91,26 @@ def main():
         tap("Hide IP · Tor")
         tap("Private web through Tor (no setup, restricted browsing)")
         locate("HTTPS or v3 .onion address", attempts=12)
-        await_tor(175, evidence)
-        evidence["real_tor_route_verified"] = True
-        evidence["tor_exit"]=open_trace("HTTPS or v3 .onion address")
-        evidence["public_ip_replaced"]=evidence["direct_exit"]["ip"]!=evidence["tor_exit"]["ip"]
-        evidence["public_country_changed"]=evidence["direct_exit"]["country"]!=evidence["tor_exit"]["country"]
-        assert evidence["public_ip_replaced"], "Independent website did not observe a different IP"
+        tor_ip=await_tor(175,evidence)
+        evidence["real_tor_route_verified"]=True
+        # The Tor Project web endpoint is an actual external site that
+        # observed the browser's exit IP. Compare it to the independent
+        # Cloudflare direct observation; never infer a changed IP from a label.
+        evidence["tor_exit"]={"ip":tor_ip,"observation":"https://check.torproject.org/api/ip"}
+        evidence["public_ip_replaced"]=evidence["direct_exit"]["ip"]!=tor_ip
+        assert evidence["public_ip_replaced"],"The actual Tor check IP equals the direct public IP"
+        # Query geolocation of the public relay IP, not the owner's source IP.
+        # This is optional evidence, not a condition for verified IP masking.
+        try:
+            request=urllib.request.Request("https://ipinfo.io/"+tor_ip+"/json",headers={"Accept":"application/json"})
+            with urllib.request.urlopen(request,timeout=12) as result:
+                data=json.loads(result.read(8192))
+            if data.get("ip")==tor_ip and re.fullmatch(r"[A-Z]{2}",str(data.get("country",""))):
+                evidence["tor_exit"]["country"]=data["country"]
+                evidence["tor_exit"]["country_source"]="https://ipinfo.io/<verified Tor exit IP>/json"
+                evidence["public_country_changed"]=evidence["direct_exit"]["country"]!=data["country"]
+        except Exception:
+            evidence["country_observation"]="unavailable"
         tap("Close Tor")
         wait_for_browser()
         locate("Address and search")

@@ -42,7 +42,7 @@ public final class TorActivity extends Activity {
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private WebView web;
     private EditText address;
-    private TextView status,go,routePanel;
+    private TextView status,go,routePanel,exitEvidence;
     private TorService tor;
     private boolean bound,probing;
     private volatile boolean closed;
@@ -101,6 +101,9 @@ public final class TorActivity extends Activity {
         root.addView(bar);
         status=DesignSystem.text(this,"Tor · Waiting for a verified circuit",13,DesignSystem.MUTED,false);
         status.setPadding(dp(12),dp(8),dp(12),dp(8));root.addView(status);
+        exitEvidence=DesignSystem.text(this,"",13,DesignSystem.MUTED,false);
+        exitEvidence.setPadding(dp(12),0,dp(12),dp(8));exitEvidence.setVisibility(View.GONE);
+        root.addView(exitEvidence);
         FrameLayout viewport=new FrameLayout(this);root.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
         // The *same* WebView used for browsing must pass the official check.
         // Cover it with an opaque native surface, including during rechecks:
@@ -201,14 +204,19 @@ public final class TorActivity extends Activity {
                             v.getSettings().setJavaScriptEnabled(false);
                             try{
                                 Object decoded=new org.json.JSONTokener(value).nextValue();
-                                if(!(decoded instanceof String)||((String)decoded).length()>4096||
-                                    !TorProofPolicy.isTor(new JSONObject((String)decoded).optBoolean("IsTor",false),
-                                                         new JSONObject((String)decoded).optString("IP",""))||
+                                if(!(decoded instanceof String)||((String)decoded).length()>4096){
+                                    fail("Tor WebView proof unreadable");return;
+                                }
+                                JSONObject official=new JSONObject((String)decoded);
+                                String observedIp=official.optString("IP","");
+                                if(!TorProofPolicy.isTor(official.optBoolean("IsTor",false),observedIp)||
                                     tor==null||tor.getSocksPort()!=proxyPort||tor.getHttpTunnelPort()!=verifiedHttpPort){
                                     fail("Tor WebView exit not verified");return;
                                 }
                                 checkingWebView=false;probing=false;verifiedAt=SystemClock.elapsedRealtime();
                                 ready=true;go.setEnabled(true);
+                                exitEvidence.setText("Verified Tor check IP: "+observedIp);
+                                exitEvidence.setVisibility(View.VISIBLE);
                                 status.setText("Tor WebView exit verified · Restricted browser mode");
                                 if(pending!=null){String destination=pending;pending=null;navigate(destination);}
                                 else cover("Tor is ready. Enter an HTTPS or v3 .onion address above.");
@@ -261,7 +269,9 @@ public final class TorActivity extends Activity {
         String current=web.getUrl();
         if(current!=null&&!TorProofPolicy.internalProof(current)&&TorAddressPolicy.resolve(current)!=null)pending=current;
         cover("Checking this Tor route before browsing continues…");
-        ready=false;go.setEnabled(false);web.getSettings().setBlockNetworkLoads(true);web.stopLoading();
+        ready=false;go.setEnabled(false);
+        if(exitEvidence!=null){exitEvidence.setText("");exitEvidence.setVisibility(View.GONE);}
+        web.getSettings().setBlockNetworkLoads(true);web.stopLoading();
     }
     private void poll(){
         if(closed||tor==null)return;
@@ -340,6 +350,7 @@ public final class TorActivity extends Activity {
     }
     private void fail(String reason){
         ready=false;checkingWebView=false;closed=true;epoch++;ui.removeCallbacksAndMessages(null);go.setEnabled(false);status.setText(reason+" · No direct fallback");
+        if(exitEvidence!=null){exitEvidence.setText("");exitEvidence.setVisibility(View.GONE);}
         cover("Tor is unavailable. Close Tor and reopen it to try again. There is no direct browsing fallback.");
         if(web!=null){web.getSettings().setBlockNetworkLoads(true);web.stopLoading();web.getSettings().setJavaScriptEnabled(false);}
         releaseService();
