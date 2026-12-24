@@ -1346,6 +1346,8 @@ public final class ControlCognitionRuntime {
         if(!request.has("memory_bytes")){long reservation=resourceReservation(request);if(reservation>=0)request.put("memory_bytes",reservation);}
         switch(operation){
             case "control.capabilities.read":return readCapabilities(request);
+            case "control.integration.catalog":return ControlIntegrationServices.catalog(app,false);
+            case "control.integration.skill_catalog":return ControlIntegrationServices.observeSkillCatalog(app);
             case "memory.recall":return new JSONObject().put("records",cognition.recall(request.optString("query",""),request.optString("project","General"),request.optInt("limit",30),request.optString("conversation_id","")));
             case "work.resources.renew":return renewTaskResources(request.getString("id"),request.getJSONObject("renewal"));
             case "work.acquire.advance":{
@@ -1482,7 +1484,13 @@ public final class ControlCognitionRuntime {
         return result.put("reason","reasoning_checkpointed").put("continuationSaved",true);
     }
     private JSONObject conversationQuantum(JSONObject owner,JSONObject request,java.util.List<AssistantActionRecord> live)throws Exception{
-        JSONObject result=cognitiveQuantum(request);
+        JSONObject admitted=request;
+        if("cognition.interact".equals(request.opt("operation"))&&request.opt("checkpoint")==null&&request.opt("text") instanceof String){
+            admitted=new JSONObject(request.toString());admitted.remove("integrationCatalog");
+            JSONObject catalog=ControlIntegrationServices.contextCatalog(app,owner.optString("text",request.optString("text")),this::execute);
+            if(catalog!=null)admitted.put("integrationCatalog",catalog);
+        }
+        JSONObject result=cognitiveQuantum(admitted);
         if(!"cognition.interact".equals(request.opt("operation")))return result;
         return ControlNativeActions.finish(app,cognition,owner,result,this::execute,live);
     }
@@ -1597,7 +1605,7 @@ public final class ControlCognitionRuntime {
         return converseTransient(original,context,cancelled,java.util.Collections.emptyList());
     }
     JSONObject converseTransient(JSONObject original,JSONObject context,java.util.function.BooleanSupplier cancelled,java.util.List<AssistantActionRecord> live)throws Exception{
-        JSONObject sanitized=new JSONObject(original.toString());sanitized.remove("objectiveCatalog");sanitized.remove("objectiveAnalysisAuthorized");
+        JSONObject sanitized=new JSONObject(original.toString());sanitized.remove("objectiveCatalog");sanitized.remove("objectiveAnalysisAuthorized");sanitized.remove("integrationCatalog");
         return transientInteraction(sanitized,context,cancelled,quantum->conversationQuantum(sanitized,quantum,live));
     }
     /** The native context retains facts, not executable transition objects.

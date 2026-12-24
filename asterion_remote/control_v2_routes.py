@@ -22,6 +22,47 @@ from .security import configured_token
 router=APIRouter(prefix="/api/v1/v2",dependencies=[Depends(require_token)])
 
 
+# Intelligence discovery reuses exactly the original authenticated worker.
+from . import intelligence_services
+@router.get("/intelligence/capabilities")
+def intelligence_capabilities():
+    return intelligence_services.catalog()
+
+@router.post("/intelligence/read")
+def intelligence_read(body:intelligence_services.ReadRequest):
+    return intelligence_services.read(body)
+
+
+from . import service_skills
+class ServiceSkillDraft(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    skill_id:str
+    description:str
+    workflow:dict
+    expected_version:int|None=None
+
+class ServiceSkillRun(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    skill_id:str
+    revision:str
+    version:int
+    approval_ms:int
+    request_id:str
+    inputs:dict
+
+@router.post("/intelligence/skills/draft")
+def intelligence_skill_draft(body:ServiceSkillDraft):
+    try:return service_skills.create(body.skill_id,body.description,body.workflow,body.expected_version)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+@router.post("/intelligence/skills/run")
+def intelligence_skill_run(body:ServiceSkillRun):
+    try:return service_skills.run(body.skill_id,body.revision,body.version,body.approval_ms,body.request_id,body.inputs)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    except KeyError as exc:raise HTTPException(404,"Skill not found") from exc
+    except PermissionError as exc:raise HTTPException(403,str(exc)) from exc
+
+
 def _owner_approval(value: str | None):
     expected=os.getenv("ASTERION_OWNER_APPROVAL_SECRET","")
     # On Windows, the owner must explicitly configure a second credential
@@ -288,7 +329,12 @@ def skill_versions(skill_id:str):
 
 @router.get("/skills/{skill_id}/runs")
 def skill_runs(skill_id:str,limit:int=40,request_id:str|None=None):
-    try:return skill_studio.runs(skill_id,limit,request_id)
+    try:
+        if skill_studio.details(skill_id)["definition"].get("kind")=="service-workflow":
+            output=service_skills.runs(skill_id,limit)
+            if request_id is not None:output["runs"]=[r for r in output["runs"] if r["requestId"]==request_id]
+            return output
+        return skill_studio.runs(skill_id,limit,request_id)
     except KeyError as exc:raise HTTPException(404,"Skill not found") from exc
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 

@@ -1,0 +1,117 @@
+//! Live service intent is a native conversational operation. A catalog
+//! describes capabilities but never grants the worker or partner authority.
+use super::*;
+const PENDING:&str="pendingIntegrationIntent";
+pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
+ s.discourse[PENDING]["body"]["sourceRoot"].as_str().into_iter()
+  .chain(s.discourse["lastIntegrationObservation"]["sourceRoot"].as_str()).chain(s.discourse["lastIntegrationObservation"]["originalSource"].as_str())
+}
+pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);row.remove("lastIntegrationObservation");}}
+fn catalog_ready(s:&Interaction)->bool{s.integration_catalog["schema"]=="asterion.control.integration-catalog/1"&&s.integration_catalog["externalEffectsAuthorized"]==false}
+pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
+ let text=s.text.trim().trim_end_matches(['.','!']).to_ascii_lowercase();
+ let Some(record)=s.discourse.get(PENDING).cloned()else{return Ok(false);};
+ let body=&record["body"];let Some(options)=body["options"].as_array()else{return Ok(false);};
+ let index=if text=="confirm integration"&&options.len()==1{Some(0)}else{text.strip_prefix("integration ").and_then(|v|v.parse::<usize>().ok()).and_then(|v|v.checked_sub(1))};
+ let Some(index)=index else{return Ok(false);};
+ let Some(row)=options.get(index)else{return Ok(false);};
+ if record["digest"]!=digest("control.integration.pending",body)?||!catalog_ready(s)||body["catalogRevision"]!=s.integration_catalog["catalogRevision"]||
+ !s.integration_catalog["descriptors"].as_array().into_iter().flatten().any(|d|d["id"]==row["capability"]&&d["revision"]==row["revision"]&&d["access"]==row["access"]){
+  reject(s,"integration-contract-changed",json!("The original live capability is no longer available. Ask me to discover it again."));return Ok(true);
+ }
+ if row["readyForOwnerReview"]!=true{reject(s,"integration-input-missing",row["missingInputs"].clone());return Ok(true);}
+ let plan=if row["access"]=="reviewed-action"{json!({"kind":"signed-action","partner":row["partner"],"action":row["action"],"payload":row["inputs"]["payload"],"expected_authority_revision":row["authorityRevision"]})}else{json!({"kind":"integration-read","capability":row["capability"],"revision":row["revision"],"access":row["access"],"inputs":row["inputs"],
+  "request_id":format!("integration-{}",&digest("control.integration.request",&json!({"source":s.source,"proposal":record["digest"],"index":index}))?[..32]),
+  "originalSource":body["sourceRoot"],"catalogRevision":s.integration_catalog["workerCatalogRevision"].as_str().unwrap_or(body["catalogRevision"].as_str().unwrap_or("")),"originalObjective":body["originalObjective"]})};
+ s.meaning=json!({"act":"invoke","arguments":plan,"composition":"source-pinned-integration-intent/1","utteranceSource":s.source,"operandSources":[body["sourceRoot"]],"hostAuthorityGranted":false});
+ s.plan=plan;s.phase="awaiting-action".into();s.pending=None;s.blocker=Value::Null;
+ s.answers=json!({"status":"integration-intent-confirmed","externalEffectsAuthorized":false});
+ if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);}
+ experience(s,"integration.intent",1,Some(true),Value::Null);Ok(true)
+}
+pub(super) fn offer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !catalog_ready(s)||!s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}
+ let result=super::super::integration::execute(&json!({"objective":s.text,"catalog":s.integration_catalog,"grant":grant}),cancel);
+ let result=match result{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
+ if result["state"]!="hypotheses"{return Ok(false);}
+ let options=result["options"].as_array().into_iter().flatten().filter(|v|v["score"].as_f64().unwrap_or(0.)>0.0&&v["catalogSpecificity"]["distinctOriginalCatalogTerms"].as_array().is_some_and(|r|!r.is_empty())).cloned().collect::<Vec<_>>();
+ if options.is_empty(){return Ok(false);}
+ let body=json!({"sourceRoot":s.source,"originalObjective":s.text,"catalogRevision":result["catalogRevision"],"options":options});
+ let pin=digest("control.integration.pending",&body)?;
+ if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[PENDING]=json!({"body":body,"digest":pin});
+ let mut answer=String::from("These existing tools may help with that objective:");
+ for (i,row) in options.iter().enumerate(){answer.push_str(&format!("\n{}. {}",i+1,row["title"].as_str().unwrap_or("Available capability")));
+  if row["readyForOwnerReview"]!=true{answer.push_str(&format!(" (requires {})",row["missingInputs"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));}}
+ answer.push_str("\nSelect an integration by saying “integration 1”, or confirm the single offered integration. No service has been invoked.");
+ s.answers=json!({"status":"integration-intent-proposal","options":options,"sourceObjectivePreserved":true,"externalEffectsAuthorized":false});
+ s.responses.push(json!({"text":answer}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;
+ experience(s,"integration.discovery",1,None,Value::Null);Ok(true)
+}
+
+fn path_label(path:&str)->String{path.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~").replace(['_','-']," ").to_lowercase()}
+pub(super) fn recall(s:&mut Interaction)->Result<bool,String>{
+ let Some(observation)=s.discourse.get("lastIntegrationObservation").cloned().filter(Value::is_object)else{return Ok(false);};
+ let receipt=&observation["receipt"];
+ let text=s.text.trim().to_lowercase();let Some(raw)=receipt["payloadJson"].as_str()else{return Ok(false);};
+ if receipt["observedOnly"]!=true||receipt["payloadSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){return Ok(false);}
+ let Some(source)=observation["sourceRoot"].as_str()else{return Ok(false);};
+ let Some(id)=receipt["requestId"].as_str()else{return Ok(false);};
+ let facts=s.knowledge.bases.iter().filter(|f|f.sources.iter().any(|v|v==source)&&f.atom.arguments.first().and_then(Value::as_str)==Some(id)&&f.valid.contains(s.time)).collect::<Vec<_>>();
+ if facts.is_empty(){return Ok(false);}
+ let payload:Value=serde_json::from_str(raw).map_err(|e|e.to_string())?;
+ let mut rows=vec![];
+ if (text.starts_with("how many ")||text.starts_with("what is the number of "))&&text.ends_with('?'){
+  let capability=receipt["capability"].as_str().unwrap_or("");
+  let category=capability.split('.').next().unwrap_or("");
+  if text.contains(category.trim_end_matches('s'))||text.contains("records")||text.contains("items")||text.contains("sources"){
+   let candidates=facts.iter().copied().filter(|f|f.atom.predicate=="tool_observed_collection_count"&&matches!(f.atom.arguments.get(1).and_then(Value::as_str),Some("/items"|"/candidates"|"/sources"))).collect::<Vec<_>>();
+   if let [fact]=candidates.as_slice(){rows.push(*fact);}
+  }
+ }else if text.ends_with('?'){
+  for f in &facts{
+   if f.atom.predicate!="tool_observed_field"{continue;}
+   let Some(path)=f.atom.arguments.get(1).and_then(Value::as_str)else{continue;};let label=path_label(path);
+   if label.is_empty()||!text.split(|c:char|!c.is_alphanumeric()).any(|word|word==label){continue;}
+   if let Some((parent,_))=path.rsplit_once('/'){
+    if let Some(record)=payload.pointer(parent).filter(|v|v.is_object()){
+     if let Some(entity)=record["id"].as_str(){if text.contains(&entity.to_lowercase()){rows.push(*f);continue;}}
+     if let Some(entity)=record["repo"].as_str(){if text.contains(&entity.to_lowercase()){rows.push(*f);continue;}}
+    }
+   }
+  }
+ }
+ let [fact]=rows.as_slice()else{return Ok(false);};
+ let value=fact.atom.arguments.get(2).cloned().unwrap_or(Value::Null);let rendered=value.as_str().map(str::to_owned).unwrap_or_else(||value.to_string());
+ s.meaning=json!({"act":"query","composition":"integration-observation-reference","atoms":[fact.atom],"operandSources":[source],"utteranceSource":s.source});
+ s.answers=json!({"status":"integration-observation-supported","sourceRoot":source,"requestId":id,"observedField":fact.atom.arguments[1],"observedValue":value,"originalReceiptSha256":receipt["payloadSha256"],"worldTruthEstablished":false,"externalEffectsAuthorized":false});
+ s.responses.push(json!({"text":format!("The observed {} result reported: {}.",receipt["capability"].as_str().unwrap_or("tool"),rendered.trim_end_matches('.'))}));
+ s.phase="done".into();s.pending=None;s.blocker=Value::Null;experience(s,"integration.observed-field-recall",1,Some(true),Value::Null);Ok(true)
+}
+
+pub(super) fn create_skill(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !catalog_ready(s)||!s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}
+ let lower=s.text.trim_start().to_ascii_lowercase();
+ if !["create a skill","build a skill","design a skill","invent a skill","create a reusable skill","build a reusable skill"].iter().any(|prefix|lower.starts_with(prefix)){return Ok(false);}
+ let candidate=super::super::integration::create_skill(&json!({"objective":s.text,"catalog":s.integration_catalog,"grant":grant}),cancel)?;
+ if candidate["state"]!="typed-workflow-source-proposed"{
+  s.answers=json!({"status":"integration-skill-creator-unresolved","candidate":candidate,"externalEffectsAuthorized":false});s.responses.push(json!({"text":"I did not establish the complete reusable skill workflow from those source capabilities. The original objective and alternatives are retained."}));s.phase="done".into();s.blocker=Value::Null;return Ok(true);
+ }
+ let digest=candidate["workflowDigest"].as_str().ok_or("E_EVIDENCE: created workflow identity")?;
+ let id=format!("control:skill-{}",&digest[..16]);
+ let description=s.text.chars().take(180).collect::<String>();
+ let plan=json!({"kind":"integration-skill-draft","skill_id":id,"description":description,"workflow":candidate["workflow"],"workflowDigest":digest,"originalSource":s.source});
+ s.meaning=json!({"act":"invoke","arguments":plan,"composition":"source-typed-skill-creator/1","utteranceSource":s.source,"hostAuthorityGranted":false});
+ s.answers=json!({"status":"native-integration-skill-source-created","candidate":candidate,"externalEffectsAuthorized":false});s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;
+ experience(s,"integration.skill-creator",1,Some(true),Value::Null);Ok(true)
+}
+
+pub(super) fn run_skill(s:&mut Interaction)->Result<bool,String>{
+ let text=s.text.trim();let lower=text.to_ascii_lowercase();
+ let Some(rest)=lower.strip_prefix("run integration skill ").or_else(||lower.strip_prefix("execute integration skill "))else{return Ok(false);};
+ let (name,inputs)=if let Some(at)=rest.find(" with "){let original=&text[text.len()-rest.len()+at+6..];let input:Value=serde_json::from_str(original.trim_end_matches('.').trim()).map_err(|_|"E_TYPE: typed skill invocation JSON object")?;(&rest[..at],input)}else{(rest.trim_end_matches('.'),json!({}))};
+ if !inputs.is_object()||name.len()<4||name.len()>72||!name.chars().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||matches!(c,'_'|':'|'-')){return Ok(false);}
+ let plan=json!({"kind":"integration-skill-run","skill_id":name,"inputs":inputs,"originalSource":s.source,"request_id":format!("integration-skill-{}",&digest("control.skill.run",&json!({"source":s.source,"inputs":inputs,"skill":name}))?[..32])});
+ s.meaning=json!({"act":"invoke","arguments":plan,"composition":"source-typed-skill-invocation/1","utteranceSource":s.source,"hostAuthorityGranted":false});
+ s.plan=plan;s.phase="awaiting-action".into();s.blocker=Value::Null;s.answers=json!({"status":"integration-skill-run-requested","externalEffectsAuthorized":false});
+ Ok(true)
+}

@@ -29,6 +29,7 @@ pub mod context_copy_edit;
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
 
+pub(crate) mod integration;
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;
     if op=="cognition.inspect"{
@@ -81,6 +82,10 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.semantic.compositional_entailment"{return compositional_entailment::execute(request,cancel);}
     if op.starts_with("cognition.semantic."){return semantic::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.plan."){return planning::execute_cancelable(request,cancel);}
+    if op=="cognition.integration.plan"{return integration::execute(request,cancel);}
+    if op=="cognition.integration.observe"{return integration::observe(request,cancel);}
+    if op=="cognition.integration.catalog.compose"{return integration::compose_catalog(request);}
+    if op=="cognition.integration.skill.create"{return integration::create_skill(request,cancel);}
     if op=="cognition.interact"{return workspace::execute_cancelable(request,cancel);}
     Err(format!("E_UNSUPPORTED: native cognitive operation {op}"))
 }

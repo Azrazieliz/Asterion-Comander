@@ -83,6 +83,11 @@ def create(skill_id:str, description:str, device:str,
     # supported step types. Free-text inputs are stored locally, never exported
     # to a model registry or UI index.
     doc={"schema_version":1,"description":description,**clean}
+    return _save_definition(skill_id,doc,expected_version)
+
+
+def _save_definition(skill_id:str,doc:dict,expected_version:int|None=None)->dict:
+    _valid_id(skill_id)
     serialized=_canonical(doc)
     if len(serialized)>32_000:raise ValueError("skill_definition_too_large")
     digest=hashlib.sha256(serialized.encode("utf8")).hexdigest()
@@ -167,8 +172,12 @@ def rollback(skill_id:str,target_version:int,expected_current_sha256:str)->dict:
             digest=hashlib.sha256(prior["definition"].encode("utf8")).hexdigest()
             if digest!=prior["sha256"]:raise ValueError("historical_definition_integrity_failed")
             doc=json.loads(prior["definition"])
-            SessionRequest(device=doc["device"],steps=doc["steps"],timeout_s=doc["timeout_s"],
-                           stop_on_error=doc.get("stop_on_error",True))
+            if doc.get("schema_version")==2 and doc.get("kind")=="service-workflow":
+                from .service_skills import _validate_workflow
+                _validate_workflow(doc["workflow"])
+            else:
+                SessionRequest(device=doc["device"],steps=doc["steps"],timeout_s=doc["timeout_s"],
+                               stop_on_error=doc.get("stop_on_error",True))
             ver=current["version"]+1
             now=time.time_ns()//1000000
             db.execute("UPDATE skills SET version=?,sha256=?,definition=?,state='draft',created_ms=?,approved_ms=0 WHERE id=?",
@@ -342,6 +351,7 @@ def execute(skill_id:str,expected_sha256:str,request_id:str,*,expected_version:i
                 (expected_approval_ms is not None and entry["approved_ms"]!=expected_approval_ms)):
                 raise PermissionError("skill_not_approved_or_changed")
             request=entry["definition"]
+            if request.get("schema_version")!=1:raise PermissionError("use_exact_service_workflow_executor")
             if hashlib.sha256(_canonical(request).encode("utf8")).hexdigest()!=expected_sha256:
                 raise PermissionError("skill_definition_integrity_failed")
             pinned_version,pinned_approval=entry["version"],entry["approved_ms"]

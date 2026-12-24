@@ -1,0 +1,110 @@
+"""Typed intelligence access to existing worker-owned service mechanisms.
+
+This is a narrow adapter, not an arbitrary HTTP forwarder or a new transport.
+The original implementations, credentials, source constraints and receipts
+remain authoritative. Catalog metadata never approves a mutation.
+"""
+from __future__ import annotations
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+from typing import Callable
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from . import browser_crawler, model_lab, skill_studio
+
+SCHEMA="asterion.control.integration-catalog/1"
+def canonical(v):return json.dumps(v,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False).encode("utf-8")
+def pin(v):return sha256(canonical(v)).hexdigest()
+
+class Args(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+class SkillIndex(Args):
+    limit:int=Field(default=40,ge=1,le=100)
+class SkillIdentity(Args):
+    skill_id:str=Field(pattern=r"^[a-z][a-z0-9_:-]{3,71}$")
+class LabScope(Args):
+    app:str=Field(default="",max_length=80)
+class Research(Args):
+    urls:list[str]=Field(min_length=1,max_length=4)
+    terms:list[str]=Field(default_factory=list,max_length=12)
+    text_limit:int=Field(default=20000,ge=1000,le=50000)
+class Capture(Args):
+    url:str=Field(min_length=8,max_length=2048)
+    text_limit:int=Field(default=20000,ge=1000,le=50000)
+
+@dataclass(frozen=True)
+class Service:
+    ident:str
+    title:str
+    description:str
+    category:str
+    access:str
+    args:type[Args]
+    run:Callable
+    roles:dict
+    def descriptor(self):
+        value={"id":self.ident,"provider":"paired-windows-worker","category":self.category,"title":self.title,
+               "description":self.description,"access":self.access,"inputSchema":self.args.model_json_schema(),
+               "argumentRoles":self.roles,"availableMechanism":True,"externalEffectsAuthorized":False,
+               "independentlyQualified":False}
+        return {**value,"revision":pin(value)}
+
+SERVICES=(
+    Service("skills.catalog","Discover reusable skills","List the owner-scoped Skill Studio definitions, current versions, approval status and execution history counts.","skills","local-read",SkillIndex,lambda a:skill_studio.index(a.limit),{}),
+    Service("skills.inspect","Inspect an exact reusable skill","Read an existing skill definition, version, revision identity and approval state; does not execute or approve it.","skills","local-read",SkillIdentity,lambda a:skill_studio.details(a.skill_id),{"skill_id":"exact-skill-identity"}),
+    Service("laboratory.inventory","Inspect laboratory model inventory","Discover locally registered model records, installed and upstream revision metadata, without choosing, downloading or executing any model.","laboratory","local-read",LabScope,lambda a:model_lab.list_models(a.app),{"app":"optional-application-identity"}),
+    Service("laboratory.experiments","Inspect laboratory experiment evidence","Review actual registered candidate experiments, measured probes and adaptation lineage, compare observed performance and identify missing measurements.","laboratory","local-read",LabScope,lambda a:model_lab.candidate_matrix(a.app),{"app":"optional-application-identity"}),
+    Service("crawler.capture","Capture an original public webpage","Retrieve a supplied public HTTPS source and extract original text, exact URL, content hash and provenance for native understanding.","research","public-source-read",Capture,lambda a:browser_crawler.capture_public(a.url,a.text_limit),{"url":"original-public-url"}),
+    Service("crawler.research","Research and compare public sources","Fetch explicitly supplied public HTTPS sources, compare passages and citations, preserve failures and evidence for independent reasoning.","research","public-source-read",Research,lambda a:browser_crawler.research_sources(a.urls,a.terms,a.text_limit),{"urls":"original-public-urls","terms":"comparison-terms"}),
+)
+BY_ID={s.ident:s for s in SERVICES}
+# These are existing mechanisms with distinct authority and invocation rules.
+# Their presence does not grant discovery or execution by the generic reader.
+DELEGATED=(
+    ("skills.execute","Execute exact approved reusable skill","skills","existing-version-approval-run-contract"),
+    ("skills.create","Create a new deterministic skill draft","skills","existing-skill-studio-definition-review"),
+    ("skills.creator","Create a reusable typed integration workflow","skills","versioned-service-workflow-draft-and-owner-approval"),
+    ("skills.workflow.run","Run an exact approved integration workflow","skills","versioned-service-workflow-approval-and-input-identity"),
+    ("repository.context","Investigate exact authorized repository source","engineering","existing-root-and-commit-bound-context"),
+    ("artifact.inspect","Inspect an authorized artifact","laboratory","existing-authorized-file-scope"),
+    ("automation.manage","Manage persistent scheduled and conditional work","automation","existing-distinct-owner-authority"),
+    ("device.observe","Observe device state and screen","device","existing-authenticated-device-capability"),
+    ("device.operate","Operate a paired device","device","existing-owner-scoped-action"),
+    ("ecosystem.discover","Discover installed signed specialist connectors","connectors","existing-android-signer-pinned-app-bridge"),
+    ("ecosystem.invoke","Propose an advertised specialist operation","connectors","existing-signed-partner-and-single-use-review"),
+    ("native.science","Design and assess hypotheses and experiments","laboratory","existing-native-cognition-science-engine"),
+    ("native.acquire","Acquire reusable knowledge from original evidence","learning","existing-native-source-acquisition"),
+)
+def catalog():
+    descriptors=[s.descriptor() for s in SERVICES]
+    delegated=[{"id":i,"title":t,"category":c,"authority":a,"access":"delegated","availableMechanism":True,
+                "externalEffectsAuthorized":False,"independentlyQualified":False} for i,t,c,a in DELEGATED]
+    body={"schema":SCHEMA,"provider":"paired-windows-worker","descriptors":descriptors,"delegated":delegated,
+          "externalEffectsAuthorized":False,"catalogDoesNotAuthorizeExecution":True}
+    return {**body,"catalogRevision":pin(body)}
+
+class ReadRequest(Args):
+    capability:str=Field(max_length=100)
+    revision:str=Field(pattern=r"^[0-9a-f]{64}$")
+    inputs:dict
+    request_id:str=Field(pattern=r"^[a-zA-Z0-9_-]{8,100}$")
+
+def read(request:ReadRequest):
+    service=BY_ID.get(request.capability)
+    if service is None:raise HTTPException(404,"Unknown or separately authorized intelligence service")
+    descriptor=service.descriptor()
+    if request.revision!=descriptor["revision"]:raise HTTPException(409,"Service contract revision changed")
+    try:args=service.args.model_validate(request.inputs)
+    except ValidationError as exc:raise HTTPException(422,"Intelligence service input does not match advertised contract") from exc
+    # Public crawler endpoints validate DNS, HTTPS, robots and body limits.
+    # No service accepts a general endpoint, bearer, environment or shell.
+    try:result=service.run(args)
+    except KeyError as exc:raise HTTPException(404,"Original service record unavailable") from exc
+    except ValueError as exc:raise HTTPException(422,"Original service input rejected") from exc
+    encoded=canonical(result)
+    if len(encoded)>180000:raise HTTPException(413,"Service result requires narrower source scope")
+    return {"schema":"asterion.control.integration-observation/1","requestId":request.request_id,
+            "capability":service.ident,"revision":request.revision,"access":service.access,
+            "payload":result,"payloadJson":encoded.decode("utf-8"),"payloadSha256":sha256(encoded).hexdigest(),
+            "observedOnly":True,"generalTruthEstablished":False,"externalEffectsAuthorized":False}

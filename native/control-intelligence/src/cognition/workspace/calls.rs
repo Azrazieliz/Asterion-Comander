@@ -141,7 +141,7 @@ fn parse(s:&Interaction)->Option<Value>{
         ["montre"|"liste","tes","capacités"]=>{
             return Some(json!({"kind":"catalog","resource":"capabilities"}));
         }
-        ["show"|"list","the","skills"|"plugins"]|["show"|"list","skills"|"plugins"]=>{
+        ["show"|"list","the","skills"|"plugins"|"connectors"|"integrations"|"crawlers"|"laboratory"]|["show"|"list","skills"|"plugins"|"connectors"|"integrations"|"crawlers"|"laboratory"]=>{
             return Some(json!({"kind":"catalog","resource":parts.last()?}));
         }
         ["what","did","the","plugin"|"partner","return"]|["what","was","the","plugin","result"]=>{
@@ -226,7 +226,7 @@ pub(super) fn interpret_acquired(s:&mut Interaction,cancel:&AtomicBool)->Result<
     let exact=|names:&[&str]|fields.len()==names.len()&&names.iter().all(|name|fields.contains_key(*name));
     let name=|key:&str|input[key].as_str().filter(|v|identifier(v));
     let plan=match input["kind"].as_str(){
-        Some("catalog") if exact(&["kind","resource"])&&matches!(input["resource"].as_str(),Some("capabilities"|"skills"|"plugins"|"concepts"))=>Some(input.clone()),
+        Some("catalog") if exact(&["kind","resource"])&&matches!(input["resource"].as_str(),Some("capabilities"|"skills"|"plugins"|"concepts"|"connectors"|"integrations"|"crawlers"|"laboratory"))=>Some(input.clone()),
         Some("retained-skill") if exact(&["kind","skill_id","inputs","positional"])&&name("skill_id").is_some()&&
             input["inputs"].as_object().is_some_and(|v|v.keys().all(|key|identifier(key)))&&input["positional"].is_array()=>
             Some(json!({"kind":"retained-skill","skill_id":input["skill_id"],"inputs":input["inputs"],"positional":input["positional"],

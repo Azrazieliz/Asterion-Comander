@@ -1,0 +1,220 @@
+package com.asterion.control;
+
+import android.content.Context;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Set;
+
+/** Native cognition's live view of existing authorized worker integrations.
+ * A descriptor is a hypothesis source, not a credential. The only invocation
+ * path is the original pinned reverse worker route or existing paired PC LAN,
+ * with exact service revision, request identity and observed receipt. */
+final class ControlIntegrationServices {
+    private static final String CATALOG="/api/v1/v2/intelligence/capabilities", READ="/api/v1/v2/intelligence/read";
+    private static final String SKILL_DRAFT="/api/v1/v2/intelligence/skills/draft", SKILL_RUN="/api/v1/v2/intelligence/skills/run";
+    private static final String CATALOG_SCHEMA="asterion.control.integration-catalog/1";
+    private static final String OBSERVATION_SCHEMA="asterion.control.integration-observation/1";
+    private record Cached(String pairing,WindowsReverseRpc.Session session,long time,JSONObject catalog){}
+    private static volatile Cached cached;
+    private static volatile JSONObject recentCombined;
+    private static volatile String recentCombinedPairing="";
+    private static volatile long recentCombinedTime;
+    private ControlIntegrationServices(){}
+
+    private static String token(Context app){return app.getSharedPreferences("control",Context.MODE_PRIVATE).getString("token","");}
+    private static String pairing(Context app)throws Exception{
+        var preferences=app.getSharedPreferences("control",Context.MODE_PRIVATE);
+        return ControlReviewedEvidence.sha(preferences.getString("url","")+"\n"+token(app));
+    }
+    private static JSONObject request(Context app,String path,JSONObject body)throws Exception{
+        if(!Set.of(CATALOG,READ,SKILL_DRAFT,SKILL_RUN).contains(path)||path.equals(CATALOG)!=(body==null))throw new SecurityException("unregistered_worker_service_route");
+        String bearer=token(app),pin=pairing(app);if(bearer.length()<32)throw new IOException("Windows worker pairing unavailable");
+        WindowsReverseRpc.Session reverse=WindowsReverseRpc.currentSession();
+        if(reverse!=null){
+            JSONObject receipt=WindowsReverseRpc.requestWindows(app,body==null?"GET":"POST",path,bearer,body);
+            if(!pin.equals(pairing(app))||receipt.getInt("status")!=200)throw new IOException("Worker service unavailable or pairing changed");
+            return receipt.getJSONObject("body");
+        }
+        // Exactly the same phone-owned paired LAN route as existing workflow
+        // controls. No public origin, redirected token, or alternate bridge.
+        if(!ControlPrivateVpn.pairedLanStillValid(app))throw new IOException("No current authenticated Windows worker route");
+        String origin=app.getSharedPreferences("control",Context.MODE_PRIVATE).getString("url","").replaceAll("/+$","");
+        if(origin.isBlank())throw new IOException("Paired worker origin unavailable");
+        HttpURLConnection conn=ControlPrivateVpn.openPairedPc(app,new URL(origin+path));
+        try{
+            conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(4000);conn.setReadTimeout(30000);
+            conn.setRequestProperty("Authorization","Bearer "+bearer);
+            if(body!=null){conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setRequestProperty("Content-Type","application/json");
+                byte[] raw=body.toString().getBytes(StandardCharsets.UTF_8);try(var stream=conn.getOutputStream()){stream.write(raw);}}
+            int code=conn.getResponseCode();if(code!=200||!pin.equals(pairing(app)))throw new IOException("Worker service returned HTTP "+code+" or changed pairing");
+            byte[] data;try(var stream=conn.getInputStream()){data=stream.readNBytes(500001);}
+            if(data.length>500000)throw new IOException("Worker integration receipt too large");
+            return new JSONObject(new String(data,StandardCharsets.UTF_8));
+        }finally{conn.disconnect();}
+    }
+    static JSONObject catalog(Context app,boolean fresh)throws Exception{
+        String pin=pairing(app);WindowsReverseRpc.Session session=WindowsReverseRpc.currentSession();Cached old=cached;
+        if(!fresh&&old!=null&&old.pairing.equals(pin)&&old.session==session&&System.currentTimeMillis()-old.time<60000)
+            return new JSONObject(old.catalog.toString());
+        JSONObject value=request(app,CATALOG,null);
+        if(!CATALOG_SCHEMA.equals(value.opt("schema"))||!Boolean.FALSE.equals(value.opt("externalEffectsAuthorized"))||
+           !Boolean.TRUE.equals(value.opt("catalogDoesNotAuthorizeExecution"))||!value.optString("catalogRevision").matches("[0-9a-f]{64}")||
+           value.optJSONArray("descriptors")==null)throw new SecurityException("invalid_live_integration_catalog");
+        cached=new Cached(pin,session,System.currentTimeMillis(),new JSONObject(value.toString()));return value;
+    }
+    /** Fetch metadata only for relevant original user goals, or reuse an
+     * already observed live catalog. This is resource selection, never an
+     * interpretation or permission to call a service. */
+    static JSONObject contextCatalog(Context app,String original,ControlNativeCognition.Kernel invoke){
+        try{
+            Cached old=cached;String lower=original.toLowerCase(Locale.ROOT);
+            boolean relevant=lower.matches("(?s).*\\b(skill[s]?|plug[- ]?in[s]?|connector[s]?|integrations?|laborator(y|ies)|labs?|crawl(er|ers|ing)?|research|experiment[s]?|sources?|website[s]?|capabilities)\\b.*")
+                ||lower.startsWith("integration ")||lower.startsWith("confirm integration");
+            if(old==null&&!relevant)return null;
+            if((lower.startsWith("integration ")||lower.startsWith("confirm integration"))&&recentCombined!=null&&pairing(app).equals(recentCombinedPairing)&&System.currentTimeMillis()-recentCombinedTime<60000)
+                return new JSONObject(recentCombined.toString());
+            JSONObject worker=null;
+            if(WindowsReverseRpc.currentSession()!=null||ControlPrivateVpn.pairedLanStillValid(app))try{worker=catalog(app,false);}catch(Exception unavailable){}
+            JSONArray partners=new JSONArray();
+            boolean connectors=lower.matches("(?s).*\\b(plug[- ]?in[s]?|connector[s]?|integrations?|specialist[s]?|apps?)\\b.*")||lower.startsWith("integration ")||lower.startsWith("confirm integration");
+            if(connectors)try{
+                JSONArray apps=AppBridge.list(app).getJSONArray("apps");
+                for(int i=0;i<apps.length();i++){JSONObject entry=apps.getJSONObject(i);if(!entry.optBoolean("approved"))continue;
+                    JSONObject pack=AppBridge.capabilities(app,entry.getString("package"));
+                    if(!pack.optBoolean("ok")||!pack.optBoolean("owner_approved")||!pack.optBoolean("capabilities_available"))continue;
+                    JSONArray actions=pack.getJSONArray("actions"),unique=new JSONArray();
+                    for(int j=0;j<actions.length();j++){JSONObject action=actions.getJSONObject(j);if(AppBridge.uniqueAction(actions,action.getString("name")))unique.put(action);}
+                    partners.put(new JSONObject().put("package",entry.getString("package")).put("name",entry.optString("name"))
+                        .put("authorityRevision",pack.getString("authority_revision")).put("ownerApproved",true).put("actions",unique));}
+            }catch(Exception unavailable){}
+            if(partners.length()==0){if(worker!=null){recentCombined=new JSONObject(worker.toString());recentCombinedPairing=pairing(app);recentCombinedTime=System.currentTimeMillis();}return worker;}
+            JSONObject merged=invoke.call(new JSONObject().put("operation","cognition.integration.catalog.compose")
+                .put("worker",worker==null?JSONObject.NULL:worker).put("partners",partners));
+            if(CATALOG_SCHEMA.equals(merged.opt("schema"))){recentCombined=new JSONObject(merged.toString());recentCombinedPairing=pairing(app);recentCombinedTime=System.currentTimeMillis();return merged;}return worker;
+        }catch(Exception unavailable){return null;}
+    }
+    private static JSONObject descriptor(JSONObject catalog,String capability,String revision,String access)throws Exception{
+        JSONArray rows=catalog.getJSONArray("descriptors");JSONObject found=null;
+        for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);
+            if(capability.equals(row.opt("id"))&&revision.equals(row.opt("revision"))&&access.equals(row.opt("access"))){
+                if(found!=null)throw new SecurityException("ambiguous_live_worker_service");found=row;}}
+        if(found==null)throw new SecurityException("live_worker_service_contract_changed");return found;
+    }
+    static JSONObject read(Context app,JSONObject catalog,JSONObject plan)throws Exception{
+        String id=plan.getString("capability"),revision=plan.getString("revision"),access=plan.getString("access"),requestId=plan.getString("request_id");
+        if(!Set.of("local-read","public-source-read").contains(access)||!requestId.matches("[a-zA-Z0-9_-]{8,100}")||!revision.matches("[0-9a-f]{64}"))
+            throw new SecurityException("unsupported_worker_service_scope");
+        descriptor(catalog,id,revision,access);
+        JSONObject request=new JSONObject().put("capability",id).put("revision",revision).put("request_id",requestId).put("inputs",plan.getJSONObject("inputs"));
+        JSONObject reply=request(app,READ,request);
+        String payload=reply.getString("payloadJson"),digest=reply.getString("payloadSha256");
+        if(!OBSERVATION_SCHEMA.equals(reply.opt("schema"))||!id.equals(reply.opt("capability"))||!revision.equals(reply.opt("revision"))||
+            !requestId.equals(reply.opt("requestId"))||!access.equals(reply.opt("access"))||!ControlReviewedEvidence.sha(payload).equals(digest)||
+            !Boolean.TRUE.equals(reply.opt("observedOnly"))||!Boolean.FALSE.equals(reply.opt("externalEffectsAuthorized"))||
+            !ControlCognitiveTasks.requestSha256(new JSONObject(payload)).equals(ControlCognitiveTasks.requestSha256(reply.getJSONObject("payload"))))
+            throw new SecurityException("worker_observation_identity_changed");
+        return reply;
+    }
+    static JSONObject observeSkillCatalog(Context app)throws Exception{
+        JSONObject c=catalog(app,false);JSONArray rows=c.getJSONArray("descriptors");
+        for(int i=0;i<rows.length();i++){JSONObject d=rows.getJSONObject(i);if(!"skills.catalog".equals(d.opt("id")))continue;
+            return read(app,c,new JSONObject().put("capability",d.getString("id")).put("revision",d.getString("revision"))
+                .put("access",d.getString("access")).put("request_id","integration-"+java.util.UUID.randomUUID().toString()).put("inputs",new JSONObject()));}
+        throw new IOException("Worker skill catalog unavailable");
+    }
+    static String describe(JSONObject receipt)throws Exception{
+        JSONObject data=receipt.getJSONObject("payload");String id=receipt.getString("capability");
+        StringBuilder text=new StringBuilder("Observed from the authorized worker:");
+        JSONArray items=data.optJSONArray("items");if(items==null)items=data.optJSONArray("candidates");
+        if(items!=null){
+            text.append(" ").append(items.length()).append(" records.");
+            for(int i=0;i<Math.min(items.length(),20);i++){JSONObject row=items.optJSONObject(i);if(row==null)continue;
+                text.append("\n• ").append(row.optString("id",row.optString("repo","Record"))).append(" · ").append(row.optString("state","observed"));
+                if(row.has("version"))text.append(" · version ").append(row.optInt("version"));}
+            if(items.length()>20)text.append("\nAdditional records retained in the exact observation.");
+        }else if(id.equals("skills.inspect")){
+            text.append(" ").append(data.optString("id")).append(" · version ").append(data.optInt("version")).append(" · ").append(data.optString("state"));
+        }else if(id.startsWith("crawler.")){
+            JSONArray sources=data.optJSONArray("sources");
+            if(sources==null)sources=data.optJSONArray("results");
+            if(sources==null)sources=new JSONArray().put(data);
+            for(int i=0;i<sources.length();i++){JSONObject row=sources.optJSONObject(i);if(row==null)continue;
+                text.append("\n• ").append(row.optString("citation_id","Source")).append(" ").append(row.optString("final_url",row.optString("original_url","")));
+                if(!row.optBoolean("ok",false)){text.append(" · ").append(row.optString("reason","capture not established"));continue;}
+                String original=row.optString("text");if(!original.isBlank())text.append("\n").append(original,0,Math.min(original.length(),900));}
+            text.append("\nOriginal captured evidence is retained with its source receipt; it is not automatically established as true.");
+        }else text.append(" ").append(data.optInt("count",0)).append(" records returned.");
+        return text.toString();
+    }
+    static JSONObject createSkillDraft(Context app,JSONObject owner,JSONObject result)throws Exception{
+        JSONObject plan=result.getJSONObject("plan");
+        String text=owner.optString("text","").toLowerCase(Locale.ROOT).trim();
+        if(!(text.startsWith("create a skill")||text.startsWith("build a skill")||text.startsWith("design a skill")||text.startsWith("invent a skill")||text.startsWith("create a reusable skill")||text.startsWith("build a reusable skill")))
+            throw new SecurityException("explicit_skill_creation_required");
+        if(!"integration-skill-draft".equals(plan.opt("kind"))||!plan.optString("skill_id").matches("control:skill-[0-9a-f]{16}")||
+            !Boolean.FALSE.equals(plan.getJSONObject("workflow").opt("externalEffectsAuthorized")))throw new SecurityException("source_typed_skill_draft_required");
+        JSONObject draft=request(app,SKILL_DRAFT,new JSONObject().put("skill_id",plan.getString("skill_id")).put("description",plan.getString("description"))
+            .put("workflow",plan.getJSONObject("workflow")));
+        if(!plan.getString("skill_id").equals(draft.opt("id"))||!"draft".equals(draft.opt("state"))||!Boolean.TRUE.equals(draft.opt("owner_approval_required")))
+            throw new SecurityException("actual_skill_draft_receipt_required");
+        return result.put("state","answered").put("phase","done").put("blocker",JSONObject.NULL).put("blocked",false)
+            .put("objectiveComplete",false).put("answers",new JSONObject().put("status","integration-skill-draft-created").put("actualSkillStudioDraft",draft).put("externalEffectsAuthorized",false))
+            .put("answer","Created a reusable workflow draft in Skill Studio: "+draft.getString("id")+". It has "+plan.getJSONObject("workflow").getJSONArray("steps").length()+" executable source-bound steps. The exact version must be approved before running.");
+    }
+    static JSONObject runSkill(Context app,JSONObject owner,JSONObject result)throws Exception{
+        JSONObject plan=result.getJSONObject("plan");
+        String text=owner.optString("text","").toLowerCase(Locale.ROOT).trim();
+        if(!(text.startsWith("run integration skill ")||text.startsWith("execute integration skill "))||!"integration-skill-run".equals(plan.opt("kind")))throw new SecurityException("explicit_integration_skill_execution_required");
+        String id=plan.getString("skill_id");JSONObject catalog=catalog(app,true);JSONArray rows=catalog.getJSONArray("descriptors");JSONObject descriptor=null;
+        for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if("skills.inspect".equals(row.opt("id")))descriptor=row;}
+        if(descriptor==null)throw new IOException("Current Skill Studio approval state unavailable");
+        JSONObject inspected=read(app,catalog,new JSONObject().put("capability","skills.inspect").put("revision",descriptor.getString("revision")).put("access","local-read").put("request_id","integration-"+java.util.UUID.randomUUID()).put("inputs",new JSONObject().put("skill_id",id)));
+        JSONObject current=inspected.getJSONObject("payload");
+        if(!id.equals(current.opt("id"))||!"approved".equals(current.opt("state"))||!"service-workflow".equals(current.getJSONObject("definition").opt("kind")))throw new SecurityException("exact_integration_skill_approval_required");
+        JSONObject executed=request(app,SKILL_RUN,new JSONObject().put("skill_id",id).put("revision",current.getString("sha256")).put("version",current.getInt("version"))
+            .put("approval_ms",current.getLong("approved_ms")).put("request_id",plan.getString("request_id")).put("inputs",plan.getJSONObject("inputs")));
+        if(!"asterion.control.integration-skill-run/1".equals(executed.opt("schema"))||!id.equals(executed.opt("skillId"))||!current.getString("sha256").equals(executed.opt("revision"))||!plan.getString("request_id").equals(executed.opt("requestId")))throw new SecurityException("exact_integration_skill_run_receipt_required");
+        JSONArray observations=executed.getJSONArray("observations");StringBuilder answer=new StringBuilder("Skill ").append(id).append(": ").append(executed.optString("state")).append(". Actual observations: ").append(observations.length());
+        for(int i=0;i<observations.length();i++)answer.append("\n").append(describe(observations.getJSONObject(i).getJSONObject("observation")));
+        return result.put("state","answered").put("phase","done").put("blocker",JSONObject.NULL).put("blocked",false).put("objectiveComplete",false)
+            .put("answers",new JSONObject().put("status","integration-skill-run-observed").put("actualSkillRun",executed).put("externalEffectsAuthorized",false)).put("answer",answer.toString());
+    }
+    static JSONObject finish(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,ControlNativeCognition.Kernel invoke)throws Exception{
+        JSONObject plan=result.getJSONObject("plan");
+        String user=owner.optString("text","").trim().toLowerCase(Locale.ROOT).replaceAll("[.!]$","");
+        if(!user.equals("confirm integration")&&!user.matches("integration [1-9][0-9]*"))throw new SecurityException("explicit_integration_selection_required");
+        if(!"integration-read".equals(plan.opt("kind"))||!plan.optString("originalSource").matches("(utterance|transient):[0-9a-f]{64}"))
+            throw new SecurityException("source_bound_integration_plan_required");
+        JSONObject current=catalog(app,true);
+        if(!current.getString("catalogRevision").equals(plan.optString("catalogRevision")))throw new SecurityException("live_integration_catalog_changed");
+        JSONObject receipt=read(app,current,plan);
+        JSONObject context=result.optJSONObject("context");
+        JSONObject admitted=new JSONObject().put("state","source-context-unavailable");
+        if(context!=null){
+            String conversation=owner.getString("conversation_id"),project=owner.optString("project","General");
+            String utterance=result.getJSONObject("meaning").getString("utteranceSource");boolean transientTurn=utterance.startsWith("transient:");
+            String sourceRoot=transientTurn?utterance:"acquired:"+ControlReviewedEvidence.sha(conversation+"\n"+receipt.getString("requestId")+"\n"+receipt.getString("payloadSha256"));
+            if(!transientTurn)store.apply("source.put",new JSONObject().put("id",sourceRoot).put("kind","conversation").put("project",project).put("conversation_id",conversation)
+                .put("text",receipt.getString("payloadJson")).put("sha256",receipt.getString("payloadSha256")).put("uri","asterion-worker://integration/"+receipt.getString("capability"))
+                .put("revision",receipt.getString("revision")),"conversation:"+conversation);
+            admitted=invoke.call(new JSONObject().put("operation","cognition.integration.observe").put("plan",plan).put("receipt",receipt).put("sourceRoot",sourceRoot)
+                .put("knowledge",context.getJSONObject("knowledge")).put("grant",new JSONObject().put("memoryBytes",Math.max(1L<<20,owner.optLong("memory_bytes",32L<<20)/4))));
+            if("observed".equals(admitted.opt("state"))&&Boolean.FALSE.equals(admitted.opt("externalEffectsAuthorized"))){
+                context.put("knowledge",admitted.getJSONObject("knowledge"));JSONArray dependencies=context.optJSONArray("sourceDependencies");if(dependencies==null)context.put("sourceDependencies",dependencies=new JSONArray());
+                boolean found=false;for(int i=0;i<dependencies.length();i++)if(sourceRoot.equals(dependencies.optString(i)))found=true;if(!found)dependencies.put(sourceRoot);
+            }
+            JSONObject discourse=context.optJSONObject("discourse");if(discourse==null)context.put("discourse",discourse=new JSONObject());
+            discourse.remove("pendingIntegrationIntent");discourse.put("lastIntegrationObservation",new JSONObject()
+                .put("sourceRoot",sourceRoot).put("originalSource",plan.getString("originalSource")).put("sourceObjective",plan.getString("originalObjective")).put("receipt",receipt)
+                .put("conversation",conversation).put("project",project));
+        }
+        return result.put("state","answered").put("phase","done").put("blocked",false).put("blockKind",JSONObject.NULL).put("blocker",JSONObject.NULL)
+            .put("objectiveComplete",false).put("answers",new JSONObject().put("status","integration-observation").put("observed",receipt).put("nativeObservationAdmission",new JSONObject().put("state",admitted.optString("state")).put("addedSourceAttributedFacts",admitted.optInt("addedSourceAttributedFacts")))
+                .put("externalEffectsAuthorized",false)).put("answer",describe(receipt));
+    }
+}

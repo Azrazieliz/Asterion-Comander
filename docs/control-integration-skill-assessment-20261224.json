@@ -1,0 +1,182 @@
+{
+  "scope": "Native shared-intelligence integration and source-created genuine versioned skills. No new public gateway, no external inference provider.",
+  "nativeCatalogRetrieval": [
+    {
+      "objective": "Review recorded laboratory experiment measurements and compare candidate performance.",
+      "selectedFirst": "laboratory.experiments",
+      "typedInputs": {},
+      "externalEffectsAuthorized": false
+    },
+    {
+      "objective": "Compare public sources https://example.org/a and https://example.org/b and collect source evidence.",
+      "selectedFirst": "crawler.research",
+      "typedInputs": {
+        "urls": [
+          "https://example.org/a",
+          "https://example.org/b"
+        ]
+      },
+      "externalEffectsAuthorized": false
+    },
+    {
+      "objective": "Discover the reusable skill definitions and approval status.",
+      "selectedFirst": "skills.catalog",
+      "typedInputs": {},
+      "externalEffectsAuthorized": false
+    }
+  ],
+  "actualWorkerReceipt": {
+    "nativeConfirmedPlan": {
+      "access": "local-read",
+      "capability": "skills.catalog",
+      "catalogRevision": "3b6d44c2ff0a86db9981d365927cda36de216893b0fa7b8f06f92c5168b73e65",
+      "inputs": {},
+      "kind": "integration-read",
+      "originalObjective": "Discover the reusable skill definitions and approval status.",
+      "originalSource": "utterance:927ce3ff27083e588ecae72df09216779012fc85dd0dcacaf254e9ab59d80462",
+      "request_id": "integration-eea738063a5b8dcec243b820995879c8",
+      "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3"
+    },
+    "observedSkillId": "example:skill",
+    "actualSourceSha256": "39e48a98cfa1782fd596a81729d6d54c58f36777ed97962bb643d4c412c303e7",
+    "actualLocalLaboratoryRecord": "example/research-candidate",
+    "crawlerTwoSourceTransportFixture": 2,
+    "unauthenticatedRejected": true,
+    "unauthorizedExecutionRejected": true,
+    "staleServiceRevisionRejected": true
+  },
+  "nativeIntegrationObservation": {
+    "actualWorkerReceiptSha256": "39e48a98cfa1782fd596a81729d6d54c58f36777ed97962bb643d4c412c303e7",
+    "actualNativeObservedFactCount": 10,
+    "followupCases": [
+      {
+        "utterance": "How many skills were listed?",
+        "answer": "The observed skills.catalog result reported: 1.",
+        "status": "integration-observation-supported",
+        "meaning": {
+          "act": "query",
+          "atoms": [
+            {
+              "arguments": [
+                "integration-eea738063a5b8dcec243b820995879c8",
+                "/items",
+                1
+              ],
+              "negative": false,
+              "predicate": "tool_observed_collection_count"
+            }
+          ],
+          "composition": "integration-observation-reference",
+          "operandSources": [
+            "acquired:39e48a98cfa1782fd596a81729d6d54c58f36777ed97962bb643d4c412c303e7"
+          ],
+          "utteranceSource": "utterance:4822f4daa36c0874d71c1b8b1ecdca5f723c56eba698157c3879a2d003b2ccc2"
+        }
+      },
+      {
+        "utterance": "Mira restores radios.",
+        "answer": "Understood. Mira restores radios.",
+        "status": "supported",
+        "meaning": {
+          "act": "assert",
+          "atoms": [
+            {
+              "arguments": [
+                "mira",
+                "radios"
+              ],
+              "negative": false,
+              "predicate": "restore"
+            }
+          ],
+          "composition": "asterion.control.open-dialogue-frame/1",
+          "openOriginalText": "Mira restores radios.",
+          "openSourceAdmission": {
+            "completeSourceCoverage": true,
+            "externalEffectsAuthorized": false,
+            "independentStructuralWitness": true,
+            "originalUtteranceSource": "utterance:a82dd8303e2a90ab5da22c8aca2eada5c5f279dc92a1b91ed4bb553dfd6828a1",
+            "ownerStatementAttributed": true,
+            "uniqueInterpretableProposition": true
+          }
+        }
+      },
+      {
+        "utterance": "What version is example:skill?",
+        "answer": "The observed skills.catalog result reported: 1.",
+        "status": "integration-observation-supported",
+        "meaning": {
+          "act": "query",
+          "atoms": [
+            {
+              "arguments": [
+                "integration-eea738063a5b8dcec243b820995879c8",
+                "/items/0/version",
+                1
+              ],
+              "negative": false,
+              "predicate": "tool_observed_field"
+            }
+          ],
+          "composition": "integration-observation-reference",
+          "operandSources": [
+            "acquired:39e48a98cfa1782fd596a81729d6d54c58f36777ed97962bb643d4c412c303e7"
+          ],
+          "utteranceSource": "utterance:495f9a8b3932994de15d5194dc6f2718e07dcb25b988fcc04ec356ec9b6b0245"
+        }
+      }
+    ],
+    "workerInvocationRepeated": false,
+    "originalWorkerSource": "acquired:39e48a98cfa1782fd596a81729d6d54c58f36777ed97962bb643d4c412c303e7",
+    "actualAndroidDeviceExecuted": false
+  },
+  "genuineSkillCreation": [
+    {
+      "name": "research",
+      "nativeUnassistedSelection": [
+        "crawler.research"
+      ],
+      "selectedCapabilities": [
+        "crawler.research"
+      ],
+      "actualDraftVersion": 1,
+      "actualWorkerExecutionCounts": [
+        1,
+        1
+      ],
+      "versionedRuns": 2,
+      "idempotentReceiptReused": true,
+      "crawlerUsesInjectedFixtureTransport": true
+    },
+    {
+      "name": "laboratory",
+      "nativeUnassistedSelection": [
+        "laboratory.inventory",
+        "laboratory.experiments"
+      ],
+      "selectedCapabilities": [
+        "laboratory.inventory",
+        "laboratory.experiments"
+      ],
+      "actualDraftVersion": 1,
+      "actualWorkerExecutionCounts": [
+        2,
+        2
+      ],
+      "versionedRuns": 2,
+      "idempotentReceiptReused": true,
+      "crawlerUsesInjectedFixtureTransport": false
+    }
+  ],
+  "androidSourceCompiled": true,
+  "androidSourceCount": 240,
+  "actualAndroidDeviceExecuted": false,
+  "publicationAuthorized": false,
+  "limitations": [
+    "Worker skill draft/run validation was performed in isolated authenticated stores with fixture owner approval; no production skill was approved or installed.",
+    "Crawler adapter exercised actual orchestration with injected HTTP capture fixture, not a live website retrieval.",
+    "Laboratory workflow retrieves actual registry and experiment records; autonomous experimental comparison and experiment selection need further work.",
+    "Signed partner catalog composition and existing review path are source-implemented; current phone partner execution unverified.",
+    "General arbitrary third-party connector installation and credentials not yet implemented."
+  ]
+}

@@ -174,7 +174,7 @@ final class ControlNativeCognition {
             .put("supersedes",prior==null?new JSONArray():new JSONArray().put(priorId));
     }
     private JSONObject prepare(JSONObject request,Kernel kernel)throws Exception{
-        for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model","discourse","nativeLearning","reviewedSources","reviewedSourcePins","appendReviewedObservation","objectiveCatalog","objectiveAnalysisAuthorized"})
+        for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model","discourse","nativeLearning","reviewedSources","reviewedSourcePins","appendReviewedObservation","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized"})
             if(request.has(forbidden))throw new SecurityException("conversation_context_is_host_owned:"+forbidden);
         String conversation=required(request,"conversation_id"),project=request.optString("project","General");
         JSONObject snapshot=store.evidenceMetadata(),records=snapshot.getJSONObject("records"),prior=null;String priorId="";
