@@ -95,6 +95,28 @@ fn compile(contract:&Value,propagation:bool)->Result<Value,String>{
    support.push(fold(v("variables"),c(json!(true)),"other","supported",and(vec![v("supported"),not(collision)])));
    continue;
   }
+  if predicate["quantifier"]=="owned-program-relation"{
+   let field=predicate["relationField"].as_str().ok_or("E_MECHANISM: acquired relation field")?;
+   let (owned,root)=super::mechanism_linker::link(&predicate["program"],&format!("predicate-{i}"))?;
+   for(name,function)in owned{if functions.insert(name,function).is_some(){return Err("E_DEPENDENCY: acquired prototype namespace collision".into());}}
+   let bindings=predicate["argumentBindings"].as_array().ok_or("E_MECHANISM: source typed argument bindings")?;
+   let assigned=bindings.iter().filter(|b|b["kind"]=="assigned-value").collect::<Vec<_>>();
+   if assigned.len()!=1{return Err("E_MECHANISM: generic unary acquired relation requires one assigned input".into());}
+   let variable=assigned[0]["variableField"].as_str().ok_or("E_MECHANISM: linked source member field")?;
+   let argument_record=|row:&str,assigned_value:Value|->Result<Value,String>{
+    let fields=bindings.iter().map(|b|Ok((b["parameter"].as_str().ok_or("E_MECHANISM: typed source argument name")?,if b["kind"]=="assigned-value"{assigned_value.clone()}else{get(v(row),b["field"].as_str().ok_or("E_MECHANISM: original row argument field")?)}))).collect::<Result<Vec<_>,String>>()?;
+    Ok(rec(fields))
+   };
+   let name=format!("predicate_{i}");
+   let valid_pair=bind("bound",call("lookup",vec![v("assignment"),get(v("pair"),variable)]),
+    cond(get(v("bound"),"found"),call(&root,vec![argument_record("pair",get(v("bound"),"value"))?]),c(json!(true))));
+   functions.insert(name.clone(),fnrow(&["assignment","pairs"],fold(v("pairs"),c(json!(true)),"pair","prior",and(vec![v("prior"),valid_pair]))));
+   validity.push(call(&name,vec![v("assignment"),get(v("problem"),field)]));
+   let support_rule=cond(cmp("eq",get(v("edge"),variable),v("member_id")),call(&root,vec![argument_record("edge",v("candidate_value"))?]),c(json!(true)));
+   support.push(fold(get(v("problem"),field),c(json!(true)),"edge","supported",and(vec![v("supported"),support_rule])));
+   input_validity.push(fold(get(v("problem"),field),c(json!(true)),"edge","valid",and(vec![v("valid"),cmp("in",get(v("edge"),variable),v("ids"))])));
+   continue;
+  }
   let field=predicate["relationField"].as_str().ok_or("E_MECHANISM: source relation field")?;let operator=predicate["operator"].as_str().filter(|o|matches!(*o,"lt"|"ne"|"eq")).ok_or("E_MECHANISM: source relation comparator")?;
   let name=format!("predicate_{i}");
   let valid_pair=bind("left",call("lookup",vec![v("assignment"),get(v("pair"),"left")]),
@@ -147,19 +169,33 @@ pub(super) fn oracle(contract:&Value,problem:&Value,cancel:&AtomicBool)->Result<
   list.iter().map(|id|(id.clone(),(0..list.len()).map(|i|json!(i)).collect::<Vec<_>>())).collect::<Vec<_>>()
  }else{problem["variables"].as_array().ok_or("E_MECHANISM: problem variables")?.iter().map(|r|Ok((r["id"].clone(),r["domain"].as_array().ok_or("E_MECHANISM: allowed values")?.clone()))).collect::<Result<Vec<_>,String>>()?};
  let mut identifiers=BTreeSet::new();for(id,_)in &items{if !identifiers.insert(id.to_string()){return Ok(None);}}
- for p in predicates{if let Some(field)=p["relationField"].as_str(){for edge in problem[field].as_array().ok_or("E_MECHANISM: relation rows")?{if !identifiers.contains(&edge["left"].to_string())||!identifiers.contains(&edge["right"].to_string()){return Ok(None);}}}}
+ for p in predicates{if let Some(field)=p["relationField"].as_str(){for edge in problem[field].as_array().ok_or("E_MECHANISM: relation rows")?{
+  if p["quantifier"]=="owned-program-relation"{
+   for binding in p["argumentBindings"].as_array().ok_or("E_MECHANISM: source bindings")?.iter().filter(|b|b["kind"]=="assigned-value"){
+    if !identifiers.contains(&edge[binding["variableField"].as_str().unwrap()].to_string()){return Ok(None);}
+   }
+  }else if !identifiers.contains(&edge["left"].to_string())||!identifiers.contains(&edge["right"].to_string()){return Ok(None);}
+ }}}
  let mut indices=vec![0usize;items.len()];if items.iter().any(|(_,domain)|domain.is_empty()){return Ok(Some(false));}
  loop{
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: independent complete-assignment verifier".into());}
   let assignment=items.iter().enumerate().map(|(i,(key,domain))|(key.to_string(),domain[indices[i]].clone())).collect::<BTreeMap<_,_>>();
-  if satisfies(predicates,problem,&assignment)?{return Ok(Some(true));}
+  if satisfies(predicates,problem,&assignment,cancel)?{return Ok(Some(true));}
   let mut next=false;for i in (0..indices.len()).rev(){indices[i]+=1;if indices[i]<items[i].1.len(){next=true;break;}indices[i]=0;}
   if !next{return Ok(Some(false));}
  }
 }
-fn satisfies(predicates:&[Value],problem:&Value,assignment:&BTreeMap<String,Value>)->Result<bool,String>{
+fn satisfies(predicates:&[Value],problem:&Value,assignment:&BTreeMap<String,Value>,cancel:&AtomicBool)->Result<bool,String>{
  for p in predicates{
   if p["quantifier"]=="all-pairwise-distinct"{if assignment.values().map(Value::to_string).collect::<BTreeSet<_>>().len()!=assignment.len(){return Ok(false);}continue;}
+  if p["quantifier"]=="owned-program-relation"{
+   let field=p["relationField"].as_str().ok_or("E_MECHANISM: original source relation field")?;
+   for row in problem[field].as_array().ok_or("E_MECHANISM: original source relationship rows")?{
+    let input=super::mechanism_owned_predicate::bound_input(p,row,assignment)?;
+    if !super::mechanism_owned_predicate::original_predicate(&p["program"],&input,cancel)?{return Ok(false);}
+   }
+   continue;
+  }
   let field=p["relationField"].as_str().ok_or("E_MECHANISM: relation name")?;
   for edge in problem[field].as_array().ok_or("E_MECHANISM: independent relation rows")?{
    let a=assignment.get(&edge["left"].to_string()).ok_or("E_MECHANISM: assignment left")?;let b=assignment.get(&edge["right"].to_string()).ok_or("E_MECHANISM: assignment right")?;
@@ -168,9 +204,9 @@ fn satisfies(predicates:&[Value],problem:&Value,assignment:&BTreeMap<String,Valu
  }Ok(true)
 }
 pub(super) fn validates(contract:&Value,problem:&Value,output:&Value,cancel:&AtomicBool)->Result<bool,String>{
- let expected=oracle(contract,problem,cancel)?;validate_expected(contract,problem,output,expected)
+ let expected=oracle(contract,problem,cancel)?;validate_expected(contract,problem,output,expected,cancel)
 }
-fn validate_expected(contract:&Value,problem:&Value,output:&Value,expected:Option<bool>)->Result<bool,String>{
+fn validate_expected(contract:&Value,problem:&Value,output:&Value,expected:Option<bool>,cancel:&AtomicBool)->Result<bool,String>{
  if expected.is_none(){return Ok(output["ok"]==false&&output["error"]=="invalid-variable-or-relation-identity");}
  if output["ok"].as_bool()!=expected{return Ok(false);}if expected==Some(false){return Ok(output["assignment"]==json!([]));}
  let rows=output["assignment"].as_array().ok_or("E_MECHANISM: generated assignment")?;
@@ -181,7 +217,7 @@ fn validate_expected(contract:&Value,problem:&Value,output:&Value,expected:Optio
   let order=output["order"].as_array().ok_or("E_MECHANISM: ordered witness")?;
   if order.len()!=n||order.iter().enumerate().any(|(i,id)|assignment.get(&id.to_string())!=Some(&json!(i))){return Ok(false);}
  }else{for var in problem["variables"].as_array().unwrap(){if !var["domain"].as_array().unwrap().contains(&assignment[&var["id"].to_string()]){return Ok(false);}}}
- satisfies(contract["predicates"].as_array().unwrap(),problem,&assignment)
+ satisfies(contract["predicates"].as_array().unwrap(),problem,&assignment,cancel)
 }
 fn prospective(contract:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let mode=contract["domainMode"].as_str().unwrap();let predicates=contract["predicates"].as_array().unwrap();let mut result=vec![];
@@ -195,7 +231,7 @@ fn prospective(contract:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  Ok(result)
 }
 
-fn invention_pin(q:&Value)->Result<String,String>{digest("control.mechanism.original-invention-input",&json!({"objective":q["objective"],"sourceRoot":q["sourceRoot"]}))}
+fn invention_pin(q:&Value)->Result<String,String>{let mut identity=json!({"objective":q["objective"],"sourceRoot":q["sourceRoot"]});if q.get("snapshot").is_some(){identity["snapshot"]=q["snapshot"].clone();identity["entries"]=q["entries"].clone();}digest("control.mechanism.original-invention-input",&identity)}
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.mechanism-invention/1","state":"suspended","complete":false,"objectiveComplete":false,
  "checkpoint":{"state":state,"digest":digest("control.mechanism.invention.cursor",state)?},"blocker":blocker,
  "progress":{"phase":state["phase"],"strategy":state["strategy"],"case":state["case"],"observedTrials":state["receipts"].as_array().map_or(0,Vec::len)},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
@@ -209,7 +245,7 @@ fn source_result(state:&Value,memory:u64,held:u64)->Result<Value,String>{
   "originalObjective":original,"sourceRoot":source,"contract":contract,"program":program,"mechanismDigest":fingerprint,"prospectiveEvaluation":state["scenarios"],
   "nativeProspectiveAssessment":{"candidateStrategies":state["strategies"],"selectedStrategy":state["selected"],"observedTrials":state["receipts"],"selectedBeforeFinalEvaluation":true,"allSelectedProspectiveCasesPassed":true,"independentSourceQualificationEstablished":false},
   "generatedFiles":[{"path":"mechanism.py","source":python,"sha256":asterion_store::persistence::hash(python.as_bytes()),"language":"python"},{"path":format!("{class}.java"),"source":java,"sha256":asterion_store::persistence::hash(java.as_bytes()),"language":"java"}],
-  "provenance":{"reusedInfrastructure":"manually implemented generic constructive search alternatives, primitive WP09 interpreter and generic source backends","generatedMechanism":"native derivation of relational contract, named owned functions, actual strategy comparison, selected recursive control/data flow and complete Python/Java source for this objective","algorithmProvidedByOwner":false,"predefinedApplicationFrameworkUsed":false,"domainSpecificImplementationTemplateCopied":false,"automaticCasesIndependentlyAuthored":false,"hostExecutionObserved":false,"androidDeviceExecuted":false},
+  "provenance":{"reusedInfrastructure":"manually implemented generic constructive search alternatives, primitive WP09 interpreter and generic source backends","generatedMechanism":"native derivation of relational contract, named owned functions, actual strategy comparison, selected recursive control/data flow and complete Python/Java source for this objective","algorithmProvidedByOwner":false,"sourcePredicateAcquiredNotInvented":contract["sourcePredicateAcquiredNotInvented"]==true,"predefinedApplicationFrameworkUsed":false,"domainSpecificImplementationTemplateCopied":false,"automaticCasesIndependentlyAuthored":false,"hostExecutionObserved":false,"androidDeviceExecuted":false},
   "originalSnapshotModified":false,"independentApplicationQualityEstablished":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
  let required=resident_bytes(&result)?.saturating_mul(2);if required>memory{return suspended(state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(required)}));}Ok(result)
 }
@@ -218,9 +254,12 @@ pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mut state=if let Some(cursor)=q.get("checkpoint"){
   let s=&cursor["state"];if cursor["digest"]!=digest("control.mechanism.invention.cursor",s)?||s["inputDigest"]!=identity{return Err("E_REVISION: original mechanism objective or cursor changed".into());}s.clone()
  }else{
-  let contract=derive(&original,&source)?;
+  let mut contract=if q["operation"]=="cognition.engineering.mechanism.invent_from_source"{super::mechanism_owned_predicate::derive(q,memory,cancel)?}else{derive(&original,&source)?};
   if contract["complete"]!=true{return Ok(json!({"schema":"asterion.control.mechanism-invention/1","state":"mechanism-contract-unresolved","contract":contract,"generalEngineeringQualified":false,"publicationAuthorized":false}));}
-  let scenarios=prospective(&contract,cancel)?;
+  let scenarios=if contract["sourcePredicateAcquiredNotInvented"]==true{
+    let rows=super::mechanism_owned_predicate::prospective(&contract,cancel)?;
+    let samples=contract["sourceInputSamples"].take();contract["sourceInputSamplesDigest"]=json!(digest("control.mechanism.source-input-samples",&samples)?);contract["sourceInputSamplesCount"]=json!(samples.as_array().map_or(0,Vec::len));contract.as_object_mut().unwrap().remove("sourceInputSamples");rows
+  }else{prospective(&contract,cancel)?};
   let programs=json!([{"strategy":"constraint-propagating","propagation":true},{"strategy":"complete-enumerative","propagation":false}]);
   json!({"schema":"asterion.control.mechanism-invention-cursor/1","inputDigest":identity,"objective":original,"sourceRoot":source,"contract":contract,"scenarios":scenarios,"candidates":programs,
     "phase":"candidate-evaluation","strategy":0,"case":0,"receipts":[],"strategies":[],"vm":null,"program":null})
@@ -281,7 +320,7 @@ pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   }
   state["vm"]=result["checkpoint"].clone();let mut b=result["blocker"].clone();super::include_parent_memory(&mut b,held);return suspended(&state,b);
  }
- let matched=result["state"]=="completed"&&validate_expected(&state["contract"],&case["input"],&result["result"],case["expectedSatisfiable"].as_bool())?;
+ let matched=result["state"]=="completed"&&validate_expected(&state["contract"],&case["input"],&result["result"],case["expectedSatisfiable"].as_bool(),cancel)?;
  state["receipts"].as_array_mut().unwrap().push(json!({"strategy":strategy_name,"partition":case["partition"],"caseId":case["id"],"matched":matched,"nativeSteps":result["receipt"]["totalSteps"],"nativeWork":result["receipt"]["totalNativeWork"],"observedFailure":if matched{Value::Null}else{result["result"].clone()}}));
  state["vm"]=Value::Null;state["case"]=json!(at+1);
  if !matched&&final_phase{return Ok(json!({"schema":"asterion.control.mechanism-invention/1","state":"frozen-mechanism-failed-prospective-evaluation","complete":true,"objectiveComplete":false,"contract":state["contract"],"nativeProspectiveAssessment":state["receipts"],"selectedStrategy":state["selected"],"publicationAuthorized":false,"generalEngineeringQualified":false}));}

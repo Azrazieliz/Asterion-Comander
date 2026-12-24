@@ -50,6 +50,14 @@ def check(contract,case,result):
             assert len({json.dumps(x,sort_keys=True) for x in assignment.values()})==len(rows)
             continue
         for edge in problem[p['relationField']]:
+            if p['quantifier']=='owned-program-relation':
+                # Independent author expectation for the actual reviewed Control
+                # source compatibility relation; this evaluation-only oracle
+                # is never supplied to generation or its runtime.
+                assert p['sourceIdentity']['entry']['symbol']=='compatible'
+                expected,actual=edge['expected'],assignment[edge['id']]
+                assert expected=='any' or actual=='any' or expected==actual or (expected=='number' and actual=='integer'),(case,result)
+                continue
             a,b=assignment[edge['left']],assignment[edge['right']]
             assert {'lt':lambda:a<b,'ne':lambda:a!=b,'eq':lambda:a==b}[p['operator']](),(case,result)
 def main():
@@ -61,7 +69,8 @@ def main():
     for mechanism in mechanisms:
         assert mechanism['state']=='constraint-derived-mechanism-source-proposed' and not mechanism['provenance']['predefinedApplicationFrameworkUsed']
         contract=mechanism['contract'];mode=contract['domainMode']
-        cases=next(g['cases'] for g in held['groups'] if g['domainMode']==mode)
+        symbol=next((p['sourceIdentity']['entry']['symbol'] for p in contract['predicates'] if p['quantifier']=='owned-program-relation'),None)
+        cases=next(g['cases'] for g in held['groups'] if g['domainMode']==mode and g.get('predicateSourceSymbol')==symbol)
         # Native automatically generated cases and independent developer-authored
         # cases are separately counted, not pooled as if independent.
         auto=[{'id':x['id'],'problem':x['input'],'expectedSatisfiable':x['expectedSatisfiable']} for x in mechanism['prospectiveEvaluation']]

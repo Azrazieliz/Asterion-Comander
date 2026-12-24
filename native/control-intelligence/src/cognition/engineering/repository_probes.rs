@@ -67,6 +67,10 @@ fn original_literals(program:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
   }
  }Ok(values)
 }
+pub(super) fn typed_input_samples(projection:&Value,program:&Value,memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
+ super::source_projection::validate(projection)?;let literals=original_literals(program,c)?;
+ samples(&projection["shape"],&literals,memory,0,c)
+}
 fn probes(shape:&Value,identity:&Value,literals:&[Value],memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
  let raw=samples(shape,literals,memory,0,c)?;let mut rows=vec![];
  for input in raw{let id=digest("control.repository.probe.original-input",&json!({"identity":identity,"input":input}))?;rows.push((id,input));}

@@ -791,6 +791,7 @@ public final class ControlCognitionActivity extends Activity {
             addAction(actions,"Run function locally",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryExecutionTask(id,report);});
             addAction(actions,"Recover test contracts",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryContractsTask(id,report);});
             addAction(actions,"Explore behavior without tests",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryProbeTask(id,report);});
+            addAction(actions,"Invent a mechanism from source",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMechanismTask(id,report);});
             addAction(actions,"Maintain from original tests",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceTask(id,report);});
             addAction(actions,"Maintain selected entry",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryMaintenanceEntryTask(id,report);});
             if(!repositoryEntries(report,true).isEmpty())addAction(actions,"Learn repository mechanisms",()->{if(alive&&started&&"Work".equals(tab)&&snapshot==workRows)repositoryConceptTask(id,task,report);});
@@ -2147,6 +2148,14 @@ public final class ControlCognitionActivity extends Activity {
                 }).setNegativeButton("Cancel",null).show();
             });
         }catch(Exception invalid){showNotice("The original reviewed goal result is no longer available.");}
+    }
+    private void repositoryMechanismTask(String indexId,JSONObject index){
+        LinearLayout form=form();form.addView(text("Describe the computational objective. Control will derive and link a relevant pure source predicate from this exact repository and evaluate newly composed source. No original files change.",14,DesignSystem.MUTED,false));
+        EditText objective=editor("What should be constructed?",true);form.addView(objective);
+        new AlertDialog.Builder(this).setTitle("Invent a mechanism from source").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Construct",(d,w)->{
+            String goal=objective.getText().toString().strip();if(goal.isEmpty()){showNotice("Describe the original computational objective.");return;}
+            perform(()->new JSONObject().put("id",runtime.submitSourceInventedMechanism(indexId,index.getString("snapshotDigest"),goal)),r->{select("Work");toast("Source-derived mechanism construction queued");refresh();});
+        }).show();
     }
     private void repositoryProbeTask(String indexId,JSONObject index){
         LinearLayout form=form();form.addView(text("Control derives typed boundary and paired-input cases, then observes the original pure source. This does not establish intended correctness. No original files are changed.",14,DesignSystem.MUTED,false));

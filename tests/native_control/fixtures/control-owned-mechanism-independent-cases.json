@@ -1,0 +1,15 @@
+{
+  "schema": "asterion.control.independently-authored-constructive-cases/1",
+  "groups": [{
+    "domainMode": "explicit-domains",
+    "predicateSourceSymbol": "compatible",
+    "cases": [
+      {"id":"asymmetric-number-accepts-integer","expectedSatisfiable":true,"problem":{"variables":[{"id":"R1","domain":["string","integer"]},{"id":"R2","domain":["number","any"]},{"id":"R3","domain":["α","boolean"]}],"relation_compatible":[{"id":"R1","expected":"number"},{"id":"R2","expected":"integer"},{"id":"R3","expected":"boolean"}]}},
+      {"id":"inverse-number-is-not-integer","expectedSatisfiable":false,"problem":{"variables":[{"id":"A","domain":["number","string"]}],"relation_compatible":[{"id":"A","expected":"integer"}]}},
+      {"id":"multiple-source-constraints-on-one-variable","expectedSatisfiable":true,"problem":{"variables":[{"id":"worker","domain":["boolean","number","integer","any"]},{"id":"other","domain":["unusual","boolean"]}],"relation_compatible":[{"id":"worker","expected":"number"},{"id":"worker","expected":"integer"},{"id":"other","expected":"any"}]}},
+      {"id":"incompatible-source-constraint-intersection","expectedSatisfiable":false,"problem":{"variables":[{"id":"A","domain":["integer","number","boolean"]}],"relation_compatible":[{"id":"A","expected":"integer"},{"id":"A","expected":"boolean"}]}},
+      {"id":"unknown-source-relation-endpoint","expectedSatisfiable":null,"problem":{"variables":[{"id":"A","domain":["number"]}],"relation_compatible":[{"id":"missing","expected":"number"}]}},
+      {"id":"unfamiliar-exact-string-and-wildcard","expectedSatisfiable":true,"problem":{"variables":[{"id":"one","domain":["α","β"]},{"id":"two","domain":["custom","any"]},{"id":"three","domain":["custom-type"]}],"relation_compatible":[{"id":"one","expected":"β"},{"id":"two","expected":"different"},{"id":"three","expected":"custom-type"}]}}
+    ]
+  }]
+}

@@ -1940,3 +1940,28 @@ fn original_information_structure_selects_distinct_native_interface_compositions
         assert_eq!(r["provenance"]["actualRenderObserved"],false);
     }
 }
+#[test]
+fn actual_control_source_function_extends_constraint_compiler_without_new_domain_operator(){
+    let path="native/control-intelligence/src/cognition/engineering/analysis.rs";
+    let source=include_str!("analysis.rs");
+    let snapshot=json!({"repositoryId":"owner/asterion-control-self-source","revision":"exact-own-analysis-module","files":[{"path":path,"source":source}]});
+    let objective="Assign every task an allowed type. Each task's expected type must be compatible with its assigned type. Return a valid assignment or report that none exists.";
+    let mut request=json!({"operation":"cognition.engineering.mechanism.invent_from_source","objective":objective,"sourceRoot":"original-own-source-mechanism-objective","snapshot":snapshot,
+        "entries":[{"language":"rust","path":path,"symbol":"escape"},{"language":"rust","path":path,"symbol":"compatible"}],"grant":{"memoryBytes":128<<20,"steps":65536}});
+    let result=loop{let r=execute_cancelable(&request,&stop()).unwrap();if r["state"]!="suspended"{break r;}request["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(result["state"],"constraint-derived-mechanism-source-proposed","{result}");
+    assert_eq!(result["contract"]["sourcePredicateAcquiredNotInvented"],true);
+    let pred=&result["contract"]["predicates"][0];
+    assert_eq!(pred["sourceIdentity"]["entry"]["symbol"],"compatible");
+    assert_eq!(pred["assignedParameter"],"actual");assert!(pred["sourceIdentity"]["sourceClosure"].as_array().unwrap().iter().any(|u|u["path"]==path));
+    let functions=result["program"]["functions"].as_object().unwrap();
+    assert!(functions.keys().any(|k|k.starts_with("linked_")));
+    assert_eq!(result["nativeProspectiveAssessment"]["allSelectedProspectiveCasesPassed"],true);
+    let problem=json!({"variables":[{"id":"task-a","domain":["string","integer"]},{"id":"task-b","domain":["number","any"]}],
+        "relation_compatible":[{"id":"task-a","expected":"number"},{"id":"task-b","expected":"integer"}]});
+    let mut cursor=crate::cognition::continuation::start(&result["program"],&json!({"problem":problem})).unwrap();
+    let output=loop{let r=crate::cognition::continuation::resume(&cursor,&json!({"steps":16384,"memoryBytes":128<<20}),&stop()).unwrap();if r["state"]=="completed"{break r["result"].clone();}cursor=r["checkpoint"].clone();};
+    assert_eq!(output["ok"],true);assert!(super::mechanism_invention::validates(&result["contract"],&problem,&output,&stop()).unwrap());
+    assert!(output["assignment"].as_array().unwrap().iter().any(|r|r["id"]=="task-a"&&r["value"]=="integer"));
+    assert!(output["assignment"].as_array().unwrap().iter().any(|r|r["id"]=="task-b"&&r["value"]=="any"));
+}

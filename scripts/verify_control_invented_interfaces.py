@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Actual Chromium layout and behavior assessment of native-generated UI files.
 Independent author cases are loaded after generation. No external service."""
-import argparse,functools,hashlib,http.server,json,pathlib,re,tempfile,threading
+import argparse,functools,hashlib,http.server,json,pathlib,re,tempfile,threading,os
 from playwright.sync_api import sync_playwright
 def sha(x):return hashlib.sha256(x).hexdigest()
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -53,7 +53,7 @@ def main():
     a=argparse.ArgumentParser();a.add_argument('work',type=pathlib.Path);a.add_argument('held',type=pathlib.Path);a.add_argument('--report',type=pathlib.Path,required=True);a.add_argument('--screens',type=pathlib.Path,required=True);args=a.parse_args()
     args.screens.mkdir(parents=True,exist_ok=True);data=json.loads(args.work.read_text());held=json.loads(args.held.read_text());results=[]
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking'])
+        browser=pw.chromium.launch(executable_path=os.environ.get('CONTROL_CHROMIUM_BINARY','/usr/bin/chromium'),args=['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking'])
         for generated in data:
             plan=generated['interfacePlan'];mode=generated['mechanismContract']['domainMode'];cases=next(g['cases'] for g in held['groups'] if g['domainMode']==mode)
             good=next(c for c in cases if c['expectedSatisfiable'] is True);bad=next(c for c in cases if c['expectedSatisfiable'] is False)
@@ -86,7 +86,7 @@ def main():
                     metrics['smallControls']=[c for c in metrics['controls'] if c['height']<44]
                     assert metrics['layout']==plan['layout'],metrics
                 assert not error,error
-                results.append({'mechanismDigest':generated['originalMechanismDigest'],'layout':plan['layout'],'title':plan['title'],'desktop':desktop,'mobile':mobile,'mobileAfterSolve':mobile_result,'initial':initial,
+                results.append({'mechanismDigest':generated['originalMechanismDigest'],'actualChromiumRendered':True,'sourcePins':{f['path']:f['sha256'] for f in generated['generatedFiles']},'layout':plan['layout'],'title':plan['title'],'desktop':desktop,'mobile':mobile,'mobileAfterSolve':mobile_result,'initial':initial,
                     'feasibleIndependentCase':good['id'],'infeasibleIndependentCase':bad['id'],'actualAsyncComputationObserved':True,'persistenceObserved':True,'screenshots':{'desktop':{'path':screenshot.name,'sha256':sha(screenshot.read_bytes())},'mobile':{'path':shot_mobile.name,'sha256':sha(shot_mobile.read_bytes())}}})
         browser.close()
     report={'schema':'asterion.control.interface-render-assessment/1','sourceWorkSha256':sha(args.work.read_bytes()),'developerAuthoredHeldSha256':sha(args.held.read_bytes()),'actualChromiumRendered':True,'results':results,'androidDeviceExecuted':False,'userFacingQualityEstablished':False}

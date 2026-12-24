@@ -999,6 +999,10 @@ public final class ControlCognitionRuntime {
             .put("sourceRoot","owner-original-objective:"+sha256(objective));
         return submit(new JSONObject().put("objective",objective).put("request",request));
     }
+    String submitSourceInventedMechanism(String indexId,String digest,String objective)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.sourceMechanismRequest(tasks,cognition,indexId,digest,objective);
+        return submit(new JSONObject().put("objective",objective).put("request",request),false,true);
+    }
     String submitRepositoryObjectiveRepair(String indexId,String digest,String objective)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.objectiveRepairRequest(tasks,cognition,indexId,digest,objective);
         return submit(new JSONObject().put("objective",objective).put("request",request),false,true);
