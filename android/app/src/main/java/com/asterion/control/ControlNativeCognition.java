@@ -627,6 +627,52 @@ final class ControlNativeCognition {
         }
         return next;
     }
+    /** Preserve every original question emitted by a resumable protocol
+     * probe in the same encrypted task checkpoint as its native cursor. A
+     * resumed task must not silently return only its final page. These are
+     * requests for original observations, never independent proof or effects. */
+    private static JSONObject collectProtocolProbePage(JSONObject envelope,JSONObject request,JSONObject result,long reservation)throws Exception{
+        if(!"cognition.induction.protocol_probe".equals(request.opt("operation"))||
+            !"asterion.control.owned-protocol-behavior-probes/1".equals(result.opt("schema")))return result;
+        String pin=request.getString("modelDigest");
+        if(!pin.equals(result.opt("candidateModelDigest"))||!Boolean.FALSE.equals(result.opt("candidateOutputsSupplied"))||
+            !Boolean.TRUE.equals(result.opt("originalObservationRequired"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
+            throw new SecurityException("native_protocol_probe_identity_changed");
+        JSONArray page=result.getJSONArray("probes");
+        JSONObject prior=envelope.optJSONObject("protocolProbeCollection");
+        if(prior!=null&&(!pin.equals(prior.opt("modelDigest"))||request.getLong("eventSequenceDepth")!=prior.getLong("eventSequenceDepth")))
+            throw new SecurityException("retained_protocol_probe_identity_changed");
+        JSONArray saved=prior==null?new JSONArray():prior.getJSONArray("probes");
+        long count=prior==null?0:prior.getLong("pages");
+        // Account for simultaneous serialized copies and decoded objects
+        // inside the host reservation. This is an adaptive physical request,
+        // not an arbitrary limit on total generated questions or task life.
+        long serialized=(long)saved.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length+
+            page.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        long estimate=serialized>Long.MAX_VALUE/6?Long.MAX_VALUE:serialized*6+(1L<<20);
+        if(estimate>reservation/2){
+            JSONObject stopped=new JSONObject().put("schema","asterion.control.owned-protocol-behavior-probes/1")
+                .put("state","suspended").put("complete",false).put("objectiveComplete",false)
+                .put("retainedProbeCount",saved.length()).put("externalEffectsAuthorized",false)
+                .put("blocker",new JSONObject().put("kind","memory").put("requestedMemoryBytes",estimate)
+                    .put("requestBasis","retained original behavioral question page physical admission"));
+            if(request.optJSONObject("checkpoint")!=null)stopped.put("checkpoint",request.getJSONObject("checkpoint"));
+            return stopped;
+        }
+        // The native computation and retained page are committed together
+        // below; restoring a prior checkpoint cannot append a consumed page.
+        for(int i=0;i<page.length();i++){
+            JSONObject question=page.getJSONObject(i);
+            if(!Boolean.TRUE.equals(question.opt("originalObservationRequired"))||question.has("expected"))
+                throw new SecurityException("native_protocol_probe_question_scope_changed");
+            saved.put(question);
+        }
+        envelope.put("protocolProbeCollection",new JSONObject().put("modelDigest",pin)
+            .put("eventSequenceDepth",request.getLong("eventSequenceDepth")).put("pages",count+1).put("probes",saved));
+        result.put("retainedProbeCount",saved.length()).put("retainedProbePages",count+1);
+        if("generated".equals(result.opt("state")))result.put("probes",saved);
+        return result;
+    }
     /** A typed operation continuation is protocol dispatch, not text interpretation. */
     static JSONObject runComputation(JSONObject original,ControlCognitiveTasks.Execution execution,Kernel kernel)throws Exception{
         // Old queued generic computations must also fail closed. Only
@@ -695,6 +741,7 @@ final class ControlNativeCognition {
         if(grant.has("work")&&(request.getString("operation").startsWith("cognition.semantic.")||request.getString("operation").startsWith("cognition.plan.")))request.put("workGrant",grant.getLong("work"));
         while(true){
             execution.checkCancelled();JSONObject result=kernel.call(request);
+            result=collectProtocolProbePage(envelope,request,result,reservation);
             String operation=request.getString("operation"),state=result.optString("state","");
             JSONObject nativeLimits=request.optJSONObject("limits");
             long currentPrimitive=grant.optLong("primitiveWork",nativeLimits==null?1000000:nativeLimits.optLong("work",1000000));

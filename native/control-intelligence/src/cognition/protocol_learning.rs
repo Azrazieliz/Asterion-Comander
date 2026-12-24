@@ -146,7 +146,7 @@ pub(super) fn infer(q:&Value,c:&AtomicBool)->Result<Value,String>{
     let fitted=&out[&root(&s.partition,from)][name];
     if fitted.output!=e.output||fitted.to!=root(&s.partition,e.to){return Err("E_INVARIANT: original trace not represented".into());}
    }}
-   return Ok(json!({"schema":SCHEMA,"state":"candidate","originalTraceDigest":input_digest,"observedSteps":observed_steps,"originalPrefixStates":graph.len(),
+   return Ok(json!({"schema":SCHEMA,"state":"candidate","complete":true,"objectiveComplete":false,"originalTraceDigest":input_digest,"observedSteps":observed_steps,"originalPrefixStates":graph.len(),
     "mergeAttempts":s.attempts,"rejectedConflicts":s.rejected,"acceptedMerges":s.merged,"promotedStates":s.promoted,"originalObservedTransitionsReplayed":true,
     "candidate":generated,"nativeInferredStatePartitions":true,"explicitDomainStateNamesProvided":false,"heldCasesUsed":false,"independentAssessmentEstablished":false,
     "minimumStateCountProven":false,"unknownEventCreatesNoEffect":true,"externalEffectsAuthorized":false,"generalIntelligenceQualified":false}));
@@ -198,8 +198,8 @@ pub(super) fn apply(q:&Value,c:&AtomicBool)->Result<Value,String>{
   }
  }
  Ok(match matched{
-  Some((next,output))=>json!({"state":"observed-transition","protocolState":next,"output":output,"known":true,"externalEffectsAuthorized":false}),
-  None=>json!({"state":"unresolved-event","protocolState":at,"known":false,"externalEffectsAuthorized":false})
+  Some((next,output))=>json!({"schema":"asterion.control.owned-protocol-transition/1","state":"observed-transition","complete":true,"objectiveComplete":true,"protocolState":next,"output":output,"known":true,"externalEffectsAuthorized":false}),
+  None=>json!({"schema":"asterion.control.owned-protocol-transition/1","state":"unresolved-event","complete":true,"objectiveComplete":false,"blockKind":"unobserved-event","protocolState":at,"known":false,"externalEffectsAuthorized":false})
  })
 }
 /// Form original behavioral questions from the current inferred state
@@ -255,7 +255,7 @@ pub(super) fn probe(q:&Value,c:&AtomicBool)->Result<Value,String>{
  }
  let complete=at==order.len();
  let cursor=json!({"binding":binding,"at":at,"digits":digits});
- Ok(json!({"schema":"asterion.control.owned-protocol-behavior-probes/1","state":if complete{"generated"}else{"suspended"},
+ Ok(json!({"schema":"asterion.control.owned-protocol-behavior-probes/1","state":if complete{"generated"}else{"suspended"},"complete":complete,"objectiveComplete":complete,
   "probes":generated,"allEnrolledEvents":alphabet.len(),"inferredReachableStates":order.len(),"eventSequenceDepth":depth,
   "candidateModelDigest":model_digest,"candidateOutputsSupplied":false,"originalObservationRequired":true,"independentEvaluationEstablished":false,
   "checkpoint":if complete{Value::Null}else{json!({"state":cursor,"digest":digest("control.protocol.probe-cursor",&cursor)?})},

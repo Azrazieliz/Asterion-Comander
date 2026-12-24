@@ -137,6 +137,13 @@ final class ElysiumInitiative {
         }else if(plans!=null&&Boolean.FALSE.equals(plans.opt("contextualMeaningIsAcquired"))&&
             plans.optJSONArray("contextualMeaningCandidates")!=null&&plans.optJSONArray("contextualMeaningCandidates").length()>0){
             title="A possible interpretation needs clarification";detail="Context supports possible readings, but their meaning has not been learned or accepted.";
+        }else if(("cognition.induction.protocol_infer".equals(operation)||"cognition.induction.protocol_refine".equals(operation))&&
+            "asterion.control.owned-observed-protocol/1".equals(result.opt("schema"))&&"candidate".equals(state)&&
+            Boolean.TRUE.equals(result.opt("originalObservedTransitionsReplayed"))&&Boolean.FALSE.equals(result.opt("independentAssessmentEstablished"))&&
+            Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&result.optJSONObject("candidate")!=null){
+            int states=result.optJSONObject("candidate").optInt("inferredStates",0);if(states<=0)return null;
+            title="A new observed protocol is ready to review";
+            detail="Control inferred "+states+" states and replayed the original observations. Independent assessment is still required; no action was authorized.";
         }else if("generalized-and-validated-on-supplied-evidence".equals(state)&&
             Boolean.TRUE.equals(result.opt("allMatchingBindingsChecked"))&&Boolean.FALSE.equals(result.opt("hostAuthorityGranted"))){
             title="A learned transition is ready to review";detail="The candidate matched its supplied independent evidence. It is not authorized to act.";

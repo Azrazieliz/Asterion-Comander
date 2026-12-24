@@ -1,0 +1,68 @@
+package com.asterion.control;
+import android.content.Context;
+import org.json.*;
+import java.nio.file.Files;
+import java.security.Security;
+import java.util.concurrent.TimeUnit;
+import java.util.HashSet;
+
+/** Actual Control's durable worker and JNI, with host KeyStore/services only
+ * doubled. No real network or external task effect is requested. */
+public final class ControlProtocolRuntimeJniTest{
+ static int checks=0;
+ static void check(boolean yes,String message){checks++;if(!yes)throw new AssertionError(message);}
+ static JSONObject trace(String id,String...pairs)throws Exception{
+  JSONArray steps=new JSONArray();for(int i=0;i<pairs.length;i+=2)steps.put(new JSONObject().put("event",pairs[i]).put("output",pairs[i+1]));
+  return new JSONObject().put("id",id).put("partition","fit").put("steps",steps);
+ }
+ static JSONObject await(ControlCognitionRuntime runtime,String id,String status)throws Exception{
+  long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(35);
+  while(System.nanoTime()<until){
+   JSONArray rows=runtime.snapshot().getJSONArray("tasks");
+   for(int i=0;i<rows.length();i++){
+    JSONObject row=rows.getJSONObject(i);if(!id.equals(row.optString("id")))continue;
+    String actual=row.optString("status");
+    if(status.equals(actual))return row;
+    if("failed".equals(actual)||"completed".equals(actual)||"blocked".equals(actual))throw new AssertionError("Unexpected settled state: "+row);
+   }
+   Thread.sleep(10);
+  }throw new AssertionError("Actual native protocol task did not settle: "+id);
+ }
+ static JSONObject request(String operation)throws Exception{
+  return new JSONObject().put("operation",operation).put("project","Protocol original evidence").put("conversation_id","protocol-runtime-original")
+   .put("grant",new JSONObject().put("steps",1).put("memoryBytes",64L<<20));
+ }
+ static String submit(ControlCognitionRuntime runtime,String id,JSONObject request)throws Exception{
+  return runtime.submit(new JSONObject().put("id",id).put("objective","Observe native protocol behavior").put("request",request));
+ }
+ public static void main(String[] args)throws Exception{
+  Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
+  check(NativeControlKernel.available(),"Actual JNI library missing");
+  ControlCognitionRuntime runtime=ControlCognitionRuntime.get(new Context(Files.createTempDirectory("control-protocol-runtime-jni-").toFile()));runtime.attach();
+  JSONArray original=new JSONArray().put(trace("a","start","run","start","busy","stop","idle","start","run")).put(trace("b","stop","idle","start","run","stop","idle"));
+  String inference=submit(runtime,"protocol-infer-actual",request("cognition.induction.protocol_infer").put("traces",original));
+  JSONObject inferred=await(runtime,inference,"blocked"),candidate=inferred.getJSONObject("result"),model=candidate.getJSONObject("candidate");
+  check("candidate".equals(candidate.optString("state"))&&model.getInt("inferredStates")==2,"Original source protocol not inferred");
+  check(!candidate.getBoolean("objectiveComplete")&&!candidate.getBoolean("independentAssessmentEstablished")&&!candidate.getBoolean("externalEffectsAuthorized"),"Candidate not falsely qualified");
+  check(inferred.getLong("attempts")>1,"Tiny physical scheduling grants did not exercise durable continuation");
+  String pin=model.getString("modelDigest");JSONObject stateModel=model.getJSONObject("model");
+  String probes=submit(runtime,"protocol-probes-actual",request("cognition.induction.protocol_probe").put("model",stateModel).put("modelDigest",pin).put("eventSequenceDepth",2));
+  JSONObject probeTask=await(runtime,probes,"completed"),questions=probeTask.getJSONObject("result");
+  check("generated".equals(questions.optString("state"))&&questions.getBoolean("objectiveComplete"),"Behavior question computation did not complete");
+  JSONArray all=questions.getJSONArray("probes");
+  check(all.length()==8&&questions.getInt("retainedProbeCount")==8&&questions.getInt("retainedProbePages")==8,"Original generated pages were lost: "+questions);
+  check(probeTask.getLong("attempts")>1,"Host did not retain pages across quanta");
+  HashSet<String> ids=new HashSet<>();
+  for(int i=0;i<all.length();i++){JSONObject q=all.getJSONObject(i);check(ids.add(q.getString("id"))&&q.getBoolean("originalObservationRequired")&&!q.has("expected"),"Question was duplicated or mislabeled as evidence");}
+  String replay=submit(runtime,"protocol-replay-actual",request("cognition.induction.protocol_apply").put("model",stateModel).put("modelDigest",pin).put("protocolState",0).put("event","start"));
+  JSONObject observed=await(runtime,replay,"completed").getJSONObject("result");
+  check(observed.getBoolean("known")&&"run".equals(observed.optString("output"))&&observed.getBoolean("objectiveComplete")&&!observed.getBoolean("externalEffectsAuthorized"),"Native pure model replay is wrong");
+  String unknown=submit(runtime,"protocol-unknown-actual",request("cognition.induction.protocol_apply").put("model",stateModel).put("modelDigest",pin).put("protocolState",observed.getInt("protocolState")).put("event","unseen"));
+  JSONObject unresolved=await(runtime,unknown,"blocked").getJSONObject("result");
+  check(!unresolved.getBoolean("known")&&unresolved.getInt("protocolState")==observed.getInt("protocolState")&&!unresolved.getBoolean("externalEffectsAuthorized"),"Unknown event unexpectedly changed state");
+  JSONObject snapshot=runtime.snapshot();ElysiumInitiative.Proposal proposal=ElysiumInitiative.select(snapshot,new JSONObject(),false);
+  check(proposal!=null&&inference.equals(proposal.id())&&proposal.current(snapshot),"Elysium did not recognize retained actual candidate");
+  check(ElysiumInitiative.select(snapshot,new JSONObject(),true)==null,"Quiet Elysium unexpectedly initiated review");
+  System.out.println(new JSONObject().put("checks",checks).put("actualNativeKernel",true).put("durableInferenceQuanta",inferred.getLong("attempts")).put("durableProbeQuanta",probeTask.getLong("attempts")).put("allOriginalQuestionPages",all.length()).put("actualElysiumReviewCandidate",true).put("androidDeviceExecuted",false).put("ok",true));
+ }
+}
