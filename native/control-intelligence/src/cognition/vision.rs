@@ -262,14 +262,51 @@ fn axis_sample(start:f64,end:f64,extent:usize,out:usize)->Vec<Vec<(usize,f64)>>{
   }
  }).collect()
 }
-fn resize_scene_region(rgb:&[u8],width:usize,height:usize,b:[f64;4],c:&AtomicBool)->Result<Vec<u8>,String>{
- if !valid_box(&b)||width==0||height==0||width.checked_mul(height).and_then(|v|v.checked_mul(3))!=Some(rgb.len()){return Err("E_VISUAL_INPUT: original complete RGB raster extent".into());}
- let x=axis_sample(b[0]*width as f64,b[2]*width as f64,width,96);let y=axis_sample(b[1]*height as f64,b[3]*height as f64,height,96);let mut out=vec![0u8;96*96*3];
+fn resize_scene_region_to(rgb:&[u8],width:usize,height:usize,b:[f64;4],out_width:usize,out_height:usize,c:&AtomicBool)->Result<Vec<u8>,String>{
+ if !valid_box(&b)||width==0||height==0||out_width==0||out_height==0||width.checked_mul(height).and_then(|v|v.checked_mul(3))!=Some(rgb.len()){return Err("E_VISUAL_INPUT: original complete RGB raster extent".into());}
+ let x=axis_sample(b[0]*width as f64,b[2]*width as f64,width,out_width);let y=axis_sample(b[1]*height as f64,b[3]*height as f64,height,out_height);let mut out=vec![0u8;out_width*out_height*3];
  for(i,rows)in y.iter().enumerate(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: native scene raster resizing".into());}
   for(j,cols)in x.iter().enumerate(){let mut color=[0f64;3];for&(ry,wy)in rows{for&(cx,wx)in cols{let p=(ry*width+cx)*3;for k in 0..3{color[k]+=rgb[p+k]as f64*wy*wx;}}}
-   for k in 0..3{out[(i*96+j)*3+k]=color[k].round().clamp(0.,255.)as u8;}
+   for k in 0..3{out[(i*out_width+j)*3+k]=color[k].round().clamp(0.,255.)as u8;}
   }
  }Ok(out)
+}
+fn resize_scene_region(rgb:&[u8],width:usize,height:usize,b:[f64;4],c:&AtomicBool)->Result<Vec<u8>,String>{resize_scene_region_to(rgb,width,height,b,96,96,c)}
+// Source training crops were aspect-preserving, with a neutral 128 margin.
+// Proposing on a square raster is separate from recognizing a source crop.
+// Do not distort tall/narrow source evidence on entry to the learned model.
+fn letterbox_scene_crop(rgb:&[u8],width:usize,height:usize,b:[f64;4],c:&AtomicBool)->Result<Vec<u8>,String>{
+ if !valid_box(&b)||width==0||height==0{return Err("E_VISUAL_INPUT: original crop geometry".into());}
+ let x0=((b[0]*width as f64).floor()as usize).min(width-1);let x1=((b[2]*width as f64).ceil()as usize).clamp(x0+1,width);
+ let y0=((b[1]*height as f64).floor()as usize).min(height-1);let y1=((b[3]*height as f64).ceil()as usize).clamp(y0+1,height);
+ let w=x1-x0;let h=y1-y0;let scale=96./w.max(h)as f64;let nw=((w as f64*scale).round()as usize).clamp(1,96);let nh=((h as f64*scale).round()as usize).clamp(1,96);
+ let rect=[x0 as f64/width as f64,y0 as f64/height as f64,x1 as f64/width as f64,y1 as f64/height as f64];
+ let crop=resize_scene_region_to(rgb,width,height,rect,nw,nh,c)?;let mut out=vec![128u8;96*96*3];let dx=(96-nw)/2;let dy=(96-nh)/2;
+ for y in 0..nh{let a=((y+dy)*96+dx)*3;out[a..a+nw*3].copy_from_slice(&crop[y*nw*3..(y+1)*nw*3]);}Ok(out)
+}
+
+struct CachedSceneRelations{labels:Vec<String>,counts:Vec<u64>,default_prior:Vec<(f64,u64)>,pairs:BTreeMap<String,Vec<(f64,u64)>>,features:BTreeMap<String,Vec<f64>>,bytes:u64}
+static SCENE_RELATIONS:OnceLock<CachedSceneRelations>=OnceLock::new();
+fn scene_cache_bytes(bank:&Embedded)->u64{let k=bank.model.global.len()as u64;(bank.model.pairs.len()as u64).saturating_mul(k.saturating_mul(16).saturating_add(160)).saturating_add((bank.model.features.len()as u64).saturating_mul(k.saturating_mul(8).saturating_add(160))).saturating_add(1<<20)}
+fn scene_relation_cache(bank:&Embedded)->&'static CachedSceneRelations{
+ SCENE_RELATIONS.get_or_init(||{
+  let labels=bank.model.global.keys().cloned().collect::<Vec<_>>();let counts=labels.iter().map(|l|bank.model.global[l]).collect::<Vec<_>>();
+  let n=total(&bank.model.global);let k=labels.len()as f64;let global=counts.iter().map(|&v|(v as f64+0.5)/(n+0.5*k)).collect::<Vec<_>>();
+  let prior=|row:Option<&Counts>|{let pn=row.map_or(0.,total);labels.iter().zip(&global).map(|(l,&gp)|{let own=row.and_then(|m|m.get(l)).copied().unwrap_or(0);(((own as f64+bank.params.prior*gp)/(pn+bank.params.prior)).ln(),own)}).collect::<Vec<_>>()};
+  let default_prior=prior(None);let pairs=bank.model.pairs.iter().map(|(name,row)|(name.clone(),prior(Some(row)))).collect::<BTreeMap<_,_>>();
+  let features=if bank.params.alpha==0.{BTreeMap::new()}else{bank.model.features.iter().map(|(name,row)|{let support=total(row);let scores=labels.iter().zip(&global).map(|(l,&gp)|{let count=row.get(l).copied().unwrap_or(0)as f64;let likelihood=(count+bank.params.beta*gp)/(support+bank.params.beta);bank.params.alpha*(likelihood/gp).ln()}).collect::<Vec<_>>();(name.clone(),scores)}).collect::<BTreeMap<_,_>>()};
+  let bytes=scene_cache_bytes(bank);
+  CachedSceneRelations{labels,counts,default_prior,pairs,features,bytes}
+ })
+}
+fn scene_predict<'a>(cache:&'a CachedSceneRelations,e:&Example)->Vec<RelationScore<'a>>{
+ let prior=cache.pairs.get(&pair_key(e)).unwrap_or(&cache.default_prior);
+ // Preserve exact sorted BTreeSet feature order and original sum order,
+ // including all f64 operations of the source model, but reuse the
+ // precomputed log contribution instead of recomputing it per pair.
+ let keys=features(e);let found=keys.iter().filter_map(|f|cache.features.get(f)).collect::<Vec<_>>();
+ let mut scores=vec![];for(k,label)in cache.labels.iter().enumerate(){let(mut score,own)=prior[k];for f in &found{score+=f[k];}scores.push(RelationScore{relation:label,score,fit_pair_count:own,fit_relation_count:cache.counts[k]});}
+ scores.sort_by(|a,b|b.score.total_cmp(&a.score).then_with(||a.relation.cmp(b.relation)));scores
 }
 fn overlap_ratio(a:[f64;4],b:[f64;4])->f64{
  let inter=(a[2].min(b[2])-a[0].max(b[0])).max(0.)*(a[3].min(b[3])-a[1].max(b[1])).max(0.);
@@ -291,12 +328,12 @@ pub fn automatic_scene_rgb(ranker:&super::vision_metric::MetricRanker,rgb:&[u8],
  let available=memory.checked_sub(resident).filter(|v|*v>0).ok_or_else(||format!("E_RESOURCE: native complete raster scene requires {resident} bytes before region descriptor access"))?;
  let proposal_raster=resize_scene_region(rgb,width,height,[0.,0.,1.,1.],c)?;
  let proposals=super::vision_proposals::query(&json!({"rgb96":proposal_raster,"weights":[proposal_weight],"limit":region_limit,"grant":{"memoryBytes":available}}),c)?;
- let bank=embedded(relation_memory)?;
+ let bank=embedded(relation_memory)?;let cache_bytes=scene_cache_bytes(bank);let region_memory=available.checked_sub(cache_bytes).filter(|v|*v>0).ok_or_else(||format!("E_RESOURCE: scene relation contribution table requires {cache_bytes} bytes"))?;let cached=scene_relation_cache(bank);if cached.bytes!=cache_bytes{return Err("E_INTEGRITY: cached scene relation physical extent changed".into());}
  let mut regions=vec![];let mut boxes=vec![];let mut source_classes=vec![];let mut baseline_classes=vec![];let mut class_scores=0u64;let mut metric_digest=Value::Null;
  for proposal in proposals["profiles"][0]["regions"].as_array().ok_or("E_INTEGRITY: native proposed region set")?{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: complete photograph scene hypotheses".into());}
   let b:[f64;4]=serde_json::from_value(proposal["box"].clone()).map_err(|_|"E_VISUAL_INPUT: native proposed box")?;
-  let crop=resize_scene_region(rgb,width,height,b,c)?;let rank=ranker.rank_rgb(&crop,available,c)?;
+  let crop=letterbox_scene_crop(rgb,width,height,b,c)?;let rank=ranker.rank_rgb(&crop,region_memory,c)?;
   class_scores+=rank["allEnrolledClassesScored"].as_u64().unwrap_or(0);metric_digest=rank["modelDigest"].clone();
   let labels=rank["rankedRegionHypotheses"].as_array().ok_or("E_INTEGRITY: native metric hypotheses")?.iter().take(class_choices).map(|v|v["sourceClassId"].as_str().ok_or("E_INTEGRITY: original class identity").map(str::to_owned)).collect::<Result<Vec<_>,_>>()?;
   let baseline=rank["baselineRankedSourceClasses"].get(0).and_then(Value::as_str).ok_or("E_INTEGRITY: original baseline class")?.to_owned();
@@ -310,11 +347,11 @@ pub fn automatic_scene_rgb(ranker:&super::vision_metric::MetricRanker,rgb:&[u8],
   if i==j{continue;}if overlap_ratio(boxes[i],boxes[j])>=0.85{skipped+=1;continue;}
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: native complete-photo relation lattice".into());}
   pairs+=1;let prior=-0.5*((i as f64+1.).ln()+(j as f64+1.).ln());
-  let raw=predict_raw(&bank.model,&Example{label1:baseline_classes[i].clone(),label2:baseline_classes[j].clone(),box1:boxes[i],box2:boxes[j]},bank.params);
+  let raw=scene_predict(cached,&Example{label1:baseline_classes[i].clone(),label2:baseline_classes[j].clone(),box1:boxes[i],box2:boxes[j]});
   let first=raw.first().ok_or("E_INTEGRITY: original baseline relation score")?;let norm=first.score+raw.iter().map(|r|(r.score-first.score).exp()).sum::<f64>().ln();baseline_scores+=raw.len()as u64;
   retain_scene(&mut baseline,SceneTriple{subject_region:i,object_region:j,subject_source_class:baseline_classes[i].clone(),object_source_class:baseline_classes[j].clone(),relation:first.relation.into(),relative_log_score:prior+first.score-norm,fit_pair_count:first.fit_pair_count},edge_limit);
   for(a,l)in source_classes[i].iter().enumerate(){for(b,r)in source_classes[j].iter().enumerate(){
-   let rows=predict_raw(&bank.model,&Example{label1:l.clone(),label2:r.clone(),box1:boxes[i],box2:boxes[j]},bank.params);let first=rows.first().ok_or("E_INTEGRITY: original scene conditional relation scores")?;
+   let rows=scene_predict(cached,&Example{label1:l.clone(),label2:r.clone(),box1:boxes[i],box2:boxes[j]});let first=rows.first().ok_or("E_INTEGRITY: original scene conditional relation scores")?;
    let norm=first.score+rows.iter().map(|x|(x.score-first.score).exp()).sum::<f64>().ln();let rank_prior=prior-(a as f64+1.).ln()-(b as f64+1.).ln();triple_scores+=rows.len()as u64;
    for(k,v)in rows.iter().enumerate(){
     let t=SceneTriple{subject_region:i,object_region:j,subject_source_class:l.clone(),object_source_class:r.clone(),relation:v.relation.into(),relative_log_score:rank_prior+v.score-norm,fit_pair_count:v.fit_pair_count};
@@ -322,7 +359,7 @@ pub fn automatic_scene_rgb(ranker:&super::vision_metric::MetricRanker,rgb:&[u8],
    }
   }}
  }}
- Ok(json!({"schema":"asterion.control.automatic-original-scene-hypotheses/1","state":"ranked","originalRasterSha256":hash(rgb),"originalRasterExtent":[width,height],"nativeRasterResampling":"area-weighted reduction and bilinear expansion of original pixels","proposalRastersSuppliedByHost":false,"candidatePairIdentitiesSupplied":false,"modelDigest":metric_digest,"relationModelSha256":bank.manifest["modelSha256"],"proposalWeight":proposal_weight,"regionPresentationBudget":region_limit,"objectClassPresentationChoices":class_choices,"relationPresentationBudget":edge_limit,"nativeClassScores":class_scores,"nativeDirectedRegionPairs":pairs,"nearIdenticalRegionPairsExcluded":skipped,"nativeConditionalTripleScores":triple_scores,"nativeBaselineRelationScores":baseline_scores,"regions":regions,"rankedJointTripleHypotheses":joint.into_sorted_vec(),"rankedSeparateMetricTripleHypotheses":independent.into_sorted_vec(),"rankedSeparateBaselineTripleHypotheses":baseline.into_sorted_vec(),"rankingScope":"ordinal region and class ranks plus normalized conditional relation score; no calibrated scene probability or confirmed relation existence","objectDetectionEstablished":false,"relationshipExistsEstablished":false,"verifiedSceneTruthEstablished":false,"causalMeaningEstablished":false,"candidateActivated":false,"generalVisualQualified":false,"externalModel":false}))
+ Ok(json!({"schema":"asterion.control.automatic-original-scene-hypotheses/1","state":"ranked","originalRasterSha256":hash(rgb),"originalRasterExtent":[width,height],"nativeRasterResampling":"area-weighted reduction and bilinear expansion; learned crop input preserves aspect with neutral 128 letterbox matching original source training","proposalRastersSuppliedByHost":false,"candidatePairIdentitiesSupplied":false,"modelDigest":metric_digest,"relationModelSha256":bank.manifest["modelSha256"],"proposalWeight":proposal_weight,"regionPresentationBudget":region_limit,"objectClassPresentationChoices":class_choices,"relationPresentationBudget":edge_limit,"nativeClassScores":class_scores,"nativeDirectedRegionPairs":pairs,"nearIdenticalRegionPairsExcluded":skipped,"nativeConditionalTripleScores":triple_scores,"nativeBaselineRelationScores":baseline_scores,"exactSourceRelationLogContributionsReused":true,"regions":regions,"rankedJointTripleHypotheses":joint.into_sorted_vec(),"rankedSeparateMetricTripleHypotheses":independent.into_sorted_vec(),"rankedSeparateBaselineTripleHypotheses":baseline.into_sorted_vec(),"rankingScope":"ordinal region and class ranks plus normalized conditional relation score; no calibrated scene probability or confirmed relation existence","objectDetectionEstablished":false,"relationshipExistsEstablished":false,"verifiedSceneTruthEstablished":false,"causalMeaningEstablished":false,"candidateActivated":false,"generalVisualQualified":false,"externalModel":false}))
 }
 pub(super) fn automatic_scene_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
@@ -344,6 +381,12 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
 }
 #[cfg(test)]mod native_scene_raster_tests{
  use super::*;
+ #[test]fn source_training_letterbox_and_cached_conditional_relation_scores_match(){
+  let c=AtomicBool::new(false);let mut rgb=vec![0;192*96*3];for p in rgb.chunks_exact_mut(3){p.copy_from_slice(&[21,94,183]);}
+  let crop=letterbox_scene_crop(&rgb,192,96,[0.,0.,1.,1.],&c).unwrap();assert_eq!(&crop[..3],&[128,128,128]);assert_eq!(&crop[(48*96+48)*3..(48*96+48)*3+3],&[21,94,183]);
+  let bank=embedded(64<<20).unwrap();let cache=scene_relation_cache(bank);let labels=bank.source["originalLabels"].as_object().unwrap().keys().take(6).cloned().collect::<Vec<_>>();
+  for a in &labels{for b in &labels{let example=Example{label1:a.clone(),label2:b.clone(),box1:[0.1,0.2,0.5,0.9],box2:[0.3,0.1,0.8,0.5]};let original=predict_raw(&bank.model,&example,bank.params);let new=scene_predict(cache,&example);assert_eq!(original.len(),new.len());for(x,y)in original.iter().zip(new){assert_eq!(x.relation,y.relation);assert_eq!(x.score.to_bits(),y.score.to_bits());assert_eq!(x.fit_pair_count,y.fit_pair_count);}}}
+ }
  #[test]fn complete_raster_crop_and_heap_prior_preserve_exact_uniform_original_pixels(){
   let c=AtomicBool::new(false);let mut rgb=vec![0u8;192*192*3];for p in rgb.chunks_exact_mut(3){p.copy_from_slice(&[21,94,183]);}
   for box_ in [[0.,0.,1.,1.],[0.2,0.2,0.3,0.3]]{let out=resize_scene_region(&rgb,192,192,box_,&c).unwrap();assert!(out.chunks_exact(3).all(|p|p==[21,94,183]));}
