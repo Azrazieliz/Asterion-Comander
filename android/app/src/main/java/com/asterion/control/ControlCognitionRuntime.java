@@ -2145,6 +2145,20 @@ public final class ControlCognitionRuntime {
         long total=health.optLong("total_memory_bytes",0);
         return total<=0||decision.optJSONObject("renewal").optLong("memoryBytes",0)<=total;
     }
+    /** Resolve the retained Work's original owner conversation, without
+     * granting new task authority or copying a second conversation/task store. */
+    record WorkConversationScope(String conversation,String project){}
+    WorkConversationScope workConversationScope(String taskId)throws Exception{
+        JSONObject task=tasks.task(taskId),request=task.optJSONObject("request");
+        if(request==null||task.optBoolean("deletionPending"))throw new SecurityException("work_conversation_unavailable");
+        String conversation=request.optString("conversation_id",""),project=request.optString("project","");
+        if(!conversation.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")||project.isBlank())
+            throw new SecurityException("work_has_no_saved_chat_scope");
+        JSONArray origins=task.optJSONArray("conversationSources");boolean associated=false;
+        for(int i=0;origins!=null&&i<origins.length();i++)if(conversation.equals(origins.optString(i)))associated=true;
+        if(!associated)throw new SecurityException("work_conversation_scope_changed");
+        return new WorkConversationScope(conversation,project);
+    }
     public JSONObject awaitConversation(String id,String conversation,java.util.function.BooleanSupplier cancelled)throws Exception{
         // A state change can arrive after the snapshot but before we park.
         // Keep one signal until consumed; the timeout still checks cancellation.

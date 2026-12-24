@@ -264,12 +264,41 @@ public final class AssistantActivity extends Activity {
             catch(IllegalArgumentException invalid){notice("Invalid reviewed research selection.");}
             return;
         }
+        String sharedWork=incoming.getStringExtra("shared_work_task");
+        incoming.removeExtra("shared_work_task");
+        if(state==null&&sharedWork!=null&&!sharedWork.isBlank()){
+            openSharedWorkConversation(sharedWork);return;
+        }
         restoreSavedConversation(state);
         if(cameraObservation)root.post(()->{
             if(!alive||isFinishing())return;
             new AlertDialog.Builder(this).setTitle("Observe one photo with Elysium?")
                 .setMessage("Open Android’s camera only if you choose. Review the photo here before local image measurements. The photo is discarded after use; no ongoing camera recording, object recognition or action is authorized.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Open camera",(d,w)->chooseCameraImage()).show();
+        });
+    }
+    private void openSharedWorkConversation(String taskId){
+        // The Intent supplies only an existing task identity. Resolve its
+        // current scope from the shared durable runtime, not Intent metadata.
+        AssistantConversation original=session.conversation;
+        if(!idle())return;
+        session.work.execute(()->{
+            try{
+                ControlCognitionRuntime runtime=ControlCognitionRuntime.get(getApplicationContext());
+                var scope=runtime.workConversationScope(taskId);
+                AssistantConversation selected;
+                if(scope.conversation().equals(original.id)){selected=original;}
+                else{
+                    if(!ControlAssistantPreferences.saveHistory(this))throw new SecurityException("saved_history_disabled");
+                    selected=ControlAssistantMemory.loadConversation(this,scope.conversation());
+                }
+                if(!scope.conversation().equals(selected.id)||!scope.project().equals(selected.project)||!scope.equals(runtime.workConversationScope(taskId)))throw new SecurityException("work_chat_scope_changed");
+                runOnUiThread(()->{
+                    if(!alive||session.busy()||session.conversation!=original)return;
+                    if(selected==original){notice("Opened the original shared conversation.");return;}
+                    confirmDraftChange(()->{if(session.conversation==original&&preserveBeforeSwitch())showConversation(selected);});
+                });
+            }catch(Exception failure){runOnUiThread(()->{if(alive&&session.conversation==original)notice("The original conversation is unavailable or its scope changed. No conversation was replaced.");});}
         });
     }
     private void addLandingCharacter(){

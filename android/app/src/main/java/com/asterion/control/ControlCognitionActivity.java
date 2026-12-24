@@ -735,6 +735,13 @@ public final class ControlCognitionActivity extends Activity {
             .setNegativeButton("Keep working",null).setPositiveButton("Cancel task",(d,w)->taskAction(id,"cancel")).show());
         dependencyAction(actions,task);
         WorkRows snapshot=workRows;
+        if(request!=null&&request.optString("conversation_id","").matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))
+            addAction(actions,"Continue in shared conversation",()->{
+                if(!alive||!started||snapshot!=workRows)return;
+                perform(()->{runtime.workConversationScope(id);return new JSONObject();},r->{
+                    if(alive&&started&&snapshot==workRows)startActivity(new Intent(this,AssistantActivity.class).putExtra("shared_work_task",id));
+                });
+            });
         if(result instanceof JSONObject goalResult&&!task.optBoolean("workerActive",false)&&!task.has("reviewedGoalContinuationChild")&&
             ("completed".equals(status)||"blocked".equals(status))&&ControlReviewedGoalOutcome.classify(goalResult)==ControlReviewedGoalOutcome.State.UNESTABLISHED)
             addAction(actions,"Try another repository",()->{
