@@ -45,7 +45,12 @@ function evaluate(nodes, prior) {
 onmessage=({data})=>{
   try {
     let candidate=evaluate(data.nodes,data.prior||null);
-    if(data.restore && JSON.stringify(candidate.values)!==JSON.stringify(data.restore.values))throw Error("Stored results could not be verified.");
+    if(data.restore) {
+      if(JSON.stringify(candidate.values)!==JSON.stringify(data.restore.values))throw Error("Stored results could not be verified.");
+      const changed=data.restore.recomputed, ids=new Set(candidate.order);
+      if(!Array.isArray(changed)||new Set(changed).size!==changed.length||changed.some(id=>!ids.has(id)))throw Error("Stored change history could not be verified.");
+      candidate.recomputed=[...changed];
+    }
     postMessage({id:data.id,ok:true,candidate});
   }catch(e){postMessage({id:data.id,ok:false,error:String(e.message||e)});}
 };

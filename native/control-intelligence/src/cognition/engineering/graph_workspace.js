@@ -47,7 +47,7 @@ function render() {
 $("new").onclick=()=>{inspect(null);$("name").focus();};
 $("editor").onsubmit=e=>{e.preventDefault();const id=$("name").value.trim();const n={id,[C.localField]:$("local").value.trim(),[C.dependencyField]:[...$("dependencies").querySelectorAll("input:checked")].map(b=>b.value)};
   if(!selected&&current.nodes.some(row=>row.id===id)){$("error").textContent="A node with this name exists.";return;}
-  request([...current.nodes.filter(row=>row.id!==selected),n],id);
+  request(selected?current.nodes.map(row=>row.id===selected?n:row):[...current.nodes,n],id);
 };
 $("remove").onclick=()=>{if(selected)request(current.nodes.filter(n=>n.id!==selected),null);};
 render();

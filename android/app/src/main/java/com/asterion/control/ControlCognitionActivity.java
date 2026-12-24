@@ -2892,7 +2892,25 @@ public final class ControlCognitionActivity extends Activity {
     private static JSONArray generatedSystemFiles(JSONObject result){
         if("asterion.control.graph-recurrence-invention/1".equals(result.opt("schema"))&&"native-incremental-graph-source-proposed".equals(result.opt("state"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
-            JSONArray files=result.optJSONArray("generatedFiles");return files==null||files.length()==0?null:files;
+            JSONArray files=result.optJSONArray("generatedFiles");
+            if(files==null||files.length()==0)return null;
+            JSONObject workspace=result.optJSONObject("interfaceCandidate");
+            // Preserve export of preceding retained results, while a new
+            // candidate exports every exact source byte of the workspace.
+            if(workspace==null)return files;
+            if(!"asterion.control.graph-workspace-interface/1".equals(workspace.opt("schema"))||
+                !result.optString("mechanismDigest").equals(workspace.optString("originalMechanismDigest"))||
+                !Boolean.FALSE.equals(workspace.opt("publicationAuthorized")))return null;
+            JSONObject android=workspace.optJSONObject("androidCandidate");
+            JSONArray web=workspace.optJSONArray("generatedFiles"),mobile=android==null?null:android.optJSONArray("generatedFiles");
+            if(web==null||web.length()==0||mobile==null||mobile.length()==0)return null;
+            try{
+                JSONArray exported=new JSONArray();
+                for(int i=0;i<files.length();i++)exported.put(files.getJSONObject(i));
+                for(int i=0;i<web.length();i++){JSONObject f=new JSONObject(web.getJSONObject(i).toString());f.put("path","browser/"+f.getString("path"));exported.put(f);}
+                for(int i=0;i<mobile.length();i++){JSONObject f=new JSONObject(mobile.getJSONObject(i).toString());f.put("path","android/"+f.getString("path"));exported.put(f);}
+                return exported;
+            }catch(Exception invalid){return null;}
         }
 
         if("asterion.control.compiler-feedback-continuation/1".equals(result.opt("schema"))&&

@@ -78,7 +78,9 @@ final class ElysiumInitiative {
         }else if("cognition.engineering.mechanism.invent".equals(operation)&&"native-incremental-graph-source-proposed".equals(state)&&
             "asterion.control.graph-recurrence-invention/1".equals(result.opt("schema"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
             title="I constructed an incremental dependency computation source candidate";
-            detail="The recurrence and field bindings were derived from the original objective. Actual deployment and independent graph behavior checks remain separate.";
+            detail=result.optJSONObject("interfaceCandidate")!=null
+                ?"The derived recurrence and original field bindings now include a topology workspace and isolated Android source. Actual compilation, interactive rendering and deployment remain separate."
+                :"The recurrence and field bindings were derived from the original objective. Actual deployment and independent graph behavior checks remain separate.";
         }else if("cognition.engineering.mechanism.invent".equals(operation)&&"native-lifecycle-source-proposed".equals(state)&&
             "asterion.control.lifecycle-invention/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&result.optJSONArray("generatedFiles")!=null){

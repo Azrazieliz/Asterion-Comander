@@ -10,14 +10,20 @@ import android.net.Uri;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Map;
+import java.util.HashMap;
+import java.util.Collections;
 
 /** An isolated, offline origin for the exact generated workspace assets. */
 public final class GraphActivity extends Activity {
     private static final String ORIGIN = "https://graph.control.invalid/";
-    private static final Map<String,String> ASSETS = Map.of(
-        "/graph_workspace.html","text/html", "/graph_workspace.css","text/css",
-        "/graph_workspace.js","application/javascript", "/graph_workspace_worker.js","application/javascript",
-        "/graph_contract.js","application/javascript");
+    private static final Map<String,String> ASSETS;
+    static {
+        Map<String,String> files=new HashMap<>();
+        files.put("/graph_workspace.html","text/html");files.put("/graph_workspace.css","text/css");
+        files.put("/graph_workspace.js","application/javascript");files.put("/graph_workspace_worker.js","application/javascript");
+        files.put("/graph_contract.js","application/javascript");
+        ASSETS=Collections.unmodifiableMap(files);
+    }
     private WebView view;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -37,7 +43,7 @@ public final class GraphActivity extends Activity {
                 if(mime!=null) try {
                     return new WebResourceResponse(mime,"UTF-8",getAssets().open(u.getPath().substring(1)));
                 } catch(IOException ignored) { }
-                return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Map.of(),
+                return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Collections.emptyMap(),
                     new ByteArrayInputStream(new byte[0]));
             }
         });
