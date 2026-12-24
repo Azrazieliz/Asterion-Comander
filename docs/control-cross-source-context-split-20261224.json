@@ -1,0 +1,84 @@
+{
+  "allOriginalDeclarations": 5856,
+  "catalogSha256": "22be4af858d0bfafb2a9cd584ab139f956a9695a6cb0fef1448f0beaaff72a9b",
+  "commentsRemovedFromCandidateBody": true,
+  "externalModel": false,
+  "heldDomain": "previously unevaluated original shared Android production dependency sources",
+  "originalFileGroupsDisjoint": true,
+  "originalFiles": 276,
+  "originalSourceEvidenceSha256": "1fa78b1cb7092eda221a0bb6eec409741e85d7a57d31f3ff0e25bb0323faed3c",
+  "originalSourceManifestSha256": "78a69e1c8f58772ad6eec2e7785e3f2e21490c8398b694b57ae5f23f2e82b177",
+  "originalSourceRevision": "fa42d711fc6e3f71e3c620c0c93639d8268877fd",
+  "partitions": {
+    "fit": {
+      "rows": 245,
+      "sha256": "b2974b907502bbc3b3558a5aaf95b5917ed61c111cf64e0e0bdaff9ee46ec5c8",
+      "sourceGroups": 70
+    },
+    "held": {
+      "rows": 95,
+      "sha256": "5f81289650ae1c0b1a30ea80472542df4d7103826a0c43f69894e2279436be3d",
+      "sourceGroups": 18
+    },
+    "selection": {
+      "rows": 80,
+      "sha256": "b3f40603648f91f448d3c1a5ad17bade1435f7517aece4d80c5c36067b24ab5f",
+      "sourceGroups": 25
+    }
+  },
+  "priorControlHeldNowSelectionOnly": true,
+  "profileGrid": [
+    {
+      "contextLearnedWeight": 0,
+      "contextWeight": 0,
+      "weight": 0
+    },
+    {
+      "contextLearnedWeight": 0,
+      "contextWeight": 0,
+      "weight": 1
+    },
+    {
+      "contextLearnedWeight": 0,
+      "contextWeight": 0.5,
+      "weight": 0
+    },
+    {
+      "contextLearnedWeight": 0,
+      "contextWeight": 1,
+      "weight": 0
+    },
+    {
+      "contextLearnedWeight": 0,
+      "contextWeight": 2,
+      "weight": 0
+    },
+    {
+      "contextLearnedWeight": 0,
+      "contextWeight": 0.5,
+      "weight": 1
+    },
+    {
+      "contextLearnedWeight": 0,
+      "contextWeight": 1,
+      "weight": 1
+    },
+    {
+      "contextLearnedWeight": 0.25,
+      "contextWeight": 1,
+      "weight": 1
+    },
+    {
+      "contextLearnedWeight": 1,
+      "contextWeight": 1,
+      "weight": 1
+    },
+    {
+      "contextLearnedWeight": 1,
+      "contextWeight": 1,
+      "weight": 0
+    }
+  ],
+  "schema": "asterion.control.cross-source-context-split/1",
+  "sourceAttestedDescriptionPairs": 420
+}

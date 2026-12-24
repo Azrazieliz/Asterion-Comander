@@ -129,14 +129,20 @@ fn expand_parent(state:&mut Value,memory:u64,c:&AtomicBool)->Result<(),String>{
  state["nextFrontier"].as_array_mut().ok_or("E_CHECKPOINT: next breadth frontier")?.extend(successors);
  state["expandAt"]=json!(at+1);Ok(())
 }
-fn emit_program(snapshot:&Value,entry:&Value,linked:&Value,program:&Value)->Result<(Value,Value),String>{
+fn emit_program(snapshot:&Value,entry:&Value,linked:&Value,program:&Value,allow_minimal:bool)->Result<(Value,Value),String>{
  analysis::pure_closed(program)?;
  let binding=&linked["originalEntryBinding"];let path=binding["sourcePath"].as_str().ok_or("E_SOURCE: exact original source path")?;
  let mut revised=snapshot.clone();let file=revised["files"].as_array_mut().ok_or("E_SOURCE: exact original source")?.iter_mut().find(|f|f["path"]==path).ok_or("E_SOURCE: source edit unit absent")?;
  let source=file["source"].as_str().ok_or("E_SOURCE: source edit original bytes")?;
  let proposal=match entry["language"].as_str(){
   Some("kotlin")=>crate::reasoning::source::kotlin::emit(binding,source,&program,linked,entry),
-  Some("java")=>crate::reasoning::source::java_values::emit(binding,source,&program,linked,entry),
+  Some("java")=>{
+   if allow_minimal{
+    match crate::reasoning::source::java_values::emit_minimal(binding,source,program,linked)?{
+     Some(proposal)=>Ok(proposal),None=>crate::reasoning::source::java_values::emit(binding,source,program,linked,entry)
+    }
+   }else{crate::reasoning::source::java_values::emit(binding,source,program,linked,entry)}
+  },
   Some("python")=>super::python_source::emit(&json!({"binding":binding,"source":source,"program":program})),
   _=>Err("E_UNSUPPORTED: original source reconstruction for this language is not available in objective repair".into())
  }?;
@@ -154,6 +160,79 @@ fn reject(state:&mut Value,stage:&str,detail:Value){
 }
 fn next_variant(state:&mut Value){let next=state["at"].as_u64().unwrap_or(0)+1;state["at"]=json!(next);state["phase"]=json!("candidate");for k in ["proposal","revised","candidateProgram","vm","assessment","case","entry","selectedEdit","selectedEdits"]{state[k]=Value::Null;}}
 fn link(snapshot:&Value,entry:&Value,memory:u64,c:&AtomicBool)->Result<Value,String>{repository::import(&json!({"snapshot":snapshot,"entry":entry,"grant":{"memoryBytes":memory}}),c)}
+// Source declaration identities include byte locations. A token edit can
+// shift later declarations without changing their exact callable identity.
+// Only a complete one-to-one signature/path correspondence permits an
+// alpha comparison; no source body or callable substitution is accepted.
+fn alpha_relinked_program(original:&Value,linked:&Value)->Result<Option<(Value,usize)>,String>{
+ fn signatures(linked:&Value)->Option<std::collections::BTreeMap<String,String>>{
+  let mut out=std::collections::BTreeMap::new();
+  for row in linked["resolvedSymbols"].as_array()?{
+   let id=row["qualifiedSymbol"].as_str()?;
+   let key=json!({"path":row["path"],"type":row["type"],"symbol":row["symbol"],"parameterTypes":row["parameterTypes"],"returnType":row["returnType"]}).to_string();
+   if out.insert(key,id.to_owned()).is_some(){return None;}
+  }
+  Some(out)
+ }
+ let Some((old,new))=signatures(original).zip(signatures(linked))else{return Ok(None);};
+ if old.len()!=new.len()||!old.keys().eq(new.keys()){return Ok(None);}
+ let rename=new.iter().map(|(key,new_id)|(new_id.clone(),old[key].clone())).collect::<std::collections::BTreeMap<_,_>>();
+ if rename.len()!=new.len(){return Ok(None);}
+ let changed=rename.iter().filter(|(a,b)|a!=b).count();
+ let mut program=linked["program"].clone();
+ let Some(functions)=program["functions"].as_object_mut()else{return Ok(None);};
+ let mut replaced=serde_json::Map::new();
+ for (name,body)in std::mem::take(functions){
+  let Some(target)=rename.get(&name)else{return Ok(None);};
+  if replaced.insert(target.clone(),body).is_some(){return Ok(None);}
+ }
+ *functions=replaced;
+ fn rename_calls(value:&mut Value,rename:&std::collections::BTreeMap<String,String>)->bool{
+  match value{
+   Value::Object(node)=>{
+    if node.get("op").and_then(Value::as_str)==Some("call"){
+     let Some(name)=node.get("name").and_then(Value::as_str).and_then(|id|rename.get(id))else{return false;};
+     node.insert("name".into(),json!(name));
+    }
+    node.values_mut().all(|v|rename_calls(v,rename))
+   },
+   Value::Array(values)=>values.iter_mut().all(|v|rename_calls(v,rename)),
+   _=>true
+  }
+ }
+ if !rename_calls(&mut program,&rename){return Ok(None);}
+ Ok(Some((program,changed)))
+}
+fn relink_candidate(snapshot:&Value,entry:&Value,original:&Value,program:&Value,mut revised:Value,mut proposal:Value,memory:u64,c:&AtomicBool)->Result<(Value,Value,Value),String>{
+ let first=link(&revised,entry,memory,c);
+ if proposal["minimalSourceTokenEdits"]==true{
+  let intended=digest("control.engineering.source",program)?;
+  match first{
+   Ok(linked)=>{
+    let exact=linked["programDigest"]==intended;
+    let alpha=if exact{Some((linked["program"].clone(),0))}else{alpha_relinked_program(original,&linked)?};
+    if let Some((relinked,relocations))=alpha{
+     if digest("control.engineering.source",&relinked)?==intended{
+      proposal["minimalSourceRelinkExactProgramDigest"]=json!(exact);
+      proposal["minimalSourceRelinkAlphaEquivalent"]=json!(true);
+      proposal["minimalSourceIdentityRelocations"]=json!(relocations);
+      proposal["minimalSourceActualRelinkedProgramDigest"]=linked["programDigest"].clone();
+      return Ok((revised,proposal,linked));
+     }
+    }
+   }
+   Err(error)if error.starts_with("E_RESOURCE")||error.starts_with("E_CANCELLED")=>return Err(error),
+   _=>{}
+  }
+  // Changed precedence or an unavailable exact source span must not
+  // masquerade as an equivalent token patch.
+  (revised,proposal)=emit_program(snapshot,entry,original,program,false)?;
+  proposal["sourceTokenPatchFallback"]=json!("exact source relinking did not reproduce intended semantic program");
+  let linked=link(&revised,entry,memory,c)?;
+  return Ok((revised,proposal,linked));
+ }
+ Ok((revised,proposal,first?))
+}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let identity=pin(q)?;let mut state=if let Some(cursor)=q.get("checkpoint"){
   let s=&cursor["state"];if cursor["digest"]!=digest("control.repository.objective-repair.cursor",s)?||s["inputDigest"]!=identity{return Err("E_REVISION: original objective or source repair cursor changed".into());}s.clone()
@@ -213,8 +292,8 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let program=materialize(&state["original"]["program"],&edits)?;
   if candidate["programDigest"]!=digest("control.objective.repair.program",&program)?{return Err("E_CHECKPOINT: source repair candidate digest mismatch".into());}
   let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=state["report"]["sourceEntries"][target]["entry"].clone();
-  let (revised,proposal)=match emit_program(&q["snapshot"],&entry,&state["original"],&program){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-emission",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
-  let linked=match link(&revised,&entry,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-relink",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
+  let (revised,proposal)=match emit_program(&q["snapshot"],&entry,&state["original"],&program,true){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-emission",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
+  let (revised,proposal,linked)=match relink_candidate(&q["snapshot"],&entry,&state["original"],&program,revised,proposal,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-relink",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
   analysis::pure_closed(&linked["program"])?;
   if linked["programDigest"]==state["original"]["programDigest"]{reject(&mut state,"source-relink",json!({"error":"re-linked original program did not change","edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}
   state["proposal"]=proposal;state["revised"]=revised;state["candidateProgram"]=Value::Null;state["selectedEdit"]=edit;state["selectedEdits"]=edits;state["phase"]=json!("fit");state["case"]=json!(0);state["entry"]=json!(0);state["vm"]=Value::Null;state["assessment"]=json!([]);return suspended(&state,Value::Null);
@@ -261,5 +340,15 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   return suspended(&state,Value::Null);
  },
  _=>Err("E_CHECKPOINT: original objective repair phase".into())
+ }
+}
+
+#[cfg(test)]mod source_alpha_relocation_tests{
+ use super::*;
+ #[test]fn exact_callable_signature_and_path_map_only_relocated_function_identities(){
+  let original=json!({"resolvedSymbols":[{"path":"Gate.java","type":"Gate","symbol":"main","parameterTypes":["String"],"returnType":"String","qualifiedSymbol":"old_main"},{"path":"Gate.java","type":"Gate","symbol":"helper","parameterTypes":["String"],"returnType":"String","qualifiedSymbol":"old_helper"}]});
+  let mut linked=json!({"resolvedSymbols":[{"path":"Gate.java","type":"Gate","symbol":"main","parameterTypes":["String"],"returnType":"String","qualifiedSymbol":"new_main"},{"path":"Gate.java","type":"Gate","symbol":"helper","parameterTypes":["String"],"returnType":"String","qualifiedSymbol":"new_helper"}],"program":{"body":{"op":"call","name":"new_main","args":[]},"functions":{"new_main":{"parameters":["arg0"],"body":{"op":"call","name":"new_helper","args":[{"op":"var","name":"arg0"}]}},"new_helper":{"parameters":["arg0"],"body":{"op":"var","name":"arg0"}}}}});
+  let (canonical,count)=alpha_relinked_program(&original,&linked).unwrap().unwrap();assert_eq!(count,2);assert_eq!(canonical["body"]["name"],"old_main");assert_eq!(canonical["functions"]["old_main"]["body"]["name"],"old_helper");
+  linked["resolvedSymbols"][1]["returnType"]=json!("boolean");assert!(alpha_relinked_program(&original,&linked).unwrap().is_none());
  }
 }

@@ -1,0 +1,292 @@
+{
+  "actualHeldDetailedSha256": "1f3de20295fede426553c4edd47f3849199270dbed6249be43b96e80c8f9ab11",
+  "actualNativeHeldProfiles": [
+    {
+      "contextLearnedWeight": 0.0,
+      "contextWeight": 0.0,
+      "meanReciprocalRank": 0.12517113700932334,
+      "rows": 95,
+      "top1": 8,
+      "top10": 20,
+      "top5": 13,
+      "top50": 30,
+      "weight": 0.0
+    },
+    {
+      "contextLearnedWeight": 0.0,
+      "contextWeight": 0.0,
+      "meanReciprocalRank": 0.10399786267759582,
+      "rows": 95,
+      "top1": 6,
+      "top10": 18,
+      "top5": 12,
+      "top50": 27,
+      "weight": 1.0
+    },
+    {
+      "contextLearnedWeight": 0.0,
+      "contextWeight": 2.0,
+      "meanReciprocalRank": 0.1817988798788588,
+      "rows": 95,
+      "top1": 11,
+      "top10": 26,
+      "top5": 22,
+      "top50": 44,
+      "weight": 0.0
+    }
+  ],
+  "candidateActivated": false,
+  "externalModel": false,
+  "fitSummary": {
+    "candidateActivated": false,
+    "externalModel": false,
+    "fitDocuments": 245,
+    "fitSourceGroups": 70,
+    "generalLanguageQualified": false,
+    "modelDigest": "d9808b687def126daa5f2b28d891fb29432173924de03f54896ba2f64037ab2a",
+    "queryTokenIdentities": 1632,
+    "schema": "asterion.control.owned-source-role-acquisition/1",
+    "sourceBodyTokenAssociations": 222890,
+    "sourceBodyTokenIdentities": 2262,
+    "sourceTokenAssociations": 22498,
+    "state": "fit-complete",
+    "targetTokenIdentities": 438
+  },
+  "generalLanguageQualified": false,
+  "heldDomainNeverUsedForFitOrSelection": true,
+  "independentPythonExactLexicalRankParity": 95,
+  "independentRankTotal": 95,
+  "originalManifest": {
+    "allOriginalDeclarations": 5856,
+    "catalogSha256": "22be4af858d0bfafb2a9cd584ab139f956a9695a6cb0fef1448f0beaaff72a9b",
+    "commentsRemovedFromCandidateBody": true,
+    "externalModel": false,
+    "heldDomain": "previously unevaluated original shared Android production dependency sources",
+    "originalFileGroupsDisjoint": true,
+    "originalFiles": 276,
+    "originalSourceEvidenceSha256": "1fa78b1cb7092eda221a0bb6eec409741e85d7a57d31f3ff0e25bb0323faed3c",
+    "originalSourceManifestSha256": "78a69e1c8f58772ad6eec2e7785e3f2e21490c8398b694b57ae5f23f2e82b177",
+    "originalSourceRevision": "fa42d711fc6e3f71e3c620c0c93639d8268877fd",
+    "partitions": {
+      "fit": {
+        "rows": 245,
+        "sha256": "b2974b907502bbc3b3558a5aaf95b5917ed61c111cf64e0e0bdaff9ee46ec5c8",
+        "sourceGroups": 70
+      },
+      "held": {
+        "rows": 95,
+        "sha256": "5f81289650ae1c0b1a30ea80472542df4d7103826a0c43f69894e2279436be3d",
+        "sourceGroups": 18
+      },
+      "selection": {
+        "rows": 80,
+        "sha256": "b3f40603648f91f448d3c1a5ad17bade1435f7517aece4d80c5c36067b24ab5f",
+        "sourceGroups": 25
+      }
+    },
+    "priorControlHeldNowSelectionOnly": true,
+    "profileGrid": [
+      {
+        "contextLearnedWeight": 0,
+        "contextWeight": 0,
+        "weight": 0
+      },
+      {
+        "contextLearnedWeight": 0,
+        "contextWeight": 0,
+        "weight": 1
+      },
+      {
+        "contextLearnedWeight": 0,
+        "contextWeight": 0.5,
+        "weight": 0
+      },
+      {
+        "contextLearnedWeight": 0,
+        "contextWeight": 1,
+        "weight": 0
+      },
+      {
+        "contextLearnedWeight": 0,
+        "contextWeight": 2,
+        "weight": 0
+      },
+      {
+        "contextLearnedWeight": 0,
+        "contextWeight": 0.5,
+        "weight": 1
+      },
+      {
+        "contextLearnedWeight": 0,
+        "contextWeight": 1,
+        "weight": 1
+      },
+      {
+        "contextLearnedWeight": 0.25,
+        "contextWeight": 1,
+        "weight": 1
+      },
+      {
+        "contextLearnedWeight": 1,
+        "contextWeight": 1,
+        "weight": 1
+      },
+      {
+        "contextLearnedWeight": 1,
+        "contextWeight": 1,
+        "weight": 0
+      }
+    ],
+    "schema": "asterion.control.cross-source-context-split/1",
+    "sourceAttestedDescriptionPairs": 420
+  },
+  "schema": "asterion.control.cross-source-context-learning-assessment/1",
+  "selectionFrozen": {
+    "chosenProfile": {
+      "contextLearnedWeight": 0.0,
+      "contextWeight": 2.0,
+      "weight": 0.0
+    },
+    "heldParametersUpdated": false,
+    "modelDigest": "d9808b687def126daa5f2b28d891fb29432173924de03f54896ba2f64037ab2a",
+    "modelSha256": "b974cb5f741aaa8ffc910971f61a64275ef4d7c75922d54e5d169dd3877bfb3a",
+    "selectionCriteria": "highest mean reciprocal rank; top10; least weight sum",
+    "selectionSha256": "3dc1d6470344486484f9458ceba9e1c348d402f51ab6c91a36fb486c4212e23e"
+  },
+  "sourceAttestedNotIndependentNaturalLanguage": true,
+  "actualNativeIdentity": true,
+  "testedSourceRevision": "59fe689fd75b1405bd0a226f958743d5573d8f43",
+  "testedSourceTree": "19ea1afeabf4de7f331d568c9c3c6f625f9c5206",
+  "actualKernelSha256": "d344d0bfee8aefbc349c58ee7375f2bb05f957fef4270312c8131d065b6362d7",
+  "actualJniLibrarySha256": "a66da53b7ca029430d8ea889646a83a4e1dd6fc7dc3f42364dfd36c6a0f01dfa",
+  "actualIdentityEvidenceSha256": "a7651101fcb2a200a57c3266a64809d41d5244f87dbe6c3716bd9eb9da7292e2",
+  "actualNativeFocusedTestsPassed": 2,
+  "actualSelectionProfiles": [
+    {
+      "contextLearnedWeight": 0.0,
+      "contextWeight": 0.0,
+      "meanReciprocalRank": 0.11825436314217919,
+      "rows": 80,
+      "top1": 5,
+      "top10": 18,
+      "top5": 14,
+      "top50": 33,
+      "weight": 0.0
+    },
+    {
+      "contextLearnedWeight": 0.0,
+      "contextWeight": 0.0,
+      "meanReciprocalRank": 0.12798837826716086,
+      "rows": 80,
+      "top1": 5,
+      "top10": 21,
+      "top5": 17,
+      "top50": 32,
+      "weight": 1.0
+    },
+    {
+      "contextLearnedWeight": 0.0,
+      "contextWeight": 0.5,
+      "meanReciprocalRank": 0.13754982512142122,
+      "rows": 80,
+      "top1": 6,
+      "top10": 20,
+      "top5": 17,
+      "top50": 38,
+      "weight": 0.0
+    },
+    {
+      "contextLearnedWeight": 0.0,
+      "contextWeight": 1.0,
+      "meanReciprocalRank": 0.14859600101815046,
+      "rows": 80,
+      "top1": 6,
+      "top10": 21,
+      "top5": 18,
+      "top50": 39,
+      "weight": 0.0
+    },
+    {
+      "contextLearnedWeight": 0.0,
+      "contextWeight": 2.0,
+      "meanReciprocalRank": 0.17117487361809522,
+      "rows": 80,
+      "top1": 7,
+      "top10": 24,
+      "top5": 21,
+      "top50": 41,
+      "weight": 0.0
+    },
+    {
+      "contextLearnedWeight": 0.0,
+      "contextWeight": 0.5,
+      "meanReciprocalRank": 0.149065282168638,
+      "rows": 80,
+      "top1": 7,
+      "top10": 21,
+      "top5": 18,
+      "top50": 34,
+      "weight": 1.0
+    },
+    {
+      "contextLearnedWeight": 0.0,
+      "contextWeight": 1.0,
+      "meanReciprocalRank": 0.15560889064357963,
+      "rows": 80,
+      "top1": 7,
+      "top10": 22,
+      "top5": 18,
+      "top50": 36,
+      "weight": 1.0
+    },
+    {
+      "contextLearnedWeight": 0.25,
+      "contextWeight": 1.0,
+      "meanReciprocalRank": 0.1587011567848282,
+      "rows": 80,
+      "top1": 7,
+      "top10": 22,
+      "top5": 19,
+      "top50": 37,
+      "weight": 1.0
+    },
+    {
+      "contextLearnedWeight": 1.0,
+      "contextWeight": 1.0,
+      "meanReciprocalRank": 0.13871682467609142,
+      "rows": 80,
+      "top1": 5,
+      "top10": 22,
+      "top5": 18,
+      "top50": 34,
+      "weight": 1.0
+    },
+    {
+      "contextLearnedWeight": 1.0,
+      "contextWeight": 1.0,
+      "meanReciprocalRank": 0.1503210265702273,
+      "rows": 80,
+      "top1": 6,
+      "top10": 21,
+      "top5": 18,
+      "top50": 36,
+      "weight": 0.0
+    }
+  ],
+  "developmentAuthored": [
+    "Comment-free original source body acquisition and source hash pinning",
+    "Native length-normalized lexical context and learned directional body token associations",
+    "Independent dev selection and previously unassessed held dependency file partition"
+  ],
+  "controlDerived": [
+    "222890 original source body token associations; 22498 source identifier associations",
+    "Complete native ranking of 5856 original source candidates"
+  ],
+  "interpretation": "The selected representation is lexical code-body context, not a learned association score. Learned metadata weight 1.0 regressed against the exact lexical baseline on previously unassessed dependency files; context-only profile improved but absolute accuracy is too weak to activate for autonomous repair.",
+  "runtimeActivated": false,
+  "limits": [
+    "Source-attested original descriptions, not independently expressed natural-language requirements.",
+    "One original monorepo, two source domains; no unrestricted cross-repository comprehension.",
+    "Held top-one 11/95; top-ten 26/95; no general intelligence or product qualification."
+  ]
+}

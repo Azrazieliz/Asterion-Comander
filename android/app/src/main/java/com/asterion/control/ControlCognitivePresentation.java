@@ -112,6 +112,22 @@ public final class ControlCognitivePresentation {
             else if("objective-repair-not-supported".equals(state))lead="No contradiction was observed in the covered explicit original conditions. Complete intended behavior has not been established.";
             else lead="No independently established source repair is available yet.";
             if(discovery!=null){JSONArray entries=discovery.optJSONArray("selectedEntries");lead+=" Native source discovery examined "+discovery.optInt("admittedTypedEntries")+" typed entries and selected "+(entries==null?0:entries.length())+" from the original objective.";}
+            if("objective-derived-isolated-repair-proposed".equals(state)&&candidate!=null&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))
+                    &&Boolean.TRUE.equals(candidate.opt("minimalSourceTokenEdits"))&&Boolean.TRUE.equals(candidate.opt("minimalSourceRelinkAlphaEquivalent"))){
+                JSONArray changes=candidate.optJSONArray("sourceTokenPatches");
+                if(changes!=null&&changes.length()>0){
+                    lead+=" Localized source edits: "+changes.length()+". Original bytes outside the proposed token edits are preserved.";
+                    if(Boolean.TRUE.equals(candidate.opt("minimalSourceRelinkExactProgramDigest")))lead+=" Relinking reproduced the intended native program exactly.";
+                    else lead+=" Relinking reproduced the intended native program after "+candidate.optInt("minimalSourceIdentityRelocations")+" source declaration location shift(s).";
+                    java.util.LinkedHashMap<String,Integer> pairs=new java.util.LinkedHashMap<>();
+                    for(int i=0;i<changes.length();i++){JSONObject change=changes.optJSONObject(i);if(change==null)continue;
+                        String before=change.optString("before"),after=change.optString("after");
+                        if(!before.isEmpty()&&!after.isEmpty())pairs.merge(before+" → "+after,1,Integer::sum);
+                    }
+                    int shown=0;for(var pair:pairs.entrySet()){if(shown++>=3)break;lead+="\n• "+pair.getKey()+(pair.getValue()>1?" × "+pair.getValue():"");}
+                    if(pairs.size()>3)lead+="\n• "+(pairs.size()-3)+" further distinct edits in the candidate.";
+                }
+            }
             return limitText(lead+" No original files were published.",budget);
         }
         if(!"asterion.control.repository-repair-workflow/1".equals(result.opt("schema")))return null;

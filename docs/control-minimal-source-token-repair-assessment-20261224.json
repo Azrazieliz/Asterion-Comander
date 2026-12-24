@@ -1,0 +1,380 @@
+{
+  "schema": "asterion.control.minimal-source-token-repair-actual-assessment/1",
+  "testedSourceRevision": "44e3a127d54a950a6046fc27d377a69a2686b2bb",
+  "testedSourceTree": "622556c3408fdba03d40d78439303443682859ed",
+  "actualNativeIdentity": true,
+  "actualKernelSha256": "0d7bf94d3d339971b95fc9c91454b63095c54c0f7dc5ac6130cf15b982fea3aa",
+  "actualJniLibrarySha256": "9ffdcd191f8de1cb7470cc36fe4d37b50c65e2fff54d3c29a7b7e6650f9fe42b",
+  "actualNativeIdentityEvidenceSha256": "e94b449c722275775ca9daede356c251c75c92a635f6565d210133a5a328685e",
+  "priorNativeSourceQualityBaseline": {
+    "exactExpectedSourceBytes": false,
+    "actualIndependentExecution": {
+      "original": {
+        "compiled": true,
+        "executed": true,
+        "checks": 32,
+        "failures": 18,
+        "sourcePins": {
+          "messaging/NotificationEligibility.java": "7962749e20ae4de5b53b1c46f496ef2c7ddd678a49e096835e3b9ccc95edc9b3",
+          "messaging/NotificationView.java": "26695b9af12ecacee94f2584da83416c6193fb99087769a613a02ea7e9e95a42",
+          "messaging/NotificationDispatch.java": "71b3695adbb4f6db34a908ea468fb00272a8b3e696d16f3e198b7e541eeb63b3"
+        }
+      },
+      "nativeCandidate": {
+        "compiled": true,
+        "executed": true,
+        "checks": 32,
+        "failures": 0,
+        "sourcePins": {
+          "messaging/NotificationEligibility.java": "69346562dc03b53b777cd7bbdbb9bb041db14b1cc13e092bbc17153732be99b0",
+          "messaging/NotificationView.java": "26695b9af12ecacee94f2584da83416c6193fb99087769a613a02ea7e9e95a42",
+          "messaging/NotificationDispatch.java": "71b3695adbb4f6db34a908ea468fb00272a8b3e696d16f3e198b7e541eeb63b3"
+        }
+      }
+    },
+    "actualEvidenceSha256": "ac830a33f6499f974990711efda84d7b0f3d742c623afac2b370e0b4d77bfa33"
+  },
+  "actualCases": {
+    "notification": {
+      "actualNativeState": "objective-derived-isolated-repair-proposed",
+      "originalObjective": "The notification eligibility must return true exactly when enabled is true and connected is true and allowed is true.",
+      "nativeQuanta": 42,
+      "selectedEntries": [
+        {
+          "discoveredSourceRoleTokens": [
+            "eligibility",
+            "java",
+            "messaging",
+            "notification",
+            "permitted"
+          ],
+          "language": "java",
+          "parameterTypes": [
+            "boolean",
+            "boolean",
+            "boolean"
+          ],
+          "path": "messaging/NotificationEligibility.java",
+          "symbol": "permitted",
+          "type": "messaging.NotificationEligibility"
+        }
+      ],
+      "nativeGeneratedEdits": [
+        {
+          "after": "and",
+          "before": "or",
+          "field": "op",
+          "path": "/functions/java_41148cb5d801e88246dfaf00ddf5afe46f0aa384bed8d6c27c902ed7494b25cd/body",
+          "resultType": "boolean",
+          "sourceNodeOperation": "or"
+        },
+        {
+          "after": "and",
+          "before": "or",
+          "field": "op",
+          "path": "/functions/java_41148cb5d801e88246dfaf00ddf5afe46f0aa384bed8d6c27c902ed7494b25cd/body/items/0",
+          "resultType": "boolean",
+          "sourceNodeOperation": "or"
+        }
+      ],
+      "exactExpectedSourceBytes": true,
+      "nativeGeneratedSource": "package messaging;\n\npublic final class NotificationEligibility {\n    // Preserve this note: original source contract and literal || token.\n    public static boolean permitted(boolean enabled, boolean connected, boolean allowed) {\n        return enabled && connected && allowed;  // leave trailing comment intact\n    }\n\n    public static String explanation() {\n        return \"a || b\";\n    }\n}\n",
+      "nativeGeneratedSourceSha256": "135ee606482820b43998c9df11f03561ae9affcd9009a6ee0f6e6eb0a68c773d",
+      "sourceTokenPatches": [
+        {
+          "after": "&&",
+          "before": "||",
+          "endByte": 255,
+          "semanticFieldPath": "/functions/java_41148cb5d801e88246dfaf00ddf5afe46f0aa384bed8d6c27c902ed7494b25cd/body/items/0/op",
+          "startByte": 253
+        },
+        {
+          "after": "&&",
+          "before": "||",
+          "endByte": 268,
+          "semanticFieldPath": "/functions/java_41148cb5d801e88246dfaf00ddf5afe46f0aa384bed8d6c27c902ed7494b25cd/body/op",
+          "startByte": 266
+        }
+      ],
+      "minimalSourceRelinkExactProgramDigest": true,
+      "minimalSourceRelinkAlphaEquivalent": true,
+      "minimalSourceIdentityRelocations": 0,
+      "independentDriverSha256": "e41b4f4f7b25755206d405a75aa2ec80a6644f2a4616d2f15308747aa64cf708",
+      "actualIndependentExecution": {
+        "original": {
+          "compiled": true,
+          "executed": true,
+          "checks": 32,
+          "failures": 18,
+          "sourcePins": {
+            "messaging/NotificationEligibility.java": "7962749e20ae4de5b53b1c46f496ef2c7ddd678a49e096835e3b9ccc95edc9b3",
+            "messaging/NotificationView.java": "26695b9af12ecacee94f2584da83416c6193fb99087769a613a02ea7e9e95a42",
+            "messaging/NotificationDispatch.java": "71b3695adbb4f6db34a908ea468fb00272a8b3e696d16f3e198b7e541eeb63b3"
+          }
+        },
+        "nativeCandidate": {
+          "compiled": true,
+          "executed": true,
+          "checks": 32,
+          "failures": 0,
+          "sourcePins": {
+            "messaging/NotificationEligibility.java": "135ee606482820b43998c9df11f03561ae9affcd9009a6ee0f6e6eb0a68c773d",
+            "messaging/NotificationView.java": "26695b9af12ecacee94f2584da83416c6193fb99087769a613a02ea7e9e95a42",
+            "messaging/NotificationDispatch.java": "71b3695adbb4f6db34a908ea468fb00272a8b3e696d16f3e198b7e541eeb63b3"
+          }
+        }
+      },
+      "actualEvidenceSha256": "0126ca80a6e7fbf28db7646e2a6107f39762eca50747e33690b938d05a540be6"
+    },
+    "sameFileHelperRelocation": {
+      "actualNativeState": "objective-derived-isolated-repair-proposed",
+      "originalObjective": "The document location must return requested when enabled is true. The document location must return fallback when enabled is false.",
+      "nativeQuanta": 16,
+      "selectedEntries": [
+        {
+          "discoveredSourceRoleTokens": [
+            "document",
+            "documents",
+            "java",
+            "location",
+            "select"
+          ],
+          "language": "java",
+          "parameterTypes": [
+            "String",
+            "String",
+            "boolean"
+          ],
+          "path": "documents/DocumentLocation.java",
+          "symbol": "select",
+          "type": "documents.DocumentLocation"
+        }
+      ],
+      "nativeGeneratedEdits": [
+        {
+          "after": "arg0",
+          "before": "arg1",
+          "field": "name",
+          "originalDefinition": "/functions/java_4c2371e85620dab715553de0a6cb2fa605989d84cf52816b523bbdc323a47949/parameters/1",
+          "originalSourceParameterType": "String",
+          "path": "/functions/java_4c2371e85620dab715553de0a6cb2fa605989d84cf52816b523bbdc323a47949/body/args/0/then",
+          "replacementDefinition": "/functions/java_4c2371e85620dab715553de0a6cb2fa605989d84cf52816b523bbdc323a47949/parameters/0",
+          "resultType": "any",
+          "sourceNodeOperation": "var"
+        }
+      ],
+      "exactExpectedSourceBytes": true,
+      "nativeGeneratedSource": "package documents;\n\npublic final class DocumentLocation {\n    public static String select(String requested, String fallback, boolean enabled) {\n        // Keep the lexical structure, caller and later source declaration.\n        return preserve(enabled ? requested : fallback);\n    }\n\n    private static String preserve(String value) {\n        return value;\n    }\n}\n",
+      "nativeGeneratedSourceSha256": "441523729e8534251d696cfb55ef60938400d2bf75d977a93186d13269368107",
+      "sourceTokenPatches": [
+        {
+          "after": "requested",
+          "before": "fallback",
+          "endByte": 262,
+          "semanticFieldPath": "/functions/java_4c2371e85620dab715553de0a6cb2fa605989d84cf52816b523bbdc323a47949/body/args/0/then/name",
+          "startByte": 254
+        }
+      ],
+      "minimalSourceRelinkExactProgramDigest": false,
+      "minimalSourceRelinkAlphaEquivalent": true,
+      "minimalSourceIdentityRelocations": 1,
+      "independentDriverSha256": "934c2536ec93687a38660356b7b36824987e0069f577cb55eb2ed6eb054cef03",
+      "actualIndependentExecution": {
+        "original": {
+          "compiled": true,
+          "executed": true,
+          "checks": 900,
+          "failures": 420,
+          "sourcePins": {
+            "documents/DocumentLocation.java": "e1ccc541392e22465910bf63201d9e6d1aad61f86459735382fe8ba4b08b84d6",
+            "documents/DocumentViewer.java": "a4a22cbb5aafaaf42a44e3128b19d6375bb50e6ab11a96da491fd7bbb403a575"
+          }
+        },
+        "nativeCandidate": {
+          "compiled": true,
+          "executed": true,
+          "checks": 900,
+          "failures": 0,
+          "sourcePins": {
+            "documents/DocumentLocation.java": "441523729e8534251d696cfb55ef60938400d2bf75d977a93186d13269368107",
+            "documents/DocumentViewer.java": "a4a22cbb5aafaaf42a44e3128b19d6375bb50e6ab11a96da491fd7bbb403a575"
+          }
+        }
+      },
+      "actualEvidenceSha256": "94fdcc4dd55437e4c61f938ba9528075ecc57a28c881d54b80b041de94b87ae0"
+    }
+  },
+  "actualIndependentChecks": 932,
+  "actualOriginalFailures": 438,
+  "actualCandidateFailures": 0,
+  "actualDataflowRegression": {
+    "workspace": {
+      "actualIndependentExecution": {
+        "original": {
+          "compiled": true,
+          "executed": true,
+          "checks": 1350,
+          "failures": 630,
+          "sourcePins": {
+            "routing/WorkspaceDestination.java": "bf61a3681e017c2e91406d6b6dd7ab3d83d37790224cd687789aeb83604b7640",
+            "view/WorkspaceView.java": "a31e3683f00f5d0ec9d5ed38e6a1341cab9160d04f3c938b7180c8c696e380f5",
+            "storage/WorkspaceHistory.java": "1da52fa92ae6a836344e6fea0d33764a5640ae57caa230dc77be4bb3e5b5ef6a"
+          }
+        },
+        "nativeCandidate": {
+          "compiled": true,
+          "executed": true,
+          "checks": 1350,
+          "failures": 0,
+          "sourcePins": {
+            "routing/WorkspaceDestination.java": "726ef1abfaf35847243a79c577d57b0c03ed916a09a568c5f3540e09e5a536f0",
+            "view/WorkspaceView.java": "a31e3683f00f5d0ec9d5ed38e6a1341cab9160d04f3c938b7180c8c696e380f5",
+            "storage/WorkspaceHistory.java": "1da52fa92ae6a836344e6fea0d33764a5640ae57caa230dc77be4bb3e5b5ef6a"
+          }
+        }
+      },
+      "sourceTokenPatches": [
+        {
+          "after": "requested",
+          "before": "fallback",
+          "endByte": 168,
+          "semanticFieldPath": "/functions/java_aeaa09aeaf03577c20cd3ec065a841d48cd8e0dbbba128ac74f22f665f782552/body/then/name",
+          "startByte": 160
+        }
+      ]
+    },
+    "archive": {
+      "actualIndependentExecution": {
+        "original": {
+          "compiled": true,
+          "executed": true,
+          "checks": 450,
+          "failures": 420,
+          "sourcePins": {
+            "archive/ArchiveSelection.java": "4365dcf60b70373b4224c8a06c57fe6e1e5da66a048d8d859df6c7a6f9f53e23",
+            "reader/ArchiveReader.java": "116b0c5ce22605479028bf7ae0f792637a143c745eefe3c6f3045d0ac2e46201"
+          }
+        },
+        "nativeCandidate": {
+          "compiled": true,
+          "executed": true,
+          "checks": 450,
+          "failures": 0,
+          "sourcePins": {
+            "archive/ArchiveSelection.java": "75d67ac2f943b4e1701afe9756d8bbebfa4123b42a0872d9d55284dcb6e06180",
+            "reader/ArchiveReader.java": "116b0c5ce22605479028bf7ae0f792637a143c745eefe3c6f3045d0ac2e46201"
+          }
+        }
+      },
+      "sourceTokenPatches": [
+        {
+          "after": "chosen",
+          "before": "stale",
+          "endByte": 129,
+          "semanticFieldPath": "/functions/java_5a61c51121b112e0154817d459a2d6258a9523b9c5c69c0cf5130504e93ade32/body/name",
+          "startByte": 124
+        }
+      ]
+    }
+  },
+  "actualLogicalRegression": {
+    "biconditional": {
+      "original": {
+        "compiled": true,
+        "executed": true,
+        "checks": 777,
+        "failures": 6,
+        "sourcePins": {
+          "allocation/AllocationBoundary.java": "7f10dbc22b0fbd86eb7dafc82f101baa9684b5bc8eb44f945fe15cd9a863a251",
+          "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32",
+          "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56"
+        }
+      },
+      "nativeCandidate": {
+        "compiled": true,
+        "executed": true,
+        "checks": 777,
+        "failures": 0,
+        "sourcePins": {
+          "allocation/AllocationBoundary.java": "959236c8a9a05d1fa918805c126f5d5349032d9f7f01846f3f729732adac80a8",
+          "ui/AllocationStatus.java": "00bd776bb550c84815d269b49f62cd6ea36172cf3d6d982399f3d378939f2b32",
+          "service/AllocationDispatch.java": "713037d2e06015b5478c1fd5eea173673e3803fb394c8bcb0df0e8bd86c2aa56"
+        }
+      }
+    },
+    "unless": {
+      "original": {
+        "compiled": true,
+        "executed": true,
+        "checks": 4,
+        "failures": 2,
+        "sourcePins": {
+          "telemetry/TelemetryState.java": "f3199779124fa87ff70271ba349cf5eb29fdcaac52149689f28e7d2c9468a19c"
+        }
+      },
+      "nativeCandidate": {
+        "compiled": true,
+        "executed": true,
+        "checks": 4,
+        "failures": 0,
+        "sourcePins": {
+          "telemetry/TelemetryState.java": "13143cd25f46e001673216d2235d60c34c40860d20b523300efbcdcda375b0f0"
+        }
+      }
+    },
+    "necessaryOnly": "objective-repair-not-supported"
+  },
+  "actualDataflowRegressionEvidenceSha256": "6172c7ca0e95c9db3153398192f00fcc5e6d26d949e5b84a2b5b95a3979b9aaa",
+  "actualLogicalRegressionEvidenceSha256": "acd46ed5d5d339e1c44560bb6659dda3d686576b21afa5b2c0173ec38b8e3fa8",
+  "actualRetainedWork": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "sourceFilesUnchanged": true,
+    "checks": 7,
+    "actualEvidenceSha256": "a329d6d5ff8f357bb9908119cdf8aba4d4bb0cd355bd1d97441fe94602157709"
+  },
+  "developmentAuthored": [
+    "Generic transient token provenance stripped before canonical native program execution",
+    "Source span verification, exact relinking or complete signature-based alpha relocation, fallback to full existing emitter",
+    "Independent source and compiler test fixtures"
+  ],
+  "controlGenerated": [
+    "Original semantic corrections, exact source token patches, separately relinked intended behavior",
+    "Two operator tokens and one source parameter reference in independently expressed objectives"
+  ],
+  "independentDriversNotProvidedToNative": true,
+  "originalFixturesDevelopmentAuthored": true,
+  "generalEngineeringQualified": false,
+  "androidDeviceExecuted": false,
+  "limits": [
+    "Supported original typed Java syntax only",
+    "Only directly mapped source primitive token changes are minimized; unsupported or changed parse falls back to original full-body emission",
+    "Not arbitrary repository repair or professional application design qualification"
+  ],
+  "actualNativeFullTestsPassed": 233,
+  "actualNativeFullTestsIgnored": 4,
+  "actualRetainedWorkLocalizedPreview": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "sourceFilesUnchanged": true,
+    "checks": 8,
+    "actualEvidenceSha256": "07b893738e1d05d88de38d63d45cace6794733263de9a3f9281b14b9af85c9aa",
+    "sourceTokenChangePresented": true,
+    "exactRelinkEvidencePresented": true,
+    "publicationNotImplied": true
+  },
+  "actualAndroidSourceCompilerWithLocalizedPreview": {
+    "compiledClasses": 937,
+    "compiledFlatMembers": 29,
+    "gitCommit": "2fe36bc37229732ed19f15b11d86d309064f9721",
+    "installed": false,
+    "javaCompiler": "javac 25.0.5.1",
+    "javaFiles": 237,
+    "resourceCompiler": "Android Asset Packaging Tool (aapt) 2.20-15978811",
+    "resourceFiles": 29,
+    "signed": false,
+    "sourceTreeSha256": "b392d08bf67db9d526883c88d5b3271fa282199ece985bc12dff132b54043038",
+    "wp09JavaAdapters": 38,
+    "actualEvidenceSha256": "ae087fbb08135cc440bdbb1003079c7685fe63257963750e806780a52a7b5551"
+  }
+}

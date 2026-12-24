@@ -35,6 +35,22 @@ struct Unit<'source>{path:String,sha:String,source:&'source str,namespace:Value,
 struct Method{unit:usize,owner:String,name:String,id:String,signature:Option<Signature>,source_id:String,byte:usize}
 #[derive(Clone)]struct Expression{ty:Ty,code:Value}
 impl Expression{fn new(ty:Ty,code:Value)->Self{Self{ty,code}}fn expect(self,ty:Ty)->Result<Value,String>{if self.ty!=ty{Err("E_TYPE: Java source value type mismatch".into())}else{Ok(self.code)}}}
+// Transient lowering provenance is removed before the canonical WP09
+// program is committed. It binds exact source tokens to semantic node paths
+// without changing the existing program identity or execution semantics.
+fn mark_token(code:&mut Value,kind:&str,start:usize,end:usize){
+ if let Some(node)=code.as_object_mut(){node.insert("$controlSourceToken".into(),json!({"kind":kind,"startByte":start,"endByte":end}));}
+}
+fn collect_token_sites(code:&mut Value,path:&str,sites:&mut BTreeMap<String,Value>){
+ match code{
+  Value::Object(node)=>{
+   if let Some(site)=node.remove("$controlSourceToken"){sites.insert(path.to_owned(),site);}
+   for (key,value)in node{let key=key.replace('~',"~0").replace('/',"~1");collect_token_sites(value,&format!("{path}/{key}"),sites);}
+  },
+  Value::Array(values)=>for(i,value)in values.iter_mut().enumerate(){collect_token_sites(value,&format!("{path}/{i}"),sites);},
+  _=>{}
+ }
+}
 fn literal(ty:Ty,value:Value)->Expression{Expression::new(ty,json!({"op":"const","value":value}))}
 fn string_literal(raw:&str)->Result<String,String>{
     if !raw.starts_with('"')||!raw.ends_with('"')||raw.starts_with("\"\"\"")||raw.contains("\\u"){return Err(UNSUPPORTED.into());}
@@ -117,10 +133,11 @@ impl<'a> Parser<'a>{
         else if self.take("+"){let v=self.primary(env,depth+1)?.expect(Ty::Int)?;Expression::new(Ty::Int,v)}
         else if let Some(n)=self.digits()?{literal(Ty::Int,json!(i32::try_from(n).map_err(|_|"E_TYPE: Java Int literal range")?))}
         else if self.take("("){let value=self.expr(env,0,depth+1)?;self.must(")")?;value}
-        else if self.take("true"){literal(Ty::Bool,json!(true))}else if self.take("false"){literal(Ty::Bool,json!(false))}
+        else if self.take("true"){let mut value=literal(Ty::Bool,json!(true));let token=&self.tokens[self.at-1];mark_token(&mut value.code,"boolean-literal",token.byte,token.end);value}
+        else if self.take("false"){let mut value=literal(Ty::Bool,json!(false));let token=&self.tokens[self.at-1];mark_token(&mut value.code,"boolean-literal",token.byte,token.end);value}
         else if self.peek()=="<literal>"{let token=&self.tokens[self.at];let text=string_literal(&self.unit().source[token.byte..token.end])?;self.at+=1;literal(Ty::String,json!(text))}
         else{
-            let first=self.word()?;if let Some(v)=env.get(&first){v.clone()}else{
+            let first=self.word()?;if let Some(v)=env.get(&first){let mut value=v.clone();let token=&self.tokens[self.at-1];mark_token(&mut value.code,"lexical-reference",token.byte,token.end);value}else{
                 let mut callee=first;while self.take("."){callee.push('.');callee.push_str(&self.word()?);}
                 if self.peek()!="("{return Err(format!("E_SCOPE: unbound Java value {callee}"));}
                 let args=self.arguments(env,depth+1)?;self.resolve_call(&callee,args)?
@@ -145,7 +162,7 @@ impl<'a> Parser<'a>{
                 else if self.take("<"){("lt",4)}else if self.take(">"){("gt",4)}
                 else if self.take("+"){("add",5)}else if self.take("-"){("sub",5)}
                 else if self.take("*"){("mul",6)}else if self.take("/"){("div",6)}else if self.take("%"){("rem",6)}else{break};
-            if precedence<min{self.at=save;break;}let right=self.expr(env,precedence+1,depth+1)?;
+            if precedence<min{self.at=save;break;}let operator_end=self.at;let right=self.expr(env,precedence+1,depth+1)?;
             left=match op{
                 "add" if left.ty==Ty::String&&right.ty==Ty::String=>Expression::new(Ty::String,json!({"op":"concat","args":[left.code,right.code]})),
                 "eq"|"ne"=>{let ty=left.ty;if !matches!(ty,Ty::Bool|Ty::Int){return Err(UNSUPPORTED.into());}Expression::new(Ty::Bool,json!({"op":"compare","operator":op,"args":[left.code,right.expect(ty)?]}))},
@@ -155,6 +172,8 @@ impl<'a> Parser<'a>{
                 "add"|"sub"|"mul"|"div"=>{let a=left.expect(Ty::Int)?;let b=right.expect(Ty::Int)?;let id=self.unique()?;Expression::new(Ty::Int,wrap_int(int(op,a,b),&id))},
                 _=>return Err(UNSUPPORTED.into())
             };
+            let kind=match op{"eq"|"ne"|"lt"|"le"|"gt"|"ge"=>Some("comparison-operator"),"and"|"or"=>Some("boolean-connective"),_=>None};
+            if let Some(kind)=kind{mark_token(&mut left.code,kind,self.tokens[save].byte,self.tokens[operator_end-1].end);}
         }
         if min==0&&self.take("?"){let condition=left.expect(Ty::Bool)?;let yes=self.expr(env,0,depth+1)?;self.must(":")?;let no=self.expr(env,0,depth+1)?;
             let ty=yes.ty;left=Expression::new(ty,json!({"op":"if","condition":condition,"then":yes.code,"else":no.expect(ty)?}));}
@@ -220,7 +239,7 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     manifest.sort_by_key(|r|r["path"].as_str().unwrap_or("").to_owned());
     let mut targets=methods.iter().enumerate().filter(|(_,m)|units[m.unit].path==path&&m.owner==owner&&m.name==name&&m.signature.as_ref().is_some_and(|sig|sig.params.iter().map(|(_,ty)|*ty).eq(types.iter().copied())));
     let (root,root_method)=targets.next().ok_or("E_DEPENDENCY: exact original Java value entry not admitted")?;if targets.next().is_some(){return Err("E_SCOPE: ambiguous original Java entry".into());}
-    let mut pending=BTreeSet::from([root]);let mut compiled=BTreeMap::new();let mut reached=vec![];let mut paths=BTreeSet::new();let mut reached_syntax=BTreeMap::<usize,Vec<Token>>::new();
+    let mut pending=BTreeSet::from([root]);let mut root_sites=BTreeMap::new();let mut compiled=BTreeMap::new();let mut reached=vec![];let mut paths=BTreeSet::new();let mut reached_syntax=BTreeMap::<usize,Vec<Token>>::new();
     while let Some(index)=pending.pop_first(){
         let m=&methods[index];if compiled.contains_key(&m.id){continue;}let sig=m.signature.as_ref().ok_or(UNSUPPORTED)?;let u=&units[m.unit];
         if !check_string_scope(u,&units){return Err("E_SCOPE: Java String type ownership not established".into());}
@@ -232,7 +251,8 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         }
         let t=&reached_syntax[&m.unit];if t.get(sig.body).is_none_or(|v|v.word!="{")||t.get(sig.end).is_none_or(|v|v.word!="}"){return Err("E_INVARIANT: Java source span changed during linkage".into());}
         let mut parser=Parser{units:&units,methods:&methods,tokens:t,current:index,at:sig.body+1,end:sig.end,pending:&mut pending,serial:0,cancel};
-        let body=parser.sequence(env,sig.result,0)?;if parser.at!=sig.end{return Err("E_UNSUPPORTED: unparsed Java method statements".into());}
+        let mut body=parser.sequence(env,sig.result,0)?;if parser.at!=sig.end{return Err("E_UNSUPPORTED: unparsed Java method statements".into());}
+        let mut sites=BTreeMap::new();collect_token_sites(&mut body,&format!("/functions/{}/body",m.id.replace('~',"~0").replace('/',"~1")),&mut sites);if index==root{root_sites=sites;}
         compiled.insert(m.id.clone(),json!({"parameters":(0..sig.params.len()).map(|i|format!("arg{i}")).collect::<Vec<_>>(),"body":body}));paths.insert(m.unit);
         reached.push(json!({"path":u.path,"sourceSha256":u.sha,"symbol":m.name,"type":m.owner,"sourceSymbol":m.source_id,"qualifiedSymbol":m.id,"definitionStartByte":m.byte,"parameterTypes":sig.params.iter().map(|(_,t)|t.name()).collect::<Vec<_>>(),"returnType":sig.result.name() }));
     }
@@ -245,7 +265,7 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let program_digest=digest("control.engineering.source",&program)?;
     Ok(json!({"schema":"asterion.control.repository-semantics/1","state":"linked","repositoryId":repo,"revision":revision,"entry":entry,
         "snapshotDigest":snapshot_id,"closureDigest":closure_id,"programDigest":program_digest,"sourceUnits":manifest,"sourceClosure":closure,"resolvedSymbols":reached,
-        "program":program,"semantics":semantics,"originalEntryBinding":{"sourcePath":path,"sourceSha256":u.sha,"entry":name,"type":owner,"parameters":parameters,"returnType":sig.result.name(),"returnProjection":{"shape":match sig.result{Ty::String=>json!({"kind":"string"}),Ty::Bool=>json!({"kind":"boolean"}),Ty::Int=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX})}},"signature":{"type":owner,"symbol":name,"parameters":parameters,"returnType":sig.result.name()},"bodyStartByte":t[sig.body].byte,"bodyEndByte":t[sig.end].end},
+        "program":program,"semantics":semantics,"originalEntryBinding":{"sourcePath":path,"sourceSha256":u.sha,"entry":name,"type":owner,"parameters":parameters,"returnType":sig.result.name(),"returnProjection":{"shape":match sig.result{Ty::String=>json!({"kind":"string"}),Ty::Bool=>json!({"kind":"boolean"}),Ty::Int=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX})}},"signature":{"type":owner,"symbol":name,"parameters":parameters,"returnType":sig.result.name()},"sourceTokenSites":root_sites,"bodyStartByte":t[sig.body].byte,"bodyEndByte":t[sig.end].end},
         "parserAuthority":"native exact original Java lexical source; typed pure string, boolean and exact JVM int expressions, lexical static calls, immutable locals and conditional returns",
         "ambientModuleCodeExecuted":false,"publicationAuthorized":false,"generalRepositoryComprehension":false,"runtimeEquivalenceEstablished":false}))
 }
@@ -327,6 +347,63 @@ impl<'a> Emitter<'a>{
             _=>{let expr=self.expr(node,&env,depth+1)?.expect(result)?;out.push_str(&format!("{indent}return {expr};\n"));Ok(())}
         }
     }
+}
+fn scalar_differences(before:&Value,after:&Value,path:&str,out:&mut Vec<(String,Value,Value)>)->bool{
+ if before==after{return true;}
+ match(before,after){
+  (Value::Object(a),Value::Object(b))if a.len()==b.len()&&a.keys().eq(b.keys())=>a.iter().all(|(k,v)|scalar_differences(v,&b[k],&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),out)),
+  (Value::Array(a),Value::Array(b))if a.len()==b.len()=>a.iter().zip(b).enumerate().all(|(i,(a,b))|scalar_differences(a,b,&format!("{path}/{i}"),out)),
+  (a,b)if !a.is_array()&&!a.is_object()&&!b.is_array()&&!b.is_object()=>{out.push((path.to_owned(),a.clone(),b.clone()));true},
+  _=>false
+ }
+}
+fn comparison_token(v:&Value)->Option<&'static str>{match v.as_str()?{"eq"=>Some("=="),"ne"=>Some("!="),"lt"=>Some("<"),"le"=>Some("<="),"gt"=>Some(">"),"ge"=>Some(">="),_=>None}}
+fn connective_token(v:&Value)->Option<&'static str>{match v.as_str()?{"and"=>Some("&&"),"or"=>Some("||"),_=>None}}
+fn boolean_token(v:&Value)->Option<&'static str>{Some(if v.as_bool()?{"true"}else{"false"})}
+/// Invert exact lowered semantic scalar edits back to original source token
+/// sites. The caller must independently relink and check identical intended
+/// program digest; a changed parse or absent span falls back to full emission.
+pub(crate) fn emit_minimal(binding:&Value,source:&str,program:&Value,original:&Value)->Result<Option<Value>,String>{
+ let sha=asterion_store::persistence::hash(source.as_bytes());if binding["sourceSha256"]!=sha{return Err("E_REVISION: original Java source changed before token reconstruction".into());}
+ let Some(sites)=binding["sourceTokenSites"].as_object()else{return Ok(None);};
+ let mut differences=vec![];if !scalar_differences(&original["program"],program,"",&mut differences)||differences.is_empty(){return Ok(None);}
+ let Some(root)=original["program"]["body"]["name"].as_str()else{return Ok(None);};
+ let Some(parameters)=original["program"]["functions"][root]["parameters"].as_array()else{return Ok(None);};
+ let Some(declared)=binding["parameters"].as_array().filter(|v|v.len()==parameters.len())else{return Ok(None);};
+ let mut parameter_names=BTreeMap::new();
+ for (internal,source)in parameters.iter().zip(declared){
+  let Some((id,(name,ty)))=internal.as_str().zip(source["name"].as_str().zip(source["type"].as_str()))else{return Ok(None);};
+  parameter_names.insert(id,(name,ty));
+ }
+ let start=binding["bodyStartByte"].as_u64().unwrap_or(u64::MAX)as usize;let end=binding["bodyEndByte"].as_u64().unwrap_or(0)as usize;
+ let mut patches=vec![];
+ for (path,before,after) in differences{
+  let Some((node,field))=path.rsplit_once('/')else{return Ok(None);};
+  let Some(site)=sites.get(node)else{return Ok(None);};
+  let tokens=match (site["kind"].as_str(),field){
+   (Some("comparison-operator"),"operator")=>comparison_token(&before).zip(comparison_token(&after)),
+   (Some("boolean-connective"),"op")=>connective_token(&before).zip(connective_token(&after)),
+   (Some("boolean-literal"),"value")=>boolean_token(&before).zip(boolean_token(&after)),
+   (Some("lexical-reference"),"name")=>before.as_str().and_then(|b|parameter_names.get(b)).zip(after.as_str().and_then(|a|parameter_names.get(a))).filter(|((_,b),(_,a))|b==a).map(|((b,_),(a,_))|(*b,*a)),
+   _=>None
+  };
+  let Some((before_token,after_token))=tokens else{return Ok(None);};
+  let a=site["startByte"].as_u64().unwrap_or(u64::MAX)as usize;let b=site["endByte"].as_u64().unwrap_or(0)as usize;
+  if a<start||b>end||a>=b||source.get(a..b)!=Some(before_token){return Ok(None);}
+  patches.push((a,b,before_token.to_owned(),after_token.to_owned(),path));
+ }
+ patches.sort_by_key(|r|r.0);
+ // A lowering may duplicate a source expression; conflicting or overlapping
+ // sites are not sufficient evidence for an unambiguous textual patch.
+ if patches.windows(2).any(|p|p[0].1>p[1].0){return Ok(None);}
+ let first=patches.first().unwrap().0;let last=patches.last().unwrap().1;
+ let mut segment=source[first..last].to_owned();for (a,b,_,after,_) in patches.iter().rev(){segment.replace_range(a-first..b-first,after);}
+ let replacement=format!("{}{}{}",&source[..first],segment,&source[last..]);
+ let token_patches=patches.iter().map(|(a,b,before,after,path)|json!({"startByte":a,"endByte":b,"before":before,"after":after,"semanticFieldPath":path})).collect::<Vec<_>>();
+ Ok(Some(json!({"state":"source-proposed","language":"java","sourcePath":binding["sourcePath"],"entry":binding["entry"],"beforeSha256":sha,
+  "afterSha256":asterion_store::persistence::hash(replacement.as_bytes()),"replacementSource":replacement,"patch":{"startByte":first,"endByte":last,"before":&source[first..last],"after":segment},"sourceTokenPatches":token_patches,"minimalSourceTokenEdits":true,
+  "nativeAuthoredSource":true,"helperInsertion":null,"programDigest":digest("control.engineering.source",program)?,"retainedSignature":binding["signature"],"importsAdded":false,"written":false,"publicationAuthorized":false,
+  "verificationRequired":["exact intended program digest after source relinking","independent behavioral replay","original downstream source retention"],"generalJavaEngineeringQualified":false})))
 }
 pub(crate) fn emit(binding:&Value,source:&str,program:&Value,original:&Value,entry:&Value)->Result<Value,String>{
     let sha=asterion_store::persistence::hash(source.as_bytes());if binding["sourceSha256"]!=sha{return Err("E_REVISION: original Java source changed before reconstruction".into());}
@@ -460,5 +537,25 @@ pub(crate) fn contracts(source:&str,path:&str,entry:&Value,binding:&Value,memory
    assert_eq!(native["result"],a.wrapping_add(b).wrapping_mul(3).wrapping_sub(a));
   }
   assert!(validate_input(&linked["originalEntryBinding"],&json!({"a":2147483648i64,"b":0})).is_err());
+ }
+}
+
+#[cfg(test)]mod source_token_patch_tests{
+ use super::*;
+ #[test]fn token_provenance_preserves_source_and_relinks_exact_semantic_edit(){
+  let c=AtomicBool::new(false);
+  let source="public final class Gate { public static boolean allowed(boolean a, boolean b, boolean c) { /* raw || */ return a || b || c; } }";
+  let snapshot=json!({"repositoryId":"owner/source-fidelity","revision":"source","files":[{"path":"Gate.java","source":source}]});
+  let entry=json!({"language":"java","path":"Gate.java","type":"Gate","symbol":"allowed","parameterTypes":["boolean","boolean","boolean"]});
+  let linked=import(&json!({"snapshot":snapshot,"entry":entry,"grant":{"memoryBytes":64<<20}}),&c).unwrap();
+  let mut changed=linked["program"].clone();let id=changed["body"]["name"].as_str().unwrap().to_owned();
+  changed["functions"][&id]["body"]["op"]=json!("and");changed["functions"][&id]["body"]["items"][0]["op"]=json!("and");
+  let proposed=emit_minimal(&linked["originalEntryBinding"],source,&changed,&linked).unwrap().unwrap();
+  assert_eq!(proposed["replacementSource"],source.replace("a || b || c","a && b && c"));
+  assert_eq!(proposed["sourceTokenPatches"].as_array().unwrap().len(),2);
+  assert!(!changed.to_string().contains("$controlSourceToken"));
+  let revised=json!({"repositoryId":"owner/source-fidelity","revision":"revised","files":[{"path":"Gate.java","source":proposed["replacementSource"]}]});
+  let relink=import(&json!({"snapshot":revised,"entry":entry,"grant":{"memoryBytes":64<<20}}),&c).unwrap();
+  assert_eq!(relink["program"],changed);
  }
 }

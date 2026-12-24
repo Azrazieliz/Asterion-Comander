@@ -858,7 +858,9 @@ public final class ControlRepositoryAcquisitionJniTest {
         check("documents/DocumentDestination.java".equals(candidate.optString("sourcePath"))&&edits.length()==1&&"var".equals(edits.getJSONObject(0).optString("sourceNodeOperation")),"Native source reference correction not discovered: "+edits);
         check(!result.getBoolean("originalSnapshotModified")&&!result.getBoolean("publicationAuthorized"),"Original document source candidate over-authorized");
         check(candidate.optString("replacementSource").contains("requested")&&candidate.optString("replacementSource").contains("previous"),"Candidate lost typed input field identities");
-        check(ControlCognitivePresentation.repositoryRepairPreview(result,1024).contains("Native source discovery examined 2"),"Actual native dataflow repair not presented");
+        String preview=ControlCognitivePresentation.repositoryRepairPreview(result,1024);
+        check(preview.contains("Native source discovery examined 2"),"Actual native dataflow repair not presented");
+        check(preview.contains("Localized source edits: 1")&&preview.contains("previous → requested")&&preview.contains("original objective")&&preview.contains("No original files were published."),"Exact original token correction and review boundary not presented: "+preview);
         JSONObject visible=new JSONObject().put("tasks",new JSONArray().put(task));ElysiumInitiative.Proposal initiative=ElysiumInitiative.select(visible,null,false);
         check(initiative!=null&&initiative.current(visible)&&initiative.title().contains("candidate correction"),"Elysium did not recognize the original dataflow correction");
     }
