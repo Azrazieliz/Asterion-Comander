@@ -904,7 +904,16 @@ pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,Stri
 // Retract exactly the selected base. Recompute the closure so no inference
 // retains its proof via the replaced premise or loses a sibling premise.
 pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
-    if let Some(id)=s.meaning["supersedesFact"].as_str(){
+    if let Some(event)=s.meaning["eventCorrection"]["event"].as_str(){
+        let revision=&s.meaning["eventCorrection"];
+        let rows=revision["priorFacts"].as_array().ok_or("E_REVISION: event correction target facts")?;
+        let ids=rows.iter().filter_map(|r|r["id"].as_str()).collect::<BTreeSet<_>>();
+        if ids.len()!=rows.len()||ids.is_empty()||!s.discourse["focus"].as_array().is_some_and(|a|a.iter().any(|v|v["predicate"]=="event_relation"&&v["arguments"][0]==event)){return Err("E_REVISION: event correction requires original focused source".into());}
+        for row in rows{if !s.knowledge.bases.iter().any(|f|Some(f.id.as_str())==row["id"].as_str()&&json!(f.atom)==row["atom"]&&json!(f.sources)==row["sources"]&&f.valid.contains(s.time)){return Err("E_REVISION: event correction source changed".into());}}
+        let mut bases=s.knowledge.bases.iter().filter(|f|!ids.contains(f.id.as_str())).cloned().collect::<Vec<_>>();bases.extend(add);
+        s.knowledge=ReasonState::new(bases,s.knowledge.rules.clone())?;
+        s.revision_receipt=json!({"supersededEvent":event,"replacedFacts":ids.len(),"originalSources":revision["originalSources"],"replacementSource":s.source,"siblingFactsPreserved":true});
+    }else if let Some(id)=s.meaning["supersedesFact"].as_str(){
         let mut bases=s.knowledge.bases.clone();
         let Some(i)=bases.iter().position(|f|f.id==id)else{return Err("E_REVISION: correction target changed".into());};
         bases.remove(i);bases.extend(add);

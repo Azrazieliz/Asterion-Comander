@@ -130,12 +130,35 @@ fn derive_with_mode(s:&Interaction,model:&control_language_structure::StructureM
   out.push(json!({"meaning":meaning,"sourceRoles":{"subjectSpan":ap,"predicateSpan":verb["byteSpan"],"objectSpan":bp,"originalPredicate":surface,"negative":negative,"explicitCorrection":correction},"lexicalEvidence":evidence,"structureRank":rank,"sourceTokensCovered":covered,"knownPredicateInConversation":known,"completeSourceCoverage":true}));
  }Ok(out)
 }
+/// Identify one explicitly focused event for revision. A shared
+/// subject, object, predicate and at least one further retained role
+/// distinguish changing an attribute from inventing a separate event.
+fn prior_event_revision(s:&Interaction,lemma:&str,roles:&[Value])->Option<Value>{
+ let ids=s.discourse["focus"].as_array()?.iter().filter(|a|a["predicate"]=="event_relation"&&a["arguments"][1]==lemma).filter_map(|a|a["arguments"][0].as_str()).collect::<BTreeSet<_>>();
+ let mut candidates=vec![];
+ for id in ids{
+  let event=s.knowledge.bases.iter().filter(|f|f.valid.contains(s.time)&&f.atom.arguments.first().and_then(Value::as_str)==Some(id)&&matches!(f.atom.predicate.as_str(),"event_relation"|"event_argument"|"event_grammatical_tense"|"event_source_statement")).collect::<Vec<_>>();
+  let relation=event.iter().find(|f|f.atom.predicate=="event_relation")?;
+  let previous=event.iter().filter(|f|f.atom.predicate=="event_argument").filter_map(|f|Some((f.atom.arguments.get(1)?.as_str()?,f.atom.arguments.get(2)?.clone()))).collect::<BTreeMap<_,_>>();
+  if event.len()<4||!event.iter().all(|f|f.sources==relation.sources){continue;}
+  let terms=roles.iter().filter_map(|r|Some((r["role"].as_str()?,r["value"].clone()))).collect::<BTreeMap<_,_>>();
+  if previous.get("subject")!=terms.get("subject")||previous.get("object")!=terms.get("object")||terms.iter().any(|(r,_)|!previous.contains_key(r)){continue;}
+  let shared=terms.iter().filter(|(k,v)|previous.get(*k)==Some(*v)).count();
+  if shared<3||shared>=terms.len(){continue;}
+  let projection=Atom{predicate:lemma.into(),arguments:vec![previous.get("subject")?.clone(),previous.get("object")?.clone()],negative:false};
+  let mut old=event.iter().map(|f|json!({"id":f.id,"atom":f.atom,"sources":f.sources})).collect::<Vec<_>>();
+  for f in &s.knowledge.bases{if f.atom==projection&&f.sources==relation.sources&&f.valid.contains(s.time){old.push(json!({"id":f.id,"atom":f.atom,"sources":f.sources}));}}
+  candidates.push(json!({"event":id,"originalSources":relation.sources,"priorFacts":old,"sharedRoles":shared}));
+ }
+ if let [revision]=candidates.as_slice(){Some(revision.clone())}else{None}
+}
 /// Preserve an event's independently stated roles instead of flattening
 /// multi-argument language into unrelated binary facts. Each event identity
 /// comes from the original utterance and predicate span, not a domain schema.
 fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
  let ask=s.text.trim_end().ends_with('?');
- if correction_requested(s){return Ok(vec![]);}
+ let correction=correction_requested(s);if correction&&ask{return Ok(vec![]);}
+ let mut correction_marker=false;
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
  let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
  let Some(verb)=nodes.iter().find(|n|n["id"].as_u64()==Some(root)&&n["head"]==0&&n["partOfSpeech"]=="VERB")else{return Ok(vec![]);};
@@ -147,6 +170,9 @@ fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,
   let Some(id)=child["id"].as_u64()else{return Ok(vec![]);};let rel=child["relation"].as_str().unwrap_or("");
   let surface=child["surface"].as_str().unwrap_or("").to_lowercase();
   let primary=rel.split(':').next().unwrap_or("");
+  if correction&&!correction_marker&&matches!(primary,"advmod"|"discourse")&&matches!(surface.as_str(),"actually"|"rather"|"no"|"correction")&&child["byteSpan"][0].as_u64().and_then(|v|s.text.get(..v as usize)).is_some_and(|v|v.trim().is_empty()){
+   correction_marker=true;covered.insert(id);for n in nodes.iter().filter(|n|n["head"].as_u64()==Some(id)){if n["relation"]!="punct"{return Ok(vec![]);}if let Some(token)=n["id"].as_u64(){covered.insert(token);}}continue;
+  }
   if primary=="punct"||primary=="aux"&&matches!(surface.as_str(),"do"|"does"|"did"){if surface=="did"{tense=Some("past");}else if matches!(surface.as_str(),"do"|"does"){tense=Some("present");}covered.insert(id);continue;}
   // Negated events, modifiers with unknown scope and passive-role
   // alternatives are not silently reduced to an affirmative event.
@@ -188,7 +214,7 @@ fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,
  // Use this richer representation for truly multi-role utterances, or
  // questions targeting a previously structured event. Binary predicates
  // remain ordinary open-dialogue facts and queries.
- if !has("subject")||ask&&variable_count!=1||!ask&&variable_count!=0{return Ok(vec![]);}
+ if !has("subject")||ask&&variable_count!=1||!ask&&variable_count!=0||correction&&!correction_marker{return Ok(vec![]);}
  let Some(surface)=verb["surface"].as_str()else{return Ok(vec![]);};let mut out=vec![];
  for lexical in lex.verbs(model,surface,memory,cancel)?{
   let lemma=lexical["lemma"].as_str().unwrap_or("");
@@ -223,7 +249,9 @@ fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,
   }
   if atoms.iter().any(|a|a.validate(!ask).is_err()){continue;}
   let spans=|role:&str|roles.iter().find(|r|r["role"]==role).map(|r|r["sourceSpan"].clone()).unwrap_or(Value::Null);
-  out.push(json!({"meaning":{"act":if ask{"query"}else{"assert"},"atoms":atoms,"composition":SCHEMA,"openEventFrame":{"predicate":lemma,"roles":roles,"event":event,"grammaticalTense":tense,"retrieveAttributedEvent":narrative}},
+  let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":atoms,"composition":SCHEMA,"openEventFrame":{"predicate":lemma,"roles":roles,"event":event,"grammaticalTense":tense,"retrieveAttributedEvent":narrative}});
+  if correction{let Some(revision)=prior_event_revision(s,lemma,&roles)else{continue;};meaning["eventCorrection"]=revision;}
+  out.push(json!({"meaning":meaning,
      "completeSourceCoverage":true,"sourceTokensCovered":covered,"sourceRoles":{"subjectSpan":spans("subject"),"objectSpan":spans("object"),"predicateSpan":verb["byteSpan"]},
      "lexicalEvidence":lexical,"structureRank":rank,"knownPredicateInConversation":known,"originalEventRoleCount":roles.len()}));
  }
@@ -472,7 +500,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  }
  // The same complete proposition may be reached by several structural
  // alternatives; retain its strongest (earliest) source interpretation.
- if correction_requested(s){proposals.retain(|p|p["meaning"]["supersedesFact"].is_string());}
+ if correction_requested(s){proposals.retain(|p|p["meaning"]["supersedesFact"].is_string()||p["meaning"]["eventCorrection"].is_object());}
  proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));let mut seen=BTreeSet::new();proposals.retain(|p|seen.insert(p["meaning"].to_string()));
  if proposals.is_empty(){return Ok(false);}
  // A complete, unique source-covered utterance is an ordinary attributed
@@ -481,7 +509,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  // corrections and weak lexical-only role candidates remain reviewable.
  if let [candidate]=proposals.as_slice(){
   let act=candidate["meaning"]["act"].as_str().unwrap_or("");
-  if structurally_admitted(candidate)&&matches!(act,"assert"|"query")&&!correction_requested(s)&&
+  if structurally_admitted(candidate)&&matches!(act,"assert"|"query")&&(!correction_requested(s)||candidate["meaning"]["eventCorrection"].is_object())&&
      candidate["meaning"]["supersedesFact"].is_null(){
     s.meaning=candidate["meaning"].clone();
     if act=="assert"{s.meaning["openOriginalText"]=json!(s.text);}
@@ -512,6 +540,10 @@ pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
  let yes=rows.len()==1&&s.text.trim().trim_end_matches(['.','!']).eq_ignore_ascii_case("yes");let Some(i)=(if yes{Some(0)}else{dialogue::select_option(&s.text,&labels)})else{clear(s);return Ok(false);};
  if record["digest"]!=digest("control.open-dialogue-pending",body)?||body["schema"]!=SCHEMA||body["modelRevision"]!=control_language_structure::embedded::MODEL_REVISION||body["textSha256"]!=asterion_store::persistence::hash(body["text"].as_str().unwrap_or("").as_bytes())||!body["source"].as_str().is_some_and(registered_utterance){return Err("E_EVIDENCE: open dialogue source changed".into());}
  let row=&rows[i]["candidate"];
+ if let Some(event)=row["meaning"]["eventCorrection"]["event"].as_str(){
+  let current=prior_event_revision(s,row["meaning"]["openEventFrame"]["predicate"].as_str().unwrap_or(""),row["meaning"]["openEventFrame"]["roles"].as_array().ok_or("E_EVIDENCE: restored event roles")?);
+  if current.as_ref()!=Some(&row["meaning"]["eventCorrection"])||event.is_empty(){clear(s);reject(s,"open-correction-source-changed",json!({"originalKept":true}));return Ok(true);}
+ }
  if let Some(prior)=row["meaning"]["supersedesFact"].as_str(){if !s.knowledge.bases.iter().any(|f|f.id==prior&&json!(f.atom)==row["meaning"]["openCorrectionPrior"]){clear(s);reject(s,"open-correction-source-changed",json!({"originalKept":true}));return Ok(true);}}
  s.meaning=row["meaning"].clone();s.meaning["openOriginalText"]=body["text"].clone();s.meaning["clarifiedBy"]=json!({"source":body["source"],"referenceSources":[body["source"],s.source],"originalTextSha256":body["textSha256"],"schema":SCHEMA});
  s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":row,"ownerConfirmed":true}]);s.pending=None;s.phase="interpret".into();s.answers=Value::Null;s.blocker=Value::Null;clear(s);Ok(true)
