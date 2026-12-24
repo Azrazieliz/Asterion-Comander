@@ -1,0 +1,417 @@
+{
+  "schema": "asterion.control.actual-own-source-structural-repair-assessment/1",
+  "actualNativeBuild": "build16",
+  "originalOwnerSource": "native/control-intelligence/src/cognition/engineering/behavioral_agenda.rs",
+  "actualNativeDerivedChange": {
+    "after": "{\n    (((wanted == \"any\") || (actual == wanted)) || ((actual == \"integer\") && (wanted == \"number\")))\n}",
+    "before": "{wanted==\"any\"||actual==wanted}",
+    "endByte": 1570,
+    "startByte": 1539
+  },
+  "originalObjective": [
+    {
+      "allCoveredCasesMatched": false,
+      "contract": {
+        "contract": {
+          "conditions": [
+            {
+              "operator": "eq",
+              "path": [
+                "actual"
+              ],
+              "sourceSpan": [
+                5,
+                24
+              ],
+              "value": "integer"
+            },
+            {
+              "operator": "eq",
+              "path": [
+                "wanted"
+              ],
+              "sourceSpan": [
+                29,
+                47
+              ],
+              "value": "number"
+            }
+          ],
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/behavioral_agenda.rs",
+            "symbol": "compatible"
+          },
+          "expectedOutput": true,
+          "expectedOutputOrigin": "explicit original objective consequent",
+          "independentlyAuthoredTestCases": false,
+          "originalRequirement": "When actual is \"integer\" and wanted is \"number\", compatible must return true",
+          "sourceObjectiveSha256": "856c94eb045586d07223425fffb41557fdac9e2296ba080df7985ad3073f8695",
+          "sourceSpan": [
+            0,
+            76
+          ]
+        },
+        "id": "661b5bcffcb85b335e912348ab63559880ee1473ec21d2936734b80af3278374"
+      },
+      "coveredCases": 1,
+      "fullIntendedCorrectnessEstablished": false,
+      "observedContradictions": 1
+    },
+    {
+      "allCoveredCasesMatched": true,
+      "contract": {
+        "contract": {
+          "conditions": [
+            {
+              "operator": "eq",
+              "path": [
+                "actual"
+              ],
+              "sourceSpan": [
+                83,
+                101
+              ],
+              "value": "number"
+            },
+            {
+              "operator": "eq",
+              "path": [
+                "wanted"
+              ],
+              "sourceSpan": [
+                106,
+                125
+              ],
+              "value": "integer"
+            }
+          ],
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/behavioral_agenda.rs",
+            "symbol": "compatible"
+          },
+          "expectedOutput": false,
+          "expectedOutputOrigin": "explicit original objective consequent",
+          "independentlyAuthoredTestCases": false,
+          "originalRequirement": "When actual is \"number\" and wanted is \"integer\", compatible must return false",
+          "sourceObjectiveSha256": "856c94eb045586d07223425fffb41557fdac9e2296ba080df7985ad3073f8695",
+          "sourceSpan": [
+            78,
+            155
+          ]
+        },
+        "id": "480a3bb294fdd78ab72d8a0c3bde413c36f1b4b40116e7c4beb691e69c0cd7fe"
+      },
+      "coveredCases": 1,
+      "fullIntendedCorrectnessEstablished": false,
+      "observedContradictions": 0
+    },
+    {
+      "allCoveredCasesMatched": true,
+      "contract": {
+        "contract": {
+          "conditions": [
+            {
+              "operator": "eq",
+              "path": [
+                "actual"
+              ],
+              "sourceSpan": [
+                162,
+                177
+              ],
+              "value": "any"
+            },
+            {
+              "operator": "eq",
+              "path": [
+                "wanted"
+              ],
+              "sourceSpan": [
+                182,
+                200
+              ],
+              "value": "number"
+            }
+          ],
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/behavioral_agenda.rs",
+            "symbol": "compatible"
+          },
+          "expectedOutput": false,
+          "expectedOutputOrigin": "explicit original objective consequent",
+          "independentlyAuthoredTestCases": false,
+          "originalRequirement": "When actual is \"any\" and wanted is \"number\", compatible must return false",
+          "sourceObjectiveSha256": "856c94eb045586d07223425fffb41557fdac9e2296ba080df7985ad3073f8695",
+          "sourceSpan": [
+            157,
+            230
+          ]
+        },
+        "id": "0539455c65ea33b348377fbb6f6d15f98d68eceecfd06e0df74e05e0a706aeb6"
+      },
+      "coveredCases": 1,
+      "fullIntendedCorrectnessEstablished": false,
+      "observedContradictions": 0
+    },
+    {
+      "allCoveredCasesMatched": true,
+      "contract": {
+        "contract": {
+          "conditions": [
+            {
+              "operator": "eq",
+              "path": [
+                "actual"
+              ],
+              "sourceSpan": [
+                237,
+                255
+              ],
+              "value": "string"
+            },
+            {
+              "operator": "eq",
+              "path": [
+                "wanted"
+              ],
+              "sourceSpan": [
+                260,
+                278
+              ],
+              "value": "number"
+            }
+          ],
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/behavioral_agenda.rs",
+            "symbol": "compatible"
+          },
+          "expectedOutput": false,
+          "expectedOutputOrigin": "explicit original objective consequent",
+          "independentlyAuthoredTestCases": false,
+          "originalRequirement": "When actual is \"string\" and wanted is \"number\", compatible must return false",
+          "sourceObjectiveSha256": "856c94eb045586d07223425fffb41557fdac9e2296ba080df7985ad3073f8695",
+          "sourceSpan": [
+            232,
+            308
+          ]
+        },
+        "id": "8fbb425b23b687642789d5f40b6253d7183681f538459831e153f6f33110285c"
+      },
+      "coveredCases": 1,
+      "fullIntendedCorrectnessEstablished": false,
+      "observedContradictions": 0
+    },
+    {
+      "allCoveredCasesMatched": true,
+      "contract": {
+        "contract": {
+          "conditions": [
+            {
+              "operator": "eq",
+              "path": [
+                "wanted"
+              ],
+              "sourceSpan": [
+                315,
+                330
+              ],
+              "value": "any"
+            }
+          ],
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/behavioral_agenda.rs",
+            "symbol": "compatible"
+          },
+          "expectedOutput": true,
+          "expectedOutputOrigin": "explicit original objective consequent",
+          "independentlyAuthoredTestCases": false,
+          "originalRequirement": "When wanted is \"any\", compatible must return true",
+          "sourceObjectiveSha256": "856c94eb045586d07223425fffb41557fdac9e2296ba080df7985ad3073f8695",
+          "sourceSpan": [
+            310,
+            359
+          ]
+        },
+        "id": "81aa40ff61e5d0abdc6299dbc152a781e0368f8803466c5704237f79754d9a6f"
+      },
+      "coveredCases": 17,
+      "fullIntendedCorrectnessEstablished": false,
+      "observedContradictions": 0
+    },
+    {
+      "allCoveredCasesMatched": true,
+      "contract": {
+        "contract": {
+          "conditions": [
+            {
+              "operator": "eq",
+              "path": [
+                "actual"
+              ],
+              "sourceSpan": [
+                366,
+                385
+              ],
+              "value": "integer"
+            },
+            {
+              "operator": "eq",
+              "path": [
+                "wanted"
+              ],
+              "sourceSpan": [
+                390,
+                409
+              ],
+              "value": "integer"
+            }
+          ],
+          "entry": {
+            "language": "rust",
+            "path": "native/control-intelligence/src/cognition/engineering/behavioral_agenda.rs",
+            "symbol": "compatible"
+          },
+          "expectedOutput": true,
+          "expectedOutputOrigin": "explicit original objective consequent",
+          "independentlyAuthoredTestCases": false,
+          "originalRequirement": "When actual is \"integer\" and wanted is \"integer\", compatible must return true",
+          "sourceObjectiveSha256": "856c94eb045586d07223425fffb41557fdac9e2296ba080df7985ad3073f8695",
+          "sourceSpan": [
+            361,
+            438
+          ]
+        },
+        "id": "2856231ce1040ad7675a54fd4181fc4c7c4ec3a3e2b9bca580cea558272a863c"
+      },
+      "coveredCases": 1,
+      "fullIntendedCorrectnessEstablished": false,
+      "observedContradictions": 0
+    }
+  ],
+  "actualIndependentRustcTruthTableCases": 121,
+  "changedBehaviorPairs": [
+    [
+      "integer",
+      "number"
+    ]
+  ],
+  "actualNativeExactSemanticRelink": true,
+  "actualOriginalSourceUnmodifiedByRepairOperation": true,
+  "actualFullKernelRegressionPending": false,
+  "originalNativeSourceScope": "actual owned behavioral synthesis engine; baseline native construction produced desired exact integer fit vector and then refused integer under number result",
+  "manualCorrectionApplied": false,
+  "nativeSourceCandidateGeneratedFromObjective": true,
+  "publicationAuthorized": false,
+  "qualificationLimitation": "actual Control native self-source correction generated from development-supplied objective, exact source patch and independent Rust host execution plus complete repaired native kernel regression established; autonomous deficiency discovery and production successor activation not yet established.",
+  "actualCompleteNativeKernelRegression": {
+    "originalKernel": "build16",
+    "repairedKernel": "build17",
+    "originalState": "suspended",
+    "originalBlocker": {
+      "kind": "owner-cost-grant",
+      "nextStructuralCost": 5
+    },
+    "repairedState": "native-fit-composition-found",
+    "actualRepairedProgram": {
+      "body": {
+        "args": [
+          {
+            "op": "input",
+            "path": "/reserved"
+          },
+          {
+            "op": "length",
+            "value": {
+              "op": "input",
+              "path": "/jobs"
+            }
+          }
+        ],
+        "op": "integer",
+        "operator": "add"
+      },
+      "functions": {},
+      "numericPolicy": "strict-reference-v1",
+      "schema": "asterion.program/1"
+    },
+    "actualIndependentFitWorkload": [
+      {
+        "id": "0",
+        "sourceRoot": "independent-workload-regression-0",
+        "input": {
+          "jobs": [
+            {
+              "id": 0
+            },
+            {
+              "id": 1
+            }
+          ],
+          "reserved": 3
+        },
+        "output": 5,
+        "partition": "fit"
+      },
+      {
+        "id": "1",
+        "sourceRoot": "independent-workload-regression-1",
+        "input": {
+          "jobs": [],
+          "reserved": 4
+        },
+        "output": 4,
+        "partition": "fit"
+      },
+      {
+        "id": "2",
+        "sourceRoot": "independent-workload-regression-2",
+        "input": {
+          "jobs": [
+            {
+              "id": 0
+            },
+            {
+              "id": 1
+            },
+            {
+              "id": 2
+            }
+          ],
+          "reserved": 1
+        },
+        "output": 4,
+        "partition": "fit"
+      },
+      {
+        "id": "3",
+        "sourceRoot": "independent-workload-regression-3",
+        "input": {
+          "jobs": [
+            {
+              "id": 0
+            },
+            {
+              "id": 1
+            },
+            {
+              "id": 2
+            },
+            {
+              "id": 3
+            }
+          ],
+          "reserved": 7
+        },
+        "output": 11,
+        "partition": "fit"
+      }
+    ],
+    "fullNativeKernelExecuted": true
+  },
+  "actualNativeGeneratedSourceCandidateAppliedWithinOwnerApprovedWorkingBranch": true
+}

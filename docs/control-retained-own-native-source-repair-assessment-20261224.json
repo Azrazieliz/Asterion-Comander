@@ -1,0 +1,21 @@
+{
+  "schema": "asterion.control.actual-own-source-repair-retention-transfer/1",
+  "actualNativeBuild": "build17",
+  "ownSourceRepairPath": "native/control-intelligence/src/cognition/engineering/behavioral_agenda.rs",
+  "actualPriorOwnControlSourceRepair": true,
+  "actualOwnControlIndependentRustcTypePairs": 121,
+  "actualSecondDistinctNativeSourceRepair": true,
+  "actualSecondIndependentRustcCases": 36,
+  "actualRetainedAcquisitionState": "native-source-competence-retained",
+  "actualRetainedMechanismCount": 1,
+  "actualFreshSourceSolutionState": "retained-source-competence-proposed",
+  "actualAutomaticMechanismSelection": true,
+  "candidateFrozenBeforeHeldout": true,
+  "targetSourceEvidence": "original static Rust literal assertions authored independently of current native generation; development-authored fixture, not upstream owner authorship",
+  "actualTargetOriginalAuthoredAssertions": 50,
+  "actualTargetRustcTestExecution": "\nrunning 1 test\ntest tests::original_schema_contract ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+  "exactSourceSemanticRelink": true,
+  "originalSnapshotModified": false,
+  "publicationAuthorized": false,
+  "scope": "Retained and transferred exact independently verified structural subtype relation from actual own Control source repair and distinct source revision; no general coding or frontier AI claim."
+}

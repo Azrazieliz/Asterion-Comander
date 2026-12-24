@@ -27,7 +27,7 @@ impl<'a> Unit<'a>{
             for item in &file.items{if let Item::Mod(m)=item{*module_declarations.entry(m.ident.to_string()).or_default()+=1;}}
             for (index,item) in file.items.iter().enumerate(){
                 let id=match item{Item::Type(x)=>Some(&x.ident),Item::Struct(x)=>Some(&x.ident),Item::Enum(x)=>Some(&x.ident),Item::Const(x)=>Some(&x.ident),Item::Static(x)=>Some(&x.ident),Item::Mod(x)=>Some(&x.ident),Item::Fn(x)=>Some(&x.sig.ident),_=>None};
-                if let Some(id)=id{if ["Ok","Err","Some","None","Result","Option","String","std","core"].contains(&id.to_string().as_str()){result.variant_shadows.insert(id.to_string());}}
+                if let Some(id)=id{if ["Ok","Err","Some","None","Result","Option","String","BTreeMap","BTreeSet","std","core"].contains(&id.to_string().as_str()){result.variant_shadows.insert(id.to_string());}}
                 match item{
                 Item::Use(u)=>{result.glob_imported|=rust_source::use_has_glob(&u.tree);rust_source::uses(&u.tree,"",&mut result.imports);},
                 Item::Fn(f)=>{let name=f.sig.ident.to_string();if result.functions.insert(name.clone(),index).is_some(){result.ambiguous.insert(name);}},
@@ -115,6 +115,13 @@ impl VisitMut for Rewrite<'_,'_>{
         if rust_source::standard_variant(&p.path).is_some(){
             if let Some(exact)=self.normalize_variant(&p.path){p.path=exact;visit_mut::visit_expr_call_mut(self,node);return;}
         }
+        for collection in ["BTreeMap","BTreeSet"]{
+            let qualified=format!("std::collections::{collection}::new");let bare=format!("{collection}::new");
+            if original==qualified||original==bare{
+                let exact=if original==qualified{p.path.leading_colon.is_some()||self.standard_prelude("std")}else{self.link.metadata(&self.module).is_ok_and(|m|!m.glob_imported&&!m.variant_shadows.contains(collection)&&rust_source::exact_import(&m.imports,collection,&format!("std::collections::{collection}")))};
+                if exact{p.path=syn::parse_str(&format!("::{qualified}")).unwrap();visit_mut::visit_expr_call_mut(self,node);return;}
+            }
+        }
         let segments=p.path.segments.iter().map(|s|s.ident.to_string()).collect::<Vec<_>>();
         match self.link.resolve(&self.module,segments,&mut BTreeSet::new()){
             Ok((module,symbol))=>{let id=qualified(&module,&symbol);self.link.pending.insert((module.clone(),symbol.clone()));
@@ -132,6 +139,13 @@ impl VisitMut for Rewrite<'_,'_>{
             let exact=match name.as_str(){"Result"=>"::std::result::Result","Option"=>"::std::option::Option",_=>"::std::string::String"};
             node.path=syn::parse_str(exact).unwrap();node.path.segments.last_mut().unwrap().arguments=arguments;
         }}
+        if node.qself.is_none()&&node.path.segments.len()==1{
+            let name=rust_source::path(&node.path);
+            if ["BTreeMap","BTreeSet"].contains(&name.as_str()){
+                let exact=self.link.metadata(&self.module).is_ok_and(|m|!m.glob_imported&&!m.variant_shadows.contains(&name)&&rust_source::exact_import(&m.imports,&name,&format!("std::collections::{name}")));
+                if exact{let args=std::mem::replace(&mut node.path.segments.last_mut().unwrap().arguments,syn::PathArguments::None);node.path=syn::parse_str(&format!("::std::collections::{name}")).unwrap();node.path.segments.last_mut().unwrap().arguments=args;}
+            }
+        }
         visit_mut::visit_type_path_mut(self,node);
     }
     fn visit_expr_path_mut(&mut self,node:&mut syn::ExprPath){

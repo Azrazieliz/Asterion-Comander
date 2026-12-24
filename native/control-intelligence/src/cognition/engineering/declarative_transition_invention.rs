@@ -157,3 +157,6 @@ pub(super) fn construct(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 #[path="state_space_planning.rs"] mod state_space_planning;
 pub(super) fn probe_planning(original:&str,root:&str)->Result<Option<Value>,String>{state_space_planning::probe(original,root)}
 pub(super) fn construct_planning(q:&Value,cancel:&AtomicBool)->Result<Value,String>{state_space_planning::construct(q,cancel)}
+#[path="learned_state_goal_planner.rs"] mod learned_state_goal_planner;
+pub(super) fn probe_learned_state_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{learned_state_goal_planner::probe(original,root,projects)}
+pub(super) fn construct_learned_state_planning(q:&Value,cancel:&AtomicBool)->Result<Value,String>{learned_state_goal_planner::construct(q,cancel)}

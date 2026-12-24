@@ -5,6 +5,7 @@ use super::{analysis,digest,nonempty,program,required,python_source::raw_digest}
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 use syn::{spanned::Spanned,parse::{Parse,ParseStream},Expr,FnArg,Item,ItemFn,Pat,Stmt,Type,ReturnType};
+#[path="rust_local_state.rs"] mod local_state;
 
 pub(super) fn path(p:&syn::Path)->String{p.segments.iter().map(|s|s.ident.to_string()).collect::<Vec<_>>().join("::")}
 pub(super) fn uses(tree:&syn::UseTree,prefix:&str,out:&mut BTreeMap<String,BTreeSet<String>>){
@@ -156,7 +157,7 @@ impl<'a> Compiler<'a>{
     }
     fn value_type(&self,p:&syn::Path)->bool{let id=path(p);id=="serde_json::Value"||!self.value_local_shadowed&&exact_import(&self.imports,&id,"serde_json::Value")}
     fn admitted_type(&self,ty:&Type)->bool{match ty{
-        Type::Reference(r)=>r.mutability.is_none()&&self.admitted_type(&r.elem),
+        Type::Reference(r)=>r.mutability.is_none()&&(match r.elem.as_ref(){Type::Slice(s)=>matches!(s.elem.as_ref(),Type::Path(p)if self.value_type(&p.path)),other=>self.admitted_type(other)}),
         Type::Path(p)=>p.qself.is_none()&&p.path.segments.iter().all(|s|s.arguments.is_empty())&&(self.value_type(&p.path)||["str","String","std::string::String","bool","i64","u64","i32","u32","usize"].contains(&path(&p.path).as_str())),
         _=>false,
     }}
@@ -166,6 +167,22 @@ impl<'a> Compiler<'a>{
         let first=id.split("::").next()?;
         if self.glob_imported||self.variant_local_shadowed.contains(first)||self.imports.contains_key(first)||self.functions.contains_key(first){return None;}Some(kind)
     }
+    fn exact_collection_path(&self,p:&syn::Path,kind:&str)->bool{
+        let id=path(p);if id==format!("std::collections::{kind}"){return p.leading_colon.is_some()||!self.variant_local_shadowed.contains("std")&&!self.imports.contains_key("std");}
+        id==kind&&!self.glob_imported&&!self.variant_local_shadowed.contains(kind)&&exact_import(&self.imports,kind,&format!("std::collections::{kind}"))
+    }
+    fn collection_constructor(&self,p:&syn::Path,kind:&str)->bool{
+        let id=path(p);if id==format!("std::collections::{kind}::new"){return p.leading_colon.is_some()||!self.variant_local_shadowed.contains("std")&&!self.imports.contains_key("std");}
+        id==format!("{kind}::new")&&!self.glob_imported&&!self.variant_local_shadowed.contains(kind)&&exact_import(&self.imports,kind,&format!("std::collections::{kind}"))
+    }
+    fn ordered_collection_projection(&self,p:&syn::TypePath)->Option<Projection>{
+        if p.qself.is_some(){return None;}let last=p.path.segments.last()?;let syn::PathArguments::AngleBracketed(args)=&last.arguments else{return None;};
+        let tys=args.args.iter().map(|a|if let syn::GenericArgument::Type(t)=a{Some(t)}else{None}).collect::<Option<Vec<_>>>()?;
+        let string=|t:&Type|matches!(t,Type::Path(p)if ["String","std::string::String"].contains(&path(&p.path).as_str())&&!self.variant_local_shadowed.contains("String")&&(!self.imports.contains_key("String")||exact_import(&self.imports,"String","std::string::String")));
+        if self.exact_collection_path(&p.path,"BTreeSet")&&tys.len()==1&&string(tys[0]){return Some(Projection::StringSet);}
+        if self.exact_collection_path(&p.path,"BTreeMap")&&tys.len()==2&&string(tys[0]){if let Type::Path(v)=tys[1]{if self.ordered_collection_projection(v)==Some(Projection::StringSet){return Some(Projection::OrderedSetMap);}}}
+        None
+    }
     fn sum_projection(&self,p:&syn::TypePath)->Option<Projection>{
         if p.qself.is_some(){return None;}
         let name=path(&p.path);let last=p.path.segments.last()?;if name.starts_with("std::")||name.starts_with("core::"){let head=name.split("::").next()?;if p.path.leading_colon.is_none()&&(self.variant_local_shadowed.contains(head)||self.imports.contains_key(head)){return None;}}
@@ -173,15 +190,16 @@ impl<'a> Compiler<'a>{
         if name==kind&&(self.glob_imported||self.variant_local_shadowed.contains(kind)||self.imports.contains_key(kind)&&!exact_import(&self.imports,kind,if kind=="Result"{"std::result::Result"}else{"std::option::Option"})&&!exact_import(&self.imports,kind,if kind=="Result"{"core::result::Result"}else{"core::option::Option"})){return None;}
         if kind=="Result"&&(self.glob_imported||self.variant_local_shadowed.contains("String")||self.imports.contains_key("String")&&!exact_import(&self.imports,"String","std::string::String")){return None;}
         let syn::PathArguments::AngleBracketed(args)=&last.arguments else{return None;};let tys=args.args.iter().map(|a|if let syn::GenericArgument::Type(t)=a{Some(t)}else{None}).collect::<Option<Vec<_>>>()?;
-        let payload_type=tys.first()?;if matches!(payload_type,Type::Path(p)if p.path.segments.iter().any(|s|!s.arguments.is_empty())){return None;}let payload=self.known_projection(payload_type)?;
-        if kind=="Result"{if tys.len()!=2||self.known_projection(tys[1])!=Some(Projection::String){return None;}match payload{Projection::Value=>Some(Projection::ResultJson),Projection::Bool=>Some(Projection::ResultBool),Projection::Str=>Some(Projection::ResultStr),Projection::String=>Some(Projection::ResultString),Projection::I64=>Some(Projection::ResultI64),_=>None}}
+        let payload_type=tys.first()?;
+        let payload=if let Type::Path(p)=payload_type{if p.path.segments.iter().any(|s|!s.arguments.is_empty()){self.ordered_collection_projection(p)?}else{self.known_projection(payload_type)?}}else{self.known_projection(payload_type)?};
+        if kind=="Result"{if tys.len()!=2||self.known_projection(tys[1])!=Some(Projection::String){return None;}match payload{Projection::Value=>Some(Projection::ResultJson),Projection::Bool=>Some(Projection::ResultBool),Projection::Str=>Some(Projection::ResultStr),Projection::String=>Some(Projection::ResultString),Projection::I64=>Some(Projection::ResultI64),Projection::OrderedSetMap=>Some(Projection::ResultOrderedSetMap),_=>None}}
         else{if tys.len()!=1{return None;}match payload{Projection::Value=>Some(Projection::OptionJson),Projection::Bool=>Some(Projection::OptionBool),Projection::Str=>Some(Projection::OptionStr),Projection::String=>Some(Projection::OptionString),Projection::I64=>Some(Projection::OptionI64),_=>None}}
     }
     fn sum_return_type(&self,f:&ItemFn)->Option<Projection>{let ReturnType::Type(_,ty)=&f.sig.output else{return None;};let Type::Path(p)=ty.as_ref()else{return None;};self.sum_projection(p)}
     fn return_projection(&self,f:&ItemFn)->Result<&'static str,String>{
         let ReturnType::Type(_,ty)=&f.sig.output else{return Err("E_UNSUPPORTED: original Rust function must return an admitted owned value".into());};
         let Type::Path(p)=ty.as_ref() else{return Err("E_UNSUPPORTED: original Rust return projection".into());};
-        if let Some(sum)=self.sum_projection(p){return Ok(match sum{Projection::ResultJson=>"result-json",Projection::ResultBool=>"result-boolean",Projection::OptionJson=>"option-json",Projection::OptionBool=>"option-boolean",Projection::ResultStr=>"result-borrowed-string",Projection::ResultString=>"result-string",Projection::ResultI64=>"result-i64",Projection::OptionStr=>"option-borrowed-string",Projection::OptionString=>"option-string",Projection::OptionI64=>"option-i64",_=>unreachable!()});}
+        if let Some(sum)=self.sum_projection(p){return Ok(match sum{Projection::ResultJson=>"result-json",Projection::ResultBool=>"result-boolean",Projection::OptionJson=>"option-json",Projection::OptionBool=>"option-boolean",Projection::ResultStr=>"result-borrowed-string",Projection::ResultString=>"result-string",Projection::ResultI64=>"result-i64",Projection::ResultOrderedSetMap=>"result-ordered-string-set-map",Projection::OptionStr=>"option-borrowed-string",Projection::OptionString=>"option-string",Projection::OptionI64=>"option-i64",_=>unreachable!()});}
         if p.qself.is_some()||p.path.segments.iter().any(|s|!s.arguments.is_empty()){return Err("E_UNSUPPORTED: original Rust generic return projection".into());}
         if self.value_type(&p.path){return Ok("json");}
         let name=path(&p.path);
@@ -202,7 +220,7 @@ impl<'a> Compiler<'a>{
         }Ok(names)
     }
     fn known_projection(&self,ty:&Type)->Option<Projection>{
-        if let Type::Path(p)=ty{if let Some(sum)=self.sum_projection(p){return Some(sum);}}
+        if let Type::Path(p)=ty{if let Some(collection)=self.ordered_collection_projection(p){return Some(collection);}if let Some(sum)=self.sum_projection(p){return Some(sum);}}
         let value=projection(ty,&self.imports).ok()?;
         if value==Projection::Bool&&(self.boolean_local_shadowed||self.imports.contains_key("bool")){return None;}
         if value.integer(){let name=match ty{Type::Path(p)=>path(&p.path),_=>return None};if self.numeric_local_shadowed.contains(&name)||self.imports.contains_key(&name){return None;}}
@@ -221,7 +239,7 @@ impl<'a> Compiler<'a>{
             Expr::Call(call)=>{let Expr::Path(callee)=call.func.as_ref()else{return None;};if let Some(kind)=self.exact_variant(&callee.path){return match(kind,self.output){("Ok"|"Err",Some(t))if t.result_sum()=>Some(t),("Some",Some(t))if t.option_sum()=>Some(t),_=>None};}
              let f=self.functions.get(&path(&callee.path))?;match self.return_projection(f).ok()?{"boolean"=>Some(Projection::Bool),"json"=>Some(Projection::Value),_=>self.sum_return_type(f)}},
             Expr::Index(index) if matches!(self.expression_type(&index.expr),Some(Projection::Value|Projection::BorrowedValue))=>Some(Projection::BorrowedValue),
-            Expr::MethodCall(m) if ["is_some","is_none","is_ok","is_err","is_some_and","is_null","is_string","is_boolean","is_number","is_i64","is_u64","is_array","is_object","is_empty","any","all"].contains(&m.method.to_string().as_str())=>Some(Projection::Bool),
+            Expr::MethodCall(m) if ["is_some","is_none","is_ok","is_err","contains_key","is_some_and","is_null","is_string","is_boolean","is_number","is_i64","is_u64","is_array","is_object","is_empty","any","all"].contains(&m.method.to_string().as_str())=>Some(Projection::Bool),
             Expr::MethodCall(m) if m.method=="clone"&&m.args.is_empty()=>self.expression_type(&m.receiver),
             Expr::MethodCall(m) if m.method=="unwrap_or"&&m.args.len()==1=>self.expression_type(&m.args[0]),
             Expr::Match(m)=>{let mut kinds=m.arms.iter().map(|arm|self.expression_type(&arm.body));let first=kinds.next()??;kinds.all(|v|v==Some(first)).then_some(first)},
@@ -347,7 +365,7 @@ impl<'a> Compiler<'a>{
         if depth>256{return Err("E_RESOURCE: native Rust finite iterator source nesting".into());}
         let Expr::MethodCall(m)=node else{return Ok(None);};if m.turbofish.is_some()||!m.args.is_empty(){return Ok(None);}
         let method=m.method.to_string();let Some(ty)=self.expression_type(&m.receiver)else{return Ok(None);};
-        if method=="iter"&&ty==Projection::JsonArray{return Ok(Some(IteratorProjection{program:self.expr(&m.receiver,env,depth+1)?,element_types:vec![Projection::BorrowedValue]}));}
+        if method=="iter"&&matches!(ty,Projection::JsonArray|Projection::ValueSlice){return Ok(Some(IteratorProjection{program:self.expr(&m.receiver,env,depth+1)?,element_types:vec![Projection::BorrowedValue]}));}
         if (method=="iter"||method=="values")&&ty==Projection::JsonObject{
             let source=self.expr(&m.receiver,env,depth+1)?;let entries=json!({"op":"entries","value":source});
             if method=="iter"{return Ok(Some(IteratorProjection{program:entries,element_types:vec![Projection::Str,Projection::BorrowedValue]}));}
@@ -359,7 +377,12 @@ impl<'a> Compiler<'a>{
     fn method_value(&mut self,m:&syn::ExprMethodCall,env:&BTreeMap<String,Value>,depth:usize)->Result<Value,String>{
         if m.turbofish.is_some(){return Err("E_UNSUPPORTED: original Rust generic method source projection".into());}
         let method=m.method.to_string();
-        if method=="is_empty"&&m.args.is_empty()&&matches!(self.expression_type(&m.receiver),Some(Projection::JsonArray|Projection::JsonObject|Projection::Str|Projection::String)){
+        if method=="contains_key"&&m.args.len()==1&&self.expression_type(&m.receiver)==Some(Projection::OrderedSetMap){
+            if !matches!(self.expression_type(&m.args[0]),Some(Projection::Str|Projection::String)){return Err("E_UNSUPPORTED: local Rust map membership key type".into());}
+            let map=self.expr(&m.receiver,env,depth+1)?;let key=self.expr(&m.args[0],env,depth+1)?;
+            return Ok(json!({"op":"compare","operator":"in","args":[key,{"op":"keys","value":map}]}));
+        }
+        if method=="is_empty"&&m.args.is_empty()&&matches!(self.expression_type(&m.receiver),Some(Projection::JsonArray|Projection::JsonObject|Projection::ValueSlice|Projection::Str|Projection::String)){
             let source=self.expr(&m.receiver,env,depth+1)?;return Ok(native_numeric("eq",json!({"op":"length","value":source}),constant(json!(0))));
         }
         if matches!(method.as_str(),"any"|"all")&&m.args.len()==1{
@@ -551,7 +574,7 @@ impl<'a> Compiler<'a>{
             _=>return Err("E_UNSUPPORTED: Rust source expression outside admitted pure JSON value constructors".into()),
         })
     }
-    fn block(&mut self,block:&syn::Block,incoming:&BTreeMap<String,Value>,depth:usize)->Result<Value,String>{self.block_statements(&block.stmts,incoming,depth)}
+    fn block(&mut self,block:&syn::Block,incoming:&BTreeMap<String,Value>,depth:usize)->Result<Value,String>{if self.output==Some(Projection::ResultOrderedSetMap)&&block.stmts.first().is_some_and(|s|matches!(s,Stmt::Local(l)if matches!(&l.pat,Pat::Ident(id)if id.mutability.is_some()))){return local_state::compile(self,block,incoming,depth);}self.block_statements(&block.stmts,incoming,depth)}
     fn block_statements(&mut self,statements:&[Stmt],incoming:&BTreeMap<String,Value>,depth:usize)->Result<Value,String>{
         if depth>256{return Err("E_RESOURCE: native Rust block stack admission".into());}self.check()?;
         let original_types=self.types.clone();let mut env=incoming.clone();let mut bindings=Vec::new();let mut result=None;
@@ -617,7 +640,7 @@ fn source_compiler<'a>(file:&'a syn::File,cancel:&'a AtomicBool)->Result<Compile
     let mut imports=BTreeMap::new();let mut functions=BTreeMap::new();let mut ambiguous=BTreeSet::new();let mut json_local_shadowed=false;let mut format_local_shadowed=false;let mut glob_imported=false;let mut value_local_shadowed=false;let mut boolean_local_shadowed=false;let mut numeric_local_shadowed=BTreeSet::new();let mut variant_local_shadowed=BTreeSet::new();
     for item in &file.items{
         let owned=match item{Item::Type(x)=>Some(&x.ident),Item::Struct(x)=>Some(&x.ident),Item::Enum(x)=>Some(&x.ident),Item::Const(x)=>Some(&x.ident),Item::Static(x)=>Some(&x.ident),Item::Mod(x)=>Some(&x.ident),Item::Fn(x)=>Some(&x.sig.ident),_=>None};
-        if let Some(id)=owned{if ["Result","Option","Ok","Err","Some","None","String","std","core"].contains(&id.to_string().as_str()){variant_local_shadowed.insert(id.to_string());}}
+        if let Some(id)=owned{if ["Result","Option","Ok","Err","Some","None","String","BTreeMap","BTreeSet","std","core"].contains(&id.to_string().as_str()){variant_local_shadowed.insert(id.to_string());}}
         match item{
         Item::Use(u)=>{glob_imported|=use_has_glob(&u.tree);uses(&u.tree,"",&mut imports);},
         Item::Fn(f)=>{if functions.insert(f.sig.ident.to_string(),f).is_some(){ambiguous.insert(f.sig.ident.to_string());}},
@@ -686,11 +709,11 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 }
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-enum Projection{Value,BorrowedValue,Str,String,Bool,I64,U64,I32,U32,Usize,JsonArray,JsonObject,ResultJson,ResultBool,ResultStr,ResultString,ResultI64,OptionJson,OptionBool,OptionStr,OptionString,OptionI64}
+enum Projection{Value,BorrowedValue,Str,String,Bool,I64,U64,I32,U32,Usize,JsonArray,JsonObject,ValueSlice,StringSet,OrderedSetMap,ResultJson,ResultBool,ResultStr,ResultString,ResultI64,ResultOrderedSetMap,OptionJson,OptionBool,OptionStr,OptionString,OptionI64}
 impl Projection{
-    fn result_sum(self)->bool{matches!(self,Self::ResultJson|Self::ResultBool|Self::ResultStr|Self::ResultString|Self::ResultI64)}
+    fn result_sum(self)->bool{matches!(self,Self::ResultJson|Self::ResultBool|Self::ResultStr|Self::ResultString|Self::ResultI64|Self::ResultOrderedSetMap)}
     fn option_sum(self)->bool{matches!(self,Self::OptionJson|Self::OptionBool|Self::OptionStr|Self::OptionString|Self::OptionI64)}
-    fn payload(self)->Option<Self>{match self{Self::ResultJson|Self::OptionJson=>Some(Self::Value),Self::ResultBool|Self::OptionBool=>Some(Self::Bool),Self::ResultStr|Self::OptionStr=>Some(Self::Str),Self::ResultString|Self::OptionString=>Some(Self::String),Self::ResultI64|Self::OptionI64=>Some(Self::I64),_=>None}}
+    fn payload(self)->Option<Self>{match self{Self::ResultJson|Self::OptionJson=>Some(Self::Value),Self::ResultBool|Self::OptionBool=>Some(Self::Bool),Self::ResultStr|Self::OptionStr=>Some(Self::Str),Self::ResultString|Self::OptionString=>Some(Self::String),Self::ResultI64|Self::OptionI64=>Some(Self::I64),Self::ResultOrderedSetMap=>Some(Self::OrderedSetMap),_=>None}}
     fn integer(self)->bool{matches!(self,Self::I64|Self::U64|Self::I32|Self::U32|Self::Usize)}
     fn from_suffix(name:&str)->Option<Self>{Some(match name{"i64"=>Self::I64,"u64"=>Self::U64,"i32"=>Self::I32,"u32"=>Self::U32,"usize"=>Self::Usize,_=>return None})}
 }
@@ -709,6 +732,7 @@ fn integer_value_fits(n:i128,suffix:&str,ty:Projection)->bool{
     match ty{Projection::I64=>i64::try_from(n).is_ok(),Projection::U64=>u64::try_from(n).is_ok(),Projection::I32=>i32::try_from(n).is_ok(),Projection::U32=>u32::try_from(n).is_ok(),Projection::Usize=>usize::try_from(n).is_ok(),_=>false}
 }
 fn projection(ty:&Type,imports:&BTreeMap<String,BTreeSet<String>>)->Result<Projection,String>{
+    if let Type::Reference(r)=ty{if r.mutability.is_none(){if let Type::Slice(s)=r.elem.as_ref(){if let Type::Path(p)=s.elem.as_ref(){let name=path(&p.path);if name=="serde_json::Value"||exact_import(imports,&name,"serde_json::Value"){return Ok(Projection::ValueSlice);}}return Err("E_UNSUPPORTED: Rust borrowed slice exact JSON element projection".into());}}}
     let (p,borrowed)=match ty{Type::Path(p)=>(p,false),Type::Reference(r) if r.mutability.is_none()=>match r.elem.as_ref(){Type::Path(p)=>(p,true),_=>return Err("E_UNSUPPORTED: Rust borrowed parameter type".into())},_=>return Err("E_UNSUPPORTED: Rust parameter type for source reconstruction".into())};
     let name=path(&p.path);
     if name=="serde_json::Value"||exact_import(imports,&name,"serde_json::Value"){return Ok(if borrowed{Projection::BorrowedValue}else{Projection::Value});}
@@ -901,14 +925,14 @@ pub(super) fn validate_inputs<'a>(source:&str,symbol:&str,inputs:impl IntoIterat
         for(name,ty) in &signature{
             let value=values.get(name).ok_or_else(||format!("E_INPUT: original Rust parameter {name} is missing"))?;
             let valid=match ty{
-                Projection::Value|Projection::BorrowedValue=>true,
+                Projection::Value|Projection::BorrowedValue=>true,Projection::ValueSlice=>value.is_array(),
                 Projection::Str|Projection::String=>value.is_string(),
                 Projection::Bool=>value.is_boolean(),
                 Projection::I64=>value.as_i64().is_some(),Projection::U64=>value.as_u64().is_some(),
                 Projection::I32=>value.as_i64().is_some_and(|v|i32::try_from(v).is_ok()),
                 Projection::U32=>value.as_u64().is_some_and(|v|u32::try_from(v).is_ok()),
                 Projection::Usize=>value.as_u64().is_some_and(|v|usize::try_from(v).is_ok()),
-                Projection::JsonArray|Projection::JsonObject|Projection::ResultJson|Projection::ResultBool|Projection::ResultStr|Projection::ResultString|Projection::ResultI64|Projection::OptionJson|Projection::OptionBool|Projection::OptionStr|Projection::OptionString|Projection::OptionI64=>false,
+                Projection::JsonArray|Projection::JsonObject|Projection::StringSet|Projection::OrderedSetMap|Projection::ResultOrderedSetMap|Projection::ResultJson|Projection::ResultBool|Projection::ResultStr|Projection::ResultString|Projection::ResultI64|Projection::OptionJson|Projection::OptionBool|Projection::OptionStr|Projection::OptionString|Projection::OptionI64=>false,
             };
             if !valid{return Err(format!("E_TYPE: original Rust parameter {name} is not representable as {ty:?}"));}
         }

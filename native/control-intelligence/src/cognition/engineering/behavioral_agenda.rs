@@ -20,7 +20,9 @@ fn context_free_holes(v:&Value)->bool{
  if v["op"]=="const"{return true;}
  match v{Value::Array(a)=>a.iter().all(context_free_holes),Value::Object(o)=>o.iter().all(|(k,x)|v["op"]=="match"&&k=="pattern"||context_free_holes(x)),_=>true}
 }
-fn compatible(actual:&str,wanted:&str)->bool{wanted=="any"||actual==wanted}
+fn compatible(actual:&str,wanted:&str)->bool{
+    (((wanted == "any") || (actual == wanted)) || ((actual == "integer") && (wanted == "number")))
+}
 // Exact-cost partitioning avoids enumerating the Cartesian product of all
 // smaller values merely to discard almost every tuple at the current cost.
 fn partitions(costs:&[BTreeSet<u64>],remaining:u64,at:usize,chosen:&mut Vec<u64>,out:&mut Vec<Vec<u64>>,limit:usize)->Result<(),String>{

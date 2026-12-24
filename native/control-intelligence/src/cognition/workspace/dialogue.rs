@@ -1124,3 +1124,12 @@ mod evidence_dialogue;
 pub(super) fn evidence_inquiry_needed(s:&Interaction)->bool{evidence_dialogue::should_investigate(s)}
 pub(super) fn evidence_inquiry_complete(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{evidence_dialogue::complete(s,grant,cancel)}
 pub(super) fn evidence_inquiry_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){if let Err(detail)=evidence_dialogue::observe(s,budget,cancel){if s.answers.is_object(){s.answers["conversationalEvidenceFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
+
+mod parallel_dialogue;
+pub(super) fn parallel_lexical_translation(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{parallel_dialogue::translation_candidate(s,grant,cancel)}
+
+mod concept_induction;
+pub(super) fn concept_induction_first(s:&mut Interaction)->Result<bool,String>{concept_induction::begin(s)}
+pub(super) fn concept_induction_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{concept_induction::finish(s,grant,cancel)}
+
+pub(super) fn concept_induction_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){if let Err(detail)=concept_induction::observe(s,budget,cancel){if s.answers.is_object(){s.answers["nativeConceptFeedbackError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}

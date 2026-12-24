@@ -1,0 +1,84 @@
+{
+  "schema": "asterion.control.parallel-role-embedded-bank/1",
+  "originalSourceLicense": "CC-BY-SA-3.0",
+  "reports": [
+    {
+      "name": "parallel-en-fr-role-acquisition.json",
+      "sourceLanguage": "en",
+      "targetLanguage": "fr",
+      "sha256": "4322320c5cdb0d58c60d81cf06577e57b991715443ef8087eb83dad36be36c46",
+      "bytes": 215556,
+      "sourceOriginalSha256": "befc5e901b58732f2308b1aac5cdd804d938362ab31c9fe400c61c28e8e155d8",
+      "targetOriginalSha256": "ba05186d6b61fdf13ac08293ced11dcfdd7721cc570150eecc6b681179f14e23",
+      "fitSentences": 763,
+      "heldoutSentences": 237,
+      "sourceDisjointAlignmentHypotheses": 47,
+      "semanticTruthQualified": false
+    },
+    {
+      "name": "parallel-en-de-role-acquisition.json",
+      "sourceLanguage": "en",
+      "targetLanguage": "de",
+      "sha256": "0a299b8b738616c097292942c0c846573eba3fb90d19f1d10e90393c8dc43d80",
+      "bytes": 190353,
+      "sourceOriginalSha256": "befc5e901b58732f2308b1aac5cdd804d938362ab31c9fe400c61c28e8e155d8",
+      "targetOriginalSha256": "ddb5869a9ea750fffcc1f8f4ce1fbddc4ab51d5c200443b7be066b984db43338",
+      "fitSentences": 763,
+      "heldoutSentences": 237,
+      "sourceDisjointAlignmentHypotheses": 34,
+      "semanticTruthQualified": false
+    },
+    {
+      "name": "parallel-en-ja-role-acquisition.json",
+      "sourceLanguage": "en",
+      "targetLanguage": "ja",
+      "sha256": "56e9bb99b10ad65ab80048e5b37b5fc0c9cac0b6cb2ebc338c51ec694a0d14d5",
+      "bytes": 42590,
+      "sourceOriginalSha256": "befc5e901b58732f2308b1aac5cdd804d938362ab31c9fe400c61c28e8e155d8",
+      "targetOriginalSha256": "7ac51383189bdf5513102f9f8ac7ee1b967d5449f8c2dc1a9108fa21a8f1a688",
+      "fitSentences": 763,
+      "heldoutSentences": 237,
+      "sourceDisjointAlignmentHypotheses": 4,
+      "semanticTruthQualified": false
+    }
+  ],
+  "provenance": {
+    "source": "Original aligned Universal Dependencies PUD source sentences, document-disjoint partitions frozen by original newdoc identity hash before lexical fit",
+    "sources": {
+      "en": {
+        "commit": "a697bab43d4111073356de0df5802488bca3de7e",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-PUD/a697bab43d4111073356de0df5802488bca3de7e/en_pud-ud-test.conllu",
+        "completeSha256": "befc5e901b58732f2308b1aac5cdd804d938362ab31c9fe400c61c28e8e155d8",
+        "completeBytes": 1415384,
+        "license": "CC-BY-SA-3.0",
+        "attribution": "Universal Dependencies PUD original aligned source corpus contributors"
+      },
+      "fr": {
+        "commit": "27e3452da0c5720c7dd9218637e99116f8cce741",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-PUD/27e3452da0c5720c7dd9218637e99116f8cce741/fr_pud-ud-test.conllu",
+        "completeSha256": "ba05186d6b61fdf13ac08293ced11dcfdd7721cc570150eecc6b681179f14e23",
+        "completeBytes": 1818000,
+        "license": "CC-BY-SA-3.0",
+        "attribution": "Universal Dependencies PUD original aligned source corpus contributors"
+      },
+      "de": {
+        "commit": "d9c3dfb73758c7ee35f2a6184dee7a74acb7b714",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-PUD/d9c3dfb73758c7ee35f2a6184dee7a74acb7b714/de_pud-ud-test.conllu",
+        "completeSha256": "ddb5869a9ea750fffcc1f8f4ce1fbddc4ab51d5c200443b7be066b984db43338",
+        "completeBytes": 1718019,
+        "license": "CC-BY-SA-3.0",
+        "attribution": "Universal Dependencies PUD original aligned source corpus contributors"
+      },
+      "ja": {
+        "commit": "cf69c5c100e8dfd2439f6e97924188db83ae39d7",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-PUD/cf69c5c100e8dfd2439f6e97924188db83ae39d7/ja_pud-ud-test.conllu",
+        "completeSha256": "7ac51383189bdf5513102f9f8ac7ee1b967d5449f8c2dc1a9108fa21a8f1a688",
+        "completeBytes": 6995202,
+        "license": "CC-BY-SA-3.0",
+        "attribution": "Universal Dependencies PUD original aligned source corpus contributors"
+      }
+    }
+  },
+  "externalModel": false,
+  "semanticTruthQualified": false
+}

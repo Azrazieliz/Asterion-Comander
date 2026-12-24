@@ -2,6 +2,7 @@
 //! Decompose source sections, admit each through the existing generic original
 //! engineering entrypoint and infer connections from actual observed typed
 //! ports. No domain-specific dispatch list or pre-existing project is needed.
+#[path="source_port_contract.rs"] pub(super) mod source_port_contract;
 use super::{analysis,digest,program,resident_bytes};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 fn item_name(s:&str)->bool{!s.is_empty()&&s.len()<=48&&s.bytes().next().is_some_and(|x|x.is_ascii_alphabetic())&&s.bytes().all(|x|x.is_ascii_alphanumeric()||x==b'_')}
@@ -51,10 +52,10 @@ fn observed(c:&Value)->Result<(bool,Vec<Value>,Value,Value),String>{
  let examples=rows.iter().filter(|r|r["matched"]==true).filter_map(|r|r.get("input")).map(|x|if wrapped&&x.get("problem").is_some(){x["problem"].clone()}else{x.clone()}).collect::<Vec<_>>();
  let outputs=rows.iter().filter(|r|r["matched"]==true).filter_map(|r|r.get("actual").or_else(||r.get("expected")).or_else(||r.get("fusedNativeExecution"))).collect::<Vec<_>>();
  if examples.len()<2||outputs.len()<2{return Err("E_EVIDENCE: insufficient source-bound component behaviors".into());}
- let mut input=super::program_application::shape(&examples.iter().collect::<Vec<_>>())?;
+ let declared=source_port_contract::qualify(c,&examples.iter().collect::<Vec<_>>(),&outputs)?;let mut input=if let Some((input,_))=&declared{input.clone()}else{super::program_application::shape(&examples.iter().collect::<Vec<_>>())?};
  let reads=super::program_application::source_read_projection(&c["program"]);let mut omitted=vec![];super::program_application::project_read_shape(&mut input,if wrapped{"/problem"}else{""},&reads,&mut omitted);
  if input["kind"]!="record"{return Err("E_TYPE: integrated product requires original record component inputs".into());}
- let output=super::program_application::shape(&outputs)?;
+ let output=if let Some((_,output))=declared{output}else{super::program_application::shape(&outputs)?};
  if output["kind"]!="record"{return Err("E_TYPE: integrated product requires named output ports".into());}
  Ok((wrapped,examples,strip_shape(&input),strip_shape(&output)))
 }
@@ -129,6 +130,16 @@ pub(super) fn construct(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mut files=vec![];for language in ["python","java","javascript"]{let emitted=super::source_backends::emit(&json!({"program":p,"language":language}))?;files.extend(emitted["generatedFiles"].as_array().unwrap().iter().cloned().map(|mut f|{f["language"]=json!(language);f}));}
  file(&mut files,"product-architecture.json",serde_json::to_string_pretty(&architecture).map_err(|e|e.to_string())?);
  let mut result=json!({"schema":"asterion.control.native-integrated-product/1","state":"native-integrated-product-source-proposed","originalObjective":original,"sourceRoot":root,"complete":true,"objectiveComplete":false,"contract":contract,"architecture":architecture,"program":p,"mechanismDigest":pin,"prospectiveEvaluation":eval,"generatedFiles":files,"actualNativeCompositionMatched":true,"independentComponentsConstructedFromOneObjective":true,"inferredSourcePortConnections":true,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+ // Fused typed contracts retain each independent source port through
+ // composition. Do not invent missing types in legacy sample-only shapes.
+ let typed_input=source_port_contract::record(external.iter().map(|(name,(shape,_,_))|(name.clone(),shape.clone())).collect());
+ let typed_output=source_port_contract::record(names.iter().enumerate().map(|(i,name)|((*name).to_owned(),obs[i].3.clone())).collect());
+ if children.iter().any(|c|c["typedPorts"].is_object()||c["contract"]["typedPorts"].is_object())&&source_port_contract::valid_shape(&typed_input,0)&&source_port_contract::valid_shape(&typed_output,0){
+  result["typedPorts"]=source_port_contract::contract(typed_input,typed_output);result["typedPorts"]["basis"]=json!("composed exact formal source ports and independently qualified legacy observed shapes");
+  let rows=result["prospectiveEvaluation"].as_array().unwrap();let inputs=rows.iter().map(|r|&r["input"]["problem"]).collect::<Vec<_>>();let outputs=rows.iter().map(|r|&r["actual"]).collect::<Vec<_>>();
+  source_port_contract::qualify(&result,&inputs,&outputs)?;
+ }
+
  let incremental=match super::incremental_product::emit(&children,&result["architecture"],&pin,available,cancel){Ok(source)=>{
   result["incrementalPlan"]=source["plan"].clone();
   for f in source["generatedFiles"].as_array().unwrap(){let mut f=f.clone();f["path"]=json!(format!("incremental/{}",f["path"].as_str().unwrap()));result["generatedFiles"].as_array_mut().unwrap().push(f);}

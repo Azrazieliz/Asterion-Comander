@@ -2944,6 +2944,9 @@ public final class ControlCognitionActivity extends Activity {
             "asterion.control.native-event-workspace/1".equals(result.opt("schema"))&&"native-event-workspace-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-network-application/1".equals(result.opt("schema"))&&"native-network-application-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-relational-fixed-point/1".equals(result.opt("schema"))&&"native-relational-fixed-point-source-proposed".equals(result.opt("state"))||
+            "asterion.control.native-minimum-cost-planning/1".equals(result.opt("schema"))&&"native-minimum-cost-planning-source-proposed".equals(result.opt("state"))||
+            "asterion.control.native-protocol-goal-planner/1".equals(result.opt("schema"))&&"native-protocol-goal-planning-source-proposed".equals(result.opt("state"))||
+            "asterion.control.native-learned-state-goal-planner/1".equals(result.opt("schema"))&&"native-learned-state-goal-planning-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-declarative-transition/1".equals(result.opt("schema"))&&"native-declarative-transition-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-integrated-product/1".equals(result.opt("schema"))&&"native-integrated-product-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-constrained-scheduler/1".equals(result.opt("schema"))&&"native-constrained-scheduler-source-proposed".equals(result.opt("state"))){

@@ -1,0 +1,897 @@
+{
+  "originalObjective": "Build an integrated persistent networked Android application.\nI need a relational inference. Input relation links with start string, end string. Input relation assets with id string, region string. Input relation flagged with id string. Derived relation reachable with from string, to string. Derived relation risky with id string. Rule reachable(a,b) when links(a,b). Rule reachable(a,c) when reachable(a,b) and links(b,c). Rule risky(a) when reachable(a,b) and flagged(b) and assets(a,r). Rule risky(a) when flagged(a) and assets(a,r). Return reachable, risky.\nAlso build a relational reporting system. Assets have id string, region string. Assets key is id. Risky have id string. Risky key is id. Risky id references Assets id. Report Risky. Group by Assets region. Count Risky as cases.",
+  "actualNativeIntegratedProductConstructed": true,
+  "nativeInferredArchitecture": {
+    "components": [
+      {
+        "mechanismDigest": "b581ac05bdaafdb72b6a9d40cc40e8a0aa421f49491be03d55e75df62a559bdb",
+        "name": "relational_inference",
+        "schema": "asterion.control.native-relational-fixed-point/1",
+        "sourceRoot": "component:c4a4301a532a30d03bb4040b92324025199f8acd2547c98ffa642d1304fd9168"
+      },
+      {
+        "mechanismDigest": "8b317968aaf835d6ae1370ea8034f50ace5b2a2249490fc9ff44eb9821fbf04f",
+        "name": "relational_reporting",
+        "schema": "asterion.control.native-relational-report/1",
+        "sourceRoot": "component:97550e6c1e18dd21442cb507756187a181ba0c2d1c30d69de4a67846ae8dbf64"
+      }
+    ],
+    "externalInputs": {
+      "assets": [
+        "relational_inference.assets",
+        "relational_reporting.assets"
+      ],
+      "flagged": [
+        "relational_inference.flagged"
+      ],
+      "links": [
+        "relational_inference.links"
+      ]
+    },
+    "inferredEdges": [
+      {
+        "basis": "exact source-observed port name and typed structural projection",
+        "destinationShape": {
+          "item": {
+            "fields": {
+              "id": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "kind": "array",
+          "nullable": false,
+          "optional": false
+        },
+        "exactFieldAnchors": 1,
+        "from": "relational_inference",
+        "input": "risky",
+        "originalSourceShape": {
+          "item": {
+            "fields": {
+              "id": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "kind": "array",
+          "nullable": false,
+          "optional": false
+        },
+        "output": "risky",
+        "projectionPlan": {
+          "kind": "identity"
+        },
+        "semanticAliasFields": 0,
+        "to": "relational_reporting"
+      }
+    ],
+    "topologicalOrder": [
+      "relational_inference",
+      "relational_reporting"
+    ]
+  },
+  "nativeDerivedWorkspaceContract": {
+    "collections": {
+      "assets": {
+        "identityField": "id",
+        "identityFields": [
+          "id"
+        ],
+        "identityKind": "string",
+        "identityKinds": [
+          "string"
+        ],
+        "operations": [
+          "put",
+          "remove",
+          "order"
+        ],
+        "recordShape": {
+          "fields": {
+            "id": {
+              "kind": "string",
+              "nullable": false,
+              "optional": false
+            },
+            "region": {
+              "kind": "string",
+              "nullable": false,
+              "optional": false
+            }
+          },
+          "kind": "record",
+          "nullable": false,
+          "optional": false
+        },
+        "sourceIdentityDeclarations": [
+          {
+            "component": "relational_inference",
+            "field": "assets",
+            "identityFields": [
+              "id",
+              "region"
+            ],
+            "identitySemantics": "whole set fact",
+            "sourceRoot": "component:c4a4301a532a30d03bb4040b92324025199f8acd2547c98ffa642d1304fd9168"
+          },
+          {
+            "component": "relational_reporting",
+            "field": "assets",
+            "identity": "id",
+            "sourceRoot": "component:97550e6c1e18dd21442cb507756187a181ba0c2d1c30d69de4a67846ae8dbf64"
+          }
+        ],
+        "wholeFactIdentity": false
+      },
+      "flagged": {
+        "identityField": "id",
+        "identityFields": [
+          "id"
+        ],
+        "identityKind": "string",
+        "identityKinds": [
+          "string"
+        ],
+        "operations": [
+          "put",
+          "remove",
+          "order"
+        ],
+        "recordShape": {
+          "fields": {
+            "id": {
+              "kind": "string",
+              "nullable": false,
+              "optional": false
+            }
+          },
+          "kind": "record",
+          "nullable": false,
+          "optional": false
+        },
+        "sourceIdentityDeclarations": [
+          {
+            "component": "relational_inference",
+            "field": "flagged",
+            "identityFields": [
+              "id"
+            ],
+            "identitySemantics": "whole set fact",
+            "sourceRoot": "component:c4a4301a532a30d03bb4040b92324025199f8acd2547c98ffa642d1304fd9168"
+          }
+        ],
+        "wholeFactIdentity": true
+      },
+      "links": {
+        "identityFields": [
+          "end",
+          "start"
+        ],
+        "identityKind": "tuple",
+        "identityKinds": [
+          "string",
+          "string"
+        ],
+        "operations": [
+          "put",
+          "remove",
+          "order"
+        ],
+        "recordShape": {
+          "fields": {
+            "end": {
+              "kind": "string",
+              "nullable": false,
+              "optional": false
+            },
+            "start": {
+              "kind": "string",
+              "nullable": false,
+              "optional": false
+            }
+          },
+          "kind": "record",
+          "nullable": false,
+          "optional": false
+        },
+        "sourceIdentityDeclarations": [
+          {
+            "component": "relational_inference",
+            "field": "links",
+            "identityFields": [
+              "start",
+              "end"
+            ],
+            "identitySemantics": "whole set fact",
+            "sourceRoot": "component:c4a4301a532a30d03bb4040b92324025199f8acd2547c98ffa642d1304fd9168"
+          }
+        ],
+        "wholeFactIdentity": true
+      }
+    },
+    "emptyOriginalInput": {
+      "problem": {
+        "assets": [],
+        "flagged": [],
+        "links": []
+      }
+    },
+    "endpoints": [
+      {
+        "method": "GET",
+        "path": "/workspace"
+      },
+      {
+        "method": "POST",
+        "path": "/workspace/changes"
+      },
+      {
+        "method": "GET",
+        "path": "/workspace/verify",
+        "purpose": "explicit recomputation of exact fused source for comparison"
+      }
+    ],
+    "incrementalExecution": "source-bound stage input digest and output hash cache, atomically retained with each workspace revision",
+    "incrementalPlanDigest": "c687f52572f6381527780464d6829aa488f6f41e30ae8312466dcc6adad343c9",
+    "incrementalPlanSha256": "23608bdf7d601f98371cbae3544d3e1a7222930e5deb469fb4086a838621de6a",
+    "initialData": "empty source-declared collections, no synthetic observations imported as user records",
+    "originalProgramSource": "utterance:54522d1e4d0f1b12b662120f172324fb31660e9c626bbdc0821414a2cfad80f8",
+    "persistence": "one source-bound durable workspace revision; atomic typed record changes, explicit collection ordering, exact request identities and original computational recomputation",
+    "programDigest": "9c2fc0d7425f5a1de65235fc3716ba1dfe9a1f50b4466301697b974e78efa058",
+    "remoteExposureAuthorized": false,
+    "schema": "asterion.control.native-product-workspace-contract/1",
+    "workspaceSchemaDigest": "cb9c056c657e72dc823c3211fe06128d70768ccc636e9e8dbfc8839ade4001eb"
+  },
+  "actualIndependentRevisionReceipts": [
+    {
+      "programDigest": "9c2fc0d7425f5a1de65235fc3716ba1dfe9a1f50b4466301697b974e78efa058",
+      "result": {
+        "relational_inference": {
+          "risky": [
+            {
+              "id": "e"
+            },
+            {
+              "id": "d"
+            },
+            {
+              "id": "b"
+            },
+            {
+              "id": "c"
+            },
+            {
+              "id": "a"
+            },
+            {
+              "id": "f"
+            }
+          ],
+          "reachable": [
+            {
+              "from": "a",
+              "to": "b"
+            },
+            {
+              "from": "a",
+              "to": "c"
+            },
+            {
+              "from": "b",
+              "to": "d"
+            },
+            {
+              "from": "c",
+              "to": "d"
+            },
+            {
+              "from": "d",
+              "to": "e"
+            },
+            {
+              "from": "e",
+              "to": "d"
+            },
+            {
+              "from": "f",
+              "to": "a"
+            },
+            {
+              "from": "a",
+              "to": "d"
+            },
+            {
+              "from": "b",
+              "to": "e"
+            },
+            {
+              "from": "c",
+              "to": "e"
+            },
+            {
+              "from": "d",
+              "to": "d"
+            },
+            {
+              "from": "e",
+              "to": "e"
+            },
+            {
+              "from": "f",
+              "to": "b"
+            },
+            {
+              "from": "f",
+              "to": "c"
+            },
+            {
+              "from": "a",
+              "to": "e"
+            },
+            {
+              "from": "f",
+              "to": "d"
+            },
+            {
+              "from": "f",
+              "to": "e"
+            }
+          ]
+        },
+        "relational_reporting": {
+          "filteredRows": 0,
+          "groups": [
+            {
+              "metrics": {
+                "cases": 2
+              },
+              "key": {
+                "assets_region": "south"
+              }
+            },
+            {
+              "metrics": {
+                "cases": 2
+              },
+              "key": {
+                "assets_region": "east"
+              }
+            },
+            {
+              "metrics": {
+                "cases": 2
+              },
+              "key": {
+                "assets_region": "north"
+              }
+            }
+          ],
+          "matchedRows": 6,
+          "errors": []
+        }
+      },
+      "execution": [
+        {
+          "programDigest": "b581ac05bdaafdb72b6a9d40cc40e8a0aa421f49491be03d55e75df62a559bdb",
+          "component": "relational_inference",
+          "cacheRetained": true,
+          "inputDigest": "02f7ef44928b9dbc7e700a524a1810e4518ec7c90b531c4a0e44226e67f443b1",
+          "outputDigest": "f76d7f1c51f2a464163511b722d09f3e9bf031c8de9adac623f2be14f6f2074b",
+          "executed": true
+        },
+        {
+          "programDigest": "8b317968aaf835d6ae1370ea8034f50ace5b2a2249490fc9ff44eb9821fbf04f",
+          "component": "relational_reporting",
+          "cacheRetained": true,
+          "inputDigest": "42dcc04e62410c434d0ecf2e72adc6dbe150303c648c693a0865624a9d1d4069",
+          "outputDigest": "4d5aad366510ad40478284b7d3712809589563a89ac8afb9e3df944585d4b414",
+          "executed": true
+        }
+      ],
+      "input": {
+        "problem": {
+          "assets": [
+            {
+              "id": "a",
+              "region": "north"
+            },
+            {
+              "id": "b",
+              "region": "south"
+            },
+            {
+              "id": "c",
+              "region": "north"
+            },
+            {
+              "id": "d",
+              "region": "east"
+            },
+            {
+              "id": "e",
+              "region": "south"
+            },
+            {
+              "id": "f",
+              "region": "east"
+            },
+            {
+              "id": "g",
+              "region": "east"
+            }
+          ],
+          "flagged": [
+            {
+              "id": "e"
+            }
+          ],
+          "links": [
+            {
+              "start": "a",
+              "end": "b"
+            },
+            {
+              "start": "a",
+              "end": "c"
+            },
+            {
+              "start": "b",
+              "end": "d"
+            },
+            {
+              "start": "c",
+              "end": "d"
+            },
+            {
+              "start": "d",
+              "end": "e"
+            },
+            {
+              "start": "e",
+              "end": "d"
+            },
+            {
+              "start": "f",
+              "end": "a"
+            }
+          ]
+        }
+      },
+      "requestId": "graph-workspace-001",
+      "workspaceSchemaDigest": "cb9c056c657e72dc823c3211fe06128d70768ccc636e9e8dbfc8839ade4001eb",
+      "revision": 1
+    },
+    {
+      "programDigest": "9c2fc0d7425f5a1de65235fc3716ba1dfe9a1f50b4466301697b974e78efa058",
+      "result": {
+        "relational_inference": {
+          "risky": [
+            {
+              "id": "e"
+            },
+            {
+              "id": "d"
+            },
+            {
+              "id": "c"
+            },
+            {
+              "id": "b"
+            },
+            {
+              "id": "a"
+            },
+            {
+              "id": "f"
+            }
+          ],
+          "reachable": [
+            {
+              "from": "b",
+              "to": "g"
+            },
+            {
+              "from": "f",
+              "to": "a"
+            },
+            {
+              "from": "e",
+              "to": "d"
+            },
+            {
+              "from": "d",
+              "to": "e"
+            },
+            {
+              "from": "c",
+              "to": "d"
+            },
+            {
+              "from": "b",
+              "to": "d"
+            },
+            {
+              "from": "a",
+              "to": "b"
+            },
+            {
+              "from": "f",
+              "to": "b"
+            },
+            {
+              "from": "e",
+              "to": "e"
+            },
+            {
+              "from": "d",
+              "to": "d"
+            },
+            {
+              "from": "c",
+              "to": "e"
+            },
+            {
+              "from": "b",
+              "to": "e"
+            },
+            {
+              "from": "a",
+              "to": "g"
+            },
+            {
+              "from": "a",
+              "to": "d"
+            },
+            {
+              "from": "f",
+              "to": "g"
+            },
+            {
+              "from": "f",
+              "to": "d"
+            },
+            {
+              "from": "a",
+              "to": "e"
+            },
+            {
+              "from": "f",
+              "to": "e"
+            }
+          ]
+        },
+        "relational_reporting": {
+          "filteredRows": 0,
+          "groups": [
+            {
+              "metrics": {
+                "cases": 2
+              },
+              "key": {
+                "assets_region": "south"
+              }
+            },
+            {
+              "metrics": {
+                "cases": 2
+              },
+              "key": {
+                "assets_region": "east"
+              }
+            },
+            {
+              "metrics": {
+                "cases": 1
+              },
+              "key": {
+                "assets_region": "west"
+              }
+            },
+            {
+              "metrics": {
+                "cases": 1
+              },
+              "key": {
+                "assets_region": "north"
+              }
+            }
+          ],
+          "matchedRows": 6,
+          "errors": []
+        }
+      },
+      "execution": [
+        {
+          "programDigest": "b581ac05bdaafdb72b6a9d40cc40e8a0aa421f49491be03d55e75df62a559bdb",
+          "component": "relational_inference",
+          "cacheRetained": true,
+          "inputDigest": "16d4ebffd45de520dd7006478429b53b9d39b81bac4349480633ea7ffa287d77",
+          "outputDigest": "ff59272e1facb8aa0e362279a494b3de037d784bcfcec724dd5b362c8b293c20",
+          "executed": true
+        },
+        {
+          "programDigest": "8b317968aaf835d6ae1370ea8034f50ace5b2a2249490fc9ff44eb9821fbf04f",
+          "component": "relational_reporting",
+          "cacheRetained": true,
+          "inputDigest": "e7918512f803fe1c4849f972b941d482c92c2f497c134d5cc3cecd5879907470",
+          "outputDigest": "d2ff320a28d7a5c51171b6caa8a5d6b4981248cc2ecb7448cc8b1b600599f9b3",
+          "executed": true
+        }
+      ],
+      "input": {
+        "problem": {
+          "assets": [
+            {
+              "id": "a",
+              "region": "north"
+            },
+            {
+              "id": "b",
+              "region": "south"
+            },
+            {
+              "id": "c",
+              "region": "west"
+            },
+            {
+              "id": "d",
+              "region": "east"
+            },
+            {
+              "id": "e",
+              "region": "south"
+            },
+            {
+              "id": "f",
+              "region": "east"
+            },
+            {
+              "id": "g",
+              "region": "east"
+            }
+          ],
+          "flagged": [
+            {
+              "id": "e"
+            }
+          ],
+          "links": [
+            {
+              "start": "b",
+              "end": "g"
+            },
+            {
+              "start": "f",
+              "end": "a"
+            },
+            {
+              "start": "e",
+              "end": "d"
+            },
+            {
+              "start": "d",
+              "end": "e"
+            },
+            {
+              "start": "c",
+              "end": "d"
+            },
+            {
+              "start": "b",
+              "end": "d"
+            },
+            {
+              "start": "a",
+              "end": "b"
+            }
+          ]
+        }
+      },
+      "requestId": "graph-workspace-002",
+      "workspaceSchemaDigest": "cb9c056c657e72dc823c3211fe06128d70768ccc636e9e8dbfc8839ade4001eb",
+      "revision": 2
+    },
+    {
+      "programDigest": "9c2fc0d7425f5a1de65235fc3716ba1dfe9a1f50b4466301697b974e78efa058",
+      "result": {
+        "relational_inference": {
+          "risky": [
+            {
+              "id": "g"
+            },
+            {
+              "id": "c"
+            },
+            {
+              "id": "b"
+            }
+          ],
+          "reachable": [
+            {
+              "from": "b",
+              "to": "g"
+            },
+            {
+              "from": "f",
+              "to": "a"
+            },
+            {
+              "from": "e",
+              "to": "d"
+            },
+            {
+              "from": "d",
+              "to": "e"
+            },
+            {
+              "from": "c",
+              "to": "d"
+            },
+            {
+              "from": "b",
+              "to": "d"
+            },
+            {
+              "from": "e",
+              "to": "e"
+            },
+            {
+              "from": "d",
+              "to": "d"
+            },
+            {
+              "from": "c",
+              "to": "e"
+            },
+            {
+              "from": "b",
+              "to": "e"
+            }
+          ]
+        },
+        "relational_reporting": {
+          "filteredRows": 0,
+          "groups": [
+            {
+              "metrics": {
+                "cases": 1
+              },
+              "key": {
+                "assets_region": "east"
+              }
+            },
+            {
+              "metrics": {
+                "cases": 1
+              },
+              "key": {
+                "assets_region": "west"
+              }
+            },
+            {
+              "metrics": {
+                "cases": 1
+              },
+              "key": {
+                "assets_region": "south"
+              }
+            }
+          ],
+          "matchedRows": 3,
+          "errors": []
+        }
+      },
+      "execution": [
+        {
+          "programDigest": "b581ac05bdaafdb72b6a9d40cc40e8a0aa421f49491be03d55e75df62a559bdb",
+          "component": "relational_inference",
+          "cacheRetained": true,
+          "inputDigest": "01fcef7d64fa4700b8d1012454d06359f27914511e473ab5a1b684f0d8be5e72",
+          "outputDigest": "a3a18bdacd4aaa1d5a428635935cacb2f8474e51df71a85feee850b9be2376ef",
+          "executed": true
+        },
+        {
+          "programDigest": "8b317968aaf835d6ae1370ea8034f50ace5b2a2249490fc9ff44eb9821fbf04f",
+          "component": "relational_reporting",
+          "cacheRetained": true,
+          "inputDigest": "f41df5035c0228bba42f4b01e3f6755c35cfbe51d8a43e0d8d512fb2218cebac",
+          "outputDigest": "fcc160c17db4bffa604fc249c4caff46919fe4f783b6073ccb6f009cb44e3379",
+          "executed": true
+        }
+      ],
+      "input": {
+        "problem": {
+          "assets": [
+            {
+              "id": "a",
+              "region": "north"
+            },
+            {
+              "id": "b",
+              "region": "south"
+            },
+            {
+              "id": "c",
+              "region": "west"
+            },
+            {
+              "id": "d",
+              "region": "east"
+            },
+            {
+              "id": "e",
+              "region": "south"
+            },
+            {
+              "id": "f",
+              "region": "east"
+            },
+            {
+              "id": "g",
+              "region": "east"
+            }
+          ],
+          "flagged": [
+            {
+              "id": "g"
+            },
+            {
+              "id": "c"
+            }
+          ],
+          "links": [
+            {
+              "start": "b",
+              "end": "g"
+            },
+            {
+              "start": "f",
+              "end": "a"
+            },
+            {
+              "start": "e",
+              "end": "d"
+            },
+            {
+              "start": "d",
+              "end": "e"
+            },
+            {
+              "start": "c",
+              "end": "d"
+            },
+            {
+              "start": "b",
+              "end": "d"
+            }
+          ]
+        }
+      },
+      "requestId": "graph-workspace-003",
+      "workspaceSchemaDigest": "cb9c056c657e72dc823c3211fe06128d70768ccc636e9e8dbfc8839ade4001eb",
+      "revision": 3
+    }
+  ],
+  "actualRecursiveGraphAndIndependentSqlReportCombined": true,
+  "actualTupleIdentityAndStrongScalarKeyReconciled": true,
+  "actualJavaClientTypedCompoundDiffPutRemoveOrder": true,
+  "actualDuplicateAndMismatchRejected": true,
+  "actualDurableRestartAndExactRetry": true,
+  "actualAndroidJavaDexAndResourcesCompiled": true,
+  "actualUnsignedApk": true,
+  "apkBytes": 32537,
+  "apkSha256": "273b1d7e8aae9e640352edb98054e563ab6fa0816048ebd8fcd2bb928424cad5",
+  "androidDeviceExecuted": false,
+  "externalEffectsAuthorized": false
+}

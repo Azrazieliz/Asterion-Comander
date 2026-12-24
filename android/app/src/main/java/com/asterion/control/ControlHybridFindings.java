@@ -27,6 +27,11 @@ final class ControlHybridFindings {
         }
         return text.length()==0?null:text.toString();
     }
+    static String renderExecution(JSONObject execution)throws Exception{
+        JSONObject outputs=execution.getJSONObject("outputs");String summary=render(outputs);if(summary==null)return null;StringBuilder text=new StringBuilder(summary);boolean mapped=false;
+        JSONArray receipts=execution.getJSONArray("receipts");for(int i=0;i<receipts.length();i++){JSONObject row=receipts.getJSONObject(i),receipt=row.getJSONObject("receipt");String kind=row.getString("kind");if("foreach".equals(kind)){mapped=true;continue;}if(mapped&&"native".equals(kind)&&"completed".equals(receipt.opt("state"))&&Boolean.TRUE.equals(receipt.opt("executionEstablished"))&&Boolean.FALSE.equals(receipt.opt("externalEffectsAuthorized"))){JSONObject result=outputs.getJSONObject(row.getString("node"));if(!ControlCognitiveTasks.requestSha256(result).equals(ControlCognitiveTasks.requestSha256(receipt.getJSONObject("results"))))throw new SecurityException("actual_reducer_output_required");text.append("\nCombined native computation result: ").append(shorten(result.toString(),1000));}}
+        return text.toString();
+    }
     static boolean verifyNode(JSONObject node,JSONObject receipt,JSONObject outputs,JSONArray receipts)throws Exception{
         String kind=node.getString("kind"),id=node.getString("id");JSONObject value=outputs.getJSONObject(id);
         if("research-analysis".equals(kind)){
@@ -39,7 +44,9 @@ final class ControlHybridFindings {
         }
         if("foreach".equals(kind)){
             if(!"asterion.control.hybrid-foreach-execution/1".equals(value.opt("schema"))||!"completed".equals(value.opt("state"))||!Boolean.TRUE.equals(value.opt("actualEveryItemExecuted"))||!Boolean.FALSE.equals(value.opt("externalEffectsAuthorized"))||!Boolean.TRUE.equals(receipt.opt("actualEveryItemExecuted"))||!receipt.optString("foreachDigest").matches("[a-f0-9]{64}")||!node.optString("sourceNode").equals(value.optString("sourceNode"))||!node.optString("sourceNode").equals(receipt.optString("sourceNode"))||!value.optString("collectionDigest").equals(receipt.optString("collectionDigest")))return false;
-            Object source=pointer(outputs.get(node.getString("sourceNode")),value.getString("collectionPath"));if(!(source instanceof JSONArray array)||!node.optString("collectionPath").equals(value.optString("collectionPath")))return false;
+            Object source=pointer(outputs.get(node.getString("sourceNode")),value.getString("collectionPath"));if(!(source instanceof JSONArray array))return false;
+            if(node.isNull("collectionPath")){JSONObject witness=value.optJSONObject("selectionEvidence"),receiptWitness=receipt.optJSONObject("selectionEvidence");if(witness==null||receiptWitness==null||!"unique-compatible-actual-collection".equals(witness.opt("selectionBasis"))||!value.optString("collectionPath").equals(witness.optString("path"))||!value.optString("collectionDigest").equals(witness.optString("collectionDigest"))||!ControlCognitiveTasks.requestSha256(witness).equals(ControlCognitiveTasks.requestSha256(receiptWitness)))return false;}
+            else if(!node.optString("collectionPath").equals(value.optString("collectionPath")))return false;
             JSONArray records=value.getJSONArray("records"),results=value.getJSONArray("results");if(array.length()!=records.length()||records.length()!=results.length()||records.length()!=value.getInt("itemCount")||records.length()!=receipt.getInt("itemCount"))return false;
             java.util.HashSet<String> requests=new java.util.HashSet<>();String skill=node.getJSONObject("capsule").getString("digest");for(int i=0;i<records.length();i++){JSONObject record=records.getJSONObject(i),execution=record.getJSONObject("execution");if(record.getInt("index")!=i||!skill.equals(execution.optString("skillDigest"))||!"completed".equals(execution.opt("state"))||!Boolean.TRUE.equals(execution.opt("executionEstablished"))||!Boolean.FALSE.equals(execution.opt("externalEffectsAuthorized"))||!requests.add(execution.getString("requestId"))||!ControlCognitiveTasks.requestSha256(record.getJSONObject("results")).equals(ControlCognitiveTasks.requestSha256(execution.getJSONObject("results")))||!ControlCognitiveTasks.requestSha256(record.getJSONObject("results")).equals(ControlCognitiveTasks.requestSha256(results.getJSONObject(i))))return false;}
             return true;

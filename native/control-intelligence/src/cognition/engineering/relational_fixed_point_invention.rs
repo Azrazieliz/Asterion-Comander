@@ -21,6 +21,10 @@ fn join_order(atoms:&[Atom],relations:&BTreeMap<String,Relation>)->Vec<usize>{
  while !todo.is_empty(){let next=todo.iter().max_by_key(|i|{let a=&atoms[**i];let shared=a.args.iter().filter(|v|known.contains(*v)).count();let repeated=a.args.len()-a.args.iter().collect::<BTreeSet<_>>().len();(shared,repeated,std::cmp::Reverse(relations[&a.relation].fields.len()),std::cmp::Reverse(**i))}).copied().unwrap();todo.remove(&next);known.extend(atoms[next].args.iter().cloned());order.push(next);}
  order
 }
+fn relation_port(r:&Relation)->Value{
+ use super::integrated_product::source_port_contract as port;
+ port::array(port::record(r.fields.iter().map(|(name,kind)|(name.clone(),port::scalar(kind))).collect()))
+}
 pub(super) fn probe(original:&str,root:&str)->Result<Option<Value>,String>{
  let mut source=vec![];let mut start=0;for(end,ch)in original.char_indices().chain(std::iter::once((original.len(),'\n'))){if matches!(ch,'.'|';'|'\n'){if start<end&&!original[start..end].trim().is_empty(){source.push(json!({"sourceRoot":root,"span":[start,end],"text":&original[start..end]}));}start=end.saturating_add(ch.len_utf8());}}
  let Some(title)=source.first().and_then(|x|x["text"].as_str())else{return Ok(None)};let title=title.trim().to_ascii_lowercase();if !title.contains("relational")||!title.contains("inference")||!title.split_whitespace().next().is_some_and(|x|matches!(x,"build"|"create"|"construct"|"design"|"implement")){return Ok(None);}
@@ -52,7 +56,10 @@ pub(super) fn probe(original:&str,root:&str)->Result<Option<Value>,String>{
   if !changed{break;}if round+1==relations.len(){return Ok(None);}
  }
  let spec=Spec{relations,rules,strata,returns};
- Ok(Some(json!({"schema":"asterion.control.relational-fixed-point-contract/1","complete":true,"originalObjective":original,"sourceRoot":root,"sourceClauses":source,"semantics":spec,"algorithm":"derive variable-equality join bindings and source-dependent strata, saturate each finite positive stratum to a least fixed point, then evaluate safe negated dependencies","outputOrderSemantics":"unordered sets of typed relation records; duplicate facts have no additional meaning","originalAlgorithmSpecified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false})))
+ let ports=super::integrated_product::source_port_contract::contract(
+  super::integrated_product::source_port_contract::record(spec.relations.iter().filter(|(_,r)|r.input).map(|(name,r)|(name.clone(),relation_port(r))).collect()),
+  super::integrated_product::source_port_contract::record(spec.returns.iter().map(|name|(name.clone(),relation_port(&spec.relations[name]))).collect()));
+ Ok(Some(json!({"schema":"asterion.control.relational-fixed-point-contract/1","complete":true,"originalObjective":original,"sourceRoot":root,"sourceClauses":source,"semantics":spec,"typedPorts":ports,"algorithm":"derive variable-equality join bindings and source-dependent strata, saturate each finite positive stratum to a least fixed point, then evaluate safe negated dependencies","outputOrderSemantics":"unordered sets of typed relation records; duplicate facts have no additional meaning","originalAlgorithmSpecified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false})))
 }
 fn c(v:Value)->Value{json!({"op":"const","value":v})}fn v(n:&str)->Value{json!({"op":"var","name":n})}
 fn g(base:Value,k:&str)->Value{json!({"op":"get","value":base,"path":format!("/{k}")})}

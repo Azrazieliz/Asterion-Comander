@@ -100,6 +100,22 @@ pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&A
  let mut rows=derive(s,text,language,pack,&graph,0);
  for (i,p) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){rows.extend(derive(s,text,language,pack,&p["graph"],i+1));}
  if rows.is_empty(){let graphs=std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).collect::<Vec<_>>();rows=interrogative_role_projection(s,text,language,pack,&graphs);}
+ // An explicitly delimited clause (e.g. a teaching pair's source span) may
+ // omit terminal punctuation. The original structural corpora mostly mark
+ // sentence boundaries, so an otherwise unparsed clause can be reconsidered
+ // with a synthetic terminal context marker. Its token must be punctuation
+ // only; every semantic role must remain wholly inside original bytes.
+ if rows.is_empty()&&!text.trim_end().ends_with(['.','?','!','。','？','！'])&&text.len()<2048{
+  let original_len=text.len();let contextual=format!("{text}.");let boundary_graph=control_language_structure::analyze(&pack.model,&contextual,available,cancel)?;let boundary_lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,&contextual,6,8,available/4,cancel)?;
+  for(rank,g)in std::iter::once(&boundary_graph).chain(boundary_lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){
+   let Some(tokens)=g["tokens"].as_array()else{continue;};let synthetic=tokens.iter().filter(|n|n["byteSpan"][1].as_u64().unwrap_or(u64::MAX)>original_len as u64).collect::<Vec<_>>();let [marker]=synthetic.as_slice()else{continue;};
+   if marker["surface"]!="."||marker["partOfSpeech"]!="PUNCT"||marker["relation"]!="punct"||marker["byteSpan"]!=json!([original_len,original_len+1]){continue;}
+   for mut row in derive(s,text,language,pack,g,rank){let mut source=row["sourceEvidence"].clone();if ["sourceSubjectSpan","sourceObjectSpan","sourcePredicateSpan"].iter().any(|key|source[*key][1].as_u64().is_none_or(|b|b>original_len as u64)){continue;}
+    if let Some(covered)=source["sourceTokensCovered"].as_array_mut(){covered.retain(|v|v!=&marker["id"]);}
+    source["terminalBoundaryContext"]=json!({"syntheticPunctuationOnly":true,"originalSourceByteCount":original_len,"syntheticBoundarySpan":[original_len,original_len+1],"semanticRoleContentFromOriginal":true,"originalTextModified":false});row["sourceEvidence"]=source.clone();row["meaning"]["foreignRoleShape"]=source;rows.push(row);
+   }
+  }
+ }
  // An independently recovered interrogative role is not a literal
  // previously unknown proper name just because another lattice hypothesis
  // mislabels the same surface span. Preserve an actual known namesake as
@@ -128,7 +144,7 @@ pub(super) fn lexical_context(atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool
  let Some(space)=&pack.model.semantic else{return Ok(Value::Null);};
  let forms=pack.surface["finiteVerbForms"][lemma].clone();let rep=space.representation(lemma);
  let form=text.split(|c:char|!c.is_alphabetic()).find(|w|space.lemmas(w).iter().any(|v|v==lemma));if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: multilingual lexical context".into());}
- Ok(json!({"language":language,"lexicalLemma":lemma,"observedSourceForm":form,"originalFiniteFormProfiles":forms,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"sourceRepresentationRevision":space.revision,"distributionalRepresentation":rep,"sourceCorpusEvidenceNotBilingualTruth":true,"externalModel":false}))
+ Ok(json!({"language":language,"lexicalLemma":lemma,"observedSourceForm":form,"originalFiniteFormProfiles":forms,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"sourceRepresentationRevision":space.revision,"distributionalRepresentation":rep,"sourceCorpusEvidenceNotBilingualTruth":true,"parallelOriginalSourceCorrespondences":control_language_structure::parallel_lexical_bank::lookup(language,"en",lemma,Some("VERB")).unwrap_or(Value::Null),"externalModel":false}))
 }
 fn render(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if atom.negative||atom.arguments.len()!=2{return Ok(None);}let Some((language,lemma))=atom.predicate.split_once(':').filter(|(l,v)|matches!(*l,"fr"|"de")&&!v.contains(':'))else{return Ok(None);};

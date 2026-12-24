@@ -75,6 +75,8 @@ mod product_workspace;
 mod active_automaton_invention;
 mod symbolic_transducer_invention;
 mod declarative_transition_invention;
+mod protocol_goal_planner;
+mod transfer_behavior_regions;
 mod relational_fixed_point_invention;
 mod declarative_interval_optimizer;
 mod incremental_product;
@@ -149,7 +151,10 @@ pub(crate) fn probe_event_workspace(original:&str,root:&str,projects:&Value)->Re
 pub(crate) fn probe_event_project(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{event_project::probe(original,root,projects)}
 pub(crate) fn probe_project_dataflow(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{project_dataflow::probe(original,root,projects)}
 pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
+pub(crate) fn probe_protocol_goal_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{protocol_goal_planner::probe(original,root,projects)}
+pub(crate) fn probe_learned_state_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{declarative_transition_invention::probe_learned_state_planning(original,root,projects)}
 pub(crate) fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if let Some(contract)=declarative_transition_invention::probe_planning(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.minimum-cost-planning","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=relational_fixed_point_invention::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.relational-fixed-point","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=declarative_transition_invention::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.declarative-transition","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=integrated_product::probe(original,root,memory,cancel)?{return Ok(Some(json!({"operation":"cognition.engineering.project.integrated-product","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
@@ -325,6 +330,9 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.project.event-workspace" => event_workspace::construct(request,cancel),
         "cognition.engineering.project.network-application" => network_application::construct(request,cancel),
         "cognition.engineering.project.relational-fixed-point" => relational_fixed_point_invention::construct(request,cancel),
+        "cognition.engineering.project.minimum-cost-planning" => declarative_transition_invention::construct_planning(request,cancel),
+        "cognition.engineering.project.protocol-goal-planning" => protocol_goal_planner::construct(request,cancel),
+        "cognition.engineering.project.learned-state-goal-planning" => declarative_transition_invention::construct_learned_state_planning(request,cancel),
         "cognition.engineering.project.declarative-transition" => declarative_transition_invention::construct(request,cancel),
         "cognition.engineering.project.integrated-product" => integrated_product::construct(request,cancel),
         "cognition.engineering.source.lexical_equivalence" => source_alias_proof::run(request,cancel),

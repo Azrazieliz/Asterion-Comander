@@ -269,7 +269,7 @@ fn rust_objective_guard(program:&Value,binding:&Value,report:&Value)->Option<Val
   let body=&row["contract"]["contract"];let output=body["expectedOutput"].as_bool()?;let conditions=body["conditions"].as_array()?;if conditions.is_empty(){return None;}
   for other in rules{let ob=&other["contract"]["contract"];if ob["expectedOutput"].as_bool()!=Some(output)&&!mutually_exclusive(conditions,ob["conditions"].as_array()?){return None;}}
   let mut guard=None;for term in conditions{if term["operator"]!="eq"{return None;}let p=term["path"].as_array()?.first()?.as_str()?;if term["path"].as_array()?.len()!=1||p.contains('/')||p.contains('~'){return None;}let ty=parameters.get(p)?.as_str()?;let v=term.get("value")?;
-   if !matches!(ty,"Str"|"String")||!v.is_string(){return None;}let eq=json!({"op":"compare","operator":"in","args":[{"op":"input","path":format!("/{p}")},{"op":"array","items":[{"op":"const","value":v}]}]});guard=Some(match guard{None=>eq,Some(previous)=>json!({"op":"and","items":[previous,eq]})});}
+   let scalar=match ty{"Str"=>v.is_string(),"Bool"=>v.is_boolean(),"I64"=>v.as_i64().is_some(),"U64"=>v.as_u64().is_some(),"I32"=>v.as_i64().is_some_and(|x|i32::try_from(x).is_ok()),"U32"=>v.as_u64().is_some_and(|x|u32::try_from(x).is_ok()),"Usize"=>v.as_u64().is_some_and(|x|u32::try_from(x).is_ok()),_=>false};if !scalar{return None;}let eq=json!({"op":"compare","operator":"in","args":[{"op":"input","path":format!("/{p}")},{"op":"array","items":[{"op":"const","value":v}]}]});guard=Some(match guard{None=>eq,Some(previous)=>json!({"op":"and","items":[previous,eq]})});}
   selected.push((guard?,output,row["contract"]["id"].clone()));
  }
  if selected.is_empty(){return None;}let before=&program["body"];let mut after=before.clone();for (guard,expected,_) in &selected{after=if *expected{json!({"op":"or","items":[after,guard]})}else{json!({"op":"if","condition":guard,"then":{"op":"const","value":false},"else":after})};}
@@ -286,7 +286,7 @@ fn seed_frontier(program:&Value,binding:&Value,report:&Value,snapshot:&Value,lin
   let chain=json!(chain);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
   if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id}));}
  }
- let mut alternatives=vec![];if let Some(construction)=rust_objective_guard(program,binding,report){alternatives.push(construction);}alternatives.extend(variants(program,binding,c)?);if let Some(construction)=composed_output_mutation(program,binding,report){alternatives.push(construction);}
+ let mut alternatives=vec![];if let Some(construction)=rust_objective_guard(program,binding,report){alternatives.push(construction);}alternatives.extend(super::transfer_behavior_regions::derive(program,binding,report,memory,c)?);alternatives.extend(variants(program,binding,c)?);if let Some(construction)=composed_output_mutation(program,binding,report){alternatives.push(construction);}
  if let Some(construction)=guarded_output_mutation(program,binding,report){alternatives.push(construction);}
  for mutation in alternatives{
   let chain=json!([mutation]);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
@@ -398,6 +398,16 @@ fn link(snapshot:&Value,entry:&Value,memory:u64,c:&AtomicBool)->Result<Value,Str
 // Only a complete one-to-one signature/path correspondence permits an
 // alpha comparison; no source body or callable substitution is accepted.
 pub(super) fn alpha_relinked_program(original:&Value,linked:&Value)->Result<Option<(Value,usize)>,String>{
+ // A pure single-module Rust root has no reached declaration IDs to relocate.
+ // Exact original source signature and an empty native function closure are
+ // necessary; absence of the module linker metadata alone is not evidence.
+ if original["singleModuleProfile"]==true&&linked["singleModuleProfile"]==true&&original["entry"]["language"]=="rust"&&linked["entry"]["language"]=="rust"{
+  let a=&original["originalEntryBinding"];let b=&linked["originalEntryBinding"];
+  if a["sourcePath"]==b["sourcePath"]&&a["entry"]==b["entry"]&&a["originalDeclaredValueSignature"].is_object()&&a["originalDeclaredValueSignature"]==b["originalDeclaredValueSignature"]&&original["program"]["functions"].as_object().is_some_and(|o|o.is_empty())&&linked["program"]["functions"].as_object().is_some_and(|o|o.is_empty()){
+   analysis::pure_closed(&linked["program"])?;return Ok(Some((linked["program"].clone(),0)));
+  }
+  return Ok(None);
+ }
  fn signatures(linked:&Value)->Option<std::collections::BTreeMap<String,String>>{
   let mut out=std::collections::BTreeMap::new();
   for row in linked["resolvedSymbols"].as_array()?{
@@ -489,7 +499,7 @@ pub(super) fn materialize_verified_transfer(snapshot:&Value,entry:&Value,origina
  analysis::pure_closed(program)?;let intended=digest("control.engineering.source",program)?;
  if original["programDigest"]==intended{return Err("E_EVIDENCE: transferred source candidate is unchanged".into());}
  let (revised,proposal)=if entry["language"]=="rust"{
-  super::rust_source_frontier::materialize_frozen_candidate(snapshot,original,program,memory,c)?.ok_or("E_UNSUPPORTED: frozen Rust candidate does not match an exact original repository token witness")?
+  match super::rust_source_frontier::materialize_frozen_candidate(snapshot,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true)?}
  }else{match emit_interprocedural(snapshot,entry,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true)?}};
  let (_,proposal,linked)=relink_candidate(snapshot,entry,original,program,revised,proposal,memory,c)?;
  let exact=linked["programDigest"]==intended;let alpha=if exact{Some((linked["program"].clone(),0))}else{alpha_relinked_program(original,&linked)?};

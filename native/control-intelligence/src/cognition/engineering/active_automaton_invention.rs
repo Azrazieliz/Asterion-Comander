@@ -171,3 +171,23 @@ pub(super) fn construct(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let result=json!({"schema":"asterion.control.native-active-automaton/1","state":"native-active-automaton-source-proposed","originalObjective":objective,"sourceRoot":source_root,"contract":contract,"sourceProgramDigest":source_pin,"mechanismDigest":pin,"program":p,"complete":true,"objectiveComplete":false,"learnedTopology":topology,"prospectiveEvaluation":evaluations,"generatedFiles":files,"sourceMembershipQueries":oracle.queries,"sourceNativeSteps":oracle.native_steps,"originalObservationCount":observations.len(),"generatedHoldoutTraceCount":heldout.len(),"counterexamples":counterexamples,"originalSourceStateDefinitionsReadForTopology":false,"domainSpecificTransitionGeneratorUsed":false,"unboundedEquivalenceProven":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
  if resident_bytes(&result)?.saturating_mul(2)>available{return Err("E_RESOURCE: learned protocol retention".into());}Ok(result)
 }
+
+/// Reconstruct the exact learned native program from its retained topology
+/// before another reasoning mechanism may use that topology as executable
+/// knowledge. No original source definitions are inspected.
+pub(super) fn verified_topology(candidate:&Value)->Result<Value,String>{
+ let topology=&candidate["learnedTopology"];let contract=&candidate["contract"];
+ if candidate["complete"]!=true||candidate["externalEffectsAuthorized"]!=false||candidate["publicationAuthorized"]!=false||contract["schema"]!="asterion.control.active-automaton-contract/1"||candidate["unboundedEquivalenceProven"]!=false{return Err("E_EVIDENCE: exact qualified learned interaction candidate required".into());}
+ let alphabet=topology["alphabet"].as_array().cloned().ok_or("E_TYPE: learned alphabet")?;
+ if alphabet!=contract["observedAlphabet"].as_array().cloned().unwrap_or_default()||alphabet.len()<2||alphabet.len()>20{return Err("E_EVIDENCE: learned action alphabet changed".into());}
+ let interface=Interface{input_path:contract["sourceActionPath"].as_str().ok_or("E_TYPE: action path")?.into(),output_path:contract["observableTracePath"].as_str().ok_or("E_TYPE: output path")?.into(),baseline:contract["originalFixedContext"].clone(),alphabet};
+ let word=|row:&Value|->Result<Word,String>{row.as_array().ok_or("E_TYPE: learned access actions")?.iter().map(|a|interface.alphabet.iter().position(|v|v==a).ok_or("E_TYPE: unknown learned access action".into())).collect()};
+ let mut states=vec![];for(i,row)in topology["states"].as_array().ok_or("E_TYPE: learned state list")?.iter().enumerate(){if row["id"]!=i{return Err("E_EVIDENCE: learned state order changed".into());}states.push(word(&row["accessActions"])?);}
+ if states.is_empty()||states.len()>64||!states[0].is_empty(){return Err("E_TYPE: learned state extent".into());}
+ let mut transitions=vec![];let mut unique=BTreeSet::new();for row in topology["transitions"].as_array().ok_or("E_TYPE: learned transition list")?{let from=row["from"].as_u64().ok_or("E_TYPE: learned state")?as usize;let to=row["to"].as_u64().ok_or("E_TYPE: learned state")?as usize;let action=interface.alphabet.iter().position(|a|a==&row["action"]).ok_or("E_TYPE: learned edge action")?;
+  if from>=states.len()||to>=states.len()||!unique.insert((from,action)){return Err("E_EVIDENCE: learned transition graph is not deterministic".into());}transitions.push(Transition{from,to,action,output:row["output"].clone()});}
+ if unique.len()!=states.len()*interface.alphabet.len(){return Err("E_EVIDENCE: learned transition graph incomplete".into());}
+ let machine=Machine{states,transitions};let rebuilt=lower(&machine,&interface)?;if rebuilt!=candidate["program"]||digest("control.target-source-program",&rebuilt)?!=candidate["mechanismDigest"]{return Err("E_EVIDENCE: learned topology does not reconstruct exact source".into());}
+ for(i,word)in machine.states.iter().enumerate(){let mut state=0;for action in word{state=machine.transitions.iter().find(|t|t.from==state&&t.action==*action).ok_or("E_EVIDENCE: missing learned access edge")?.to;}if state!=i{return Err("E_EVIDENCE: learned access sequence changed".into());}}
+ Ok(topology.clone())
+}

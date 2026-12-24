@@ -1,0 +1,11 @@
+"""Independent actual native synthesis admission regression, before and after
+an actual native-generated repair to Control's own behavioral_agenda.rs.
+Usage BASELINE_KERNEL REPAIRED_KERNEL OUT."""
+import json,pathlib,subprocess,sys
+before,after,out=[pathlib.Path(x).resolve() for x in sys.argv[1:4]];out.mkdir(parents=True,exist_ok=True)
+def production(id,t,node):return {'id':id,'resultType':t,'template':node,'sourceRoots':['original-'+id]}
+q={'operation':'cognition.engineering.behavioral.agenda','grammar':{'schema':'asterion.control.program-productions/1','start':'number','productions':[production('collection-projection','array',{'op':'input','path':'/jobs'}),production('reservation-projection','integer',{'op':'input','path':'/reserved'}),production('collection-size','integer',{'op':'length','value':{'$hole':'collection','type':'array'}}),production('count-combination','integer',{'op':'integer','operator':'add','args':[{'$hole':'first','type':'integer'},{'$hole':'second','type':'integer'}]})],'functions':{},'sourceDigests':{}},'observations':[{'id':str(i),'sourceRoot':'independent-workload-regression-'+str(i),'input':{'jobs':[{'id':j} for j in range(n)],'reserved':m},'output':n+m,'partition':'fit'} for i,(n,m) in enumerate([(2,3),(0,4),(3,1),(4,7)])],'grant':{'maximumCost':4,'agendaWork':1000,'steps':10000,'primitiveWork':1000000,'memoryBytes':128<<20}}
+def invoke(k,q):
+ p=subprocess.Popen([k,'--host-continuation'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True);raw,_=p.communicate(json.dumps(q)+'\n');r=json.loads(raw);assert r['ok'],r.get('error');return r['result']
+baseline=invoke(before,q);repaired=invoke(after,q);assert baseline['state']=='suspended' and baseline['blocker']['kind']=='owner-cost-grant';assert any(x['fitVector']==[5,4,4,11] for x in baseline['checkpoint']['state']['bank']);assert repaired['state']=='native-fit-composition-found',repaired
+(out/'assessment.json').write_text(json.dumps({'request':q,'baseline':baseline,'repaired':repaired,'completeNativeKernelExecuted':True,'independentFitWorkload':True,'hostSourceCandidatePreviouslyQualified':True,'generalIntelligenceQualified':False},indent=2));print('Actual complete native behavioral agenda: baseline constructed exact fit but refused integer under number; repaired native kernel admits exact same structured workload mechanism.',flush=True)

@@ -68,7 +68,7 @@ final class ControlHybridWorkflow {
             }else if(report!=null){
                 JSONObject candidate=new JSONObject(report.toString()).put("sourceRoot",plan.getString("originalSource"));answers.put("candidate",candidate).put("publicationAuthorized",false);
                 display="Created an editable Word document, Markdown report and visual evidence map from "+report.getJSONArray("sourceReceiptDigests").length()+" actual source observations. The exact artifacts are retained for review/export; nothing was published.";
-            }else{display=ControlHybridFindings.render(outputs);if(display==null)display=outputs.toString();if(display.length()>12000)display=display.substring(0,12000)+" … (complete receipt retained)";}
+            }else{display=ControlHybridFindings.renderExecution(state);if(display==null)display=outputs.toString();if(display.length()>12000)display=display.substring(0,12000)+" … (complete receipt retained)";}
             return result.put("state","answered").put("phase","done").put("blocked",false).put("blockKind",JSONObject.NULL).put("blocker",JSONObject.NULL).put("objectiveComplete",true)
                 .put("answers",answers).put("answer","Executed hybrid workflow "+name+" through "+receipts.length()+(report==null?" actual read/native nodes. Results: ":" actual read/document nodes. Results: ")+display);
         }

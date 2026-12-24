@@ -1,0 +1,6035 @@
+{
+  "actualIndependentNewDynamicStateGoals": 2,
+  "actualOriginalSearchAlgorithmAndHiddenSourceImplementationNotProvided": true,
+  "actualNativeProspectiveCases": 24,
+  "actualIndependentOriginalSourceFreshDynamicCases": 74,
+  "actualCompleteParameterizedActionPathsAndStateTracesValidated": true,
+  "actualInvalidUnavailableGoalRejected": true,
+  "actualPythonAndJavaCompiledAndExecuted": true,
+  "reports": [
+    {
+      "nativeContract": {
+        "actualExternalActionsAuthorized": false,
+        "algorithm": "bounded shortest-path state-space search using exact learned source program as a parameterized transition oracle, full-state duplicate elimination, independent original learned source replay",
+        "complete": true,
+        "externalEffectsAuthorized": false,
+        "goalUsesOriginalLearnedStateFields": true,
+        "learnedProgramDigest": "a6ed4c0fd9648a4d0a7c98964eeadcb7faee79fc7302cf0341328c9b8d0f7ce3",
+        "learnedSourceRoot": "utterance:faac2c990e685146755ef9376e776ad8d5b25a60d0e4208785716c6f17a961b0",
+        "originalAlgorithmSpecified": false,
+        "originalObjective": "Build a shortest state planner from learned register workflow. Goal balance at least 8 and streak at least 2. Within 4 actions.",
+        "projectLabel": "learned register workflow",
+        "publicationAuthorized": false,
+        "schema": "asterion.control.learned-state-goal-planning-contract/1",
+        "semantics": {
+          "goal": {
+            "items": [
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "balance"
+                },
+                "op": "ge",
+                "right": {
+                  "kind": "literal",
+                  "value": 8
+                }
+              },
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "streak"
+                },
+                "op": "ge",
+                "right": {
+                  "kind": "literal",
+                  "value": 2
+                }
+              }
+            ],
+            "kind": "all"
+          },
+          "interface": {
+            "action_key": "kind",
+            "action_values": [
+              "credit",
+              "debit",
+              "fee",
+              "limited",
+              "reset"
+            ],
+            "event": {
+              "amount": "integer",
+              "kind": "string",
+              "limit": "integer"
+            },
+            "events": "events",
+            "initial": "initial",
+            "state": {
+              "accepted": "integer",
+              "balance": "integer",
+              "floor": "integer",
+              "last_ok": "boolean",
+              "peak": "integer",
+              "rejected": "integer",
+              "streak": "integer",
+              "version": "integer"
+            },
+            "trace": ""
+          },
+          "maximum": 4
+        },
+        "sourceRoot": "utterance:add724984f7ffc57a4248ba0867e9507369fc2c5844671559862ff63e9811bd7",
+        "typedPorts": {
+          "basis": "exact original field declarations and source-defined generated output semantics",
+          "input": {
+            "fields": {
+              "actions": {
+                "item": {
+                  "fields": {
+                    "amount": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "kind": {
+                      "kind": "string",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "limit": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "initial": {
+                "fields": {
+                  "accepted": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "balance": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "floor": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "last_ok": {
+                    "kind": "boolean",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "peak": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "rejected": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "streak": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "version": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  }
+                },
+                "kind": "record",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "output": {
+            "fields": {
+              "actions": {
+                "item": {
+                  "fields": {
+                    "amount": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "kind": {
+                      "kind": "string",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "limit": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "cost": {
+                "kind": "integer",
+                "nullable": true,
+                "optional": false
+              },
+              "states": {
+                "item": {
+                  "fields": {
+                    "accepted": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "balance": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "floor": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "last_ok": {
+                      "kind": "boolean",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "peak": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "rejected": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "streak": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "version": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "status": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "schema": "asterion.control.source-typed-ports/1"
+        }
+      },
+      "actualIndependentCases": [
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 0,
+                "peak": 0,
+                "floor": 0,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 3,
+                  "limit": 20
+                },
+                {
+                  "kind": "credit",
+                  "amount": 5,
+                  "limit": 20
+                },
+                {
+                  "kind": "fee",
+                  "amount": 10,
+                  "limit": 20
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "credit",
+                "amount": 3,
+                "limit": 20
+              },
+              {
+                "kind": "credit",
+                "amount": 5,
+                "limit": 20
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": 0,
+                "peak": 0,
+                "floor": 0,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 3,
+                "floor": 0,
+                "last_ok": true,
+                "peak": 3,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 8,
+                "floor": 0,
+                "last_ok": true,
+                "peak": 8,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": 3,
+                "kind": "credit",
+                "limit": 20
+              },
+              {
+                "amount": 5,
+                "kind": "credit",
+                "limit": 20
+              }
+            ],
+            "states": [
+              {
+                "balance": 0,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 0,
+                "streak": 0,
+                "floor": 0,
+                "version": 0
+              },
+              {
+                "balance": 3,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 3,
+                "streak": 1,
+                "floor": 0,
+                "version": 1
+              },
+              {
+                "balance": 8,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 8,
+                "streak": 2,
+                "floor": 0,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -4,
+                "peak": -4,
+                "floor": -4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 3,
+                  "limit": 20
+                },
+                {
+                  "kind": "credit",
+                  "amount": 5,
+                  "limit": 20
+                },
+                {
+                  "kind": "fee",
+                  "amount": 10,
+                  "limit": 20
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "credit",
+                "amount": 3,
+                "limit": 20
+              },
+              {
+                "kind": "credit",
+                "amount": 5,
+                "limit": 20
+              },
+              {
+                "kind": "credit",
+                "amount": 5,
+                "limit": 20
+              }
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "balance": -4,
+                "peak": -4,
+                "floor": -4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": -1,
+                "floor": -4,
+                "last_ok": true,
+                "peak": -1,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 4,
+                "floor": -4,
+                "last_ok": true,
+                "peak": 4,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              },
+              {
+                "accepted": 3,
+                "balance": 9,
+                "floor": -4,
+                "last_ok": true,
+                "peak": 9,
+                "rejected": 0,
+                "streak": 3,
+                "version": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              {
+                "amount": 3,
+                "kind": "credit",
+                "limit": 20
+              },
+              {
+                "amount": 5,
+                "kind": "credit",
+                "limit": 20
+              },
+              {
+                "amount": 5,
+                "kind": "credit",
+                "limit": 20
+              }
+            ],
+            "states": [
+              {
+                "balance": -4,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": -4,
+                "streak": 0,
+                "floor": -4,
+                "version": 0
+              },
+              {
+                "balance": -1,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": -1,
+                "streak": 1,
+                "floor": -4,
+                "version": 1
+              },
+              {
+                "balance": 4,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 4,
+                "streak": 2,
+                "floor": -4,
+                "version": 2
+              },
+              {
+                "balance": 9,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 3,
+                "peak": 9,
+                "streak": 3,
+                "floor": -4,
+                "version": 3
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 0,
+                "peak": 0,
+                "floor": 0,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 1,
+                  "limit": 20
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 10,
+                "peak": 10,
+                "floor": 10,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": []
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 0,
+                "peak": 0,
+                "floor": 0,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "unknown",
+                  "amount": 1,
+                  "limit": 20
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "invalid",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "invalid"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "invalid"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 7,
+                "peak": 7,
+                "floor": 7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": -2,
+                  "limit": 8
+                },
+                {
+                  "kind": "limited",
+                  "amount": 7,
+                  "limit": -5
+                },
+                {
+                  "kind": "reset",
+                  "amount": 7,
+                  "limit": 2
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "fee",
+                "amount": -2,
+                "limit": 8
+              },
+              {
+                "kind": "fee",
+                "amount": -2,
+                "limit": 8
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": 7,
+                "peak": 7,
+                "floor": 7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 9,
+                "floor": 7,
+                "last_ok": true,
+                "peak": 7,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 11,
+                "floor": 7,
+                "last_ok": true,
+                "peak": 7,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": -2,
+                "kind": "fee",
+                "limit": 8
+              },
+              {
+                "amount": -2,
+                "kind": "fee",
+                "limit": 8
+              }
+            ],
+            "states": [
+              {
+                "balance": 7,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 7,
+                "streak": 0,
+                "floor": 7,
+                "version": 0
+              },
+              {
+                "balance": 9,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 7,
+                "streak": 1,
+                "floor": 7,
+                "version": 1
+              },
+              {
+                "balance": 11,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 7,
+                "streak": 2,
+                "floor": 7,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 8,
+                "peak": 8,
+                "floor": 8,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": -2,
+                  "limit": -1
+                },
+                {
+                  "kind": "reset",
+                  "amount": 11,
+                  "limit": 7
+                },
+                {
+                  "kind": "fee",
+                  "amount": 7,
+                  "limit": 2
+                },
+                {
+                  "kind": "reset",
+                  "amount": -1,
+                  "limit": 2
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "fee",
+                "amount": -2,
+                "limit": -1
+              },
+              {
+                "kind": "fee",
+                "amount": -2,
+                "limit": -1
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": 8,
+                "peak": 8,
+                "floor": 8,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 10,
+                "floor": 8,
+                "last_ok": true,
+                "peak": 8,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 12,
+                "floor": 8,
+                "last_ok": true,
+                "peak": 8,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": -2,
+                "kind": "fee",
+                "limit": -1
+              },
+              {
+                "amount": -2,
+                "kind": "fee",
+                "limit": -1
+              }
+            ],
+            "states": [
+              {
+                "balance": 8,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 8,
+                "streak": 0,
+                "floor": 8,
+                "version": 0
+              },
+              {
+                "balance": 10,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 8,
+                "streak": 1,
+                "floor": 8,
+                "version": 1
+              },
+              {
+                "balance": 12,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 8,
+                "streak": 2,
+                "floor": 8,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 0,
+                  "limit": -4
+                },
+                {
+                  "kind": "fee",
+                  "amount": 9,
+                  "limit": 7
+                },
+                {
+                  "kind": "limited",
+                  "amount": 9,
+                  "limit": 3
+                },
+                {
+                  "kind": "credit",
+                  "amount": 7,
+                  "limit": 12
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "credit",
+                "amount": 7,
+                "limit": 12
+              },
+              {
+                "kind": "credit",
+                "amount": 7,
+                "limit": 12
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 6,
+                "floor": -1,
+                "last_ok": true,
+                "peak": 6,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 13,
+                "floor": -1,
+                "last_ok": true,
+                "peak": 13,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": 7,
+                "kind": "credit",
+                "limit": 12
+              },
+              {
+                "amount": 7,
+                "kind": "credit",
+                "limit": 12
+              }
+            ],
+            "states": [
+              {
+                "balance": -1,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": -1,
+                "streak": 0,
+                "floor": -1,
+                "version": 0
+              },
+              {
+                "balance": 6,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 6,
+                "streak": 1,
+                "floor": -1,
+                "version": 1
+              },
+              {
+                "balance": 13,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 13,
+                "streak": 2,
+                "floor": -1,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 3,
+                "peak": 3,
+                "floor": 3,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "reset",
+                  "amount": -3,
+                  "limit": -1
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 6,
+                "peak": 6,
+                "floor": 6,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 0,
+                  "limit": 0
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -7,
+                "peak": -7,
+                "floor": -7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "reset",
+                  "amount": -1,
+                  "limit": 7
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": 3,
+                  "limit": 9
+                },
+                {
+                  "kind": "limited",
+                  "amount": 3,
+                  "limit": 12
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "limited",
+                "amount": 3,
+                "limit": 12
+              },
+              {
+                "kind": "limited",
+                "amount": 3,
+                "limit": 12
+              },
+              {
+                "kind": "limited",
+                "amount": 3,
+                "limit": 12
+              }
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 2,
+                "floor": -1,
+                "last_ok": true,
+                "peak": -1,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 5,
+                "floor": -1,
+                "last_ok": true,
+                "peak": -1,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              },
+              {
+                "accepted": 3,
+                "balance": 8,
+                "floor": -1,
+                "last_ok": true,
+                "peak": -1,
+                "rejected": 0,
+                "streak": 3,
+                "version": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              {
+                "amount": 3,
+                "kind": "limited",
+                "limit": 12
+              },
+              {
+                "amount": 3,
+                "kind": "limited",
+                "limit": 12
+              },
+              {
+                "amount": 3,
+                "kind": "limited",
+                "limit": 12
+              }
+            ],
+            "states": [
+              {
+                "balance": -1,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": -1,
+                "streak": 0,
+                "floor": -1,
+                "version": 0
+              },
+              {
+                "balance": 2,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": -1,
+                "streak": 1,
+                "floor": -1,
+                "version": 1
+              },
+              {
+                "balance": 5,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": -1,
+                "streak": 2,
+                "floor": -1,
+                "version": 2
+              },
+              {
+                "balance": 8,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 3,
+                "peak": -1,
+                "streak": 3,
+                "floor": -1,
+                "version": 3
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 1,
+                "peak": 1,
+                "floor": 1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 0,
+                  "limit": 11
+                },
+                {
+                  "kind": "debit",
+                  "amount": -1,
+                  "limit": 8
+                },
+                {
+                  "kind": "debit",
+                  "amount": 12,
+                  "limit": 11
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 1,
+                "peak": 1,
+                "floor": 1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "reset",
+                  "amount": -5,
+                  "limit": -2
+                },
+                {
+                  "kind": "fee",
+                  "amount": 9,
+                  "limit": 15
+                },
+                {
+                  "kind": "limited",
+                  "amount": 2,
+                  "limit": 0
+                },
+                {
+                  "kind": "limited",
+                  "amount": 1,
+                  "limit": 15
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -2,
+                "peak": -2,
+                "floor": -2,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "reset",
+                  "amount": 8,
+                  "limit": 14
+                },
+                {
+                  "kind": "limited",
+                  "amount": 8,
+                  "limit": 6
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 0,
+                "peak": 0,
+                "floor": 0,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 5,
+                  "limit": 4
+                },
+                {
+                  "kind": "debit",
+                  "amount": 8,
+                  "limit": -5
+                },
+                {
+                  "kind": "limited",
+                  "amount": 7,
+                  "limit": 18
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "limited",
+                "amount": 7,
+                "limit": 18
+              },
+              {
+                "kind": "limited",
+                "amount": 7,
+                "limit": 18
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": 0,
+                "peak": 0,
+                "floor": 0,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 7,
+                "floor": 0,
+                "last_ok": true,
+                "peak": 0,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 14,
+                "floor": 0,
+                "last_ok": true,
+                "peak": 0,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": 7,
+                "kind": "limited",
+                "limit": 18
+              },
+              {
+                "amount": 7,
+                "kind": "limited",
+                "limit": 18
+              }
+            ],
+            "states": [
+              {
+                "balance": 0,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 0,
+                "streak": 0,
+                "floor": 0,
+                "version": 0
+              },
+              {
+                "balance": 7,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 0,
+                "streak": 1,
+                "floor": 0,
+                "version": 1
+              },
+              {
+                "balance": 14,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 0,
+                "streak": 2,
+                "floor": 0,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -2,
+                "peak": -2,
+                "floor": -2,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 12,
+                  "limit": 16
+                },
+                {
+                  "kind": "debit",
+                  "amount": 7,
+                  "limit": 1
+                },
+                {
+                  "kind": "reset",
+                  "amount": 7,
+                  "limit": 11
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "credit",
+                "amount": 12,
+                "limit": 16
+              },
+              {
+                "kind": "credit",
+                "amount": 12,
+                "limit": 16
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": -2,
+                "peak": -2,
+                "floor": -2,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 10,
+                "floor": -2,
+                "last_ok": true,
+                "peak": 10,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 22,
+                "floor": -2,
+                "last_ok": true,
+                "peak": 22,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": 12,
+                "kind": "credit",
+                "limit": 16
+              },
+              {
+                "amount": 12,
+                "kind": "credit",
+                "limit": 16
+              }
+            ],
+            "states": [
+              {
+                "balance": -2,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": -2,
+                "streak": 0,
+                "floor": -2,
+                "version": 0
+              },
+              {
+                "balance": 10,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 10,
+                "streak": 1,
+                "floor": -2,
+                "version": 1
+              },
+              {
+                "balance": 22,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 22,
+                "streak": 2,
+                "floor": -2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 6,
+                "peak": 6,
+                "floor": 6,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 10,
+                  "limit": -5
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -8,
+                "peak": -8,
+                "floor": -8,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "reset",
+                  "amount": 0,
+                  "limit": -2
+                },
+                {
+                  "kind": "debit",
+                  "amount": 4,
+                  "limit": 8
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -8,
+                "peak": -8,
+                "floor": -8,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 4,
+                  "limit": 8
+                },
+                {
+                  "kind": "reset",
+                  "amount": 0,
+                  "limit": -1
+                },
+                {
+                  "kind": "debit",
+                  "amount": 8,
+                  "limit": 7
+                },
+                {
+                  "kind": "debit",
+                  "amount": -4,
+                  "limit": -6
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "reset",
+                "amount": 0,
+                "limit": -1
+              },
+              {
+                "kind": "credit",
+                "amount": 4,
+                "limit": 8
+              },
+              {
+                "kind": "credit",
+                "amount": 4,
+                "limit": 8
+              }
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "balance": -8,
+                "peak": -8,
+                "floor": -8,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 0,
+                "balance": 0,
+                "floor": 0,
+                "last_ok": true,
+                "peak": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 1
+              },
+              {
+                "accepted": 1,
+                "balance": 4,
+                "floor": 0,
+                "last_ok": true,
+                "peak": 4,
+                "rejected": 0,
+                "streak": 1,
+                "version": 2
+              },
+              {
+                "accepted": 2,
+                "balance": 8,
+                "floor": 0,
+                "last_ok": true,
+                "peak": 8,
+                "rejected": 0,
+                "streak": 2,
+                "version": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              {
+                "amount": 0,
+                "kind": "reset",
+                "limit": -1
+              },
+              {
+                "amount": 4,
+                "kind": "credit",
+                "limit": 8
+              },
+              {
+                "amount": 4,
+                "kind": "credit",
+                "limit": 8
+              }
+            ],
+            "states": [
+              {
+                "balance": -8,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": -8,
+                "streak": 0,
+                "floor": -8,
+                "version": 0
+              },
+              {
+                "balance": 0,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 0,
+                "streak": 0,
+                "floor": 0,
+                "version": 1
+              },
+              {
+                "balance": 4,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 4,
+                "streak": 1,
+                "floor": 0,
+                "version": 2
+              },
+              {
+                "balance": 8,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 8,
+                "streak": 2,
+                "floor": 0,
+                "version": 3
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -3,
+                "peak": -3,
+                "floor": -3,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": 1,
+                  "limit": -4
+                },
+                {
+                  "kind": "fee",
+                  "amount": 6,
+                  "limit": -6
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 4,
+                "peak": 4,
+                "floor": 4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 8,
+                  "limit": -6
+                },
+                {
+                  "kind": "credit",
+                  "amount": -2,
+                  "limit": 10
+                },
+                {
+                  "kind": "fee",
+                  "amount": -2,
+                  "limit": -1
+                },
+                {
+                  "kind": "fee",
+                  "amount": 3,
+                  "limit": 18
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "fee",
+                "amount": -2,
+                "limit": -1
+              },
+              {
+                "kind": "fee",
+                "amount": -2,
+                "limit": -1
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": 4,
+                "peak": 4,
+                "floor": 4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 6,
+                "floor": 4,
+                "last_ok": true,
+                "peak": 4,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 8,
+                "floor": 4,
+                "last_ok": true,
+                "peak": 4,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": -2,
+                "kind": "fee",
+                "limit": -1
+              },
+              {
+                "amount": -2,
+                "kind": "fee",
+                "limit": -1
+              }
+            ],
+            "states": [
+              {
+                "balance": 4,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 4,
+                "streak": 0,
+                "floor": 4,
+                "version": 0
+              },
+              {
+                "balance": 6,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 4,
+                "streak": 1,
+                "floor": 4,
+                "version": 1
+              },
+              {
+                "balance": 8,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 4,
+                "streak": 2,
+                "floor": 4,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 7,
+                "peak": 7,
+                "floor": 7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 2,
+                  "limit": -2
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -4,
+                "peak": -4,
+                "floor": -4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": 11,
+                  "limit": 6
+                },
+                {
+                  "kind": "fee",
+                  "amount": 9,
+                  "limit": 11
+                },
+                {
+                  "kind": "fee",
+                  "amount": 3,
+                  "limit": -3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 8,
+                "peak": 8,
+                "floor": 8,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 7,
+                  "limit": 4
+                },
+                {
+                  "kind": "limited",
+                  "amount": -4,
+                  "limit": -4
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": -5,
+                  "limit": -5
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "fee",
+                "amount": -5,
+                "limit": -5
+              },
+              {
+                "kind": "fee",
+                "amount": -5,
+                "limit": -5
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 4,
+                "floor": -1,
+                "last_ok": true,
+                "peak": -1,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 9,
+                "floor": -1,
+                "last_ok": true,
+                "peak": -1,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": -5,
+                "kind": "fee",
+                "limit": -5
+              },
+              {
+                "amount": -5,
+                "kind": "fee",
+                "limit": -5
+              }
+            ],
+            "states": [
+              {
+                "balance": -1,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": -1,
+                "streak": 0,
+                "floor": -1,
+                "version": 0
+              },
+              {
+                "balance": 4,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": -1,
+                "streak": 1,
+                "floor": -1,
+                "version": 1
+              },
+              {
+                "balance": 9,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": -1,
+                "streak": 2,
+                "floor": -1,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 7,
+                "peak": 7,
+                "floor": 7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 3,
+                  "limit": 6
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 7,
+                "peak": 7,
+                "floor": 7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "reset",
+                  "amount": -4,
+                  "limit": 16
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 2,
+                "peak": 2,
+                "floor": 2,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": -1,
+                  "limit": 2
+                },
+                {
+                  "kind": "fee",
+                  "amount": -5,
+                  "limit": 5
+                },
+                {
+                  "kind": "credit",
+                  "amount": 3,
+                  "limit": 17
+                },
+                {
+                  "kind": "reset",
+                  "amount": 7,
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "fee",
+                "amount": -5,
+                "limit": 5
+              },
+              {
+                "kind": "fee",
+                "amount": -5,
+                "limit": 5
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": 2,
+                "peak": 2,
+                "floor": 2,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 7,
+                "floor": 2,
+                "last_ok": true,
+                "peak": 2,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 12,
+                "floor": 2,
+                "last_ok": true,
+                "peak": 2,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": -5,
+                "kind": "fee",
+                "limit": 5
+              },
+              {
+                "amount": -5,
+                "kind": "fee",
+                "limit": 5
+              }
+            ],
+            "states": [
+              {
+                "balance": 2,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 2,
+                "streak": 0,
+                "floor": 2,
+                "version": 0
+              },
+              {
+                "balance": 7,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 2,
+                "streak": 1,
+                "floor": 2,
+                "version": 1
+              },
+              {
+                "balance": 12,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 2,
+                "streak": 2,
+                "floor": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 4,
+                "peak": 4,
+                "floor": 4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "reset",
+                  "amount": 3,
+                  "limit": 18
+                },
+                {
+                  "kind": "debit",
+                  "amount": -4,
+                  "limit": 5
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": 0,
+                  "limit": -1
+                },
+                {
+                  "kind": "credit",
+                  "amount": 1,
+                  "limit": 18
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 0,
+                "peak": 0,
+                "floor": 0,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": 11,
+                  "limit": 17
+                },
+                {
+                  "kind": "reset",
+                  "amount": 11,
+                  "limit": 13
+                },
+                {
+                  "kind": "fee",
+                  "amount": 5,
+                  "limit": 3
+                },
+                {
+                  "kind": "debit",
+                  "amount": -2,
+                  "limit": -6
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 7,
+                "peak": 7,
+                "floor": 7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": 0,
+                  "limit": 1
+                },
+                {
+                  "kind": "fee",
+                  "amount": -1,
+                  "limit": 12
+                },
+                {
+                  "kind": "limited",
+                  "amount": 6,
+                  "limit": 4
+                },
+                {
+                  "kind": "credit",
+                  "amount": -3,
+                  "limit": 12
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "fee",
+                "amount": 0,
+                "limit": 1
+              },
+              {
+                "kind": "fee",
+                "amount": -1,
+                "limit": 12
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": 7,
+                "peak": 7,
+                "floor": 7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 7,
+                "floor": 7,
+                "last_ok": true,
+                "peak": 7,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 8,
+                "floor": 7,
+                "last_ok": true,
+                "peak": 7,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": 0,
+                "kind": "fee",
+                "limit": 1
+              },
+              {
+                "amount": -1,
+                "kind": "fee",
+                "limit": 12
+              }
+            ],
+            "states": [
+              {
+                "balance": 7,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 7,
+                "streak": 0,
+                "floor": 7,
+                "version": 0
+              },
+              {
+                "balance": 7,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 7,
+                "streak": 1,
+                "floor": 7,
+                "version": 1
+              },
+              {
+                "balance": 8,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 7,
+                "streak": 2,
+                "floor": 7,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -6,
+                "peak": -6,
+                "floor": -6,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 11,
+                  "limit": 9
+                },
+                {
+                  "kind": "fee",
+                  "amount": -3,
+                  "limit": -5
+                },
+                {
+                  "kind": "reset",
+                  "amount": 6,
+                  "limit": 6
+                },
+                {
+                  "kind": "limited",
+                  "amount": 10,
+                  "limit": -2
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "credit",
+                "amount": 11,
+                "limit": 9
+              },
+              {
+                "kind": "credit",
+                "amount": 11,
+                "limit": 9
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": -6,
+                "peak": -6,
+                "floor": -6,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 5,
+                "floor": -6,
+                "last_ok": true,
+                "peak": 5,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 16,
+                "floor": -6,
+                "last_ok": true,
+                "peak": 16,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": 11,
+                "kind": "credit",
+                "limit": 9
+              },
+              {
+                "amount": 11,
+                "kind": "credit",
+                "limit": 9
+              }
+            ],
+            "states": [
+              {
+                "balance": -6,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": -6,
+                "streak": 0,
+                "floor": -6,
+                "version": 0
+              },
+              {
+                "balance": 5,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 5,
+                "streak": 1,
+                "floor": -6,
+                "version": 1
+              },
+              {
+                "balance": 16,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 16,
+                "streak": 2,
+                "floor": -6,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 4,
+                "peak": 4,
+                "floor": 4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "debit",
+                  "amount": 6,
+                  "limit": 12
+                },
+                {
+                  "kind": "debit",
+                  "amount": -3,
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 7,
+                "peak": 7,
+                "floor": 7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": -3,
+                  "limit": 12
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "fee",
+                "amount": -3,
+                "limit": 12
+              },
+              {
+                "kind": "fee",
+                "amount": -3,
+                "limit": 12
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": 7,
+                "peak": 7,
+                "floor": 7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 10,
+                "floor": 7,
+                "last_ok": true,
+                "peak": 7,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 13,
+                "floor": 7,
+                "last_ok": true,
+                "peak": 7,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": -3,
+                "kind": "fee",
+                "limit": 12
+              },
+              {
+                "amount": -3,
+                "kind": "fee",
+                "limit": 12
+              }
+            ],
+            "states": [
+              {
+                "balance": 7,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 7,
+                "streak": 0,
+                "floor": 7,
+                "version": 0
+              },
+              {
+                "balance": 10,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 7,
+                "streak": 1,
+                "floor": 7,
+                "version": 1
+              },
+              {
+                "balance": 13,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 7,
+                "streak": 2,
+                "floor": 7,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "debit",
+                  "amount": 9,
+                  "limit": 4
+                },
+                {
+                  "kind": "debit",
+                  "amount": 3,
+                  "limit": -1
+                },
+                {
+                  "kind": "fee",
+                  "amount": 3,
+                  "limit": 4
+                },
+                {
+                  "kind": "reset",
+                  "amount": -3,
+                  "limit": -3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        }
+      ],
+      "nativeProspectives": 12
+    },
+    {
+      "nativeContract": {
+        "actualExternalActionsAuthorized": false,
+        "algorithm": "bounded shortest-path state-space search using exact learned source program as a parameterized transition oracle, full-state duplicate elimination, independent original learned source replay",
+        "complete": true,
+        "externalEffectsAuthorized": false,
+        "goalUsesOriginalLearnedStateFields": true,
+        "learnedProgramDigest": "a6ed4c0fd9648a4d0a7c98964eeadcb7faee79fc7302cf0341328c9b8d0f7ce3",
+        "learnedSourceRoot": "utterance:faac2c990e685146755ef9376e776ad8d5b25a60d0e4208785716c6f17a961b0",
+        "originalAlgorithmSpecified": false,
+        "originalObjective": "Build a shortest state planner from learned register workflow. Goal floor at most -5 and accepted at least 2 and peak at least 4. Within 4 actions.",
+        "projectLabel": "learned register workflow",
+        "publicationAuthorized": false,
+        "schema": "asterion.control.learned-state-goal-planning-contract/1",
+        "semantics": {
+          "goal": {
+            "items": [
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "floor"
+                },
+                "op": "le",
+                "right": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "literal",
+                    "value": 0
+                  },
+                  "op": "sub",
+                  "right": {
+                    "kind": "literal",
+                    "value": 5
+                  }
+                }
+              },
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "accepted"
+                },
+                "op": "ge",
+                "right": {
+                  "kind": "literal",
+                  "value": 2
+                }
+              },
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "peak"
+                },
+                "op": "ge",
+                "right": {
+                  "kind": "literal",
+                  "value": 4
+                }
+              }
+            ],
+            "kind": "all"
+          },
+          "interface": {
+            "action_key": "kind",
+            "action_values": [
+              "credit",
+              "debit",
+              "fee",
+              "limited",
+              "reset"
+            ],
+            "event": {
+              "amount": "integer",
+              "kind": "string",
+              "limit": "integer"
+            },
+            "events": "events",
+            "initial": "initial",
+            "state": {
+              "accepted": "integer",
+              "balance": "integer",
+              "floor": "integer",
+              "last_ok": "boolean",
+              "peak": "integer",
+              "rejected": "integer",
+              "streak": "integer",
+              "version": "integer"
+            },
+            "trace": ""
+          },
+          "maximum": 4
+        },
+        "sourceRoot": "utterance:644903ddaa385b578cb49a1418e9c0f0c18b618d090f66c4e488ecd966ae77c5",
+        "typedPorts": {
+          "basis": "exact original field declarations and source-defined generated output semantics",
+          "input": {
+            "fields": {
+              "actions": {
+                "item": {
+                  "fields": {
+                    "amount": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "kind": {
+                      "kind": "string",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "limit": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "initial": {
+                "fields": {
+                  "accepted": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "balance": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "floor": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "last_ok": {
+                    "kind": "boolean",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "peak": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "rejected": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "streak": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "version": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  }
+                },
+                "kind": "record",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "output": {
+            "fields": {
+              "actions": {
+                "item": {
+                  "fields": {
+                    "amount": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "kind": {
+                      "kind": "string",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "limit": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "cost": {
+                "kind": "integer",
+                "nullable": true,
+                "optional": false
+              },
+              "states": {
+                "item": {
+                  "fields": {
+                    "accepted": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "balance": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "floor": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "last_ok": {
+                      "kind": "boolean",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "peak": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "rejected": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "streak": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "version": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "status": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "schema": "asterion.control.source-typed-ports/1"
+        }
+      },
+      "actualIndependentCases": [
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 0,
+                "peak": 0,
+                "floor": 0,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 3,
+                  "limit": 20
+                },
+                {
+                  "kind": "credit",
+                  "amount": 5,
+                  "limit": 20
+                },
+                {
+                  "kind": "fee",
+                  "amount": 10,
+                  "limit": 20
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "credit",
+                "amount": 5,
+                "limit": 20
+              },
+              {
+                "kind": "fee",
+                "amount": 10,
+                "limit": 20
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": 0,
+                "peak": 0,
+                "floor": 0,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 5,
+                "floor": 0,
+                "last_ok": true,
+                "peak": 5,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": -5,
+                "floor": -5,
+                "last_ok": true,
+                "peak": 5,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": 5,
+                "kind": "credit",
+                "limit": 20
+              },
+              {
+                "amount": 10,
+                "kind": "fee",
+                "limit": 20
+              }
+            ],
+            "states": [
+              {
+                "balance": 0,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 0,
+                "streak": 0,
+                "floor": 0,
+                "version": 0
+              },
+              {
+                "balance": 5,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 5,
+                "streak": 1,
+                "floor": 0,
+                "version": 1
+              },
+              {
+                "balance": -5,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 5,
+                "streak": 2,
+                "floor": -5,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -4,
+                "peak": -4,
+                "floor": -4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 3,
+                  "limit": 20
+                },
+                {
+                  "kind": "credit",
+                  "amount": 5,
+                  "limit": 20
+                },
+                {
+                  "kind": "fee",
+                  "amount": 10,
+                  "limit": 20
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "credit",
+                "amount": 3,
+                "limit": 20
+              },
+              {
+                "kind": "credit",
+                "amount": 5,
+                "limit": 20
+              },
+              {
+                "kind": "fee",
+                "amount": 10,
+                "limit": 20
+              }
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "balance": -4,
+                "peak": -4,
+                "floor": -4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": -1,
+                "floor": -4,
+                "last_ok": true,
+                "peak": -1,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 4,
+                "floor": -4,
+                "last_ok": true,
+                "peak": 4,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              },
+              {
+                "accepted": 3,
+                "balance": -6,
+                "floor": -6,
+                "last_ok": true,
+                "peak": 4,
+                "rejected": 0,
+                "streak": 3,
+                "version": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              {
+                "amount": 3,
+                "kind": "credit",
+                "limit": 20
+              },
+              {
+                "amount": 5,
+                "kind": "credit",
+                "limit": 20
+              },
+              {
+                "amount": 10,
+                "kind": "fee",
+                "limit": 20
+              }
+            ],
+            "states": [
+              {
+                "balance": -4,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": -4,
+                "streak": 0,
+                "floor": -4,
+                "version": 0
+              },
+              {
+                "balance": -1,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": -1,
+                "streak": 1,
+                "floor": -4,
+                "version": 1
+              },
+              {
+                "balance": 4,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 4,
+                "streak": 2,
+                "floor": -4,
+                "version": 2
+              },
+              {
+                "balance": -6,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 3,
+                "peak": 4,
+                "streak": 3,
+                "floor": -6,
+                "version": 3
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 0,
+                "peak": 0,
+                "floor": 0,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 1,
+                  "limit": 20
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 10,
+                "peak": 10,
+                "floor": 10,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": []
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 0,
+                "peak": 0,
+                "floor": 0,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "unknown",
+                  "amount": 1,
+                  "limit": 20
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "invalid",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "invalid"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "invalid"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -8,
+                "peak": -8,
+                "floor": -8,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "debit",
+                  "amount": -4,
+                  "limit": 9
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "debit",
+                  "amount": -1,
+                  "limit": 17
+                },
+                {
+                  "kind": "debit",
+                  "amount": 2,
+                  "limit": -5
+                },
+                {
+                  "kind": "fee",
+                  "amount": -2,
+                  "limit": 16
+                },
+                {
+                  "kind": "limited",
+                  "amount": 0,
+                  "limit": 10
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -3,
+                "peak": -3,
+                "floor": -3,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 3,
+                  "limit": -1
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -3,
+                "peak": -3,
+                "floor": -3,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 0,
+                  "limit": 7
+                },
+                {
+                  "kind": "reset",
+                  "amount": -4,
+                  "limit": 15
+                },
+                {
+                  "kind": "debit",
+                  "amount": -3,
+                  "limit": 13
+                },
+                {
+                  "kind": "reset",
+                  "amount": 4,
+                  "limit": 10
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 4,
+                  "limit": 13
+                },
+                {
+                  "kind": "limited",
+                  "amount": -3,
+                  "limit": 12
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -6,
+                "peak": -6,
+                "floor": -6,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": 10,
+                  "limit": 15
+                },
+                {
+                  "kind": "credit",
+                  "amount": 9,
+                  "limit": 17
+                },
+                {
+                  "kind": "reset",
+                  "amount": 5,
+                  "limit": 17
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "credit",
+                "amount": 9,
+                "limit": 17
+              },
+              {
+                "kind": "credit",
+                "amount": 9,
+                "limit": 17
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": -6,
+                "peak": -6,
+                "floor": -6,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 3,
+                "floor": -6,
+                "last_ok": true,
+                "peak": 3,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 12,
+                "floor": -6,
+                "last_ok": true,
+                "peak": 12,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": 9,
+                "kind": "credit",
+                "limit": 17
+              },
+              {
+                "amount": 9,
+                "kind": "credit",
+                "limit": 17
+              }
+            ],
+            "states": [
+              {
+                "balance": -6,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": -6,
+                "streak": 0,
+                "floor": -6,
+                "version": 0
+              },
+              {
+                "balance": 3,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 3,
+                "streak": 1,
+                "floor": -6,
+                "version": 1
+              },
+              {
+                "balance": 12,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 12,
+                "streak": 2,
+                "floor": -6,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -4,
+                "peak": -4,
+                "floor": -4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 8,
+                  "limit": -1
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "debit",
+                  "amount": 2,
+                  "limit": 7
+                },
+                {
+                  "kind": "reset",
+                  "amount": -5,
+                  "limit": 14
+                },
+                {
+                  "kind": "fee",
+                  "amount": 4,
+                  "limit": 12
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 2,
+                "peak": 2,
+                "floor": 2,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "debit",
+                  "amount": 2,
+                  "limit": 7
+                },
+                {
+                  "kind": "reset",
+                  "amount": 5,
+                  "limit": 12
+                },
+                {
+                  "kind": "credit",
+                  "amount": 2,
+                  "limit": 6
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -5,
+                "peak": -5,
+                "floor": -5,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "debit",
+                  "amount": -1,
+                  "limit": -6
+                },
+                {
+                  "kind": "credit",
+                  "amount": 4,
+                  "limit": 5
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "credit",
+                "amount": 4,
+                "limit": 5
+              },
+              {
+                "kind": "credit",
+                "amount": 4,
+                "limit": 5
+              },
+              {
+                "kind": "credit",
+                "amount": 4,
+                "limit": 5
+              }
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "balance": -5,
+                "peak": -5,
+                "floor": -5,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": -1,
+                "floor": -5,
+                "last_ok": true,
+                "peak": -1,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": 3,
+                "floor": -5,
+                "last_ok": true,
+                "peak": 3,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              },
+              {
+                "accepted": 3,
+                "balance": 7,
+                "floor": -5,
+                "last_ok": true,
+                "peak": 7,
+                "rejected": 0,
+                "streak": 3,
+                "version": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              {
+                "amount": 4,
+                "kind": "credit",
+                "limit": 5
+              },
+              {
+                "amount": 4,
+                "kind": "credit",
+                "limit": 5
+              },
+              {
+                "amount": 4,
+                "kind": "credit",
+                "limit": 5
+              }
+            ],
+            "states": [
+              {
+                "balance": -5,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": -5,
+                "streak": 0,
+                "floor": -5,
+                "version": 0
+              },
+              {
+                "balance": -1,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": -1,
+                "streak": 1,
+                "floor": -5,
+                "version": 1
+              },
+              {
+                "balance": 3,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 3,
+                "streak": 2,
+                "floor": -5,
+                "version": 2
+              },
+              {
+                "balance": 7,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 3,
+                "peak": 7,
+                "streak": 3,
+                "floor": -5,
+                "version": 3
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 3,
+                "peak": 3,
+                "floor": 3,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "reset",
+                  "amount": -1,
+                  "limit": 14
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 7,
+                "peak": 7,
+                "floor": 7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": -2,
+                  "limit": 13
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -3,
+                "peak": -3,
+                "floor": -3,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 8,
+                  "limit": 4
+                },
+                {
+                  "kind": "debit",
+                  "amount": 8,
+                  "limit": 0
+                },
+                {
+                  "kind": "debit",
+                  "amount": -3,
+                  "limit": 0
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -6,
+                "peak": -6,
+                "floor": -6,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": 2,
+                  "limit": 11
+                },
+                {
+                  "kind": "limited",
+                  "amount": 9,
+                  "limit": 12
+                },
+                {
+                  "kind": "limited",
+                  "amount": 4,
+                  "limit": 18
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 7,
+                "peak": 7,
+                "floor": 7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": -4,
+                  "limit": 0
+                },
+                {
+                  "kind": "fee",
+                  "amount": 10,
+                  "limit": 6
+                },
+                {
+                  "kind": "debit",
+                  "amount": 8,
+                  "limit": 10
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "fee",
+                "amount": 10,
+                "limit": 6
+              },
+              {
+                "kind": "fee",
+                "amount": 10,
+                "limit": 6
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": 7,
+                "peak": 7,
+                "floor": 7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": -3,
+                "floor": -3,
+                "last_ok": true,
+                "peak": 7,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": -13,
+                "floor": -13,
+                "last_ok": true,
+                "peak": 7,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": 10,
+                "kind": "fee",
+                "limit": 6
+              },
+              {
+                "amount": 10,
+                "kind": "fee",
+                "limit": 6
+              }
+            ],
+            "states": [
+              {
+                "balance": 7,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 7,
+                "streak": 0,
+                "floor": 7,
+                "version": 0
+              },
+              {
+                "balance": -3,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 7,
+                "streak": 1,
+                "floor": -3,
+                "version": 1
+              },
+              {
+                "balance": -13,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 7,
+                "streak": 2,
+                "floor": -13,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -8,
+                "peak": -8,
+                "floor": -8,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": -3,
+                  "limit": 5
+                },
+                {
+                  "kind": "fee",
+                  "amount": 11,
+                  "limit": -4
+                },
+                {
+                  "kind": "debit",
+                  "amount": -3,
+                  "limit": -6
+                },
+                {
+                  "kind": "debit",
+                  "amount": 11,
+                  "limit": -5
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 5,
+                "peak": 5,
+                "floor": 5,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": 11,
+                  "limit": -1
+                },
+                {
+                  "kind": "reset",
+                  "amount": 3,
+                  "limit": 7
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "fee",
+                "amount": 11,
+                "limit": -1
+              },
+              {
+                "kind": "fee",
+                "amount": 11,
+                "limit": -1
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": 5,
+                "peak": 5,
+                "floor": 5,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": -6,
+                "floor": -6,
+                "last_ok": true,
+                "peak": 5,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": -17,
+                "floor": -17,
+                "last_ok": true,
+                "peak": 5,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": 11,
+                "kind": "fee",
+                "limit": -1
+              },
+              {
+                "amount": 11,
+                "kind": "fee",
+                "limit": -1
+              }
+            ],
+            "states": [
+              {
+                "balance": 5,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 5,
+                "streak": 0,
+                "floor": 5,
+                "version": 0
+              },
+              {
+                "balance": -6,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 5,
+                "streak": 1,
+                "floor": -6,
+                "version": 1
+              },
+              {
+                "balance": -17,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 5,
+                "streak": 2,
+                "floor": -17,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 0,
+                "peak": 0,
+                "floor": 0,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": -4,
+                  "limit": 10
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "fee",
+                  "amount": -5,
+                  "limit": -6
+                },
+                {
+                  "kind": "reset",
+                  "amount": 12,
+                  "limit": 18
+                },
+                {
+                  "kind": "credit",
+                  "amount": 9,
+                  "limit": 15
+                },
+                {
+                  "kind": "credit",
+                  "amount": -2,
+                  "limit": 6
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -7,
+                "peak": -7,
+                "floor": -7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "reset",
+                  "amount": -3,
+                  "limit": 6
+                },
+                {
+                  "kind": "limited",
+                  "amount": -4,
+                  "limit": 17
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 6,
+                "peak": 6,
+                "floor": 6,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 5,
+                  "limit": 14
+                },
+                {
+                  "kind": "debit",
+                  "amount": -3,
+                  "limit": -5
+                },
+                {
+                  "kind": "reset",
+                  "amount": -1,
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 3,
+                "peak": 3,
+                "floor": 3,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "reset",
+                  "amount": 0,
+                  "limit": 3
+                },
+                {
+                  "kind": "reset",
+                  "amount": 11,
+                  "limit": 5
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -1,
+                "peak": -1,
+                "floor": -1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 9,
+                  "limit": 10
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -8,
+                "peak": -8,
+                "floor": -8,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "debit",
+                  "amount": 7,
+                  "limit": -3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -4,
+                "peak": -4,
+                "floor": -4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "credit",
+                  "amount": 1,
+                  "limit": 2
+                },
+                {
+                  "kind": "fee",
+                  "amount": 7,
+                  "limit": 0
+                },
+                {
+                  "kind": "fee",
+                  "amount": 8,
+                  "limit": 5
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 2,
+                "peak": 2,
+                "floor": 2,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 11,
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 1,
+                "peak": 1,
+                "floor": 1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "debit",
+                  "amount": -1,
+                  "limit": -4
+                },
+                {
+                  "kind": "fee",
+                  "amount": 11,
+                  "limit": 16
+                },
+                {
+                  "kind": "limited",
+                  "amount": 6,
+                  "limit": 2
+                },
+                {
+                  "kind": "reset",
+                  "amount": 7,
+                  "limit": 14
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "reset",
+                "amount": 7,
+                "limit": 14
+              },
+              {
+                "kind": "fee",
+                "amount": 11,
+                "limit": 16
+              },
+              {
+                "kind": "fee",
+                "amount": 11,
+                "limit": 16
+              }
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "balance": 1,
+                "peak": 1,
+                "floor": 1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 0,
+                "balance": 7,
+                "floor": 7,
+                "last_ok": true,
+                "peak": 7,
+                "rejected": 0,
+                "streak": 0,
+                "version": 1
+              },
+              {
+                "accepted": 1,
+                "balance": -4,
+                "floor": -4,
+                "last_ok": true,
+                "peak": 7,
+                "rejected": 0,
+                "streak": 1,
+                "version": 2
+              },
+              {
+                "accepted": 2,
+                "balance": -15,
+                "floor": -15,
+                "last_ok": true,
+                "peak": 7,
+                "rejected": 0,
+                "streak": 2,
+                "version": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              {
+                "amount": 7,
+                "kind": "reset",
+                "limit": 14
+              },
+              {
+                "amount": 11,
+                "kind": "fee",
+                "limit": 16
+              },
+              {
+                "amount": 11,
+                "kind": "fee",
+                "limit": 16
+              }
+            ],
+            "states": [
+              {
+                "balance": 1,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 1,
+                "streak": 0,
+                "floor": 1,
+                "version": 0
+              },
+              {
+                "balance": 7,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 7,
+                "streak": 0,
+                "floor": 7,
+                "version": 1
+              },
+              {
+                "balance": -4,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 7,
+                "streak": 1,
+                "floor": -4,
+                "version": 2
+              },
+              {
+                "balance": -15,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 7,
+                "streak": 2,
+                "floor": -15,
+                "version": 3
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -7,
+                "peak": -7,
+                "floor": -7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "debit",
+                  "amount": -5,
+                  "limit": 10
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 3,
+                "peak": 3,
+                "floor": 3,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "reset",
+                  "amount": 9,
+                  "limit": 10
+                },
+                {
+                  "kind": "credit",
+                  "amount": -4,
+                  "limit": 6
+                },
+                {
+                  "kind": "debit",
+                  "amount": 4,
+                  "limit": 6
+                },
+                {
+                  "kind": "debit",
+                  "amount": -3,
+                  "limit": 3
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": -7,
+                "peak": -7,
+                "floor": -7,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "limited",
+                  "amount": 7,
+                  "limit": 4
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 4,
+                "peak": 4,
+                "floor": 4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "debit",
+                  "amount": 3,
+                  "limit": 12
+                },
+                {
+                  "kind": "debit",
+                  "amount": -2,
+                  "limit": -4
+                },
+                {
+                  "kind": "fee",
+                  "amount": 5,
+                  "limit": 0
+                },
+                {
+                  "kind": "fee",
+                  "amount": 12,
+                  "limit": 7
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              {
+                "kind": "debit",
+                "amount": 3,
+                "limit": 12
+              },
+              {
+                "kind": "fee",
+                "amount": 12,
+                "limit": 7
+              }
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "balance": 4,
+                "peak": 4,
+                "floor": 4,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              {
+                "accepted": 1,
+                "balance": 1,
+                "floor": 4,
+                "last_ok": true,
+                "peak": 4,
+                "rejected": 0,
+                "streak": 1,
+                "version": 1
+              },
+              {
+                "accepted": 2,
+                "balance": -11,
+                "floor": -11,
+                "last_ok": true,
+                "peak": 4,
+                "rejected": 0,
+                "streak": 2,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              {
+                "amount": 3,
+                "kind": "debit",
+                "limit": 12
+              },
+              {
+                "amount": 12,
+                "kind": "fee",
+                "limit": 7
+              }
+            ],
+            "states": [
+              {
+                "balance": 4,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 0,
+                "peak": 4,
+                "streak": 0,
+                "floor": 4,
+                "version": 0
+              },
+              {
+                "balance": 1,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 1,
+                "peak": 4,
+                "streak": 1,
+                "floor": 4,
+                "version": 1
+              },
+              {
+                "balance": -11,
+                "last_ok": true,
+                "rejected": 0,
+                "accepted": 2,
+                "peak": 4,
+                "streak": 2,
+                "floor": -11,
+                "version": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "balance": 1,
+                "peak": 1,
+                "floor": 1,
+                "accepted": 0,
+                "rejected": 0,
+                "streak": 0,
+                "version": 0,
+                "last_ok": true
+              },
+              "actions": [
+                {
+                  "kind": "reset",
+                  "amount": -3,
+                  "limit": 5
+                },
+                {
+                  "kind": "credit",
+                  "amount": 4,
+                  "limit": -1
+                }
+              ]
+            }
+          },
+          "independentlyAuthoredOriginalSourceOptimalStatusCost": [
+            "horizon_exhausted",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "horizon_exhausted"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "horizon_exhausted"
+          }
+        }
+      ],
+      "nativeProspectives": 12
+    }
+  ],
+  "externalEffectsAuthorized": false
+}

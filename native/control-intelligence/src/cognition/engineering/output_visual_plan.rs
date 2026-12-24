@@ -52,8 +52,17 @@ fn infer(path:&str,rows:&[&Value])->Option<Value>{
  if scalars.len()>=2&&scalars.len()<=12&&scalars.len()==keys.len(){return Some(json!({"path":path,"title":title,"kind":"record-table","columns":table_columns(&scalars),"observedRows":rows.len(),"basis":"consistent named scalar rows"}));}
  None
 }
+fn declared_tables(shape:&Value,path:&str,plans:&mut Vec<Value>,observed:&BTreeMap<String,usize>,depth:usize){
+ if depth>16{return;}match shape["kind"].as_str(){
+ Some("record")=>for(k,v)in shape["fields"].as_object().into_iter().flatten(){declared_tables(v,&format!("{path}/{}",ptr(k)),plans,observed,depth+1)},
+ Some("array") if shape["item"]["kind"]=="record"=>{let Some(fields)=shape["item"]["fields"].as_object()else{return;};if fields.len()>=2&&fields.len()<=12&&fields.values().all(|v|matches!(v["kind"].as_str(),Some("string"|"integer"|"number"|"boolean")))&&!plans.iter().any(|p|p["path"]==path){
+ let keys=fields.keys().cloned().collect::<Vec<_>>();let title=path.rsplit('/').find(|x|!x.is_empty()).map(label).unwrap_or_else(||"Results".into());plans.push(json!({"path":path,"title":title,"kind":"record-table","columns":table_columns(&keys),"observedRows":observed.get(path).copied().unwrap_or(0),"basis":"exact original source-declared typed scalar records; no invented example values"}));}},
+ _=>{}
+ }
+}
 pub(super) fn derive(candidate:&Value)->Value{
  let rows=candidate["prospectiveEvaluation"].as_array().map(Vec::as_slice).unwrap_or(&[]);let outputs=observations(rows);let mut arrays=BTreeMap::new();for output in &outputs{collect(output,"",&mut arrays,0);}
- let plans=arrays.into_iter().filter_map(|(path,rows)|infer(&path,&rows)).collect::<Vec<_>>();
+ let observed_counts=arrays.iter().map(|(path,rows)|(path.clone(),rows.len())).collect::<BTreeMap<_,_>>();let mut plans=arrays.into_iter().filter_map(|(path,rows)|infer(&path,&rows)).collect::<Vec<_>>();
+ let formal=if candidate["typedPorts"].is_object(){&candidate["typedPorts"]}else{&candidate["contract"]["typedPorts"]};if formal["schema"]=="asterion.control.source-typed-ports/1"{declared_tables(&formal["output"],"",&mut plans,&observed_counts,0);}
  json!({"schema":"asterion.control.source-output-visualization-plan/1","originalSourceProgram":candidate["sourceRoot"],"observedOutputCases":outputs.len(),"views":plans,"fallback":"typed result cards for unsupported or ambiguous structure","visualQualityIndependentlyEstablished":false})
 }

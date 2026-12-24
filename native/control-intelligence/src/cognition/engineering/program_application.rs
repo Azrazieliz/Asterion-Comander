@@ -133,11 +133,13 @@ pub(super) fn plan(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let examples=rows.iter().filter_map(|row|row.get("input")).map(|v|if wrapped&&v.get("problem").is_none(){json!({"problem":v})}else{v.clone()}).collect::<Vec<_>>();
  if examples.is_empty(){return Err("E_EVIDENCE: no literal source inputs".into());}
  let refs=examples.iter().collect::<Vec<_>>();
- let inferred=shape(&refs)?;
- let mut root=if wrapped&&inferred["fields"]["problem"].is_object(){inferred["fields"]["problem"].clone()}else{inferred.clone()};
+ let sample_roots=examples.iter().map(|v|if wrapped{&v["problem"]}else{v}).collect::<Vec<_>>();
+ let observed_outputs=rows.iter().filter(|r|r["matched"]==true).filter_map(|r|r.get("actual").or_else(||r.get("expected")).or_else(||r.get("fusedNativeExecution"))).collect::<Vec<_>>();
+ let formal=super::integrated_product::source_port_contract::qualify(prior,&sample_roots,&observed_outputs)?;
+ let mut root=if let Some((shape,_))=&formal{shape.clone()}else{let inferred=shape(&refs)?;if wrapped&&inferred["fields"]["problem"].is_object(){inferred["fields"]["problem"].clone()}else{inferred}};
+
  let projected_reads=source_read_projection(program);let mut removed=vec![];if !projected_reads.is_empty(){project_read_shape(&mut root,if wrapped{"/problem"}else{""},&projected_reads,&mut removed);}
  let title=title(prior);
- let sample_roots=examples.iter().map(|v|if wrapped{&v["problem"]}else{v}).collect::<Vec<_>>();
  let references=reference_graph(&root,&sample_roots);
  for reference in &references{let from=reference["fromSection"].as_str().unwrap();let field=reference["fromField"].as_str().unwrap();root["fields"][from]["item"]["fields"][field]["referenceSuggestion"]=json!({"section":reference["targetSection"],"identityField":reference["targetField"]});}
  let mut sections=if root["kind"]=="record"{root["fields"].as_object().unwrap().iter().map(|(key,value)|{
@@ -155,7 +157,7 @@ pub(super) fn plan(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let package=format!("com.asterion.constructed.p{}",&identity[..16]);
  let inactive=unobserved(&root);
  let ui=json!({"schema":"asterion.control.native-program-application-plan/1","sourceProgramDigest":actual,"sourceInputCount":examples.len(),"title":title,
-  "inputShape":root,"problemEnvelope":wrapped,"sections":sections,"inferredReferenceGraph":references,"unusedSourceFieldsOmitted":removed,"abstractSourceReadPaths":projected_reads,"navigation":if sections.len()>1{"section-navigation"}else{"single-editor"},
+  "inputShape":root,"formalSourcePortShapeUsed":formal.is_some(),"problemEnvelope":wrapped,"sections":sections,"inferredReferenceGraph":references,"unusedSourceFieldsOmitted":removed,"abstractSourceReadPaths":projected_reads,"navigation":if sections.len()>1{"section-navigation"}else{"single-editor"},
   "unknownEmptyCollectionItemTypes":inactive,"localPersistence":"exact-json-shared-preferences","execution":"isolated-background-executor-cancellable-at-native-loop-and-call-boundaries",
   "output":"typed-result-cards","originalUserFacingQualityEstablished":false});
  let mut files=vec![];let java_dir=format!("app/src/main/java/{}",package.replace('.',"/"));
@@ -173,6 +175,6 @@ pub(super) fn plan(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let source_digest=digest("control.program-application.source",&json!(files))?;
  let result=json!({"schema":"asterion.control.native-program-application/1","state":"native-program-android-source-proposed","complete":true,"objectiveComplete":false,
    "originalProgramSource":prior["sourceRoot"],"programDigest":actual,"applicationDigest":identity,"designDigest":identity,"sourceDigest":source_digest,"applicationId":package,"namespace":package,"interfacePlan":ui,"generatedFiles":files,
-   "retainsExactSourceProgram":true,"sourceExamplesInferredShape":true,"domainSpecificApplicationTemplateUsed":false,"originalSnapshotModified":false,"actualCompilationEstablished":false,"androidDeviceExecuted":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
+   "retainsExactSourceProgram":true,"sourceExamplesInferredShape":formal.is_none(),"formalSourcePortShapeUsed":formal.is_some(),"domainSpecificApplicationTemplateUsed":false,"originalSnapshotModified":false,"actualCompilationEstablished":false,"androidDeviceExecuted":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});
  let need=resident_bytes(&result)?.saturating_mul(2);let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);if need>memory{return Ok(json!({"state":"suspended","complete":false,"blocker":{"kind":"memory","minimumMemoryBytes":need}}));}Ok(result)
 }

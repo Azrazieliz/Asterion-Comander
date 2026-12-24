@@ -1,0 +1,1641 @@
+{
+  "alignedOriginalSentences": 1000,
+  "candidatesWithHeldout": 9,
+  "correspondences": [
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8,
+      "fitDistinctDocuments": [
+        "w01054",
+        "w01067",
+        "w02015",
+        "w04002"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01054107",
+        "w01067032",
+        "w02015088",
+        "w04002048"
+      ],
+      "fitRolePaths": [
+        "root/advcl:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01054",
+          "parallelSentence": "w01054107",
+          "sourceLemma": "build",
+          "targetLemma": "建設"
+        },
+        {
+          "dependencyRolePath": "root/advcl:VERB",
+          "document": "w01067",
+          "parallelSentence": "w01067032",
+          "sourceLemma": "build",
+          "targetLemma": "建設"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w02015",
+          "parallelSentence": "w02015088",
+          "sourceLemma": "build",
+          "targetLemma": "建設"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w04002",
+          "parallelSentence": "w04002048",
+          "sourceLemma": "build",
+          "targetLemma": "建設"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 2,
+      "heldoutConditionalAgreement": 0.3333333333333333,
+      "heldoutDistinctDocuments": [
+        "w02005"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w02005028"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w02005",
+          "parallelSentence": "w02005028",
+          "sourceLemma": "build",
+          "targetLemma": "建設"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "build",
+      "sourcePartOfSpeech": "VERB",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "建設",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01149",
+        "w01105",
+        "w02002"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01149002",
+        "w01105054",
+        "w01105056",
+        "w02002032"
+      ],
+      "fitRolePaths": [
+        "root/nmod:NOUN",
+        "root/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nmod:NOUN",
+          "document": "n01149",
+          "parallelSentence": "n01149002",
+          "sourceLemma": "system",
+          "targetLemma": "システム"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01105",
+          "parallelSentence": "w01105054",
+          "sourceLemma": "system",
+          "targetLemma": "システム"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01105",
+          "parallelSentence": "w01105056",
+          "sourceLemma": "system",
+          "targetLemma": "システム"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w02002",
+          "parallelSentence": "w02002032",
+          "sourceLemma": "system",
+          "targetLemma": "システム"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01071"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01071043"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01071",
+          "parallelSentence": "w01071043",
+          "sourceLemma": "system",
+          "targetLemma": "システム"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "system",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "システム",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 2,
+      "fitConditionalConfidence": 0.6,
+      "fitDistinctDocuments": [
+        "n01119",
+        "w01006",
+        "w01103"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01119011",
+        "w01006081",
+        "w01103022"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01119",
+          "parallelSentence": "n01119011",
+          "sourceLemma": "film",
+          "targetLemma": "映画"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01006",
+          "parallelSentence": "w01006081",
+          "sourceLemma": "film",
+          "targetLemma": "映画"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01103",
+          "parallelSentence": "w01103022",
+          "sourceLemma": "film",
+          "targetLemma": "映画"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "n01118"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01118010"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "n01118",
+          "parallelSentence": "n01118010",
+          "sourceLemma": "film",
+          "targetLemma": "映画"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.75,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "film",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "映画",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01026",
+        "n01035",
+        "n02011"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01026016",
+        "n01035004",
+        "n02011003"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01026",
+          "parallelSentence": "n01026016",
+          "sourceLemma": "police",
+          "targetLemma": "警察"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01035",
+          "parallelSentence": "n01035004",
+          "sourceLemma": "police",
+          "targetLemma": "警察"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n02011",
+          "parallelSentence": "n02011003",
+          "sourceLemma": "police",
+          "targetLemma": "警察"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.5,
+      "heldoutDistinctDocuments": [
+        "n01011"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01011011"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01011",
+          "parallelSentence": "n01011011",
+          "sourceLemma": "police",
+          "targetLemma": "警察"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "police",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "警察",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01052",
+        "w01069",
+        "w01115"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01052022",
+        "w01069056",
+        "w01115026"
+      ],
+      "fitRolePaths": [
+        "root/advcl/advcl:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01052",
+          "parallelSentence": "w01052022",
+          "sourceLemma": "return",
+          "targetLemma": "戻る"
+        },
+        {
+          "dependencyRolePath": "root/advcl/advcl:VERB",
+          "document": "w01069",
+          "parallelSentence": "w01069056",
+          "sourceLemma": "return",
+          "targetLemma": "戻る"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01115",
+          "parallelSentence": "w01115026",
+          "sourceLemma": "return",
+          "targetLemma": "戻る"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.5,
+      "heldoutDistinctDocuments": [
+        "w03010"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w03010099"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w03010",
+          "parallelSentence": "w03010099",
+          "sourceLemma": "return",
+          "targetLemma": "戻る"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.75,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "return",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "戻る",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 2,
+      "fitConditionalConfidence": 0.6,
+      "fitDistinctDocuments": [
+        "n01145",
+        "w01034",
+        "w01115"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01145028",
+        "w01034023",
+        "w01115025"
+      ],
+      "fitRolePaths": [
+        "root/ccomp/nsubj/acl:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/ccomp/nsubj/acl:VERB",
+          "document": "n01145",
+          "parallelSentence": "n01145028",
+          "sourceLemma": "work",
+          "targetLemma": "働く"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01034",
+          "parallelSentence": "w01034023",
+          "sourceLemma": "work",
+          "targetLemma": "働く"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01115",
+          "parallelSentence": "w01115025",
+          "sourceLemma": "work",
+          "targetLemma": "働く"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 2,
+      "heldoutConditionalAgreement": 0.3333333333333333,
+      "heldoutDistinctDocuments": [
+        "n01072"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01072012"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01072",
+          "parallelSentence": "n01072012",
+          "sourceLemma": "work",
+          "targetLemma": "働く"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "work",
+      "sourcePartOfSpeech": "VERB",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "働く",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 2,
+      "fitConditionalConfidence": 0.7142857142857143,
+      "fitDistinctDocuments": [
+        "n01049",
+        "n01107",
+        "n01141",
+        "n04010"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01049033",
+        "n01107005",
+        "n01141022",
+        "n04010016",
+        "n04010021"
+      ],
+      "fitRolePaths": [
+        "root/nmod/nmod:NOUN",
+        "root/nsubj/nmod/nmod:NOUN",
+        "root/nsubj/nmod:NOUN",
+        "root/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01049",
+          "parallelSentence": "n01049033",
+          "sourceLemma": "company",
+          "targetLemma": "企業"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/nmod/nmod:NOUN",
+          "document": "n01107",
+          "parallelSentence": "n01107005",
+          "sourceLemma": "company",
+          "targetLemma": "企業"
+        },
+        {
+          "dependencyRolePath": "root/nmod/nmod:NOUN",
+          "document": "n01141",
+          "parallelSentence": "n01141022",
+          "sourceLemma": "company",
+          "targetLemma": "企業"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n04010",
+          "parallelSentence": "n04010016",
+          "sourceLemma": "company",
+          "targetLemma": "企業"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/nmod:NOUN",
+          "document": "n04010",
+          "parallelSentence": "n04010021",
+          "sourceLemma": "company",
+          "targetLemma": "企業"
+        }
+      ],
+      "fitSupport": 5,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.0,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.7142857142857143,
+      "inverseFitAlternatives": 2,
+      "inverseFitSupport": 5,
+      "semanticTruthQualified": false,
+      "sourceLemma": "company",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "企業",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8,
+      "fitDistinctDocuments": [
+        "w02003",
+        "w02015"
+      ],
+      "fitDistinctParallelSentences": [
+        "w02003037",
+        "w02015084",
+        "w02015086",
+        "w02015087"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN",
+        "root/obl:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w02003",
+          "parallelSentence": "w02003037",
+          "sourceLemma": "cloister",
+          "targetLemma": "院"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w02015",
+          "parallelSentence": "w02015084",
+          "sourceLemma": "cloister",
+          "targetLemma": "院"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w02015",
+          "parallelSentence": "w02015086",
+          "sourceLemma": "cloister",
+          "targetLemma": "院"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w02015",
+          "parallelSentence": "w02015087",
+          "sourceLemma": "cloister",
+          "targetLemma": "院"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "cloister",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "院",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 2,
+      "fitConditionalConfidence": 0.6666666666666666,
+      "fitDistinctDocuments": [
+        "w01033",
+        "w01050",
+        "w02011",
+        "w05010"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01033025",
+        "w01050067",
+        "w02011029",
+        "w05010027"
+      ],
+      "fitRolePaths": [
+        "root/obj/acl:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01033",
+          "parallelSentence": "w01033025",
+          "sourceLemma": "declare",
+          "targetLemma": "宣言"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01050",
+          "parallelSentence": "w01050067",
+          "sourceLemma": "declare",
+          "targetLemma": "宣言"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w02011",
+          "parallelSentence": "w02011029",
+          "sourceLemma": "declare",
+          "targetLemma": "宣言"
+        },
+        {
+          "dependencyRolePath": "root/obj/acl:VERB",
+          "document": "w05010",
+          "parallelSentence": "w05010027",
+          "sourceLemma": "declare",
+          "targetLemma": "宣言"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.5714285714285714,
+      "inverseFitAlternatives": 3,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "declare",
+      "sourcePartOfSpeech": "VERB",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "宣言",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 3,
+      "fitConditionalConfidence": 0.5714285714285714,
+      "fitDistinctDocuments": [
+        "w01038",
+        "w01045",
+        "w01067"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01038022",
+        "w01045004",
+        "w01045005",
+        "w01067032"
+      ],
+      "fitRolePaths": [
+        "root/advcl/obl:NOUN",
+        "root/nsubj/acl/obj:NOUN",
+        "root/nsubj/nmod:NOUN",
+        "root:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:NOUN",
+          "document": "w01038",
+          "parallelSentence": "w01038022",
+          "sourceLemma": "region",
+          "targetLemma": "地域"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/nmod:NOUN",
+          "document": "w01045",
+          "parallelSentence": "w01045004",
+          "sourceLemma": "region",
+          "targetLemma": "地域"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/acl/obj:NOUN",
+          "document": "w01045",
+          "parallelSentence": "w01045005",
+          "sourceLemma": "region",
+          "targetLemma": "地域"
+        },
+        {
+          "dependencyRolePath": "root/advcl/obl:NOUN",
+          "document": "w01067",
+          "parallelSentence": "w01067032",
+          "sourceLemma": "region",
+          "targetLemma": "地域"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.6666666666666666,
+      "inverseFitAlternatives": 2,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "region",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "地域",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01141",
+        "n02027",
+        "w02007"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01141002",
+        "n02027019",
+        "w02007032"
+      ],
+      "fitRolePaths": [
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01141",
+          "parallelSentence": "n01141002",
+          "sourceLemma": "announce",
+          "targetLemma": "発表"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n02027",
+          "parallelSentence": "n02027019",
+          "sourceLemma": "announce",
+          "targetLemma": "発表"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w02007",
+          "parallelSentence": "w02007032",
+          "sourceLemma": "announce",
+          "targetLemma": "発表"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "announce",
+      "sourcePartOfSpeech": "VERB",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "発表",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01025",
+        "n01061",
+        "n01145"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01025040",
+        "n01061023",
+        "n01145015"
+      ],
+      "fitRolePaths": [
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01025",
+          "parallelSentence": "n01025040",
+          "sourceLemma": "explain",
+          "targetLemma": "説明"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01061",
+          "parallelSentence": "n01061023",
+          "sourceLemma": "explain",
+          "targetLemma": "説明"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01145",
+          "parallelSentence": "n01145015",
+          "sourceLemma": "explain",
+          "targetLemma": "説明"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.75,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "explain",
+      "sourcePartOfSpeech": "VERB",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "説明",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.75,
+      "fitDistinctDocuments": [
+        "n01101",
+        "n01146",
+        "n05002"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01101012",
+        "n01146046",
+        "n05002023"
+      ],
+      "fitRolePaths": [
+        "root/ccomp/nsubj:NOUN",
+        "root/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01101",
+          "parallelSentence": "n01101012",
+          "sourceLemma": "government",
+          "targetLemma": "政府"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/nsubj:NOUN",
+          "document": "n01146",
+          "parallelSentence": "n01146046",
+          "sourceLemma": "government",
+          "targetLemma": "政府"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n05002",
+          "parallelSentence": "n05002023",
+          "sourceLemma": "government",
+          "targetLemma": "政府"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.0,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "government",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "政府",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01083",
+        "n02032",
+        "n02056"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01083013",
+        "n02032022",
+        "n02056019"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN",
+        "root:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01083",
+          "parallelSentence": "n01083013",
+          "sourceLemma": "reason",
+          "targetLemma": "理由"
+        },
+        {
+          "dependencyRolePath": "root:NOUN",
+          "document": "n02032",
+          "parallelSentence": "n02032022",
+          "sourceLemma": "reason",
+          "targetLemma": "理由"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n02056",
+          "parallelSentence": "n02056019",
+          "sourceLemma": "reason",
+          "targetLemma": "理由"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "reason",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "理由",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01046",
+        "n01066",
+        "w01018"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01046036",
+        "n01066093",
+        "w01018101"
+      ],
+      "fitRolePaths": [
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01046",
+          "parallelSentence": "n01046036",
+          "sourceLemma": "report",
+          "targetLemma": "報告"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01066",
+          "parallelSentence": "n01066093",
+          "sourceLemma": "report",
+          "targetLemma": "報告"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01018",
+          "parallelSentence": "w01018101",
+          "sourceLemma": "report",
+          "targetLemma": "報告"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.0,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.75,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "report",
+      "sourcePartOfSpeech": "VERB",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "報告",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01068",
+        "w01060",
+        "w01140"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01068038",
+        "w01060037",
+        "w01140033"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN",
+        "root/obj:NOUN",
+        "root/obl:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01068",
+          "parallelSentence": "n01068038",
+          "sourceLemma": "skill",
+          "targetLemma": "スキル"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w01060",
+          "parallelSentence": "w01060037",
+          "sourceLemma": "skill",
+          "targetLemma": "スキル"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01140",
+          "parallelSentence": "w01140033",
+          "sourceLemma": "skill",
+          "targetLemma": "スキル"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "skill",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "スキル",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01027",
+        "n01078",
+        "w05010"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01027041",
+        "n01078025",
+        "w05010026"
+      ],
+      "fitRolePaths": [
+        "root/advcl:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advcl:VERB",
+          "document": "n01027",
+          "parallelSentence": "n01027041",
+          "sourceLemma": "understand",
+          "targetLemma": "理解"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01078",
+          "parallelSentence": "n01078025",
+          "sourceLemma": "understand",
+          "targetLemma": "理解"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w05010",
+          "parallelSentence": "w05010026",
+          "sourceLemma": "understand",
+          "targetLemma": "理解"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "understand",
+      "sourcePartOfSpeech": "VERB",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "理解",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.75,
+      "fitDistinctDocuments": [
+        "n01076",
+        "n05009",
+        "w04007"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01076006",
+        "n05009030",
+        "w04007021"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN",
+        "root/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01076",
+          "parallelSentence": "n01076006",
+          "sourceLemma": "victory",
+          "targetLemma": "勝利"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "n05009",
+          "parallelSentence": "n05009030",
+          "sourceLemma": "victory",
+          "targetLemma": "勝利"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w04007",
+          "parallelSentence": "w04007021",
+          "sourceLemma": "victory",
+          "targetLemma": "勝利"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "victory",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "勝利",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    }
+  ],
+  "coveredHeldoutRoleOccurrences": 15,
+  "externalModel": false,
+  "fitAlignedRoleOccurrences": 1481,
+  "fitDocuments": [
+    "n01001",
+    "n01002",
+    "n01003",
+    "n01004",
+    "n01006",
+    "n01007",
+    "n01008",
+    "n01009",
+    "n01012",
+    "n01013",
+    "n01015",
+    "n01016",
+    "n01017",
+    "n01018",
+    "n01019",
+    "n01021",
+    "n01022",
+    "n01023",
+    "n01024",
+    "n01025",
+    "n01026",
+    "n01027",
+    "n01028",
+    "n01029",
+    "n01030",
+    "n01032",
+    "n01034",
+    "n01035",
+    "n01036",
+    "n01037",
+    "n01038",
+    "n01039",
+    "n01040",
+    "n01042",
+    "n01045",
+    "n01046",
+    "n01048",
+    "n01049",
+    "n01050",
+    "n01051",
+    "n01052",
+    "n01053",
+    "n01055",
+    "n01057",
+    "n01058",
+    "n01059",
+    "n01060",
+    "n01061",
+    "n01062",
+    "n01064",
+    "n01065",
+    "n01066",
+    "n01067",
+    "n01068",
+    "n01069",
+    "n01070",
+    "n01071",
+    "n01073",
+    "n01074",
+    "n01076",
+    "n01078",
+    "n01079",
+    "n01080",
+    "n01081",
+    "n01082",
+    "n01083",
+    "n01084",
+    "n01086",
+    "n01087",
+    "n01090",
+    "n01091",
+    "n01092",
+    "n01093",
+    "n01095",
+    "n01096",
+    "n01097",
+    "n01099",
+    "n01101",
+    "n01104",
+    "n01105",
+    "n01106",
+    "n01107",
+    "n01108",
+    "n01109",
+    "n01110",
+    "n01114",
+    "n01115",
+    "n01116",
+    "n01117",
+    "n01119",
+    "n01120",
+    "n01122",
+    "n01123",
+    "n01125",
+    "n01128",
+    "n01129",
+    "n01132",
+    "n01133",
+    "n01135",
+    "n01136",
+    "n01137",
+    "n01138",
+    "n01139",
+    "n01140",
+    "n01141",
+    "n01143",
+    "n01144",
+    "n01145",
+    "n01146",
+    "n01148",
+    "n01149",
+    "n02004",
+    "n02006",
+    "n02007",
+    "n02011",
+    "n02016",
+    "n02024",
+    "n02027",
+    "n02030",
+    "n02031",
+    "n02032",
+    "n02038",
+    "n02040",
+    "n02041",
+    "n02043",
+    "n02044",
+    "n02050",
+    "n02052",
+    "n02056",
+    "n02058",
+    "n02066",
+    "n02068",
+    "n02069",
+    "n02073",
+    "n02074",
+    "n02075",
+    "n02079",
+    "n02083",
+    "n03001",
+    "n03002",
+    "n03003",
+    "n03004",
+    "n03005",
+    "n03006",
+    "n03007",
+    "n03008",
+    "n03009",
+    "n03010",
+    "n04002",
+    "n04003",
+    "n04006",
+    "n04007",
+    "n04008",
+    "n04009",
+    "n04010",
+    "n05002",
+    "n05006",
+    "n05009",
+    "w01001",
+    "w01003",
+    "w01004",
+    "w01005",
+    "w01006",
+    "w01009",
+    "w01010",
+    "w01013",
+    "w01014",
+    "w01016",
+    "w01017",
+    "w01018",
+    "w01019",
+    "w01020",
+    "w01022",
+    "w01023",
+    "w01025",
+    "w01026",
+    "w01028",
+    "w01029",
+    "w01030",
+    "w01031",
+    "w01032",
+    "w01033",
+    "w01034",
+    "w01037",
+    "w01038",
+    "w01039",
+    "w01040",
+    "w01041",
+    "w01042",
+    "w01043",
+    "w01044",
+    "w01045",
+    "w01046",
+    "w01047",
+    "w01048",
+    "w01050",
+    "w01052",
+    "w01053",
+    "w01054",
+    "w01056",
+    "w01060",
+    "w01061",
+    "w01063",
+    "w01064",
+    "w01065",
+    "w01067",
+    "w01069",
+    "w01070",
+    "w01072",
+    "w01075",
+    "w01079",
+    "w01081",
+    "w01082",
+    "w01083",
+    "w01084",
+    "w01086",
+    "w01087",
+    "w01088",
+    "w01089",
+    "w01092",
+    "w01093",
+    "w01094",
+    "w01095",
+    "w01096",
+    "w01097",
+    "w01099",
+    "w01100",
+    "w01101",
+    "w01103",
+    "w01105",
+    "w01106",
+    "w01107",
+    "w01108",
+    "w01109",
+    "w01111",
+    "w01112",
+    "w01113",
+    "w01115",
+    "w01116",
+    "w01117",
+    "w01121",
+    "w01124",
+    "w01127",
+    "w01128",
+    "w01129",
+    "w01130",
+    "w01132",
+    "w01133",
+    "w01135",
+    "w01136",
+    "w01137",
+    "w01138",
+    "w01139",
+    "w01140",
+    "w01141",
+    "w01142",
+    "w01144",
+    "w01146",
+    "w01147",
+    "w01148",
+    "w01149",
+    "w01150",
+    "w02002",
+    "w02003",
+    "w02004",
+    "w02006",
+    "w02007",
+    "w02008",
+    "w02009",
+    "w02011",
+    "w02012",
+    "w02013",
+    "w02015",
+    "w02016",
+    "w02017",
+    "w02018",
+    "w02019",
+    "w03001",
+    "w03002",
+    "w03003",
+    "w03004",
+    "w03005",
+    "w03008",
+    "w04001",
+    "w04002",
+    "w04004",
+    "w04007",
+    "w04008",
+    "w05001",
+    "w05002",
+    "w05003",
+    "w05004",
+    "w05006",
+    "w05007",
+    "w05008",
+    "w05009",
+    "w05010"
+  ],
+  "fitFrozenBeforeHeldout": true,
+  "fitSentences": 763,
+  "frozenCandidates": 18,
+  "generalTranslationQualified": false,
+  "heldoutAlignedRoleOccurrences": 442,
+  "heldoutDocuments": [
+    "n01005",
+    "n01010",
+    "n01011",
+    "n01014",
+    "n01020",
+    "n01031",
+    "n01033",
+    "n01041",
+    "n01043",
+    "n01044",
+    "n01047",
+    "n01054",
+    "n01063",
+    "n01072",
+    "n01075",
+    "n01077",
+    "n01085",
+    "n01088",
+    "n01089",
+    "n01094",
+    "n01098",
+    "n01102",
+    "n01103",
+    "n01111",
+    "n01112",
+    "n01113",
+    "n01118",
+    "n01121",
+    "n01127",
+    "n01130",
+    "n01131",
+    "n01134",
+    "n01142",
+    "n01147",
+    "n01150",
+    "n02002",
+    "n02017",
+    "n02022",
+    "n02033",
+    "n02034",
+    "n02036",
+    "n02042",
+    "n02046",
+    "n02048",
+    "n02076",
+    "n02078",
+    "n02081",
+    "n02082",
+    "n04001",
+    "n04005",
+    "n05001",
+    "n05003",
+    "n05004",
+    "n05005",
+    "n05007",
+    "n05008",
+    "n05010",
+    "w01002",
+    "w01007",
+    "w01008",
+    "w01012",
+    "w01027",
+    "w01035",
+    "w01036",
+    "w01049",
+    "w01051",
+    "w01057",
+    "w01058",
+    "w01062",
+    "w01066",
+    "w01068",
+    "w01071",
+    "w01073",
+    "w01074",
+    "w01076",
+    "w01078",
+    "w01080",
+    "w01085",
+    "w01091",
+    "w01098",
+    "w01102",
+    "w01114",
+    "w01119",
+    "w01122",
+    "w01125",
+    "w01131",
+    "w01134",
+    "w01143",
+    "w02001",
+    "w02005",
+    "w02014",
+    "w03006",
+    "w03007",
+    "w03009",
+    "w03010",
+    "w04003",
+    "w04006",
+    "w04009",
+    "w04010",
+    "w05005"
+  ],
+  "heldoutParametersUpdated": false,
+  "heldoutSentences": 237,
+  "heldoutStructuralAlignmentAgreement": 0.4,
+  "manualLexicalPairsSupplied": false,
+  "matchingHeldoutRoleOccurrences": 6,
+  "originalDocumentDisjoint": true,
+  "provenance": {
+    "source": "Original aligned Universal Dependencies PUD source sentences, document-disjoint partitions frozen by original newdoc identity hash before lexical fit",
+    "sources": {
+      "de": {
+        "attribution": "Universal Dependencies PUD original aligned source corpus contributors",
+        "commit": "d9c3dfb73758c7ee35f2a6184dee7a74acb7b714",
+        "completeBytes": 1718019,
+        "completeSha256": "ddb5869a9ea750fffcc1f8f4ce1fbddc4ab51d5c200443b7be066b984db43338",
+        "license": "CC-BY-SA-3.0",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-PUD/d9c3dfb73758c7ee35f2a6184dee7a74acb7b714/de_pud-ud-test.conllu"
+      },
+      "en": {
+        "attribution": "Universal Dependencies PUD original aligned source corpus contributors",
+        "commit": "a697bab43d4111073356de0df5802488bca3de7e",
+        "completeBytes": 1415384,
+        "completeSha256": "befc5e901b58732f2308b1aac5cdd804d938362ab31c9fe400c61c28e8e155d8",
+        "license": "CC-BY-SA-3.0",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-PUD/a697bab43d4111073356de0df5802488bca3de7e/en_pud-ud-test.conllu"
+      },
+      "fr": {
+        "attribution": "Universal Dependencies PUD original aligned source corpus contributors",
+        "commit": "27e3452da0c5720c7dd9218637e99116f8cce741",
+        "completeBytes": 1818000,
+        "completeSha256": "ba05186d6b61fdf13ac08293ced11dcfdd7721cc570150eecc6b681179f14e23",
+        "license": "CC-BY-SA-3.0",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-PUD/27e3452da0c5720c7dd9218637e99116f8cce741/fr_pud-ud-test.conllu"
+      },
+      "ja": {
+        "attribution": "Universal Dependencies PUD original aligned source corpus contributors",
+        "commit": "cf69c5c100e8dfd2439f6e97924188db83ae39d7",
+        "completeBytes": 6995202,
+        "completeSha256": "7ac51383189bdf5513102f9f8ac7ee1b967d5449f8c2dc1a9108fa21a8f1a688",
+        "license": "CC-BY-SA-3.0",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-PUD/cf69c5c100e8dfd2439f6e97924188db83ae39d7/ja_pud-ud-test.conllu"
+      }
+    }
+  },
+  "schema": "asterion.control.parallel-role-lexical-acquisition/1",
+  "semanticTruthQualified": false,
+  "sourceDisjointAlignmentHypotheses": 4,
+  "sourceLanguage": "en",
+  "sourceOriginalSha256": "befc5e901b58732f2308b1aac5cdd804d938362ab31c9fe400c61c28e8e155d8",
+  "targetLanguage": "ja",
+  "targetOriginalSha256": "7ac51383189bdf5513102f9f8ac7ee1b967d5449f8c2dc1a9108fa21a8f1a688",
+  "unmatchedOriginalSentences": 0,
+  "worldFactsAsserted": false
+}

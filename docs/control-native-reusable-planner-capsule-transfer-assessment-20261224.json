@@ -1,0 +1,303 @@
+{
+  "actualReusablePlannerCapsules": [
+    {
+      "sourceSchema": "asterion.control.native-minimum-cost-planning/1",
+      "sourceMechanismDigest": "757f5bb619ec71f90c21eaf4f4faea888af33ec8a67936245a8dddec9e53c9fb",
+      "actualCapsuleDigest": "81e1e39da1d2a43cf57d6816dc46831f7e671d590b4fc3413a69224853abfe72",
+      "actualSourceExampleCount": 8,
+      "actualStandaloneReceipt": {
+        "executionEstablished": true,
+        "externalEffectsAuthorized": false,
+        "externalInputDigest": "1ee5d856c7b74a3c9bd2279228cfc7aa9b5ac7419c286569344963b6a5b16024",
+        "independentQualificationEstablished": false,
+        "publicationAuthorized": false,
+        "requestId": "portable-minimum-cost-planning",
+        "results": {
+          "step1": {
+            "actions": [
+              "charge",
+              "charge",
+              "charge",
+              "charge",
+              "efficient",
+              "charge",
+              "efficient"
+            ],
+            "cost": 12,
+            "states": [
+              {
+                "battery": 0,
+                "water": 0
+              },
+              {
+                "battery": 1,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 0
+              },
+              {
+                "battery": 3,
+                "water": 0
+              },
+              {
+                "battery": 4,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        "schema": "asterion.control.native-computation-skill-execution/1",
+        "skillDigest": "81e1e39da1d2a43cf57d6816dc46831f7e671d590b4fc3413a69224853abfe72",
+        "stageReceipts": [
+          {
+            "actualNativeExecutionReceipt": {
+              "independentProof": false,
+              "inputDigest": "b8260cfa8f6a28bdf48a79703c5314972df06bb4131eb7ec0936e14f289ddc7e",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 222422,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "c0c5228d37a1284efc1a2ee7dc66efa59196599cdc9c38951285863090eb4be6",
+              "stepsThisGrant": 2282,
+              "totalNativeWork": 222422,
+              "totalSteps": 2282,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "inputDigest": "29a093d5c3774606529ee7d12001790db6bb62a0b9e33428061a9d758dd98dbc",
+            "outputDigest": "8c9875c1946af8d849311ce1d161de291afa2085ff80c90b0325b14369e5cb9b",
+            "programDigest": "757f5bb619ec71f90c21eaf4f4faea888af33ec8a67936245a8dddec9e53c9fb",
+            "sourceRoot": "utterance:551ce3189554e861cce46d795c87353cd285b443022e5c39584da64b0cdbafbc",
+            "stageId": "step1"
+          }
+        ],
+        "state": "completed",
+        "stepsThisGrant": 2282,
+        "totalSteps": 2282
+      },
+      "freshProcessImport": true,
+      "actualIndependentFreshCase": {
+        "input": {
+          "water": 1,
+          "battery": 2
+        },
+        "independentMinimumCost": 6,
+        "actualReceipt": {
+          "executionEstablished": true,
+          "externalEffectsAuthorized": false,
+          "externalInputDigest": "46a24cf154ca8df40fc1cb78d3be42b274a9a27f2850404bb131a4aa662eae21",
+          "independentQualificationEstablished": false,
+          "publicationAuthorized": false,
+          "requestId": "portable-fresh-minimum-cost",
+          "results": {
+            "step1": {
+              "actions": [
+                "refill",
+                "charge",
+                "charge",
+                "efficient"
+              ],
+              "cost": 6,
+              "states": [
+                {
+                  "battery": 2,
+                  "water": 1
+                },
+                {
+                  "battery": 1,
+                  "water": 2
+                },
+                {
+                  "battery": 2,
+                  "water": 2
+                },
+                {
+                  "battery": 3,
+                  "water": 2
+                },
+                {
+                  "battery": 1,
+                  "water": 4
+                }
+              ],
+              "status": "planned"
+            }
+          },
+          "schema": "asterion.control.native-computation-skill-execution/1",
+          "skillDigest": "81e1e39da1d2a43cf57d6816dc46831f7e671d590b4fc3413a69224853abfe72",
+          "stageReceipts": [
+            {
+              "actualNativeExecutionReceipt": {
+                "independentProof": false,
+                "inputDigest": "db278b85ac1bd1b040f1e10e131a386f39cc257146def1ceaf92a65907ebd828",
+                "lifetimeAllowance": null,
+                "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+                "nativeWorkThisGrant": 133286,
+                "remainingFrames": 0,
+                "revision": 1,
+                "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+                "sourceProgramDigest": "c0c5228d37a1284efc1a2ee7dc66efa59196599cdc9c38951285863090eb4be6",
+                "stepsThisGrant": 1448,
+                "totalNativeWork": 133286,
+                "totalSteps": 1448,
+                "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+              },
+              "inputDigest": "57b05165f566d8f751859c32f6999364f597c121579dbe16f383a167e76d9526",
+              "outputDigest": "8a38f44669f4434c0f68f2735c52eba28c7a9a46213441bcfc462118a264ce52",
+              "programDigest": "757f5bb619ec71f90c21eaf4f4faea888af33ec8a67936245a8dddec9e53c9fb",
+              "sourceRoot": "utterance:551ce3189554e861cce46d795c87353cd285b443022e5c39584da64b0cdbafbc",
+              "stageId": "step1"
+            }
+          ],
+          "state": "completed",
+          "stepsThisGrant": 1448,
+          "totalSteps": 1448
+        }
+      }
+    },
+    {
+      "sourceSchema": "asterion.control.native-protocol-goal-planner/1",
+      "sourceMechanismDigest": "f9b903a42a27488ba7065fe6a5535ec3a402aaf854b55471e201261eed3d9a9b",
+      "actualCapsuleDigest": "fb7974eeeeee915f2110dbd64fcf9e271e66436d4b2d51855a71fb84b49461e9",
+      "actualSourceExampleCount": 11,
+      "actualStandaloneReceipt": {
+        "executionEstablished": true,
+        "externalEffectsAuthorized": false,
+        "externalInputDigest": "9702ac41436850ee4d01ace0a067d27d2303d1920d7a758260d13f6ace3d2a23",
+        "independentQualificationEstablished": false,
+        "publicationAuthorized": false,
+        "requestId": "portable-protocol-goal-planning",
+        "results": {
+          "step1": {
+            "actions": [
+              "connect",
+              "edit",
+              "sync",
+              "success"
+            ],
+            "cost": 4,
+            "observations": [
+              "connected",
+              "edited",
+              "uploading",
+              "completed"
+            ],
+            "status": "planned"
+          }
+        },
+        "schema": "asterion.control.native-computation-skill-execution/1",
+        "skillDigest": "fb7974eeeeee915f2110dbd64fcf9e271e66436d4b2d51855a71fb84b49461e9",
+        "stageReceipts": [
+          {
+            "actualNativeExecutionReceipt": {
+              "independentProof": false,
+              "inputDigest": "a03beda6e63762be5825c8607f0dfd859bab4246a60317083670c34f94908632",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 141551,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "2555a0ba047e81f0e0dddd444e55ef836139b1814687459cf857a146cd138bc7",
+              "stepsThisGrant": 3730,
+              "totalNativeWork": 141551,
+              "totalSteps": 3730,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "inputDigest": "31f33f4537f9d94f6de2ee0ba4168bc9ac5a301e9da3d4d194c69f9f6c760b96",
+            "outputDigest": "d8699f3562c92308db0b34bc5682864ea3f6b0f46fd7d233f42d0df14b356f00",
+            "programDigest": "f9b903a42a27488ba7065fe6a5535ec3a402aaf854b55471e201261eed3d9a9b",
+            "sourceRoot": "utterance:ee3f2a0167ae6c89aeeed812b67a17458bd6887f83c6e282928e8b34bdc6dd0d",
+            "stageId": "step1"
+          }
+        ],
+        "state": "completed",
+        "stepsThisGrant": 3730,
+        "totalSteps": 3730
+      },
+      "freshProcessImport": true
+    },
+    {
+      "sourceSchema": "asterion.control.native-learned-state-goal-planner/1",
+      "sourceMechanismDigest": "a6a3f6630b60da7f774645a9e6f0eebae7f9d71f98140d8f00bc662726496a5e",
+      "actualCapsuleDigest": "119e1a6d54e43b06f6525fd7288dcc86c73921ea0c27b90ed2598c64d454c0d3",
+      "actualSourceExampleCount": 12,
+      "actualStandaloneReceipt": {
+        "executionEstablished": true,
+        "externalEffectsAuthorized": false,
+        "externalInputDigest": "fa9a7ca7f3a540bac514b0306e731451f08515799327e9101bd079e7d8ac53ea",
+        "independentQualificationEstablished": false,
+        "publicationAuthorized": false,
+        "requestId": "portable-learned-state-goal-planning",
+        "results": {
+          "step1": {
+            "actions": [],
+            "cost": 0,
+            "states": [
+              {
+                "accepted": -9,
+                "balance": 21,
+                "floor": 0,
+                "last_ok": true,
+                "peak": 0,
+                "rejected": 21,
+                "streak": 2,
+                "version": 28
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        "schema": "asterion.control.native-computation-skill-execution/1",
+        "skillDigest": "119e1a6d54e43b06f6525fd7288dcc86c73921ea0c27b90ed2598c64d454c0d3",
+        "stageReceipts": [
+          {
+            "actualNativeExecutionReceipt": {
+              "independentProof": false,
+              "inputDigest": "917e070d6a5b5e0e086e772a6c71bfcd983c079680d35396a1a81e3db2d922d0",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 29324,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "4ce80405f65f5c4c6192173bd7dcda51607a39ac496aa559a677f60f4b3c3ce8",
+              "stepsThisGrant": 171,
+              "totalNativeWork": 29324,
+              "totalSteps": 171,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "inputDigest": "70e65fe9c0483782ab65bb582908feca182d5039c5f4f479979fbc5776ef077a",
+            "outputDigest": "5cf9f625c73dae3c5d372ea232217b8585f1098a998cc126d7924e954c9c20c3",
+            "programDigest": "a6a3f6630b60da7f774645a9e6f0eebae7f9d71f98140d8f00bc662726496a5e",
+            "sourceRoot": "utterance:add724984f7ffc57a4248ba0867e9507369fc2c5844671559862ff63e9811bd7",
+            "stageId": "step1"
+          }
+        ],
+        "state": "completed",
+        "stepsThisGrant": 171,
+        "totalSteps": 171
+      },
+      "freshProcessImport": true
+    }
+  ],
+  "manualSpecialAdapterUsed": false,
+  "externalEffectsAuthorized": false,
+  "physicalAndroidExecution": false
+}

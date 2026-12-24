@@ -18,6 +18,8 @@ mod hybrid_report;
 pub(crate) mod hybrid_research;
 #[path="hybrid_foreach.rs"]
 mod hybrid_foreach;
+#[path="hybrid_collection_inference.rs"]
+mod hybrid_collection_inference;
 #[path="hybrid_reviewed_proposal.rs"]
 mod hybrid_reviewed_proposal;
 #[path="hybrid_conditional.rs"]
@@ -204,7 +206,7 @@ pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   if !q["observation"].is_null()||!v["pending"].is_null()||!v["nativeCursor"].is_null(){return Err("E_SCOPE: foreach only consumes prior exact result collection".into());}
   let held=engineering::resident_bytes(&v)?.saturating_mul(2);let available=m.checked_sub(held).filter(|n|*n>0).ok_or("E_RESOURCE: native collection child memory")?;let work=q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(10000);
   let result=hybrid_foreach::advance(node,&v["outputs"],&run,&v["foreachCursor"],&json!({"memoryBytes":available,"steps":work}),cancel)?;let used=result["stepsThisGrant"].as_u64().unwrap_or(0);if used>work{return Err("E_RESOURCE: native collection child exceeded grant".into());}v["totalNativeWork"]=json!(v["totalNativeWork"].as_u64().unwrap_or(0).saturating_add(used));
-  match result["state"].as_str(){Some("completed")=>{hybrid_foreach::verify_completed(node,&v["outputs"],&run,&result)?;let receipt=json!({"foreachDigest":pin("control.hybrid-workflow.foreach",&result)?,"sourceNode":result["sourceNode"],"collectionDigest":result["collectionDigest"],"itemCount":result["itemCount"],"actualEveryItemExecuted":true});completed(&mut v,node,&inputs,result,receipt)?;},Some("suspended")=>{v["foreachCursor"]=result["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"blocker":result["blocker"],"externalEffectsAuthorized":false}));},Some("blocked")=>return Ok(json!({"state":"blocked","node":node["id"],"actualNativeBlocker":result,"completedReceipts":v["receipts"],"externalEffectsAuthorized":false})),_=>return Err("E_INVARIANT: unknown collection execution state".into())}
+  match result["state"].as_str(){Some("completed")=>{hybrid_foreach::verify_completed(node,&v["outputs"],&run,&result)?;let receipt=json!({"foreachDigest":pin("control.hybrid-workflow.foreach",&result)?,"sourceNode":result["sourceNode"],"collectionDigest":result["collectionDigest"],"selectionEvidence":result["selectionEvidence"],"itemCount":result["itemCount"],"actualEveryItemExecuted":true});completed(&mut v,node,&inputs,result,receipt)?;},Some("suspended")=>{v["foreachCursor"]=result["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"blocker":result["blocker"],"externalEffectsAuthorized":false}));},Some("blocked")=>return Ok(json!({"state":"blocked","node":node["id"],"actualNativeBlocker":result,"completedReceipts":v["receipts"],"externalEffectsAuthorized":false})),_=>return Err("E_INVARIANT: unknown collection execution state".into())}
  }else if node["kind"]=="research-analysis"{
   if !q["observation"].is_null()||!v["pending"].is_null()||!v["nativeCursor"].is_null(){return Err("E_SCOPE: research analysis consumes only prior actual source observations".into());}
   let actual=hybrid_report::actual_sources(node,&v)?;let held=engineering::resident_bytes(&v)?.saturating_mul(2);let available=m.checked_sub(held).filter(|n|*n>0).ok_or("E_RESOURCE: native research child memory")?;let work=q["grant"]["primitiveWork"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(20000);

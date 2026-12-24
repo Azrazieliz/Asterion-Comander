@@ -1,0 +1,6762 @@
+{
+  "alignedOriginalSentences": 1000,
+  "candidatesWithHeldout": 43,
+  "correspondences": [
+    {
+      "fitAlternativeSupport": 7,
+      "fitConditionalConfidence": 0.7741935483870968,
+      "fitDistinctDocuments": [
+        "n01022",
+        "n01025",
+        "n01028",
+        "n01035",
+        "n01036",
+        "n01038",
+        "n01040",
+        "n01053",
+        "n01087",
+        "n01093",
+        "n01101",
+        "n01122",
+        "n01133",
+        "n01139",
+        "n01145",
+        "n02069",
+        "w01050",
+        "w01079"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01022010",
+        "n01025025",
+        "n01025045",
+        "n01028022",
+        "n01035004",
+        "n01035013",
+        "n01035025",
+        "n01035030",
+        "n01036002",
+        "n01038021",
+        "n01040028",
+        "n01053008",
+        "n01053041",
+        "n01087035",
+        "n01087039",
+        "n01093007",
+        "n01101015",
+        "n01122024",
+        "n01133022",
+        "n01139006",
+        "n01145028",
+        "n02069039",
+        "w01050070",
+        "w01079049"
+      ],
+      "fitRolePaths": [
+        "root/conj:VERB",
+        "root/xcomp/obj/acl:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01022",
+          "parallelSentence": "n01022010",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01025",
+          "parallelSentence": "n01025025",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01025",
+          "parallelSentence": "n01025045",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01028",
+          "parallelSentence": "n01028022",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01035",
+          "parallelSentence": "n01035004",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01035",
+          "parallelSentence": "n01035013",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01035",
+          "parallelSentence": "n01035025",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01035",
+          "parallelSentence": "n01035030",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01036",
+          "parallelSentence": "n01036002",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01038",
+          "parallelSentence": "n01038021",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "n01040",
+          "parallelSentence": "n01040028",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01053",
+          "parallelSentence": "n01053008",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        }
+      ],
+      "fitSupport": 24,
+      "heldoutAlternativeSupport": 4,
+      "heldoutConditionalAgreement": 0.7142857142857143,
+      "heldoutDistinctDocuments": [
+        "n01005",
+        "n01010",
+        "n01014",
+        "n01041",
+        "n01044",
+        "n01142",
+        "n01150",
+        "n05004",
+        "n05005"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01005024",
+        "n01010042",
+        "n01014003",
+        "n01041006",
+        "n01041018",
+        "n01044004",
+        "n01142008",
+        "n01150051",
+        "n05004020",
+        "n05005002"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01005",
+          "parallelSentence": "n01005024",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01010",
+          "parallelSentence": "n01010042",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01014",
+          "parallelSentence": "n01014003",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01041",
+          "parallelSentence": "n01041006",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01041",
+          "parallelSentence": "n01041018",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01044",
+          "parallelSentence": "n01044004",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01142",
+          "parallelSentence": "n01142008",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01150",
+          "parallelSentence": "n01150051",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n05004",
+          "parallelSentence": "n05004020",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n05005",
+          "parallelSentence": "n05005002",
+          "sourceLemma": "say",
+          "targetLemma": "sagen"
+        }
+      ],
+      "heldoutSupport": 10,
+      "inverseConditionalConfidence": 0.8275862068965517,
+      "inverseFitAlternatives": 5,
+      "inverseFitSupport": 24,
+      "semanticTruthQualified": false,
+      "sourceLemma": "say",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "sagen",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01008",
+        "n01029",
+        "n01115",
+        "n02044",
+        "n05002",
+        "w01053",
+        "w03008"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01008017",
+        "n01029007",
+        "n01029011",
+        "n01115013",
+        "n02044008",
+        "n05002004",
+        "w01053015",
+        "w03008029"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN",
+        "root/obj/nmod:NOUN",
+        "root/obl/nmod:NOUN",
+        "root/obl:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "n01008",
+          "parallelSentence": "n01008017",
+          "sourceLemma": "year",
+          "targetLemma": "jahr"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "n01029",
+          "parallelSentence": "n01029007",
+          "sourceLemma": "year",
+          "targetLemma": "jahr"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "n01029",
+          "parallelSentence": "n01029011",
+          "sourceLemma": "year",
+          "targetLemma": "jahr"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01115",
+          "parallelSentence": "n01115013",
+          "sourceLemma": "year",
+          "targetLemma": "jahr"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01053",
+          "parallelSentence": "w01053015",
+          "sourceLemma": "year",
+          "targetLemma": "jahr"
+        },
+        {
+          "dependencyRolePath": "root/obj/nmod:NOUN",
+          "document": "n02044",
+          "parallelSentence": "n02044008",
+          "sourceLemma": "year",
+          "targetLemma": "jahr"
+        },
+        {
+          "dependencyRolePath": "root/obl/nmod:NOUN",
+          "document": "n05002",
+          "parallelSentence": "n05002004",
+          "sourceLemma": "year",
+          "targetLemma": "jahr"
+        },
+        {
+          "dependencyRolePath": "root/obl/nmod:NOUN",
+          "document": "w03008",
+          "parallelSentence": "w03008029",
+          "sourceLemma": "year",
+          "targetLemma": "jahr"
+        }
+      ],
+      "fitSupport": 8,
+      "heldoutAlternativeSupport": 2,
+      "heldoutConditionalAgreement": 0.6666666666666666,
+      "heldoutDistinctDocuments": [
+        "n01031",
+        "n01127",
+        "w01134",
+        "w04010"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01031005",
+        "n01127008",
+        "w01134062",
+        "w04010028"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "n01031",
+          "parallelSentence": "n01031005",
+          "sourceLemma": "year",
+          "targetLemma": "jahr"
+        },
+        {
+          "dependencyRolePath": "root/advmod/obl:NOUN",
+          "document": "n01127",
+          "parallelSentence": "n01127008",
+          "sourceLemma": "year",
+          "targetLemma": "jahr"
+        },
+        {
+          "dependencyRolePath": "root/conj/obl:NOUN",
+          "document": "w01134",
+          "parallelSentence": "w01134062",
+          "sourceLemma": "year",
+          "targetLemma": "jahr"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/acl/obl:NOUN",
+          "document": "w04010",
+          "parallelSentence": "w04010028",
+          "sourceLemma": "year",
+          "targetLemma": "jahr"
+        }
+      ],
+      "heldoutSupport": 4,
+      "inverseConditionalConfidence": 0.7272727272727273,
+      "inverseFitAlternatives": 3,
+      "inverseFitSupport": 8,
+      "semanticTruthQualified": false,
+      "sourceLemma": "year",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "jahr",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 8,
+      "fitConditionalConfidence": 0.6521739130434783,
+      "fitDistinctDocuments": [
+        "n01035",
+        "n01038",
+        "n01042",
+        "n01084",
+        "n01091",
+        "n01105",
+        "n01120",
+        "n01141",
+        "n03009",
+        "w01013",
+        "w01038",
+        "w01061",
+        "w01097",
+        "w04007",
+        "w05008"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01035030",
+        "n01038025",
+        "n01042008",
+        "n01084045",
+        "n01091019",
+        "n01105023",
+        "n01120010",
+        "n01141007",
+        "n03009006",
+        "w01013096",
+        "w01038022",
+        "w01061050",
+        "w01097059",
+        "w04007037",
+        "w05008107"
+      ],
+      "fitRolePaths": [
+        "root/advcl/advmod:ADV",
+        "root/advmod:ADV"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01035",
+          "parallelSentence": "n01035030",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01038",
+          "parallelSentence": "n01038025",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01042",
+          "parallelSentence": "n01042008",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01084",
+          "parallelSentence": "n01084045",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01091",
+          "parallelSentence": "n01091019",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01105",
+          "parallelSentence": "n01105023",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01120",
+          "parallelSentence": "n01120010",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01141",
+          "parallelSentence": "n01141007",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w01013",
+          "parallelSentence": "w01013096",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w01038",
+          "parallelSentence": "w01038022",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w01061",
+          "parallelSentence": "w01061050",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w01097",
+          "parallelSentence": "w01097059",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        }
+      ],
+      "fitSupport": 15,
+      "heldoutAlternativeSupport": 3,
+      "heldoutConditionalAgreement": 0.5,
+      "heldoutDistinctDocuments": [
+        "n01011",
+        "n01077",
+        "w01073"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01011004",
+        "n01077018",
+        "w01073042"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01011",
+          "parallelSentence": "n01011004",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01077",
+          "parallelSentence": "n01077018",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w01073",
+          "parallelSentence": "w01073042",
+          "sourceLemma": "also",
+          "targetLemma": "auch"
+        }
+      ],
+      "heldoutSupport": 3,
+      "inverseConditionalConfidence": 0.9375,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 15,
+      "semanticTruthQualified": false,
+      "sourceLemma": "also",
+      "sourcePartOfSpeech": "ADV",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "auch",
+      "targetPartOfSpeech": "ADV",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 4,
+      "fitConditionalConfidence": 0.6923076923076923,
+      "fitDistinctDocuments": [
+        "n01107",
+        "w01009",
+        "w01033",
+        "w01040",
+        "w01048",
+        "w01135",
+        "w03005",
+        "w05010"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01107008",
+        "w01009017",
+        "w01033067",
+        "w01040102",
+        "w01048027",
+        "w01135038",
+        "w03005012",
+        "w05010023"
+      ],
+      "fitRolePaths": [
+        "root/advcl:VERB",
+        "root/conj:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01107",
+          "parallelSentence": "n01107008",
+          "sourceLemma": "begin",
+          "targetLemma": "beginnen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01009",
+          "parallelSentence": "w01009017",
+          "sourceLemma": "begin",
+          "targetLemma": "beginnen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01033",
+          "parallelSentence": "w01033067",
+          "sourceLemma": "begin",
+          "targetLemma": "beginnen"
+        },
+        {
+          "dependencyRolePath": "root/advcl:VERB",
+          "document": "w01040",
+          "parallelSentence": "w01040102",
+          "sourceLemma": "begin",
+          "targetLemma": "beginnen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01040",
+          "parallelSentence": "w01040102",
+          "sourceLemma": "begin",
+          "targetLemma": "beginnen"
+        },
+        {
+          "dependencyRolePath": "root/advcl:VERB",
+          "document": "w01048",
+          "parallelSentence": "w01048027",
+          "sourceLemma": "begin",
+          "targetLemma": "beginnen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01135",
+          "parallelSentence": "w01135038",
+          "sourceLemma": "begin",
+          "targetLemma": "beginnen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w03005",
+          "parallelSentence": "w03005012",
+          "sourceLemma": "begin",
+          "targetLemma": "beginnen"
+        },
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "w05010",
+          "parallelSentence": "w05010023",
+          "sourceLemma": "begin",
+          "targetLemma": "beginnen"
+        }
+      ],
+      "fitSupport": 9,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01076",
+        "w01131",
+        "w03010"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01076054",
+        "w01131076",
+        "w03010100"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/acl:VERB",
+          "document": "w01076",
+          "parallelSentence": "w01076054",
+          "sourceLemma": "begin",
+          "targetLemma": "beginnen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01131",
+          "parallelSentence": "w01131076",
+          "sourceLemma": "begin",
+          "targetLemma": "beginnen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w03010",
+          "parallelSentence": "w03010100",
+          "sourceLemma": "begin",
+          "targetLemma": "beginnen"
+        }
+      ],
+      "heldoutSupport": 3,
+      "inverseConditionalConfidence": 0.6428571428571429,
+      "inverseFitAlternatives": 5,
+      "inverseFitSupport": 9,
+      "semanticTruthQualified": false,
+      "sourceLemma": "begin",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "beginnen",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 2,
+      "fitConditionalConfidence": 0.7142857142857143,
+      "fitDistinctDocuments": [
+        "n01034",
+        "n01101",
+        "n01108",
+        "n05002",
+        "w02007"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01034033",
+        "n01101012",
+        "n01108015",
+        "n05002023",
+        "w02007032"
+      ],
+      "fitRolePaths": [
+        "root/advcl/nsubj:NOUN",
+        "root/nsubj:NOUN",
+        "root/obj/nmod:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01034",
+          "parallelSentence": "n01034033",
+          "sourceLemma": "government",
+          "targetLemma": "regierung"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01101",
+          "parallelSentence": "n01101012",
+          "sourceLemma": "government",
+          "targetLemma": "regierung"
+        },
+        {
+          "dependencyRolePath": "root/advcl/nsubj:NOUN",
+          "document": "n01108",
+          "parallelSentence": "n01108015",
+          "sourceLemma": "government",
+          "targetLemma": "regierung"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n05002",
+          "parallelSentence": "n05002023",
+          "sourceLemma": "government",
+          "targetLemma": "regierung"
+        },
+        {
+          "dependencyRolePath": "root/obj/nmod:NOUN",
+          "document": "w02007",
+          "parallelSentence": "w02007032",
+          "sourceLemma": "government",
+          "targetLemma": "regierung"
+        }
+      ],
+      "fitSupport": 5,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "n01043",
+        "n01102",
+        "w01125"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01043025",
+        "n01102006",
+        "w01125035"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01043",
+          "parallelSentence": "n01043025",
+          "sourceLemma": "government",
+          "targetLemma": "regierung"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/acl/nsubj:NOUN",
+          "document": "n01102",
+          "parallelSentence": "n01102006",
+          "sourceLemma": "government",
+          "targetLemma": "regierung"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01125",
+          "parallelSentence": "w01125035",
+          "sourceLemma": "government",
+          "targetLemma": "regierung"
+        }
+      ],
+      "heldoutSupport": 3,
+      "inverseConditionalConfidence": 0.8333333333333334,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 5,
+      "semanticTruthQualified": false,
+      "sourceLemma": "government",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "regierung",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8,
+      "fitDistinctDocuments": [
+        "w01088",
+        "w01121",
+        "w03004",
+        "w05003"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01088099",
+        "w01121052",
+        "w03004107",
+        "w05003012"
+      ],
+      "fitRolePaths": [
+        "root/advmod:ADV"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w01088",
+          "parallelSentence": "w01088099",
+          "sourceLemma": "however",
+          "targetLemma": "jedoch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w01121",
+          "parallelSentence": "w01121052",
+          "sourceLemma": "however",
+          "targetLemma": "jedoch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w03004",
+          "parallelSentence": "w03004107",
+          "sourceLemma": "however",
+          "targetLemma": "jedoch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w05003",
+          "parallelSentence": "w05003012",
+          "sourceLemma": "however",
+          "targetLemma": "jedoch"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 2,
+      "heldoutConditionalAgreement": 0.6,
+      "heldoutDistinctDocuments": [
+        "n01033",
+        "w04010",
+        "w05005"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01033021",
+        "w04010030",
+        "w05005087"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01033",
+          "parallelSentence": "n01033021",
+          "sourceLemma": "however",
+          "targetLemma": "jedoch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w04010",
+          "parallelSentence": "w04010030",
+          "sourceLemma": "however",
+          "targetLemma": "jedoch"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w05005",
+          "parallelSentence": "w05005087",
+          "sourceLemma": "however",
+          "targetLemma": "jedoch"
+        }
+      ],
+      "heldoutSupport": 3,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "however",
+      "sourcePartOfSpeech": "ADV",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "jedoch",
+      "targetPartOfSpeech": "ADV",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01005",
+        "w01025",
+        "w01086"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01005023",
+        "w01025083",
+        "w01086012"
+      ],
+      "fitRolePaths": [
+        "root/conj/obl:NOUN",
+        "root/nsubj/nmod:NOUN",
+        "root/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01005",
+          "parallelSentence": "w01005023",
+          "sourceLemma": "army",
+          "targetLemma": "armee"
+        },
+        {
+          "dependencyRolePath": "root/conj/obl:NOUN",
+          "document": "w01025",
+          "parallelSentence": "w01025083",
+          "sourceLemma": "army",
+          "targetLemma": "armee"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/nmod:NOUN",
+          "document": "w01086",
+          "parallelSentence": "w01086012",
+          "sourceLemma": "army",
+          "targetLemma": "armee"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01080",
+        "w01085"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01080131",
+        "w01080132",
+        "w01085004"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01080",
+          "parallelSentence": "w01080131",
+          "sourceLemma": "army",
+          "targetLemma": "armee"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01080",
+          "parallelSentence": "w01080132",
+          "sourceLemma": "army",
+          "targetLemma": "armee"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01085",
+          "parallelSentence": "w01085004",
+          "sourceLemma": "army",
+          "targetLemma": "armee"
+        }
+      ],
+      "heldoutSupport": 3,
+      "inverseConditionalConfidence": 0.75,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "army",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "armee",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.9375,
+      "fitDistinctDocuments": [
+        "n01002",
+        "n01023",
+        "n01046",
+        "n01048",
+        "n01087",
+        "n01141",
+        "n02066",
+        "w01050",
+        "w01072",
+        "w01089",
+        "w01100",
+        "w01130",
+        "w01135",
+        "w01147",
+        "w04007"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01002042",
+        "n01023034",
+        "n01046057",
+        "n01048008",
+        "n01087039",
+        "n01141002",
+        "n02066011",
+        "w01050069",
+        "w01072079",
+        "w01089068",
+        "w01100050",
+        "w01130102",
+        "w01135034",
+        "w01147010",
+        "w04007037"
+      ],
+      "fitRolePaths": [
+        "root/advcl/nsubj/amod:ADJ",
+        "root/advcl/obj/amod:ADJ",
+        "root/ccomp/advcl/obj/amod:ADJ",
+        "root/ccomp/obj/amod:ADJ",
+        "root/nsubj/amod:ADJ",
+        "root/nsubj/nmod/amod:ADJ",
+        "root/obj/amod:ADJ",
+        "root/obl/nmod/amod:ADJ",
+        "root/xcomp/nmod/amod:ADJ"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "n01002",
+          "parallelSentence": "n01002042",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        },
+        {
+          "dependencyRolePath": "root/obj/amod:ADJ",
+          "document": "n01023",
+          "parallelSentence": "n01023034",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/obj/amod:ADJ",
+          "document": "n01046",
+          "parallelSentence": "n01046057",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        },
+        {
+          "dependencyRolePath": "root/obl/nmod/amod:ADJ",
+          "document": "n01048",
+          "parallelSentence": "n01048008",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/advcl/obj/amod:ADJ",
+          "document": "n01087",
+          "parallelSentence": "n01087039",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        },
+        {
+          "dependencyRolePath": "root/obj/amod:ADJ",
+          "document": "n01141",
+          "parallelSentence": "n01141002",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        },
+        {
+          "dependencyRolePath": "root/obj/amod:ADJ",
+          "document": "w01050",
+          "parallelSentence": "w01050069",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        },
+        {
+          "dependencyRolePath": "root/obj/amod:ADJ",
+          "document": "w01072",
+          "parallelSentence": "w01072079",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/nmod/amod:ADJ",
+          "document": "w01089",
+          "parallelSentence": "w01089068",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        },
+        {
+          "dependencyRolePath": "root/obj/amod:ADJ",
+          "document": "w01100",
+          "parallelSentence": "w01100050",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        },
+        {
+          "dependencyRolePath": "root/obj/amod:ADJ",
+          "document": "w01130",
+          "parallelSentence": "w01130102",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        },
+        {
+          "dependencyRolePath": "root/xcomp/nmod/amod:ADJ",
+          "document": "w01135",
+          "parallelSentence": "w01135034",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        }
+      ],
+      "fitSupport": 15,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.6666666666666666,
+      "heldoutDistinctDocuments": [
+        "n01014",
+        "n05007"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01014003",
+        "n05007025"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/ccomp/xcomp/obj/amod:ADJ",
+          "document": "n01014",
+          "parallelSentence": "n01014003",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        },
+        {
+          "dependencyRolePath": "root/advcl/obj/amod:ADJ",
+          "document": "n05007",
+          "parallelSentence": "n05007025",
+          "sourceLemma": "new",
+          "targetLemma": "neu"
+        }
+      ],
+      "heldoutSupport": 2,
+      "inverseConditionalConfidence": 0.8823529411764706,
+      "inverseFitAlternatives": 2,
+      "inverseFitSupport": 15,
+      "semanticTruthQualified": false,
+      "sourceLemma": "new",
+      "sourcePartOfSpeech": "ADJ",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "neu",
+      "targetPartOfSpeech": "ADJ",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 3,
+      "fitConditionalConfidence": 0.625,
+      "fitDistinctDocuments": [
+        "n01035",
+        "n01066",
+        "w01128",
+        "w01130",
+        "w01147"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01035013",
+        "n01066045",
+        "w01128053",
+        "w01130099",
+        "w01147122"
+      ],
+      "fitRolePaths": [
+        "root/conj:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "n01035",
+          "parallelSentence": "n01035013",
+          "sourceLemma": "release",
+          "targetLemma": "veröffentlichen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01066",
+          "parallelSentence": "n01066045",
+          "sourceLemma": "release",
+          "targetLemma": "veröffentlichen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01128",
+          "parallelSentence": "w01128053",
+          "sourceLemma": "release",
+          "targetLemma": "veröffentlichen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01130",
+          "parallelSentence": "w01130099",
+          "sourceLemma": "release",
+          "targetLemma": "veröffentlichen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01147",
+          "parallelSentence": "w01147122",
+          "sourceLemma": "release",
+          "targetLemma": "veröffentlichen"
+        }
+      ],
+      "fitSupport": 5,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "n01054",
+        "w01122"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01054011",
+        "w01122031"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advcl:VERB",
+          "document": "n01054",
+          "parallelSentence": "n01054011",
+          "sourceLemma": "release",
+          "targetLemma": "veröffentlichen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01122",
+          "parallelSentence": "w01122031",
+          "sourceLemma": "release",
+          "targetLemma": "veröffentlichen"
+        }
+      ],
+      "heldoutSupport": 2,
+      "inverseConditionalConfidence": 0.7142857142857143,
+      "inverseFitAlternatives": 2,
+      "inverseFitSupport": 5,
+      "semanticTruthQualified": false,
+      "sourceLemma": "release",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "veröffentlichen",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01019",
+        "w01020",
+        "w01106"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01019014",
+        "w01020018",
+        "w01106073"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN",
+        "root/obl:NOUN",
+        "root/xcomp/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01019",
+          "parallelSentence": "w01019014",
+          "sourceLemma": "climate",
+          "targetLemma": "klima"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w01019",
+          "parallelSentence": "w01019014",
+          "sourceLemma": "climate",
+          "targetLemma": "klima"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w01020",
+          "parallelSentence": "w01020018",
+          "sourceLemma": "climate",
+          "targetLemma": "klima"
+        },
+        {
+          "dependencyRolePath": "root/xcomp/obj:NOUN",
+          "document": "w01106",
+          "parallelSentence": "w01106073",
+          "sourceLemma": "climate",
+          "targetLemma": "klima"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01027"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01027007",
+        "w01027035"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01027",
+          "parallelSentence": "w01027007",
+          "sourceLemma": "climate",
+          "targetLemma": "klima"
+        },
+        {
+          "dependencyRolePath": "root/conj/obj:NOUN",
+          "document": "w01027",
+          "parallelSentence": "w01027035",
+          "sourceLemma": "climate",
+          "targetLemma": "klima"
+        }
+      ],
+      "heldoutSupport": 2,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "climate",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "klima",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 2,
+      "fitConditionalConfidence": 0.6,
+      "fitDistinctDocuments": [
+        "n01051",
+        "n01108",
+        "w01149"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01051006",
+        "n01108005",
+        "w01149002"
+      ],
+      "fitRolePaths": [
+        "root/acl/conj:VERB",
+        "root/conj:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/acl/conj:VERB",
+          "document": "n01051",
+          "parallelSentence": "n01051006",
+          "sourceLemma": "grow",
+          "targetLemma": "wachsen"
+        },
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "n01108",
+          "parallelSentence": "n01108005",
+          "sourceLemma": "grow",
+          "targetLemma": "wachsen"
+        },
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "w01149",
+          "parallelSentence": "w01149002",
+          "sourceLemma": "grow",
+          "targetLemma": "wachsen"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "n01033",
+        "n04001"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01033031",
+        "n04001002"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/ccomp:VERB",
+          "document": "n01033",
+          "parallelSentence": "n01033031",
+          "sourceLemma": "grow",
+          "targetLemma": "wachsen"
+        },
+        {
+          "dependencyRolePath": "root/parataxis:VERB",
+          "document": "n04001",
+          "parallelSentence": "n04001002",
+          "sourceLemma": "grow",
+          "targetLemma": "wachsen"
+        }
+      ],
+      "heldoutSupport": 2,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "grow",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "wachsen",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01034",
+        "w01050",
+        "w01144"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01034033",
+        "w01050069",
+        "w01144056"
+      ],
+      "fitRolePaths": [
+        "root/advcl/xcomp:NOUN",
+        "root/nsubj/appos:NOUN",
+        "root/nsubj/nmod/conj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advcl/xcomp:NOUN",
+          "document": "n01034",
+          "parallelSentence": "n01034033",
+          "sourceLemma": "president",
+          "targetLemma": "präsident"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/appos:NOUN",
+          "document": "w01050",
+          "parallelSentence": "w01050069",
+          "sourceLemma": "president",
+          "targetLemma": "präsident"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/nmod/conj:NOUN",
+          "document": "w01144",
+          "parallelSentence": "w01144056",
+          "sourceLemma": "president",
+          "targetLemma": "präsident"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.6666666666666666,
+      "heldoutDistinctDocuments": [
+        "n01005",
+        "n05003"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01005024",
+        "n05003019"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/appos:NOUN",
+          "document": "n01005",
+          "parallelSentence": "n01005024",
+          "sourceLemma": "president",
+          "targetLemma": "präsident"
+        },
+        {
+          "dependencyRolePath": "root/obj/acl/nsubj:NOUN",
+          "document": "n05003",
+          "parallelSentence": "n05003019",
+          "sourceLemma": "president",
+          "targetLemma": "präsident"
+        }
+      ],
+      "heldoutSupport": 2,
+      "inverseConditionalConfidence": 0.75,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "president",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "präsident",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.75,
+      "fitDistinctDocuments": [
+        "n01144",
+        "w01052",
+        "w01115"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01144021",
+        "w01052022",
+        "w01115026"
+      ],
+      "fitRolePaths": [
+        "root/conj:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "n01144",
+          "parallelSentence": "n01144021",
+          "sourceLemma": "return",
+          "targetLemma": "kehren"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01052",
+          "parallelSentence": "w01052022",
+          "sourceLemma": "return",
+          "targetLemma": "kehren"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01115",
+          "parallelSentence": "w01115026",
+          "sourceLemma": "return",
+          "targetLemma": "kehren"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01122",
+        "w03010"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01122064",
+        "w03010099"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01122",
+          "parallelSentence": "w01122064",
+          "sourceLemma": "return",
+          "targetLemma": "kehren"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w03010",
+          "parallelSentence": "w03010099",
+          "sourceLemma": "return",
+          "targetLemma": "kehren"
+        }
+      ],
+      "heldoutSupport": 2,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "return",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "kehren",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 2,
+      "fitConditionalConfidence": 0.8181818181818182,
+      "fitDistinctDocuments": [
+        "n01051",
+        "n01061",
+        "n01129",
+        "w01010",
+        "w01050",
+        "w01069",
+        "w01142",
+        "w02017"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01051004",
+        "n01061016",
+        "n01129006",
+        "w01010046",
+        "w01010048",
+        "w01050070",
+        "w01069007",
+        "w01142013",
+        "w02017046"
+      ],
+      "fitRolePaths": [
+        "root/advcl:VERB",
+        "root/ccomp/conj:VERB",
+        "root/conj/obl/acl:VERB",
+        "root/parataxis:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01051",
+          "parallelSentence": "n01051004",
+          "sourceLemma": "become",
+          "targetLemma": "werden"
+        },
+        {
+          "dependencyRolePath": "root/advcl:VERB",
+          "document": "n01061",
+          "parallelSentence": "n01061016",
+          "sourceLemma": "become",
+          "targetLemma": "werden"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01129",
+          "parallelSentence": "n01129006",
+          "sourceLemma": "become",
+          "targetLemma": "werden"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01010",
+          "parallelSentence": "w01010046",
+          "sourceLemma": "become",
+          "targetLemma": "werden"
+        },
+        {
+          "dependencyRolePath": "root/conj/obl/acl:VERB",
+          "document": "w01010",
+          "parallelSentence": "w01010048",
+          "sourceLemma": "become",
+          "targetLemma": "werden"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/conj:VERB",
+          "document": "w01050",
+          "parallelSentence": "w01050070",
+          "sourceLemma": "become",
+          "targetLemma": "werden"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01069",
+          "parallelSentence": "w01069007",
+          "sourceLemma": "become",
+          "targetLemma": "werden"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01142",
+          "parallelSentence": "w01142013",
+          "sourceLemma": "become",
+          "targetLemma": "werden"
+        },
+        {
+          "dependencyRolePath": "root/parataxis:VERB",
+          "document": "w02017",
+          "parallelSentence": "w02017046",
+          "sourceLemma": "become",
+          "targetLemma": "werden"
+        }
+      ],
+      "fitSupport": 9,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01102"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01102020"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/acl:VERB",
+          "document": "w01102",
+          "parallelSentence": "w01102020",
+          "sourceLemma": "become",
+          "targetLemma": "werden"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.5,
+      "inverseFitAlternatives": 9,
+      "inverseFitSupport": 9,
+      "semanticTruthQualified": false,
+      "sourceLemma": "become",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "werden",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01030",
+        "n01046",
+        "n01115",
+        "n02052",
+        "n02074",
+        "w01107",
+        "w01129",
+        "w01130"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01030006",
+        "n01046036",
+        "n01115013",
+        "n02052023",
+        "n02074009",
+        "w01107013",
+        "w01129053",
+        "w01130103"
+      ],
+      "fitRolePaths": [
+        "root/amod:ADJ",
+        "root/conj/obj/amod:ADJ",
+        "root/nsubj/acl/nsubj/amod:ADJ",
+        "root/nsubj/amod:ADJ",
+        "root/obl/amod:ADJ"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/acl/nsubj/amod:ADJ",
+          "document": "n01030",
+          "parallelSentence": "n01030006",
+          "sourceLemma": "last",
+          "targetLemma": "letzt"
+        },
+        {
+          "dependencyRolePath": "root/obl/amod:ADJ",
+          "document": "n01046",
+          "parallelSentence": "n01046036",
+          "sourceLemma": "last",
+          "targetLemma": "letzt"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "n01115",
+          "parallelSentence": "n01115013",
+          "sourceLemma": "last",
+          "targetLemma": "letzt"
+        },
+        {
+          "dependencyRolePath": "root/obl/amod:ADJ",
+          "document": "w01107",
+          "parallelSentence": "w01107013",
+          "sourceLemma": "last",
+          "targetLemma": "letzt"
+        },
+        {
+          "dependencyRolePath": "root/conj/obj/amod:ADJ",
+          "document": "w01129",
+          "parallelSentence": "w01129053",
+          "sourceLemma": "last",
+          "targetLemma": "letzt"
+        },
+        {
+          "dependencyRolePath": "root/amod:ADJ",
+          "document": "w01130",
+          "parallelSentence": "w01130103",
+          "sourceLemma": "last",
+          "targetLemma": "letzt"
+        },
+        {
+          "dependencyRolePath": "root/amod:ADJ",
+          "document": "n02052",
+          "parallelSentence": "n02052023",
+          "sourceLemma": "last",
+          "targetLemma": "letzt"
+        },
+        {
+          "dependencyRolePath": "root/obl/amod:ADJ",
+          "document": "n02074",
+          "parallelSentence": "n02074009",
+          "sourceLemma": "last",
+          "targetLemma": "letzt"
+        }
+      ],
+      "fitSupport": 8,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w02014"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w02014013"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/nmod/amod:ADJ",
+          "document": "w02014",
+          "parallelSentence": "w02014013",
+          "sourceLemma": "last",
+          "targetLemma": "letzt"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.6153846153846154,
+      "inverseFitAlternatives": 5,
+      "inverseFitSupport": 8,
+      "semanticTruthQualified": false,
+      "sourceLemma": "last",
+      "sourcePartOfSpeech": "ADJ",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "letzt",
+      "targetPartOfSpeech": "ADJ",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8571428571428571,
+      "fitDistinctDocuments": [
+        "n01080",
+        "n02030",
+        "n03004",
+        "w01053",
+        "w01150",
+        "w05007"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01080042",
+        "n02030005",
+        "n03004003",
+        "w01053031",
+        "w01150046",
+        "w05007080"
+      ],
+      "fitRolePaths": [
+        "root/ccomp/conj:VERB",
+        "root/conj:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "n01080",
+          "parallelSentence": "n01080042",
+          "sourceLemma": "decide",
+          "targetLemma": "entscheiden"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01053",
+          "parallelSentence": "w01053031",
+          "sourceLemma": "decide",
+          "targetLemma": "entscheiden"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01150",
+          "parallelSentence": "w01150046",
+          "sourceLemma": "decide",
+          "targetLemma": "entscheiden"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/conj:VERB",
+          "document": "n02030",
+          "parallelSentence": "n02030005",
+          "sourceLemma": "decide",
+          "targetLemma": "entscheiden"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n03004",
+          "parallelSentence": "n03004003",
+          "sourceLemma": "decide",
+          "targetLemma": "entscheiden"
+        },
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "w05007",
+          "parallelSentence": "w05007080",
+          "sourceLemma": "decide",
+          "targetLemma": "entscheiden"
+        }
+      ],
+      "fitSupport": 6,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01119"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01119059"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01119",
+          "parallelSentence": "w01119059",
+          "sourceLemma": "decide",
+          "targetLemma": "entscheiden"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.6666666666666666,
+      "inverseFitAlternatives": 3,
+      "inverseFitSupport": 6,
+      "semanticTruthQualified": false,
+      "sourceLemma": "decide",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "entscheiden",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01033",
+        "w01050",
+        "w01111",
+        "w01113",
+        "w02011",
+        "w05010"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01033025",
+        "w01050067",
+        "w01111093",
+        "w01113058",
+        "w02011029",
+        "w05010027"
+      ],
+      "fitRolePaths": [
+        "root/obj/acl:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01033",
+          "parallelSentence": "w01033025",
+          "sourceLemma": "declare",
+          "targetLemma": "erklären"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01050",
+          "parallelSentence": "w01050067",
+          "sourceLemma": "declare",
+          "targetLemma": "erklären"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01111",
+          "parallelSentence": "w01111093",
+          "sourceLemma": "declare",
+          "targetLemma": "erklären"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01113",
+          "parallelSentence": "w01113058",
+          "sourceLemma": "declare",
+          "targetLemma": "erklären"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w02011",
+          "parallelSentence": "w02011029",
+          "sourceLemma": "declare",
+          "targetLemma": "erklären"
+        },
+        {
+          "dependencyRolePath": "root/obj/acl:VERB",
+          "document": "w05010",
+          "parallelSentence": "w05010027",
+          "sourceLemma": "declare",
+          "targetLemma": "erklären"
+        }
+      ],
+      "fitSupport": 6,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01125"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01125034"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advcl/conj:VERB",
+          "document": "w01125",
+          "parallelSentence": "w01125034",
+          "sourceLemma": "declare",
+          "targetLemma": "erklären"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.6,
+      "inverseFitAlternatives": 4,
+      "inverseFitSupport": 6,
+      "semanticTruthQualified": false,
+      "sourceLemma": "declare",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "erklären",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8333333333333334,
+      "fitDistinctDocuments": [
+        "n01080",
+        "w01063",
+        "w01107",
+        "w01144",
+        "w02017"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01080039",
+        "w01063048",
+        "w01107013",
+        "w01144086",
+        "w02017046"
+      ],
+      "fitRolePaths": [
+        "root/ccomp/obj:NOUN",
+        "root/obj/nmod:NOUN",
+        "root/obl/nmod:NOUN",
+        "root/obl:NOUN",
+        "root/parataxis/nsubj/nmod:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "n01080",
+          "parallelSentence": "n01080039",
+          "sourceLemma": "life",
+          "targetLemma": "leben"
+        },
+        {
+          "dependencyRolePath": "root/obj/nmod:NOUN",
+          "document": "w01063",
+          "parallelSentence": "w01063048",
+          "sourceLemma": "life",
+          "targetLemma": "leben"
+        },
+        {
+          "dependencyRolePath": "root/obl/nmod:NOUN",
+          "document": "w01107",
+          "parallelSentence": "w01107013",
+          "sourceLemma": "life",
+          "targetLemma": "leben"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/obj:NOUN",
+          "document": "w01144",
+          "parallelSentence": "w01144086",
+          "sourceLemma": "life",
+          "targetLemma": "leben"
+        },
+        {
+          "dependencyRolePath": "root/parataxis/nsubj/nmod:NOUN",
+          "document": "w02017",
+          "parallelSentence": "w02017046",
+          "sourceLemma": "life",
+          "targetLemma": "leben"
+        }
+      ],
+      "fitSupport": 5,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01134"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01134062"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj/obl/nmod:NOUN",
+          "document": "w01134",
+          "parallelSentence": "w01134062",
+          "sourceLemma": "life",
+          "targetLemma": "leben"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 5,
+      "semanticTruthQualified": false,
+      "sourceLemma": "life",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "leben",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8333333333333334,
+      "fitDistinctDocuments": [
+        "n01001",
+        "n01021",
+        "n01069",
+        "w01115",
+        "w01140"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01001011",
+        "n01021007",
+        "n01069004",
+        "w01115023",
+        "w01140030"
+      ],
+      "fitRolePaths": [
+        "root/nsubj/acl:VERB",
+        "root/obl/acl:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01001",
+          "parallelSentence": "n01001011",
+          "sourceLemma": "write",
+          "targetLemma": "schreiben"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01021",
+          "parallelSentence": "n01021007",
+          "sourceLemma": "write",
+          "targetLemma": "schreiben"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/acl:VERB",
+          "document": "n01069",
+          "parallelSentence": "n01069004",
+          "sourceLemma": "write",
+          "targetLemma": "schreiben"
+        },
+        {
+          "dependencyRolePath": "root/obl/acl:VERB",
+          "document": "w01115",
+          "parallelSentence": "w01115023",
+          "sourceLemma": "write",
+          "targetLemma": "schreiben"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01140",
+          "parallelSentence": "w01140030",
+          "sourceLemma": "write",
+          "targetLemma": "schreiben"
+        }
+      ],
+      "fitSupport": 5,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.5,
+      "heldoutDistinctDocuments": [
+        "w04010"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w04010029"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/parataxis:VERB",
+          "document": "w04010",
+          "parallelSentence": "w04010029",
+          "sourceLemma": "write",
+          "targetLemma": "schreiben"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.625,
+      "inverseFitAlternatives": 3,
+      "inverseFitSupport": 5,
+      "semanticTruthQualified": false,
+      "sourceLemma": "write",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "schreiben",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01005",
+        "w01028",
+        "w01083",
+        "w02013"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01005022",
+        "w01028069",
+        "w01083007",
+        "w02013093"
+      ],
+      "fitRolePaths": [
+        "root/ccomp/nsubj:NOUN",
+        "root/conj/obj:NOUN",
+        "root/nsubj:NOUN",
+        "root/obl/nmod:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj/obj:NOUN",
+          "document": "w01005",
+          "parallelSentence": "w01005022",
+          "sourceLemma": "country",
+          "targetLemma": "land"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/nsubj:NOUN",
+          "document": "w01028",
+          "parallelSentence": "w01028069",
+          "sourceLemma": "country",
+          "targetLemma": "land"
+        },
+        {
+          "dependencyRolePath": "root/obl/nmod:NOUN",
+          "document": "w01083",
+          "parallelSentence": "w01083007",
+          "sourceLemma": "country",
+          "targetLemma": "land"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w02013",
+          "parallelSentence": "w02013093",
+          "sourceLemma": "country",
+          "targetLemma": "land"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01027"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01027015"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obl/nmod:NOUN",
+          "document": "w01027",
+          "parallelSentence": "w01027015",
+          "sourceLemma": "country",
+          "targetLemma": "land"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.6666666666666666,
+      "inverseFitAlternatives": 2,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "country",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "land",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8,
+      "fitDistinctDocuments": [
+        "n01051",
+        "n04009",
+        "w01133",
+        "w01140"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01051006",
+        "n04009002",
+        "w01133014",
+        "w01140032"
+      ],
+      "fitRolePaths": [
+        "root/acl:VERB",
+        "root/conj/xcomp:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/acl:VERB",
+          "document": "n01051",
+          "parallelSentence": "n01051006",
+          "sourceLemma": "develop",
+          "targetLemma": "entwickeln"
+        },
+        {
+          "dependencyRolePath": "root/conj/xcomp:VERB",
+          "document": "w01133",
+          "parallelSentence": "w01133014",
+          "sourceLemma": "develop",
+          "targetLemma": "entwickeln"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01140",
+          "parallelSentence": "w01140032",
+          "sourceLemma": "develop",
+          "targetLemma": "entwickeln"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n04009",
+          "parallelSentence": "n04009002",
+          "sourceLemma": "develop",
+          "targetLemma": "entwickeln"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w03007"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w03007039"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w03007",
+          "parallelSentence": "w03007039",
+          "sourceLemma": "develop",
+          "targetLemma": "entwickeln"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.6666666666666666,
+      "inverseFitAlternatives": 2,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "develop",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "entwickeln",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8,
+      "fitDistinctDocuments": [
+        "n04008",
+        "w01111",
+        "w01137",
+        "w05009"
+      ],
+      "fitDistinctParallelSentences": [
+        "n04008016",
+        "w01111089",
+        "w01137050",
+        "w05009044"
+      ],
+      "fitRolePaths": [
+        "root/conj:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01111",
+          "parallelSentence": "w01111089",
+          "sourceLemma": "meet",
+          "targetLemma": "treffen"
+        },
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "w01137",
+          "parallelSentence": "w01137050",
+          "sourceLemma": "meet",
+          "targetLemma": "treffen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n04008",
+          "parallelSentence": "n04008016",
+          "sourceLemma": "meet",
+          "targetLemma": "treffen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w05009",
+          "parallelSentence": "w05009044",
+          "sourceLemma": "meet",
+          "targetLemma": "treffen"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.5,
+      "heldoutDistinctDocuments": [
+        "w04010"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w04010027"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w04010",
+          "parallelSentence": "w04010027",
+          "sourceLemma": "meet",
+          "targetLemma": "treffen"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.8,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "meet",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "treffen",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8,
+      "fitDistinctDocuments": [
+        "n01008",
+        "w01053",
+        "w01095",
+        "w01124"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01008017",
+        "w01053062",
+        "w01095089",
+        "w01124011"
+      ],
+      "fitRolePaths": [
+        "root/advmod/advmod:ADV",
+        "root/advmod:ADV",
+        "root/conj/obl/nummod/advmod:ADV",
+        "root/parataxis/nsubj/nummod/advmod:ADV"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/parataxis/nsubj/nummod/advmod:ADV",
+          "document": "n01008",
+          "parallelSentence": "n01008017",
+          "sourceLemma": "only",
+          "targetLemma": "nur"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w01053",
+          "parallelSentence": "w01053062",
+          "sourceLemma": "only",
+          "targetLemma": "nur"
+        },
+        {
+          "dependencyRolePath": "root/advmod/advmod:ADV",
+          "document": "w01095",
+          "parallelSentence": "w01095089",
+          "sourceLemma": "only",
+          "targetLemma": "nur"
+        },
+        {
+          "dependencyRolePath": "root/conj/obl/nummod/advmod:ADV",
+          "document": "w01124",
+          "parallelSentence": "w01124011",
+          "sourceLemma": "only",
+          "targetLemma": "nur"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "n01041"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01041018"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/ccomp/parataxis/obj/advmod:ADV",
+          "document": "n01041",
+          "parallelSentence": "n01041018",
+          "sourceLemma": "only",
+          "targetLemma": "nur"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.6666666666666666,
+      "inverseFitAlternatives": 2,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "only",
+      "sourcePartOfSpeech": "ADV",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "nur",
+      "targetPartOfSpeech": "ADV",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8,
+      "fitDistinctDocuments": [
+        "w01017",
+        "w01025",
+        "w01045",
+        "w04008"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01017046",
+        "w01025085",
+        "w01045004",
+        "w04008006"
+      ],
+      "fitRolePaths": [
+        "root/conj/conj:VERB",
+        "root/conj:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj/conj:VERB",
+          "document": "w01017",
+          "parallelSentence": "w01017046",
+          "sourceLemma": "remain",
+          "targetLemma": "bleiben"
+        },
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "w01025",
+          "parallelSentence": "w01025085",
+          "sourceLemma": "remain",
+          "targetLemma": "bleiben"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01045",
+          "parallelSentence": "w01045004",
+          "sourceLemma": "remain",
+          "targetLemma": "bleiben"
+        },
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "w04008",
+          "parallelSentence": "w04008006",
+          "sourceLemma": "remain",
+          "targetLemma": "bleiben"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "n05003"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n05003006"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/xcomp:VERB",
+          "document": "n05003",
+          "parallelSentence": "n05003006",
+          "sourceLemma": "remain",
+          "targetLemma": "bleiben"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.6666666666666666,
+      "inverseFitAlternatives": 2,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "remain",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "bleiben",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 2,
+      "fitConditionalConfidence": 0.6666666666666666,
+      "fitDistinctDocuments": [
+        "n01035",
+        "w01018",
+        "w01061",
+        "w01117"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01035025",
+        "w01018101",
+        "w01061050",
+        "w01117009"
+      ],
+      "fitRolePaths": [
+        "root/ccomp/ccomp/obj/nmod:NOUN",
+        "root/ccomp/conj/obj/conj:NOUN",
+        "root/obj:NOUN",
+        "root/obl/acl/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/ccomp/ccomp/obj/nmod:NOUN",
+          "document": "n01035",
+          "parallelSentence": "n01035025",
+          "sourceLemma": "school",
+          "targetLemma": "schule"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/conj/obj/conj:NOUN",
+          "document": "w01018",
+          "parallelSentence": "w01018101",
+          "sourceLemma": "school",
+          "targetLemma": "schule"
+        },
+        {
+          "dependencyRolePath": "root/obl/acl/obj:NOUN",
+          "document": "w01061",
+          "parallelSentence": "w01061050",
+          "sourceLemma": "school",
+          "targetLemma": "schule"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01117",
+          "parallelSentence": "w01117009",
+          "sourceLemma": "school",
+          "targetLemma": "schule"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w03009"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w03009029"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w03009",
+          "parallelSentence": "w03009029",
+          "sourceLemma": "school",
+          "targetLemma": "schule"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "school",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "schule",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 3,
+      "fitConditionalConfidence": 0.5714285714285714,
+      "fitDistinctDocuments": [
+        "n01096",
+        "w01016",
+        "w01105",
+        "w02002"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01096032",
+        "w01016028",
+        "w01105056",
+        "w02002032"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN",
+        "root/xcomp/obj/nmod:NOUN",
+        "root:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/xcomp/obj/nmod:NOUN",
+          "document": "n01096",
+          "parallelSentence": "n01096032",
+          "sourceLemma": "system",
+          "targetLemma": "system"
+        },
+        {
+          "dependencyRolePath": "root:NOUN",
+          "document": "w01016",
+          "parallelSentence": "w01016028",
+          "sourceLemma": "system",
+          "targetLemma": "system"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01105",
+          "parallelSentence": "w01105056",
+          "sourceLemma": "system",
+          "targetLemma": "system"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w02002",
+          "parallelSentence": "w02002032",
+          "sourceLemma": "system",
+          "targetLemma": "system"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.5,
+      "heldoutDistinctDocuments": [
+        "w01071"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01071043"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01071",
+          "parallelSentence": "w01071043",
+          "sourceLemma": "system",
+          "targetLemma": "system"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.8,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "system",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "system",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.75,
+      "fitDistinctDocuments": [
+        "n01035",
+        "w01079",
+        "w01148"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01035025",
+        "w01079049",
+        "w01148068"
+      ],
+      "fitRolePaths": [
+        "root/ccomp:VERB",
+        "root/conj/xcomp:VERB",
+        "root/xcomp:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/ccomp:VERB",
+          "document": "n01035",
+          "parallelSentence": "n01035025",
+          "sourceLemma": "believe",
+          "targetLemma": "glauben"
+        },
+        {
+          "dependencyRolePath": "root/xcomp:VERB",
+          "document": "w01079",
+          "parallelSentence": "w01079049",
+          "sourceLemma": "believe",
+          "targetLemma": "glauben"
+        },
+        {
+          "dependencyRolePath": "root/conj/xcomp:VERB",
+          "document": "w01148",
+          "parallelSentence": "w01148068",
+          "sourceLemma": "believe",
+          "targetLemma": "glauben"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.5,
+      "heldoutDistinctDocuments": [
+        "n05007"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n05007006"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n05007",
+          "parallelSentence": "n05007006",
+          "sourceLemma": "believe",
+          "targetLemma": "glauben"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.75,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "believe",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "glauben",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01029",
+        "n01052",
+        "w03002"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01029006",
+        "n01052006",
+        "w03002055"
+      ],
+      "fitRolePaths": [
+        "root/advcl:VERB",
+        "root/obj/acl:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advcl:VERB",
+          "document": "n01029",
+          "parallelSentence": "n01029006",
+          "sourceLemma": "describe",
+          "targetLemma": "beschreiben"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01052",
+          "parallelSentence": "n01052006",
+          "sourceLemma": "describe",
+          "targetLemma": "beschreiben"
+        },
+        {
+          "dependencyRolePath": "root/obj/acl:VERB",
+          "document": "w03002",
+          "parallelSentence": "w03002055",
+          "sourceLemma": "describe",
+          "targetLemma": "beschreiben"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "n01063"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01063043"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01063",
+          "parallelSentence": "n01063043",
+          "sourceLemma": "describe",
+          "targetLemma": "beschreiben"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "describe",
+      "sourcePartOfSpeech": "VERB",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "beschreiben",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01020",
+        "w01105",
+        "w02015"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01020020",
+        "w01105053",
+        "w02015088"
+      ],
+      "fitRolePaths": [
+        "root/advmod:ADV"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w01020",
+          "parallelSentence": "w01020020",
+          "sourceLemma": "late",
+          "targetLemma": "spät"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w01105",
+          "parallelSentence": "w01105053",
+          "sourceLemma": "late",
+          "targetLemma": "spät"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w02015",
+          "parallelSentence": "w02015088",
+          "sourceLemma": "late",
+          "targetLemma": "spät"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "n01127"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01127008"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01127",
+          "parallelSentence": "n01127008",
+          "sourceLemma": "late",
+          "targetLemma": "spät"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "late",
+      "sourcePartOfSpeech": "ADV",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "spät",
+      "targetPartOfSpeech": "ADV",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01069",
+        "w01079",
+        "w04008"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01069056",
+        "w01079049",
+        "w04008006"
+      ],
+      "fitRolePaths": [
+        "root/conj/xcomp:NOUN",
+        "root/nsubj/nmod:NOUN",
+        "root/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/nmod:NOUN",
+          "document": "w01069",
+          "parallelSentence": "w01069056",
+          "sourceLemma": "member",
+          "targetLemma": "mitglied"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01079",
+          "parallelSentence": "w01079049",
+          "sourceLemma": "member",
+          "targetLemma": "mitglied"
+        },
+        {
+          "dependencyRolePath": "root/conj/xcomp:NOUN",
+          "document": "w04008",
+          "parallelSentence": "w04008006",
+          "sourceLemma": "member",
+          "targetLemma": "mitglied"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "n02081"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n02081019"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/parataxis/advcl:NOUN",
+          "document": "n02081",
+          "parallelSentence": "n02081019",
+          "sourceLemma": "member",
+          "targetLemma": "mitglied"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "member",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "mitglied",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.75,
+      "fitDistinctDocuments": [
+        "n01035",
+        "n02011"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01035004",
+        "n01035013",
+        "n02011003"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01035",
+          "parallelSentence": "n01035004",
+          "sourceLemma": "police",
+          "targetLemma": "polizei"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01035",
+          "parallelSentence": "n01035013",
+          "sourceLemma": "police",
+          "targetLemma": "polizei"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n02011",
+          "parallelSentence": "n02011003",
+          "sourceLemma": "police",
+          "targetLemma": "polizei"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01007"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01007070"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01007",
+          "parallelSentence": "w01007070",
+          "sourceLemma": "police",
+          "targetLemma": "polizei"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "police",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "polizei",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01030",
+        "w01039"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01030095",
+        "w01030096",
+        "w01039058"
+      ],
+      "fitRolePaths": [
+        "root/nsubj/nmod:NOUN",
+        "root/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/nmod:NOUN",
+          "document": "w01030",
+          "parallelSentence": "w01030095",
+          "sourceLemma": "river",
+          "targetLemma": "fluß"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01030",
+          "parallelSentence": "w01030096",
+          "sourceLemma": "river",
+          "targetLemma": "fluß"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/nmod:NOUN",
+          "document": "w01039",
+          "parallelSentence": "w01039058",
+          "sourceLemma": "river",
+          "targetLemma": "fluß"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01080"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01080128"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w01080",
+          "parallelSentence": "w01080128",
+          "sourceLemma": "river",
+          "targetLemma": "fluß"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.75,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "river",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "fluß",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n04003",
+        "w01130",
+        "w01147"
+      ],
+      "fitDistinctParallelSentences": [
+        "n04003043",
+        "w01130102",
+        "w01147018"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN",
+        "root/obj/nmod:NOUN",
+        "root/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obj/nmod:NOUN",
+          "document": "w01130",
+          "parallelSentence": "w01130102",
+          "sourceLemma": "song",
+          "targetLemma": "song"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01147",
+          "parallelSentence": "w01147018",
+          "sourceLemma": "song",
+          "targetLemma": "song"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n04003",
+          "parallelSentence": "n04003043",
+          "sourceLemma": "song",
+          "targetLemma": "song"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "n01063"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "n01063048"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/conj:NOUN",
+          "document": "n01063",
+          "parallelSentence": "n01063048",
+          "sourceLemma": "song",
+          "targetLemma": "song"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "song",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "song",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01067",
+        "n01120",
+        "w01133"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01067014",
+        "n01120010",
+        "w01133016"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN",
+        "root/obj/nmod:NOUN",
+        "root/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "n01067",
+          "parallelSentence": "n01067014",
+          "sourceLemma": "story",
+          "targetLemma": "geschichte"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01120",
+          "parallelSentence": "n01120010",
+          "sourceLemma": "story",
+          "targetLemma": "geschichte"
+        },
+        {
+          "dependencyRolePath": "root/obj/nmod:NOUN",
+          "document": "w01133",
+          "parallelSentence": "w01133016",
+          "sourceLemma": "story",
+          "targetLemma": "geschichte"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": 1.0,
+      "heldoutDistinctDocuments": [
+        "w01073"
+      ],
+      "heldoutDistinctParallelSentences": [
+        "w01073067"
+      ],
+      "heldoutSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01073",
+          "parallelSentence": "w01073067",
+          "sourceLemma": "story",
+          "targetLemma": "geschichte"
+        }
+      ],
+      "heldoutSupport": 1,
+      "inverseConditionalConfidence": 0.5,
+      "inverseFitAlternatives": 3,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "story",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "source-disjoint-structural-correspondence-hypothesis",
+      "targetLemma": "geschichte",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01010",
+        "w01045",
+        "w01065",
+        "w01072",
+        "w01094",
+        "w02004",
+        "w03005",
+        "w05001"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01010044",
+        "w01010045",
+        "w01045005",
+        "w01065022",
+        "w01072079",
+        "w01094022",
+        "w02004021",
+        "w03005012",
+        "w03005014",
+        "w03005016",
+        "w05001026"
+      ],
+      "fitRolePaths": [
+        "root/advcl/obl:NOUN",
+        "root/nsubj/acl/obl:NOUN",
+        "root/obl/nmod:NOUN",
+        "root/obl:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advcl/obl:NOUN",
+          "document": "w01010",
+          "parallelSentence": "w01010044",
+          "sourceLemma": "century",
+          "targetLemma": "jahrhundert"
+        },
+        {
+          "dependencyRolePath": "root/obl/nmod:NOUN",
+          "document": "w01010",
+          "parallelSentence": "w01010045",
+          "sourceLemma": "century",
+          "targetLemma": "jahrhundert"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w01045",
+          "parallelSentence": "w01045005",
+          "sourceLemma": "century",
+          "targetLemma": "jahrhundert"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/acl/obl:NOUN",
+          "document": "w01065",
+          "parallelSentence": "w01065022",
+          "sourceLemma": "century",
+          "targetLemma": "jahrhundert"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w01072",
+          "parallelSentence": "w01072079",
+          "sourceLemma": "century",
+          "targetLemma": "jahrhundert"
+        },
+        {
+          "dependencyRolePath": "root/obl/nmod:NOUN",
+          "document": "w01094",
+          "parallelSentence": "w01094022",
+          "sourceLemma": "century",
+          "targetLemma": "jahrhundert"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w02004",
+          "parallelSentence": "w02004021",
+          "sourceLemma": "century",
+          "targetLemma": "jahrhundert"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w03005",
+          "parallelSentence": "w03005012",
+          "sourceLemma": "century",
+          "targetLemma": "jahrhundert"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w03005",
+          "parallelSentence": "w03005014",
+          "sourceLemma": "century",
+          "targetLemma": "jahrhundert"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w03005",
+          "parallelSentence": "w03005016",
+          "sourceLemma": "century",
+          "targetLemma": "jahrhundert"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w05001",
+          "parallelSentence": "w05001026",
+          "sourceLemma": "century",
+          "targetLemma": "jahrhundert"
+        }
+      ],
+      "fitSupport": 11,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 11,
+      "semanticTruthQualified": false,
+      "sourceLemma": "century",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "jahrhundert",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8888888888888888,
+      "fitDistinctDocuments": [
+        "w01004",
+        "w01030",
+        "w01043",
+        "w01046",
+        "w01065",
+        "w02018",
+        "w03001"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01004051",
+        "w01030094",
+        "w01043065",
+        "w01046056",
+        "w01065020",
+        "w01065021",
+        "w02018030",
+        "w03001037"
+      ],
+      "fitRolePaths": [
+        "root/nsubj/nmod:NOUN",
+        "root/nsubj:NOUN",
+        "root/obj/nmod/conj/nmod:NOUN",
+        "root/obj/nmod/nmod:NOUN",
+        "root/obj/nmod:NOUN",
+        "root/obl/nmod:NOUN",
+        "root:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obj/nmod:NOUN",
+          "document": "w01004",
+          "parallelSentence": "w01004051",
+          "sourceLemma": "city",
+          "targetLemma": "stadt"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01030",
+          "parallelSentence": "w01030094",
+          "sourceLemma": "city",
+          "targetLemma": "stadt"
+        },
+        {
+          "dependencyRolePath": "root/obj/nmod/conj/nmod:NOUN",
+          "document": "w01043",
+          "parallelSentence": "w01043065",
+          "sourceLemma": "city",
+          "targetLemma": "stadt"
+        },
+        {
+          "dependencyRolePath": "root:NOUN",
+          "document": "w01046",
+          "parallelSentence": "w01046056",
+          "sourceLemma": "city",
+          "targetLemma": "stadt"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01065",
+          "parallelSentence": "w01065020",
+          "sourceLemma": "city",
+          "targetLemma": "stadt"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/nmod:NOUN",
+          "document": "w01065",
+          "parallelSentence": "w01065021",
+          "sourceLemma": "city",
+          "targetLemma": "stadt"
+        },
+        {
+          "dependencyRolePath": "root/obl/nmod:NOUN",
+          "document": "w02018",
+          "parallelSentence": "w02018030",
+          "sourceLemma": "city",
+          "targetLemma": "stadt"
+        },
+        {
+          "dependencyRolePath": "root/obj/nmod/nmod:NOUN",
+          "document": "w03001",
+          "parallelSentence": "w03001037",
+          "sourceLemma": "city",
+          "targetLemma": "stadt"
+        }
+      ],
+      "fitSupport": 8,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.8888888888888888,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 8,
+      "semanticTruthQualified": false,
+      "sourceLemma": "city",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "stadt",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01038",
+        "n01039",
+        "n03007",
+        "n05002",
+        "w01006",
+        "w01010",
+        "w01045",
+        "w01144"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01038025",
+        "n01039039",
+        "n03007011",
+        "n05002004",
+        "w01006027",
+        "w01010047",
+        "w01045004",
+        "w01144063"
+      ],
+      "fitRolePaths": [
+        "root/nsubj/acl/obl/amod:ADJ",
+        "root/nsubj/amod:ADJ",
+        "root/obj/amod:ADJ",
+        "root/obl/amod:ADJ",
+        "root/obl/nmod/amod:ADJ"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obl/nmod/amod:ADJ",
+          "document": "n01038",
+          "parallelSentence": "n01038025",
+          "sourceLemma": "first",
+          "targetLemma": "erst"
+        },
+        {
+          "dependencyRolePath": "root/obj/amod:ADJ",
+          "document": "n01039",
+          "parallelSentence": "n01039039",
+          "sourceLemma": "first",
+          "targetLemma": "erst"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "w01006",
+          "parallelSentence": "w01006027",
+          "sourceLemma": "first",
+          "targetLemma": "erst"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "w01010",
+          "parallelSentence": "w01010047",
+          "sourceLemma": "first",
+          "targetLemma": "erst"
+        },
+        {
+          "dependencyRolePath": "root/obl/amod:ADJ",
+          "document": "w01045",
+          "parallelSentence": "w01045004",
+          "sourceLemma": "first",
+          "targetLemma": "erst"
+        },
+        {
+          "dependencyRolePath": "root/obl/amod:ADJ",
+          "document": "w01144",
+          "parallelSentence": "w01144063",
+          "sourceLemma": "first",
+          "targetLemma": "erst"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/acl/obl/amod:ADJ",
+          "document": "n03007",
+          "parallelSentence": "n03007011",
+          "sourceLemma": "first",
+          "targetLemma": "erst"
+        },
+        {
+          "dependencyRolePath": "root/obl/amod:ADJ",
+          "document": "n05002",
+          "parallelSentence": "n05002004",
+          "sourceLemma": "first",
+          "targetLemma": "erst"
+        }
+      ],
+      "fitSupport": 8,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.8888888888888888,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 8,
+      "semanticTruthQualified": false,
+      "sourceLemma": "first",
+      "sourcePartOfSpeech": "ADJ",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "erst",
+      "targetPartOfSpeech": "ADJ",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.875,
+      "fitDistinctDocuments": [
+        "n01141",
+        "w01010",
+        "w01026",
+        "w01150",
+        "w04001",
+        "w04004"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01141022",
+        "w01010045",
+        "w01026037",
+        "w01150048",
+        "w04001027",
+        "w04004005"
+      ],
+      "fitRolePaths": [
+        "root/advcl/nsubj:NOUN",
+        "root/nsubj:NOUN",
+        "root/obj:NOUN",
+        "root/obl/conj:NOUN",
+        "root/obl:NOUN",
+        "root:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:NOUN",
+          "document": "n01141",
+          "parallelSentence": "n01141022",
+          "sourceLemma": "part",
+          "targetLemma": "teil"
+        },
+        {
+          "dependencyRolePath": "root/obl/conj:NOUN",
+          "document": "w01010",
+          "parallelSentence": "w01010045",
+          "sourceLemma": "part",
+          "targetLemma": "teil"
+        },
+        {
+          "dependencyRolePath": "root/advcl/nsubj:NOUN",
+          "document": "w01026",
+          "parallelSentence": "w01026037",
+          "sourceLemma": "part",
+          "targetLemma": "teil"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01026",
+          "parallelSentence": "w01026037",
+          "sourceLemma": "part",
+          "targetLemma": "teil"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01150",
+          "parallelSentence": "w01150048",
+          "sourceLemma": "part",
+          "targetLemma": "teil"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w04001",
+          "parallelSentence": "w04001027",
+          "sourceLemma": "part",
+          "targetLemma": "teil"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w04004",
+          "parallelSentence": "w04004005",
+          "sourceLemma": "part",
+          "targetLemma": "teil"
+        }
+      ],
+      "fitSupport": 7,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.875,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 7,
+      "semanticTruthQualified": false,
+      "sourceLemma": "part",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "teil",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 3,
+      "fitConditionalConfidence": 0.6666666666666666,
+      "fitDistinctDocuments": [
+        "n01030",
+        "n01119",
+        "w01103",
+        "w01135",
+        "w01149"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01030006",
+        "n01119011",
+        "w01103022",
+        "w01135038",
+        "w01149088"
+      ],
+      "fitRolePaths": [
+        "root/conj/obl:NOUN",
+        "root/nsubj/acl/nsubj:NOUN",
+        "root/nsubj:NOUN",
+        "root/parataxis/nsubj:NOUN",
+        "root/xcomp/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/acl/nsubj:NOUN",
+          "document": "n01030",
+          "parallelSentence": "n01030006",
+          "sourceLemma": "film",
+          "targetLemma": "film"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01119",
+          "parallelSentence": "n01119011",
+          "sourceLemma": "film",
+          "targetLemma": "film"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01103",
+          "parallelSentence": "w01103022",
+          "sourceLemma": "film",
+          "targetLemma": "film"
+        },
+        {
+          "dependencyRolePath": "root/parataxis/nsubj:NOUN",
+          "document": "w01135",
+          "parallelSentence": "w01135038",
+          "sourceLemma": "film",
+          "targetLemma": "film"
+        },
+        {
+          "dependencyRolePath": "root/xcomp/obj:NOUN",
+          "document": "w01135",
+          "parallelSentence": "w01135038",
+          "sourceLemma": "film",
+          "targetLemma": "film"
+        },
+        {
+          "dependencyRolePath": "root/conj/obl:NOUN",
+          "document": "w01149",
+          "parallelSentence": "w01149088",
+          "sourceLemma": "film",
+          "targetLemma": "film"
+        }
+      ],
+      "fitSupport": 6,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.0,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 6,
+      "semanticTruthQualified": false,
+      "sourceLemma": "film",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "film",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8571428571428571,
+      "fitDistinctDocuments": [
+        "n01061",
+        "n01090",
+        "n01105",
+        "n01115",
+        "w01105"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01061023",
+        "n01090037",
+        "n01105003",
+        "n01105023",
+        "n01115005",
+        "w01105054"
+      ],
+      "fitRolePaths": [
+        "root/advcl:VERB",
+        "root/ccomp/advcl:VERB",
+        "root/ccomp:VERB",
+        "root/nsubj/acl/conj:VERB",
+        "root/xcomp:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/ccomp/advcl:VERB",
+          "document": "n01061",
+          "parallelSentence": "n01061023",
+          "sourceLemma": "play",
+          "targetLemma": "spielen"
+        },
+        {
+          "dependencyRolePath": "root/xcomp:VERB",
+          "document": "n01090",
+          "parallelSentence": "n01090037",
+          "sourceLemma": "play",
+          "targetLemma": "spielen"
+        },
+        {
+          "dependencyRolePath": "root/advcl:VERB",
+          "document": "n01105",
+          "parallelSentence": "n01105003",
+          "sourceLemma": "play",
+          "targetLemma": "spielen"
+        },
+        {
+          "dependencyRolePath": "root/ccomp:VERB",
+          "document": "n01105",
+          "parallelSentence": "n01105023",
+          "sourceLemma": "play",
+          "targetLemma": "spielen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01115",
+          "parallelSentence": "n01115005",
+          "sourceLemma": "play",
+          "targetLemma": "spielen"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/acl/conj:VERB",
+          "document": "w01105",
+          "parallelSentence": "w01105054",
+          "sourceLemma": "play",
+          "targetLemma": "spielen"
+        }
+      ],
+      "fitSupport": 6,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.0,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.6,
+      "inverseFitAlternatives": 4,
+      "inverseFitSupport": 6,
+      "semanticTruthQualified": false,
+      "sourceLemma": "play",
+      "sourcePartOfSpeech": "VERB",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "spielen",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01059",
+        "w01043",
+        "w01045",
+        "w01046",
+        "w04007"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01059025",
+        "w01043065",
+        "w01045004",
+        "w01046011",
+        "w04007037"
+      ],
+      "fitRolePaths": [
+        "root/advcl/nsubj:NOUN",
+        "root/conj/nsubj:NOUN",
+        "root/obj:NOUN",
+        "root/obl/nmod:NOUN",
+        "root/obl:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj/nsubj:NOUN",
+          "document": "n01059",
+          "parallelSentence": "n01059025",
+          "sourceLemma": "development",
+          "targetLemma": "entwicklung"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01043",
+          "parallelSentence": "w01043065",
+          "sourceLemma": "development",
+          "targetLemma": "entwicklung"
+        },
+        {
+          "dependencyRolePath": "root/obl/nmod:NOUN",
+          "document": "w01045",
+          "parallelSentence": "w01045004",
+          "sourceLemma": "development",
+          "targetLemma": "entwicklung"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w01046",
+          "parallelSentence": "w01046011",
+          "sourceLemma": "development",
+          "targetLemma": "entwicklung"
+        },
+        {
+          "dependencyRolePath": "root/advcl/nsubj:NOUN",
+          "document": "w04007",
+          "parallelSentence": "w04007037",
+          "sourceLemma": "development",
+          "targetLemma": "entwicklung"
+        }
+      ],
+      "fitSupport": 5,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.8333333333333334,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 5,
+      "semanticTruthQualified": false,
+      "sourceLemma": "development",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "entwicklung",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01005",
+        "w01010",
+        "w01065",
+        "w01142",
+        "w02009"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01005022",
+        "w01010047",
+        "w01065022",
+        "w01142013",
+        "w02009087"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN",
+        "root/obj/nmod:NOUN",
+        "root/xcomp/nmod:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01005",
+          "parallelSentence": "w01005022",
+          "sourceLemma": "king",
+          "targetLemma": "könig"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01010",
+          "parallelSentence": "w01010047",
+          "sourceLemma": "king",
+          "targetLemma": "könig"
+        },
+        {
+          "dependencyRolePath": "root/obj/nmod:NOUN",
+          "document": "w01065",
+          "parallelSentence": "w01065022",
+          "sourceLemma": "king",
+          "targetLemma": "könig"
+        },
+        {
+          "dependencyRolePath": "root/xcomp/nmod:NOUN",
+          "document": "w01142",
+          "parallelSentence": "w01142013",
+          "sourceLemma": "king",
+          "targetLemma": "könig"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w02009",
+          "parallelSentence": "w02009087",
+          "sourceLemma": "king",
+          "targetLemma": "könig"
+        }
+      ],
+      "fitSupport": 5,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 5,
+      "semanticTruthQualified": false,
+      "sourceLemma": "king",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "könig",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01016",
+        "n01066",
+        "n01067",
+        "n01143",
+        "w01094"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01016014",
+        "n01066093",
+        "n01067014",
+        "n01143009",
+        "w01094066"
+      ],
+      "fitRolePaths": [
+        "root/ccomp/nmod/amod:ADJ",
+        "root/conj/obj/amod:ADJ",
+        "root/nsubj/acl/obl/amod:ADJ",
+        "root/obj/amod:ADJ",
+        "root/xcomp/obj/amod:ADJ"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj/obj/amod:ADJ",
+          "document": "n01016",
+          "parallelSentence": "n01016014",
+          "sourceLemma": "own",
+          "targetLemma": "eigen"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/nmod/amod:ADJ",
+          "document": "n01066",
+          "parallelSentence": "n01066093",
+          "sourceLemma": "own",
+          "targetLemma": "eigen"
+        },
+        {
+          "dependencyRolePath": "root/obj/amod:ADJ",
+          "document": "n01067",
+          "parallelSentence": "n01067014",
+          "sourceLemma": "own",
+          "targetLemma": "eigen"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/acl/obl/amod:ADJ",
+          "document": "n01143",
+          "parallelSentence": "n01143009",
+          "sourceLemma": "own",
+          "targetLemma": "eigen"
+        },
+        {
+          "dependencyRolePath": "root/xcomp/obj/amod:ADJ",
+          "document": "w01094",
+          "parallelSentence": "w01094066",
+          "sourceLemma": "own",
+          "targetLemma": "eigen"
+        }
+      ],
+      "fitSupport": 5,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.0,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 5,
+      "semanticTruthQualified": false,
+      "sourceLemma": "own",
+      "sourcePartOfSpeech": "ADJ",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "eigen",
+      "targetPartOfSpeech": "ADJ",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8333333333333334,
+      "fitDistinctDocuments": [
+        "n01012",
+        "n01062",
+        "w01115",
+        "w01147",
+        "w04004"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01012003",
+        "n01062049",
+        "w01115026",
+        "w01147018",
+        "w04004051"
+      ],
+      "fitRolePaths": [
+        "root/advmod:ADV",
+        "root/conj/orphan:ADV",
+        "root/parataxis/advmod:ADV"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj/orphan:ADV",
+          "document": "n01012",
+          "parallelSentence": "n01012003",
+          "sourceLemma": "then",
+          "targetLemma": "dann"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "n01062",
+          "parallelSentence": "n01062049",
+          "sourceLemma": "then",
+          "targetLemma": "dann"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w01115",
+          "parallelSentence": "w01115026",
+          "sourceLemma": "then",
+          "targetLemma": "dann"
+        },
+        {
+          "dependencyRolePath": "root/parataxis/advmod:ADV",
+          "document": "w01147",
+          "parallelSentence": "w01147018",
+          "sourceLemma": "then",
+          "targetLemma": "dann"
+        },
+        {
+          "dependencyRolePath": "root/advmod:ADV",
+          "document": "w04004",
+          "parallelSentence": "w04004051",
+          "sourceLemma": "then",
+          "targetLemma": "dann"
+        }
+      ],
+      "fitSupport": 5,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.0,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.8333333333333334,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 5,
+      "semanticTruthQualified": false,
+      "sourceLemma": "then",
+      "sourcePartOfSpeech": "ADV",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "dann",
+      "targetPartOfSpeech": "ADV",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01087",
+        "w01061",
+        "w01101",
+        "w01115",
+        "w02016"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01087023",
+        "w01061050",
+        "w01101020",
+        "w01115023",
+        "w02016015"
+      ],
+      "fitRolePaths": [
+        "root/advcl/obl/conj/acl/advmod:ADV",
+        "root/conj/obl/acl/advmod:ADV",
+        "root/obl/acl/advmod:ADV"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advcl/obl/conj/acl/advmod:ADV",
+          "document": "n01087",
+          "parallelSentence": "n01087023",
+          "sourceLemma": "where",
+          "targetLemma": "wo"
+        },
+        {
+          "dependencyRolePath": "root/obl/acl/advmod:ADV",
+          "document": "w01061",
+          "parallelSentence": "w01061050",
+          "sourceLemma": "where",
+          "targetLemma": "wo"
+        },
+        {
+          "dependencyRolePath": "root/obl/acl/advmod:ADV",
+          "document": "w01101",
+          "parallelSentence": "w01101020",
+          "sourceLemma": "where",
+          "targetLemma": "wo"
+        },
+        {
+          "dependencyRolePath": "root/obl/acl/advmod:ADV",
+          "document": "w01115",
+          "parallelSentence": "w01115023",
+          "sourceLemma": "where",
+          "targetLemma": "wo"
+        },
+        {
+          "dependencyRolePath": "root/conj/obl/acl/advmod:ADV",
+          "document": "w02016",
+          "parallelSentence": "w02016015",
+          "sourceLemma": "where",
+          "targetLemma": "wo"
+        }
+      ],
+      "fitSupport": 5,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 5,
+      "semanticTruthQualified": false,
+      "sourceLemma": "where",
+      "sourcePartOfSpeech": "ADV",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "wo",
+      "targetPartOfSpeech": "ADV",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01124",
+        "w01127",
+        "w01130"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01124011",
+        "w01127071",
+        "w01130099",
+        "w01130102"
+      ],
+      "fitRolePaths": [
+        "root/conj/nsubj:NOUN",
+        "root/nsubj:NOUN",
+        "root/obj:NOUN",
+        "root/obl:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj/nsubj:NOUN",
+          "document": "w01124",
+          "parallelSentence": "w01124011",
+          "sourceLemma": "album",
+          "targetLemma": "album"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01127",
+          "parallelSentence": "w01127071",
+          "sourceLemma": "album",
+          "targetLemma": "album"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01130",
+          "parallelSentence": "w01130099",
+          "sourceLemma": "album",
+          "targetLemma": "album"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w01130",
+          "parallelSentence": "w01130102",
+          "sourceLemma": "album",
+          "targetLemma": "album"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "album",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "album",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01095",
+        "w01018",
+        "w01117"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01095004",
+        "w01018101",
+        "w01117009"
+      ],
+      "fitRolePaths": [
+        "root/ccomp/conj/nsubj/nmod:NOUN",
+        "root/ccomp/nsubj/nmod:NOUN",
+        "root/conj/nsubj/nmod:NOUN",
+        "root/obj/nmod:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj/nsubj/nmod:NOUN",
+          "document": "n01095",
+          "parallelSentence": "n01095004",
+          "sourceLemma": "child",
+          "targetLemma": "kind"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/conj/nsubj/nmod:NOUN",
+          "document": "w01018",
+          "parallelSentence": "w01018101",
+          "sourceLemma": "child",
+          "targetLemma": "kind"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/nsubj/nmod:NOUN",
+          "document": "w01018",
+          "parallelSentence": "w01018101",
+          "sourceLemma": "child",
+          "targetLemma": "kind"
+        },
+        {
+          "dependencyRolePath": "root/obj/nmod:NOUN",
+          "document": "w01117",
+          "parallelSentence": "w01117009",
+          "sourceLemma": "child",
+          "targetLemma": "kind"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "child",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "kind",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01072",
+        "w01095"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01072079",
+        "w01095091",
+        "w01095092",
+        "w01095093"
+      ],
+      "fitRolePaths": [
+        "root/conj/nsubj/nmod:NOUN",
+        "root/csubj/conj/obj:NOUN",
+        "root/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01072",
+          "parallelSentence": "w01072079",
+          "sourceLemma": "emperor",
+          "targetLemma": "kaiser"
+        },
+        {
+          "dependencyRolePath": "root/csubj/conj/obj:NOUN",
+          "document": "w01095",
+          "parallelSentence": "w01095091",
+          "sourceLemma": "emperor",
+          "targetLemma": "kaiser"
+        },
+        {
+          "dependencyRolePath": "root/conj/nsubj/nmod:NOUN",
+          "document": "w01095",
+          "parallelSentence": "w01095092",
+          "sourceLemma": "emperor",
+          "targetLemma": "kaiser"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01095",
+          "parallelSentence": "w01095093",
+          "sourceLemma": "emperor",
+          "targetLemma": "kaiser"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "emperor",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "kaiser",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 3,
+      "fitConditionalConfidence": 0.5714285714285714,
+      "fitDistinctDocuments": [
+        "n01046",
+        "n01107",
+        "w01009",
+        "w01053"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01046036",
+        "n01107010",
+        "w01009027",
+        "w01053045"
+      ],
+      "fitRolePaths": [
+        "root/acl/obl:NOUN",
+        "root/obj:NOUN",
+        "root/obl/appos:NOUN",
+        "root/obl:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "n01046",
+          "parallelSentence": "n01046036",
+          "sourceLemma": "month",
+          "targetLemma": "monat"
+        },
+        {
+          "dependencyRolePath": "root/obl/appos:NOUN",
+          "document": "n01107",
+          "parallelSentence": "n01107010",
+          "sourceLemma": "month",
+          "targetLemma": "monat"
+        },
+        {
+          "dependencyRolePath": "root/acl/obl:NOUN",
+          "document": "w01009",
+          "parallelSentence": "w01009027",
+          "sourceLemma": "month",
+          "targetLemma": "monat"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01053",
+          "parallelSentence": "w01053045",
+          "sourceLemma": "month",
+          "targetLemma": "monat"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.8,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "month",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "monat",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8,
+      "fitDistinctDocuments": [
+        "n01022",
+        "w01150",
+        "w02007",
+        "w05007"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01022002",
+        "w01150045",
+        "w02007032",
+        "w05007080"
+      ],
+      "fitRolePaths": [
+        "root/conj/xcomp/obj:NOUN",
+        "root/nsubj/nmod:NOUN",
+        "root/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/nmod:NOUN",
+          "document": "n01022",
+          "parallelSentence": "n01022002",
+          "sourceLemma": "plan",
+          "targetLemma": "plan"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01150",
+          "parallelSentence": "w01150045",
+          "sourceLemma": "plan",
+          "targetLemma": "plan"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w02007",
+          "parallelSentence": "w02007032",
+          "sourceLemma": "plan",
+          "targetLemma": "plan"
+        },
+        {
+          "dependencyRolePath": "root/conj/xcomp/obj:NOUN",
+          "document": "w05007",
+          "parallelSentence": "w05007080",
+          "sourceLemma": "plan",
+          "targetLemma": "plan"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "plan",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "plan",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01025",
+        "n01059",
+        "n01106",
+        "n02030"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01025045",
+        "n01059008",
+        "n01106015",
+        "n02030005"
+      ],
+      "fitRolePaths": [
+        "root/ccomp/amod:ADJ",
+        "root/ccomp/nsubj/nmod/amod:ADJ",
+        "root/ccomp/obj/amod:ADJ",
+        "root/nsubj/nmod/conj/amod:ADJ"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/ccomp/obj/amod:ADJ",
+          "document": "n01025",
+          "parallelSentence": "n01025045",
+          "sourceLemma": "political",
+          "targetLemma": "politisch"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/nmod/conj/amod:ADJ",
+          "document": "n01059",
+          "parallelSentence": "n01059008",
+          "sourceLemma": "political",
+          "targetLemma": "politisch"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/nsubj/nmod/amod:ADJ",
+          "document": "n01106",
+          "parallelSentence": "n01106015",
+          "sourceLemma": "political",
+          "targetLemma": "politisch"
+        },
+        {
+          "dependencyRolePath": "root/ccomp/amod:ADJ",
+          "document": "n02030",
+          "parallelSentence": "n02030005",
+          "sourceLemma": "political",
+          "targetLemma": "politisch"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "political",
+      "sourcePartOfSpeech": "ADJ",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "politisch",
+      "targetPartOfSpeech": "ADJ",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 2,
+      "fitConditionalConfidence": 0.6666666666666666,
+      "fitDistinctDocuments": [
+        "n01035",
+        "n01042",
+        "n01057",
+        "w01028"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01035004",
+        "n01042004",
+        "n01057036",
+        "w01028050"
+      ],
+      "fitRolePaths": [
+        "root/advcl/nsubj:NOUN",
+        "root/ccomp/obj:NOUN",
+        "root/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/ccomp/obj:NOUN",
+          "document": "n01035",
+          "parallelSentence": "n01035004",
+          "sourceLemma": "question",
+          "targetLemma": "frage"
+        },
+        {
+          "dependencyRolePath": "root/advcl/nsubj:NOUN",
+          "document": "n01042",
+          "parallelSentence": "n01042004",
+          "sourceLemma": "question",
+          "targetLemma": "frage"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01057",
+          "parallelSentence": "n01057036",
+          "sourceLemma": "question",
+          "targetLemma": "frage"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01028",
+          "parallelSentence": "w01028050",
+          "sourceLemma": "question",
+          "targetLemma": "frage"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.8,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "question",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "frage",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01148",
+        "w01038",
+        "w01132",
+        "w04004"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01148035",
+        "w01038022",
+        "w01132042",
+        "w04004005"
+      ],
+      "fitRolePaths": [
+        "root/nsubj/acl/obl/nmod:NOUN",
+        "root/nsubj/nmod:NOUN",
+        "root:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/nmod:NOUN",
+          "document": "n01148",
+          "parallelSentence": "n01148035",
+          "sourceLemma": "region",
+          "targetLemma": "region"
+        },
+        {
+          "dependencyRolePath": "root:NOUN",
+          "document": "w01038",
+          "parallelSentence": "w01038022",
+          "sourceLemma": "region",
+          "targetLemma": "region"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/acl/obl/nmod:NOUN",
+          "document": "w01132",
+          "parallelSentence": "w01132042",
+          "sourceLemma": "region",
+          "targetLemma": "region"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/nmod:NOUN",
+          "document": "w04004",
+          "parallelSentence": "w04004005",
+          "sourceLemma": "region",
+          "targetLemma": "region"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.0,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "region",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "region",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8,
+      "fitDistinctDocuments": [
+        "n01002",
+        "w01050"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01002032",
+        "w01050068",
+        "w01050069"
+      ],
+      "fitRolePaths": [
+        "root/ccomp/conj/nsubj/nmod:NOUN",
+        "root/nsubj/appos/nmod:NOUN",
+        "root/nsubj:NOUN",
+        "root/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/ccomp/conj/nsubj/nmod:NOUN",
+          "document": "n01002",
+          "parallelSentence": "n01002032",
+          "sourceLemma": "republic",
+          "targetLemma": "republik"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01050",
+          "parallelSentence": "w01050068",
+          "sourceLemma": "republic",
+          "targetLemma": "republik"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/appos/nmod:NOUN",
+          "document": "w01050",
+          "parallelSentence": "w01050069",
+          "sourceLemma": "republic",
+          "targetLemma": "republik"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01050",
+          "parallelSentence": "w01050069",
+          "sourceLemma": "republic",
+          "targetLemma": "republik"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "republic",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "republik",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8,
+      "fitDistinctDocuments": [
+        "n01066",
+        "n01096",
+        "w01136",
+        "w01137"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01066068",
+        "n01096032",
+        "w01136029",
+        "w01137087"
+      ],
+      "fitRolePaths": [
+        "root/obj/acl:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01066",
+          "parallelSentence": "n01066068",
+          "sourceLemma": "try",
+          "targetLemma": "versuchen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01096",
+          "parallelSentence": "n01096032",
+          "sourceLemma": "try",
+          "targetLemma": "versuchen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01136",
+          "parallelSentence": "w01136029",
+          "sourceLemma": "try",
+          "targetLemma": "versuchen"
+        },
+        {
+          "dependencyRolePath": "root/obj/acl:VERB",
+          "document": "w01137",
+          "parallelSentence": "w01137087",
+          "sourceLemma": "try",
+          "targetLemma": "versuchen"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.0,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.8,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "try",
+      "sourcePartOfSpeech": "VERB",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "versuchen",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.8,
+      "fitDistinctDocuments": [
+        "n01029",
+        "n01087",
+        "w01045",
+        "w01137"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01029011",
+        "n01087039",
+        "w01045005",
+        "w01137050"
+      ],
+      "fitRolePaths": [
+        "root/ccomp:VERB",
+        "root/conj:VERB",
+        "root/nsubj/acl:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "n01029",
+          "parallelSentence": "n01029011",
+          "sourceLemma": "visit",
+          "targetLemma": "besuchen"
+        },
+        {
+          "dependencyRolePath": "root/ccomp:VERB",
+          "document": "n01087",
+          "parallelSentence": "n01087039",
+          "sourceLemma": "visit",
+          "targetLemma": "besuchen"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/acl:VERB",
+          "document": "w01045",
+          "parallelSentence": "w01045005",
+          "sourceLemma": "visit",
+          "targetLemma": "besuchen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01137",
+          "parallelSentence": "w01137050",
+          "sourceLemma": "visit",
+          "targetLemma": "besuchen"
+        }
+      ],
+      "fitSupport": 4,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.5714285714285714,
+      "inverseFitAlternatives": 3,
+      "inverseFitSupport": 4,
+      "semanticTruthQualified": false,
+      "sourceLemma": "visit",
+      "sourcePartOfSpeech": "VERB",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "besuchen",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.75,
+      "fitDistinctDocuments": [
+        "n01022",
+        "n03004"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01022010",
+        "n01022027",
+        "n03004003"
+      ],
+      "fitRolePaths": [
+        "root/ccomp/parataxis/nsubj:NOUN",
+        "root/csubj/obj:NOUN",
+        "root/xcomp/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/ccomp/parataxis/nsubj:NOUN",
+          "document": "n01022",
+          "parallelSentence": "n01022010",
+          "sourceLemma": "agreement",
+          "targetLemma": "abkommen"
+        },
+        {
+          "dependencyRolePath": "root/csubj/obj:NOUN",
+          "document": "n01022",
+          "parallelSentence": "n01022027",
+          "sourceLemma": "agreement",
+          "targetLemma": "abkommen"
+        },
+        {
+          "dependencyRolePath": "root/xcomp/obj:NOUN",
+          "document": "n03004",
+          "parallelSentence": "n03004003",
+          "sourceLemma": "agreement",
+          "targetLemma": "abkommen"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.0,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.6,
+      "inverseFitAlternatives": 2,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "agreement",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "abkommen",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01009",
+        "n01090",
+        "n01096"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01009027",
+        "n01090037",
+        "n01096032"
+      ],
+      "fitRolePaths": [
+        "root/conj/advmod:ADV"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj/advmod:ADV",
+          "document": "n01009",
+          "parallelSentence": "n01009027",
+          "sourceLemma": "always",
+          "targetLemma": "immer"
+        },
+        {
+          "dependencyRolePath": "root/conj/advmod:ADV",
+          "document": "n01090",
+          "parallelSentence": "n01090037",
+          "sourceLemma": "always",
+          "targetLemma": "immer"
+        },
+        {
+          "dependencyRolePath": "root/conj/advmod:ADV",
+          "document": "n01096",
+          "parallelSentence": "n01096032",
+          "sourceLemma": "always",
+          "targetLemma": "immer"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "always",
+      "sourcePartOfSpeech": "ADV",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "immer",
+      "targetPartOfSpeech": "ADV",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.75,
+      "fitDistinctDocuments": [
+        "n01136",
+        "w01082",
+        "w01135"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01136005",
+        "w01082055",
+        "w01135038"
+      ],
+      "fitRolePaths": [
+        "root/obl/amod:ADJ",
+        "root/obl/nmod/amod:ADJ",
+        "root/xcomp/obj/amod:ADJ"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obl/nmod/amod:ADJ",
+          "document": "n01136",
+          "parallelSentence": "n01136005",
+          "sourceLemma": "american",
+          "targetLemma": "amerikanisch"
+        },
+        {
+          "dependencyRolePath": "root/obl/amod:ADJ",
+          "document": "w01082",
+          "parallelSentence": "w01082055",
+          "sourceLemma": "american",
+          "targetLemma": "amerikanisch"
+        },
+        {
+          "dependencyRolePath": "root/xcomp/obj/amod:ADJ",
+          "document": "w01135",
+          "parallelSentence": "w01135038",
+          "sourceLemma": "american",
+          "targetLemma": "amerikanisch"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.75,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "american",
+      "sourcePartOfSpeech": "ADJ",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "amerikanisch",
+      "targetPartOfSpeech": "ADJ",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01120",
+        "w02008",
+        "w05002"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01120008",
+        "w02008010",
+        "w05002032"
+      ],
+      "fitRolePaths": [
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01120",
+          "parallelSentence": "n01120008",
+          "sourceLemma": "belong",
+          "targetLemma": "gehören"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w02008",
+          "parallelSentence": "w02008010",
+          "sourceLemma": "belong",
+          "targetLemma": "gehören"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w05002",
+          "parallelSentence": "w05002032",
+          "sourceLemma": "belong",
+          "targetLemma": "gehören"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.75,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "belong",
+      "sourcePartOfSpeech": "VERB",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "gehören",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n02052",
+        "w01029",
+        "w01116"
+      ],
+      "fitDistinctParallelSentences": [
+        "n02052023",
+        "w01029083",
+        "w01116100"
+      ],
+      "fitRolePaths": [
+        "root/nsubj/amod:ADJ",
+        "root/obl/amod:ADJ"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "w01029",
+          "parallelSentence": "w01029083",
+          "sourceLemma": "christian",
+          "targetLemma": "christlich"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "w01116",
+          "parallelSentence": "w01116100",
+          "sourceLemma": "christian",
+          "targetLemma": "christlich"
+        },
+        {
+          "dependencyRolePath": "root/obl/amod:ADJ",
+          "document": "n02052",
+          "parallelSentence": "n02052023",
+          "sourceLemma": "christian",
+          "targetLemma": "christlich"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "christian",
+      "sourcePartOfSpeech": "ADJ",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "christlich",
+      "targetPartOfSpeech": "ADJ",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01052",
+        "w01065"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01052038",
+        "w01065022"
+      ],
+      "fitRolePaths": [
+        "root/nsubj/amod:ADJ",
+        "root/obj/nmod/acl/obl/amod:ADJ",
+        "root/obl/nmod/acl/nsubj/amod:ADJ"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "w01052",
+          "parallelSentence": "w01052038",
+          "sourceLemma": "egyptian",
+          "targetLemma": "ägyptisch"
+        },
+        {
+          "dependencyRolePath": "root/obl/nmod/acl/nsubj/amod:ADJ",
+          "document": "w01052",
+          "parallelSentence": "w01052038",
+          "sourceLemma": "egyptian",
+          "targetLemma": "ägyptisch"
+        },
+        {
+          "dependencyRolePath": "root/obj/nmod/acl/obl/amod:ADJ",
+          "document": "w01065",
+          "parallelSentence": "w01065022",
+          "sourceLemma": "egyptian",
+          "targetLemma": "ägyptisch"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "egyptian",
+      "sourcePartOfSpeech": "ADJ",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "ägyptisch",
+      "targetPartOfSpeech": "ADJ",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01038",
+        "n02044",
+        "w01121"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01038025",
+        "n02044008",
+        "w01121052"
+      ],
+      "fitRolePaths": [
+        "root/obj:NOUN",
+        "root/obl:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "n01038",
+          "parallelSentence": "n01038025",
+          "sourceLemma": "end",
+          "targetLemma": "ende"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w01121",
+          "parallelSentence": "w01121052",
+          "sourceLemma": "end",
+          "targetLemma": "ende"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "n02044",
+          "parallelSentence": "n02044008",
+          "sourceLemma": "end",
+          "targetLemma": "ende"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "end",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "ende",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.75,
+      "fitDistinctDocuments": [
+        "n04009",
+        "w01003",
+        "w01016"
+      ],
+      "fitDistinctParallelSentences": [
+        "n04009003",
+        "w01003051",
+        "w01016070"
+      ],
+      "fitRolePaths": [
+        "root/nsubj/nmod:NOUN",
+        "root/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01003",
+          "parallelSentence": "w01003051",
+          "sourceLemma": "example",
+          "targetLemma": "beispiel"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01016",
+          "parallelSentence": "w01016070",
+          "sourceLemma": "example",
+          "targetLemma": "beispiel"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/nmod:NOUN",
+          "document": "n04009",
+          "parallelSentence": "n04009003",
+          "sourceLemma": "example",
+          "targetLemma": "beispiel"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.75,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "example",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "beispiel",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 2,
+      "fitConditionalConfidence": 0.6,
+      "fitDistinctDocuments": [
+        "n01057",
+        "w01018",
+        "w05002"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01057014",
+        "w01018029",
+        "w05002032"
+      ],
+      "fitRolePaths": [
+        "root/advcl:VERB",
+        "root/conj/advcl:VERB",
+        "root/obl/acl:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/conj/advcl:VERB",
+          "document": "n01057",
+          "parallelSentence": "n01057014",
+          "sourceLemma": "form",
+          "targetLemma": "bilden"
+        },
+        {
+          "dependencyRolePath": "root/advcl:VERB",
+          "document": "w01018",
+          "parallelSentence": "w01018029",
+          "sourceLemma": "form",
+          "targetLemma": "bilden"
+        },
+        {
+          "dependencyRolePath": "root/obl/acl:VERB",
+          "document": "w05002",
+          "parallelSentence": "w05002032",
+          "sourceLemma": "form",
+          "targetLemma": "bilden"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.0,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.75,
+      "inverseFitAlternatives": 1,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "form",
+      "sourcePartOfSpeech": "VERB",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "bilden",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.75,
+      "fitDistinctDocuments": [
+        "n03005",
+        "w02002",
+        "w02004"
+      ],
+      "fitDistinctParallelSentences": [
+        "n03005025",
+        "w02002093",
+        "w02004008"
+      ],
+      "fitRolePaths": [
+        "root/nsubj/amod:ADJ",
+        "root/nsubj/nmod/amod:ADJ"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "n03005",
+          "parallelSentence": "n03005025",
+          "sourceLemma": "former",
+          "targetLemma": "ehemalig"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/nmod/amod:ADJ",
+          "document": "w02002",
+          "parallelSentence": "w02002093",
+          "sourceLemma": "former",
+          "targetLemma": "ehemalig"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "w02004",
+          "parallelSentence": "w02004008",
+          "sourceLemma": "former",
+          "targetLemma": "ehemalig"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "former",
+      "sourcePartOfSpeech": "ADJ",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "ehemalig",
+      "targetPartOfSpeech": "ADJ",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.75,
+      "fitDistinctDocuments": [
+        "n02027",
+        "w01079",
+        "w05007"
+      ],
+      "fitDistinctParallelSentences": [
+        "n02027021",
+        "w01079057",
+        "w05007004"
+      ],
+      "fitRolePaths": [
+        "root/advcl/nsubj:NOUN",
+        "root/nsubj:NOUN",
+        "root/obl:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w01079",
+          "parallelSentence": "w01079057",
+          "sourceLemma": "law",
+          "targetLemma": "gesetz"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n02027",
+          "parallelSentence": "n02027021",
+          "sourceLemma": "law",
+          "targetLemma": "gesetz"
+        },
+        {
+          "dependencyRolePath": "root/advcl/nsubj:NOUN",
+          "document": "w05007",
+          "parallelSentence": "w05007004",
+          "sourceLemma": "law",
+          "targetLemma": "gesetz"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.6,
+      "inverseFitAlternatives": 2,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "law",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "gesetz",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n03001",
+        "w01065"
+      ],
+      "fitDistinctParallelSentences": [
+        "n03001007",
+        "w01065022"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN",
+        "root/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "w01065",
+          "parallelSentence": "w01065022",
+          "sourceLemma": "letter",
+          "targetLemma": "brief"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01065",
+          "parallelSentence": "w01065022",
+          "sourceLemma": "letter",
+          "targetLemma": "brief"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n03001",
+          "parallelSentence": "n03001007",
+          "sourceLemma": "letter",
+          "targetLemma": "brief"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "letter",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "brief",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 2,
+      "fitConditionalConfidence": 0.6,
+      "fitDistinctDocuments": [
+        "n01087",
+        "w01147",
+        "w02016"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01087023",
+        "w01147010",
+        "w02016015"
+      ],
+      "fitRolePaths": [
+        "root/conj:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "n01087",
+          "parallelSentence": "n01087023",
+          "sourceLemma": "move",
+          "targetLemma": "ziehen"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01147",
+          "parallelSentence": "w01147010",
+          "sourceLemma": "move",
+          "targetLemma": "ziehen"
+        },
+        {
+          "dependencyRolePath": "root/conj:VERB",
+          "document": "w02016",
+          "parallelSentence": "w02016015",
+          "sourceLemma": "move",
+          "targetLemma": "ziehen"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 0.5,
+      "inverseFitAlternatives": 3,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "move",
+      "sourcePartOfSpeech": "VERB",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "ziehen",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01008",
+        "w01030",
+        "w01038"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01008017",
+        "w01030094",
+        "w01038016"
+      ],
+      "fitRolePaths": [
+        "root/obj/acl/obj:NOUN",
+        "root/obl:NOUN",
+        "root/parataxis/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/parataxis/nsubj:NOUN",
+          "document": "n01008",
+          "parallelSentence": "n01008017",
+          "sourceLemma": "percent",
+          "targetLemma": "prozent"
+        },
+        {
+          "dependencyRolePath": "root/obl:NOUN",
+          "document": "w01030",
+          "parallelSentence": "w01030094",
+          "sourceLemma": "percent",
+          "targetLemma": "prozent"
+        },
+        {
+          "dependencyRolePath": "root/obj/acl/obj:NOUN",
+          "document": "w01038",
+          "parallelSentence": "w01038016",
+          "sourceLemma": "percent",
+          "targetLemma": "prozent"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "percent",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "prozent",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01076",
+        "n03010",
+        "w01060"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01076017",
+        "n03010019",
+        "w01060040"
+      ],
+      "fitRolePaths": [
+        "root/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "n01076",
+          "parallelSentence": "n01076017",
+          "sourceLemma": "reputation",
+          "targetLemma": "ruf"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "w01060",
+          "parallelSentence": "w01060040",
+          "sourceLemma": "reputation",
+          "targetLemma": "ruf"
+        },
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "n03010",
+          "parallelSentence": "n03010019",
+          "sourceLemma": "reputation",
+          "targetLemma": "ruf"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "reputation",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "ruf",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01100",
+        "w04004",
+        "w04007"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01100049",
+        "w04004051",
+        "w04007021"
+      ],
+      "fitRolePaths": [
+        "root/nsubj/amod:ADJ",
+        "root/xcomp/obl/amod:ADJ"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "w01100",
+          "parallelSentence": "w01100049",
+          "sourceLemma": "second",
+          "targetLemma": "zweit"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "w04004",
+          "parallelSentence": "w04004051",
+          "sourceLemma": "second",
+          "targetLemma": "zweit"
+        },
+        {
+          "dependencyRolePath": "root/xcomp/obl/amod:ADJ",
+          "document": "w04007",
+          "parallelSentence": "w04007021",
+          "sourceLemma": "second",
+          "targetLemma": "zweit"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "second",
+      "sourcePartOfSpeech": "ADJ",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "zweit",
+      "targetPartOfSpeech": "ADJ",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "w01045",
+        "w01079"
+      ],
+      "fitDistinctParallelSentences": [
+        "w01045004",
+        "w01079049",
+        "w01079077"
+      ],
+      "fitRolePaths": [
+        "root/nsubj/amod:ADJ",
+        "root/parataxis/nsubj/nmod/amod:ADJ"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "w01045",
+          "parallelSentence": "w01045004",
+          "sourceLemma": "spanish",
+          "targetLemma": "spanisch"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "w01079",
+          "parallelSentence": "w01079049",
+          "sourceLemma": "spanish",
+          "targetLemma": "spanisch"
+        },
+        {
+          "dependencyRolePath": "root/parataxis/nsubj/nmod/amod:ADJ",
+          "document": "w01079",
+          "parallelSentence": "w01079077",
+          "sourceLemma": "spanish",
+          "targetLemma": "spanisch"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "spanish",
+      "sourcePartOfSpeech": "ADJ",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "spanisch",
+      "targetPartOfSpeech": "ADJ",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01087",
+        "w01061",
+        "w01115"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01087023",
+        "w01061050",
+        "w01115022"
+      ],
+      "fitRolePaths": [
+        "root/advcl/obl/conj/acl:VERB",
+        "root/parataxis/conj:VERB",
+        "root:VERB"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advcl/obl/conj/acl:VERB",
+          "document": "n01087",
+          "parallelSentence": "n01087023",
+          "sourceLemma": "study",
+          "targetLemma": "studieren"
+        },
+        {
+          "dependencyRolePath": "root:VERB",
+          "document": "w01061",
+          "parallelSentence": "w01061050",
+          "sourceLemma": "study",
+          "targetLemma": "studieren"
+        },
+        {
+          "dependencyRolePath": "root/parataxis/conj:VERB",
+          "document": "w01115",
+          "parallelSentence": "w01115022",
+          "sourceLemma": "study",
+          "targetLemma": "studieren"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "study",
+      "sourcePartOfSpeech": "VERB",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "studieren",
+      "targetPartOfSpeech": "VERB",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n02031",
+        "w02007"
+      ],
+      "fitDistinctParallelSentences": [
+        "n02031071",
+        "w02007032"
+      ],
+      "fitRolePaths": [
+        "root/advcl/nsubj/amod:ADJ",
+        "root/nsubj/amod:ADJ"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/advcl/nsubj/amod:ADJ",
+          "document": "n02031",
+          "parallelSentence": "n02031071",
+          "sourceLemma": "turkish",
+          "targetLemma": "türkisch"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "n02031",
+          "parallelSentence": "n02031071",
+          "sourceLemma": "turkish",
+          "targetLemma": "türkisch"
+        },
+        {
+          "dependencyRolePath": "root/nsubj/amod:ADJ",
+          "document": "w02007",
+          "parallelSentence": "w02007032",
+          "sourceLemma": "turkish",
+          "targetLemma": "türkisch"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "turkish",
+      "sourcePartOfSpeech": "ADJ",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "türkisch",
+      "targetPartOfSpeech": "ADJ",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 1,
+      "fitConditionalConfidence": 0.75,
+      "fitDistinctDocuments": [
+        "n01039",
+        "n01066",
+        "n01069"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01039039",
+        "n01066093",
+        "n01069014"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01039",
+          "parallelSentence": "n01039039",
+          "sourceLemma": "wife",
+          "targetLemma": "ehefrau"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01066",
+          "parallelSentence": "n01066093",
+          "sourceLemma": "wife",
+          "targetLemma": "ehefrau"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01069",
+          "parallelSentence": "n01069014",
+          "sourceLemma": "wife",
+          "targetLemma": "ehefrau"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 1,
+      "heldoutConditionalAgreement": 0.0,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "wife",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "independent-alignment-not-confirmed",
+      "targetLemma": "ehefrau",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    },
+    {
+      "fitAlternativeSupport": 0,
+      "fitConditionalConfidence": 1.0,
+      "fitDistinctDocuments": [
+        "n01076",
+        "n01086",
+        "n01096"
+      ],
+      "fitDistinctParallelSentences": [
+        "n01076006",
+        "n01086013",
+        "n01096006"
+      ],
+      "fitRolePaths": [
+        "root/nsubj:NOUN",
+        "root/obj:NOUN"
+      ],
+      "fitSourceEvidence": [
+        {
+          "dependencyRolePath": "root/obj:NOUN",
+          "document": "n01076",
+          "parallelSentence": "n01076006",
+          "sourceLemma": "world",
+          "targetLemma": "welt"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01086",
+          "parallelSentence": "n01086013",
+          "sourceLemma": "world",
+          "targetLemma": "welt"
+        },
+        {
+          "dependencyRolePath": "root/nsubj:NOUN",
+          "document": "n01096",
+          "parallelSentence": "n01096006",
+          "sourceLemma": "world",
+          "targetLemma": "welt"
+        }
+      ],
+      "fitSupport": 3,
+      "heldoutAlternativeSupport": 0,
+      "heldoutConditionalAgreement": null,
+      "heldoutDistinctDocuments": [],
+      "heldoutDistinctParallelSentences": [],
+      "heldoutSourceEvidence": [],
+      "heldoutSupport": 0,
+      "inverseConditionalConfidence": 1.0,
+      "inverseFitAlternatives": 0,
+      "inverseFitSupport": 3,
+      "semanticTruthQualified": false,
+      "sourceLemma": "world",
+      "sourcePartOfSpeech": "NOUN",
+      "status": "awaiting-independent-aligned-source",
+      "targetLemma": "welt",
+      "targetPartOfSpeech": "NOUN",
+      "worldFactsAsserted": false
+    }
+  ],
+  "coveredHeldoutRoleOccurrences": 88,
+  "externalModel": false,
+  "fitAlignedRoleOccurrences": 2696,
+  "fitDocuments": [
+    "n01001",
+    "n01002",
+    "n01003",
+    "n01004",
+    "n01006",
+    "n01007",
+    "n01008",
+    "n01009",
+    "n01012",
+    "n01013",
+    "n01015",
+    "n01016",
+    "n01017",
+    "n01018",
+    "n01019",
+    "n01021",
+    "n01022",
+    "n01023",
+    "n01024",
+    "n01025",
+    "n01026",
+    "n01027",
+    "n01028",
+    "n01029",
+    "n01030",
+    "n01032",
+    "n01034",
+    "n01035",
+    "n01036",
+    "n01037",
+    "n01038",
+    "n01039",
+    "n01040",
+    "n01042",
+    "n01045",
+    "n01046",
+    "n01048",
+    "n01049",
+    "n01050",
+    "n01051",
+    "n01052",
+    "n01053",
+    "n01055",
+    "n01057",
+    "n01058",
+    "n01059",
+    "n01060",
+    "n01061",
+    "n01062",
+    "n01064",
+    "n01065",
+    "n01066",
+    "n01067",
+    "n01068",
+    "n01069",
+    "n01070",
+    "n01071",
+    "n01073",
+    "n01074",
+    "n01076",
+    "n01078",
+    "n01079",
+    "n01080",
+    "n01081",
+    "n01082",
+    "n01083",
+    "n01084",
+    "n01086",
+    "n01087",
+    "n01090",
+    "n01091",
+    "n01092",
+    "n01093",
+    "n01095",
+    "n01096",
+    "n01097",
+    "n01099",
+    "n01101",
+    "n01104",
+    "n01105",
+    "n01106",
+    "n01107",
+    "n01108",
+    "n01109",
+    "n01110",
+    "n01114",
+    "n01115",
+    "n01116",
+    "n01117",
+    "n01119",
+    "n01120",
+    "n01122",
+    "n01123",
+    "n01125",
+    "n01128",
+    "n01129",
+    "n01132",
+    "n01133",
+    "n01135",
+    "n01136",
+    "n01137",
+    "n01138",
+    "n01139",
+    "n01140",
+    "n01141",
+    "n01143",
+    "n01144",
+    "n01145",
+    "n01146",
+    "n01148",
+    "n01149",
+    "n02004",
+    "n02006",
+    "n02007",
+    "n02011",
+    "n02016",
+    "n02024",
+    "n02027",
+    "n02030",
+    "n02031",
+    "n02032",
+    "n02038",
+    "n02040",
+    "n02041",
+    "n02043",
+    "n02044",
+    "n02050",
+    "n02052",
+    "n02056",
+    "n02058",
+    "n02066",
+    "n02068",
+    "n02069",
+    "n02073",
+    "n02074",
+    "n02075",
+    "n02079",
+    "n02083",
+    "n03001",
+    "n03002",
+    "n03003",
+    "n03004",
+    "n03005",
+    "n03006",
+    "n03007",
+    "n03008",
+    "n03009",
+    "n03010",
+    "n04002",
+    "n04003",
+    "n04006",
+    "n04007",
+    "n04008",
+    "n04009",
+    "n04010",
+    "n05002",
+    "n05006",
+    "n05009",
+    "w01001",
+    "w01003",
+    "w01004",
+    "w01005",
+    "w01006",
+    "w01009",
+    "w01010",
+    "w01013",
+    "w01014",
+    "w01016",
+    "w01017",
+    "w01018",
+    "w01019",
+    "w01020",
+    "w01022",
+    "w01023",
+    "w01025",
+    "w01026",
+    "w01028",
+    "w01029",
+    "w01030",
+    "w01031",
+    "w01032",
+    "w01033",
+    "w01034",
+    "w01037",
+    "w01038",
+    "w01039",
+    "w01040",
+    "w01041",
+    "w01042",
+    "w01043",
+    "w01044",
+    "w01045",
+    "w01046",
+    "w01047",
+    "w01048",
+    "w01050",
+    "w01052",
+    "w01053",
+    "w01054",
+    "w01056",
+    "w01060",
+    "w01061",
+    "w01063",
+    "w01064",
+    "w01065",
+    "w01067",
+    "w01069",
+    "w01070",
+    "w01072",
+    "w01075",
+    "w01079",
+    "w01081",
+    "w01082",
+    "w01083",
+    "w01084",
+    "w01086",
+    "w01087",
+    "w01088",
+    "w01089",
+    "w01092",
+    "w01093",
+    "w01094",
+    "w01095",
+    "w01096",
+    "w01097",
+    "w01099",
+    "w01100",
+    "w01101",
+    "w01103",
+    "w01105",
+    "w01106",
+    "w01107",
+    "w01108",
+    "w01109",
+    "w01111",
+    "w01112",
+    "w01113",
+    "w01115",
+    "w01116",
+    "w01117",
+    "w01121",
+    "w01124",
+    "w01127",
+    "w01128",
+    "w01129",
+    "w01130",
+    "w01132",
+    "w01133",
+    "w01135",
+    "w01136",
+    "w01137",
+    "w01138",
+    "w01139",
+    "w01140",
+    "w01141",
+    "w01142",
+    "w01144",
+    "w01146",
+    "w01147",
+    "w01148",
+    "w01149",
+    "w01150",
+    "w02002",
+    "w02003",
+    "w02004",
+    "w02006",
+    "w02007",
+    "w02008",
+    "w02009",
+    "w02011",
+    "w02012",
+    "w02013",
+    "w02015",
+    "w02016",
+    "w02017",
+    "w02018",
+    "w02019",
+    "w03001",
+    "w03002",
+    "w03003",
+    "w03004",
+    "w03005",
+    "w03008",
+    "w04001",
+    "w04002",
+    "w04004",
+    "w04007",
+    "w04008",
+    "w05001",
+    "w05002",
+    "w05003",
+    "w05004",
+    "w05006",
+    "w05007",
+    "w05008",
+    "w05009",
+    "w05010"
+  ],
+  "fitFrozenBeforeHeldout": true,
+  "fitSentences": 763,
+  "frozenCandidates": 77,
+  "generalTranslationQualified": false,
+  "heldoutAlignedRoleOccurrences": 820,
+  "heldoutDocuments": [
+    "n01005",
+    "n01010",
+    "n01011",
+    "n01014",
+    "n01020",
+    "n01031",
+    "n01033",
+    "n01041",
+    "n01043",
+    "n01044",
+    "n01047",
+    "n01054",
+    "n01063",
+    "n01072",
+    "n01075",
+    "n01077",
+    "n01085",
+    "n01088",
+    "n01089",
+    "n01094",
+    "n01098",
+    "n01102",
+    "n01103",
+    "n01111",
+    "n01112",
+    "n01113",
+    "n01118",
+    "n01121",
+    "n01127",
+    "n01130",
+    "n01131",
+    "n01134",
+    "n01142",
+    "n01147",
+    "n01150",
+    "n02002",
+    "n02017",
+    "n02022",
+    "n02033",
+    "n02034",
+    "n02036",
+    "n02042",
+    "n02046",
+    "n02048",
+    "n02076",
+    "n02078",
+    "n02081",
+    "n02082",
+    "n04001",
+    "n04005",
+    "n05001",
+    "n05003",
+    "n05004",
+    "n05005",
+    "n05007",
+    "n05008",
+    "n05010",
+    "w01002",
+    "w01007",
+    "w01008",
+    "w01012",
+    "w01027",
+    "w01035",
+    "w01036",
+    "w01049",
+    "w01051",
+    "w01057",
+    "w01058",
+    "w01062",
+    "w01066",
+    "w01068",
+    "w01071",
+    "w01073",
+    "w01074",
+    "w01076",
+    "w01078",
+    "w01080",
+    "w01085",
+    "w01091",
+    "w01098",
+    "w01102",
+    "w01114",
+    "w01119",
+    "w01122",
+    "w01125",
+    "w01131",
+    "w01134",
+    "w01143",
+    "w02001",
+    "w02005",
+    "w02014",
+    "w03006",
+    "w03007",
+    "w03009",
+    "w03010",
+    "w04003",
+    "w04006",
+    "w04009",
+    "w04010",
+    "w05005"
+  ],
+  "heldoutParametersUpdated": false,
+  "heldoutSentences": 237,
+  "heldoutStructuralAlignmentAgreement": 0.7045454545454546,
+  "manualLexicalPairsSupplied": false,
+  "matchingHeldoutRoleOccurrences": 62,
+  "originalDocumentDisjoint": true,
+  "provenance": {
+    "source": "Original aligned Universal Dependencies PUD source sentences, document-disjoint partitions frozen by original newdoc identity hash before lexical fit",
+    "sources": {
+      "de": {
+        "attribution": "Universal Dependencies PUD original aligned source corpus contributors",
+        "commit": "d9c3dfb73758c7ee35f2a6184dee7a74acb7b714",
+        "completeBytes": 1718019,
+        "completeSha256": "ddb5869a9ea750fffcc1f8f4ce1fbddc4ab51d5c200443b7be066b984db43338",
+        "license": "CC-BY-SA-3.0",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-PUD/d9c3dfb73758c7ee35f2a6184dee7a74acb7b714/de_pud-ud-test.conllu"
+      },
+      "en": {
+        "attribution": "Universal Dependencies PUD original aligned source corpus contributors",
+        "commit": "a697bab43d4111073356de0df5802488bca3de7e",
+        "completeBytes": 1415384,
+        "completeSha256": "befc5e901b58732f2308b1aac5cdd804d938362ab31c9fe400c61c28e8e155d8",
+        "license": "CC-BY-SA-3.0",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-PUD/a697bab43d4111073356de0df5802488bca3de7e/en_pud-ud-test.conllu"
+      },
+      "fr": {
+        "attribution": "Universal Dependencies PUD original aligned source corpus contributors",
+        "commit": "27e3452da0c5720c7dd9218637e99116f8cce741",
+        "completeBytes": 1818000,
+        "completeSha256": "ba05186d6b61fdf13ac08293ced11dcfdd7721cc570150eecc6b681179f14e23",
+        "license": "CC-BY-SA-3.0",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-PUD/27e3452da0c5720c7dd9218637e99116f8cce741/fr_pud-ud-test.conllu"
+      },
+      "ja": {
+        "attribution": "Universal Dependencies PUD original aligned source corpus contributors",
+        "commit": "cf69c5c100e8dfd2439f6e97924188db83ae39d7",
+        "completeBytes": 6995202,
+        "completeSha256": "7ac51383189bdf5513102f9f8ac7ee1b967d5449f8c2dc1a9108fa21a8f1a688",
+        "license": "CC-BY-SA-3.0",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-PUD/cf69c5c100e8dfd2439f6e97924188db83ae39d7/ja_pud-ud-test.conllu"
+      }
+    }
+  },
+  "schema": "asterion.control.parallel-role-lexical-acquisition/1",
+  "semanticTruthQualified": false,
+  "sourceDisjointAlignmentHypotheses": 34,
+  "sourceLanguage": "en",
+  "sourceOriginalSha256": "befc5e901b58732f2308b1aac5cdd804d938362ab31c9fe400c61c28e8e155d8",
+  "targetLanguage": "de",
+  "targetOriginalSha256": "ddb5869a9ea750fffcc1f8f4ce1fbddc4ab51d5c200443b7be066b984db43338",
+  "unmatchedOriginalSentences": 0,
+  "worldFactsAsserted": false
+}

@@ -1,0 +1,7729 @@
+{
+  "actualIndependentOriginalPlanningObjectives": 3,
+  "actualOriginalSearchAlgorithmNotProvided": true,
+  "actualNativeProspectiveCases": 25,
+  "actualIndependentExternalStateSpaceCases": 82,
+  "actualCompleteActionPathsAndStateTracesIndependentlyValidated": true,
+  "actualNegativeCostRejected": true,
+  "actualPythonAndJavaCompiledAndExecuted": true,
+  "reports": [
+    {
+      "nativeContract": {
+        "actionCostNonnegativeProvedByFiniteDomain": true,
+        "boundedStateCount": 25,
+        "complete": true,
+        "externalEffectsAuthorized": false,
+        "goalStates": 4,
+        "inferredAlgorithm": "minimum-cost frontier expansion, exact state dominance, nonnegative-action Dijkstra optimality, source-derived finite state exhaustion",
+        "originalAlgorithmSpecified": false,
+        "originalObjective": "Build a minimum cost planning algorithm. State water integer from 0 to 4. State battery integer from 0 to 4. Action refill when water less than 4 and battery greater than 0 then water becomes water plus 1, battery becomes battery minus 1 costs 1. Action charge when battery less than 4 then battery becomes battery plus 1 costs 2. Action efficient when water at most 2 and battery at least 2 then water becomes water plus 2, battery becomes battery minus 2 costs 1. Goal water equals 4 and battery at least 1. Return minimum cost plan.",
+        "outOfBoundsTransitionDisabled": true,
+        "publicationAuthorized": false,
+        "schema": "asterion.control.minimum-cost-planning-contract/1",
+        "semantics": {
+          "actions": [
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 1
+              },
+              "guard": {
+                "items": [
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "water"
+                    },
+                    "op": "lt",
+                    "right": {
+                      "kind": "literal",
+                      "value": 4
+                    }
+                  },
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "battery"
+                    },
+                    "op": "gt",
+                    "right": {
+                      "kind": "literal",
+                      "value": 0
+                    }
+                  }
+                ],
+                "kind": "all"
+              },
+              "name": "refill",
+              "updates": {
+                "battery": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "battery"
+                  },
+                  "op": "sub",
+                  "right": {
+                    "kind": "literal",
+                    "value": 1
+                  }
+                },
+                "water": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "water"
+                  },
+                  "op": "add",
+                  "right": {
+                    "kind": "literal",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 2
+              },
+              "guard": {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "battery"
+                },
+                "op": "lt",
+                "right": {
+                  "kind": "literal",
+                  "value": 4
+                }
+              },
+              "name": "charge",
+              "updates": {
+                "battery": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "battery"
+                  },
+                  "op": "add",
+                  "right": {
+                    "kind": "literal",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 1
+              },
+              "guard": {
+                "items": [
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "water"
+                    },
+                    "op": "le",
+                    "right": {
+                      "kind": "literal",
+                      "value": 2
+                    }
+                  },
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "battery"
+                    },
+                    "op": "ge",
+                    "right": {
+                      "kind": "literal",
+                      "value": 2
+                    }
+                  }
+                ],
+                "kind": "all"
+              },
+              "name": "efficient",
+              "updates": {
+                "battery": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "battery"
+                  },
+                  "op": "sub",
+                  "right": {
+                    "kind": "literal",
+                    "value": 2
+                  }
+                },
+                "water": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "water"
+                  },
+                  "op": "add",
+                  "right": {
+                    "kind": "literal",
+                    "value": 2
+                  }
+                }
+              }
+            }
+          ],
+          "cardinality": 25,
+          "fields": [
+            {
+              "max": 4,
+              "min": 0,
+              "name": "water"
+            },
+            {
+              "max": 4,
+              "min": 0,
+              "name": "battery"
+            }
+          ],
+          "goal": {
+            "items": [
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "water"
+                },
+                "op": "eq",
+                "right": {
+                  "kind": "literal",
+                  "value": 4
+                }
+              },
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "battery"
+                },
+                "op": "ge",
+                "right": {
+                  "kind": "literal",
+                  "value": 1
+                }
+              }
+            ],
+            "kind": "all"
+          }
+        },
+        "simultaneousUpdates": true,
+        "sourceClauses": [
+          {
+            "sourceRoot": "utterance:551ce3189554e861cce46d795c87353cd285b443022e5c39584da64b0cdbafbc",
+            "span": [
+              0,
+              39
+            ],
+            "text": "Build a minimum cost planning algorithm"
+          },
+          {
+            "sourceRoot": "utterance:551ce3189554e861cce46d795c87353cd285b443022e5c39584da64b0cdbafbc",
+            "span": [
+              40,
+              72
+            ],
+            "text": " State water integer from 0 to 4"
+          },
+          {
+            "sourceRoot": "utterance:551ce3189554e861cce46d795c87353cd285b443022e5c39584da64b0cdbafbc",
+            "span": [
+              73,
+              107
+            ],
+            "text": " State battery integer from 0 to 4"
+          },
+          {
+            "sourceRoot": "utterance:551ce3189554e861cce46d795c87353cd285b443022e5c39584da64b0cdbafbc",
+            "span": [
+              108,
+              245
+            ],
+            "text": " Action refill when water less than 4 and battery greater than 0 then water becomes water plus 1, battery becomes battery minus 1 costs 1"
+          },
+          {
+            "sourceRoot": "utterance:551ce3189554e861cce46d795c87353cd285b443022e5c39584da64b0cdbafbc",
+            "span": [
+              246,
+              329
+            ],
+            "text": " Action charge when battery less than 4 then battery becomes battery plus 1 costs 2"
+          },
+          {
+            "sourceRoot": "utterance:551ce3189554e861cce46d795c87353cd285b443022e5c39584da64b0cdbafbc",
+            "span": [
+              330,
+              464
+            ],
+            "text": " Action efficient when water at most 2 and battery at least 2 then water becomes water plus 2, battery becomes battery minus 2 costs 1"
+          },
+          {
+            "sourceRoot": "utterance:551ce3189554e861cce46d795c87353cd285b443022e5c39584da64b0cdbafbc",
+            "span": [
+              465,
+              508
+            ],
+            "text": " Goal water equals 4 and battery at least 1"
+          },
+          {
+            "sourceRoot": "utterance:551ce3189554e861cce46d795c87353cd285b443022e5c39584da64b0cdbafbc",
+            "span": [
+              509,
+              534
+            ],
+            "text": " Return minimum cost plan"
+          }
+        ],
+        "sourceRoot": "utterance:551ce3189554e861cce46d795c87353cd285b443022e5c39584da64b0cdbafbc",
+        "typedPorts": {
+          "basis": "exact original field declarations and source-defined generated output semantics",
+          "input": {
+            "fields": {
+              "initial": {
+                "fields": {
+                  "battery": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "water": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  }
+                },
+                "kind": "record",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "output": {
+            "fields": {
+              "actions": {
+                "item": {
+                  "kind": "string",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "cost": {
+                "kind": "integer",
+                "nullable": true,
+                "optional": false
+              },
+              "states": {
+                "item": {
+                  "fields": {
+                    "battery": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "water": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "status": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "schema": "asterion.control.source-typed-ports/1"
+        },
+        "unchangedFieldsPreserved": true
+      },
+      "actualIndependentCases": [
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 0,
+                "battery": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            12
+          ],
+          "actualPython": {
+            "actions": [
+              "charge",
+              "charge",
+              "charge",
+              "charge",
+              "efficient",
+              "charge",
+              "efficient"
+            ],
+            "cost": 12,
+            "states": [
+              {
+                "water": 0,
+                "battery": 0
+              },
+              {
+                "battery": 1,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 0
+              },
+              {
+                "battery": 3,
+                "water": 0
+              },
+              {
+                "battery": 4,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 12,
+            "actions": [
+              "charge",
+              "charge",
+              "charge",
+              "charge",
+              "efficient",
+              "charge",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 0,
+                "water": 0
+              },
+              {
+                "battery": 1,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 0
+              },
+              {
+                "battery": 3,
+                "water": 0
+              },
+              {
+                "battery": 4,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 0,
+                "battery": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            10
+          ],
+          "actualPython": {
+            "actions": [
+              "charge",
+              "charge",
+              "charge",
+              "efficient",
+              "charge",
+              "efficient"
+            ],
+            "cost": 10,
+            "states": [
+              {
+                "water": 0,
+                "battery": 1
+              },
+              {
+                "battery": 2,
+                "water": 0
+              },
+              {
+                "battery": 3,
+                "water": 0
+              },
+              {
+                "battery": 4,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 10,
+            "actions": [
+              "charge",
+              "charge",
+              "charge",
+              "efficient",
+              "charge",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 1,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 0
+              },
+              {
+                "battery": 3,
+                "water": 0
+              },
+              {
+                "battery": 4,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 0,
+                "battery": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            8
+          ],
+          "actualPython": {
+            "actions": [
+              "charge",
+              "charge",
+              "efficient",
+              "charge",
+              "efficient"
+            ],
+            "cost": 8,
+            "states": [
+              {
+                "water": 0,
+                "battery": 2
+              },
+              {
+                "battery": 3,
+                "water": 0
+              },
+              {
+                "battery": 4,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 8,
+            "actions": [
+              "charge",
+              "charge",
+              "efficient",
+              "charge",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 2,
+                "water": 0
+              },
+              {
+                "battery": 3,
+                "water": 0
+              },
+              {
+                "battery": 4,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 0,
+                "battery": 3
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            6
+          ],
+          "actualPython": {
+            "actions": [
+              "charge",
+              "efficient",
+              "charge",
+              "efficient"
+            ],
+            "cost": 6,
+            "states": [
+              {
+                "water": 0,
+                "battery": 3
+              },
+              {
+                "battery": 4,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 6,
+            "actions": [
+              "charge",
+              "efficient",
+              "charge",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 3,
+                "water": 0
+              },
+              {
+                "battery": 4,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 0,
+                "battery": 4
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            4
+          ],
+          "actualPython": {
+            "actions": [
+              "efficient",
+              "charge",
+              "efficient"
+            ],
+            "cost": 4,
+            "states": [
+              {
+                "water": 0,
+                "battery": 4
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 4,
+            "actions": [
+              "efficient",
+              "charge",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 4,
+                "water": 0
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 1,
+                "battery": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            10
+          ],
+          "actualPython": {
+            "actions": [
+              "charge",
+              "refill",
+              "charge",
+              "charge",
+              "charge",
+              "efficient"
+            ],
+            "cost": 10,
+            "states": [
+              {
+                "water": 1,
+                "battery": 0
+              },
+              {
+                "battery": 1,
+                "water": 1
+              },
+              {
+                "battery": 0,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 2
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 10,
+            "actions": [
+              "charge",
+              "refill",
+              "charge",
+              "charge",
+              "charge",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 0,
+                "water": 1
+              },
+              {
+                "battery": 1,
+                "water": 1
+              },
+              {
+                "battery": 0,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 2
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 1,
+                "battery": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            8
+          ],
+          "actualPython": {
+            "actions": [
+              "refill",
+              "charge",
+              "charge",
+              "charge",
+              "efficient"
+            ],
+            "cost": 8,
+            "states": [
+              {
+                "water": 1,
+                "battery": 1
+              },
+              {
+                "battery": 0,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 2
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 8,
+            "actions": [
+              "refill",
+              "charge",
+              "charge",
+              "charge",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 1,
+                "water": 1
+              },
+              {
+                "battery": 0,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 2
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 1,
+                "battery": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            6
+          ],
+          "actualPython": {
+            "actions": [
+              "refill",
+              "charge",
+              "charge",
+              "efficient"
+            ],
+            "cost": 6,
+            "states": [
+              {
+                "water": 1,
+                "battery": 2
+              },
+              {
+                "battery": 1,
+                "water": 2
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 6,
+            "actions": [
+              "refill",
+              "charge",
+              "charge",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 2,
+                "water": 1
+              },
+              {
+                "battery": 1,
+                "water": 2
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 1,
+                "battery": 3
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            4
+          ],
+          "actualPython": {
+            "actions": [
+              "refill",
+              "charge",
+              "efficient"
+            ],
+            "cost": 4,
+            "states": [
+              {
+                "water": 1,
+                "battery": 3
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 4,
+            "actions": [
+              "refill",
+              "charge",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 3,
+                "water": 1
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 1,
+                "battery": 4
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              "refill",
+              "efficient"
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "water": 1,
+                "battery": 4
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              "refill",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 4,
+                "water": 1
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 2,
+                "battery": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            7
+          ],
+          "actualPython": {
+            "actions": [
+              "charge",
+              "charge",
+              "charge",
+              "efficient"
+            ],
+            "cost": 7,
+            "states": [
+              {
+                "water": 2,
+                "battery": 0
+              },
+              {
+                "battery": 1,
+                "water": 2
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 7,
+            "actions": [
+              "charge",
+              "charge",
+              "charge",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 0,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 2
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 2,
+                "battery": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            5
+          ],
+          "actualPython": {
+            "actions": [
+              "charge",
+              "charge",
+              "efficient"
+            ],
+            "cost": 5,
+            "states": [
+              {
+                "water": 2,
+                "battery": 1
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 5,
+            "actions": [
+              "charge",
+              "charge",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 1,
+                "water": 2
+              },
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 2,
+                "battery": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              "charge",
+              "efficient"
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "water": 2,
+                "battery": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              "charge",
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 2,
+                "water": 2
+              },
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 2,
+                "battery": 3
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            1
+          ],
+          "actualPython": {
+            "actions": [
+              "efficient"
+            ],
+            "cost": 1,
+            "states": [
+              {
+                "water": 2,
+                "battery": 3
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 1,
+            "actions": [
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 3,
+                "water": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 2,
+                "battery": 4
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            1
+          ],
+          "actualPython": {
+            "actions": [
+              "efficient"
+            ],
+            "cost": 1,
+            "states": [
+              {
+                "water": 2,
+                "battery": 4
+              },
+              {
+                "battery": 2,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 1,
+            "actions": [
+              "efficient"
+            ],
+            "states": [
+              {
+                "battery": 4,
+                "water": 2
+              },
+              {
+                "battery": 2,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 3,
+                "battery": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            5
+          ],
+          "actualPython": {
+            "actions": [
+              "charge",
+              "refill",
+              "charge"
+            ],
+            "cost": 5,
+            "states": [
+              {
+                "water": 3,
+                "battery": 0
+              },
+              {
+                "battery": 1,
+                "water": 3
+              },
+              {
+                "battery": 0,
+                "water": 4
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 5,
+            "actions": [
+              "charge",
+              "refill",
+              "charge"
+            ],
+            "states": [
+              {
+                "battery": 0,
+                "water": 3
+              },
+              {
+                "battery": 1,
+                "water": 3
+              },
+              {
+                "battery": 0,
+                "water": 4
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 3,
+                "battery": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              "refill",
+              "charge"
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "water": 3,
+                "battery": 1
+              },
+              {
+                "battery": 0,
+                "water": 4
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              "refill",
+              "charge"
+            ],
+            "states": [
+              {
+                "battery": 1,
+                "water": 3
+              },
+              {
+                "battery": 0,
+                "water": 4
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 3,
+                "battery": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            1
+          ],
+          "actualPython": {
+            "actions": [
+              "refill"
+            ],
+            "cost": 1,
+            "states": [
+              {
+                "water": 3,
+                "battery": 2
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 1,
+            "actions": [
+              "refill"
+            ],
+            "states": [
+              {
+                "battery": 2,
+                "water": 3
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 3,
+                "battery": 3
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            1
+          ],
+          "actualPython": {
+            "actions": [
+              "refill"
+            ],
+            "cost": 1,
+            "states": [
+              {
+                "water": 3,
+                "battery": 3
+              },
+              {
+                "battery": 2,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 1,
+            "actions": [
+              "refill"
+            ],
+            "states": [
+              {
+                "battery": 3,
+                "water": 3
+              },
+              {
+                "battery": 2,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 3,
+                "battery": 4
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            1
+          ],
+          "actualPython": {
+            "actions": [
+              "refill"
+            ],
+            "cost": 1,
+            "states": [
+              {
+                "water": 3,
+                "battery": 4
+              },
+              {
+                "battery": 3,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 1,
+            "actions": [
+              "refill"
+            ],
+            "states": [
+              {
+                "battery": 4,
+                "water": 3
+              },
+              {
+                "battery": 3,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 4,
+                "battery": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              "charge"
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "water": 4,
+                "battery": 0
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              "charge"
+            ],
+            "states": [
+              {
+                "battery": 0,
+                "water": 4
+              },
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 4,
+                "battery": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            0
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": 0,
+            "states": [
+              {
+                "water": 4,
+                "battery": 1
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 0,
+            "actions": [],
+            "states": [
+              {
+                "battery": 1,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 4,
+                "battery": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            0
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": 0,
+            "states": [
+              {
+                "water": 4,
+                "battery": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 0,
+            "actions": [],
+            "states": [
+              {
+                "battery": 2,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 4,
+                "battery": 3
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            0
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": 0,
+            "states": [
+              {
+                "water": 4,
+                "battery": 3
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 0,
+            "actions": [],
+            "states": [
+              {
+                "battery": 3,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 4,
+                "battery": 4
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            0
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": 0,
+            "states": [
+              {
+                "water": 4,
+                "battery": 4
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 0,
+            "actions": [],
+            "states": [
+              {
+                "battery": 4,
+                "water": 4
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "water": 5,
+                "battery": 5
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "invalid",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "invalid"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "invalid"
+          }
+        }
+      ],
+      "nativeProspectives": 8
+    },
+    {
+      "nativeContract": {
+        "actionCostNonnegativeProvedByFiniteDomain": true,
+        "boundedStateCount": 42,
+        "complete": true,
+        "externalEffectsAuthorized": false,
+        "goalStates": 1,
+        "inferredAlgorithm": "minimum-cost frontier expansion, exact state dominance, nonnegative-action Dijkstra optimality, source-derived finite state exhaustion",
+        "originalAlgorithmSpecified": false,
+        "originalObjective": "Build a minimum cost planning algorithm. State position integer from 0 to 6. State access integer from 0 to 1. State cargo integer from 0 to 2. Action walk when position less than 6 then position becomes position plus 1 costs 2. Action backtrack when position greater than 0 then position becomes position minus 1 costs 1. Action badge when position equals 2 and access equals 0 then access becomes 1 costs 1. Action collect when position equals 1 and cargo less than 2 then cargo becomes cargo plus 1 costs 3. Action transfer when position equals 2 and access equals 1 and cargo equals 2 then position becomes 6 costs 1. Goal position equals 6 and cargo equals 2 and access equals 1. Return minimum cost plan.",
+        "outOfBoundsTransitionDisabled": true,
+        "publicationAuthorized": false,
+        "schema": "asterion.control.minimum-cost-planning-contract/1",
+        "semantics": {
+          "actions": [
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 2
+              },
+              "guard": {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "position"
+                },
+                "op": "lt",
+                "right": {
+                  "kind": "literal",
+                  "value": 6
+                }
+              },
+              "name": "walk",
+              "updates": {
+                "position": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "position"
+                  },
+                  "op": "add",
+                  "right": {
+                    "kind": "literal",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 1
+              },
+              "guard": {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "position"
+                },
+                "op": "gt",
+                "right": {
+                  "kind": "literal",
+                  "value": 0
+                }
+              },
+              "name": "backtrack",
+              "updates": {
+                "position": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "position"
+                  },
+                  "op": "sub",
+                  "right": {
+                    "kind": "literal",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 1
+              },
+              "guard": {
+                "items": [
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "position"
+                    },
+                    "op": "eq",
+                    "right": {
+                      "kind": "literal",
+                      "value": 2
+                    }
+                  },
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "access"
+                    },
+                    "op": "eq",
+                    "right": {
+                      "kind": "literal",
+                      "value": 0
+                    }
+                  }
+                ],
+                "kind": "all"
+              },
+              "name": "badge",
+              "updates": {
+                "access": {
+                  "kind": "literal",
+                  "value": 1
+                }
+              }
+            },
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 3
+              },
+              "guard": {
+                "items": [
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "position"
+                    },
+                    "op": "eq",
+                    "right": {
+                      "kind": "literal",
+                      "value": 1
+                    }
+                  },
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "cargo"
+                    },
+                    "op": "lt",
+                    "right": {
+                      "kind": "literal",
+                      "value": 2
+                    }
+                  }
+                ],
+                "kind": "all"
+              },
+              "name": "collect",
+              "updates": {
+                "cargo": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "cargo"
+                  },
+                  "op": "add",
+                  "right": {
+                    "kind": "literal",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 1
+              },
+              "guard": {
+                "items": [
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "position"
+                    },
+                    "op": "eq",
+                    "right": {
+                      "kind": "literal",
+                      "value": 2
+                    }
+                  },
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "access"
+                    },
+                    "op": "eq",
+                    "right": {
+                      "kind": "literal",
+                      "value": 1
+                    }
+                  },
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "cargo"
+                    },
+                    "op": "eq",
+                    "right": {
+                      "kind": "literal",
+                      "value": 2
+                    }
+                  }
+                ],
+                "kind": "all"
+              },
+              "name": "transfer",
+              "updates": {
+                "position": {
+                  "kind": "literal",
+                  "value": 6
+                }
+              }
+            }
+          ],
+          "cardinality": 42,
+          "fields": [
+            {
+              "max": 6,
+              "min": 0,
+              "name": "position"
+            },
+            {
+              "max": 1,
+              "min": 0,
+              "name": "access"
+            },
+            {
+              "max": 2,
+              "min": 0,
+              "name": "cargo"
+            }
+          ],
+          "goal": {
+            "items": [
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "position"
+                },
+                "op": "eq",
+                "right": {
+                  "kind": "literal",
+                  "value": 6
+                }
+              },
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "cargo"
+                },
+                "op": "eq",
+                "right": {
+                  "kind": "literal",
+                  "value": 2
+                }
+              },
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "access"
+                },
+                "op": "eq",
+                "right": {
+                  "kind": "literal",
+                  "value": 1
+                }
+              }
+            ],
+            "kind": "all"
+          }
+        },
+        "simultaneousUpdates": true,
+        "sourceClauses": [
+          {
+            "sourceRoot": "utterance:d26fe0c5c532b86640b3ca64bd7a77fff533a8194620182572445dccf29c3777",
+            "span": [
+              0,
+              39
+            ],
+            "text": "Build a minimum cost planning algorithm"
+          },
+          {
+            "sourceRoot": "utterance:d26fe0c5c532b86640b3ca64bd7a77fff533a8194620182572445dccf29c3777",
+            "span": [
+              40,
+              75
+            ],
+            "text": " State position integer from 0 to 6"
+          },
+          {
+            "sourceRoot": "utterance:d26fe0c5c532b86640b3ca64bd7a77fff533a8194620182572445dccf29c3777",
+            "span": [
+              76,
+              109
+            ],
+            "text": " State access integer from 0 to 1"
+          },
+          {
+            "sourceRoot": "utterance:d26fe0c5c532b86640b3ca64bd7a77fff533a8194620182572445dccf29c3777",
+            "span": [
+              110,
+              142
+            ],
+            "text": " State cargo integer from 0 to 2"
+          },
+          {
+            "sourceRoot": "utterance:d26fe0c5c532b86640b3ca64bd7a77fff533a8194620182572445dccf29c3777",
+            "span": [
+              143,
+              227
+            ],
+            "text": " Action walk when position less than 6 then position becomes position plus 1 costs 2"
+          },
+          {
+            "sourceRoot": "utterance:d26fe0c5c532b86640b3ca64bd7a77fff533a8194620182572445dccf29c3777",
+            "span": [
+              228,
+              321
+            ],
+            "text": " Action backtrack when position greater than 0 then position becomes position minus 1 costs 1"
+          },
+          {
+            "sourceRoot": "utterance:d26fe0c5c532b86640b3ca64bd7a77fff533a8194620182572445dccf29c3777",
+            "span": [
+              322,
+              408
+            ],
+            "text": " Action badge when position equals 2 and access equals 0 then access becomes 1 costs 1"
+          },
+          {
+            "sourceRoot": "utterance:d26fe0c5c532b86640b3ca64bd7a77fff533a8194620182572445dccf29c3777",
+            "span": [
+              409,
+              509
+            ],
+            "text": " Action collect when position equals 1 and cargo less than 2 then cargo becomes cargo plus 1 costs 3"
+          },
+          {
+            "sourceRoot": "utterance:d26fe0c5c532b86640b3ca64bd7a77fff533a8194620182572445dccf29c3777",
+            "span": [
+              510,
+              620
+            ],
+            "text": " Action transfer when position equals 2 and access equals 1 and cargo equals 2 then position becomes 6 costs 1"
+          },
+          {
+            "sourceRoot": "utterance:d26fe0c5c532b86640b3ca64bd7a77fff533a8194620182572445dccf29c3777",
+            "span": [
+              621,
+              683
+            ],
+            "text": " Goal position equals 6 and cargo equals 2 and access equals 1"
+          },
+          {
+            "sourceRoot": "utterance:d26fe0c5c532b86640b3ca64bd7a77fff533a8194620182572445dccf29c3777",
+            "span": [
+              684,
+              709
+            ],
+            "text": " Return minimum cost plan"
+          }
+        ],
+        "sourceRoot": "utterance:d26fe0c5c532b86640b3ca64bd7a77fff533a8194620182572445dccf29c3777",
+        "typedPorts": {
+          "basis": "exact original field declarations and source-defined generated output semantics",
+          "input": {
+            "fields": {
+              "initial": {
+                "fields": {
+                  "access": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "cargo": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "position": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  }
+                },
+                "kind": "record",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "output": {
+            "fields": {
+              "actions": {
+                "item": {
+                  "kind": "string",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "cost": {
+                "kind": "integer",
+                "nullable": true,
+                "optional": false
+              },
+              "states": {
+                "item": {
+                  "fields": {
+                    "access": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "cargo": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "position": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "status": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "schema": "asterion.control.source-typed-ports/1"
+        },
+        "unchangedFieldsPreserved": true
+      },
+      "actualIndependentCases": [
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 0,
+                "access": 0,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            12
+          ],
+          "actualPython": {
+            "actions": [
+              "walk",
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 12,
+            "states": [
+              {
+                "position": 0,
+                "access": 0,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 12,
+            "actions": [
+              "walk",
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 0,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 0,
+                "access": 0,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            9
+          ],
+          "actualPython": {
+            "actions": [
+              "walk",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 9,
+            "states": [
+              {
+                "position": 0,
+                "access": 0,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 9,
+            "actions": [
+              "walk",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 0,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 0,
+                "access": 0,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            6
+          ],
+          "actualPython": {
+            "actions": [
+              "walk",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 6,
+            "states": [
+              {
+                "position": 0,
+                "access": 0,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 6,
+            "actions": [
+              "walk",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 0,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 0,
+                "access": 1,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            11
+          ],
+          "actualPython": {
+            "actions": [
+              "walk",
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 11,
+            "states": [
+              {
+                "position": 0,
+                "access": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 11,
+            "actions": [
+              "walk",
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 0,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 0,
+                "access": 1,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            8
+          ],
+          "actualPython": {
+            "actions": [
+              "walk",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 8,
+            "states": [
+              {
+                "position": 0,
+                "access": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 8,
+            "actions": [
+              "walk",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 0,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 0,
+                "access": 1,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            5
+          ],
+          "actualPython": {
+            "actions": [
+              "walk",
+              "walk",
+              "transfer"
+            ],
+            "cost": 5,
+            "states": [
+              {
+                "position": 0,
+                "access": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 5,
+            "actions": [
+              "walk",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 0,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 1,
+                "access": 0,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            10
+          ],
+          "actualPython": {
+            "actions": [
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 10,
+            "states": [
+              {
+                "position": 1,
+                "access": 0,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 10,
+            "actions": [
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 1,
+                "access": 0,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            7
+          ],
+          "actualPython": {
+            "actions": [
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 7,
+            "states": [
+              {
+                "position": 1,
+                "access": 0,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 7,
+            "actions": [
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 1,
+                "access": 0,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            4
+          ],
+          "actualPython": {
+            "actions": [
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 4,
+            "states": [
+              {
+                "position": 1,
+                "access": 0,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 4,
+            "actions": [
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 1,
+                "access": 1,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            9
+          ],
+          "actualPython": {
+            "actions": [
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 9,
+            "states": [
+              {
+                "position": 1,
+                "access": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 9,
+            "actions": [
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 1,
+                "access": 1,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            6
+          ],
+          "actualPython": {
+            "actions": [
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 6,
+            "states": [
+              {
+                "position": 1,
+                "access": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 6,
+            "actions": [
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 1,
+                "access": 1,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              "walk",
+              "transfer"
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "position": 1,
+                "access": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 2,
+                "access": 0,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            11
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 11,
+            "states": [
+              {
+                "position": 2,
+                "access": 0,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 11,
+            "actions": [
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 2,
+                "access": 0,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            8
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 8,
+            "states": [
+              {
+                "position": 2,
+                "access": 0,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 8,
+            "actions": [
+              "backtrack",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 2,
+                "access": 0,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              "badge",
+              "transfer"
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "position": 2,
+                "access": 0,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 2,
+                "access": 1,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            10
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 10,
+            "states": [
+              {
+                "position": 2,
+                "access": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 10,
+            "actions": [
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 2,
+                "access": 1,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            7
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 7,
+            "states": [
+              {
+                "position": 2,
+                "access": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 7,
+            "actions": [
+              "backtrack",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 2,
+                "access": 1,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            1
+          ],
+          "actualPython": {
+            "actions": [
+              "transfer"
+            ],
+            "cost": 1,
+            "states": [
+              {
+                "position": 2,
+                "access": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 1,
+            "actions": [
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 3,
+                "access": 0,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            12
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 12,
+            "states": [
+              {
+                "position": 3,
+                "access": 0,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 2
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 12,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 3,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 3,
+                "access": 0,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            9
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 9,
+            "states": [
+              {
+                "position": 3,
+                "access": 0,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 2
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 9,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 3,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 3,
+                "access": 0,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "badge",
+              "transfer"
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "position": 3,
+                "access": 0,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              "backtrack",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 3,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 3,
+                "access": 1,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            11
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 11,
+            "states": [
+              {
+                "position": 3,
+                "access": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 11,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 3,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 3,
+                "access": 1,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            8
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 8,
+            "states": [
+              {
+                "position": 3,
+                "access": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 8,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 3,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 3,
+                "access": 1,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "transfer"
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "position": 3,
+                "access": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              "backtrack",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 3,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 4,
+                "access": 0,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            13
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 13,
+            "states": [
+              {
+                "position": 4,
+                "access": 0,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 3
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 2
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 13,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 4,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 3,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 4,
+                "access": 0,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            10
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 10,
+            "states": [
+              {
+                "position": 4,
+                "access": 0,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 3
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 2
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 10,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 4,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 3,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 4,
+                "access": 0,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            4
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "badge",
+              "transfer"
+            ],
+            "cost": 4,
+            "states": [
+              {
+                "position": 4,
+                "access": 0,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 3
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 4,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 4,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 3,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 4,
+                "access": 1,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            12
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 12,
+            "states": [
+              {
+                "position": 4,
+                "access": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 3
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 12,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 4,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 3,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 4,
+                "access": 1,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            9
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 9,
+            "states": [
+              {
+                "position": 4,
+                "access": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 3
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 9,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 4,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 3,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 4,
+                "access": 1,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "transfer"
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "position": 4,
+                "access": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 3
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 4,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 3,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 5,
+                "access": 0,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            14
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 14,
+            "states": [
+              {
+                "position": 5,
+                "access": 0,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 4
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 3
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 2
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 14,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 5,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 4,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 3,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 5,
+                "access": 0,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            11
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 11,
+            "states": [
+              {
+                "position": 5,
+                "access": 0,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 4
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 3
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 2
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 11,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 5,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 4,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 3,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 5,
+                "access": 0,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            5
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "badge",
+              "transfer"
+            ],
+            "cost": 5,
+            "states": [
+              {
+                "position": 5,
+                "access": 0,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 4
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 3
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 5,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 5,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 4,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 3,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 5,
+                "access": 1,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            13
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 13,
+            "states": [
+              {
+                "position": 5,
+                "access": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 4
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 3
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 13,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 5,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 4,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 3,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 5,
+                "access": 1,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            10
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 10,
+            "states": [
+              {
+                "position": 5,
+                "access": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 4
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 3
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 10,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 5,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 4,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 3,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 5,
+                "access": 1,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            2
+          ],
+          "actualPython": {
+            "actions": [
+              "walk"
+            ],
+            "cost": 2,
+            "states": [
+              {
+                "position": 5,
+                "access": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 2,
+            "actions": [
+              "walk"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 5,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 6,
+                "access": 0,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            15
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 15,
+            "states": [
+              {
+                "position": 6,
+                "access": 0,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 5
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 4
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 3
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 2
+              },
+              {
+                "access": 0,
+                "cargo": 0,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 15,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 6,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 5,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 4,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 3,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 6,
+                "access": 0,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            12
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "cost": 12,
+            "states": [
+              {
+                "position": 6,
+                "access": 0,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 5
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 4
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 3
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 2
+              },
+              {
+                "access": 0,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 12,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 6,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 5,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 4,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 3,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 0,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 6,
+                "access": 0,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            6
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "badge",
+              "transfer"
+            ],
+            "cost": 6,
+            "states": [
+              {
+                "position": 6,
+                "access": 0,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 5
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 4
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 3
+              },
+              {
+                "access": 0,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 6,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "badge",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 0,
+                "position": 6,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 5,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 4,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 3,
+                "cargo": 2
+              },
+              {
+                "access": 0,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 6,
+                "access": 1,
+                "cargo": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            14
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 14,
+            "states": [
+              {
+                "position": 6,
+                "access": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 5
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 4
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 3
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 0,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 14,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 5,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 4,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 3,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 0
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 6,
+                "access": 1,
+                "cargo": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            11
+          ],
+          "actualPython": {
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "cost": 11,
+            "states": [
+              {
+                "position": 6,
+                "access": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 5
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 4
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 3
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 1,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 1
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 2
+              },
+              {
+                "access": 1,
+                "cargo": 2,
+                "position": 6
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 11,
+            "actions": [
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "backtrack",
+              "collect",
+              "walk",
+              "transfer"
+            ],
+            "states": [
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 5,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 4,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 3,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 1
+              },
+              {
+                "access": 1,
+                "position": 1,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 2,
+                "cargo": 2
+              },
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 6,
+                "access": 1,
+                "cargo": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            0
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": 0,
+            "states": [
+              {
+                "position": 6,
+                "access": 1,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 0,
+            "actions": [],
+            "states": [
+              {
+                "access": 1,
+                "position": 6,
+                "cargo": 2
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "position": 7,
+                "access": 2,
+                "cargo": 3
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "invalid",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "invalid"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "invalid"
+          }
+        }
+      ],
+      "nativeProspectives": 9
+    },
+    {
+      "nativeContract": {
+        "actionCostNonnegativeProvedByFiniteDomain": true,
+        "boundedStateCount": 12,
+        "complete": true,
+        "externalEffectsAuthorized": false,
+        "goalStates": 1,
+        "inferredAlgorithm": "minimum-cost frontier expansion, exact state dominance, nonnegative-action Dijkstra optimality, source-derived finite state exhaustion",
+        "originalAlgorithmSpecified": false,
+        "originalObjective": "Build a minimum cost planning algorithm. State phase integer from 0 to 3. State token integer from 0 to 2. Action reserve when phase equals 0 and token at least 1 then phase becomes 1 costs 0. Action advance when phase equals 1 and token at least 1 then phase becomes 2, token becomes token minus 1 costs 2. Action finish when phase equals 2 and token at least 1 then phase becomes 3, token becomes token minus 1 costs 1. Action reset when phase equals 0 and token equals 0 then token becomes 1 costs 1. Action wait when phase equals 1 then phase becomes 1 costs 0. Goal phase equals 3 and token equals 0. Return minimum cost plan.",
+        "outOfBoundsTransitionDisabled": true,
+        "publicationAuthorized": false,
+        "schema": "asterion.control.minimum-cost-planning-contract/1",
+        "semantics": {
+          "actions": [
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 0
+              },
+              "guard": {
+                "items": [
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "phase"
+                    },
+                    "op": "eq",
+                    "right": {
+                      "kind": "literal",
+                      "value": 0
+                    }
+                  },
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "token"
+                    },
+                    "op": "ge",
+                    "right": {
+                      "kind": "literal",
+                      "value": 1
+                    }
+                  }
+                ],
+                "kind": "all"
+              },
+              "name": "reserve",
+              "updates": {
+                "phase": {
+                  "kind": "literal",
+                  "value": 1
+                }
+              }
+            },
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 2
+              },
+              "guard": {
+                "items": [
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "phase"
+                    },
+                    "op": "eq",
+                    "right": {
+                      "kind": "literal",
+                      "value": 1
+                    }
+                  },
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "token"
+                    },
+                    "op": "ge",
+                    "right": {
+                      "kind": "literal",
+                      "value": 1
+                    }
+                  }
+                ],
+                "kind": "all"
+              },
+              "name": "advance",
+              "updates": {
+                "phase": {
+                  "kind": "literal",
+                  "value": 2
+                },
+                "token": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "token"
+                  },
+                  "op": "sub",
+                  "right": {
+                    "kind": "literal",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 1
+              },
+              "guard": {
+                "items": [
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "phase"
+                    },
+                    "op": "eq",
+                    "right": {
+                      "kind": "literal",
+                      "value": 2
+                    }
+                  },
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "token"
+                    },
+                    "op": "ge",
+                    "right": {
+                      "kind": "literal",
+                      "value": 1
+                    }
+                  }
+                ],
+                "kind": "all"
+              },
+              "name": "finish",
+              "updates": {
+                "phase": {
+                  "kind": "literal",
+                  "value": 3
+                },
+                "token": {
+                  "kind": "arithmetic",
+                  "left": {
+                    "kind": "field",
+                    "name": "token"
+                  },
+                  "op": "sub",
+                  "right": {
+                    "kind": "literal",
+                    "value": 1
+                  }
+                }
+              }
+            },
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 1
+              },
+              "guard": {
+                "items": [
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "phase"
+                    },
+                    "op": "eq",
+                    "right": {
+                      "kind": "literal",
+                      "value": 0
+                    }
+                  },
+                  {
+                    "kind": "comparison",
+                    "left": {
+                      "kind": "field",
+                      "name": "token"
+                    },
+                    "op": "eq",
+                    "right": {
+                      "kind": "literal",
+                      "value": 0
+                    }
+                  }
+                ],
+                "kind": "all"
+              },
+              "name": "reset",
+              "updates": {
+                "token": {
+                  "kind": "literal",
+                  "value": 1
+                }
+              }
+            },
+            {
+              "cost": {
+                "kind": "literal",
+                "value": 0
+              },
+              "guard": {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "phase"
+                },
+                "op": "eq",
+                "right": {
+                  "kind": "literal",
+                  "value": 1
+                }
+              },
+              "name": "wait",
+              "updates": {
+                "phase": {
+                  "kind": "literal",
+                  "value": 1
+                }
+              }
+            }
+          ],
+          "cardinality": 12,
+          "fields": [
+            {
+              "max": 3,
+              "min": 0,
+              "name": "phase"
+            },
+            {
+              "max": 2,
+              "min": 0,
+              "name": "token"
+            }
+          ],
+          "goal": {
+            "items": [
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "phase"
+                },
+                "op": "eq",
+                "right": {
+                  "kind": "literal",
+                  "value": 3
+                }
+              },
+              {
+                "kind": "comparison",
+                "left": {
+                  "kind": "field",
+                  "name": "token"
+                },
+                "op": "eq",
+                "right": {
+                  "kind": "literal",
+                  "value": 0
+                }
+              }
+            ],
+            "kind": "all"
+          }
+        },
+        "simultaneousUpdates": true,
+        "sourceClauses": [
+          {
+            "sourceRoot": "utterance:4696f1e242808337a7bff5f807e5ce0db5f396b113eae4cdacc98a5204d1e07d",
+            "span": [
+              0,
+              39
+            ],
+            "text": "Build a minimum cost planning algorithm"
+          },
+          {
+            "sourceRoot": "utterance:4696f1e242808337a7bff5f807e5ce0db5f396b113eae4cdacc98a5204d1e07d",
+            "span": [
+              40,
+              72
+            ],
+            "text": " State phase integer from 0 to 3"
+          },
+          {
+            "sourceRoot": "utterance:4696f1e242808337a7bff5f807e5ce0db5f396b113eae4cdacc98a5204d1e07d",
+            "span": [
+              73,
+              105
+            ],
+            "text": " State token integer from 0 to 2"
+          },
+          {
+            "sourceRoot": "utterance:4696f1e242808337a7bff5f807e5ce0db5f396b113eae4cdacc98a5204d1e07d",
+            "span": [
+              106,
+              191
+            ],
+            "text": " Action reserve when phase equals 0 and token at least 1 then phase becomes 1 costs 0"
+          },
+          {
+            "sourceRoot": "utterance:4696f1e242808337a7bff5f807e5ce0db5f396b113eae4cdacc98a5204d1e07d",
+            "span": [
+              192,
+              306
+            ],
+            "text": " Action advance when phase equals 1 and token at least 1 then phase becomes 2, token becomes token minus 1 costs 2"
+          },
+          {
+            "sourceRoot": "utterance:4696f1e242808337a7bff5f807e5ce0db5f396b113eae4cdacc98a5204d1e07d",
+            "span": [
+              307,
+              420
+            ],
+            "text": " Action finish when phase equals 2 and token at least 1 then phase becomes 3, token becomes token minus 1 costs 1"
+          },
+          {
+            "sourceRoot": "utterance:4696f1e242808337a7bff5f807e5ce0db5f396b113eae4cdacc98a5204d1e07d",
+            "span": [
+              421,
+              502
+            ],
+            "text": " Action reset when phase equals 0 and token equals 0 then token becomes 1 costs 1"
+          },
+          {
+            "sourceRoot": "utterance:4696f1e242808337a7bff5f807e5ce0db5f396b113eae4cdacc98a5204d1e07d",
+            "span": [
+              503,
+              564
+            ],
+            "text": " Action wait when phase equals 1 then phase becomes 1 costs 0"
+          },
+          {
+            "sourceRoot": "utterance:4696f1e242808337a7bff5f807e5ce0db5f396b113eae4cdacc98a5204d1e07d",
+            "span": [
+              565,
+              604
+            ],
+            "text": " Goal phase equals 3 and token equals 0"
+          },
+          {
+            "sourceRoot": "utterance:4696f1e242808337a7bff5f807e5ce0db5f396b113eae4cdacc98a5204d1e07d",
+            "span": [
+              605,
+              630
+            ],
+            "text": " Return minimum cost plan"
+          }
+        ],
+        "sourceRoot": "utterance:4696f1e242808337a7bff5f807e5ce0db5f396b113eae4cdacc98a5204d1e07d",
+        "typedPorts": {
+          "basis": "exact original field declarations and source-defined generated output semantics",
+          "input": {
+            "fields": {
+              "initial": {
+                "fields": {
+                  "phase": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  },
+                  "token": {
+                    "kind": "integer",
+                    "nullable": false,
+                    "optional": false
+                  }
+                },
+                "kind": "record",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "output": {
+            "fields": {
+              "actions": {
+                "item": {
+                  "kind": "string",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "cost": {
+                "kind": "integer",
+                "nullable": true,
+                "optional": false
+              },
+              "states": {
+                "item": {
+                  "fields": {
+                    "phase": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    },
+                    "token": {
+                      "kind": "integer",
+                      "nullable": false,
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "nullable": false,
+                  "optional": false
+                },
+                "kind": "array",
+                "nullable": false,
+                "optional": false
+              },
+              "status": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "schema": "asterion.control.source-typed-ports/1"
+        },
+        "unchangedFieldsPreserved": true
+      },
+      "actualIndependentCases": [
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 0,
+                "token": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 0,
+                "token": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 0,
+                "token": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              "reserve",
+              "advance",
+              "finish"
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "phase": 0,
+                "token": 2
+              },
+              {
+                "phase": 1,
+                "token": 2
+              },
+              {
+                "phase": 2,
+                "token": 1
+              },
+              {
+                "phase": 3,
+                "token": 0
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              "reserve",
+              "advance",
+              "finish"
+            ],
+            "states": [
+              {
+                "phase": 0,
+                "token": 2
+              },
+              {
+                "phase": 1,
+                "token": 2
+              },
+              {
+                "phase": 2,
+                "token": 1
+              },
+              {
+                "phase": 3,
+                "token": 0
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 1,
+                "token": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 1,
+                "token": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 1,
+                "token": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            3
+          ],
+          "actualPython": {
+            "actions": [
+              "advance",
+              "finish"
+            ],
+            "cost": 3,
+            "states": [
+              {
+                "phase": 1,
+                "token": 2
+              },
+              {
+                "phase": 2,
+                "token": 1
+              },
+              {
+                "phase": 3,
+                "token": 0
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 3,
+            "actions": [
+              "advance",
+              "finish"
+            ],
+            "states": [
+              {
+                "phase": 1,
+                "token": 2
+              },
+              {
+                "phase": 2,
+                "token": 1
+              },
+              {
+                "phase": 3,
+                "token": 0
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 2,
+                "token": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 2,
+                "token": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            1
+          ],
+          "actualPython": {
+            "actions": [
+              "finish"
+            ],
+            "cost": 1,
+            "states": [
+              {
+                "phase": 2,
+                "token": 1
+              },
+              {
+                "phase": 3,
+                "token": 0
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 1,
+            "actions": [
+              "finish"
+            ],
+            "states": [
+              {
+                "phase": 2,
+                "token": 1
+              },
+              {
+                "phase": 3,
+                "token": 0
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 2,
+                "token": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 3,
+                "token": 0
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "planned",
+            0
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": 0,
+            "states": [
+              {
+                "phase": 3,
+                "token": 0
+              }
+            ],
+            "status": "planned"
+          },
+          "actualJava": {
+            "cost": 0,
+            "actions": [],
+            "states": [
+              {
+                "phase": 3,
+                "token": 0
+              }
+            ],
+            "status": "planned"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 3,
+                "token": 1
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 3,
+                "token": 2
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "unreachable",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "unreachable"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "unreachable"
+          }
+        },
+        {
+          "input": {
+            "problem": {
+              "initial": {
+                "phase": 4,
+                "token": 3
+              }
+            }
+          },
+          "independentlyAuthoredOptimalStatusCost": [
+            "invalid",
+            null
+          ],
+          "actualPython": {
+            "actions": [],
+            "cost": null,
+            "states": [],
+            "status": "invalid"
+          },
+          "actualJava": {
+            "cost": null,
+            "actions": [],
+            "states": [],
+            "status": "invalid"
+          }
+        }
+      ],
+      "nativeProspectives": 8
+    }
+  ],
+  "externalEffectsAuthorized": false,
+  "actualAutomaticOptimalPolicySpecializationSelected": true,
+  "policySpecializationProofs": [
+    {
+      "allNativeProspectivePathsIndependentlyVerified": true,
+      "baselineNativeSteps": 23193,
+      "entireFiniteDomainCostIndependentlyMatched": true,
+      "everyPolicyActionOriginalTransitionAndDecreasingRankProved": true,
+      "policyNativeSteps": 7379,
+      "reachablePolicyStates": 25,
+      "selected": true,
+      "sourceAlgorithmProvided": false,
+      "sourceStateCount": 25,
+      "strategy": "partial-evaluated exact reusable minimum-cost planning policy",
+      "zeroCostCyclesAvoidedByHopRank": true
+    },
+    {
+      "allNativeProspectivePathsIndependentlyVerified": true,
+      "baselineNativeSteps": 87586,
+      "entireFiniteDomainCostIndependentlyMatched": true,
+      "everyPolicyActionOriginalTransitionAndDecreasingRankProved": true,
+      "policyNativeSteps": 22596,
+      "reachablePolicyStates": 42,
+      "selected": true,
+      "sourceAlgorithmProvided": false,
+      "sourceStateCount": 42,
+      "strategy": "partial-evaluated exact reusable minimum-cost planning policy",
+      "zeroCostCyclesAvoidedByHopRank": true
+    },
+    {
+      "allNativeProspectivePathsIndependentlyVerified": true,
+      "baselineNativeSteps": 4555,
+      "entireFiniteDomainCostIndependentlyMatched": true,
+      "everyPolicyActionOriginalTransitionAndDecreasingRankProved": true,
+      "policyNativeSteps": 1103,
+      "reachablePolicyStates": 4,
+      "selected": true,
+      "sourceAlgorithmProvided": false,
+      "sourceStateCount": 12,
+      "strategy": "partial-evaluated exact reusable minimum-cost planning policy",
+      "zeroCostCyclesAvoidedByHopRank": true
+    }
+  ],
+  "actualSourceFiniteStatesQualified": 79,
+  "nativeBaselineSteps": 115334,
+  "nativePolicySteps": 31078
+}

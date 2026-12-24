@@ -191,6 +191,15 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.realize" => realize(request, cancel),
         "cognition.language.translate" => translate(request, cancel),
         "cognition.language.extend_lexicon" => acquisition::extend_lexicon(request, cancel),
+        "cognition.language.acquire_parallel_lexicon"=>{
+            let left=text(request,"sourceConllu")?;let right=text(request,"targetConllu")?;let source=text(request,"sourceLanguage")?;let target=text(request,"targetLanguage")?;
+            let extent=left.len().saturating_add(right.len())as u64;let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+            let method=request["method"].as_str().unwrap_or("structural-role");let reserve=if method=="distributional"{96<<20}else{16<<20};
+            if extent>16<<20||extent.saturating_mul(16).saturating_add(reserve)>memory{return Err("E_RESOURCE: native parallel acquisition original corpus/workspace extent".into());}
+            if request["provenance"].as_object().is_none(){return Err("E_PROVENANCE: original parallel source provenance required".into());}
+            match method{"structural-role"=>control_language_structure::parallel_role_acquisition::acquire(left,right,source,target,request["provenance"].clone(),cancel),"distributional"=>control_language_structure::parallel_distributional::acquire(left,right,source,target,request["provenance"].clone(),cancel),_=>Err("E_LANGUAGE: unknown source-native parallel acquisition method".into())}
+        },
+        "cognition.language.parallel_lexical_lookup"=>control_language_structure::parallel_lexical_bank::lookup(request["sourceLanguage"].as_str().unwrap_or("auto"),text(request,"targetLanguage")?,text(request,"lemma")?,request["partOfSpeech"].as_str()),
         "cognition.language.lexical_knowledge" => control_language_structure::lexical_knowledge::lookup(
             text(request,"word")?,request["partOfSpeech"].as_str(),request["context"].as_str().unwrap_or(""),
             request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),

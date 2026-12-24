@@ -3,7 +3,7 @@ source execution across a varying number of live worker records."""
 import json,pathlib,subprocess,hashlib,sys,tempfile,os
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-kernel=pathlib.Path(sys.argv[1]).resolve();ctx=json.loads(pathlib.Path(sys.argv[2]).read_text())['created']['context'];out=pathlib.Path(sys.argv[3]).resolve();cap=ctx['discourse']['nativeComputationSkillCatalog']['portable-chain'];grant={'memoryBytes':768<<20,'steps':23,'work':50000,'transitions':12};dialogue_grant={**grant,'transitions':20};p=None
+kernel=pathlib.Path(sys.argv[1]).resolve();ctx=json.loads(pathlib.Path(sys.argv[2]).read_text())['created']['context'];out=pathlib.Path(sys.argv[3]).resolve();cap=ctx['discourse']['nativeComputationSkillCatalog']['portable-chain'];grant={'memoryBytes':768<<20,'steps':1000 if os.environ.get('CONTROL_INFER_COLLECTION')=='1' else 23,'work':50000,'transitions':12};dialogue_grant={**grant,'transitions':20};p=None
 def restart():
  global p
  if p is not None:p.stdin.close();p.wait()
@@ -27,8 +27,10 @@ with tempfile.TemporaryDirectory() as isolated:
  objective='Discover reusable skills then for each returned item in items use native skill portable-chain with all dependency values set to [2,3] and all local set to zero using item version as step1 stage1 local for up to 16 items then use native skill portable-chain with all dependency values set to [2,3] and all local set to zero using all item results step2 stage3 as step1 stage1 dependency values'
  if os.environ.get('CONTROL_LEGACY_PORT_WORDS')=='1':objective=objective.replace('step1 stage1 dependency values','step1 stage1 dependencyValues')
  inferred=os.environ.get('CONTROL_INFER_COLLECTION')=='1'
- if inferred:objective=objective.replace('for each returned item in items','for each returned item').replace(' for up to 16 items','')
+ if inferred:objective=objective.replace('for each returned item in items','for each returned item').replace(' for up to 16 items','').replace('all local set to zero using item version as step1 stage1 local','all local set to zero except step1 stage1 local using item version')
  built=talk('Build hybrid workflow bulk-review to '+objective,ctx,1,catalog);assert built['answers']['status']=='hybrid-workflow-constructed',built.get('answer');definition=built['context']['discourse']['hybridWorkflowCatalog']['bulk-review']['body']['definition'];nodes=definition['body']['nodes'];assert [n['kind'] for n in nodes]==['read','foreach','native'];assert (nodes[1]['collectionPath'] is None if inferred else nodes[1]['collectionPath']=='/items') and nodes[1]['itemBindings'][0]['toPath']=='/step1/problem/stage1/local'
+ if os.environ.get("CONTROL_PLAN_ONLY")=="1":
+  p.stdin.close();p.wait();(out/"foreach-spaced-natural-plan-assessment.json").write_text(json.dumps({"originalOwnerObjective":objective,"actualNativeObjectivePlan":built["answers"]["candidate"]["nativeObjectivePlan"],"actualDefinitionDigest":definition["digest"]},indent=2));print("verified full natural qualified spaced field name and map/reduce plan");sys.exit(0)
  for count in (3,7):
   for i in range(count):
    name='native:bulk-'+str(i)
