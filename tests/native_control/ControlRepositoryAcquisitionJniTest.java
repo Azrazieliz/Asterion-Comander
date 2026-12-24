@@ -578,6 +578,28 @@ public final class ControlRepositoryAcquisitionJniTest {
         }
         String out=System.getenv("CONTROL_JNI_INTERFACE_REVISION_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("interface revision source output required");Files.writeString(java.nio.file.Path.of(out),outputs.toString());
     }
+    private static JSONObject featureFixture(String partition)throws Exception{
+        JSONArray rows=new JSONArray();int[] v={-2,-1,1,2};
+        for(int i=0;i<v.length;i++)for(int j=0;j<v.length;j++)rows.put(new JSONObject().put("groupId",partition+"-"+i+"-"+j)
+            .put("features",new JSONArray().put(v[i]).put(v[j])).put("labels",new JSONArray().put(v[i]>0?1:0).put(i==0&&j==0?-1:v[j]>0?1:0)));
+        return new JSONObject().put("sourceRoot","original-source-feature-"+partition).put("featureIdentity","original-two-feature-fixture")
+            .put("featureCount",2).put("labels",new JSONArray().put("left").put("right")).put("rows",rows);
+    }
+    private static void retainedNativeFeatureLearning(ControlCognitionRuntime runtime)throws Exception{
+        JSONObject request=new JSONObject().put("operation","cognition.induction.feature_fit").put("fit",featureFixture("fit")).put("selection",featureFixture("selection"))
+            .put("regularizations",new JSONArray().put(.01).put(.1)).put("grant",new JSONObject().put("classWork",1));
+        String id=runtime.submit(new JSONObject().put("objective","Acquire an original typed feature classifier from disjoint observed source groups").put("request",request));
+        JSONObject task=await(tasks(runtime),id),result=task.getJSONObject("result");
+        check("native-fit-candidate-selected".equals(result.optString("state"))&&result.getBoolean("actualNativeFit")&&!result.getBoolean("heldOpened")&&!result.getBoolean("successorActivated"),"Actual retained native source fitting did not produce an isolated selected model: "+result);
+        check(result.getJSONArray("selectionCandidates").length()==4,"Native fit did not independently compare both model families and regularizations");
+        JSONObject held=new JSONObject().put("operation","cognition.induction.feature_assess").put("model",result.getJSONObject("model")).put("held",featureFixture("held"));
+        String assessment=runtime.submit(new JSONObject().put("objective","Independently assess the exact acquired native candidate on original held source groups").put("request",held));
+        JSONObject assessed=await(tasks(runtime),assessment).getJSONObject("result");
+        check(assessed.getBoolean("actualNativeHeldAssessment")&&assessed.getBoolean("fitSelectionHeldGroupsDisjoint")&&!assessed.getBoolean("heldParametersUpdated")&&!assessed.getBoolean("successorActivated"),"Native assessment changed candidate or source scope");
+        check(assessed.getJSONObject("held").getDouble("macroRocAuc")==1.0&&assessed.getJSONObject("held").getInt("knownLabelPairs")==31,"Native held validation misclassified the independent behavioral fixture");
+        String output=System.getenv("CONTROL_JNI_NATIVE_FEATURE_LEARNING_OUTPUT");if(output==null)throw new IllegalArgumentException("native feature evidence output required");
+        Files.writeString(java.nio.file.Path.of(output),new JSONObject().put("fit",result).put("held",assessed).toString());
+    }
     private static String hashFile(java.nio.file.Path path)throws Exception{
         var digest=java.security.MessageDigest.getInstance("SHA-256");try(var in=Files.newInputStream(path)){byte[] buffer=new byte[65536];int read;while((read=in.read(buffer))>=0)if(read>0)digest.update(buffer,0,read);}
         return java.util.HexFormat.of().formatHex(digest.digest());
@@ -1564,6 +1586,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_SYSTEM_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY"))){completeSystemSourceWorkshop(runtime,"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY")),"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY")));System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural-language interconnected system contract and isolated Android source construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OWNED_MECHANISM_ONLY"))){retainedOwnedMechanism(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-driven acquisition and composition of original Control source mechanism"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INTERFACE_REVISION_ONLY"))){reviseActualRenderedInterfaces();System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native source revision from actual measured browser render evidence"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_NATIVE_FEATURE_LEARNING_ONLY"))){retainedNativeFeatureLearning(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original native typed feature learning and independent candidate assessment"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_COMPILER_FEEDBACK_ONLY"))){retainedCompilerFeedback(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","retained original compiler-feedback-driven source adaptation"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_RESOURCE_PIPELINE_ONLY"))){retainedResourceEffectPipeline(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native inferred concurrent resource effect pipeline source"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_LIFECYCLE_ONLY"))){retainedInventedLifecycle(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native original event lifecycle derivation, background durable worker source and independent event traces"));return;}

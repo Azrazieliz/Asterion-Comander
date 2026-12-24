@@ -3,6 +3,7 @@
 pub mod continuation;
 pub mod engineering;
 pub mod induction;
+pub mod feature_learning;
 pub mod acquisition;
 pub mod language;
 pub mod science;
@@ -38,6 +39,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.language.context_copy_edit"{return context_copy_edit::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.language."){return language::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.engineering."){return engineering::execute_cancelable(request,cancel);}
+    if matches!(op,"cognition.induction.feature_fit"|"cognition.induction.feature_assess"){return feature_learning::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.induction."){return induction::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.acquire."){return acquisition::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.science."){return science::execute_cancelable(request,cancel);}
