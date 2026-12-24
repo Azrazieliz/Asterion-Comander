@@ -1,0 +1,1973 @@
+{
+  "initialInterfaceRender": {
+    "actualChromiumRendered": true,
+    "androidDeviceExecuted": false,
+    "developerAuthoredHeldSha256": "aa20b00e236124c51514e8a33866490e1ef80e0e62d2efd082709fdf51ea4fbe",
+    "results": [
+      {
+        "actualAsyncComputationObserved": true,
+        "actualChromiumRendered": true,
+        "desktop": {
+          "contrastRatio": 9.073333036344966,
+          "controls": [
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 314
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 63
+            },
+            {
+              "height": 44,
+              "id": "Remove publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove unpack",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove fetch-manifest",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove verify-hash",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove index",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove cache",
+              "width": 88
+            },
+            {
+              "height": 46,
+              "id": "left",
+              "width": 385
+            },
+            {
+              "height": 46,
+              "id": "relation-type",
+              "width": 385
+            },
+            {
+              "height": 46,
+              "id": "right",
+              "width": 385
+            },
+            {
+              "height": 44,
+              "id": "add-relation",
+              "width": 385
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship fetch-manifest verify-hash",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship verify-hash unpack",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship unpack index",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship index publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship cache publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 139
+            }
+          ],
+          "documentWidth": 1280,
+          "heading": "Deployment steps planning",
+          "labels": true,
+          "layout": "persistent-split-workspace",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 58, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 900,
+            "width": 1280
+          }
+        },
+        "feasibleIndependentCase": "deployment-realistic-shared-prerequisites",
+        "infeasibleIndependentCase": "deployment-three-node-cycle",
+        "initial": {
+          "contrastRatio": 9.073333036344966,
+          "controls": [
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 314
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 63
+            },
+            {
+              "height": 46,
+              "id": "left",
+              "width": 385
+            },
+            {
+              "height": 46,
+              "id": "relation-type",
+              "width": 385
+            },
+            {
+              "height": 46,
+              "id": "right",
+              "width": 385
+            },
+            {
+              "height": 44,
+              "id": "add-relation",
+              "width": 385
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 139
+            }
+          ],
+          "documentWidth": 1280,
+          "heading": "Deployment steps planning",
+          "labels": true,
+          "layout": "persistent-split-workspace",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 58, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 900,
+            "width": 1280
+          }
+        },
+        "layout": "persistent-split-workspace",
+        "mechanismDigest": "b09fdeb41c760647024e9a253ea0738604ef84e7fa0cfde948374c430d6c80cc",
+        "mobile": {
+          "contrastRatio": 9.073333036344966,
+          "controls": [
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 255
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 63
+            },
+            {
+              "height": 44,
+              "id": "Remove publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove unpack",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove fetch-manifest",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove verify-hash",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove index",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove cache",
+              "width": 88
+            },
+            {
+              "height": 46,
+              "id": "left",
+              "width": 326
+            },
+            {
+              "height": 46,
+              "id": "relation-type",
+              "width": 326
+            },
+            {
+              "height": 46,
+              "id": "right",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "add-relation",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship fetch-manifest verify-hash",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship verify-hash unpack",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship unpack index",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship index publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship cache publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 139
+            }
+          ],
+          "documentWidth": 390,
+          "heading": "Deployment steps planning",
+          "labels": true,
+          "layout": "persistent-split-workspace",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 58, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": false,
+          "smallControls": [],
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        "mobileAfterSolve": {
+          "contrastRatio": 9.073333036344966,
+          "controls": [
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 255
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 63
+            },
+            {
+              "height": 44,
+              "id": "Remove publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove unpack",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove fetch-manifest",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove verify-hash",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove index",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove cache",
+              "width": 88
+            },
+            {
+              "height": 46,
+              "id": "left",
+              "width": 326
+            },
+            {
+              "height": 46,
+              "id": "relation-type",
+              "width": 326
+            },
+            {
+              "height": 46,
+              "id": "right",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "add-relation",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship fetch-manifest verify-hash",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship verify-hash unpack",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship unpack index",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship index publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship cache publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 139
+            }
+          ],
+          "documentWidth": 390,
+          "heading": "Deployment steps planning",
+          "labels": true,
+          "layout": "persistent-split-workspace",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 58, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        "persistenceObserved": true,
+        "screenshots": {
+          "desktop": {
+            "path": "b09fdeb41c76-desktop.png",
+            "sha256": "e26d79f12077fd969093fb6b504d1d12d5ad2adb6af7db3f93573d6ab53c1b14"
+          },
+          "mobile": {
+            "path": "b09fdeb41c76-mobile.png",
+            "sha256": "41d139b9015c9e898661b8a4cacce39a000fb586a2762dcaa87ebc94d0cbee95"
+          }
+        },
+        "sourcePins": {
+          "Mechanismb09fdeb41c76.java": "1ccfa8907f856c630ca4309aa873dca3d3aabd84c9802e66decbb95cf42426a1",
+          "index.html": "50056b4f01cc24e3043e658c0c877c171565f124043721dc24b6a324a05c8908",
+          "interface.css": "baa6fe0e84ee7ea38ad5940344c66266cff4a57c5d6f922b06f02fe2dffe67bf",
+          "interface.js": "400054303d3d0f38360025290f44b601d14995880aa51a9ebbe2e134a92b8b9e",
+          "mechanism-worker.js": "684372335170696c06b604df1db31cbdba7f3d569fcd0287716bc2146e2426d6",
+          "mechanism.js": "e8b7566405b251030a6925a129e333b1fb6cae8ecde4cf5be1c0fea358ecd742",
+          "mechanism.py": "8d9e159b11160c6c27d2d4a6c6dc87e3bc55f618cfa62e04e7892047b99b11a5"
+        },
+        "title": "Deployment steps planning"
+      },
+      {
+        "actualAsyncComputationObserved": true,
+        "actualChromiumRendered": true,
+        "desktop": {
+          "contrastRatio": 8.20151974501326,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define region",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 46,
+              "id": "left",
+              "width": 688
+            },
+            {
+              "height": 46,
+              "id": "relation-type",
+              "width": 688
+            },
+            {
+              "height": 46,
+              "id": "right",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "add-relation",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship north east",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship east south",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship south west",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship west central",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship central north",
+              "width": 88
+            },
+            {
+              "height": 66,
+              "id": "solve",
+              "width": 164
+            }
+          ],
+          "documentWidth": 1280,
+          "heading": "Region allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 69, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 900,
+            "width": 1280
+          }
+        },
+        "feasibleIndependentCase": "color-odd-cycle-three-colors",
+        "infeasibleIndependentCase": "color-odd-cycle-two-colors",
+        "initial": {
+          "contrastRatio": 8.20151974501326,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define region",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "member-domain",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 688
+            },
+            {
+              "height": 66,
+              "id": "solve",
+              "width": 164
+            }
+          ],
+          "documentWidth": 1280,
+          "heading": "Region allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 69, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 900,
+            "width": 1280
+          }
+        },
+        "layout": "focused-stages-plus-result",
+        "mechanismDigest": "3d2d29f5b213cc3fb3f632d1ee36b975e223391ca4f00cf4ed76239ddcc9e020",
+        "mobile": {
+          "contrastRatio": 8.20151974501326,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define region",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "member-domain",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "Remove north",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove east",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove south",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove west",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove central",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 189
+            }
+          ],
+          "documentWidth": 390,
+          "heading": "Region allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 69, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": false,
+          "smallControls": [],
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        "mobileAfterSolve": {
+          "contrastRatio": 8.20151974501326,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define region",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "member-domain",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "Remove north",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove east",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove south",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove west",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove central",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 189
+            }
+          ],
+          "documentWidth": 390,
+          "heading": "Region allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 69, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        "persistenceObserved": true,
+        "screenshots": {
+          "desktop": {
+            "path": "3d2d29f5b213-desktop.png",
+            "sha256": "099c751575c5a16a94cfa23365f22ed471c6b891d249e9fbbc531faac8bc5a4a"
+          },
+          "mobile": {
+            "path": "3d2d29f5b213-mobile.png",
+            "sha256": "06e09ed4919ddc0e327c7f43b1f6bfdd6bf6d30ce2f16f6d985ecab3895e6424"
+          }
+        },
+        "sourcePins": {
+          "Mechanism3d2d29f5b213.java": "54b42c7a4766010a0c1202d4d7dd83b10a61c76a0fc4eb7e7e96a846229604fd",
+          "index.html": "cf9463912166eb32d17ce2acf341806fbf9367fa67b0f79d0da5877207b4958d",
+          "interface.css": "014519e94f19168826a560411e55e3ab6a8abd6b12f5a2627896da6b9b7c0f96",
+          "interface.js": "5837de6e8a77449c1fc73a2c3f08ddb314c092c5acec728ad419318e0f89e9e1",
+          "mechanism-worker.js": "684372335170696c06b604df1db31cbdba7f3d569fcd0287716bc2146e2426d6",
+          "mechanism.js": "cc7a2afbe31cab81729263459931d8cba2424615eb7295f635def699b8ee3220",
+          "mechanism.py": "43c5072a3b9211e41dfd6bba35d3ca5a7d338565f6b6fb853215ca80161f5149"
+        },
+        "title": "Region allocation"
+      }
+    ],
+    "schema": "asterion.control.interface-render-assessment/1",
+    "sourceWorkSha256": "0b65bba6bd388ab793d995939a90566992e4b3cea52df78164b1a63ff9b472dc",
+    "userFacingQualityEstablished": false
+  },
+  "limitations": {
+    "actualBrowserRendered": true,
+    "actualNativeGeneratedSourceAndRenderRevision": true,
+    "androidDeviceExecuted": false,
+    "completeProductQualified": false,
+    "generalEngineeringQualified": false,
+    "generalVisualQualified": false,
+    "genericSearchAndInterfaceRulesManuallyImplemented": true,
+    "originalSourcePredicateAcquiredNotInvented": true,
+    "publicationOfGeneratedApplicationsAuthorized": false
+  },
+  "nativeFullTests": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 190
+  },
+  "nativeMeasuredRevision": {
+    "actualChromiumRendered": true,
+    "androidDeviceExecuted": false,
+    "developerAuthoredHeldSha256": "aa20b00e236124c51514e8a33866490e1ef80e0e62d2efd082709fdf51ea4fbe",
+    "results": [
+      {
+        "actualAsyncComputationObserved": true,
+        "actualChromiumRendered": true,
+        "desktop": {
+          "contrastRatio": 9.073333036344966,
+          "controls": [
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 314
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 63
+            },
+            {
+              "height": 44,
+              "id": "Remove publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove unpack",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove fetch-manifest",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove verify-hash",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove index",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove cache",
+              "width": 88
+            },
+            {
+              "height": 46,
+              "id": "left",
+              "width": 385
+            },
+            {
+              "height": 46,
+              "id": "relation-type",
+              "width": 385
+            },
+            {
+              "height": 46,
+              "id": "right",
+              "width": 385
+            },
+            {
+              "height": 44,
+              "id": "add-relation",
+              "width": 385
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship fetch-manifest verify-hash",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship verify-hash unpack",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship unpack index",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship index publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship cache publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 139
+            }
+          ],
+          "documentWidth": 1280,
+          "heading": "Deployment steps planning",
+          "labels": true,
+          "layout": "persistent-split-workspace",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 58, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 900,
+            "width": 1280
+          }
+        },
+        "feasibleIndependentCase": "deployment-realistic-shared-prerequisites",
+        "infeasibleIndependentCase": "deployment-three-node-cycle",
+        "initial": {
+          "contrastRatio": 9.073333036344966,
+          "controls": [
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 314
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 63
+            },
+            {
+              "height": 46,
+              "id": "left",
+              "width": 385
+            },
+            {
+              "height": 46,
+              "id": "relation-type",
+              "width": 385
+            },
+            {
+              "height": 46,
+              "id": "right",
+              "width": 385
+            },
+            {
+              "height": 44,
+              "id": "add-relation",
+              "width": 385
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 139
+            }
+          ],
+          "documentWidth": 1280,
+          "heading": "Deployment steps planning",
+          "labels": true,
+          "layout": "persistent-split-workspace",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 58, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 900,
+            "width": 1280
+          }
+        },
+        "layout": "persistent-split-workspace",
+        "mechanismDigest": "b09fdeb41c760647024e9a253ea0738604ef84e7fa0cfde948374c430d6c80cc",
+        "mobile": {
+          "contrastRatio": 9.073333036344966,
+          "controls": [
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 255
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 63
+            },
+            {
+              "height": 44,
+              "id": "Remove publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove unpack",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove fetch-manifest",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove verify-hash",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove index",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove cache",
+              "width": 88
+            },
+            {
+              "height": 46,
+              "id": "left",
+              "width": 326
+            },
+            {
+              "height": 46,
+              "id": "relation-type",
+              "width": 326
+            },
+            {
+              "height": 46,
+              "id": "right",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "add-relation",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship fetch-manifest verify-hash",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship verify-hash unpack",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship unpack index",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship index publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship cache publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 340
+            }
+          ],
+          "documentWidth": 390,
+          "heading": "Deployment steps planning",
+          "labels": true,
+          "layout": "persistent-split-workspace",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 58, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        "mobileAfterSolve": {
+          "contrastRatio": 9.073333036344966,
+          "controls": [
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 255
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 63
+            },
+            {
+              "height": 44,
+              "id": "Remove publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove unpack",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove fetch-manifest",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove verify-hash",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove index",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove cache",
+              "width": 88
+            },
+            {
+              "height": 46,
+              "id": "left",
+              "width": 326
+            },
+            {
+              "height": 46,
+              "id": "relation-type",
+              "width": 326
+            },
+            {
+              "height": 46,
+              "id": "right",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "add-relation",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship fetch-manifest verify-hash",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship verify-hash unpack",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship unpack index",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship index publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship cache publish",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 340
+            }
+          ],
+          "documentWidth": 390,
+          "heading": "Deployment steps planning",
+          "labels": true,
+          "layout": "persistent-split-workspace",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 58, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        "persistenceObserved": true,
+        "screenshots": {
+          "desktop": {
+            "path": "b09fdeb41c76-desktop.png",
+            "sha256": "e26d79f12077fd969093fb6b504d1d12d5ad2adb6af7db3f93573d6ab53c1b14"
+          },
+          "mobile": {
+            "path": "b09fdeb41c76-mobile.png",
+            "sha256": "b522ba56970eb37c5fefe5d5eea8f2665acfc272ff712304119ede05b7b0eaad"
+          }
+        },
+        "sourcePins": {
+          "Mechanismb09fdeb41c76.java": "1ccfa8907f856c630ca4309aa873dca3d3aabd84c9802e66decbb95cf42426a1",
+          "index.html": "50056b4f01cc24e3043e658c0c877c171565f124043721dc24b6a324a05c8908",
+          "interface.css": "58ca3413aa7213bdf4e7f4dfe2f461f67825824327a8be26dfaed5f176296c03",
+          "interface.js": "400054303d3d0f38360025290f44b601d14995880aa51a9ebbe2e134a92b8b9e",
+          "mechanism-worker.js": "684372335170696c06b604df1db31cbdba7f3d569fcd0287716bc2146e2426d6",
+          "mechanism.js": "e8b7566405b251030a6925a129e333b1fb6cae8ecde4cf5be1c0fea358ecd742",
+          "mechanism.py": "8d9e159b11160c6c27d2d4a6c6dc87e3bc55f618cfa62e04e7892047b99b11a5"
+        },
+        "title": "Deployment steps planning"
+      },
+      {
+        "actualAsyncComputationObserved": true,
+        "actualChromiumRendered": true,
+        "desktop": {
+          "contrastRatio": 8.20151974501326,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define region",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 46,
+              "id": "left",
+              "width": 688
+            },
+            {
+              "height": 46,
+              "id": "relation-type",
+              "width": 688
+            },
+            {
+              "height": 46,
+              "id": "right",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "add-relation",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship north east",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship east south",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship south west",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship west central",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove relationship central north",
+              "width": 88
+            },
+            {
+              "height": 66,
+              "id": "solve",
+              "width": 164
+            }
+          ],
+          "documentWidth": 1280,
+          "heading": "Region allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 69, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 900,
+            "width": 1280
+          }
+        },
+        "feasibleIndependentCase": "color-odd-cycle-three-colors",
+        "infeasibleIndependentCase": "color-odd-cycle-two-colors",
+        "initial": {
+          "contrastRatio": 8.20151974501326,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define region",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "member-domain",
+              "width": 688
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 688
+            },
+            {
+              "height": 66,
+              "id": "solve",
+              "width": 164
+            }
+          ],
+          "documentWidth": 1280,
+          "heading": "Region allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 69, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 900,
+            "width": 1280
+          }
+        },
+        "layout": "focused-stages-plus-result",
+        "mechanismDigest": "3d2d29f5b213cc3fb3f632d1ee36b975e223391ca4f00cf4ed76239ddcc9e020",
+        "mobile": {
+          "contrastRatio": 8.20151974501326,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define region",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "member-domain",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "Remove north",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove east",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove south",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove west",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove central",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 340
+            }
+          ],
+          "documentWidth": 390,
+          "heading": "Region allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 69, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        "mobileAfterSolve": {
+          "contrastRatio": 8.20151974501326,
+          "controls": [
+            {
+              "height": 44,
+              "id": "Define region",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "Relationships",
+              "width": 140
+            },
+            {
+              "height": 44,
+              "id": "member-name",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "member-domain",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "add-member",
+              "width": 326
+            },
+            {
+              "height": 44,
+              "id": "Remove north",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove east",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove south",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove west",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "Remove central",
+              "width": 88
+            },
+            {
+              "height": 44,
+              "id": "solve",
+              "width": 340
+            }
+          ],
+          "documentWidth": 390,
+          "heading": "Region allocation",
+          "labels": true,
+          "layout": "focused-stages-plus-result",
+          "overflowPx": 0,
+          "primaryBackground": "rgb(40, 69, 175)",
+          "primaryColor": "rgb(255, 255, 255)",
+          "primaryVisibleInitial": true,
+          "smallControls": [],
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        "persistenceObserved": true,
+        "screenshots": {
+          "desktop": {
+            "path": "3d2d29f5b213-desktop.png",
+            "sha256": "099c751575c5a16a94cfa23365f22ed471c6b891d249e9fbbc531faac8bc5a4a"
+          },
+          "mobile": {
+            "path": "3d2d29f5b213-mobile.png",
+            "sha256": "06b1014077a14d2afbb85129cbff92bf42579f78fc473adca3343102980b0aab"
+          }
+        },
+        "sourcePins": {
+          "Mechanism3d2d29f5b213.java": "54b42c7a4766010a0c1202d4d7dd83b10a61c76a0fc4eb7e7e96a846229604fd",
+          "index.html": "cf9463912166eb32d17ce2acf341806fbf9367fa67b0f79d0da5877207b4958d",
+          "interface.css": "fb3453bc709a90753d7e55a4af7dcf9ee4010848484b883d45f5e948943328fe",
+          "interface.js": "5837de6e8a77449c1fc73a2c3f08ddb314c092c5acec728ad419318e0f89e9e1",
+          "mechanism-worker.js": "684372335170696c06b604df1db31cbdba7f3d569fcd0287716bc2146e2426d6",
+          "mechanism.js": "cc7a2afbe31cab81729263459931d8cba2424615eb7295f635def699b8ee3220",
+          "mechanism.py": "43c5072a3b9211e41dfd6bba35d3ca5a7d338565f6b6fb853215ca80161f5149"
+        },
+        "title": "Region allocation"
+      }
+    ],
+    "schema": "asterion.control.interface-render-assessment/1",
+    "sourceWorkSha256": "0af3a10e936de45272328e6634978634252b9e93de5e2bc1fb9199f97aa5812c",
+    "userFacingQualityEstablished": false
+  },
+  "nativeMeasuredRevisionJni": {
+    "checks": 8,
+    "sourcesUnchanged": true
+  },
+  "ownedVisualAndroidSourceCompiler": {
+    "compiledSource": true,
+    "compilerReceiptSha256": "7d7457ba2002c42c60a989faf4483517ca7346741c6bc728877df49a9941d278",
+    "installed": false,
+    "signed": false,
+    "sourceTreeSha256": "b8af5bff2eb1581e062fe32160210b381be65018c0d96010f548b4ba6d9bcb7d"
+  },
+  "ownedVisualJavaJni": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "checks": 32,
+    "exactOriginalHeldPhotos": 6,
+    "generalVisualQualified": false,
+    "ok": true
+  },
+  "ownedVisualNative": {
+    "actualNativeEmbeddingParity": true,
+    "actualNativePrototypeTop1Parity": true,
+    "androidDeviceExecuted": false,
+    "exactOriginalHeldPhotos": 1000,
+    "externalModel": false,
+    "generalVisualQualified": false,
+    "heldRanking": {
+      "captionToPhoto": {
+        "candidateCount": 10,
+        "examples": 1000,
+        "mrr": 0.5373742063492062,
+        "top1": 340,
+        "top3": 653
+      },
+      "photoToCaption": {
+        "candidateCount": 10,
+        "examples": 1000,
+        "mrr": 0.5388742063492057,
+        "top1": 336,
+        "top3": 657
+      }
+    },
+    "maxAbsoluteEmbeddingDifference": 7.152557373046875e-07,
+    "originalFittedModelSha256": "2a6f509fa66a3b62e22fc0acbb26d2d75963411e6f73eb15cdeb6cd9916bf703",
+    "schema": "asterion.control.owned-visual-narrative-runtime-parity/1",
+    "sourceManifestSha256": "4d13fba874f74bb7dcd1fb270aab3a7c3b3c20f06c62a6c737c890e0f04e95ab"
+  },
+  "schema": "asterion.control.independent-engineering-visual-evidence/1",
+  "sourceAcquiredMechanism": {
+    "androidDeviceExecuted": false,
+    "developerAuthoredHeldSha256": "1e095eb124d9d9e47fa2e26e37f2f8f4de794a955221b09c9fdfeea12f47c011",
+    "generalEngineeringQualified": false,
+    "hostExecutionObserved": true,
+    "independentApplicationQualityEstablished": false,
+    "results": [
+      {
+        "autoCases": 10,
+        "checks": [
+          {
+            "id": "099cde849ae6a766c472afe1d42eb216fa09dde84f3dcc18ee038fddac1011b4",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "5e5cfc693c09c444c7688a626b75a6865245d9d3d21c15a9d8426f6686ff9901",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "0e21b652795d368ea0c2bcb7dd18824fd976a3de0b3097e8b7bfd97b92ca3157",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "7ead896f6ea04671616e42344ee61ff47d66f795a3217412a3a90a1fffcbe1e8",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "eceb239444b664bb11255a44c0781d0362b4325cb990a8269640d853dc59dcd3",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "f792aa414f56885c39525702920801f51055c89bf93c30b9024846080beeffa5",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "0e3782abf49b74099bef794c3eef87a47babaac4358de22a44ff1552d415bd29",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "d6ec9688cfd573b1eb48dea98ff78e9416dc31918ff5df4955815994fc323103",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "a6deefb27f01c7495279adbd23366c5dc6119d078a4fe6bf53898214d7d366b5",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "49b8fddeb7ef4e967b6519647770c745c38d70fee3d216a233998f156973851d",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "asymmetric-number-accepts-integer",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "inverse-number-is-not-integer",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "multiple-source-constraints-on-one-variable",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "incompatible-source-constraint-intersection",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "unknown-source-relation-endpoint",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "unfamiliar-exact-string-and-wildcard",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          }
+        ],
+        "domainMode": "explicit-domains",
+        "independentCases": 6,
+        "javaCompiled": true,
+        "mechanismDigest": "55b3fb8b390fbc1a1f5714d787e8ddf9f0247ef76a9bb54eb6397012d2c72590",
+        "originalObjective": "Assign every task an allowed type. Each task's expected type must be compatible with its assigned type. Return a valid assignment or report that none exists.",
+        "pythonCompiled": true,
+        "sourcePins": {
+          "Mechanism55b3fb8b390f.java": "25641de80e57ed910586d89a869f9d8a8dcd41440ad81a2c6dd7e0fc298fdd9a",
+          "mechanism.py": "aee170f18acf47e53956ced752d8f8158320bca91ee042ecbc918e58050b371f"
+        }
+      }
+    ],
+    "schema": "asterion.control.cross-language-mechanism-host-assessment/1",
+    "sourceWorkSha256": "0cbb7573f0375cfcee1b5c8bce6eaa74e76b2ebe6bf2c50af929c4a3ab5fab15"
+  },
+  "sourceAcquiredMechanismJni": {
+    "checks": 12,
+    "scope": "actual retained work, native source composition, independent host test execution",
+    "sourcesUnchanged": true
+  },
+  "sourceAnaloguePrototypeAssessment": {
+    "externalModel": false,
+    "fitOnly": true,
+    "fittedModelSha256": "2a6f509fa66a3b62e22fc0acbb26d2d75963411e6f73eb15cdeb6cd9916bf703",
+    "generalVisualQualified": false,
+    "heldOpenedAfterSelectionFrozen": true,
+    "heldParametersUpdated": false,
+    "heldPhotos": 1000,
+    "metrics": {
+      "baselineKnownClassIntersection": 0.195,
+      "baselineKnownPositiveJaccard": 0.038106530737064825,
+      "baselineNarrativeContentJaccard": 0.04655724344060973,
+      "quantizedTop1Agreement": 0.958,
+      "retrievedKnownClassIntersection": 0.374,
+      "retrievedKnownPositiveJaccard": 0.09428145767115602,
+      "retrievedNarrativeContentJaccard": 0.08737690608441531
+    },
+    "originalNarrativesSource": "https://google.github.io/localized-narratives/index.html",
+    "packedVectorsSha256": "499241c5a932771287711eb5e06803ff0f479b9f10920e085770345ea66d2908",
+    "prototypeCount": 2048,
+    "prototypeMetadataSha256": "3eb000521cc048b6c0e9224671f38dd67dfbbcfdeb304ffc072935849228ec8d",
+    "qualifiedAsSourceAnalogueRanking": true,
+    "quantization": "round(unit_embedding*127)",
+    "retrievedNarrativesAssertedAsCurrentSceneTruth": false,
+    "schema": "asterion.control.owned-visual-narrative-prototype-bank/1",
+    "sourceCaptionSha256": "01c5eb64af111c546c8b0fec7ea1fee7f74ea9c0449c493e49c0bb749c2d618a",
+    "sourceManifestSha256": "4d13fba874f74bb7dcd1fb270aab3a7c3b3c20f06c62a6c737c890e0f04e95ab",
+    "vectorDimensions": 96
+  },
+  "sourceMechanismAndInterfaceCommit": "4f03ef31305e1080440948a77a6dd8d3eb8a93ec",
+  "sourceMechanismAndInterfaceTree": "31eab2bfb5c51dad56621c03b9dfc0cf696f5989",
+  "strategyCrossLanguage": {
+    "androidDeviceExecuted": false,
+    "developerAuthoredHeldSha256": "aa20b00e236124c51514e8a33866490e1ef80e0e62d2efd082709fdf51ea4fbe",
+    "generalEngineeringQualified": false,
+    "hostExecutionObserved": true,
+    "independentApplicationQualityEstablished": false,
+    "results": [
+      {
+        "autoCases": 10,
+        "checks": [
+          {
+            "id": "2afdcf04f6f7e03887469f7772be68d75d4c3a1b68d740d48a4eb0718d046aae",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "24cc839bc443961e09aa3c06430a65f0954d5bc492644001aa4fa10730ba5207",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "bde01c121c428c4b97d260c6421d5464bd76861c77d9d5b0515e8b97db911532",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "c756862d2e74312c10af104c4b35e5779ad60d7a8a89874e6ab2ffc58ae459b0",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "2edd82673d49cd703038154769dbafed68a9d1a3816491df7d72004f0ba2fc62",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "319453e0bf8ff59495442df9393c16ee869f17c2d29b54dbf624bb75e6cc90e1",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "5ddee5f807f0447dcf5d97646ca3614ba14ef2ed75fd977eaa5754b0ac7ff069",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "77b3ef03015cab85384fa297dc498291cfb4dc536a0177fc541f9b075b1d3a0e",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "28d59739f83fc75dc4b84f356852ce05b32a98a091d5d58d1747385527c9221b",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "08a9f7d2979ecf2f5f26e4118720a6d92579a4b81c1b71a3187957082c29bde1",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "deployment-realistic-shared-prerequisites",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "deployment-three-node-cycle",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "deployment-numeric-order-beyond-single-digit",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "deployment-invalid-reference",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "deployment-repeated-identity",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          }
+        ],
+        "domainMode": "positional",
+        "independentCases": 5,
+        "javaCompiled": true,
+        "mechanismDigest": "b09fdeb41c760647024e9a253ea0738604ef84e7fa0cfde948374c430d6c80cc",
+        "originalObjective": "Arrange all deployment steps so each prerequisite appears before its dependent. Return a valid order or report that none exists.",
+        "pythonCompiled": true,
+        "sourcePins": {
+          "Mechanismb09fdeb41c76.java": "1ccfa8907f856c630ca4309aa873dca3d3aabd84c9802e66decbb95cf42426a1",
+          "mechanism.py": "8d9e159b11160c6c27d2d4a6c6dc87e3bc55f618cfa62e04e7892047b99b11a5"
+        }
+      },
+      {
+        "autoCases": 10,
+        "checks": [
+          {
+            "id": "e7799052f6e649c9538ca03456f406e205a3d6bebe4d13c82f31ef0de952a746",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "bd2b5fcf0d10de0eb9a912f63cd918e516199f2b15915535fc35f9fd36750a26",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "1a4dc8acc4735526dc51699e9e5e2e68fbe3e6a933a23be1961b97397214d5d8",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "294eed4dc278a0cf0798a0f5bbe5fd23ddfa0a4b4913b0e392dab513d117a695",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "7ac956184ad54e865c04077c9e654043128801d3cc7cad20f74a53445c6d4083",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "082803efa8d3a0538bbcace8ebce8fd6e9f5cd55c83c2f59b9838b9963b3ad83",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "066f53b25865462a53ec321f656cf4fb718faa3a9e8bce179f0d01b0a6fa7105",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "52b0dcaa4a10cd0987233b9b37b8730884554b5a7d90710b9dc69c96a0b5a305",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "dc2053440853a61c2074addd7376c9a030ae04372973da301d264d1e9313427e",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "6f256e2635880a53affac1a9e68e8a5db19085e94b77f243c7889b24f885d779",
+            "independentlyAuthored": false,
+            "javaPassed": true,
+            "nativeWorkPassed": false,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "color-odd-cycle-two-colors",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "color-odd-cycle-three-colors",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "color-conflicting-preassigned-neighbors",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "color-disconnected-restricted-regions",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          },
+          {
+            "id": "color-invalid-reference",
+            "independentlyAuthored": true,
+            "javaPassed": true,
+            "nativeWorkPassed": true,
+            "pythonPassed": true,
+            "sourceOutputsAgree": true
+          }
+        ],
+        "domainMode": "explicit-domains",
+        "independentCases": 5,
+        "javaCompiled": true,
+        "mechanismDigest": "3d2d29f5b213cc3fb3f632d1ee36b975e223391ca4f00cf4ed76239ddcc9e020",
+        "originalObjective": "Assign every region an allowed color. Adjacent regions must have different colors. Return a valid assignment or report that none exists.",
+        "pythonCompiled": true,
+        "sourcePins": {
+          "Mechanism3d2d29f5b213.java": "54b42c7a4766010a0c1202d4d7dd83b10a61c76a0fc4eb7e7e96a846229604fd",
+          "mechanism.py": "43c5072a3b9211e41dfd6bba35d3ca5a7d338565f6b6fb853215ca80161f5149"
+        }
+      }
+    ],
+    "schema": "asterion.control.cross-language-mechanism-host-assessment/1",
+    "sourceWorkSha256": "cf42874e66c334f591eda8afcdc70b25a1cb53abcec097ff314513759afffa46"
+  },
+  "visualTestedSourceCommit": "0b1451eedd3f04d97c99f8574bcc7cb5c4141346",
+  "visualTestedSourceTree": "5fd3abd85b7020085a046d3c9f8abb1228c85d0c"
+}

@@ -10,6 +10,7 @@ pub mod semantic;
 pub mod planning;
 pub mod workspace;
 pub mod vision;
+pub mod vision_narrative;
 
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
@@ -26,6 +27,8 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
             "independentRetentionAuthority":"existing host cognition and task stores"}));
     }
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
+    if op=="cognition.vision.narrative_rank"{return vision_narrative::execute_cancelable(request,cancel);}
+    if op=="cognition.vision.source_analogues"{return vision_narrative::analogue_query(request,cancel);}
     if op.starts_with("cognition.vision."){return vision::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.language."){return language::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.engineering."){return engineering::execute_cancelable(request,cancel);}

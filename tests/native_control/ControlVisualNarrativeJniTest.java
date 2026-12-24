@@ -1,0 +1,26 @@
+package com.asterion.control;
+import org.json.*;
+import java.nio.file.*;
+import java.util.Arrays;
+public final class ControlVisualNarrativeJniTest{
+ static int checks=0;
+ static void check(boolean yes,String message){checks++;if(!yes)throw new AssertionError(message);}
+ public static void main(String[] args)throws Exception{
+  JSONArray data=new JSONArray(Files.readString(Path.of(args[0])));
+  for(int i=0;i<data.length();i++){
+   JSONObject c=data.getJSONObject(i);JSONArray raw=c.getJSONArray("rgb96");byte[] rgb=new byte[raw.length()];
+   for(int j=0;j<rgb.length;j++)rgb[j]=(byte)raw.getInt(j);
+   check(Arrays.equals(rgb,ControlVisualNarrativeEvidence.raster(96,96,rgb,()->false)),"exact source raster extent changed");
+   JSONObject analogue=ControlVisualNarrativeEvidence.inspect(96,96,rgb,"Describe the relevant visual relationships and meaning",()->false);
+   check(analogue.getInt("allPrototypeCount")==2048&&analogue.getJSONArray("sourceAnalogueCandidates").getJSONObject(0).getString("sourceImageId").equals(c.getString("expectedAnalogueSourceId")),"Actual Java visual path did not retrieve the source analogue");
+   check(analogue.getBoolean("objectiveComparedSeparately")&&!analogue.getBoolean("visualDescriptionVerified")&&!analogue.getBoolean("generalVisualQualified"),"Analogue evidence was treated as verified scene truth");
+   JSONObject result=NativeControlKernel.call(new JSONObject().put("operation","cognition.vision.narrative_rank").put("rgb96",raw).put("narrativeCandidates",c.getJSONArray("candidates")).put("grant",new JSONObject().put("memoryBytes",64L<<20)));
+   check(result.getJSONArray("rankedNarratives").getJSONObject(0).getInt("candidateIndex")==c.getInt("expectedTopNarrativeIndex"),"Actual JNI supplied narrative ranking differs from original source-trained model");
+   check(!result.getBoolean("externalModel")&&!result.getBoolean("visualDescriptionVerified"),"Visual qualification scope lost");
+  }
+  byte[] letterboxed=ControlVisualNarrativeEvidence.raster(2,1,new byte[]{0,0,0,(byte)255,(byte)255,(byte)255},()->false);
+  check((letterboxed[0]&255)==128&&(letterboxed[(24*96)*3]&255)==0,"neutral original raster padding not preserved");
+  boolean stopped=false;try{ControlVisualNarrativeEvidence.raster(1,1,new byte[]{1,2,3},()->true);}catch(InterruptedException expected){stopped=true;}check(stopped,"cancellation ignored");
+  System.out.println(new JSONObject().put("checks",checks).put("exactOriginalHeldPhotos",data.length()).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("generalVisualQualified",false).put("ok",true));
+ }
+}

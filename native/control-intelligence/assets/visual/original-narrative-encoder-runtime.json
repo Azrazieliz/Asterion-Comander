@@ -1,0 +1,158 @@
+{
+  "architecture": [
+    [
+      2,
+      12
+    ],
+    [
+      2,
+      20
+    ],
+    [
+      2,
+      32
+    ],
+    [
+      1,
+      48
+    ],
+    [
+      1,
+      48
+    ]
+  ],
+  "assessmentSha256": "08e071dd57aadbd5d810cb1718aff8b59080c3b433be719e1c7cd298f65ef648",
+  "embedding": 96,
+  "externalModel": false,
+  "groundedGeneralMeaningEstablished": false,
+  "originalFittedModelSha256": "2a6f509fa66a3b62e22fc0acbb26d2d75963411e6f73eb15cdeb6cd9916bf703",
+  "packedModelSha256": "a1651f0574ee6cfca0c3a1a472051d0a56f55d96ad98768d07ee592a9337116b",
+  "preprocessing": "RGB letterbox 96 square, bilinear; neutral 128 padding; normalize to [-1,1]",
+  "rasterSide": 96,
+  "schema": "asterion.control.owned-visual-narrative-runtime/1",
+  "sourceManifestSha256": "4d13fba874f74bb7dcd1fb270aab3a7c3b3c20f06c62a6c737c890e0f04e95ab",
+  "tensors": {
+    "b0": {
+      "bytes": 48,
+      "offsetBytes": 1296,
+      "sha256": "f201d4aad8bef3e4fa5bd5fc8d6d36b04bdcd361f3fdde6085d65f0a1dd278b6",
+      "shape": [
+        12
+      ]
+    },
+    "b1": {
+      "bytes": 80,
+      "offsetBytes": 9984,
+      "sha256": "d7100da70b8c00fec5770eae2ed0eac16c1dc17bb58c521cbba743846673e79f",
+      "shape": [
+        20
+      ]
+    },
+    "b2": {
+      "bytes": 128,
+      "offsetBytes": 33104,
+      "sha256": "41c5abfc7dbfe8cbdaf8acf1ffb6e5b332e7f5ac72f299c73007e3bb6c6fe021",
+      "shape": [
+        32
+      ]
+    },
+    "b3": {
+      "bytes": 192,
+      "offsetBytes": 88528,
+      "sha256": "f30b2eda11f8573b464c371153d94280365aeb719522a4a79d231d4001f9c5ad",
+      "shape": [
+        48
+      ]
+    },
+    "b4": {
+      "bytes": 192,
+      "offsetBytes": 171664,
+      "sha256": "14cc8db56411af7153c57e9d06355a93e72f1bfefd4fe2670739ff57e300616e",
+      "shape": [
+        48
+      ]
+    },
+    "idf": {
+      "bytes": 8192,
+      "offsetBytes": 1068880,
+      "sha256": "82074411a4330b3cf24f72d4ba4c0aaa40f5b9ed648fce4d339c6c8d8a46ce8c",
+      "shape": [
+        2048
+      ]
+    },
+    "imageW": {
+      "bytes": 110592,
+      "offsetBytes": 171856,
+      "sha256": "b64b5dc3aa4160501b6bfa9109e5ddad473edf65790627e850728bc5fa0f30ef",
+      "shape": [
+        288,
+        96
+      ]
+    },
+    "textW": {
+      "bytes": 786432,
+      "offsetBytes": 282448,
+      "sha256": "0c1a93b0a2f4d140527a52d94ae0745489275a4debfe3a0703d8b12b0de1b62c",
+      "shape": [
+        2048,
+        96
+      ]
+    },
+    "w0": {
+      "bytes": 1296,
+      "offsetBytes": 0,
+      "sha256": "ce3173148cfca630fee060cde2c42985fbdd41bca0602aa69c8287d14204add3",
+      "shape": [
+        3,
+        3,
+        3,
+        12
+      ]
+    },
+    "w1": {
+      "bytes": 8640,
+      "offsetBytes": 1344,
+      "sha256": "f37e5a47610846a313f49e14fe0c0d21e42698db08245c5d5f603290c48bb3b0",
+      "shape": [
+        3,
+        3,
+        12,
+        20
+      ]
+    },
+    "w2": {
+      "bytes": 23040,
+      "offsetBytes": 10064,
+      "sha256": "f5fe784d2f9703e4b91208c0145df243ac1adf1ae5b4f28ebff1747541f3994a",
+      "shape": [
+        3,
+        3,
+        20,
+        32
+      ]
+    },
+    "w3": {
+      "bytes": 55296,
+      "offsetBytes": 33232,
+      "sha256": "d5694f97c9ca1efed475937fb72200e7fd43ce7e5c85f96d3f9383f9bb34f147",
+      "shape": [
+        3,
+        3,
+        32,
+        48
+      ]
+    },
+    "w4": {
+      "bytes": 82944,
+      "offsetBytes": 88720,
+      "sha256": "693ca583f8531c48fdc262428f53768375c8af541b2fe37664ab2a32faf66bfb",
+      "shape": [
+        3,
+        3,
+        48,
+        48
+      ]
+    }
+  },
+  "textFeatures": 2048
+}

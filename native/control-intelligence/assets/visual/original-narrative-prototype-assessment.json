@@ -1,0 +1,29 @@
+{
+  "externalModel": false,
+  "fitOnly": true,
+  "fittedModelSha256": "2a6f509fa66a3b62e22fc0acbb26d2d75963411e6f73eb15cdeb6cd9916bf703",
+  "generalVisualQualified": false,
+  "heldOpenedAfterSelectionFrozen": true,
+  "heldParametersUpdated": false,
+  "heldPhotos": 1000,
+  "metrics": {
+    "baselineKnownClassIntersection": 0.195,
+    "baselineKnownPositiveJaccard": 0.038106530737064825,
+    "baselineNarrativeContentJaccard": 0.04655724344060973,
+    "quantizedTop1Agreement": 0.958,
+    "retrievedKnownClassIntersection": 0.374,
+    "retrievedKnownPositiveJaccard": 0.09428145767115602,
+    "retrievedNarrativeContentJaccard": 0.08737690608441531
+  },
+  "originalNarrativesSource": "https://google.github.io/localized-narratives/index.html",
+  "packedVectorsSha256": "499241c5a932771287711eb5e06803ff0f479b9f10920e085770345ea66d2908",
+  "prototypeCount": 2048,
+  "prototypeMetadataSha256": "3eb000521cc048b6c0e9224671f38dd67dfbbcfdeb304ffc072935849228ec8d",
+  "qualifiedAsSourceAnalogueRanking": true,
+  "quantization": "round(unit_embedding*127)",
+  "retrievedNarrativesAssertedAsCurrentSceneTruth": false,
+  "schema": "asterion.control.owned-visual-narrative-prototype-bank/1",
+  "sourceCaptionSha256": "01c5eb64af111c546c8b0fec7ea1fee7f74ea9c0449c493e49c0bb749c2d618a",
+  "sourceManifestSha256": "4d13fba874f74bb7dcd1fb270aab3a7c3b3c20f06c62a6c737c890e0f04e95ab",
+  "vectorDimensions": 96
+}

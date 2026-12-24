@@ -425,6 +425,22 @@ final class ControlReviewedEvidence {
         if(!roots.add(reviewed.getString("sourceRoot")))throw new SecurityException("duplicate_reviewed_image");
         sources.put(reviewed);
     }
+    void visualNarrativeAnalogues(JSONObject analogues)throws Exception{
+        if(analogues==null||!"asterion.control.owned-visual-source-analogues/1".equals(analogues.opt("schema")))return;
+        if(!Boolean.TRUE.equals(analogues.opt("sourceNarrativesDescribeDifferentOriginalImages"))||!Boolean.FALSE.equals(analogues.opt("visualDescriptionVerified")))throw new SecurityException("visual_analogue_epistemic_scope");
+        JSONObject reviewed=sources.getJSONObject(sources.length()-1);String root=reviewed.getString("sourceRoot");
+        if(!root.startsWith("reviewed-image:"))throw new SecurityException("visual_analogue_requires_exact_image");
+        JSONArray facts=reviewed.getJSONArray("facts"),rows=analogues.getJSONArray("sourceAnalogueCandidates");
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            facts.put(new JSONObject().put("id",root+":visual-narrative-analogue:"+i)
+                .put("atom",new JSONObject().put("predicate","image_source_narrative_analogue_hypothesis")
+                    .put("arguments",new JSONArray().put(root).put(row.getString("sourceImageId")).put(row.getString("sourceNarrative"))
+                        .put(row.getDouble("visualSimilarity")).put(row.opt("objectiveTextSimilarity")).put(analogues.getString("modelSha256"))).put("negative",false))
+                .put("epistemic","hypothesis").put("sources",new JSONArray().put(root)));
+        }
+        imageSummary+="\n\n"+ControlVisualNarrativeEvidence.summary(analogues);
+    }
     /** Fork only temporary inert evidence. Failed local expansion leaves
      * the original reviewed result and its exact leases intact. */
     ControlReviewedEvidence forkForReadOnlyExpansion()throws Exception{

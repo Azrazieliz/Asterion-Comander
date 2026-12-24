@@ -1,0 +1,404 @@
+{
+  "candidateProfile": "actual paired original human narrative, nine disjoint source photo distractors prioritizing shared verified classes, deterministic hash order",
+  "externalModel": false,
+  "fitImageEncoderSha256": "1bcf0c9960165d469c156dc80687ad20c3c789e2fbc83145e0b1e50b41c77ba2",
+  "fitPairs": 12950,
+  "groundedGeneralMeaningEstablished": false,
+  "held": {
+    "captionToPhoto": {
+      "candidateCount": 10,
+      "examples": 1000,
+      "mrr": 0.5373742063492064,
+      "top1": 340,
+      "top3": 653
+    },
+    "photoToCaption": {
+      "candidateCount": 10,
+      "examples": 1000,
+      "mrr": 0.5388742063492064,
+      "top1": 336,
+      "top3": 657
+    }
+  },
+  "heldBaseline": {
+    "captionToPhoto": {
+      "candidateCount": 10,
+      "examples": 1000,
+      "mrr": 0.44564722222222225,
+      "top1": 243,
+      "top3": 525
+    },
+    "photoToCaption": {
+      "candidateCount": 10,
+      "examples": 1000,
+      "mrr": 0.4351373015873016,
+      "top1": 219,
+      "top3": 533
+    }
+  },
+  "heldOpenedAfterSelectionFrozen": true,
+  "heldPairs": 1000,
+  "heldParametersUpdated": false,
+  "history": [
+    {
+      "epoch": 1,
+      "fitLoss": 3.6003901852501765,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.46802420634920633,
+          "top1": 265,
+          "top3": 571
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.4480075396825397,
+          "top1": 238,
+          "top3": 534
+        }
+      }
+    },
+    {
+      "epoch": 2,
+      "fitLoss": 3.0098133272594874,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5003003968253968,
+          "top1": 291,
+          "top3": 619
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.49297817460317456,
+          "top1": 282,
+          "top3": 599
+        }
+      }
+    },
+    {
+      "epoch": 3,
+      "fitLoss": 2.698859767560606,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.513626984126984,
+          "top1": 311,
+          "top3": 625
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5020059523809524,
+          "top1": 296,
+          "top3": 599
+        }
+      }
+    },
+    {
+      "epoch": 4,
+      "fitLoss": 2.4667894491442928,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5213710317460318,
+          "top1": 317,
+          "top3": 644
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5068214285714286,
+          "top1": 302,
+          "top3": 621
+        }
+      }
+    },
+    {
+      "epoch": 5,
+      "fitLoss": 2.3087551262643604,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.523177380952381,
+          "top1": 318,
+          "top3": 644
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5056111111111111,
+          "top1": 296,
+          "top3": 610
+        }
+      }
+    },
+    {
+      "epoch": 6,
+      "fitLoss": 2.1693421871573837,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5296357142857142,
+          "top1": 332,
+          "top3": 642
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5151071428571429,
+          "top1": 311,
+          "top3": 626
+        }
+      }
+    },
+    {
+      "epoch": 7,
+      "fitLoss": 2.0584854585153085,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5313698412698412,
+          "top1": 333,
+          "top3": 642
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5193039682539683,
+          "top1": 313,
+          "top3": 636
+        }
+      }
+    },
+    {
+      "epoch": 8,
+      "fitLoss": 1.9752406928274366,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.530229365079365,
+          "top1": 330,
+          "top3": 638
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5146996031746032,
+          "top1": 314,
+          "top3": 622
+        }
+      }
+    },
+    {
+      "epoch": 9,
+      "fitLoss": 1.896236401575583,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5343781746031746,
+          "top1": 338,
+          "top3": 648
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5137158730158731,
+          "top1": 307,
+          "top3": 629
+        }
+      }
+    },
+    {
+      "epoch": 10,
+      "fitLoss": 1.8417984300189547,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.531265873015873,
+          "top1": 329,
+          "top3": 649
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5155222222222221,
+          "top1": 309,
+          "top3": 624
+        }
+      }
+    },
+    {
+      "epoch": 11,
+      "fitLoss": 1.775732198026445,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5327511904761905,
+          "top1": 333,
+          "top3": 647
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5132940476190476,
+          "top1": 306,
+          "top3": 633
+        }
+      }
+    },
+    {
+      "epoch": 12,
+      "fitLoss": 1.7425407930656716,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5292535714285713,
+          "top1": 327,
+          "top3": 647
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5210670634920634,
+          "top1": 317,
+          "top3": 636
+        }
+      }
+    },
+    {
+      "epoch": 13,
+      "fitLoss": 1.7103510697682698,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5317599206349206,
+          "top1": 331,
+          "top3": 650
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.524129365079365,
+          "top1": 321,
+          "top3": 641
+        }
+      }
+    },
+    {
+      "epoch": 14,
+      "fitLoss": 1.6795693578543487,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5306607142857143,
+          "top1": 326,
+          "top3": 649
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5202388888888888,
+          "top1": 319,
+          "top3": 629
+        }
+      }
+    },
+    {
+      "epoch": 15,
+      "fitLoss": 1.6571176405306216,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.534079365079365,
+          "top1": 334,
+          "top3": 651
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.520097619047619,
+          "top1": 317,
+          "top3": 631
+        }
+      }
+    },
+    {
+      "epoch": 16,
+      "fitLoss": 1.6247949843053464,
+      "selection": {
+        "captionToPhoto": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.5315519841269841,
+          "top1": 330,
+          "top3": 649
+        },
+        "photoToCaption": {
+          "candidateCount": 10,
+          "examples": 1000,
+          "mrr": 0.525986111111111,
+          "top1": 326,
+          "top3": 637
+        }
+      }
+    }
+  ],
+  "modelSha256": "2a6f509fa66a3b62e22fc0acbb26d2d75963411e6f73eb15cdeb6cd9916bf703",
+  "originalSource": "https://google.github.io/localized-narratives/index.html",
+  "qualified": true,
+  "schema": "asterion.control.expanded-original-visual-narrative-alignment/1",
+  "selection": {
+    "captionToPhoto": {
+      "candidateCount": 10,
+      "examples": 1000,
+      "mrr": 0.5315519841269841,
+      "top1": 330,
+      "top3": 649
+    },
+    "photoToCaption": {
+      "candidateCount": 10,
+      "examples": 1000,
+      "mrr": 0.525986111111111,
+      "top1": 326,
+      "top3": 637
+    }
+  },
+  "selectionBaseline": {
+    "captionToPhoto": {
+      "candidateCount": 10,
+      "examples": 1000,
+      "mrr": 0.42696706349206354,
+      "top1": 227,
+      "top3": 496
+    },
+    "photoToCaption": {
+      "candidateCount": 10,
+      "examples": 1000,
+      "mrr": 0.4101825396825397,
+      "top1": 195,
+      "top3": 495
+    }
+  },
+  "selectionPairs": 1000,
+  "sourceManifestSha256": "4d13fba874f74bb7dcd1fb270aab3a7c3b3c20f06c62a6c737c890e0f04e95ab",
+  "testCaptionSha256": "382d1c59be20cddf336444166b69cd2e66dc16b57478de51744584d4c92370b1",
+  "validationCaptionSha256": "01c5eb64af111c546c8b0fec7ea1fee7f74ea9c0449c493e49c0bb749c2d618a"
+}
