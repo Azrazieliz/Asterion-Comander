@@ -182,6 +182,7 @@ final class ControlIntegrationServices {
         JSONArray observations=executed.getJSONArray("observations");StringBuilder answer=new StringBuilder("Skill ").append(id).append(": ").append(executed.optString("state")).append(". Actual observations: ").append(observations.length());
         JSONArray sourceDependencies=new JSONArray();JSONObject definition=current.getJSONObject("definition").getJSONObject("workflow");
         JSONArray steps=definition.getJSONArray("steps");
+        ControlSkillReceipt.validate(executed,steps,id,current.getString("sha256"),current.getInt("version"),plan.getString("request_id"));
         for(int i=0;i<observations.length();i++){JSONObject wrapped=observations.getJSONObject(i),receipt=wrapped.getJSONObject("observation"),step=null;
             for(int j=0;j<steps.length();j++)if(steps.getJSONObject(j).getString("id").equals(wrapped.opt("step")))step=steps.getJSONObject(j);
             if(step==null||!step.getString("capability").equals(receipt.opt("capability"))||!step.getString("revision").equals(receipt.opt("revision"))||!ControlReviewedEvidence.sha(receipt.getString("payloadJson")).equals(receipt.opt("payloadSha256")))
@@ -193,7 +194,7 @@ final class ControlIntegrationServices {
         JSONObject context=result.optJSONObject("context");if(context!=null){JSONObject discourse=context.optJSONObject("discourse");if(discourse==null)context.put("discourse",discourse=new JSONObject());
             discourse.put("lastEvidenceObservationKind","skill").put("lastIntegrationSkillRun",new JSONObject().put("sourceDependencies",sourceDependencies).put("run",executed));}
         return result.put("state","answered").put("phase","done").put("blocker",JSONObject.NULL).put("blocked",false).put("objectiveComplete",false)
-            .put("answers",new JSONObject().put("status","integration-skill-run-observed").put("actualSkillRun",executed).put("externalEffectsAuthorized",false)).put("answer",answer.toString());
+            .put("answers",new JSONObject().put("status","integration-skill-run-"+executed.getString("state")).put("actualSkillRun",executed).put("externalEffectsAuthorized",false)).put("answer",answer.toString());
     }
     private static JSONObject admit(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,ControlNativeCognition.Kernel invoke,JSONObject plan,JSONObject receipt)throws Exception{
         JSONObject context=result.optJSONObject("context");
