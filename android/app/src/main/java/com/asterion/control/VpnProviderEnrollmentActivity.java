@@ -114,6 +114,19 @@ public final class VpnProviderEnrollmentActivity extends Activity {
               const free=form.querySelector('input[name="category-list"][value="Free"]');
               if(!free)return {state:'waiting'};
               if(!free.checked){free.click();return {state:'free'};}
+              // The provider controls the device-name input and disables
+              // creation while it is invalid. Populate the allowed field
+              // through the actual native setter, then wait for the UI's
+              // state transition before looking for an enabled free server.
+              const desired='Asterion Control Android';
+              if(name.value!==desired){
+                const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set;
+                if(!setter||name.disabled)return {state:'waiting'};
+                setter.call(name,desired);
+                name.dispatchEvent(new Event('input',{bubbles:true}));
+                name.dispatchEvent(new Event('change',{bubbles:true}));
+                return {state:'name_pending'};
+              }
               const eligible=[];
               for(const row of form.querySelectorAll('tr')){
                 const td=row.querySelector('td');if(!visible(td))continue;
@@ -137,14 +150,13 @@ public final class VpnProviderEnrollmentActivity extends Activity {
               const name=document.getElementById('certificate-device-name');
               const form=name&&name.closest('form');
               const free=form&&form.querySelector('input[name="category-list"][value="Free"]');
-              if(!free||!free.checked||name.disabled)return false;
+              if(!free||!free.checked||name.disabled||name.value!=='Asterion Control Android')return false;
               const rows=[...form.querySelectorAll('tr')].filter(r=>r.querySelector('td')?.textContent.trim()===id);
               if(rows.length!==1)return false;
               const buttons=[...rows[0].querySelectorAll('button')].filter(b=>b.getClientRects().length&&!b.disabled);
               if(buttons.length!==1)return false;
-              name.value='Asterion Control Android';
-              name.dispatchEvent(new Event('input',{bubbles:true}));
-              name.dispatchEvent(new Event('change',{bubbles:true}));
+              // React has already accepted the device name on a previous
+              // observation. Do not mutate it and submit in the same event.
               buttons[0].click();return true;
             })(%s)
             """.formatted(JSONObject.quote(server));

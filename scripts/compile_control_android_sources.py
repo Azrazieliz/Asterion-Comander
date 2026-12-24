@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # published with AGP 9.4.0, publisher SHA-1 6ad07b566daaefa1c2721255637ec137c93580a6.
 PINS = {
     'android.jar': '79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253',
+    'hev.aar': '1bbdf035cf1185bcff63a3c8396b4949cff8cf385023d3f4d16dff786902ad34',
     'tor.aar': '9ffd3a8dab490733e1b29c7966922a9078989cd4ee386201a57d6c39d1403ddc',
     'tunnel.aar': '2b9c16db026496123e4db695d26d03d1958a201096c7c4c89b21077dc70f3119',
     'webkit.aar': '001c836ea612e835991288a7a66877f25288e4cf5ec89729ee7ae066e3491a35',
@@ -47,7 +48,7 @@ def compile_sources(root, inputs, javac):
     # Refuse to certify a compilation against earlier dependencies after the app moves on.
     project = (root / 'android/app/build.gradle').read_text(encoding='utf-8')
     coordinates = re.findall(r"(?m)^\s*implementation\s+['\"]([^'\"]+)['\"]\s*$", project)
-    if sorted(coordinates) != sorted(('info.guardianproject:tor-android:0.4.9.17','androidx.webkit:webkit:1.13.0','com.wireguard.android:tunnel:1.0.20260102')):
+    if '1bbdf035cf1185bcff63a3c8396b4949cff8cf385023d3f4d16dff786902ad34' not in project or sorted(coordinates) != sorted(('info.guardianproject:tor-android:0.4.9.17','androidx.webkit:webkit:1.13.0','com.wireguard.android:tunnel:1.0.20260102')):
         raise ValueError('Android dependency declaration changed; update the verified classpath')
     from check_control_android_aar_sdk import declaration
     if declaration(root) != ((37,2),(9,4,0)):
@@ -87,7 +88,10 @@ def compile_sources(root, inputs, javac):
         if not java or not res or not adapters:
             raise ValueError('Missing actual app inputs')
         before = subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
-        identity = source_identity(root, java + files_java + [main_manifest, files_manifest] + res + adapters)
+        egress = root / 'android/tor-egress'
+        egress_java = sorted((egress/'src/main/java').rglob('*.java'))
+        egress_manifest = egress/'src/main/AndroidManifest.xml'
+        identity = source_identity(root, java + files_java + [main_manifest, files_manifest, egress_manifest] + res + adapters + egress_java)
         compiled_sources = list(java + files_java)
         # Same loader substitution used by the original Android delivery stage;
         # no native build, qualification fixture, model, or compiled AAR is staged.
@@ -101,6 +105,8 @@ def compile_sources(root, inputs, javac):
         compiler = subprocess.check_output([javac,'-version'], text=True).strip()
         subprocess.run([javac,'--release','17','-proc:none','-encoding','UTF-8','-cp',':'.join(jars),
                         '-d',str(classes),*(str(p) for p in compiled_sources)], check=True)
+        egress_classes=work/'egress_classes';egress_classes.mkdir()
+        subprocess.run([javac,'--release','17','-proc:none','-encoding','UTF-8','-cp',':'.join(jars),'-d',str(egress_classes),*(str(p) for p in egress_java)],check=True)
         aapt = work / 'aapt2'
         resource_compiler = subprocess.check_output([str(aapt),'version'], text=True, stderr=subprocess.STDOUT).strip()
         flat = work / 'resources.zip'
@@ -109,7 +115,7 @@ def compile_sources(root, inputs, javac):
             compiled = z.namelist()
             if not compiled or any(not x.endswith('.flat') for x in compiled):
                 raise ValueError('Unexpected resource compiler output')
-        if (source_identity(root, java + files_java + [main_manifest, files_manifest] + res + adapters) != identity
+        if (source_identity(root, java + files_java + [main_manifest, files_manifest, egress_manifest] + res + adapters + egress_java) != identity
                 or sorted(sdk.rglob('*.java')) != adapters
                 or sorted((main/'java').rglob('*.java')) != java
                 or sorted((native_files/'java').rglob('*.java')) != files_java
@@ -121,7 +127,7 @@ def compile_sources(root, inputs, javac):
         return {'gitCommit':after if before == after and clean else None,'schema':'asterion.control.android-source-compile/1','javaCompiler':compiler,
                 'androidApi':'37.2','javaRelease':17,'inputSha256':PINS,'sourceTreeSha256':identity,
                 'javaFiles':len(java),'nativeFilesJava':len(files_java),'wp09JavaAdapters':len(adapters),'wp09IntegrationManifestSha256':foundation['integrationManifestSha256'],
-                'compiledClasses':sum(1 for _ in classes.rglob('*.class')),
+                'compiledClasses':sum(1 for _ in classes.rglob('*.class')),'networkComponentCompiledClasses':sum(1 for _ in egress_classes.rglob('*.class')),
                 'resourceCompiler':resource_compiler,'resourceFiles':len(res),'compiledFlatMembers':len(compiled),
                 'apkAssembled':False,'signed':False,'installed':False,'androidExecuted':False}
 

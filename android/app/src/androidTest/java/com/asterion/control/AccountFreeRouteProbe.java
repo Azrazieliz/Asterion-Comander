@@ -1,0 +1,77 @@
+package com.asterion.control;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.accessibility.AccessibilityNodeInfo;
+import org.json.JSONObject;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+
+/** An isolated emulator opens the actual Control UI and authorizes Android's
+ * real network route. External public observations are never mocked. This
+ * does not claim independent production DNS, IPv6 or failover qualification. */
+public final class AccountFreeRouteProbe extends Instrumentation {
+    private Activity activity;
+    @Override public void onCreate(Bundle arguments){super.onCreate(arguments);start();}
+    private static String body(String address)throws Exception{
+        HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection(Proxy.NO_PROXY);c.setInstanceFollowRedirects(false);c.setConnectTimeout(25000);c.setReadTimeout(25000);c.setUseCaches(false);
+        try{if(c.getResponseCode()!=200)throw new IllegalStateException("public endpoint response unavailable");try(InputStream in=c.getInputStream()){return new String(in.readNBytes(8192),StandardCharsets.UTF_8);}}
+        finally{c.disconnect();}
+    }
+    private static boolean clickNode(AccessibilityNodeInfo root,String label){if(root==null)return false;
+        ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>();q.add(root);while(!q.isEmpty()){
+            AccessibilityNodeInfo n=q.pop();String text=String.valueOf(n.getText()),desc=String.valueOf(n.getContentDescription());
+            if(label.equals(text)||label.equals(desc)){
+                if(n.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+                AccessibilityNodeInfo parent=n.getParent();if(parent!=null&&parent.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+            }
+            for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo child=n.getChild(i);if(child!=null)q.add(child);}
+        }return false;
+    }
+    private boolean press(String label,long wait){long end=SystemClock.elapsedRealtime()+wait;while(SystemClock.elapsedRealtime()<end){
+        if(clickNode(getUiAutomation().getRootInActiveWindow(),label))return true;SystemClock.sleep(350);
+    }return false;}
+    private static String publicIp()throws Exception{return new JSONObject(body("https://api.ipify.org?format=json")).getString("ip");}
+    private static String[] trace()throws Exception{return VpnEvidencePolicy.traceObservation(body("https://www.cloudflare.com/cdn-cgi/trace"));}
+    @Override public void onStart(){JSONObject result=new JSONObject();Bundle receipt=new Bundle();int code=Activity.RESULT_CANCELED;
+        try{
+            Context target=getTargetContext();if(!ControlTorRouteService.available(target))throw new AssertionError("signed relay component unavailable");
+            String direct=publicIp();String[] baseline=trace();result.put("actualDirectIpify",direct).put("actualDirectTrace",new org.json.JSONArray(baseline));
+            activity=startActivitySync(new Intent(target,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("open_public_ip_settings",true));
+            if(!press("Enable whole-phone protection",20000))throw new AssertionError("ordinary protection activation not found");
+            // Android draws the real VPN consent dialog; no simulated route
+            // or package permission is granted by the instrumentation code.
+            boolean accepted=press("OK",15000)||press("Allow",3000);result.put("actualAndroidSystemPermissionClicked",accepted);
+            long deadline=SystemClock.elapsedRealtime()+210000;ControlTorRouteService.State status=ControlTorRouteService.status();
+            while(SystemClock.elapsedRealtime()<deadline&&!status.ipReplaced()&&!"interrupted".equals(status.phase())){SystemClock.sleep(1500);status=ControlTorRouteService.status();}
+            result.put("actualRouteState",status.phase()).put("actualDetail",status.detail()).put("actualTun",status.tunnel()).put("actualNativeIpReplaced",status.ipReplaced()).put("actualForeignExit",status.foreign());
+            if(!status.tunnel()||!status.ipReplaced())throw new AssertionError(status.detail());
+            String actual=publicIp();String[] after=trace();JSONObject proof=new JSONObject(body(TorProofPolicy.CHECK_URL));
+            result.put("actualProtectedIpify",actual).put("actualProtectedTrace",new org.json.JSONArray(after)).put("actualTorProjectProof",proof);
+            ConnectivityManager cm=target.getSystemService(ConnectivityManager.class);Network network=cm.getActiveNetwork();NetworkCapabilities cap=cm.getNetworkCapabilities(network);LinkProperties link=cm.getLinkProperties(network);
+            result.put("actualAndroidTunnelObserved",cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)).put("actualRoutes",String.valueOf(link==null?null:link.getRoutes())).put("actualDnsServers",String.valueOf(link==null?null:link.getDnsServers()));
+            try{result.put("actualIpv6PublicExit",body("https://api6.ipify.org?format=json"));}catch(Exception unavailable){result.put("actualIpv6PublicExit","unavailable");}
+            result.put("independentDnsLeakQualification",false).put("independentIpv6LeakQualification",false).put("ownerHandsetQualified",false);
+            if(actual.equals(direct)||after[0].equals(baseline[0])||!TorProofPolicy.isTor(proof.optBoolean("IsTor",false),proof.optString("IP"))||!result.optBoolean("actualAndroidTunnelObserved"))throw new AssertionError("independent public IP route proof failed");
+            result.put("status","public_ip_replacement_verified");code=Activity.RESULT_OK;
+        }catch(Throwable failure){try{result.put("status","unqualified").put("failure",failure.getClass().getSimpleName()+": "+String.valueOf(failure.getMessage()));}catch(Exception ignored){}}
+        finally{
+            try{getTargetContext().startService(new Intent(getTargetContext(),ControlTorRouteService.class).setAction(ControlTorRouteService.ACTION_DISABLE));}catch(Exception ignored){}
+            if(activity!=null){try{runOnMainSync(()->activity.finish());}catch(Exception ignored){}}
+            try{java.nio.file.Files.writeString(new java.io.File(getTargetContext().getFilesDir(),"account-free-route-result.json").toPath(),result.toString(2));}catch(Exception ignored){}
+            receipt.putString("account_free_route",result.toString());finish(code,receipt);
+        }
+    }
+}

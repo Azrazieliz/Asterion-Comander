@@ -22,7 +22,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED"/>
+    <uses-permission android:name="com.asterion.control.permission.TOR_EGRESS"/>
     <queries>
+        <package android:name="com.asterion.control.egress"/>
         <package android:name="com.openai.chatgpt"/>
         <package android:name="com.asterion.nexus"/>
         <package android:name="org.torproject.torbrowser"/>
@@ -79,6 +82,10 @@
       <service android:name=".AgentService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="connectedDevice" />
       <!-- The official WireGuard AAR supplies and secures its own VpnService.
            Do not redeclare it or override its explicit exported=false policy. -->
+      <service android:name=".ControlTorRouteService" android:exported="true"
+          android:permission="android.permission.BIND_VPN_SERVICE" android:foregroundServiceType="systemExempted">
+        <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
+      </service>
       <activity android:name=".TorActivity" android:exported="false"
           android:process=":asterion_tor" android:launchMode="singleTask"
           android:taskAffinity="com.asterion.control.tor"

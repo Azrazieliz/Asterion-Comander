@@ -84,7 +84,7 @@ public final class MainActivity extends Activity {
   }
   private static final int CAPTURE_REQUEST=112,NOTIFICATION_REQUEST=113,MICROPHONE_REQUEST=115,VPN_REQUEST=119,HUB_MICROPHONE_REQUEST=120,HUB_NOTIFICATION_REQUEST=121,PHONE_EXPORT_REQUEST=123,HUB_SETTINGS_REQUEST=124,
       PHONE_FOLDER_EXPORT_REQUEST=125,PHONE_FOLDER_BUNDLE_REQUEST=126,PHONE_FOLDER_RESTORE_REQUEST=127,MANUAL_TALK_PERMISSION_REQUEST=128;
-  private static final int VPN_PROVIDER_DOCUMENT_REQUEST=129, VPN_PROVIDER_ENROLLMENT_REQUEST=130;
+  private static final int VPN_PROVIDER_DOCUMENT_REQUEST=129, VPN_PROVIDER_ENROLLMENT_REQUEST=130, ACCOUNT_FREE_ROUTE_REQUEST=131;
   private String pendingProviderCountry="";
   private Uri pendingFolderBundle;
   private String folderMonitorId="";
@@ -473,9 +473,9 @@ public final class MainActivity extends Activity {
     gap(security,9);button(security,"Permissions","activity",false,
       ()->showPermissionDetails());wide(healthBody,security);
     gap(healthBody,12);LinearLayout connectivity=card();rowTitle(connectivity,"Private connectivity",
-      "Current VPN route and connection controls",icon("shield",DesignSystem.TEAL,23));
+      "Account-free public IP routing and network controls",icon("shield",DesignSystem.TEAL,23));
     vpnSummary=t("Reading Android network state…",13,DesignSystem.TEXT,true);margin(connectivity,vpnSummary,9);
-    gap(connectivity,11);button(connectivity,"Manage VPN","devices",false,this::showVpnDetails);
+    gap(connectivity,11);button(connectivity,"IP protection","devices",false,this::showVpnDetails);
     gap(connectivity,7);button(connectivity,"Verify IP","globe",false,this::showVpnVerification);wide(healthBody,connectivity);
     return scroll(healthBody);
   }
@@ -851,7 +851,7 @@ public final class MainActivity extends Activity {
       permissionRow(page,6,"Install APK updates",permissionState(state,"package_install_allowed","Allowed","Not granted"),installs);
       boolean vpn=state.optBoolean("asterion_vpn_active");
       page.heading("Network & system");
-      permissionRow(page,7,"WireGuard VPN",permissionState(state,"asterion_vpn_active","Active","Inactive"),vpn);
+      permissionRow(page,7,"Android network protection",ControlTorRouteService.status().tunnel()?"Active":permissionState(state,"asterion_vpn_active","Active","Inactive"),vpn||ControlTorRouteService.status().tunnel());
       permissionRow(page,8,"Android app settings","Camera: "+permissionState(state,"camera_granted","Granted","Denied")+" · Location: "+permissionState(state,"location_approximate_granted","Granted","Denied"),false);
       page.gap(12);
       page.add(page.body,page.text("Microphone access and mute status do not indicate listening. Check Live voice session for audio activity. Tap a row to review its setting.",12,DesignSystem.MUTED,false));
@@ -1437,6 +1437,52 @@ public final class MainActivity extends Activity {
   }
 
   private void showVpnDetails(){
+    final OwnerWorkspace page=new OwnerWorkspace(this,"IP and location protection");
+    final LinearLayout privacy=card();rowTitle(privacy,"IP and location protection",null,icon("globe",DesignSystem.TEAL,23));gap(privacy,12);
+    ControlTorRouteService.State state=ControlTorRouteService.status();
+    TextView title=t(state.detail(),18,DesignSystem.TEXT,true);wide(privacy,title);gap(privacy,8);
+    TextView verification=t("",13,DesignSystem.MUTED,false);wide(privacy,verification);gap(privacy,10);
+    boolean starting=!"off".equals(state.phase());
+    if(starting){
+      button(privacy,"Disable protection","power",true,()->{page.dialog.dismiss();startService(new Intent(this,ControlTorRouteService.class).setAction(ControlTorRouteService.ACTION_DISABLE));handler.postDelayed(this::showVpnDetails,500);});
+      if(state.tunnel())button(privacy,"Change exit","globe",false,()->{startService(new Intent(this,ControlTorRouteService.class).setAction(ControlTorRouteService.ACTION_ROTATE));});
+    }else{
+      wide(privacy,t("Account-free Tor routing conceals your public IP without provider accounts or manual profiles. Android’s network permission is used only to route the phone’s connections. Some UDP-dependent apps may not work through Tor.",14,DesignSystem.MUTED,false));gap(privacy,10);
+      button(privacy,"Enable whole-phone protection","shield",true,()->{page.dialog.dismiss();beginAccountFreeProtection();});
+    }
+    page.add(page.body,privacy);
+    page.heading("Protection scope");
+    if(!starting)page.row("globe","Private web · no setup","Use the already verified account-free browser route. Other apps remain direct.",()->{page.dialog.dismiss();startActivity(new Intent(this,TorActivity.class));});
+    else if(state.ipReplaced())page.row("globe","Open protected browser","Use the normal browser through the active account-free route.",()->{page.dialog.dismiss();startActivity(new Intent(this,BrowserActivity.class));});
+    page.row("settings","Android network permission","Inspect the Android system routing authorization. GPS permissions remain separate.",()->{try{startActivity(new Intent(Settings.ACTION_VPN_SETTINGS));}catch(Exception ignored){toast("Android network settings unavailable.");}});
+    // Existing owner-owned private links remain accessible, but are no
+    // longer the automatic IP concealment system or a setup prerequisite.
+    try{if(ControlPrivateVpn.status(this).optBoolean("active")||ControlPrivateVpn.providerDocumentNames(this).length>0)
+      page.row("settings","Existing private connection","Manage an earlier authorized connection separately.",()->{page.dialog.dismiss();showLegacyVpnDetails();});}catch(Exception unavailable){/* Unreadable legacy state is not a new account-free route. */}
+    page.show();
+    Runnable refresh=new Runnable(){public void run(){if(destroyed||!page.dialog.isShowing())return;ControlTorRouteService.State now=ControlTorRouteService.status();title.setText(now.detail());
+      verification.setText(now.ipReplaced()?"Observed public exit: "+now.ip()+" · "+now.country()+". DNS/IPv6 leak qualification remains separate.":"No verified whole-phone public exit yet.");handler.postDelayed(this,1500);}};
+    page.dialog.setOnDismissListener(d->handler.removeCallbacks(refresh));refresh.run();
+  }
+  private void beginAccountFreeProtection(){
+    try{if(activeVpnRoute()||ControlPrivateVpn.status(this).optBoolean("active")){toast("Disconnect the existing Android connection before enabling account-free protection.");showVpnDetails();return;}}
+    catch(Exception unavailable){toast("Existing network route could not be verified.");return;}
+    if(!ControlTorRouteService.available(this)){
+      boolean bundled=UpdateManager.bundledNetworkComponent(this);
+      AlertDialog.Builder install=new AlertDialog.Builder(this).setTitle("Asterion network component required")
+        .setMessage("One-time Android installation of the signed Asterion relay component. No VPN provider, account or manual profile. The component has no separate launcher and is controlled from this screen.")
+        .setNegativeButton("Close",(d,w)->showVpnDetails()).setNeutralButton("Private web",(d,w)->startActivity(new Intent(this,TorActivity.class)));
+      if(bundled)install.setPositiveButton("Install component",(d,w)->UpdateManager.installBundledNetworkComponent(this,this::toast));
+      install.show();return;
+    }
+    try{Intent permission=android.net.VpnService.prepare(this);if(permission==null)enableAccountFreeProtection();else startActivityForResult(permission,ACCOUNT_FREE_ROUTE_REQUEST);}
+    catch(Exception unavailable){toast("Android network authorization unavailable.");}
+  }
+  private void enableAccountFreeProtection(){
+    try{startForegroundService(new Intent(this,ControlTorRouteService.class).setAction(ControlTorRouteService.ACTION_ENABLE));handler.postDelayed(this::showVpnDetails,500);}
+    catch(Exception unavailable){toast("Could not begin the account-free route.");}
+  }
+  private void showLegacyVpnDetails(){
     try{
       JSONObject tunnel=vpnDisplaySnapshot();
       boolean active=tunnel.optBoolean("active"),full=tunnel.optBoolean("full_tunnel_owner_approved");
@@ -5642,6 +5688,7 @@ public final class MainActivity extends Activity {
     }
   }
   @Override protected void onActivityResult(int request,int code,Intent data){super.onActivityResult(request,code,data);
+    if(request==ACCOUNT_FREE_ROUTE_REQUEST){if(code==RESULT_OK)enableAccountFreeProtection();else{toast("Android network permission was not granted.");showVpnDetails();}return;}
     if(request==HUB_SETTINGS_REQUEST){
       handler.post(this::showPermissionsHub);
       return;

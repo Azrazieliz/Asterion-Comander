@@ -1,0 +1,66 @@
+name: Control account-free public IP route
+on:
+  push:
+    branches: [dot/control-native-ai-20261219]
+    paths:
+      - 'android/tor-egress/**'
+      - 'android/app/src/main/java/com/asterion/control/ControlTorRouteService.java'
+      - 'android/app/src/androidTest/java/com/asterion/control/AccountFreeRouteProbe.java'
+      - '.github/workflows/control-account-free-route.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-android-route:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+      - name: Enable emulator KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build actual Android app, signed debug companion and test
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -f "$SDK/platforms/android-37.2/android.jar" ]; then
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --channel=0 'platforms;android-37.2' </dev/null
+          fi
+          cd android
+          gradle --no-daemon --console=plain -PcontrolAccountFreeRouteBenchmark=true :app:assembleDebug :app:assembleDebugAndroidTest :tor-egress:assembleDebug
+      - name: Authorize and measure the actual account-free Android route
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -e
+            mkdir -p evidence/account-free-route
+            adb install -r android/tor-egress/build/outputs/apk/debug/tor-egress-debug.apk
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w com.asterion.control.test/com.asterion.control.AccountFreeRouteProbe | tee evidence/account-free-route/instrumentation.txt
+            adb shell run-as com.asterion.control cat files/account-free-route-result.json > evidence/account-free-route/result.json
+            cat evidence/account-free-route/result.json
+            python -c 'import json; d=json.load(open("evidence/account-free-route/result.json")); assert d["status"]=="public_ip_replacement_verified",d'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: account-free-route-evidence
+          path: evidence/account-free-route/
+          if-no-files-found: warn
+          retention-days: 14

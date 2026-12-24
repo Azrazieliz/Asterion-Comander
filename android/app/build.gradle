@@ -63,6 +63,7 @@ def ownerNativeStagePin = nativeOwnerAbiPlan == null ? [] : ['--expect-delivery-
 // name. Select the benchmark at build time instead of adding a second entry
 // that the test manifest merger overwrites with the default runner.
 def publicBrowserBenchmark = providers.gradleProperty('controlPublicBrowserBenchmark').orElse('false').get() == 'true'
+def accountFreeRouteBenchmark = providers.gradleProperty('controlAccountFreeRouteBenchmark').orElse('false').get() == 'true'
 android {
   namespace 'com.asterion.control'
   // The pinned Tor AAR requires the 37.2 platform; keep the install and target APIs unchanged.
@@ -81,7 +82,7 @@ android {
       versionCode ownerVersionCode.toInteger()
       versionName ownerVersionName
     }
-    testInstrumentationRunner(publicBrowserBenchmark ? 'com.asterion.control.BrowserPublicBenchmarkProbe' : 'com.asterion.control.AssistantInterfaceProbe')
+    testInstrumentationRunner(accountFreeRouteBenchmark ? 'com.asterion.control.AccountFreeRouteProbe' : publicBrowserBenchmark ? 'com.asterion.control.BrowserPublicBenchmarkProbe' : 'com.asterion.control.AssistantInterfaceProbe')
   }
   if (publicBrowserBenchmark) {
     sourceSets.androidTest.manifest.srcFile 'src/androidTest/AndroidManifest.public-benchmark.xml'
@@ -282,8 +283,50 @@ if (maintenance != null) {
 
 // Official audited WireGuard GoBackend. VPN remains OFF until owner approval
 // and a valid peer configuration; no third-party commercial service.
+// Account-free network transport, pinned official MIT-licensed release.
+// Fetch only at build time and refuse any mismatch with the published digest.
+def torTransportAar = layout.buildDirectory.file('verified-third-party/hev-socks5-tunnel-2.21.0.aar')
+def prepareTorTransport = tasks.register('prepareTorTransport') {
+  outputs.file(torTransportAar)
+  doLast {
+    def target = torTransportAar.get().asFile
+    def sha = { f -> java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
+    def expected = '1bbdf035cf1185bcff63a3c8396b4949cff8cf385023d3f4d16dff786902ad34'
+    if (!target.isFile() || sha(target) != expected) {
+      target.parentFile.mkdirs()
+      def tmp = new File(target.parentFile, target.name + '.part')
+      new URL('https://github.com/heiher/hev-socks5-tunnel/releases/download/2.21.0/hev-socks5-tunnel.aar').withInputStream { input -> tmp.withOutputStream { out -> out << input } }
+      if (sha(tmp) != expected) { tmp.delete(); throw new GradleException('Account-free tunnel dependency digest mismatch') }
+      java.nio.file.Files.move(tmp.toPath(),target.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+  }
+}
+def torTransportFiles = files(torTransportAar).builtBy(prepareTorTransport)
+// A distinct signed UID is required so only the Tor daemon's own relay
+// sockets bypass the Android route. Ship the component inside Control's
+// installation asset; Android still requires the owner's install consent.
+def debugNetworkAssets = layout.buildDirectory.dir('generated/accountFreeNetwork/debug')
+def bundleDebugNetwork = tasks.register('bundleDebugNetworkComponent', Sync) {
+  dependsOn ':tor-egress:assembleDebug'
+  from(rootProject.file('tor-egress/build/outputs/apk/debug/tor-egress-debug.apk')) { rename { 'asterion-network-component.apk' } }
+  into debugNetworkAssets
+}
+android.sourceSets.debug.assets.srcDir(debugNetworkAssets)
+tasks.matching { it.name == 'mergeDebugAssets' }.configureEach { dependsOn bundleDebugNetwork }
+if (System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
+  def releaseNetworkAssets = layout.buildDirectory.dir('generated/accountFreeNetwork/release')
+  def bundleReleaseNetwork = tasks.register('bundleReleaseNetworkComponent', Sync) {
+    dependsOn ':tor-egress:assembleRelease'
+    from(rootProject.file('tor-egress/build/outputs/apk/release/tor-egress-release.apk')) { rename { 'asterion-network-component.apk' } }
+    into releaseNetworkAssets
+  }
+  android.sourceSets.release.assets.srcDir(releaseNetworkAssets)
+  tasks.matching { it.name == 'mergeReleaseAssets' }.configureEach { dependsOn bundleReleaseNetwork }
+}
+
 dependencies {
   // Guardian Project native TorService, Maven Central, BSD-3-Clause wrapper.
+  implementation torTransportFiles
   implementation 'info.guardianproject:tor-android:0.4.9.17'
   // Existing Android WebView engine: isolated browsing profiles and profile-local data cleanup.
   implementation 'androidx.webkit:webkit:1.13.0'
