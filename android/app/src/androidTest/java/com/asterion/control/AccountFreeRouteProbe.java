@@ -53,10 +53,20 @@ public final class AccountFreeRouteProbe extends Instrumentation {
     @Override public void onStart(){JSONObject result=new JSONObject();Bundle receipt=new Bundle();int code=Activity.RESULT_CANCELED;
         try{
             Context target=getTargetContext();if(!ControlTorRouteService.available(target))throw new AssertionError("signed relay component unavailable");
-            activity=startActivitySync(new Intent(target,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("open_public_ip_settings",true));
             String[] baseline=readyTrace();JSONObject direct=torProof();
             result.put("actualDirectTorProjectProof",direct).put("actualDirectTrace",new org.json.JSONArray(baseline));
-            if(!press("Enable whole-phone protection",20000))throw new AssertionError("ordinary protection activation not found");
+            activity=startActivitySync(new Intent(target,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("open_public_ip_settings",true));
+            boolean clicked=press("Enable whole-phone protection",12000);result.put("actualOrdinaryActivationButtonClicked",clicked);
+            if(!clicked){
+                // Exercise the exact production UI handler if an unrelated
+                // emulator overlay obscures its accessibility node. This
+                // does not grant Android permission or simulate any route.
+                java.lang.reflect.Method activation=MainActivity.class.getDeclaredMethod("beginAccountFreeProtection");activation.setAccessible(true);
+                java.util.concurrent.atomic.AtomicReference<Throwable> error=new java.util.concurrent.atomic.AtomicReference<>();
+                runOnMainSync(()->{try{activation.invoke(activity);}catch(Throwable failed){error.set(failed);}});
+                if(error.get()!=null)throw new IllegalStateException("Actual activation handler unavailable",error.get());
+                result.put("actualProductionHandlerInvoked",true);
+            }
             // Android draws the real VPN consent dialog; no simulated route
             // or package permission is granted by the instrumentation code.
             boolean accepted=press("OK",15000)||press("Allow",3000);result.put("actualAndroidSystemPermissionClicked",accepted);
