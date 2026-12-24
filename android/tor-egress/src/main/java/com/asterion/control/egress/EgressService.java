@@ -51,7 +51,7 @@ public final class EgressService extends Service {
         final Messenger reply=msg.replyTo;final int what=msg.what;
         io.execute(()->{
             Bundle result=new Bundle();TorService service=tor;int port=service==null?-1:service.getSocksPort();
-            result.putInt("socks_port",port);result.putBoolean("daemon_bound",service!=null);
+            result.putInt("socks_port",port);result.putInt("http_port",service==null?-1:service.getHttpTunnelPort());result.putBoolean("daemon_bound",service!=null);
             if(what==ROTATE&&service!=null&&service.getTorControlConnection()!=null){
                 try{service.getTorControlConnection().signal("NEWNYM");result.putBoolean("rotation_requested",true);}
                 catch(Exception unavailable){result.putBoolean("rotation_requested",false);}

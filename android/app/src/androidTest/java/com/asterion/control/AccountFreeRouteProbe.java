@@ -43,13 +43,19 @@ public final class AccountFreeRouteProbe extends Instrumentation {
     private boolean press(String label,long wait){long end=SystemClock.elapsedRealtime()+wait;while(SystemClock.elapsedRealtime()<end){
         if(clickNode(getUiAutomation().getRootInActiveWindow(),label))return true;SystemClock.sleep(350);
     }return false;}
-    private static String publicIp()throws Exception{return new JSONObject(body("https://api.ipify.org?format=json")).getString("ip");}
+    private static JSONObject torProof()throws Exception{return new JSONObject(body(TorProofPolicy.CHECK_URL));}
+    private static String[] readyTrace()throws Exception{
+        long deadline=SystemClock.elapsedRealtime()+60000;Exception last=null;
+        do{try{String[] observed=trace();if(!observed[0].isBlank()&&!observed[1].isBlank())return observed;}catch(Exception failure){last=failure;}SystemClock.sleep(1200);}while(SystemClock.elapsedRealtime()<deadline);
+        throw new IllegalStateException("Public network baseline unavailable",last);
+    }
     private static String[] trace()throws Exception{return VpnEvidencePolicy.traceObservation(body("https://www.cloudflare.com/cdn-cgi/trace"));}
     @Override public void onStart(){JSONObject result=new JSONObject();Bundle receipt=new Bundle();int code=Activity.RESULT_CANCELED;
         try{
             Context target=getTargetContext();if(!ControlTorRouteService.available(target))throw new AssertionError("signed relay component unavailable");
-            String direct=publicIp();String[] baseline=trace();result.put("actualDirectIpify",direct).put("actualDirectTrace",new org.json.JSONArray(baseline));
             activity=startActivitySync(new Intent(target,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("open_public_ip_settings",true));
+            String[] baseline=readyTrace();JSONObject direct=torProof();
+            result.put("actualDirectTorProjectProof",direct).put("actualDirectTrace",new org.json.JSONArray(baseline));
             if(!press("Enable whole-phone protection",20000))throw new AssertionError("ordinary protection activation not found");
             // Android draws the real VPN consent dialog; no simulated route
             // or package permission is granted by the instrumentation code.
@@ -58,15 +64,15 @@ public final class AccountFreeRouteProbe extends Instrumentation {
             while(SystemClock.elapsedRealtime()<deadline&&!status.ipReplaced()&&!"interrupted".equals(status.phase())){SystemClock.sleep(1500);status=ControlTorRouteService.status();}
             result.put("actualRouteState",status.phase()).put("actualDetail",status.detail()).put("actualTun",status.tunnel()).put("actualNativeIpReplaced",status.ipReplaced()).put("actualForeignExit",status.foreign());
             if(!status.tunnel()||!status.ipReplaced())throw new AssertionError(status.detail());
-            String actual=publicIp();String[] after=trace();JSONObject proof=new JSONObject(body(TorProofPolicy.CHECK_URL));
-            result.put("actualProtectedIpify",actual).put("actualProtectedTrace",new org.json.JSONArray(after)).put("actualTorProjectProof",proof);
+            String[] after=readyTrace();JSONObject proof=torProof();
+            result.put("actualProtectedTrace",new org.json.JSONArray(after)).put("actualTorProjectProof",proof);
             ConnectivityManager cm=target.getSystemService(ConnectivityManager.class);Network network=cm.getActiveNetwork();NetworkCapabilities cap=cm.getNetworkCapabilities(network);LinkProperties link=cm.getLinkProperties(network);
             result.put("actualAndroidTunnelObserved",cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)).put("actualRoutes",String.valueOf(link==null?null:link.getRoutes())).put("actualDnsServers",String.valueOf(link==null?null:link.getDnsServers()));
             try{result.put("actualIpv6PublicExit",body("https://api6.ipify.org?format=json"));}catch(Exception unavailable){result.put("actualIpv6PublicExit","unavailable");}
             result.put("independentDnsLeakQualification",false).put("independentIpv6LeakQualification",false).put("ownerHandsetQualified",false);
-            if(actual.equals(direct)||after[0].equals(baseline[0])||!TorProofPolicy.isTor(proof.optBoolean("IsTor",false),proof.optString("IP"))||!result.optBoolean("actualAndroidTunnelObserved"))throw new AssertionError("independent public IP route proof failed");
+            if(proof.optString("IP").equals(direct.optString("IP"))||after[0].equals(baseline[0])||!TorProofPolicy.isTor(proof.optBoolean("IsTor",false),proof.optString("IP"))||!result.optBoolean("actualAndroidTunnelObserved"))throw new AssertionError("independent public IP route proof failed");
             result.put("status","public_ip_replacement_verified");code=Activity.RESULT_OK;
-        }catch(Throwable failure){try{result.put("status","unqualified").put("failure",failure.getClass().getSimpleName()+": "+String.valueOf(failure.getMessage()));}catch(Exception ignored){}}
+        }catch(Throwable failure){try{result.put("status","unqualified").put("failure",failure.getClass().getSimpleName()+": "+String.valueOf(failure.getMessage())+(failure.getCause()==null?"":"; "+failure.getCause()));}catch(Exception ignored){}}
         finally{
             try{getTargetContext().startService(new Intent(getTargetContext(),ControlTorRouteService.class).setAction(ControlTorRouteService.ACTION_DISABLE));}catch(Exception ignored){}
             if(activity!=null){try{runOnMainSync(()->activity.finish());}catch(Exception ignored){}}
