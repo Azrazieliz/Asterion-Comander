@@ -118,7 +118,7 @@ public final class BrowserOfflineShieldTest {
             var response=b.intercept(request(sample[0],false,"GET",Map.of("Sec-Fetch-Dest",sample[1],
                 "Sec-Fetch-Mode",sample[2])),page,page);
             check(response!=null&&response.getStatusCode()==403&&"no-store".equals(response.getResponseHeaders().get("Cache-Control"))
-                &&response.getData().read()==-1,"pinned nested request not blocked "+sample[0]);
+                &&rejectedStream(response),"pinned nested request not blocked "+sample[0]);
         }
         check(blocked(b,"https://api.tblcontent.com/project/log/"),"already-blocked tracking control lost");
         for(String okay:new String[]{"https://cdn-fixture.cloudfront.net/shop/cart.js",
@@ -178,10 +178,14 @@ public final class BrowserOfflineShieldTest {
         b.setEnabled(true);
         check(observed.apply("POST",audit)!=null,"matched hyperlink-audit rule did not return after enabling Shields");
     }
+    private static boolean rejectedStream(WebResourceResponse r)throws Exception{
+        try{r.getData().available();return false;}catch(IOException denied){}
+        try{r.getData().read();return false;}catch(IOException denied){return true;}
+    }
     private static boolean blocked(BrowserProtection b,String u)throws Exception{
         var r=b.intercept(request(u,false),PUBLISHER);
         return r!=null&&r.getStatusCode()==403&&"no-store".equals(r.getResponseHeaders().get("Cache-Control"))&&
-            r.getData().read()==-1&&"same-origin".equals(r.getResponseHeaders().get("Cross-Origin-Resource-Policy"));
+            rejectedStream(r)&&"same-origin".equals(r.getResponseHeaders().get("Cross-Origin-Resource-Policy"));
     }
     private static void await(CountDownLatch gate)throws IOException{
         try{if(!gate.await(20,TimeUnit.SECONDS))throw new IOException("Timeout waiting for controlled source");}

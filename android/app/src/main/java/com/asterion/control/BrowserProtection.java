@@ -328,11 +328,20 @@ final class BrowserProtection {
         if(!blocks(req.getUrl().toString(),rulePage,tabPage,type,false))return null;
         return new WebResourceResponse("text/plain","UTF-8",403,
             "Blocked by Asterion Browser",
-            // Do not return an apparently successful opaque cross-origin
-            // resource to a no-cors fetch. Chromium enforces the response
-            // boundary while the intercepted request never reaches its server.
             Map.of("Cache-Control","no-store","Cross-Origin-Resource-Policy","same-origin"),
-            new ByteArrayInputStream(new byte[0]));
+            new RejectedResourceStream());
+    }
+    /** A denied network resource has no readable stream. Chromium's
+     * InputStreamReader queries available() before emitting response headers;
+     * an IOException fails that intercepted load, including HEAD/no-cors,
+     * rather than delivering an opaque, apparently successful HTTP response.
+     * This is a general resource cancellation, not a page or test override. */
+    private static final class RejectedResourceStream extends InputStream {
+        private IOException denied(){return new IOException("Resource denied by browser protection");}
+        @Override public int available()throws IOException{throw denied();}
+        @Override public int read()throws IOException{throw denied();}
+        @Override public int read(byte[] b,int off,int len)throws IOException{throw denied();}
+        @Override public long skip(long count)throws IOException{throw denied();}
     }
     /** Hide visual ad containers using the same verified filter subscriptions.
      * WebView has no browser-extension element-hiding API; safely inject only
