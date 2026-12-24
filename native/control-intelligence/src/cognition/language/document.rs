@@ -183,6 +183,21 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                         record["state"]=json!("interpreted-nonclaim-or-unresolved-scope");
                     }
                 }
+                // The old exact grammar must not be a permanent ceiling
+                // for original document comprehension. Reuse the shared
+                // open structural interpreter, but retain claims as
+                // hypotheses with the original document/source span roots.
+                if record["state"]!="understood"&&s.language.as_str().is_none_or(|l|matches!(l,"en"|"auto")){
+                    match crate::cognition::workspace::document_open_reading(&s.source_text[a..b],&s.source_root,&s.model,None,false,memory.saturating_sub(retained),cancel){
+                        Ok(Some(reading))=>{
+                            let (facts,rules)=claims(&reading["meaning"],&[s.source_root.clone()],&span_id)?;
+                            if !facts.is_empty(){record["state"]=json!("understood");record["sharedStructuralReading"]=reading;record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());s.facts.extend(facts);s.rules.extend(rules);}
+                        },
+                        Ok(None)=>{},
+                        Err(error)if error.starts_with("E_RESOURCE")=>{record["structuralFallbackDeferred"]=json!(error);},
+                        Err(error)=>return Err(error),
+                    }
+                }
                 s.records.push(record);s.cursor+=1;s.pending=None;advanced=true;
                 retained=estimate(&s)?;
             }

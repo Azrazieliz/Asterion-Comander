@@ -1835,6 +1835,7 @@ public final class AssistantActivity extends Activity {
                     catch(RuntimeException failure){cancelTextAttachment();notice("Document picker unavailable.");}
                     return;
                 }
+                picker.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/*","application/json","application/xml","application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
                 openSourcePicker(AssistantSourceIntake.Kind.TEXT,picker);
             }).setNegativeButton("Cancel",null).show();
     }
@@ -2354,8 +2355,8 @@ public final class AssistantActivity extends Activity {
         review.show();
     }
     private void reviewProjectTextSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
-        AlertDialog review=new AlertDialog.Builder(this).setTitle("Import searchable project text")
-            .setMessage("Store a private encrypted copy in "+attempt.project+"? Only UTF-8 text up to 2 MiB is accepted. It is retrieved in local chat as reference data, not executed or uploaded.")
+        AlertDialog review=new AlertDialog.Builder(this).setTitle("Import searchable project source")
+            .setMessage("Store a private encrypted source in "+attempt.project+"? UTF-8 text and Word DOCX main-body text are supported within available memory. Original DOCX images and non-body parts are not interpreted by this text importer. The selected source is reference data, never executed or uploaded.")
             .setPositiveButton("Import",(d,w)->{
                 if(admitSource(attempt,uri)&&!session.importProjectText(this,attempt,uri))notice("Text import was not admitted.");
             })
