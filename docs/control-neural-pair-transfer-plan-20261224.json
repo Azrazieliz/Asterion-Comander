@@ -1,0 +1,20 @@
+{
+  "architecture": "shared trainable unigram, ordered bigram and character-trigram embeddings; directional pair composition and nonlinear hidden classifier learned end-to-end from original raw annotated pairs",
+  "comparisonFrozenBankSha256": "26aab9f2c85c2e60239b84f7ead3e5b814fc94b549d7a2c5483b406234f9b2cc",
+  "comparisonFrozenModelSha256": "420da0f9fb3d2c695c141dc03ac4fa3d20947461d28cfd3015f3146b0d397fc4",
+  "externalModel": false,
+  "freshSourceMirror": "https://huggingface.co/datasets/nyu-mll/multi_nli/resolve/da70db2af9d09693783c3320c4249840212ee221/data/validation_matched-00000-of-00001.parquet",
+  "freshSourcePublisher": "https://courant.nyu.edu/~sbowman/multinli/",
+  "heldOpened": false,
+  "heldParametersUpdated": false,
+  "originalSourceManifestSha256": "1d4816a2d857e8ffeb853ed6e791bee5de2b027928642ccbaafd62d28141f3c7",
+  "schema": "asterion.control.owned-neural-pair-transfer-plan/1",
+  "selectionCriterion": "original SNLI validation macro accuracy only; fresh matched MultiNLI untouched before frozen native model; previously opened evaluations remain regressions",
+  "selectionSha256": "6d4bd601e3a06789b938be63f690d43bf2ec83c0f388f493adf03ec3a6cb540f",
+  "sourceLicense": "Original corpus mixed OANC, CC BY 3.0, CC BY-SA 3.0 and public-domain source terms; raw original text stays local.",
+  "trainingEpochsProspectivelyAllocated": 4,
+  "trainingFiles": {
+    "acquire.jsonl": "ca756b6e133d0fed10d40080c28be6cbdb698d1d59c26cf2fee2e6c8ff34d07c",
+    "fit.jsonl": "c09de2d592aa0b615a0614571e34f47ad5377c87b1cc5f48609bf908c790a7cd"
+  }
+}
