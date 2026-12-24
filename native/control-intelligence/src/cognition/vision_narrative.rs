@@ -40,9 +40,9 @@ fn model(memory:u64)->Result<&'static Model,String>{
 }
 fn normalize(v:&mut [f32],epsilon:f32){let norm=v.iter().map(|x|x*x).sum::<f32>().sqrt().max(epsilon);for x in v{*x/=norm;}}
 fn project(v:&[f32],w:&[f32])->Vec<f32>{let mut out=vec![0.0;EMBED];for(i,&x)in v.iter().enumerate(){if x!=0.0{for (o,&weight)in out.iter_mut().zip(&w[i*EMBED..(i+1)*EMBED]){*o+=x*weight;}}}normalize(&mut out,1e-6);out}
-fn raster_pooled(rgb:&[u8],m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{
- if rgb.len()!=SIDE*SIDE*3{return Err("E_VISUAL_INPUT: expected 96x96 RGB source-preprocessed raster".into());}
- let mut x:Vec<f32>=rgb.iter().map(|&v|v as f32/127.5-1.0).collect();let(mut h,mut w)=(SIDE,SIDE);
+fn raster_feature_grid(rgb:&[u8],width:usize,height:usize,m:&Model,c:&AtomicBool)->Result<(Vec<f32>,usize,usize),String>{
+ if width==0||height==0||width.checked_mul(height).and_then(|v|v.checked_mul(3))!=Some(rgb.len()){return Err("E_VISUAL_INPUT: exact original RGB raster dimensions".into());}
+ let mut x:Vec<f32>=rgb.iter().map(|&v|v as f32/127.5-1.0).collect();let(mut h,mut w)=(height,width);
  for l in &m.layers{
   let oh=h.div_ceil(l.stride);let ow=w.div_ceil(l.stride);let mut y=vec![0.0f32;oh*ow*l.output];
   for row in 0..oh{check(c)?;for col in 0..ow{
@@ -59,6 +59,20 @@ fn raster_pooled(rgb:&[u8],m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{
   }}
   x=y;h=oh;w=ow;
  }
+ Ok((x,w,h))
+}
+/// Expose the original learned convolutional feature field before spatial
+/// averaging. This shares the same actual owned weights; no new model is
+/// embedded and no crop label or target annotation is required.
+pub(super) fn dense_grid(rgb:&[u8],width:usize,height:usize,memory:u64,c:&AtomicBool)->Result<(Vec<f32>,usize,usize),String>{
+ let cells=width.checked_mul(height).ok_or("E_RESOURCE: native feature field extent")? as u64;
+ let buffer=cells.saturating_mul(64).saturating_add(4<<20);
+ if buffer>memory{return Err(format!("E_RESOURCE: native dense feature field requires {buffer} bytes"));}
+ let m=model(memory.saturating_sub(buffer))?;raster_feature_grid(rgb,width,height,m,c)
+}
+fn raster_pooled(rgb:&[u8],m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{
+ if rgb.len()!=SIDE*SIDE*3{return Err("E_VISUAL_INPUT: expected 96x96 RGB source-preprocessed raster".into());}
+ let (x,w,h)=raster_feature_grid(rgb,SIDE,SIDE,m,c)?;
  let channels=48;let mut pooled=vec![0.0;6*channels];
  for (i,(y0,y1,x0,x1))in [(0,h,0,w),(0,h/2,0,w/2),(0,h/2,w/2,w),(h/2,h,0,w/2),(h/2,h,w/2,w)].into_iter().enumerate(){
   let count=((y1-y0)*(x1-x0)) as f32;

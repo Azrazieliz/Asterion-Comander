@@ -139,6 +139,14 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
             let structure=control_language_structure::embedded::model(memory)?;
             control_language_structure::source_retrieval::rank(structure,text(request,"text")?,array(request,"vocabulary")?,memory,cancel)
         },
+        "cognition.language.joint_structure"=>{
+            let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
+            let newly_loaded=if control_language_structure::embedded::loaded(){0}else{control_language_structure::embedded::RESIDENT_BYTES};
+            let model=control_language_structure::embedded::model(memory)?;
+            let width=request["grant"]["beamWidth"].as_u64().unwrap_or(8) as usize;
+            let graphs=request["grant"]["maximumGraphs"].as_u64().unwrap_or(16) as usize;
+            control_language_structure::joint_structure::analyze_hypotheses(model,text(request,"text")?,width,graphs,memory.saturating_sub(newly_loaded),cancel)
+        },
         "cognition.language.general_structure"|"cognition.language.formulate_objective"=>{
             let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
             use control_language_structure::{embedded,embedded_semantic,embedded_boundary,discourse};

@@ -9,6 +9,7 @@ use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 
 pub(super) mod query;
 mod dialogue;
+mod open_dialogue;
 mod adaptation;
 mod context_model;
 mod calls;
@@ -142,6 +143,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(lexical_context::roots(s).map(str::to_owned));
     sources.extend(semantic_choice::roots(s).map(str::to_owned));
     sources.extend(joint_meaning::roots(s).map(str::to_owned));
+    sources.extend(open_dialogue::roots(s).map(str::to_owned));
     sources.extend(product_dialogue::roots(s).map(str::to_owned));
     sources.extend(objective_understanding::roots(s).map(str::to_owned));
     sources.extend(lexical_context::confirmed_roots(s).map(str::to_owned));
@@ -204,7 +206,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // values. Retain only independently surviving source-backed knowledge.
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
-    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;semantic_choice::clear(s);joint_meaning::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);s.objective_parent=None;
+    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);s.objective_parent=None;
     original_construction::retract(s,&removed);
     if s.discourse["lastOriginalConstruction"]["sourceRoot"].as_str().is_some_and(|root|removed.contains(root)){
         if let Some(body)=s.discourse.as_object_mut(){body.remove("lastOriginalConstruction");}
@@ -858,6 +860,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
+            if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
             if s.pending.is_none()&&joint_meaning::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&product_dialogue::choose(s)?{return Ok(()); }
             if s.pending.is_none()&&product_dialogue::example(s)?{return Ok(());}
@@ -1570,6 +1573,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     // An explicit owner reading can identify the exact missing
                     // observation for separate review, never authorize fetching.
                     finish_unanswered_context(s)?;
+                }else if let Some(reply)=open_dialogue::reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if s.meaning["composition"]==SOURCE_REFERENCE{
                     // The query was independently verified under a written
                     // source-reference interpretation, not a learned meaning.

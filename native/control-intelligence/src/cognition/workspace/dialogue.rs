@@ -89,6 +89,10 @@ fn term(s:&Interaction,words:&[&str],slot:usize,site:Mention)->Result<Value,Valu
 /// never silently choose one canonical ID from a colliding display name.
 /// Assertions still introduce their own literal terms. Pronouns and ellipses
 /// continue to bind by their own discourse rules, not by an alias lookup.
+pub(super) fn open_frame_term(s:&Interaction,phrase:&str,slot:usize,ask:bool)->Result<Value,Value>{
+    let lower=phrase.to_lowercase();let words=lower.split_whitespace().collect::<Vec<_>>();
+    let site=Mention{alternative:0,clause:0};if ask{query_term(s,&words,slot,site)}else{term(s,&words,slot,site)}
+}
 fn query_term(s:&Interaction,words:&[&str],slot:usize,site:Mention)->Result<Value,Value>{
     let literal=term(s,words,slot,site)?;
     if matches!(words,["it"|"they"|"this"|"that"|"those"|"them"]|["the","former"|"latter"]){return Ok(literal);}
@@ -707,10 +711,11 @@ pub(super) fn select_option(text:&str,options:&[Value])->Option<usize>{
     let lower=name.to_lowercase();let ord=lower.as_str();
     let ordinal=ord.strip_prefix("the ").unwrap_or(ord);
     let ordinal=ordinal.strip_suffix(" one").unwrap_or(ordinal);
-    let numbered=ord.strip_prefix("option ").and_then(|number|{
-        if number.is_empty()||!number.bytes().all(|b|b.is_ascii_digit()){return None;}
-        number.parse::<usize>().ok()?.checked_sub(1)
-    });
+    // A numeric reply is an ordinal only here, when the caller supplied a
+    // real pending list. This prevents a choice displayed as "1." from
+    // escaping the pending conversation and becoming a fresh calculation.
+    let number=ord.strip_prefix("option ").unwrap_or(ord);
+    let numbered=(!number.is_empty()&&number.bytes().all(|b|b.is_ascii_digit())).then(||number.parse::<usize>().ok()?.checked_sub(1)).flatten();
     let at=match ordinal{
         "first"=>0,"second"=>1,"third"=>2,"last"=>options.len().checked_sub(1)?,
         "former" if options.len()==2=>0,"latter" if options.len()==2=>1,

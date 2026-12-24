@@ -29,6 +29,7 @@ pub mod neural_alignment;
 pub mod neural_channel_alignment;
 pub mod expert_arbitration;
 pub mod phrase_boundary;
+pub mod joint_structure;
 mod phrase_sense;
 pub type Result<T>=std::result::Result<T,String>;
 const SCHEMA:&str="asterion.control.general-structure/1";
@@ -163,6 +164,7 @@ fn best(scores:&[i64],allowed:impl Fn(usize)->bool)->Option<(usize,i64)>{
 enum Action{Shift,Swap,Left(usize),Right(usize)}
 fn action(id:usize)->Action{match id{0=>Action::Shift,1=>Action::Swap,n if n%2==0=>Action::Left((n-2)/2),n=>Action::Right((n-3)/2)}}
 fn identity(a:Action)->usize{match a{Action::Shift=>0,Action::Swap=>1,Action::Left(r)=>2+2*r,Action::Right(r)=>3+2*r}}
+#[derive(Clone)]
 struct State{stack:Vec<usize>,buffer:VecDeque<usize>,heads:Vec<usize>,relations:Vec<usize>,left:Vec<usize>,right:Vec<usize>}
 impl State{
     fn new(n:usize)->Self{Self{stack:vec![0],buffer:(1..=n).collect(),heads:vec![usize::MAX;n+1],relations:vec![usize::MAX;n+1],left:vec![usize::MAX;n+1],right:vec![usize::MAX;n+1]}}
@@ -293,6 +295,9 @@ pub fn analyze(model:&StructureModel,text:&str,memory:u64,c:&AtomicBool)->Result
     let structural=(text.len()as u64).saturating_mul(8).saturating_add((tokens.len()as u64).saturating_mul(2048)).saturating_add((model.parser.classes as u64).saturating_mul(16));
     if structural>memory{return Err(format!("E_RESOURCE: native dependency workspace needs {structural} bytes"));}
     let(tags,state,margins)=parse_tokens(model,&tokens,c)?;
+    render_structure(model,text,&tokens,&tags,&state,&margins,c)
+}
+fn render_structure(model:&StructureModel,text:&str,tokens:&[Token],tags:&[usize],state:&State,margins:&[i64],c:&AtomicBool)->Result<Value>{
     let mut children=vec![vec![];tokens.len()+1];for id in 1..=tokens.len(){children[state.heads[id]].push(id);}
     let nodes=tokens.iter().enumerate().map(|(i,t)|json!({"id":i+1,"surface":t.form,"byteSpan":[t.start,t.end],"tag":model.tags[tags[i]],"partOfSpeech":model.tags[tags[i]].split('|').next().unwrap_or(""),"head":state.heads[i+1],"relation":model.relations[state.relations[i+1]],"decisionMargin":margins[i+1]})).collect::<Vec<_>>();
     let mut frames=vec![];

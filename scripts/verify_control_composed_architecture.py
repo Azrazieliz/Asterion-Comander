@@ -44,7 +44,32 @@ def construct(native,out,javac,java):
     (out/'IndependentComposition.java').write_text('\n'.join(lines))
     cp=subprocess.run([javac,j['path'],'IndependentComposition.java'],cwd=out,text=True,capture_output=True)
     run=subprocess.run([java,'IndependentComposition'],cwd=out,text=True,capture_output=True) if cp.returncode==0 else None
-    summary={'nativeState':result['state'],'inferredEdges':result['architecture']['edges'],'nativeProspectiveCases':len(result['prospectiveEvaluation']),'pythonIndependentPassing':sum(a==b['expected']for a,b in zip(python_values,cases)),'javaCompileExit':cp.returncode,'javaIndependentExit':None if run is None else run.returncode,'javaStdout':None if run is None else run.stdout,'javaStderr':cp.stderr if run is None else run.stderr,'fullApplicationQualified':False}
+    durability=None
+    if result.get('durableProject'):
+        # Independently authored persistence and partial recomputation scenario.
+        # This is actual generated project runtime execution in separate Python
+        # processes, not the native prospective cases or source compilation.
+        scenario="""import json,pathlib,copy
+from composition_session import CompositionSession
+p=pathlib.Path('session-state.json')
+if p.exists(): p.unlink()
+cases=json.load(open('independent-cases.json'))
+a=CompositionSession(p);first=a.apply(cases[0]['input']);assert first['outputs']==cases[0]['expected'] and first['recomputed']==['stage1','stage2','stage3']
+# A replacement runtime restores the exact state and reuses unchanged stages.
+b=CompositionSession(p);second=b.apply(cases[0]['input']);assert second['reused']==['stage1','stage2','stage3'] and second['revision']==2
+# Change only downstream external inputs; upstream source computations survive.
+changed=copy.deepcopy(cases[0]['input']);changed['stage3']['dependencyValues']=[1,2,3]
+third=b.apply(changed);assert third['reused']==['stage1','stage2'] and third['recomputed']==['stage3'] and third['outputs']['stage3']==third['outputs']['stage2']-6
+before=p.read_bytes();bad=copy.deepcopy(changed);del bad['stage3']['dependencyValues']
+try:b.apply(bad)
+except (KeyError,ValueError,TypeError):pass
+else:raise AssertionError('missing source port accepted')
+assert p.read_bytes()==before
+print(json.dumps({'actualDurableRevision':third['revision'],'restartReuse':second['reused'],'downstreamRecomputed':third['recomputed'],'failedRevisionPreservedPriorBytes':True}))
+"""
+        run_durable=subprocess.run([sys.executable,'-c',scenario],cwd=out,text=True,capture_output=True)
+        durability={'exit':run_durable.returncode,'result':json.loads(run_durable.stdout)if run_durable.returncode==0 else None,'stderr':run_durable.stderr}
+    summary={'nativeState':result['state'],'inferredEdges':result['architecture']['edges'],'nativeProspectiveCases':len(result['prospectiveEvaluation']),'pythonIndependentPassing':sum(a==b['expected']for a,b in zip(python_values,cases)),'javaCompileExit':cp.returncode,'javaIndependentExit':None if run is None else run.returncode,'javaStdout':None if run is None else run.stdout,'javaStderr':cp.stderr if run is None else run.stderr,'durableProjectIndependentHostResult':durability,'fullApplicationQualified':False}
     write(out/'composition-assessment.json',summary);return summary
 
 def plan(native,out):

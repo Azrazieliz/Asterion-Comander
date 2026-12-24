@@ -309,7 +309,9 @@ pub(super) fn independent_read_only_clause(s:&Interaction,original:&str,hypothes
     let mut meaning=proof["meaningHypothesis"].clone();meaning["composition"]=json!("independently-learned-semantic-frame/1");
     Ok(Some(json!({"meaning":meaning,"surfaceReplayed":false,"independentlyAssessedFrame":true,"sourceSemanticHypothesis":proof,"ownerConfirmedLexicalRoleEvidence":lexical_evidence,"originalClauseSha256":hypotheses["originalSha256"],"independentCompetenceEstablished":false})))
 }
-pub(super) fn offer(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{
+pub(super) fn offer(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{offer_with_admission(s,hypotheses,true)}
+pub(super) fn offer_review_only(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{offer_with_admission(s,hypotheses,false)}
+fn offer_with_admission(s:&mut Interaction,hypotheses:&Value,allow_independent_admission:bool)->Result<bool,String>{
     if hypotheses["schema"]!="asterion.control.dependency-semantic-hypotheses/1"||!valid_frame_revision(s,&hypotheses["frameRevision"])||
         hypotheses["originalSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||hypotheses["meaningEstablished"]!=false{return Ok(false);}
     let Some(readings)=hypotheses["jointHypotheses"].as_array()else{return Ok(false);};
@@ -332,7 +334,7 @@ pub(super) fn offer(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{
     if choices.is_empty(){return Ok(false);}
     let mut label_counts=BTreeMap::<String,usize>::new();for row in &choices{*label_counts.entry(nonempty(row,"label")?).or_default()+=1;}
     if label_counts.values().any(|&count|count!=1){return Ok(false);}
-    if choices.len()==1{
+    if allow_independent_admission&&choices.len()==1{
         let proof=&choices[0]["hypothesis"];let meaning=&proof["meaningHypothesis"];
         // A previously learned, independently assessed construction can be
         // used for a new read-only question without another teaching turn.

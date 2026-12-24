@@ -100,6 +100,104 @@ fn make_graph(comps:&[Value])->Result<Value,String>{
  let program=super::program(body,&functions);analysis::pure_closed(&program)?;
  Ok(json!({"stages":stages,"edges":edges,"ambiguities":ambiguities,"program":program,"runtimeFrameworkUsed":false}))
 }
+// Generic durable orchestration is infrastructure, not an independently
+// invented transaction engine. The architecture and executable component
+// source are derived from the exact original mechanisms, without a domain
+// registry or a predefined set of component operations.
+const DURABLE_SESSION:&str=r#"import hashlib
+import importlib
+import json
+import os
+import pathlib
+import tempfile
+
+
+def canonical(value):
+    return json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode('utf-8')
+
+
+def digest(value):
+    return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def resolve(value,path):
+    if not path:
+        return value
+    for token in path.split('/')[1:]:
+        token=token.replace('~1','/').replace('~0','~')
+        value=value[int(token)] if isinstance(value,list) else value[token]
+    return value
+
+
+class CompositionSession:
+    def __init__(self,path):
+        self.path=pathlib.Path(path)
+        self.state=None
+        if self.path.exists():
+            record=json.loads(self.path.read_text(encoding='utf-8'))
+            body=record['body']
+            if record['digest']!=digest(body) or body.get('architecture')!=ARCHITECTURE['identity']:
+                raise ValueError('invalid or incompatible prior composition state')
+            self.state=body
+
+    def apply(self,problem):
+        # The caller cannot mutate inputs or cached values after an accepted
+        # transaction by retaining references to Python dictionaries/lists.
+        problem=json.loads(canonical(problem))
+        previous=self.state or {'inputs':{},'outputs':{},'revision':0}
+        effective={}; outputs={}; recomputed=[]; reused=[]
+        for stage in ARCHITECTURE['stages']:
+            name=stage['id']
+            ports=stage['ports']
+            if len(ports)==1 and 'field' not in ports[0]:
+                values=problem[name]
+            else:
+                values={}
+                for port in ports:
+                    field=port['field']
+                    if 'binding' in port:
+                        edge=port['binding']
+                        values[field]=resolve(outputs[edge['from']],edge['outputPath'])
+                    else:
+                        values[field]=problem[name][field]
+            # Effective inputs include all connected upstream values. A
+            # component can be reused only when its complete inputs match.
+            effective[name]=values
+            if name in previous['outputs'] and previous['inputs'].get(name)==values:
+                outputs[name]=previous['outputs'][name]; reused.append(name)
+            else:
+                outputs[name]=importlib.import_module(stage['pythonModule']).solve(values); recomputed.append(name)
+        body={'architecture':ARCHITECTURE['identity'],'revision':previous['revision']+1,'inputs':effective,'outputs':outputs}
+        # Whole composition publication occurs after every component has
+        # returned and its exact values are serializable. No stage failure
+        # writes a partial durable revision.
+        record={'digest':digest(body),'body':body}
+        self.path.parent.mkdir(parents=True,exist_ok=True)
+        fd,tmp=tempfile.mkstemp(prefix=self.path.name+'.',dir=self.path.parent)
+        try:
+            with os.fdopen(fd,'wb') as stream:
+                stream.write(canonical(record));stream.flush();os.fsync(stream.fileno())
+            os.replace(tmp,self.path)
+        finally:
+            if os.path.exists(tmp):os.unlink(tmp)
+        self.state=json.loads(canonical(body))
+        return {'revision':body['revision'],'outputs':json.loads(canonical(outputs)),'recomputed':recomputed,'reused':reused}
+"#;
+fn durable_project(graph:&Value,components:&[Value],identity:&str)->Result<(Vec<Value>,Value),String>{
+ let mut files=vec![];let mut stages=graph["stages"].clone();
+ for (i,c) in components.iter().enumerate(){
+  let module=format!("component_stage{}",i+1);let (expression,prelude)=super::python_backend::compile("",&json!({"parameters":["problem"]}),&c["program"])?;
+  let source=format!("{prelude}\ndef solve(problem):\n    return {expression}\n");files.push(file(format!("{module}.py"),source,"python"));stages[i]["pythonModule"]=json!(module);
+ }
+ let architecture_pin=digest("control.composed-durable-architecture",&json!({"program":identity,"stages":stages,"edges":graph["edges"]}))?;
+ let architecture=json!({"identity":architecture_pin,"programDigest":identity,"stages":stages,"edges":graph["edges"],"sourceDrivenComponentOrder":true,"durableRequested":true});
+ let encoded=serde_json::to_string(&architecture).map_err(|e|e.to_string())?;
+ let python_literal=serde_json::to_string(&encoded).map_err(|e|e.to_string())?;
+ let source=format!("import json\nARCHITECTURE=json.loads({python_literal})\n{DURABLE_SESSION}");
+ files.push(file("composition_session.py".into(),source,"python"));
+ let project=json!({"schema":"asterion.control.composed-durable-project/1","architecture":architecture,"independentComponentSourceModules":components.len(),"generatedOrchestrator":"composition_session.py","atomicCompleteRevision":true,"incrementalDependencyReuse":true,"sourceSpecificArchitectureGenerated":true,"genericDurableOrchestrationManuallyImplemented":true,"concurrentWritersQualified":false,"maliciousLocalStateAuthenticityEstablished":false,"actualHostPersistenceObserved":false});
+ Ok((files,project))
+}
 fn external_sample(comps:&[Value],at:usize)->Result<Value,String>{
  let mut input=Map::new();
  for (i,c) in comps.iter().enumerate(){let cases=cases(c)?;input.insert(format!("stage{}",i+1),cases[at%cases.len()]["input"].clone());}
@@ -212,9 +310,12 @@ pub(super) fn construct(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   let (expression,prelude)=super::python_backend::compile("",&json!({"parameters":["problem"]}),program)?;
   let py=format!("{prelude}\ndef solve(problem):\n    return {expression}\n");
   let class=format!("Composition{}",&fingerprint[..12]);let java=super::mechanism_java::compile(program,&class)?;
+  let mut files=vec![file("composition.py".into(),py,"python"),file(format!("{class}.java"),java,"java")];
+  let components=state["components"].as_array().unwrap();let durable=components.iter().any(|c|c["contract"]["durableRequested"]==true||c["contract"]["executionArchitecture"]["persistent"]==true);
+  let project=if durable{let (project_files,manifest)=durable_project(&state["graph"],components,&fingerprint)?;files.extend(project_files);manifest}else{Value::Null};
   Ok(json!({"schema":SCHEMA,"state":"native-composite-mechanism-source-proposed","complete":true,"objectiveComplete":false,"originalObjective":original,"sourceRoot":source,
    "contract":contract,"program":program,"mechanismDigest":fingerprint,"architecture":state["graph"],"prospectiveEvaluation":state["receipts"],
-   "generatedFiles":[file("composition.py".into(),py,"python"),file(format!("{class}.java"),java,"java")],
+   "generatedFiles":files,"durableProject":project,
    "provenance":{"arbitraryOwnedSourceProgramsLinked":true,"sourceObservedPortsInferred":true,"predefinedApplicationFrameworkUsed":false,
    "independentProductQualificationEstablished":false,"hostExecutionObserved":false,"externalModel":false},"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false}))
  }
