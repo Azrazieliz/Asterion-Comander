@@ -169,7 +169,8 @@ final class ControlImageEvidence {
             String entity=root+":visual-layout:"+(++ordinal);
             relation(facts,root,"image_layout_candidate",root,entity);
             relation(facts,root,"image_layout_candidate_bounds",entity,b.left(),b.top(),b.right(),b.bottom());
-            relation(facts,root,"image_layout_candidate_network_score",entity,candidate.confidence(),candidate.margin());
+            relation(facts,root,"image_layout_candidate_evidence_kind",entity,candidate.evidenceKind());
+            if("learned-source-trained-classifier".equals(candidate.evidenceKind()))relation(facts,root,"image_layout_candidate_network_score",entity,candidate.confidence(),candidate.margin());
             JSONObject hypothesis=observed(root,"layout-category-hypothesis:"+ordinal,"image_layout_category_hypothesis",new JSONArray().put(entity).put(candidate.label()));
             hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
             if(recognition!=null){int i=0;for(var text:recognition.lines()){i++;if(contains(b,text.left(),text.top(),text.right(),text.bottom()))relation(facts,root,"image_layout_contains_candidate_bounds",entity,root+":ocr-line:"+i);}}
@@ -196,7 +197,9 @@ final class ControlImageEvidence {
         if(recognition!=null)for(var region:recognition.interiorRegions())relation(facts,root,"image_ocr_diagram_interior_region",root+":visual-layout:"+region.panelIndex()+":diagram-node:"+region.nodeIndex(),region.left(),region.top(),region.right(),region.bottom(),region.lineCandidates(),region.resourceAdmitted());
         for(var diagram:layout.diagrams()){
             if(diagram.panelIndex()<1||diagram.panelIndex()>layout.candidates().size())throw new IllegalArgumentException("invalid_visual_diagram_panel");
-            String panel=root+":visual-layout:"+diagram.panelIndex();int number=0;var labels=new java.util.HashMap<Integer,ControlVisualTextLines.Line>();
+            String panel=root+":visual-layout:"+diagram.panelIndex();int number=0;
+            relation(facts,root,"image_diagram_routing_admission",panel,diagram.routingResourceAdmitted(),diagram.unresolvedConnectorComponents());
+            var labels=new java.util.HashMap<Integer,ControlVisualTextLines.Line>();
             for(var node:diagram.nodes()){
                 String id=panel+":diagram-node:"+(++number);var b=node.bounds();
                 relation(facts,root,"image_diagram_outline_candidate",panel,id);
@@ -212,6 +215,7 @@ final class ControlImageEvidence {
                 if(edge.firstNode()<1||edge.secondNode()<=edge.firstNode()||edge.secondNode()>number)throw new IllegalArgumentException("invalid_diagram_outline_connection");
                 String a=panel+":diagram-node:"+edge.firstNode(),b=panel+":diagram-node:"+edge.secondNode();
                 relation(facts,root,"image_diagram_connector_sample_support",a,b,edge.sampleX1(),edge.sampleY1(),edge.sampleX2(),edge.sampleY2(),edge.supportedSamples(),edge.totalSamples(),edge.colorBin());
+                if(!edge.rasterPath().isEmpty())relation(facts,root,"image_diagram_routed_connector_pixels",a,b,edge.colorBin(),new JSONArray(edge.rasterPath()));
                 JSONObject hypothesis=observed(root,"diagram-connector:"+diagram.panelIndex()+":"+edge.firstNode()+":"+edge.secondNode(),"image_diagram_undirected_connection_hypothesis",new JSONArray().put(a).put(b));
                 hypothesis.put("epistemic","hypothesis");facts.put(hypothesis);
                 var labelA=labels.get(edge.firstNode());var labelB=labels.get(edge.secondNode());

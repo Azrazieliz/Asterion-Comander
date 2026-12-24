@@ -240,6 +240,65 @@ public final class ControlProjectKnowledgeJniTest{
 
 
     }
+    private static byte[] raster(java.awt.image.BufferedImage image){
+        int w=image.getWidth(),h=image.getHeight();byte[] rgb=new byte[w*h*3];
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){int c=image.getRGB(x,y),at=(y*w+x)*3;rgb[at]=(byte)(c>>>16);rgb[at+1]=(byte)(c>>>8);rgb[at+2]=(byte)c;}
+        return rgb;
+    }
+    private static void routeStroke(java.awt.Graphics2D g,int... points){
+        for(int i=2;i<points.length;i+=2)g.drawLine(points[i-2],points[i-1],points[i],points[i+1]);
+    }
+    private static void outlineBox(java.awt.Graphics2D g,int x,int y,int w,int h){
+        g.setColor(java.awt.Color.WHITE);g.fillRect(x,y,w,h);g.setColor(new java.awt.Color(67,92,118));g.setStroke(new java.awt.BasicStroke(2));g.drawRect(x,y,w,h);
+    }
+    private static void verifyRoutedVisual(ControlCognitionRuntime runtime,String project)throws Exception{
+        int w=760,h=520;
+        var image=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var g=image.createGraphics();g.setColor(java.awt.Color.WHITE);g.fillRect(0,0,w,h);g.setStroke(new java.awt.BasicStroke(3));
+        g.setColor(new java.awt.Color(176,34,52));routeStroke(g,180,70,260,70,260,180,350,180,350,90,400,90);
+        g.setColor(new java.awt.Color(35,125,72));routeStroke(g,540,90,650,90,650,380,540,380);
+        g.setColor(new java.awt.Color(176,34,52));routeStroke(g,400,380,300,380,300,450,180,450,180,380);
+        outlineBox(g,40,40,140,60);outlineBox(g,400,60,140,60);outlineBox(g,40,350,140,60);outlineBox(g,400,350,140,60);g.dispose();
+        byte[] rgb=raster(image);var measured=ControlImageMeasurements.inspect("Analyze this visual layout",w,h,w,h,rgb,()->false);
+        var model=ControlVisualLayoutModel.load(Files.newInputStream(java.nio.file.Path.of("android/app/src/main/assets/models/control-layout-model.json.gz")),128L<<20,()->false);
+        var layout=model.inspect(w,h,rgb,measured,null,()->false);
+        check(layout.diagrams().size()==1,"Layout did not recover original orthogonal diagram: "+layout.candidates());
+        check("measured-outline-and-connector-topology".equals(layout.candidates().get(layout.diagrams().get(0).panelIndex()-1).evidenceKind()),"A sparse learned classification must not be fabricated for the new original topology");
+        var diagram=layout.diagrams().get(0);check(diagram.nodes().size()==4&&diagram.edges().size()==3&&diagram.routingResourceAdmitted(),"Original bent routes not recovered: "+diagram);
+        var pairs=new java.util.HashSet<String>();for(var edge:diagram.edges()){
+            pairs.add(edge.firstNode()+"-"+edge.secondNode());check(!edge.rasterPath().isEmpty(),"Nonstraight connection lost pixel route witness");
+            int prev=-1;for(int pixel:edge.rasterPath()){
+                int color=(((rgb[pixel*3]&255)>>4)<<8)|(((rgb[pixel*3+1]&255)>>4)<<4)|((rgb[pixel*3+2]&255)>>4);
+                check(Math.max(Math.abs((color>>8)-(edge.colorBin()>>8)),Math.max(Math.abs(((color>>4)&15)-((edge.colorBin()>>4)&15)),Math.abs((color&15)-(edge.colorBin()&15))))<=1,"Route traversed unsupported source color");
+                if(prev>=0)check(Math.abs(prev%w-pixel%w)<=1&&Math.abs(prev/w-pixel/w)<=1,"Route witness is not spatially continuous");prev=pixel;
+            }
+        }
+        check(pairs.equals(java.util.Set.of("1-2","2-4","3-4")),"Unexpected shortcut or missing original route: "+pairs);
+        String pin=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(rgb));
+        JSONObject evidence=ControlImageEvidence.source(pin,w,h,w,h,measured,null,null,layout);
+        JSONObject request=new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project",project).put("language","en").put("objectiveId","reviewed-routed-diagram").put("requestId","reviewed-routed-diagram").put("conversation_id","reviewed-routed-diagram").put("text","What nodes connect in this diagram?");
+        JSONObject result=runtime.converseReviewedEvidence(request,null,new JSONArray().put(evidence),()->true,false,()->false);
+        JSONArray bases=result.getJSONObject("context").getJSONObject("knowledge").getJSONArray("bases");int paths=0,connections=0;
+        for(int i=0;i<bases.length();i++){JSONObject fact=bases.getJSONObject(i),atom=fact.getJSONObject("atom");if("image_diagram_routed_connector_pixels".equals(atom.opt("predicate")))paths++;if("image_diagram_undirected_connection_hypothesis".equals(atom.opt("predicate"))){connections++;check("hypothesis".equals(fact.opt("epistemic")),"Routed visual relation lost uncertainty");}}
+        check(paths==3&&connections==3&&!result.getBoolean("externalEffectsAuthorized"),"Actual native context omitted original pixel routes or exceeded scope");
+        byte[] broken=rgb.clone();for(int y=114;y<141;y++)for(int x=253;x<268;x++){int p=(y*w+x)*3;broken[p]=broken[p+1]=broken[p+2]=(byte)255;}
+        var brokenMeasured=ControlImageMeasurements.inspect("Analyze this visual layout",w,h,w,h,broken,()->false);
+        var brokenDiagrams=ControlVisualDiagramAnalysis.inspect(w,h,broken,brokenMeasured,layout.candidates(),()->false);
+        check(brokenDiagrams.size()==1&&brokenDiagrams.get(0).edges().size()==2&&brokenDiagrams.get(0).edges().stream().noneMatch(e->e.firstNode()==1&&e.secondNode()==2),"Disconnected original route survived measurement");
+        int lw=760,lh=490,columns=12,rows=12;var largeImage=new java.awt.image.BufferedImage(lw,lh,java.awt.image.BufferedImage.TYPE_INT_RGB);g=largeImage.createGraphics();
+        g.setColor(java.awt.Color.WHITE);g.fillRect(0,0,lw,lh);g.setColor(new java.awt.Color(176,34,52));g.setStroke(new java.awt.BasicStroke(3));
+        for(int row=0;row<rows;row++)for(int col=0;col<columns-1;col++){int x=18+col*58,y=18+row*36+11;g.drawLine(x+42,y,x+58,y);}
+        for(int row=0;row<rows;row++)for(int col=0;col<columns;col++)outlineBox(g,18+col*58,18+row*36,42,22);g.dispose();
+        byte[] large=raster(largeImage);var largeMeasured=ControlImageMeasurements.inspect("Analyze this visual layout",lw,lh,lw,lh,large,()->false);
+        // This distinct scale case explicitly supplies its full diagram panel.
+        // It assesses measured routing, not automatic layout classification.
+        var largePanels=java.util.List.of(new ControlVisualLayoutModel.Candidate("flow_diagram",1,1,new ControlVisualLayoutModel.Box(0,0,lw,lh)));
+        var largeDiagrams=ControlVisualDiagramAnalysis.inspect(lw,lh,large,largeMeasured,largePanels,()->false);
+        check(largeDiagrams.size()==1&&largeDiagrams.get(0).nodes().size()==144&&largeDiagrams.get(0).edges().size()==132&&largeDiagrams.get(0).routingResourceAdmitted(),"Large supplied diagram was truncated or lost connections: "+(largeDiagrams.isEmpty()?"none":largeDiagrams.get(0).nodes().size()+"/"+largeDiagrams.get(0).edges().size()));
+        for(var edge:largeDiagrams.get(0).edges())check(edge.secondNode()==edge.firstNode()+1&&(edge.firstNode()-1)%columns!=columns-1,"Large graph acquired cross-row shortcut");
+        String output=System.getenv("CONTROL_JNI_ROUTED_VISUAL_OUTPUT");
+        if(output!=null){java.nio.file.Path dir=java.nio.file.Path.of(output);Files.createDirectories(dir);javax.imageio.ImageIO.write(image,"png",dir.resolve("orthogonal-original.png").toFile());javax.imageio.ImageIO.write(largeImage,"png",dir.resolve("large-original.png").toFile());Files.writeString(dir.resolve("receipt.json"),new JSONObject().put("actualNativeContext",true).put("automaticLayoutRecoveredFromSourceStructure",true).put("learnedClassifierAloneAdmitted",false).put("originalRoutedNodes",4).put("originalRoutedEdges",3).put("brokenRouteRejected",true).put("largePanelSupplied",true).put("largeNodes",144).put("largeEdges",132).put("sourceBoundHypotheses",true).put("generalVisualQualified",false).toString());}
+    }
     public static void main(String[] args)throws Exception{
         check(NativeControlKernel.available(),"Actual Rust JNI library unavailable");
         Security.addProvider(new ControlRuntimeNativeJniTest.TestProvider());
@@ -281,6 +340,7 @@ public final class ControlProjectKnowledgeJniTest{
             check(!"paraphrase-goal-confirmation".equals(revoked.optJSONObject("answers")==null?"":revoked.getJSONObject("answers").optString("status")),"Deleted original owner evidence left learned candidate serving");
             System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","ordinary retained conversation feedback, independent native candidate assessment, scoped goal confirmation and source revocation"));return;
         }
+        if("1".equals(System.getenv("CONTROL_JNI_ROUTED_VISUAL_ONLY"))){verifyRoutedVisual(runtime,project);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","source-measured routed visual connectors and large supplied diagram"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_VISUAL_ONLY"))){verifyVisualRecognition(runtime,project);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","actual generated raster reading and compact image source evidence").put("generalVisualQualified",false));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SEMANTIC_CHOICE_ONLY"))){
             JSONObject bootstrap=NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation","cognition.language.bootstrap")).getJSONObject("model");

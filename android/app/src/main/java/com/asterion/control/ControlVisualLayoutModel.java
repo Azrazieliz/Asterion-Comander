@@ -20,7 +20,9 @@ final class ControlVisualLayoutModel {
         long area(){return (long)width()*height();}
         long intersection(Box b){return (long)Math.max(0,Math.min(right,b.right)-Math.max(left,b.left))*Math.max(0,Math.min(bottom,b.bottom)-Math.max(top,b.top));}
     }
-    record Candidate(String label,double confidence,double margin,Box bounds){}
+    record Candidate(String label,double confidence,double margin,Box bounds,String evidenceKind){
+        Candidate(String label,double confidence,double margin,Box bounds){this(label,confidence,margin,bounds,"learned-source-trained-classifier");}
+    }
     record Result(List<Candidate> candidates,List<ControlVisualChartAnalysis.Chart> charts,List<ControlVisualDiagramAnalysis.Diagram> diagrams,String revision,String proposalProfile,int inspected,int fit,int calibration,int held,int heldAdmitted,int heldCorrect,int heldWrong,boolean resourceAdmitted){
         Result{candidates=List.copyOf(candidates);charts=List.copyOf(charts);diagrams=List.copyOf(diagrams);}
     }
@@ -116,13 +118,26 @@ final class ControlVisualLayoutModel {
                 }
             }
         }
-        var result=new ArrayList<Candidate>();int inspected=0;
-        for(Box box:proposals.values()){ControlVisualRaster.check(cancelled);inspected++;Candidate candidate=classify(w,h,rgb,box,cancelled);if(candidate==null)continue;boolean retained=false;
+        var result=new ArrayList<Candidate>();var unresolved=new ArrayList<Box>();int inspected=0;
+        for(Box box:proposals.values()){ControlVisualRaster.check(cancelled);inspected++;Candidate candidate=classify(w,h,rgb,box,cancelled);if(candidate==null){unresolved.add(box);continue;}boolean retained=false;
             for(int i=0;i<result.size();i++){Candidate prior=result.get(i);if(!candidate.label.equals(prior.label))continue;
                 long intersection=box.intersection(prior.bounds),union=box.area()+prior.bounds.area()-intersection;
                 if(intersection*5>=union*4){if(candidate.confidence>prior.confidence)result.set(i,candidate);retained=true;break;}
             }
             if(!retained)result.add(candidate);
+        }
+        // The sparse learned panel representation can miss thin routed
+        // connections. Recover an unresolved source panel only from a coherent
+        // measured outline/connector topology, without inventing a network
+        // probability or overriding another admitted learned panel.
+        for(Box box:unresolved){
+            ControlVisualRaster.check(cancelled);
+            if(result.stream().anyMatch(c->box.intersection(c.bounds)*5>=Math.min(box.area(),c.bounds.area())*4))continue;
+            Candidate structural=new Candidate("flow_diagram",0,0,box,"measured-outline-and-connector-topology");
+            var diagrams=ControlVisualDiagramAnalysis.inspect(w,h,rgb,measured,List.of(structural),cancelled);
+            for(var d:diagrams){var connected=new java.util.HashSet<Integer>();for(var e:d.edges()){connected.add(e.firstNode());connected.add(e.secondNode());}
+                if(d.routingResourceAdmitted()&&d.edges().size()>=2&&connected.size()>=3){result.add(structural);break;}
+            }
         }
         return new Result(result,ControlVisualChartAnalysis.inspect(w,h,rgb,measured,result,cancelled),ControlVisualDiagramAnalysis.inspect(w,h,rgb,measured,result,cancelled),revision,profile,inspected,fit,calibration,held,heldAdmitted,heldCorrect,heldWrong,true);
     }
