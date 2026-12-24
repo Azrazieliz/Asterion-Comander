@@ -30,7 +30,7 @@ fn phrase(nodes:&[Value],root:u64,original:&str)->Option<(String,BTreeSet<u64>,V
  if original.get(end..)?.trim().is_empty(){let raw=original.get(start..end)?;let clean=raw.trim_end_matches(['.','?','!']);if !clean.is_empty(){end=start+clean.len();}}
  Some((original.get(start..end)?.to_owned(),ids,json!([start,end])))
 }
-fn lexical_verbs(model:&control_language_structure::StructureModel,surface:&str,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+fn lexical_verbs(model:&control_language_structure::StructureModel,surface:&str,memory:u64,cancel:&AtomicBool,bank:&mut control_language_structure::lexical_knowledge::Bank)->Result<Vec<Value>,String>{
  let mut terms=BTreeMap::<String,Value>::new();let word=surface.to_lowercase();terms.insert(word.clone(),json!({"basis":"original surface"}));
  if let Some(space)=&model.semantic{
   for lemma in space.lemmas(surface){terms.insert(lemma,json!({"basis":"original source-attested inflection","semanticRevision":space.revision}));}
@@ -48,12 +48,35 @@ fn lexical_verbs(model:&control_language_structure::StructureModel,surface:&str,
    }
   }
  }
- let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory/2);let mut found=vec![];
+ let mut found=vec![];
  for (lemma,evidence) in terms{if !lemma.chars().all(char::is_alphabetic){continue;}
   let senses=match bank.original_candidates(&lemma,"v",cancel){Ok(s)=>s,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
   if !senses.is_empty(){found.push(json!({"lemma":lemma,"sourceAttestedVerb":true,"morphology":evidence,"originalSenseIds":senses.keys().collect::<Vec<_>>() }));}
  }
  Ok(found)
+}
+/// A syntax lattice often describes the same original lexical span in
+/// many different grammatical hypotheses. Keep a single source bank and
+/// a bounded per-interaction memo; repeating the source acquisition is
+/// neither new knowledge nor an independent structural witness.
+struct LexicalRecovery{
+ bank:control_language_structure::lexical_knowledge::Bank,
+ memo:BTreeMap<String,Vec<Value>>,
+ memo_bytes:u64,
+ memo_budget:u64,
+ source_searches:u64,
+ reused_searches:u64,
+}
+impl LexicalRecovery{
+ fn new(memory:u64)->Self{Self{bank:control_language_structure::lexical_knowledge::Bank::new(memory/2),memo:BTreeMap::new(),memo_bytes:0,memo_budget:memory/8,source_searches:0,reused_searches:0}}
+ fn verbs(&mut self,model:&control_language_structure::StructureModel,surface:&str,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+  if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: lexical source evidence".into());}
+  if let Some(result)=self.memo.get(surface){self.reused_searches+=1;return Ok(result.clone());}
+  let evidence=lexical_verbs(model,surface,memory,cancel,&mut self.bank)?;self.source_searches+=1;
+  let bytes=(surface.len()as u64).saturating_add(serde_json::to_vec(&evidence).map_err(|e|e.to_string())?.len()as u64).saturating_mul(4).saturating_add(256);
+  if self.memo_bytes.saturating_add(bytes)<=self.memo_budget{self.memo_bytes+=bytes;self.memo.insert(surface.into(),evidence.clone());}
+  Ok(evidence)
+ }
 }
 /// Relative and interrogative pronouns share lexical forms. Their role in
 /// a complete independent interrogative clause, rather than a single POS
@@ -63,8 +86,8 @@ fn interrogative_role(node:&Value,phrase:&str,ask:bool)->bool{
  let tag=node["tag"].as_str().unwrap_or("");
  tag.contains("PronType=Int")||tag.contains("PronType=Rel")&&matches!(node["partOfSpeech"].as_str(),Some("PRON"|"ADV"))&&matches!(phrase.to_ascii_lowercase().as_str(),"who"|"whom"|"what"|"which"|"where"|"when"|"whose")
 }
-fn derive(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{derive_with_mode(s,model,graph,rank,memory,s.text.trim_end().ends_with('?'),cancel)}
-fn derive_with_mode(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+fn derive(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{derive_with_mode(s,model,graph,rank,memory,s.text.trim_end().ends_with('?'),cancel,lex)}
+fn derive_with_mode(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
  let Some(verb)=nodes.iter().find(|n|n["id"].as_u64()==Some(root)&&n["partOfSpeech"]=="VERB"&&n["head"]==0)else{return Ok(vec![]);};
  let tag=verb["tag"].as_str().unwrap_or("");if tag.contains("Mood=Imp")||tag.contains("VerbForm=Ger")||tag.contains("VerbForm=Part"){return Ok(vec![]);}
@@ -92,7 +115,7 @@ fn derive_with_mode(s:&Interaction,model:&control_language_structure::StructureM
  let (Some(a_term),Some(b_term))=(role(left,&a,0),role(right,&b,1))else{return Ok(vec![]);};
  if a_term==b_term&&a_term.is_object(){return Ok(vec![]);}
  let surface=verb["surface"].as_str().ok_or("E_LANGUAGE: original predicate surface")?;
- let lexical=lexical_verbs(model,surface,memory,cancel)?;let mut out=vec![];
+ let lexical=lex.verbs(model,surface,memory,cancel)?;let mut out=vec![];
  for evidence in lexical{let predicate=evidence["lemma"].as_str().unwrap_or("");
   let atom=Atom{predicate:predicate.into(),arguments:vec![a_term.clone(),b_term.clone()],negative};if atom.validate(!ask).is_err(){continue;}
   let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA});
@@ -110,7 +133,7 @@ fn derive_with_mode(s:&Interaction,model:&control_language_structure::StructureM
 /// Preserve an event's independently stated roles instead of flattening
 /// multi-argument language into unrelated binary facts. Each event identity
 /// comes from the original utterance and predicate span, not a domain schema.
-fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
  let ask=s.text.trim_end().ends_with('?');
  if correction_requested(s){return Ok(vec![]);}
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
@@ -167,7 +190,7 @@ fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,
  // remain ordinary open-dialogue facts and queries.
  if !has("subject")||ask&&variable_count!=1||!ask&&variable_count!=0{return Ok(vec![]);}
  let Some(surface)=verb["surface"].as_str()else{return Ok(vec![]);};let mut out=vec![];
- for lexical in lexical_verbs(model,surface,memory,cancel)?{
+ for lexical in lex.verbs(model,surface,memory,cancel)?{
   let lemma=lexical["lemma"].as_str().unwrap_or("");
   // A finite regular English inflection independently attested by the
   // lexical source supplies tense when the dependency model omits it.
@@ -209,7 +232,7 @@ fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,
 /// Resolve an otherwise ambiguous attachment in a question using the
 /// actual attributed event history. Only accept a lifted nominal adjunct
 /// when every literal constraint co-refers to the same prior event.
-fn contextual_event_attachment(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+fn contextual_event_attachment(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
  if !s.text.trim_end().ends_with('?'){return Ok(vec![]);}
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
  let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
@@ -221,7 +244,7 @@ fn contextual_event_attachment(s:&Interaction,model:&control_language_structure:
   if !nodes.iter().any(|n|n["head"].as_u64()==Some(id)&&n["relation"]=="case"){continue;}
   let mut lifted=graph.clone();let Some(token)=lifted["tokens"].as_array_mut().and_then(|a|a.iter_mut().find(|n|n["id"].as_u64()==Some(id)))else{continue;};
   token["head"]=json!(root);token["relation"]=json!("obl");
-  for mut proposal in event_frame(s,model,&lifted,rank,memory,cancel)?{
+  for mut proposal in event_frame(s,model,&lifted,rank,memory,cancel,lex)?{
    let Some(atoms)=proposal["meaning"]["atoms"].as_array()else{continue;};
    let mut events=BTreeSet::<String>::new();
    for fact in &s.knowledge.bases{
@@ -243,7 +266,7 @@ fn contextual_event_attachment(s:&Interaction,model:&control_language_structure:
 /// original lexical verbs at every covered role boundary; both surrounding
 /// phrases must independently satisfy nominal source tags. This cannot
 /// introduce a clause that was not actually present in the input.
-fn lexical_role_search(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,ask:bool,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+fn lexical_role_search(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,ask:bool,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
  if ask||correction_requested(s){return Ok(vec![]);}
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
  let significant=nodes.iter().filter(|n|n["partOfSpeech"]!="PUNCT").collect::<Vec<_>>();if significant.len()<3{return Ok(vec![]);}
@@ -263,7 +286,7 @@ fn lexical_role_search(s:&Interaction,model:&control_language_structure::Structu
   // Punctuation within or between roles is not silently discarded.
   if nodes.iter().any(|n|n["partOfSpeech"]=="PUNCT"&&n["byteSpan"][0].as_u64().unwrap_or(0)>=lo&&n["byteSpan"][1].as_u64().unwrap_or(0)<=hi){continue;}
   let (Ok(left),Ok(right))=(dialogue::open_frame_term(s,&a,0,false),dialogue::open_frame_term(s,&b,1,false))else{continue;};
-  for evidence in lexical_verbs(model,surface,memory,cancel)?{
+  for evidence in lex.verbs(model,surface,memory,cancel)?{
    let predicate=evidence["lemma"].as_str().unwrap_or("");let atom=Atom{predicate:predicate.into(),arguments:vec![left.clone(),right.clone()],negative:false};if atom.validate(true).is_err(){continue;}
    let known=s.knowledge.bases.iter().any(|fact|fact.atom.predicate==predicate&&fact.atom.arguments.len()==2&&fact.valid.contains(s.time));
    proposals.push(json!({"meaning":{"act":"assert","atoms":[atom],"composition":SCHEMA},"sourceRoles":{"subjectSpan":sa,"predicateSpan":verb["byteSpan"],"objectSpan":sb,"originalPredicate":surface},"lexicalEvidence":evidence,"structureRank":9,"basis":"source lexical verb alternatives over wholly covered nominal source phrases","knownPredicateInConversation":known,"completeSourceCoverage":true}));
@@ -276,7 +299,7 @@ fn lexical_role_search(s:&Interaction,model:&control_language_structure::Structu
 /// hard-coded domain predicate. A shared grammatical subject is inherited
 /// only across an explicitly attested coordinating conjunction. No unknown
 /// clause is silently dropped.
-fn coordinated(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+fn coordinated(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
  if correction_requested(s){return Ok(vec![]);}
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
  let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
@@ -309,7 +332,7 @@ fn coordinated(s:&Interaction,model:&control_language_structure::StructureModel,
   let subject=match direct.as_slice(){[id]=>*id,[]=>{let Some(parent)=parents.get(&clause).and_then(|r|subjects.get(r))else{return Ok(vec![]);};let mut inherited=BTreeSet::new();if !descend(nodes,*parent,&skip,&mut inherited){return Ok(vec![]);}ids.extend(inherited);*parent},_=>return Ok(vec![])};
   subjects.insert(clause,subject);
   let selected=nodes.iter().filter(|n|n["id"].as_u64().is_some_and(|v|ids.contains(&v))).map(|n|{let mut n=n.clone();if n["id"]==clause{n["head"]=json!(0);n["relation"]=json!("root");}else if n["id"]==subject{n["head"]=json!(clause);}n}).collect::<Vec<_>>();
-  let local=json!({"root":clause,"tokens":selected});let candidates=derive(s,model,&local,rank,memory,cancel)?;
+  let local=json!({"root":clause,"tokens":selected});let candidates=derive(s,model,&local,rank,memory,cancel,lex)?;
   if candidates.is_empty(){return Ok(vec![]);}
   let mut joined=vec![];
   for (atoms,provenance,known) in combinations{for candidate in &candidates{
@@ -329,7 +352,7 @@ fn coordinated(s:&Interaction,model:&control_language_structure::StructureModel,
 /// independently parse every exact original segment. Admission requires
 /// complete verbal source frames on *all* segments; a noun-list separator
 /// cannot be promoted into a clause conjunction merely from its spelling.
-fn segment_coordination(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+fn segment_coordination(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
  if correction_requested(s){return Ok(vec![]);}
  let Some(nodes)=baseline["tokens"].as_array()else{return Ok(vec![]);};
  let mut boundaries=vec![];for n in nodes{
@@ -347,14 +370,14 @@ fn segment_coordination(s:&mut Interaction,model:&control_language_structure::St
   let mut child=s.clone();child.text=text.into();
   let greedy=control_language_structure::analyze(model,text,memory,cancel)?;
   let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,text,6,8,memory/4,cancel)?;
-  let mut proposals=derive_with_mode(&child,model,&greedy,0,memory,ask,cancel)?;
-  for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){proposals.extend(derive_with_mode(&child,model,&row["graph"],i+1,memory,ask,cancel)?);}
-  if proposals.is_empty(){proposals.extend(lexical_role_search(&child,model,&greedy,ask,memory,cancel)?);}
+  let mut proposals=derive_with_mode(&child,model,&greedy,0,memory,ask,cancel,lex)?;
+  for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){proposals.extend(derive_with_mode(&child,model,&row["graph"],i+1,memory,ask,cancel,lex)?);}
+  if proposals.is_empty(){proposals.extend(lexical_role_search(&child,model,&greedy,ask,memory,cancel,lex)?);}
   if proposals.is_empty(){
    // Whole-utterance source POS evidence is independent of the standalone
    // clause's greedy tag sequence; retain both rather than dropping a clause.
    let original_nodes=nodes.iter().filter(|n|n["byteSpan"][0].as_u64().unwrap_or(u64::MAX)>=lo as u64&&n["byteSpan"][1].as_u64().unwrap_or(0)<=hi as u64).map(|n|{let mut n=n.clone();n["byteSpan"]=json!([n["byteSpan"][0].as_u64().unwrap()-lo as u64,n["byteSpan"][1].as_u64().unwrap()-lo as u64]);n}).collect::<Vec<_>>();
-   proposals.extend(lexical_role_search(&child,model,&json!({"tokens":original_nodes}),ask,memory,cancel)?);
+   proposals.extend(lexical_role_search(&child,model,&json!({"tokens":original_nodes}),ask,memory,cancel,lex)?);
   }
   diagnostics.push(json!({"sourceSpan":[lo,hi],"standaloneSourceTags":greedy["tokens"].as_array().into_iter().flatten().map(|n|json!({"surface":n["surface"],"tag":n["partOfSpeech"]})).collect::<Vec<_>>(),"sourceFrameCandidates":proposals.len()}));
   s.objective_analysis["openCoordinationSourcePartition"]=json!(diagnostics);
@@ -417,11 +440,14 @@ fn structurally_admitted(p:&Value)->bool{
 }
 pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||s.meaning.is_object(){return Ok(false);}
- let mut proposals=derive(s,model,baseline,0,memory,cancel)?;proposals.extend(event_frame(s,model,baseline,0,memory,cancel)?);proposals.extend(coordinated(s,model,baseline,0,memory,cancel)?);
- for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: open predicate recovery".into());}proposals.extend(derive(s,model,&row["graph"],i+1,memory,cancel)?);proposals.extend(event_frame(s,model,&row["graph"],i+1,memory,cancel)?);proposals.extend(coordinated(s,model,&row["graph"],i+1,memory,cancel)?);}
- if proposals.is_empty(){proposals.extend(contextual_event_attachment(s,model,baseline,0,memory,cancel)?);}
- if proposals.is_empty(){proposals.extend(segment_coordination(s,model,baseline,memory,cancel)?);}
- if proposals.is_empty(){proposals.extend(lexical_role_search(s,model,baseline,s.text.trim_end().ends_with('?'),memory,cancel)?);}
+ let mut lex=LexicalRecovery::new(memory);let mut proposals=derive(s,model,baseline,0,memory,cancel,&mut lex)?;proposals.extend(event_frame(s,model,baseline,0,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,baseline,0,memory,cancel,&mut lex)?);
+ for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: open predicate recovery".into());}proposals.extend(derive(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);proposals.extend(event_frame(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);}
+ if proposals.is_empty(){proposals.extend(contextual_event_attachment(s,model,baseline,0,memory,cancel,&mut lex)?);}
+ if proposals.is_empty(){proposals.extend(segment_coordination(s,model,baseline,memory,cancel,&mut lex)?);}
+ if proposals.is_empty(){proposals.extend(lexical_role_search(s,model,baseline,s.text.trim_end().ends_with('?'),memory,cancel,&mut lex)?);}
+ // Independent structural alternatives share the same source identity,
+ // so report reuse separately from the semantic proposition.
+ for row in &mut proposals{row["lexicalRecoveryWork"]=json!({"sourceSearches":lex.source_searches,"reusedSearches":lex.reused_searches,"boundedMemoEstimatedBytes":lex.memo_bytes});}
  // An original source question-role token must not become a literal
  // entity merely because the greedy tagger preferred a nominal reading.
  // Use the independently retained structural alternatives to constrain
