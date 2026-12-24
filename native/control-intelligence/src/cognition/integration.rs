@@ -153,6 +153,46 @@ pub(crate) fn observe(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  "addedSourceAttributedFacts":count,"knowledge":knowledge,"actualReceiptObserved":true,"worldTruthEstablished":false,"externalEffectsAuthorized":false}))
 }
 
+/// Infer a typed scalar output port from actual admitted worker receipts.
+/// The identity is a *path in a prior step's output*, not its sample value.
+/// An objective referring to a particular collected item must identify its
+/// position; ambiguous candidate paths must remain independent inputs.
+fn observed_result_port(q:&Value,rows:&[Value],prior:&[String],field:&str,schema:&Value,role:&str,objective:&str)->Option<(Value,Value)>{
+ let lower=objective.to_lowercase();let tokens=lower.split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).collect::<BTreeSet<_>>();
+ // Require evidence of a dependent objective rather than guessing that
+ // identical types imply a dependency. Selection of the first item is an
+ // explicit ordinal; other ambiguous collections remain unresolved.
+ if !["then","from","using","after"].iter().any(|v|tokens.contains(v))||!["first","result","returned","discovered","previous","output"].iter().any(|v|tokens.contains(v)){return None;}
+ let first=tokens.contains("first");let field_tokens=field.split('_').collect::<Vec<_>>();let terminal=field_tokens.last()?;
+ let mut candidates=BTreeMap::<(usize,String),(Value,Value)>::new();let ty=schema["type"].as_str()?;
+ for (position,id) in prior.iter().enumerate(){
+  let descriptor=rows.iter().find(|r|r["id"]==id.as_str())?;
+  for item in q["observations"].as_array().into_iter().flatten().take(64){let receipt=item.get("observation").unwrap_or(item);
+   if receipt["schema"]!="asterion.control.integration-observation/1"||receipt["capability"]!=id.as_str()||receipt["revision"]!=descriptor["revision"]||receipt["observedOnly"]!=true||receipt["externalEffectsAuthorized"]!=false{continue;}
+   let Some(raw)=receipt["payloadJson"].as_str().filter(|v|v.len()<=180000)else{continue;};if receipt["payloadSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){continue;}
+   let Ok(payload)=serde_json::from_str::<Value>(raw)else{continue;};let mut stack=vec![(String::new(),&payload,false)];
+   while let Some((path,node,indexed))=stack.pop(){
+    match node{
+     Value::Object(m)=>for (k,v) in m{stack.push((format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),v,indexed));},
+     Value::Array(a) if first=>if let Some(v)=a.first(){stack.push((format!("{path}/0"),v,true));},
+     Value::Array(_)=>{},
+     _=>{
+      if indexed!=first{continue;}
+      let name=path.rsplit('/').next().unwrap_or("");let same=name==field;
+      let qualified_suffix=name==*terminal&&field_tokens.len()>1&&role.split('-').any(|part|field_tokens[..field_tokens.len()-1].contains(&part))&&field_tokens[..field_tokens.len()-1].iter().any(|part|descriptor["category"].as_str().is_some_and(|c|c==*part||c.strip_suffix('s')==Some(*part)));
+      if !same&&!qualified_suffix{continue;}
+      let compatible=match ty{"string"=>node.is_string(),"integer"=>node.as_i64().is_some()||node.as_u64().is_some(),"number"=>node.is_number(),"boolean"=>node.is_boolean(),_=>false};if !compatible{continue;}
+      let binding=json!({"result":{"step":format!("step{}",position+1),"path":format!("/payload{path}")}});
+      let witness=json!({"capability":id,"revision":receipt["revision"],"sourceRequest":receipt["requestId"],"payloadSha256":receipt["payloadSha256"],"observedPath":path,"targetArgument":field,"targetRole":role,"sourceType":ty,"selection":if indexed{"explicit-first-item"}else{"unique-scalar"},"sampleValueNotCopied":true});
+      candidates.insert((position,path),(binding,witness));
+     }
+    }
+   }
+  }
+ }
+ if candidates.len()==1{candidates.into_values().next()}else{None}
+}
+
 /// Construct a genuine portable skill program from live service contracts.
 /// Every accepted input is typed; known repeated roles share one parameter,
 /// opaque or conflicting roles remain separate. The worker's exact version
@@ -176,14 +216,18 @@ pub(crate) fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   if segments.len()>1{
    let mut chosen=vec![];
    for segment in segments{
-    let scores=specificity(rows,segment,model);let mut ranked=options.iter().filter(|v|matches!(v["access"].as_str(),Some("local-read"|"public-source-read"))).map(|v|{
-     let score=scores.get(v["capability"].as_str().unwrap_or("")).and_then(|s|s["score"].as_f64()).unwrap_or(0.);
+    let scores=specificity(rows,segment,model);let mut ranked=rows.iter().filter(|v|matches!(v["access"].as_str(),Some("local-read"|"public-source-read"))).map(|v|{
+     let mut score=scores.get(v["id"].as_str().unwrap_or("")).and_then(|s|s["score"].as_f64()).unwrap_or(0.);
+     // A clause's own declared language and a real prior output that can
+     // satisfy a required parameter jointly support composition. A global
+     // retrieval shortlist must not omit a later dependent operation.
+     if score>0.&&v["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field|observed_result_port(q,rows,&chosen,field,&v["inputSchema"]["properties"][field],v["argumentRoles"][field].as_str().unwrap_or(""),original).is_some()){score+=0.35;}
      (v,score)
     }).collect::<Vec<_>>();
     ranked.sort_by(|a,b|b.1.total_cmp(&a.1));
     let Some((candidate,score))=ranked.first()else{return Ok(json!({"state":"skill-capability-selection-required","sourceHypotheses":plan,"externalEffectsAuthorized":false}));};
     if *score<=0.||ranked.get(1).is_some_and(|(_,r)|(r-score).abs()<0.04){return Ok(json!({"state":"skill-capability-selection-required","sourceHypotheses":plan,"unresolvedOriginalClause":segment,"externalEffectsAuthorized":false}));}
-    let id=candidate["capability"].as_str().unwrap_or("").to_owned();if !chosen.contains(&id){chosen.push(id);}
+    let id=candidate["id"].as_str().unwrap_or("").to_owned();chosen.push(id);
    }chosen
   }else{
    let score=best["catalogSpecificity"]["score"].as_f64().unwrap_or(0.);
@@ -194,7 +238,7 @@ pub(crate) fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   }
  };
  if selected.is_empty(){return Ok(json!({"state":"skill-objective-unresolved","externalEffectsAuthorized":false}));}
- let mut props=BTreeMap::<String,Value>::new();let mut parameter_roles=BTreeMap::<String,String>::new();let mut required=BTreeSet::<String>::new();let mut steps=vec![];
+ let mut props=BTreeMap::<String,Value>::new();let mut parameter_roles=BTreeMap::<String,String>::new();let mut required=BTreeSet::<String>::new();let mut steps=vec![];let mut result_witnesses=vec![];
  for (i,id) in selected.iter().enumerate(){
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native skill creation".into());}
   let source=rows.iter().find(|row|row["id"]==id.as_str()).ok_or("E_SCOPE: selected skill service absent")?;
@@ -204,6 +248,7 @@ pub(crate) fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   let required_fields=source["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
   for (field,schema) in field_schema{
    let role=source["argumentRoles"][field].as_str().unwrap_or("").to_owned();
+   if let Some((binding,witness))=observed_result_port(q,rows,&selected[..i],field,schema,&role,original){bindings.insert(field.clone(),binding);result_witnesses.push(witness);continue;}
    let compatible=props.get(field).is_none_or(|old|old==schema&&parameter_roles.get(field)==Some(&role));
    let key=if compatible{field.clone()}else{format!("step{}_{}",i+1,field)};
    props.insert(key.clone(),schema.clone());parameter_roles.insert(key.clone(),role);
@@ -213,7 +258,7 @@ pub(crate) fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   steps.push(json!({"id":format!("step{}",i+1),"capability":id,"revision":source["revision"],"bindings":bindings}));
  }
  let workflow=json!({"schema":"asterion.control.integration-skill/1","originalObjective":original,"catalogRevision":c["catalogRevision"],
- "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false},"parameterRoles":parameter_roles,"steps":steps,
+ "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false},"parameterRoles":parameter_roles,"steps":steps,"observedResultBindingWitnesses":result_witnesses,
  "externalEffectsAuthorized":false,"approvalRequiredForExecution":true});
  Ok(json!({"schema":"asterion.control.native-skill-creator/1","state":"typed-workflow-source-proposed","workflow":workflow,"workflowDigest":hash(&workflow)?,
  "selectedSourceCapabilities":selected,"ownerProvidedCapabilitySelection":q["selectedCapabilities"].is_array(),"originalObjectivePreserved":true,"executableDefinitionGenerated":true,"ownerApprovalRequired":true,

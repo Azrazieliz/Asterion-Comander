@@ -92,7 +92,8 @@ pub(super) fn create_skill(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->
  if !catalog_ready(s)||!s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}
  let lower=s.text.trim_start().to_ascii_lowercase();
  if !["create a skill","build a skill","design a skill","invent a skill","create a reusable skill","build a reusable skill"].iter().any(|prefix|lower.starts_with(prefix)){return Ok(false);}
- let candidate=super::super::integration::create_skill(&json!({"objective":s.text,"catalog":s.integration_catalog,"grant":grant}),cancel)?;
+ let observations=if s.discourse["lastEvidenceObservationKind"]=="skill"{s.discourse["lastIntegrationSkillRun"]["run"]["observations"].as_array().cloned().unwrap_or_default()}else{s.discourse["lastIntegrationObservation"].get("receipt").cloned().map(|r|vec![r]).unwrap_or_default()};
+ let candidate=super::super::integration::create_skill(&json!({"objective":s.text,"catalog":s.integration_catalog,"observations":observations,"grant":grant}),cancel)?;
  if candidate["state"]!="typed-workflow-source-proposed"{
   s.answers=json!({"status":"integration-skill-creator-unresolved","candidate":candidate,"externalEffectsAuthorized":false});s.responses.push(json!({"text":"I did not establish the complete reusable skill workflow from those source capabilities. The original objective and alternatives are retained."}));s.phase="done".into();s.blocker=Value::Null;return Ok(true);
  }

@@ -1,0 +1,366 @@
+{
+  "schema": "asterion.control.independently-composed-dependent-skill-assessment/1",
+  "originalObjective": "Create a reusable skill to discover reusable skills and list the Skill Studio definitions, then inspect the first discovered skill and read its exact version and definition.",
+  "selectedCapabilities": [
+    "skills.catalog",
+    "skills.inspect"
+  ],
+  "ownerProvidedCapabilitySelection": false,
+  "generatedWorkflow": {
+    "approvalRequiredForExecution": true,
+    "catalogRevision": "e8fe2fa4ab77091ee7e4a9fbebfa18681a68f6005fb5bd599b407b742d1d1756",
+    "externalEffectsAuthorized": false,
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "default": 40,
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "observedResultBindingWitnesses": [
+      {
+        "capability": "skills.catalog",
+        "observedPath": "/items/0/id",
+        "payloadSha256": "2fd37dc23d8204a6f2558e022a315995d4128a9e5913a414bfaf54dc46596447",
+        "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+        "sampleValueNotCopied": true,
+        "selection": "explicit-first-item",
+        "sourceRequest": "catalog-provenance-01",
+        "sourceType": "string",
+        "targetArgument": "skill_id",
+        "targetRole": "exact-skill-identity"
+      }
+    ],
+    "originalObjective": "Create a reusable skill to discover reusable skills and list the Skill Studio definitions, then inspect the first discovered skill and read its exact version and definition.",
+    "parameterRoles": {
+      "limit": ""
+    },
+    "schema": "asterion.control.integration-skill/1",
+    "steps": [
+      {
+        "bindings": {
+          "limit": {
+            "input": "limit"
+          }
+        },
+        "capability": "skills.catalog",
+        "id": "step1",
+        "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3"
+      },
+      {
+        "bindings": {
+          "skill_id": {
+            "result": {
+              "path": "/payload/items/0/id",
+              "step": "step1"
+            }
+          }
+        },
+        "capability": "skills.inspect",
+        "id": "step2",
+        "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f"
+      }
+    ]
+  },
+  "actualIndependentObservationSha256": "2fd37dc23d8204a6f2558e022a315995d4128a9e5913a414bfaf54dc46596447",
+  "actualDynamicSelections": [
+    "fixture:generated-dependent",
+    "fixture:sample-new"
+  ],
+  "actualFirstRun": {
+    "schema": "asterion.control.integration-skill-run/1",
+    "skillId": "fixture:generated-dependent",
+    "revision": "62c6c08fcba8d4be1df88f9a89fa3fd473c345eb3172155c2e0bd31432849fb2",
+    "version": 1,
+    "requestId": "dependent-run-first",
+    "state": "observed",
+    "observations": [
+      {
+        "step": "step1",
+        "observation": {
+          "schema": "asterion.control.integration-observation/1",
+          "requestId": "skill-00d17d63ecc1e4bfab5a61d8e08a27d0",
+          "capability": "skills.catalog",
+          "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+          "access": "local-read",
+          "payload": {
+            "ok": true,
+            "items": [
+              {
+                "id": "fixture:generated-dependent",
+                "version": 1,
+                "sha256": "62c6c08fcba8d4be1df88f9a89fa3fd473c345eb3172155c2e0bd31432849fb2",
+                "state": "approved",
+                "created_ms": 1798131335040,
+                "approved_ms": 1798131335041,
+                "executions": 0
+              },
+              {
+                "id": "fixture:sample-first",
+                "version": 1,
+                "sha256": "a6d6893690382e23a4104acea18cec6fc644c950e8759ca825e33b38b12a65c9",
+                "state": "draft",
+                "created_ms": 1798131287342,
+                "approved_ms": 0,
+                "executions": 0
+              }
+            ]
+          },
+          "payloadJson": "{\"items\":[{\"approved_ms\":1798131335041,\"created_ms\":1798131335040,\"executions\":0,\"id\":\"fixture:generated-dependent\",\"sha256\":\"62c6c08fcba8d4be1df88f9a89fa3fd473c345eb3172155c2e0bd31432849fb2\",\"state\":\"approved\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798131287342,\"executions\":0,\"id\":\"fixture:sample-first\",\"sha256\":\"a6d6893690382e23a4104acea18cec6fc644c950e8759ca825e33b38b12a65c9\",\"state\":\"draft\",\"version\":1}],\"ok\":true}",
+          "payloadSha256": "a1efab9150aeefe3383f5419b42aec8d4a6a2e468c365960e1fda7fe75b2d293",
+          "observedOnly": true,
+          "generalTruthEstablished": false,
+          "externalEffectsAuthorized": false
+        }
+      },
+      {
+        "step": "step2",
+        "observation": {
+          "schema": "asterion.control.integration-observation/1",
+          "requestId": "skill-37316671d7ec78157f6f38e59eb033e4",
+          "capability": "skills.inspect",
+          "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+          "access": "local-read",
+          "payload": {
+            "ok": true,
+            "id": "fixture:generated-dependent",
+            "version": 1,
+            "sha256": "62c6c08fcba8d4be1df88f9a89fa3fd473c345eb3172155c2e0bd31432849fb2",
+            "definition": {
+              "description": "Generated dependent skill",
+              "kind": "service-workflow",
+              "schema_version": 2,
+              "workflow": {
+                "approvalRequiredForExecution": true,
+                "catalogRevision": "e8fe2fa4ab77091ee7e4a9fbebfa18681a68f6005fb5bd599b407b742d1d1756",
+                "externalEffectsAuthorized": false,
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "limit": {
+                      "default": 40,
+                      "maximum": 100,
+                      "minimum": 1,
+                      "title": "Limit",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [],
+                  "type": "object"
+                },
+                "observedResultBindingWitnesses": [
+                  {
+                    "capability": "skills.catalog",
+                    "observedPath": "/items/0/id",
+                    "payloadSha256": "2fd37dc23d8204a6f2558e022a315995d4128a9e5913a414bfaf54dc46596447",
+                    "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+                    "sampleValueNotCopied": true,
+                    "selection": "explicit-first-item",
+                    "sourceRequest": "catalog-provenance-01",
+                    "sourceType": "string",
+                    "targetArgument": "skill_id",
+                    "targetRole": "exact-skill-identity"
+                  }
+                ],
+                "originalObjective": "Create a reusable skill to discover reusable skills and list the Skill Studio definitions, then inspect the first discovered skill and read its exact version and definition.",
+                "parameterRoles": {
+                  "limit": ""
+                },
+                "schema": "asterion.control.integration-skill/1",
+                "steps": [
+                  {
+                    "bindings": {
+                      "limit": {
+                        "input": "limit"
+                      }
+                    },
+                    "capability": "skills.catalog",
+                    "id": "step1",
+                    "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3"
+                  },
+                  {
+                    "bindings": {
+                      "skill_id": {
+                        "result": {
+                          "path": "/payload/items/0/id",
+                          "step": "step1"
+                        }
+                      }
+                    },
+                    "capability": "skills.inspect",
+                    "id": "step2",
+                    "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f"
+                  }
+                ]
+              }
+            },
+            "state": "approved",
+            "created_ms": 1798131335040,
+            "approved_ms": 1798131335041,
+            "executions": 0,
+            "manual_execution_contract": "exact_version_approval_v1"
+          },
+          "payloadJson": "{\"approved_ms\":1798131335041,\"created_ms\":1798131335040,\"definition\":{\"description\":\"Generated dependent skill\",\"kind\":\"service-workflow\",\"schema_version\":2,\"workflow\":{\"approvalRequiredForExecution\":true,\"catalogRevision\":\"e8fe2fa4ab77091ee7e4a9fbebfa18681a68f6005fb5bd599b407b742d1d1756\",\"externalEffectsAuthorized\":false,\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"limit\":{\"default\":40,\"maximum\":100,\"minimum\":1,\"title\":\"Limit\",\"type\":\"integer\"}},\"required\":[],\"type\":\"object\"},\"observedResultBindingWitnesses\":[{\"capability\":\"skills.catalog\",\"observedPath\":\"/items/0/id\",\"payloadSha256\":\"2fd37dc23d8204a6f2558e022a315995d4128a9e5913a414bfaf54dc46596447\",\"revision\":\"148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3\",\"sampleValueNotCopied\":true,\"selection\":\"explicit-first-item\",\"sourceRequest\":\"catalog-provenance-01\",\"sourceType\":\"string\",\"targetArgument\":\"skill_id\",\"targetRole\":\"exact-skill-identity\"}],\"originalObjective\":\"Create a reusable skill to discover reusable skills and list the Skill Studio definitions, then inspect the first discovered skill and read its exact version and definition.\",\"parameterRoles\":{\"limit\":\"\"},\"schema\":\"asterion.control.integration-skill/1\",\"steps\":[{\"bindings\":{\"limit\":{\"input\":\"limit\"}},\"capability\":\"skills.catalog\",\"id\":\"step1\",\"revision\":\"148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3\"},{\"bindings\":{\"skill_id\":{\"result\":{\"path\":\"/payload/items/0/id\",\"step\":\"step1\"}}},\"capability\":\"skills.inspect\",\"id\":\"step2\",\"revision\":\"c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f\"}]}},\"executions\":0,\"id\":\"fixture:generated-dependent\",\"manual_execution_contract\":\"exact_version_approval_v1\",\"ok\":true,\"sha256\":\"62c6c08fcba8d4be1df88f9a89fa3fd473c345eb3172155c2e0bd31432849fb2\",\"state\":\"approved\",\"version\":1}",
+          "payloadSha256": "c7028e1cc2b50a6e08b05742e24cbc6b53fd4a88c40cdfe9a85e48d2a33f4d00",
+          "observedOnly": true,
+          "generalTruthEstablished": false,
+          "externalEffectsAuthorized": false
+        }
+      }
+    ],
+    "objectiveComplete": false,
+    "externalEffectsAuthorized": false
+  },
+  "actualSecondRun": {
+    "schema": "asterion.control.integration-skill-run/1",
+    "skillId": "fixture:generated-dependent",
+    "revision": "62c6c08fcba8d4be1df88f9a89fa3fd473c345eb3172155c2e0bd31432849fb2",
+    "version": 1,
+    "requestId": "dependent-run-second",
+    "state": "observed",
+    "observations": [
+      {
+        "step": "step1",
+        "observation": {
+          "schema": "asterion.control.integration-observation/1",
+          "requestId": "skill-07a1f031595e80d21e5b0c64aca8421a",
+          "capability": "skills.catalog",
+          "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+          "access": "local-read",
+          "payload": {
+            "ok": true,
+            "items": [
+              {
+                "id": "fixture:sample-new",
+                "version": 1,
+                "sha256": "a703f522a63d1a9201b0e152ef479d9e7cef24b987a33320ed0edb036c818f4d",
+                "state": "draft",
+                "created_ms": 1798131335078,
+                "approved_ms": 0,
+                "executions": 0
+              },
+              {
+                "id": "fixture:generated-dependent",
+                "version": 1,
+                "sha256": "62c6c08fcba8d4be1df88f9a89fa3fd473c345eb3172155c2e0bd31432849fb2",
+                "state": "approved",
+                "created_ms": 1798131335040,
+                "approved_ms": 1798131335041,
+                "executions": 1
+              },
+              {
+                "id": "fixture:sample-first",
+                "version": 1,
+                "sha256": "a6d6893690382e23a4104acea18cec6fc644c950e8759ca825e33b38b12a65c9",
+                "state": "draft",
+                "created_ms": 1798131287342,
+                "approved_ms": 0,
+                "executions": 0
+              }
+            ]
+          },
+          "payloadJson": "{\"items\":[{\"approved_ms\":0,\"created_ms\":1798131335078,\"executions\":0,\"id\":\"fixture:sample-new\",\"sha256\":\"a703f522a63d1a9201b0e152ef479d9e7cef24b987a33320ed0edb036c818f4d\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":1798131335041,\"created_ms\":1798131335040,\"executions\":1,\"id\":\"fixture:generated-dependent\",\"sha256\":\"62c6c08fcba8d4be1df88f9a89fa3fd473c345eb3172155c2e0bd31432849fb2\",\"state\":\"approved\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798131287342,\"executions\":0,\"id\":\"fixture:sample-first\",\"sha256\":\"a6d6893690382e23a4104acea18cec6fc644c950e8759ca825e33b38b12a65c9\",\"state\":\"draft\",\"version\":1}],\"ok\":true}",
+          "payloadSha256": "bb2073e2586601c139bf147ffa4c62a98ae182aa366774e27e362305bf9457a3",
+          "observedOnly": true,
+          "generalTruthEstablished": false,
+          "externalEffectsAuthorized": false
+        }
+      },
+      {
+        "step": "step2",
+        "observation": {
+          "schema": "asterion.control.integration-observation/1",
+          "requestId": "skill-3f5fd16dec3f35ec5d6ce2805b23ba93",
+          "capability": "skills.inspect",
+          "revision": "c47052a2966a52d585bf8e3ac8013c44f47e7f1555422c920fd08a24bf155a5f",
+          "access": "local-read",
+          "payload": {
+            "ok": true,
+            "id": "fixture:sample-new",
+            "version": 1,
+            "sha256": "a703f522a63d1a9201b0e152ef479d9e7cef24b987a33320ed0edb036c818f4d",
+            "definition": {
+              "description": "Independent new skill",
+              "kind": "service-workflow",
+              "schema_version": 2,
+              "workflow": {
+                "approvalRequiredForExecution": true,
+                "catalogRevision": "e8fe2fa4ab77091ee7e4a9fbebfa18681a68f6005fb5bd599b407b742d1d1756",
+                "externalEffectsAuthorized": false,
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "app": {
+                      "default": "",
+                      "maxLength": 80,
+                      "title": "App",
+                      "type": "string"
+                    }
+                  },
+                  "required": [],
+                  "type": "object"
+                },
+                "originalObjective": "Inspect the laboratory model inventory then review recorded laboratory experiments and compare candidate measurements.",
+                "parameterRoles": {
+                  "app": "optional-application-identity"
+                },
+                "schema": "asterion.control.integration-skill/1",
+                "steps": [
+                  {
+                    "bindings": {
+                      "app": {
+                        "input": "app"
+                      }
+                    },
+                    "capability": "laboratory.inventory",
+                    "id": "step1",
+                    "revision": "747500ac54d84fcffab26db4c57ba1d7db532792ef5c14bb67ece8dcf4c631df"
+                  },
+                  {
+                    "bindings": {
+                      "app": {
+                        "input": "app"
+                      }
+                    },
+                    "capability": "laboratory.experiments",
+                    "id": "step2",
+                    "revision": "0ae828650f4b53a06ecd935812dbdee41e9da3549679187f472e486bd066df03"
+                  }
+                ]
+              }
+            },
+            "state": "draft",
+            "created_ms": 1798131335078,
+            "approved_ms": 0,
+            "executions": 0,
+            "manual_execution_contract": "exact_version_approval_v1"
+          },
+          "payloadJson": "{\"approved_ms\":0,\"created_ms\":1798131335078,\"definition\":{\"description\":\"Independent new skill\",\"kind\":\"service-workflow\",\"schema_version\":2,\"workflow\":{\"approvalRequiredForExecution\":true,\"catalogRevision\":\"e8fe2fa4ab77091ee7e4a9fbebfa18681a68f6005fb5bd599b407b742d1d1756\",\"externalEffectsAuthorized\":false,\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"app\":{\"default\":\"\",\"maxLength\":80,\"title\":\"App\",\"type\":\"string\"}},\"required\":[],\"type\":\"object\"},\"originalObjective\":\"Inspect the laboratory model inventory then review recorded laboratory experiments and compare candidate measurements.\",\"parameterRoles\":{\"app\":\"optional-application-identity\"},\"schema\":\"asterion.control.integration-skill/1\",\"steps\":[{\"bindings\":{\"app\":{\"input\":\"app\"}},\"capability\":\"laboratory.inventory\",\"id\":\"step1\",\"revision\":\"747500ac54d84fcffab26db4c57ba1d7db532792ef5c14bb67ece8dcf4c631df\"},{\"bindings\":{\"app\":{\"input\":\"app\"}},\"capability\":\"laboratory.experiments\",\"id\":\"step2\",\"revision\":\"0ae828650f4b53a06ecd935812dbdee41e9da3549679187f472e486bd066df03\"}]}},\"executions\":0,\"id\":\"fixture:sample-new\",\"manual_execution_contract\":\"exact_version_approval_v1\",\"ok\":true,\"sha256\":\"a703f522a63d1a9201b0e152ef479d9e7cef24b987a33320ed0edb036c818f4d\",\"state\":\"draft\",\"version\":1}",
+          "payloadSha256": "23f779cae01515509658cc2c2e8e8ccf8f4d9d3d00421fdbcb91028d26bccf7c",
+          "observedOnly": true,
+          "generalTruthEstablished": false,
+          "externalEffectsAuthorized": false
+        }
+      }
+    ],
+    "objectiveComplete": false,
+    "externalEffectsAuthorized": false
+  },
+  "repeatRequestReusedReceipt": true,
+  "existingIndependentResearchAndLabWorkflowRegression": "Both generated natural objectives independently selected original capabilities and executed twice; exact repeat receipts reused.",
+  "testStore": "Actual isolated SQLite Skill Studio and paired worker routes. Exact fixture approval only.",
+  "limitations": [
+    "Typed scalar paths require source-attributed observed result shape and unambiguous original dependency language.",
+    "Read-only registered worker services; arbitrary code, remote writes and production skill approval are not implied.",
+    "Normal conversation retains observation for creator; actual execution tested via native host operation and isolated worker, not physical handset."
+  ],
+  "actualAssessmentSha256": "9e9bd45b2ce1e22448e32158987e59970f64ccd31e11015035ff1dd3ce0bf472",
+  "externalEffectsAuthorized": false
+}
