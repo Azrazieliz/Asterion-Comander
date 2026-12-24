@@ -1,0 +1,46 @@
+{
+  "schema": "asterion.control.python-source-token-emission-qualification/1",
+  "originalSourceSha256": "4ab032b531a357c0e05ba16b5c6bed16e1b2181d8f79bf939391b9464a43f5f6",
+  "replacementSourceSha256": "95e2d51fa2c0e61115565c4dda0a3012929363724e81b0027108ca75b5bd384c",
+  "exactNativeProgramRelinked": true,
+  "exactOriginalUnaffectedBytesRetained": true,
+  "actualIndependentHostCases": 24,
+  "nativeProposal": {
+    "afterSha256": "95e2d51fa2c0e61115565c4dda0a3012929363724e81b0027108ca75b5bd384c",
+    "beforeSha256": "4ab032b531a357c0e05ba16b5c6bed16e1b2181d8f79bf939391b9464a43f5f6",
+    "entry": "reservation_allowed",
+    "generalPythonEngineeringQualified": false,
+    "language": "python",
+    "minimalSourceIndependentNativeReparseExactProgram": true,
+    "minimalSourceTokenEdits": true,
+    "nativeAuthoredSource": true,
+    "patch": {
+      "after": ">=",
+      "before": ">",
+      "endByte": 287,
+      "startByte": 286
+    },
+    "programDigest": "005e5079d3a2278d6127bdd2536618153ebe3a28937991d1d97e24c0f5b4a318",
+    "publicationAuthorized": false,
+    "replacementSource": "\"\"\"Original developer-maintained source; retain unrelated text.\"\"\"\ndef unrelated(n: int) -> int:\n    return n + 4\n\ndef reservation_allowed(credit: int, approved: bool, active: bool) -> bool:\n    # Preserve this independently owned policy commentary and source layout.\n    return credit >= 0 and approved and active\n",
+    "sourceConstruction": {
+      "genericRuntimePrelude": "not required",
+      "targetCorrectionTemplateSupplied": false,
+      "targetSpecificExpressions": "native typed scalar edit reconstructed at exact original Python source token sites"
+    },
+    "sourcePath": "orderflow/rules/eligibility.py",
+    "state": "source-proposed",
+    "tokenPatches": [
+      {
+        "after": ">=",
+        "before": ">",
+        "endByte": 287,
+        "semanticFieldPath": "/body/bindings/0/value/body/body/condition/operator",
+        "startByte": 286
+      }
+    ],
+    "written": false
+  },
+  "semanticCandidateIndependentlySuppliedForEmitterQualification": true,
+  "nativeAutonomousCandidateDiscoveryQualifiedByThisTest": false
+}

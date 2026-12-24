@@ -3037,8 +3037,9 @@ StringBuilder digest=new StringBuilder(64);
         }catch(Exception unavailable){pendingExport=null;showNotice("The exact generated project or export destination is no longer available.");}
     }
     private static JSONArray sourceDraftChanges(JSONObject result){
-        if("asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&
-            ("objective-derived-isolated-repair-proposed".equals(result.opt("state"))||"objective-derived-isolated-repair-needs-evidence".equals(result.opt("state")))&&
+        if(("asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&
+            ("objective-derived-isolated-repair-proposed".equals(result.opt("state"))||"objective-derived-isolated-repair-needs-evidence".equals(result.opt("state")))||
+            "asterion.control.repository-transfer-source-candidate/1".equals(result.opt("schema"))&&"learned-repository-transfer-source-proposed".equals(result.opt("state")))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))){
             JSONObject proposal=result.optJSONObject("candidate");
             JSONArray sourceSet=proposal==null?null:proposal.optJSONArray("sourceEdits");

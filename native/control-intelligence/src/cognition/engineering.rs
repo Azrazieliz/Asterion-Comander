@@ -58,6 +58,8 @@ mod project_dataflow;
 mod event_project;
 mod transfer_learning;
 mod transfer_portfolio;
+mod transfer_repository;
+mod transfer_reference;
 mod relational_report;
 mod interface_revision;
 mod repository_maintenance;
@@ -285,6 +287,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.transfer.portfolio.create" => transfer_portfolio::create(request,cancel),
         "cognition.engineering.transfer.portfolio.observe" => transfer_portfolio::observe(request,cancel),
         "cognition.engineering.transfer.portfolio.propose" => transfer_portfolio::propose(request,cancel),
+        "cognition.engineering.transfer.repository" => transfer_repository::propose(request,cancel),
+        "cognition.engineering.transfer.reference" => transfer_reference::derive(request,cancel),
         "cognition.engineering.project.relational-report" => relational_report::construct(request,cancel),
         "cognition.engineering.program.application" => program_application::plan(request,cancel),
         "cognition.engineering.program.service" => program_service::plan(request,cancel),

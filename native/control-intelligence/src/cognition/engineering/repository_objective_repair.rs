@@ -444,6 +444,22 @@ fn relink_candidate(snapshot:&Value,entry:&Value,original:&Value,program:&Value,
  }
  Ok((revised,proposal,first?))
 }
+/// Reify a program frozen by a separate source-disjoint transfer assessment.
+/// The same original repository emitter and exact re-link checks govern the
+/// candidate, including coordinated edits to independently localized helpers.
+/// The original snapshot is kept intact; no generic source is installed.
+pub(super) fn materialize_verified_transfer(snapshot:&Value,entry:&Value,original:&Value,program:&Value,memory:u64,c:&AtomicBool)->Result<Value,String>{
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: verified transfer source materialization".into());}
+ if original["state"]!="linked"||original["programDigest"]!=digest("control.engineering.source",&original["program"])?||original["entry"]!=*entry{return Err("E_EVIDENCE: exact original linked repository entry changed".into());}
+ analysis::pure_closed(program)?;let intended=digest("control.engineering.source",program)?;
+ if original["programDigest"]==intended{return Err("E_EVIDENCE: transferred source candidate is unchanged".into());}
+ let (revised,proposal)=match emit_interprocedural(snapshot,entry,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true)?};
+ let (_,proposal,linked)=relink_candidate(snapshot,entry,original,program,revised,proposal,memory,c)?;
+ let exact=linked["programDigest"]==intended;let alpha=if exact{Some((linked["program"].clone(),0))}else{alpha_relinked_program(original,&linked)?};
+ let Some((relinked,relocations))=alpha else{return Err("E_EVIDENCE: transferred source did not preserve original callable correspondence".into());};
+ if digest("control.engineering.source",&relinked)?!=intended{return Err("E_EVIDENCE: transferred original source does not reproduce the frozen candidate program".into());}
+ Ok(json!({"exactCandidateRelinked":true,"exactDigestMatch":exact,"callableIdentityRelocations":relocations,"actualRelinkedProgramDigest":linked["programDigest"],"relinkedProgram":linked["program"],"sourceProposal":proposal,"originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
+}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let identity=pin(q)?;let mut state=if let Some(cursor)=q.get("checkpoint"){
   let s=&cursor["state"];if cursor["digest"]!=digest("control.repository.objective-repair.cursor",s)?||s["inputDigest"]!=identity{return Err("E_REVISION: original objective or source repair cursor changed".into());}s.clone()
