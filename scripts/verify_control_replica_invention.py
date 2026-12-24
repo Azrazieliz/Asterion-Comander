@@ -57,7 +57,7 @@ def port():
 def http(url,path,data=None):
  req=urllib.request.Request(url+path,data=None if data is None else json.dumps(data).encode(),headers={"Content-Type":"application/json"})
  with urllib.request.urlopen(req,timeout=10)as response:return json.load(response)
-def network(root,out,browser):
+def network(root,out,browser,kernel,native_plan):
  from playwright.sync_api import sync_playwright
  pa,pb=port(),port();ua=f"http://127.0.0.1:{pa}";ub=f"http://127.0.0.1:{pb}";ps={}
  def start(site,p,peer):
@@ -94,7 +94,21 @@ def network(root,out,browser):
    b=pw.chromium.launch(executable_path=browser,args=["--no-sandbox"])
    page=b.new_page(viewport={"width":1280,"height":800});page.goto(ua);page.get_by_role("button",name="project 2 conflicting changes").click()
    page.get_by_text("Concurrent changes",exact=True).wait_for();ck("desktop conflict actually rendered",page.get_by_text("alpha offline edit",exact=True).is_visible()and page.get_by_text("beta offline edit",exact=True).is_visible())
+   page.screenshot(path=str(out/"desktop-conflict-before.png"))
+   def geometry(page):
+    return page.evaluate("""() => {let f=document.querySelector('#edit').getBoundingClientRect(), panel=document.querySelector('#conflicts').getBoundingClientRect(), buttons=[...document.querySelectorAll('#versions article button')], t=document.querySelector('#content').getBoundingClientRect();return {viewportHeight:innerHeight,formTop:f.top,conflictPanelTop:panel.top,textareaHeight:t.height,firstConflictActionBottom:buttons[0].getBoundingClientRect().bottom,lastConflictActionBottom:buttons[buttons.length-1].getBoundingClientRect().bottom};}""")
+   before=geometry(page);source_pins={f["path"]:sha((root/f["path"]).read_bytes())for f in native_plan["generatedFiles"]}
+   evidence={**before,"actualChromiumRendered":True,"mechanismDigest":native_plan["mechanismDigest"],"sourcePins":source_pins}
+   revision,_,_=native(kernel,{"operation":"cognition.engineering.interface.revise","interface":native_plan,"renderEvidence":evidence,"grant":{"memoryBytes":128<<20}})
+   assert revision["state"]=="native-replica-interface-revision-proposed";write(out/"native-interface-revision.json",revision)
+   assert revision["androidCandidate"]==native_plan["androidCandidate"]
+   for f in revision["generatedFiles"]:
+    changed=f["sha256"]!=source_pins[f["path"]];assert not changed or f["path"]=="web/style.css"
+    (root/f["path"]).write_text(f["source"]);assert sha((root/f["path"]).read_bytes())==f["sha256"]
+   page.reload();page.get_by_role("button",name="project 2 conflicting changes").click();after=geometry(page)
+   ck("native measured conflict revision exposes all decisions",after["lastConflictActionBottom"]<=after["viewportHeight"] and after["lastConflictActionBottom"]<before["lastConflictActionBottom"])
    page.screenshot(path=str(out/"desktop-conflict.png"))
+   mobile_conflict=b.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True);mobile_conflict.goto(ua);mobile_conflict.get_by_role("button",name="project 2 conflicting changes").click();mobile_conflict.screenshot(path=str(out/"mobile-conflict.png"));ck("mobile conflict no horizontal overflow",mobile_conflict.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
    page.locator("#content").fill("resolved by user");page.get_by_role("button",name="Save locally").click();page.get_by_text("Saved locally",exact=True).last.wait_for()
    ck("browser resolution persisted",values(ua,"project")==Counter(["resolved by user"]))
    mobile=b.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True);mobile.goto(ua);mobile.get_by_role("button",name="project Saved locally").click();ck("mobile editor no horizontal overflow",mobile.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
@@ -111,7 +125,7 @@ def network(root,out,browser):
   ck("both durable restarts preserve tombstone",values(ua,"project")==values(ub,"project")==Counter([None]))
  finally:
   for site in list(ps):stop(site)
- return {"actualLoopbackHTTPChecks":checks,"actualNetworkChecks":len(checks),"actualChromiumDesktopAndMobile":True,"externalCloudServiceQualified":False,"androidDeviceExecuted":False,"screenshots":{"desktop":sha((out/"desktop-conflict.png").read_bytes()),"mobile":sha((out/"mobile-editor.png").read_bytes())}}
+ return {"actualLoopbackHTTPChecks":checks,"actualNetworkChecks":len(checks),"actualMeasuredRevision":{"before":before,"after":after,"nativeSelectedLayout":revision["renderRevision"]["selectedLayout"],"backendAndAndroidSourceUnchanged":True},"actualChromiumDesktopAndMobile":True,"externalCloudServiceQualified":False,"androidDeviceExecuted":False,"screenshots":{"desktop":sha((out/"desktop-conflict.png").read_bytes()),"mobile":sha((out/"mobile-editor.png").read_bytes())}}
 def main():
  p=argparse.ArgumentParser()
  for attr in("kernel","out"):p.add_argument("--"+attr,type=pathlib.Path,required=True)
@@ -125,7 +139,7 @@ def main():
   for f in result["generatedFiles"]:
    path=root/f["path"];path.parent.mkdir(parents=True,exist_ok=True);data=f["source"].encode();assert sha(data)==f["sha256"];path.write_bytes(data)
   core_dir=a.out/("core-"+str(i));core_dir.mkdir(exist_ok=True);network_dir=a.out/("network-"+str(i));network_dir.mkdir(exist_ok=True)
-  core=eval_core(root,core_dir,a.java,a.javac);net=network(root,network_dir,a.browser)
+  core=eval_core(root,core_dir,a.java,a.javac);net=network(root,network_dir,a.browser,a.kernel,result)
   draft=a.out/("android-"+str(i)+".json");write(draft,result["androidCandidate"])
   apk=a.out/("candidate-"+str(i)+".apk");receipt=a.out/("apk-"+str(i)+".json")
   c=run([sys.executable,pathlib.Path(__file__).with_name("verify_control_generated_system_apk.py"),draft,"--java",a.java,"--javac",a.javac,"--android-jar",a.android_jar,"--aapt2",a.aapt2,"--r8-jar",a.r8_jar,"--apk",apk,"--report",receipt]);(a.out/("apk-"+str(i)+".log")).write_text(c.stdout+c.stderr);assert c.returncode==0,c.stderr

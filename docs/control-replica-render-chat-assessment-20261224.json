@@ -1,0 +1,3343 @@
+{
+  "actualNativeHostAndAndroid": {
+    "deviceExecution": false,
+    "generalEngineeringQualified": false,
+    "products": [
+      {
+        "actualCore": {
+          "actualCrossLanguageOperations": 6060,
+          "actualGeneratedJavaCompiled": true,
+          "actualTraceSha256": "855020716686fe8c8779f90d5731c56155c89db69d0714bc397fc0c2a440a114",
+          "deletionOperations": 1194,
+          "independentEventDagOraclePeerChecks": 24000,
+          "independentlyAuthored": true,
+          "javaPythonExactStateAgreement": true,
+          "observedConcurrentPeerStates": 6537
+        },
+        "actualNetwork": {
+          "actualChromiumDesktopAndMobile": true,
+          "actualLoopbackHTTPChecks": [
+            "initial actual HTTP transfer",
+            "actual offline failure",
+            "offline edit durable restart",
+            "concurrent actual peer convergence",
+            "desktop conflict actually rendered",
+            "native measured conflict revision exposes all decisions",
+            "mobile conflict no horizontal overflow",
+            "browser resolution persisted",
+            "mobile editor no horizontal overflow",
+            "stale user edit rejected",
+            "resolved version propagates",
+            "concurrent deletion and edit both preserved",
+            "explicit deletion resolution retained",
+            "duplicate actual delivery idempotent",
+            "both durable restarts preserve tombstone"
+          ],
+          "actualMeasuredRevision": {
+            "after": {
+              "conflictPanelTop": 280.59375,
+              "firstConflictActionBottom": 542.03125,
+              "formTop": 737.03125,
+              "lastConflictActionBottom": 684.03125,
+              "textareaHeight": 202,
+              "viewportHeight": 800
+            },
+            "backendAndAndroidSourceUnchanged": true,
+            "before": {
+              "conflictPanelTop": 692.59375,
+              "firstConflictActionBottom": 954.03125,
+              "formTop": 280.59375,
+              "lastConflictActionBottom": 1096.03125,
+              "textareaHeight": 202,
+              "viewportHeight": 800
+            },
+            "nativeSelectedLayout": "promote-conflict-decision"
+          },
+          "actualNetworkChecks": 15,
+          "androidDeviceExecuted": false,
+          "externalCloudServiceQualified": false,
+          "screenshots": {
+            "desktop": "602922a0da4487f20aaa73515118525a0feef6af605e6c12bb6d940b9660c4d3",
+            "mobile": "ac9ac47b889529683db12514dabaa2030fda8c20046fc465fce649ca97c0a9a1"
+          }
+        },
+        "actualUnsignedAndroidApk": {
+          "androidApkAssembled": true,
+          "androidBytecodeCompiled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 13431,
+          "apkSha256": "d377263a20972c951f7bed406fa7b54135652866b3aed2b735cb01e398afbe9d",
+          "badging": "package: name='com.asterion.generated.replica17dbdc958d9b' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nuses-permission: name='android.permission.INTERNET'\napplication: label='Project Notes Workspace' icon=''\nlaunchable-activity: name='com.asterion.generated.replica17dbdc958d9b.MainActivity'  label='' icon=''\nminSdkVersion:'26'\ntargetSdkVersion:'35'\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+          "designDigest": "17dbdc958d9bc75f77f0c2912756c90639b54b7787d04e4a66f4bec3d61182f2",
+          "dexFiles": 1,
+          "generatedFiles": 7,
+          "package": "com.asterion.generated.replica17dbdc958d9b",
+          "permissions": "package: com.asterion.generated.replica17dbdc958d9b\nuses-permission: name='android.permission.INTERNET'\n",
+          "publicationAuthorized": false,
+          "schema": "asterion.control.generated-system-unsigned-apk-assessment/1",
+          "sourceDigest": "ab6aca75c5a481ba5fee8f2cb902e61e10b8c81fa6ac760fdf5bb3afac80015e",
+          "sourcePins": {
+            "app/build.gradle": "d73fe6388d8b31a2253e9e8d4bb6a1a401b0dd3d0d45c0858a58d8d12d3d30c6",
+            "app/src/main/AndroidManifest.xml": "9ae434a43bd414ee18f70d9182775ef45b96929a239ce33e0699a959c8bd6d3c",
+            "app/src/main/java/com/asterion/generated/replica17dbdc958d9b/GeneratedReplicaMerge.java": "27ec210fe5a208c13036d99ad2bbe31964c247efe058e356d59767f5efa418d0",
+            "app/src/main/java/com/asterion/generated/replica17dbdc958d9b/MainActivity.java": "9d5a92b4e22a20fa3ef54a8cce226b533cdea8fc9cccc0f7e116ed4f07a67115",
+            "app/src/main/java/com/asterion/generated/replica17dbdc958d9b/ReplicaStore.java": "fdb3c38da7b0de13947d9534ab67522aa0363b708a8f7be477d126014058b506",
+            "build.gradle": "8ebf0602839be8fd4c06f07a93e45da6b4a04444fa1b38df8b9def9c1b5c8032",
+            "settings.gradle": "13b77b8599a5b775334d7c2725183bf6c698bd706ece6c09c77ecd51f6fcdc79"
+          },
+          "sourceUnchangedDuringVerification": true,
+          "toolSha256": {
+            "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+            "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+            "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+          },
+          "unsigned": true
+        },
+        "mechanismDigest": "17dbdc958d9bc75f77f0c2912756c90639b54b7787d04e4a66f4bec3d61182f2",
+        "nativeProspectiveAssessment": {
+          "candidateExpressions": [
+            {
+              "candidate": {
+                "combine": "Union",
+                "projection": "All"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Union",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 100
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1124
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Union",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 169
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 6
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 6
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2404
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Union",
+                "projection": "TotalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Union",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 100
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 9
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 9
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 2
+                  }
+                ],
+                "matched": 1122
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Union",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 169
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 3
+                  }
+                ],
+                "matched": 2396
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Union",
+                "projection": "CausalMaximum"
+              },
+              "fit": {
+                "allMatched": true,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Union",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 100
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 2
+                  }
+                ],
+                "matched": 1130
+              },
+              "selection": {
+                "allMatched": true,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Union",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 169
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 6
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 6
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 3
+                  }
+                ],
+                "matched": 2413
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Intersection",
+                "projection": "All"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Intersection",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 100
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1111
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Intersection",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 169
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2380
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Intersection",
+                "projection": "TotalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Intersection",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 998
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 100
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 9
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1108
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Intersection",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2193
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 169
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2375
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Intersection",
+                "projection": "CausalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Intersection",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 100
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1111
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Intersection",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 169
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2380
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Left",
+                "projection": "All"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Left",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 2
+                  }
+                ],
+                "matched": 1023
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Left",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 3
+                  }
+                ],
+                "matched": 2227
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Left",
+                "projection": "TotalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Left",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 9
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 2
+                  }
+                ],
+                "matched": 1024
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Left",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 15
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 3
+                  }
+                ],
+                "matched": 2228
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Left",
+                "projection": "CausalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Left",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 2
+                  }
+                ],
+                "matched": 1023
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Left",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 3
+                  }
+                ],
+                "matched": 2227
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Right",
+                "projection": "All"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Right",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1025
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Right",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2230
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Right",
+                "projection": "TotalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Right",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 9
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1026
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Right",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 15
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2231
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Right",
+                "projection": "CausalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Right",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1025
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Right",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2230
+              }
+            }
+          ],
+          "candidateFrozenBeforeFinalEvaluation": true,
+          "finalGenerated": {
+            "allMatched": true,
+            "candidateStates": 16,
+            "derivedChecks": 4420,
+            "expression": {
+              "combine": "Union",
+              "projection": "CausalMaximum"
+            },
+            "independentlyAuthored": false,
+            "laws": [
+              {
+                "checks": 4096,
+                "law": "associativity",
+                "matched": 4096
+              },
+              {
+                "checks": 4,
+                "law": "causal-overwrite",
+                "matched": 4
+              },
+              {
+                "checks": 256,
+                "law": "commutativity",
+                "matched": 256
+              },
+              {
+                "checks": 12,
+                "law": "concurrent-retention",
+                "matched": 12
+              },
+              {
+                "checks": 12,
+                "law": "deletion-conflict-retention",
+                "matched": 12
+              },
+              {
+                "checks": 16,
+                "law": "empty-identity",
+                "matched": 16
+              },
+              {
+                "checks": 16,
+                "law": "idempotence",
+                "matched": 16
+              },
+              {
+                "checks": 4,
+                "law": "resolution",
+                "matched": 4
+              },
+              {
+                "checks": 4,
+                "law": "stale-delivery",
+                "matched": 4
+              }
+            ],
+            "matched": 4420
+          },
+          "independentlyAuthoredEvaluationEstablished": false,
+          "selectedExpression": {
+            "combine": "Union",
+            "projection": "CausalMaximum"
+          }
+        },
+        "nativeQuanta": 1,
+        "nativeSeconds": 1.1015614869975252,
+        "objective": "Build a project notes workspace that synchronizes replicas. Retain concurrent conflicts and offline edits without data loss.",
+        "provenance": {
+          "algorithmProvidedByOwner": false,
+          "androidDeviceExecuted": false,
+          "domainSpecificApplicationTemplateUsed": false,
+          "existingApplicationFrameworkUsed": false,
+          "hostExecutionObserved": false,
+          "manualInfrastructure": "typed version and set operations, causal predicate, search grammar, native law evaluation, source lowerings, generic durable record adapters, loopback HTTP transport, explicit HTTPS Android transport and conflict-aware interface primitives",
+          "nativeConstruction": "original objective obligation inference, actual enumeration and law evaluation, selected expression and cross-language source",
+          "networkDurabilityEstablished": false
+        }
+      },
+      {
+        "actualCore": {
+          "actualCrossLanguageOperations": 6060,
+          "actualGeneratedJavaCompiled": true,
+          "actualTraceSha256": "855020716686fe8c8779f90d5731c56155c89db69d0714bc397fc0c2a440a114",
+          "deletionOperations": 1194,
+          "independentEventDagOraclePeerChecks": 24000,
+          "independentlyAuthored": true,
+          "javaPythonExactStateAgreement": true,
+          "observedConcurrentPeerStates": 6537
+        },
+        "actualNetwork": {
+          "actualChromiumDesktopAndMobile": true,
+          "actualLoopbackHTTPChecks": [
+            "initial actual HTTP transfer",
+            "actual offline failure",
+            "offline edit durable restart",
+            "concurrent actual peer convergence",
+            "desktop conflict actually rendered",
+            "native measured conflict revision exposes all decisions",
+            "mobile conflict no horizontal overflow",
+            "browser resolution persisted",
+            "mobile editor no horizontal overflow",
+            "stale user edit rejected",
+            "resolved version propagates",
+            "concurrent deletion and edit both preserved",
+            "explicit deletion resolution retained",
+            "duplicate actual delivery idempotent",
+            "both durable restarts preserve tombstone"
+          ],
+          "actualMeasuredRevision": {
+            "after": {
+              "conflictPanelTop": 280.59375,
+              "firstConflictActionBottom": 542.03125,
+              "formTop": 737.03125,
+              "lastConflictActionBottom": 684.03125,
+              "textareaHeight": 202,
+              "viewportHeight": 800
+            },
+            "backendAndAndroidSourceUnchanged": true,
+            "before": {
+              "conflictPanelTop": 692.59375,
+              "firstConflictActionBottom": 954.03125,
+              "formTop": 280.59375,
+              "lastConflictActionBottom": 1096.03125,
+              "textareaHeight": 202,
+              "viewportHeight": 800
+            },
+            "nativeSelectedLayout": "promote-conflict-decision"
+          },
+          "actualNetworkChecks": 15,
+          "androidDeviceExecuted": false,
+          "externalCloudServiceQualified": false,
+          "screenshots": {
+            "desktop": "0ce2ba0670d33c31dd9ad275a494dca1ea61611c83dc46f1745123e42812286d",
+            "mobile": "3cdfadefbe3c0aeecc4ff8b9cdf7468d901168f1ec499de86dba38287a23bc68"
+          }
+        },
+        "actualUnsignedAndroidApk": {
+          "androidApkAssembled": true,
+          "androidBytecodeCompiled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 13427,
+          "apkSha256": "eaeab4caf295680f95009d988563dca76f8df9243f346bf2b60032cb9717553c",
+          "badging": "package: name='com.asterion.generated.replicae3af6984e407' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nuses-permission: name='android.permission.INTERNET'\napplication: label='Equipment Maintenance Log' icon=''\nlaunchable-activity: name='com.asterion.generated.replicae3af6984e407.MainActivity'  label='' icon=''\nminSdkVersion:'26'\ntargetSdkVersion:'35'\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+          "designDigest": "e3af6984e40772a3e43475339ee523c823bf8a595a5d0160749719b6b88b1015",
+          "dexFiles": 1,
+          "generatedFiles": 7,
+          "package": "com.asterion.generated.replicae3af6984e407",
+          "permissions": "package: com.asterion.generated.replicae3af6984e407\nuses-permission: name='android.permission.INTERNET'\n",
+          "publicationAuthorized": false,
+          "schema": "asterion.control.generated-system-unsigned-apk-assessment/1",
+          "sourceDigest": "1f8284ae18df2291644f8274e2571e11a1a52a019629e61115f79332c094c4e5",
+          "sourcePins": {
+            "app/build.gradle": "565c2f6c4aa2358eaefa13b5f9642c66ac58caf551c04f1994dbed5782b2d7fc",
+            "app/src/main/AndroidManifest.xml": "e0f6ca123e3ee8ce0bd04fa551093dd08635576116dcd9d260922b2332d7693b",
+            "app/src/main/java/com/asterion/generated/replicae3af6984e407/GeneratedReplicaMerge.java": "f7f5abcc7c7fdb4132c10fa9845b692a957512cd53318a74e08ee309eedb751f",
+            "app/src/main/java/com/asterion/generated/replicae3af6984e407/MainActivity.java": "41d9539b94f7a19f9fa076f914811b73bf2b0acd1bcc343f2f1c115d882b8b3d",
+            "app/src/main/java/com/asterion/generated/replicae3af6984e407/ReplicaStore.java": "3de51cb719a3ebd897787a8d2dbebf1ddfb17610afea118b09ed19770cabba42",
+            "build.gradle": "8ebf0602839be8fd4c06f07a93e45da6b4a04444fa1b38df8b9def9c1b5c8032",
+            "settings.gradle": "13b77b8599a5b775334d7c2725183bf6c698bd706ece6c09c77ecd51f6fcdc79"
+          },
+          "sourceUnchangedDuringVerification": true,
+          "toolSha256": {
+            "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+            "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+            "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+          },
+          "unsigned": true
+        },
+        "mechanismDigest": "e3af6984e40772a3e43475339ee523c823bf8a595a5d0160749719b6b88b1015",
+        "nativeProspectiveAssessment": {
+          "candidateExpressions": [
+            {
+              "candidate": {
+                "combine": "Union",
+                "projection": "All"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Union",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 100
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1124
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Union",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 169
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 6
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 6
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2404
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Union",
+                "projection": "TotalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Union",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 100
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 9
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 9
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 2
+                  }
+                ],
+                "matched": 1122
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Union",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 169
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 3
+                  }
+                ],
+                "matched": 2396
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Union",
+                "projection": "CausalMaximum"
+              },
+              "fit": {
+                "allMatched": true,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Union",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 100
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 2
+                  }
+                ],
+                "matched": 1130
+              },
+              "selection": {
+                "allMatched": true,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Union",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 169
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 6
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 6
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 3
+                  }
+                ],
+                "matched": 2413
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Intersection",
+                "projection": "All"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Intersection",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 100
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1111
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Intersection",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 169
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2380
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Intersection",
+                "projection": "TotalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Intersection",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 998
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 100
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 9
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1108
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Intersection",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2193
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 169
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2375
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Intersection",
+                "projection": "CausalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Intersection",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 100
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1111
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Intersection",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 169
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2380
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Left",
+                "projection": "All"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Left",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 2
+                  }
+                ],
+                "matched": 1023
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Left",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 3
+                  }
+                ],
+                "matched": 2227
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Left",
+                "projection": "TotalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Left",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 9
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 2
+                  }
+                ],
+                "matched": 1024
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Left",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 15
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 3
+                  }
+                ],
+                "matched": 2228
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Left",
+                "projection": "CausalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Left",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 2
+                  }
+                ],
+                "matched": 1023
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Left",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 3
+                  }
+                ],
+                "matched": 2227
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Right",
+                "projection": "All"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Right",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1025
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Right",
+                  "projection": "All"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2230
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Right",
+                "projection": "TotalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Right",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 9
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1026
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Right",
+                  "projection": "TotalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 15
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 12
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2231
+              }
+            },
+            {
+              "candidate": {
+                "combine": "Right",
+                "projection": "CausalMaximum"
+              },
+              "fit": {
+                "allMatched": false,
+                "candidateStates": 10,
+                "derivedChecks": 1130,
+                "expression": {
+                  "combine": "Right",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 1000,
+                    "law": "associativity",
+                    "matched": 1000
+                  },
+                  {
+                    "checks": 2,
+                    "law": "causal-overwrite",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 100,
+                    "law": "commutativity",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 2,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 10,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 10,
+                    "law": "idempotence",
+                    "matched": 10
+                  },
+                  {
+                    "checks": 2,
+                    "law": "resolution",
+                    "matched": 2
+                  },
+                  {
+                    "checks": 2,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 1025
+              },
+              "selection": {
+                "allMatched": false,
+                "candidateStates": 13,
+                "derivedChecks": 2413,
+                "expression": {
+                  "combine": "Right",
+                  "projection": "CausalMaximum"
+                },
+                "independentlyAuthored": false,
+                "laws": [
+                  {
+                    "checks": 2197,
+                    "law": "associativity",
+                    "matched": 2197
+                  },
+                  {
+                    "checks": 3,
+                    "law": "causal-overwrite",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 169,
+                    "law": "commutativity",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 6,
+                    "law": "concurrent-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 6,
+                    "law": "deletion-conflict-retention",
+                    "matched": 0
+                  },
+                  {
+                    "checks": 13,
+                    "law": "empty-identity",
+                    "matched": 1
+                  },
+                  {
+                    "checks": 13,
+                    "law": "idempotence",
+                    "matched": 13
+                  },
+                  {
+                    "checks": 3,
+                    "law": "resolution",
+                    "matched": 3
+                  },
+                  {
+                    "checks": 3,
+                    "law": "stale-delivery",
+                    "matched": 0
+                  }
+                ],
+                "matched": 2230
+              }
+            }
+          ],
+          "candidateFrozenBeforeFinalEvaluation": true,
+          "finalGenerated": {
+            "allMatched": true,
+            "candidateStates": 16,
+            "derivedChecks": 4420,
+            "expression": {
+              "combine": "Union",
+              "projection": "CausalMaximum"
+            },
+            "independentlyAuthored": false,
+            "laws": [
+              {
+                "checks": 4096,
+                "law": "associativity",
+                "matched": 4096
+              },
+              {
+                "checks": 4,
+                "law": "causal-overwrite",
+                "matched": 4
+              },
+              {
+                "checks": 256,
+                "law": "commutativity",
+                "matched": 256
+              },
+              {
+                "checks": 12,
+                "law": "concurrent-retention",
+                "matched": 12
+              },
+              {
+                "checks": 12,
+                "law": "deletion-conflict-retention",
+                "matched": 12
+              },
+              {
+                "checks": 16,
+                "law": "empty-identity",
+                "matched": 16
+              },
+              {
+                "checks": 16,
+                "law": "idempotence",
+                "matched": 16
+              },
+              {
+                "checks": 4,
+                "law": "resolution",
+                "matched": 4
+              },
+              {
+                "checks": 4,
+                "law": "stale-delivery",
+                "matched": 4
+              }
+            ],
+            "matched": 4420
+          },
+          "independentlyAuthoredEvaluationEstablished": false,
+          "selectedExpression": {
+            "combine": "Union",
+            "projection": "CausalMaximum"
+          }
+        },
+        "nativeQuanta": 1,
+        "nativeSeconds": 3.661311339998065,
+        "objective": "Create an equipment maintenance log that can synchronize replicas. Preserve conflicting offline edits.",
+        "provenance": {
+          "algorithmProvidedByOwner": false,
+          "androidDeviceExecuted": false,
+          "domainSpecificApplicationTemplateUsed": false,
+          "existingApplicationFrameworkUsed": false,
+          "hostExecutionObserved": false,
+          "manualInfrastructure": "typed version and set operations, causal predicate, search grammar, native law evaluation, source lowerings, generic durable record adapters, loopback HTTP transport, explicit HTTPS Android transport and conflict-aware interface primitives",
+          "nativeConstruction": "original objective obligation inference, actual enumeration and law evaluation, selected expression and cross-language source",
+          "networkDurabilityEstablished": false
+        }
+      }
+    ],
+    "schema": "asterion.control.replica-algebra-connected-assessment/1"
+  },
+  "actualOrdinaryChatAndElysiumWork": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "checks": 11,
+    "ok": true,
+    "scope": "ordinary replica Chat, actual native algebra strategy and retained Elysium Work source"
+  },
+  "actualRetainedCandidateSha256": "d9432a6f64f1f59e71377974c679a4ade92243ed4bd35ace823c5df53a0878c7",
+  "actualSourceCompile": {
+    "androidApi": "37.2",
+    "androidExecuted": false,
+    "apkAssembled": false,
+    "compiledClasses": 937,
+    "compiledFlatMembers": 29,
+    "gitCommit": "c3d96acde4c1e6073c70d6182e6082f8bc34c370",
+    "inputSha256": {
+      "aapt2-linux.jar": "f5bebd466ecf14d341fd465f2756a16d86052f29eb4532003d5ff7bcffd08de5",
+      "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+      "annotation.jar": "9aab326d9492800991854360ac248f493ce7f7c3183519309b78ace9e240f6f6",
+      "jtorctl.jar": "51bbed22de9fe0028095223ceeb4694d8731eda2fc01edee07b8c0c8a46681c3",
+      "kotlin-stdlib.jar": "9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a",
+      "tor.aar": "9ffd3a8dab490733e1b29c7966922a9078989cd4ee386201a57d6c39d1403ddc",
+      "tunnel.aar": "2b9c16db026496123e4db695d26d03d1958a201096c7c4c89b21077dc70f3119",
+      "webkit.aar": "001c836ea612e835991288a7a66877f25288e4cf5ec89729ee7ae066e3491a35"
+    },
+    "installed": false,
+    "javaCompiler": "javac 25.0.5.1",
+    "javaFiles": 237,
+    "javaRelease": 17,
+    "nativeFilesJava": 1,
+    "resourceCompiler": "Android Asset Packaging Tool (aapt) 2.20-15978811",
+    "resourceFiles": 29,
+    "schema": "asterion.control.android-source-compile/1",
+    "signed": false,
+    "sourceTreeSha256": "29bb0f17d65a1c310f2e38dcba9154f00c8b6cbfb0803649458955b65c5965e7",
+    "wp09IntegrationManifestSha256": "c2a19727f16e3068c8d55a05a4f07e29b0ad29e3f9dd08e02ff93402abb81722",
+    "wp09JavaAdapters": 38
+  },
+  "androidDeviceExecuted": false,
+  "finalProductQualified": false,
+  "fullNativeRegression": {
+    "failed": 0,
+    "ignored": 4,
+    "logSha256": "cb8a92d5a3da94092a5c3ef1511b06f9f4c14b805cc8668522b57e08c1642006",
+    "passed": 252
+  },
+  "knownRemainingInterfaceIssue": "Actual layout correction brought both conflict actions inside the 800-pixel viewport, but screenshot inspection exposed a stale relative text reference and next editing action below the fold. A semantic workflow correction is being implemented and separately assessed; no final user-facing quality qualification.",
+  "nativeIdentity": {
+    "actualCliAndJniParity": true,
+    "expectedRevision": "2d76b6adb79949bf04b5ef22cf8bf4874c948de7",
+    "expectedTree": "8215f1a166ecab11b5cc7a0f70940f0d9c69ff46",
+    "kernelSha256": "575b6fc9eb9313ded061154cead271e169a8be3952f2cfa2cb4259f7173be679",
+    "nativeInputs": {
+      "files": 417,
+      "schema": "asterion.control.native-inputs/2",
+      "sha256": "26e81be5264bfb1c1113a70fbd8f74f5136230eaa6309241bbea15b9e801a3ff"
+    },
+    "sharedLibrarySha256": "20d42cdad3d13d77b1b4ec230dd1a25bac6b669009c078e06aab49fe8dc1de14"
+  },
+  "schema": "asterion.control.replica-render-chat-assessment/1"
+}

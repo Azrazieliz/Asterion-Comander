@@ -2907,10 +2907,12 @@ public final class ControlCognitionActivity extends Activity {
             if(candidate==null||!meaning.optString("utteranceSource").equals(candidate.optString("sourceRoot")))return null;
             return generatedSystemFiles(candidate);
         }
-        if("asterion.control.index-mechanism-invention/1".equals(result.opt("schema"))&&java.util.Set.of("native-indexed-catalog-source-proposed","native-index-interface-revision-proposed","native-index-interface-render-assessed").contains(result.optString("state"))&&
+        boolean indexCandidate="asterion.control.index-mechanism-invention/1".equals(result.opt("schema"))&&java.util.Set.of("native-indexed-catalog-source-proposed","native-index-interface-revision-proposed","native-index-interface-render-assessed").contains(result.optString("state"));
+        boolean replicaCandidate="asterion.control.replica-algebra-invention/1".equals(result.opt("schema"))&&java.util.Set.of("native-replica-algebra-source-proposed","native-replica-interface-revision-proposed").contains(result.optString("state"));
+        if((indexCandidate||replicaCandidate)&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
             JSONArray host=result.optJSONArray("generatedFiles");JSONObject android=result.optJSONObject("androidCandidate");JSONArray mobile=android==null?null:android.optJSONArray("generatedFiles");
-            if(host==null||host.length()==0||android==null||!"asterion.control.generated-record-index-android/1".equals(android.opt("schema"))||!Boolean.FALSE.equals(android.opt("publicationAuthorized"))||mobile==null||mobile.length()==0)return null;
+            if(host==null||host.length()==0||android==null||!(replicaCandidate?"asterion.control.replica-algebra-android/1":"asterion.control.generated-record-index-android/1").equals(android.opt("schema"))||!Boolean.FALSE.equals(android.opt("publicationAuthorized"))||mobile==null||mobile.length()==0)return null;
             try{
                 JSONArray exported=new JSONArray();
                 for(int i=0;i<host.length();i++){JSONObject f=new JSONObject(host.getJSONObject(i).toString());f.put("path","host/"+f.getString("path"));exported.put(f);}

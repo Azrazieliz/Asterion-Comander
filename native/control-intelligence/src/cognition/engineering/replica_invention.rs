@@ -147,11 +147,41 @@ fn emit_android(files:&[Value],contract:&Value,pin:&str)->Result<Value,String>{
  let source_digest=digest("control.replica.android.source",&json!(android_files))?;
  Ok(json!({"schema":"asterion.control.replica-algebra-android/1","namespace":namespace,"designDigest":pin,"sourceDigest":source_digest,"generatedFiles":android_files,"interfacePlan":contract["interfacePlan"],"networkStartsOnlyAfterExplicitAction":true,"networkEndpointRequiresHttps":true,"originalSnapshotModified":false,"actualCompilationObserved":false,"actualDeviceExecutionObserved":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
 }
+/// Choose a local interface revision from actual rendering evidence. The
+/// source-bound conflict decision must be reachable before the generic
+/// edit form consumes the viewport; candidate geometries are estimates
+/// until a separate actual renderer executes the changed source.
+pub(super) fn revise(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ check(c)?;let prior=&q["interface"];let evidence=&q["renderEvidence"];
+ if prior["schema"]!="asterion.control.replica-algebra-invention/1"||prior["state"]!="native-replica-algebra-source-proposed"||prior["mechanismDigest"]!=evidence["mechanismDigest"]||evidence["actualChromiumRendered"]!=true{return Err("E_REVISION: original replica render evidence identity".into());}
+ let mut files=prior["generatedFiles"].as_array().ok_or("E_UI: original replica source")?.clone();
+ let pins=evidence["sourcePins"].as_object().ok_or("E_REVISION: actual rendered source pins")?;if pins.len()!=files.len(){return Err("E_REVISION: original replica rendered source extent changed".into());}
+ for f in &files{let path=f["path"].as_str().ok_or("E_UI: source path")?;let source=f["source"].as_str().ok_or("E_UI: source text")?;if pins.get(path)!=Some(&f["sha256"])||f["sha256"]!=asterion_store::persistence::hash(source.as_bytes()){return Err("E_REVISION: original replica rendered source changed".into());}}
+ let num=|key:&str|evidence[key].as_f64().filter(|v|v.is_finite()&&*v>=0.).ok_or_else(||format!("E_UI: actual geometry {key}"));
+ let viewport=num("viewportHeight")?;let action=num("lastConflictActionBottom")?;let form_top=num("formTop")?;let panel_top=num("conflictPanelTop")?;let input=num("textareaHeight")?;
+ if panel_top<form_top||action<panel_top||viewport<=0.{return Err("E_UI: contradictory replica geometry".into());}
+ let candidates=[("retain",action),("compact-editor",action-(input-96.).max(0.)),("promote-conflict-decision",action-(panel_top-form_top).max(0.))];
+ let selected=candidates.iter().filter(|(_,bottom)|*bottom<=viewport).max_by(|a,b|a.1.total_cmp(&b.1)).copied().unwrap_or_else(||*candidates.iter().min_by(|a,b|a.1.total_cmp(&b.1)).unwrap());
+ let suffix=match selected.0{
+  "retain"=>"",
+  "compact-editor"=>"\n/* Native measured geometry revision: reduce the initial editor height, preserve resize and touch targets. */\n.editor textarea{height:96px;min-height:96px}\n",
+  _=>"\n/* Native measured geometry revision: an active conflict decision precedes text editing. */\n.editor{display:flex;flex-direction:column}.editor>h2{order:-2}#conflicts:not([hidden]){order:-1;margin-top:0;margin-bottom:16px}\n",
+ };
+ let mut changed=vec![];if !suffix.is_empty(){
+  let f=files.iter_mut().find(|f|f["path"]=="web/style.css").ok_or("E_UI: original replica style source")?;
+  let previous=f["sha256"].clone();let source=format!("{}{}",f["source"].as_str().unwrap(),suffix);*f=file("web/style.css",source,"css");changed.push(json!({"path":"web/style.css","beforeSha256":previous,"afterSha256":f["sha256"]}));
+ }
+ let mut result=prior.clone();result["state"]=json!("native-replica-interface-revision-proposed");result["generatedFiles"]=json!(files);result["renderRevision"]=json!({"actualOriginalGeometry":evidence,"candidateLayouts":candidates.iter().map(|(name,bottom)|json!({"name":name,"estimatedLastConflictActionBottom":bottom})).collect::<Vec<_>>(),"selectedLayout":selected.0,"changedFiles":changed,"actualRevisedRenderObserved":false,"actualUserFacingQualityEstablished":false,"backendAndAndroidSourceUnchanged":true});
+ Ok(result)
+}
+
 pub(super) fn invent(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let objective=q["objective"].as_str().ok_or("E_SOURCE: original replica objective")?;let root=q["sourceRoot"].as_str().ok_or("E_SOURCE: original replica source root")?;
  let Some(contract)=recognized(objective,root)?else{return Ok(json!({"state":"replica-objective-unresolved","complete":false}));};
+ let original_pin=digest("control.replica.original-input",&json!({"objective":objective,"sourceRoot":root}))?;
+ if let Some(cp)=q.get("checkpoint").filter(|v|v.is_object()){if cp["state"]["originalInputDigest"]!=original_pin||cp["digest"]!=digest("control.replica.cursor",&cp["state"])?{return Err("E_REVISION: original replica objective changed".into());}}
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let need=resident_bytes(&contract)?.saturating_mul(4).saturating_add(4<<20);
- if memory<need{return Ok(json!({"state":"suspended","complete":false,"blocker":{"kind":"memory","minimumMemoryBytes":need}}));}
+ if memory<need{let state=json!({"schema":"asterion.control.replica-algebra-cursor/1","originalInputDigest":original_pin});return Ok(json!({"state":"suspended","complete":false,"checkpoint":{"digest":digest("control.replica.cursor",&state)?,"state":state},"blocker":{"kind":"memory","minimumMemoryBytes":need}}));}
  let mut trials=vec![];let mut qualified=vec![];
  for combine in [Combine::Union,Combine::Intersection,Combine::Left,Combine::Right]{for projection in [Projection::All,Projection::TotalMaximum,Projection::CausalMaximum]{
   let expr=Expr{combine,projection};let fit=evaluate(expr,2,c)?;let selection=evaluate(expr,3,c)?;if fit["allMatched"]==true&&selection["allMatched"]==true{qualified.push(expr);}
@@ -162,7 +192,7 @@ pub(super) fn invent(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let mut files=emit(expr)?;
  let interface=&contract["interfacePlan"];let plan=json!({"title":interface["title"],"recordLabel":interface["recordLabel"]});
  files.extend([file("replica_server.py",include_str!("replica_server.rsdata").replace("__PLAN__",&plan.to_string()),"python"),file("web/index.html",include_str!("replica_web.html").into(),"html"),file("web/app.js",include_str!("replica_web.js").into(),"javascript"),file("web/style.css",include_str!("replica_web.css").into(),"css")]);let pin=digest("control.replica.algebra.invention",&json!({"objective":objective,"contract":contract,"expression":expr.identity()}))?;let android=emit_android(&files,&contract,&pin)?;
- Ok(json!({"schema":"asterion.control.replica-algebra-invention/1","state":"native-replica-algebra-source-proposed","complete":true,"objectiveComplete":false,"contract":contract,"mechanismDigest":pin,"nativeProspectiveAssessment":{"candidateExpressions":trials,"selectedExpression":expr.identity(),"candidateFrozenBeforeFinalEvaluation":true,"finalGenerated":final_assessment,"independentlyAuthoredEvaluationEstablished":false},"generatedFiles":files,"androidCandidate":android,"provenance":{"manualInfrastructure":"typed version and set operations, causal predicate, search grammar, native law evaluation, source lowerings, generic durable record adapters, loopback HTTP transport, explicit HTTPS Android transport and conflict-aware interface primitives","nativeConstruction":"original objective obligation inference, actual enumeration and law evaluation, selected expression and cross-language source","algorithmProvidedByOwner":false,"existingApplicationFrameworkUsed":false,"domainSpecificApplicationTemplateUsed":false,"hostExecutionObserved":false,"networkDurabilityEstablished":false,"androidDeviceExecuted":false},"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false}))
+ Ok(json!({"schema":"asterion.control.replica-algebra-invention/1","state":"native-replica-algebra-source-proposed","complete":true,"objectiveComplete":false,"originalObjective":objective,"sourceRoot":root,"originalSnapshotModified":false,"contract":contract,"mechanismDigest":pin,"nativeProspectiveAssessment":{"candidateExpressions":trials,"selectedExpression":expr.identity(),"candidateFrozenBeforeFinalEvaluation":true,"finalGenerated":final_assessment,"independentlyAuthoredEvaluationEstablished":false},"generatedFiles":files,"androidCandidate":android,"provenance":{"manualInfrastructure":"typed version and set operations, causal predicate, search grammar, native law evaluation, source lowerings, generic durable record adapters, loopback HTTP transport, explicit HTTPS Android transport and conflict-aware interface primitives","nativeConstruction":"original objective obligation inference, actual enumeration and law evaluation, selected expression and cross-language source","algorithmProvidedByOwner":false,"existingApplicationFrameworkUsed":false,"domainSpecificApplicationTemplateUsed":false,"hostExecutionObserved":false,"networkDurabilityEstablished":false,"androidDeviceExecuted":false},"publicationAuthorized":false,"externalEffectsAuthorized":false,"generalEngineeringQualified":false}))
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn only_causal_set_union_satisfies_replica_laws(){
  let q=json!({"objective":"Build offline synchronization for replicas and retain concurrent conflicts.","sourceRoot":"test","grant":{"memoryBytes":16777216}});

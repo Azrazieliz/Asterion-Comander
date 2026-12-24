@@ -30,7 +30,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         crate::cognition::engineering::include_parent_memory(&mut s.blocker,held);return Ok(());
     }
     s.pending=None;s.blocker=Value::Null;
-    let known=matches!(result["state"].as_str(),Some("native-incremental-graph-source-proposed"|"native-lifecycle-source-proposed"|"native-indexed-catalog-source-proposed"));
+    let known=matches!(result["state"].as_str(),Some("native-incremental-graph-source-proposed"|"native-lifecycle-source-proposed"|"native-indexed-catalog-source-proposed"|"native-replica-algebra-source-proposed"));
     let validated=known&&result["complete"]==true&&result["publicationAuthorized"]==false&&result["externalEffectsAuthorized"]==false&&
         result["originalObjective"]==s.text&&result["sourceRoot"]==s.source&&result["contract"]==s.answers["contract"]&&
         result["generatedFiles"].as_array().is_some_and(|rows|!rows.is_empty());
@@ -41,15 +41,16 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     let count=result["generatedFiles"].as_array().unwrap().len();
     let index_candidate=result["state"]=="native-indexed-catalog-source-proposed";
-    let interface=if index_candidate{result["androidCandidate"]["generatedFiles"].as_array().map_or(0,Vec::len)}else{result["interfaceCandidate"]["androidCandidate"]["generatedFiles"].as_array().map_or(0,Vec::len)};
+    let replica_candidate=result["state"]=="native-replica-algebra-source-proposed";
+    let interface=if index_candidate||replica_candidate{result["androidCandidate"]["generatedFiles"].as_array().map_or(0,Vec::len)}else{result["interfaceCandidate"]["androidCandidate"]["generatedFiles"].as_array().map_or(0,Vec::len)};
     s.answers=json!({"status":"original-native-source-constructed","candidate":result,"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false});
     s.responses.push(json!({"text":format!("I derived the original executable mechanism and constructed {count} isolated source files{} after prospective native behavior evaluation. The source candidate is retained in this Work result. Independent compilation, actual application execution and final product qualification remain separate.",if interface==0{String::new()}else{format!(" plus {interface} Android workspace source files")})}));
     s.discourse["lastOriginalConstruction"]=json!({"sourceRoot":s.source,"taskId":s.id,"mechanismDigest":s.answers["candidate"]["mechanismDigest"],"candidateDigest":digest("control.conversation.original-construction-candidate",&s.answers["candidate"])?,"publicationAuthorized":false});
-    if index_candidate{
+    if index_candidate||replica_candidate{
         // This backend-level mechanism has no closed WP09 program yet.
         // Retain the actually observed strategy evidence with its source
         // result, not a purported executable learned subplan or activation.
-        s.answers["selfLearning"]=json!({"state":"owned-native-strategy-observation-retained","sourceRoot":s.source,"selectedStrategy":s.answers["candidate"]["nativeProspectiveAssessment"]["selectedStrategy"],"sourceCandidateDigest":s.discourse["lastOriginalConstruction"]["candidateDigest"],"closedProgramAcquisitionEstablished":false,"activationAuthorized":false});
+        s.answers["selfLearning"]=json!({"state":"owned-native-strategy-observation-retained","sourceRoot":s.source,"selectedStrategy":if replica_candidate{s.answers["candidate"]["nativeProspectiveAssessment"]["selectedExpression"].clone()}else{s.answers["candidate"]["nativeProspectiveAssessment"]["selectedStrategy"].clone()},"sourceCandidateDigest":s.discourse["lastOriginalConstruction"]["candidateDigest"],"closedProgramAcquisitionEstablished":false,"activationAuthorized":false});
         s.phase="done".into();return Ok(());
     }
     // Acquire reusable source-derived candidate productions from an actual

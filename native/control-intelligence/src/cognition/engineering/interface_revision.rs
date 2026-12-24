@@ -5,6 +5,7 @@ use super::{digest,required,resident_bytes};use serde_json::{json,Value};use std
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 pub(super) fn revise(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let prior=required(q,"interface")?;let evidence=required(q,"renderEvidence")?;
+ if prior["schema"]=="asterion.control.replica-algebra-invention/1"{return super::replica_invention::revise(q,cancel);}
  if prior["schema"]=="asterion.control.index-mechanism-invention/1"{return super::index_invention::revise(q,cancel);}
  if prior["schema"]!="asterion.control.interface-invention/1"||!matches!(prior["state"].as_str(),Some("native-interactive-source-proposed"|"native-interface-revision-proposed"))||
     prior["originalMechanismDigest"]!=evidence["mechanismDigest"]||evidence["actualChromiumRendered"]!=true{return Err("E_REVISION: exact rendered original mechanism interface required".into());}
