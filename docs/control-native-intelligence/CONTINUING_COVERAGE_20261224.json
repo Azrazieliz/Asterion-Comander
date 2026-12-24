@@ -13,6 +13,8 @@
   "latestCompilerFeedbackTestedSourceTree": "474add08d79dfe0420aa4924b39691ee02090c88",
   "latestCompositionalGraphTransferTestedSourceCommit": "c051bdd25138605bec35f8a144d5874a0a0d95f6",
   "latestCompositionalGraphTransferTestedSourceTree": "f96aaffa0271db042380918035bcb6b3dc4e2757",
+  "latestControlledCompositionalEntailmentTestedSourceCommit": "0ac9a836b14757c82ffda1004cb0bffccde8ca6e",
+  "latestControlledCompositionalEntailmentTestedSourceTree": "fa57d805469e04b004a1f0c5e3339654c7188ef3",
   "latestExactJavaScriptBackendTestedSourceCommit": "8d1a7820268753b1aa0ff4fc9bb936b56be51625",
   "latestExactJavaScriptBackendTestedSourceTree": "852d6ae7052fb7fb330f398cb3deef32257b07f6",
   "latestExactMultiRegionReasoningTestedSourceCommit": "da7734c994b6a701ee426a2e8a0fcc6609d71663",
@@ -93,6 +95,7 @@
     {
       "finalProductQualified": false,
       "id": "CI-003",
+      "latestControlledCompositionalEntailmentReference": "docs/control-controlled-compositional-entailment-chat-work-assessment-20261224.json",
       "latestInferredDependencyBoundReference": "docs/control-inferred-optimal-dependency-bound-assessment-20261224.json",
       "latestNativeFeatureLearningReference": "docs/control-native-feature-learning-assessment-20261224.json",
       "latestOrdinaryChatConstructionReference": "docs/control-ordinary-chat-original-construction-assessment-20261224.json",
@@ -113,6 +116,7 @@
     {
       "finalProductQualified": false,
       "id": "CI-004",
+      "latestControlledCompositionalEntailmentReference": "docs/control-controlled-compositional-entailment-chat-work-assessment-20261224.json",
       "latestInverseSubplanPriorityReference": "docs/control-inverse-subplan-priority-assessment-20261224.json",
       "latestObservedProtocolLearningReference": "docs/control-native-protocol-learning-transfer-assessment-20261224.json",
       "latestObservedProtocolRuntimeReference": "docs/control-native-protocol-durable-runtime-assessment-20261224.json",
@@ -131,6 +135,7 @@
     {
       "finalProductQualified": false,
       "id": "CI-005",
+      "latestControlledCompositionalEntailmentReference": "docs/control-controlled-compositional-entailment-chat-work-assessment-20261224.json",
       "latestOriginalSentencePairLearningReference": "docs/control-original-sentence-pair-learning-assessment-20261224.json",
       "latestOwnSchedulerLearningReference": "docs/control-own-scheduler-active-learning-assessment-20261224.json",
       "latestProtocolProjectExportFactorHostReference": "docs/control-protocol-project-export-factor-host-assessment-20261224.json",

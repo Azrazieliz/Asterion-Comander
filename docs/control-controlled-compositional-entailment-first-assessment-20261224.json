@@ -1,0 +1,91 @@
+{
+  "actualCliAndJniIdentityVerified": true,
+  "actualDetailedAssessmentSha256": "0d9f22843b01a987f2ea376d07bc85153f16f7d42fdff4d1a334be4723e109f8",
+  "actualNativeTestSuite": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 218
+  },
+  "actualPassed": 150,
+  "actualScaleDetailedAssessmentSha256": "5d9b9f74d04bf7463de5e4b81281b539573eb11d05eed2ea88e36add8afe9d31",
+  "controlComputed": "Formal variable vocabulary, gate factors, exact elimination and candidate interpretations including countermodels.",
+  "developmentImplemented": "Explicit fragment grammar, finite source constraints and factor compilation; original fixed and scale cases authored by development, independent exhaustive Boolean oracle authored by development.",
+  "independentExhaustiveBooleanCases": 120,
+  "objectiveFreezeCommit": "8de3b5677eecd230ec5283a2e37d712223968cf0",
+  "observedRelations": {
+    "contradicted": 18,
+    "entailed": 46,
+    "inconsistent-premises": 19,
+    "underdetermined": 64,
+    "unresolved": 3
+  },
+  "originalCaseDigest": "68c955a44fc0ebd930b4029813a8f709f7f6534407f473da8003d4b465052f6d",
+  "originalFixedCases": 30,
+  "originalScaleAssessment": {
+    "actualNativeExecution": true,
+    "cases": [
+      {
+        "elapsedSeconds": 5.832907977001014,
+        "expected": "entailed",
+        "formalFactors": 513,
+        "formalVariables": 513,
+        "matches": true,
+        "name": "256 independent implication links",
+        "observed": "entailed",
+        "originalObjectiveSha256": "307bb7b4a4cfab18cb90d56a9637d5e0ee85a6e6a1e794f5006631b11aa44be9",
+        "premises": 257
+      },
+      {
+        "elapsedSeconds": 5.1855710620002355,
+        "expected": "underdetermined",
+        "formalFactors": 513,
+        "formalVariables": 513,
+        "matches": true,
+        "name": "No reversal of 256 implications",
+        "observed": "underdetermined",
+        "originalObjectiveSha256": "a66a3a8d00367e1d5ae73cc173a8569bf11c6fa470c3ed8bebab2110be47e8e0",
+        "premises": 257
+      },
+      {
+        "elapsedSeconds": 4.295486910999898,
+        "expected": "entailed",
+        "formalFactors": 127,
+        "formalVariables": 128,
+        "matches": true,
+        "name": "64 ordered events",
+        "observed": "entailed",
+        "originalObjectiveSha256": "87c75980105e5a099a91b51d9e3fd4a75b0199176f79754a0018ab70a845401a",
+        "premises": 63
+      },
+      {
+        "elapsedSeconds": 3.6909676440009207,
+        "expected": "inconsistent-premises",
+        "formalFactors": 128,
+        "formalVariables": 129,
+        "matches": true,
+        "name": "64-node temporal cycle",
+        "observed": "inconsistent-premises",
+        "originalObjectiveSha256": "15a91d46cecdd1cea47a7d88b6e16a0d1e35fd7426c5f931248264ae07f49dba",
+        "premises": 64
+      },
+      {
+        "elapsedSeconds": 3.184770137000669,
+        "expected": "entailed",
+        "formalFactors": 480,
+        "formalVariables": 385,
+        "matches": true,
+        "name": "96 count conditions connected to a logical chain",
+        "observed": "entailed",
+        "originalObjectiveSha256": "e4c8f4af5d100f5aa193748555059fc3bbf870b8b1697b786bc057336b4d65b2",
+        "premises": 192
+      }
+    ],
+    "generalLanguageQualified": false,
+    "originalObjectivesDevelopmentAuthored": true,
+    "schema": "asterion.control.controlled-composition-scale-assessment/1"
+  },
+  "remaining": "Explicit syntax only; unresolved general language, synonymy, first-order quantified reasoning, implicit world facts. Not independently acquired grammar. No Android device or product qualification.",
+  "schema": "asterion.control.controlled-compositional-entailment-first-assessment/1",
+  "sourceRevision": "951b8b8d6e8d9bcae1c91162df65d803846ecc27",
+  "sourceTree": "48ffd49b629053fcecca9290243a8a8522c6bb44"
+}

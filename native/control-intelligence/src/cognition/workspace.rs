@@ -844,6 +844,18 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
+            if s.pending.is_none()&&matches!(s.language.as_str(),"en"|"auto"){
+                if let Some((premises,hypothesis))=super::compositional_entailment::surface(&s.text){
+                    let receipt=super::compositional_entailment::execute(&json!({"premises":premises,"hypothesis":hypothesis,"grant":grant}),cancel)?;
+                    if let Some(text)=super::compositional_entailment::answer(&receipt){
+                        s.meaning=json!({"act":"formal-computation","composition":"explicit-conditional-entailment/1","utteranceSource":s.source});
+                        s.answers=json!({"status":"formal-computed","formalEntailment":receipt,"worldFactsAsserted":false,"naturalLanguageAcquired":false});
+                        s.responses.push(json!({"state":"computed","text":text,"formalEntailment":receipt,"naturalLanguageAcquired":false}));
+                        s.language="en".into();s.phase="done".into();s.blocker=Value::Null;
+                        return Ok(());
+                    }
+                }
+            }
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&joint_meaning::choose(s,grant)?{return Ok(());}

@@ -74,6 +74,18 @@ public final class ControlProtocolRuntimeJniTest{
   check(factor.getDouble("logScore")==5.0&&factor.getBoolean("globalMaximumEstablishedForSuppliedFactors")&&fact.getLong("attempts")>1,
       "Actual durable native exact factor task did not resume and resolve");
   check(ControlCognitivePresentation.learnedProtocolPreview(factor).contains("Exact optimum"),"Exact factor result did not have a user-readable preview");
+  String logical=submit(runtime,"compositional-actual",request("cognition.semantic.compositional_entailment")
+      .put("premises",new JSONArray().put("If (at least 5 workers are available) then (the queue is serviceable).").put("Exactly 7 workers are available."))
+      .put("hypothesis","The queue is serviceable."));
+  JSONObject deduction=await(runtime,logical,"completed").getJSONObject("result");
+  check("entailed".equals(deduction.optString("relation"))&&deduction.getJSONObject("models").isNull("premisesAndNegatedHypothesis")&&!deduction.getBoolean("worldTruthEstablished"),"Actual native Work conditional inference not established: "+deduction);
+  check(ControlCognitivePresentation.learnedProtocolPreview(deduction).contains("conclusion follows"),"Work deduction was not presented");
+  JSONObject chat=runtime.converse(new JSONObject().put("operation",ControlNativeCognition.OPERATION).put("project","Protocol original evidence")
+      .put("conversation_id","compositional-native-chat").put("objectiveId","actual-natural-conditional").put("requestId","actual-natural-conditional").put("language","en")
+      .put("text","Given that checkpoint restoration before worker startup; worker startup before publication, does it follow that checkpoint restoration before publication?"),()->false);
+  check(chat.getBoolean("objectiveComplete")&&"entailed".equals(chat.getJSONObject("answers").getJSONObject("formalEntailment").optString("relation"))&&
+      !chat.getJSONObject("answers").getBoolean("worldFactsAsserted"),"Actual ordinary conversation conditional result not established: "+chat.opt("answers")+" / "+chat.opt("blocker"));
+  check(ControlCognitivePresentation.interaction(chat).text().contains("conclusion follows"),"Ordinary Chat did not present scope of deduction");
   System.out.println(new JSONObject().put("checks",checks).put("actualNativeKernel",true).put("durableInferenceQuanta",inferred.getLong("attempts")).put("durableProbeQuanta",probeTask.getLong("attempts")).put("allOriginalQuestionPages",all.length()).put("actualElysiumReviewCandidate",true).put("actualProjectSourceExportEligible",true).put("actualDurableFactorQuanta",fact.getLong("attempts")).put("androidDeviceExecuted",false).put("ok",true));
  }
 }

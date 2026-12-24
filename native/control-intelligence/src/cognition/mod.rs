@@ -11,6 +11,7 @@ pub mod language_pair_learning;
 pub mod science;
 pub mod semantic;
 mod factor_graph;
+mod compositional_entailment;
 pub mod planning;
 pub mod workspace;
 pub mod vision;
@@ -53,6 +54,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op.starts_with("cognition.acquire."){return acquisition::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.science."){return science::execute_cancelable(request,cancel);}
     if op=="cognition.semantic.exact_factor_map"{return factor_graph::execute(request,cancel);}
+    if op=="cognition.semantic.compositional_entailment"{return compositional_entailment::execute(request,cancel);}
     if op.starts_with("cognition.semantic."){return semantic::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.plan."){return planning::execute_cancelable(request,cancel);}
     if op=="cognition.interact"{return workspace::execute_cancelable(request,cancel);}

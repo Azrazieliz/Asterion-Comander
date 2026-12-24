@@ -2864,7 +2864,7 @@ public final class ControlCognitionRuntime {
             {"cognition.induction.protocol_infer","Infer event protocols from original observations"},{"cognition.induction.protocol_probe","Form original behavioral questions"},
             {"cognition.induction.protocol_refine","Refine observed state protocols"},{"cognition.induction.protocol_apply","Replay an inferred protocol locally"},
             {"cognition.induction.protocol_project","Generate local source from an inferred protocol"},{"cognition.induction.protocol_project_revise","Revise generated source from observed render evidence"},
-            {"cognition.semantic.exact_factor_map","Exact resumable finite-constraint reasoning"},{"cognition.vision.joint_region_graph","Coherent supplied-region visual relation hypotheses"},{"cognition.acquire.start","Acquire and independently assess operational knowledge"},
+            {"cognition.semantic.exact_factor_map","Exact resumable finite-constraint reasoning"},{"cognition.semantic.compositional_entailment","Explicit conditional, count and temporal reasoning"},{"cognition.vision.joint_region_graph","Coherent supplied-region visual relation hypotheses"},{"cognition.acquire.start","Acquire and independently assess operational knowledge"},
             {"cognition.plan.search","Planning with acquired transitions"},{"cognition.engineering.construct","Source-guided program construction"},
             {"cognition.plan.regress","Prerequisites for unresolved goals"},
             {"cognition.science.start","Hypotheses and experimental discrimination"},

@@ -2308,6 +2308,16 @@ public final class ControlCognitivePresentation {
         if("asterion.control.owned-observed-protocol/1".equals(result.opt("schema"))&&"candidate".equals(result.opt("state"))&&
             Boolean.TRUE.equals(result.opt("originalObservedTransitionsReplayed"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&result.optJSONObject("candidate")!=null)
             return "Inferred "+result.optJSONObject("candidate").optInt("inferredStates")+" protocol states and replayed the original observations. Independent assessment is still required; no model was activated.";
+        if("asterion.control.controlled-compositional-entailment/1".equals(result.opt("schema"))&&
+            Boolean.FALSE.equals(result.opt("worldTruthEstablished"))){
+            return switch(result.optString("relation")){
+                case "entailed" -> "The conclusion follows from the explicitly parsed premises. No countermodel exists in the represented interpretation.";
+                case "contradicted" -> "The explicitly parsed premises imply the opposite conclusion.";
+                case "underdetermined" -> "Both the conclusion and its negation are consistent with the parsed premises.";
+                case "inconsistent-premises" -> "The explicitly parsed premises are mutually inconsistent.";
+                default -> "The statements could not be established in the supported compositional fragment.";
+            };
+        }
         if("asterion.control.exact-discrete-factor-maximum/1".equals(result.opt("schema"))&&"maximum".equals(result.opt("state"))&&
             Boolean.TRUE.equals(result.opt("globalMaximumEstablishedForSuppliedFactors"))&&Boolean.FALSE.equals(result.opt("worldTruthEstablished"))){
             JSONArray assignment=result.optJSONArray("assignment");return assignment==null?null:"Exact optimum for "+assignment.length()+" supplied finite hypotheses: "+result.optString("logScore")+". The supplied constraints were solved; this does not establish world truth.";
