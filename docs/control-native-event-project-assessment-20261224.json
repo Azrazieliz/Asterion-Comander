@@ -1,0 +1,799 @@
+{
+  "originalObjective": "Build a persistent event system. When quotation arrives, run the first project. When adjustment arrives, run the second project. When settlement arrives, run the first project. When review arrives, run the second project. Connect quotation's stage3 output to adjustment's stage1 local input. Connect adjustment's stage2 output to settlement's stage1 local input. Connect quotation's stage1 output to review's stage1 local input.",
+  "nativeContract": {
+    "complete": true,
+    "derivedPrerequisiteOrder": [
+      "quotation",
+      "adjustment",
+      "review",
+      "settlement"
+    ],
+    "events": {
+      "adjustment": {
+        "bindings": [
+          {
+            "fromEvent": "quotation",
+            "fromPath": "/stage3",
+            "observedCompatibleValueShape": "\"integer\"",
+            "sourceClause": "111614feeeaf9d9c38fe9a28612ca77e954cbaef66dcfa78dc28018315429bd9",
+            "toPath": "/problem/stage1/local"
+          }
+        ],
+        "kind": "adjustment",
+        "programDigest": "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56",
+        "projectLabel": "second project",
+        "projectSource": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+        "sourceClause": "b79e6c34d363054deefe83c7a32a3413bcceb098e7901a4484ad85fed5b6f4c3"
+      },
+      "quotation": {
+        "bindings": [],
+        "kind": "quotation",
+        "programDigest": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+        "projectLabel": "first project",
+        "projectSource": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+        "sourceClause": "95381cef9a584f89e9d183bbd65d532f30a4351fea19598d4706f830f15064b0"
+      },
+      "review": {
+        "bindings": [
+          {
+            "fromEvent": "quotation",
+            "fromPath": "/stage1",
+            "observedCompatibleValueShape": "\"integer\"",
+            "sourceClause": "7c5a356e53c498c265b2f285b584048ed2287e2d3225d36518d0331205232f40",
+            "toPath": "/problem/stage1/local"
+          }
+        ],
+        "kind": "review",
+        "programDigest": "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56",
+        "projectLabel": "second project",
+        "projectSource": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+        "sourceClause": "fbf65ada873b3b1bf6e2c7a908ca5dba40fe19d1ced6b8e26ee06ace2117a99a"
+      },
+      "settlement": {
+        "bindings": [
+          {
+            "fromEvent": "adjustment",
+            "fromPath": "/stage2",
+            "observedCompatibleValueShape": "\"integer\"",
+            "sourceClause": "e3ebab6f7d56f6fb0bb3c60cd1bdeafffcc39223704fa15dd0fa16ff1319d4f5",
+            "toPath": "/problem/stage1/local"
+          }
+        ],
+        "kind": "settlement",
+        "programDigest": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+        "projectLabel": "first project",
+        "projectSource": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+        "sourceClause": "efb54fe0e4ba1e7e24a737287814c4c3ab7cbb262dabf167ac1cfe21821e3f70"
+      }
+    },
+    "externalEffectsAuthorized": false,
+    "originalObjective": "Build a persistent event system. When quotation arrives, run the first project. When adjustment arrives, run the second project. When settlement arrives, run the first project. When review arrives, run the second project. Connect quotation's stage3 output to adjustment's stage1 local input. Connect adjustment's stage2 output to settlement's stage1 local input. Connect quotation's stage1 output to review's stage1 local input.",
+    "publicationAuthorized": false,
+    "schema": "asterion.control.event-project-contract/1",
+    "sourceClauses": [
+      {
+        "id": "3fa5f9286727aac0c09588a56e7eac8d16b01e85616a2e70820c9cb98f3025ff",
+        "source": {
+          "sourceRoot": "utterance:9894a9c529773f7df0ab45150f95ab9499b70a517a5e9d19d74f212c9dc0e32a",
+          "span": [
+            0,
+            31
+          ],
+          "text": "Build a persistent event system"
+        }
+      },
+      {
+        "id": "95381cef9a584f89e9d183bbd65d532f30a4351fea19598d4706f830f15064b0",
+        "source": {
+          "sourceRoot": "utterance:9894a9c529773f7df0ab45150f95ab9499b70a517a5e9d19d74f212c9dc0e32a",
+          "span": [
+            32,
+            78
+          ],
+          "text": " When quotation arrives, run the first project"
+        }
+      },
+      {
+        "id": "b79e6c34d363054deefe83c7a32a3413bcceb098e7901a4484ad85fed5b6f4c3",
+        "source": {
+          "sourceRoot": "utterance:9894a9c529773f7df0ab45150f95ab9499b70a517a5e9d19d74f212c9dc0e32a",
+          "span": [
+            79,
+            127
+          ],
+          "text": " When adjustment arrives, run the second project"
+        }
+      },
+      {
+        "id": "efb54fe0e4ba1e7e24a737287814c4c3ab7cbb262dabf167ac1cfe21821e3f70",
+        "source": {
+          "sourceRoot": "utterance:9894a9c529773f7df0ab45150f95ab9499b70a517a5e9d19d74f212c9dc0e32a",
+          "span": [
+            128,
+            175
+          ],
+          "text": " When settlement arrives, run the first project"
+        }
+      },
+      {
+        "id": "fbf65ada873b3b1bf6e2c7a908ca5dba40fe19d1ced6b8e26ee06ace2117a99a",
+        "source": {
+          "sourceRoot": "utterance:9894a9c529773f7df0ab45150f95ab9499b70a517a5e9d19d74f212c9dc0e32a",
+          "span": [
+            176,
+            220
+          ],
+          "text": " When review arrives, run the second project"
+        }
+      },
+      {
+        "id": "111614feeeaf9d9c38fe9a28612ca77e954cbaef66dcfa78dc28018315429bd9",
+        "source": {
+          "sourceRoot": "utterance:9894a9c529773f7df0ab45150f95ab9499b70a517a5e9d19d74f212c9dc0e32a",
+          "span": [
+            221,
+            290
+          ],
+          "text": " Connect quotation's stage3 output to adjustment's stage1 local input"
+        }
+      },
+      {
+        "id": "e3ebab6f7d56f6fb0bb3c60cd1bdeafffcc39223704fa15dd0fa16ff1319d4f5",
+        "source": {
+          "sourceRoot": "utterance:9894a9c529773f7df0ab45150f95ab9499b70a517a5e9d19d74f212c9dc0e32a",
+          "span": [
+            291,
+            361
+          ],
+          "text": " Connect adjustment's stage2 output to settlement's stage1 local input"
+        }
+      },
+      {
+        "id": "7c5a356e53c498c265b2f285b584048ed2287e2d3225d36518d0331205232f40",
+        "source": {
+          "sourceRoot": "utterance:9894a9c529773f7df0ab45150f95ab9499b70a517a5e9d19d74f212c9dc0e32a",
+          "span": [
+            362,
+            427
+          ],
+          "text": " Connect quotation's stage1 output to review's stage1 local input"
+        }
+      }
+    ],
+    "sourceRoot": "utterance:9894a9c529773f7df0ab45150f95ab9499b70a517a5e9d19d74f212c9dc0e32a",
+    "stateArchitecture": {
+      "concurrency": "explicit expected revision; local commit serialized",
+      "dependency": "missing source result rejects without commit",
+      "duplicate": "same original event identity and exact input returns existing receipt without mutation",
+      "history": "accepted immutable original event identities",
+      "latestOutputByEvent": true
+    }
+  },
+  "nativeProspectiveCount": 8,
+  "actualIndependentEventSequence": [
+    {
+      "event": {
+        "id": "missing",
+        "kind": "settlement",
+        "expectedRevision": 0,
+        "input": {
+          "problem": {
+            "stage1": {
+              "local": 31,
+              "dependencyValues": [
+                29,
+                -3,
+                9
+              ]
+            },
+            "stage2": {
+              "local": 999,
+              "dependencyValues": [
+                -4,
+                2,
+                38
+              ]
+            },
+            "stage3": {
+              "local": -888,
+              "dependencyValues": [
+                32,
+                -1,
+                4
+              ]
+            }
+          }
+        }
+      },
+      "expectedIndependentOutcome": {
+        "status": "missing-prerequisite",
+        "eventId": "missing",
+        "revision": 0,
+        "result": null
+      },
+      "actual": {
+        "eventId": "missing",
+        "result": null,
+        "revision": 0,
+        "status": "missing-prerequisite"
+      },
+      "revision": 0
+    },
+    {
+      "event": {
+        "id": "quote-01",
+        "kind": "quotation",
+        "expectedRevision": 0,
+        "input": {
+          "problem": {
+            "stage1": {
+              "local": 42,
+              "dependencyValues": [
+                40,
+                -3,
+                9
+              ]
+            },
+            "stage2": {
+              "local": 999,
+              "dependencyValues": [
+                -4,
+                2,
+                49
+              ]
+            },
+            "stage3": {
+              "local": -888,
+              "dependencyValues": [
+                43,
+                -1,
+                4
+              ]
+            }
+          }
+        }
+      },
+      "expectedIndependentOutcome": {
+        "status": "committed",
+        "eventId": "quote-01",
+        "revision": 1,
+        "result": {
+          "stage1": 88,
+          "stage2": 137,
+          "stage3": 91
+        }
+      },
+      "actual": {
+        "eventId": "quote-01",
+        "result": {
+          "stage1": 88,
+          "stage2": 137,
+          "stage3": 91
+        },
+        "revision": 1,
+        "status": "committed"
+      },
+      "revision": 1
+    },
+    {
+      "event": {
+        "id": "review-01",
+        "kind": "review",
+        "expectedRevision": 1,
+        "input": {
+          "problem": {
+            "stage1": {
+              "local": -27,
+              "dependencyValues": [
+                -29,
+                -3,
+                9
+              ]
+            },
+            "stage2": {
+              "local": 999,
+              "dependencyValues": [
+                -4,
+                2,
+                -20
+              ]
+            },
+            "stage3": {
+              "local": -888,
+              "dependencyValues": [
+                -26,
+                -1,
+                4
+              ]
+            }
+          }
+        }
+      },
+      "expectedIndependentOutcome": {
+        "status": "committed",
+        "eventId": "review-01",
+        "revision": 2,
+        "result": {
+          "stage1": 97,
+          "stage2": 75,
+          "stage3": 52
+        }
+      },
+      "actual": {
+        "eventId": "review-01",
+        "result": {
+          "stage1": 97,
+          "stage2": 75,
+          "stage3": 52
+        },
+        "revision": 2,
+        "status": "committed"
+      },
+      "revision": 2
+    },
+    {
+      "event": {
+        "id": "adjust-01",
+        "kind": "adjustment",
+        "expectedRevision": 2,
+        "input": {
+          "problem": {
+            "stage1": {
+              "local": 134,
+              "dependencyValues": [
+                132,
+                -3,
+                9
+              ]
+            },
+            "stage2": {
+              "local": 999,
+              "dependencyValues": [
+                -4,
+                2,
+                141
+              ]
+            },
+            "stage3": {
+              "local": -888,
+              "dependencyValues": [
+                135,
+                -1,
+                4
+              ]
+            }
+          }
+        }
+      },
+      "expectedIndependentOutcome": {
+        "status": "committed",
+        "eventId": "adjust-01",
+        "revision": 3,
+        "result": {
+          "stage1": 223,
+          "stage2": 362,
+          "stage3": 500
+        }
+      },
+      "actual": {
+        "eventId": "adjust-01",
+        "result": {
+          "stage1": 223,
+          "stage2": 362,
+          "stage3": 500
+        },
+        "revision": 3,
+        "status": "committed"
+      },
+      "revision": 3
+    },
+    {
+      "event": {
+        "id": "settle-01",
+        "kind": "settlement",
+        "expectedRevision": 3,
+        "input": {
+          "problem": {
+            "stage1": {
+              "local": 9100,
+              "dependencyValues": [
+                9098,
+                -3,
+                9
+              ]
+            },
+            "stage2": {
+              "local": 999,
+              "dependencyValues": [
+                -4,
+                2,
+                9107
+              ]
+            },
+            "stage3": {
+              "local": -888,
+              "dependencyValues": [
+                9101,
+                -1,
+                4
+              ]
+            }
+          }
+        }
+      },
+      "expectedIndependentOutcome": {
+        "status": "committed",
+        "eventId": "settle-01",
+        "revision": 4,
+        "result": {
+          "stage1": 9466,
+          "stage2": 18573,
+          "stage3": 9469
+        }
+      },
+      "actual": {
+        "eventId": "settle-01",
+        "result": {
+          "stage1": 9466,
+          "stage2": 18573,
+          "stage3": 9469
+        },
+        "revision": 4,
+        "status": "committed"
+      },
+      "revision": 4
+    },
+    {
+      "event": {
+        "id": "quote-01",
+        "kind": "quotation",
+        "expectedRevision": 0,
+        "input": {
+          "problem": {
+            "stage1": {
+              "local": 42,
+              "dependencyValues": [
+                40,
+                -3,
+                9
+              ]
+            },
+            "stage2": {
+              "local": 999,
+              "dependencyValues": [
+                -4,
+                2,
+                49
+              ]
+            },
+            "stage3": {
+              "local": -888,
+              "dependencyValues": [
+                43,
+                -1,
+                4
+              ]
+            }
+          }
+        }
+      },
+      "expectedIndependentOutcome": {
+        "status": "duplicate",
+        "eventId": "quote-01",
+        "revision": 1,
+        "result": {
+          "stage1": 88,
+          "stage2": 137,
+          "stage3": 91
+        }
+      },
+      "actual": {
+        "eventId": "quote-01",
+        "result": {
+          "stage1": 88,
+          "stage2": 137,
+          "stage3": 91
+        },
+        "revision": 1,
+        "status": "duplicate"
+      },
+      "revision": 4
+    },
+    {
+      "event": {
+        "id": "quote-01",
+        "kind": "quotation",
+        "expectedRevision": 4,
+        "input": {
+          "problem": {
+            "stage1": {
+              "local": 7000,
+              "dependencyValues": [
+                6998,
+                -3,
+                9
+              ]
+            },
+            "stage2": {
+              "local": 999,
+              "dependencyValues": [
+                -4,
+                2,
+                7007
+              ]
+            },
+            "stage3": {
+              "local": -888,
+              "dependencyValues": [
+                7001,
+                -1,
+                4
+              ]
+            }
+          }
+        }
+      },
+      "expectedIndependentOutcome": {
+        "status": "identity-conflict",
+        "eventId": "quote-01",
+        "revision": 4,
+        "result": null
+      },
+      "actual": {
+        "eventId": "quote-01",
+        "result": null,
+        "revision": 4,
+        "status": "identity-conflict"
+      },
+      "revision": 4
+    },
+    {
+      "event": {
+        "id": "stale",
+        "kind": "quotation",
+        "expectedRevision": 2,
+        "input": {
+          "problem": {
+            "stage1": {
+              "local": 900,
+              "dependencyValues": [
+                898,
+                -3,
+                9
+              ]
+            },
+            "stage2": {
+              "local": 999,
+              "dependencyValues": [
+                -4,
+                2,
+                907
+              ]
+            },
+            "stage3": {
+              "local": -888,
+              "dependencyValues": [
+                901,
+                -1,
+                4
+              ]
+            }
+          }
+        }
+      },
+      "expectedIndependentOutcome": {
+        "status": "revision-conflict",
+        "eventId": "stale",
+        "revision": 4,
+        "result": null
+      },
+      "actual": {
+        "eventId": "stale",
+        "result": null,
+        "revision": 4,
+        "status": "revision-conflict"
+      },
+      "revision": 4
+    },
+    {
+      "event": {
+        "id": "unknown",
+        "kind": "unmapped",
+        "expectedRevision": 4,
+        "input": {
+          "problem": {
+            "stage1": {
+              "local": 1,
+              "dependencyValues": [
+                -1,
+                -3,
+                9
+              ]
+            },
+            "stage2": {
+              "local": 999,
+              "dependencyValues": [
+                -4,
+                2,
+                8
+              ]
+            },
+            "stage3": {
+              "local": -888,
+              "dependencyValues": [
+                2,
+                -1,
+                4
+              ]
+            }
+          }
+        }
+      },
+      "expectedIndependentOutcome": {
+        "status": "unknown-event",
+        "eventId": "unknown",
+        "revision": 4,
+        "result": null
+      },
+      "actual": {
+        "eventId": "unknown",
+        "result": null,
+        "revision": 4,
+        "status": "unknown-event"
+      },
+      "revision": 4
+    },
+    {
+      "event": {
+        "id": "quote-02",
+        "kind": "quotation",
+        "expectedRevision": 4,
+        "input": {
+          "problem": {
+            "stage1": {
+              "local": -58,
+              "dependencyValues": [
+                -60,
+                -3,
+                9
+              ]
+            },
+            "stage2": {
+              "local": 999,
+              "dependencyValues": [
+                -4,
+                2,
+                -51
+              ]
+            },
+            "stage3": {
+              "local": -888,
+              "dependencyValues": [
+                -57,
+                -1,
+                4
+              ]
+            }
+          }
+        }
+      },
+      "expectedIndependentOutcome": {
+        "status": "committed",
+        "eventId": "quote-02",
+        "revision": 5,
+        "result": {
+          "stage1": -112,
+          "stage2": -110,
+          "stage3": -56
+        }
+      },
+      "actual": {
+        "eventId": "quote-02",
+        "result": {
+          "stage1": -112,
+          "stage2": -110,
+          "stage3": -56
+        },
+        "revision": 5,
+        "status": "committed"
+      },
+      "revision": 5
+    },
+    {
+      "event": {
+        "id": "adjust-02",
+        "kind": "adjustment",
+        "expectedRevision": 5,
+        "input": {
+          "problem": {
+            "stage1": {
+              "local": 175,
+              "dependencyValues": [
+                173,
+                -3,
+                9
+              ]
+            },
+            "stage2": {
+              "local": 999,
+              "dependencyValues": [
+                -4,
+                2,
+                182
+              ]
+            },
+            "stage3": {
+              "local": -888,
+              "dependencyValues": [
+                176,
+                -1,
+                4
+              ]
+            }
+          }
+        }
+      },
+      "expectedIndependentOutcome": {
+        "status": "committed",
+        "eventId": "adjust-02",
+        "revision": 6,
+        "result": {
+          "stage1": 117,
+          "stage2": 297,
+          "stage3": 476
+        }
+      },
+      "actual": {
+        "eventId": "adjust-02",
+        "result": {
+          "stage1": 117,
+          "stage2": 297,
+          "stage3": 476
+        },
+        "revision": 6,
+        "status": "committed"
+      },
+      "revision": 6
+    }
+  ],
+  "actualSeparatePythonProcesses": 14,
+  "actualConcurrentProcessRevisionConflict": true,
+  "actualPersistenceAcrossRestarts": true,
+  "actualJavaCompiledAndIndependentExecution": true,
+  "actualJavaCases": 11,
+  "independentOracle": "original source requirements and independent event transaction rules, no candidate-derived outputs",
+  "sourceCandidateScope": "four event kinds and branching state dataflow, independently retained programs; local only",
+  "actualGeneratedFiles": [
+    {
+      "path": "source_program.py",
+      "sha256": "66194e42a50a84823bfe200d441b1cc1a3f75271fe11c73788bd003776618405",
+      "language": "python"
+    },
+    {
+      "path": "SourceProgramcec4a3d560e7.java",
+      "sha256": "a7c620a38df95a1d0a02c9ac51259cc0691a2620c164971eb9b90ed5099f6c31",
+      "language": "java"
+    },
+    {
+      "path": "source_program.js",
+      "sha256": "e0ca32cedfe86c08b6f1e82b83409c8e43ea0c09cb487a8635f8745b7bc8754b",
+      "language": "javascript"
+    },
+    {
+      "path": "event-contract.json",
+      "sha256": "2d1dfd1fcd4826239ef6d222cb996466dc68f1120eb168bf30cc521a98622419",
+      "language": "json"
+    },
+    {
+      "path": "event_store.py",
+      "sha256": "956d4670c87d4be4f1819ad36ecc2388fd30ea40c41d6be4fa9eabb4e8b178e3",
+      "language": "python"
+    },
+    {
+      "path": "README.md",
+      "sha256": "12d6f0351fcd5c3fce4b21caa00ecc4e24eea84579c0e28adf4a7c94a0a6bb37",
+      "language": "markdown"
+    }
+  ],
+  "externalEffectsAuthorized": false
+}
