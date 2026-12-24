@@ -25,7 +25,36 @@ final class ControlScreenTranslation {
         ControlScreenContext.Session capture=CaptureService.observationSession(frame);
         return capture==null?null:new Pin(capture,access,frame.generation);
     }
-    record Region(String text,String label){}
+    record Region(String text,String label,boolean layout){
+        Region(String text,String label){this(text,label,false);}
+    }
+    /** Explicit selection of the whole sampled layout. Serialize only filtered
+     * labels, geometry and pixel deltas. No package names, view IDs or JPEGs. */
+    static Region layout(JSONObject receipt,Pin pin){
+        if(pin==null||!pin.current()||receipt==null||!Boolean.TRUE.equals(receipt.opt("ok")))return null;
+        try{
+            JSONObject pixels=receipt.getJSONObject("pixels"),access=receipt.getJSONObject("accessibility");
+            if(!Boolean.TRUE.equals(pixels.opt("available"))||pixels.getLong("generation")!=pin.generation()||
+                !Boolean.FALSE.equals(pixels.opt("near_black"))||!Boolean.TRUE.equals(access.opt("available"))||
+                !"accessibility_screen".equals(access.opt("coordinate_space")))return null;
+            JSONArray rows=receipt.getJSONArray("text_regions"),nodes=new JSONArray();
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);
+                String label=row.optString("text","").strip();
+                if(label.isEmpty())label=row.optString("description","").strip();
+                if(!label.isEmpty())nodes.put(new JSONObject().put("text",label)
+                    .put("bounds",row.getJSONArray("bounds")).put("clickable",row.getBoolean("clickable")));
+            }
+            JSONObject scene=new JSONObject().put("nodes",nodes).put("truncated",access.getBoolean("truncated"))
+                .put("extent",new JSONArray().put(pixels.getInt("native_width")).put(pixels.getInt("native_height")));
+            if(Boolean.TRUE.equals(pixels.opt("temporal_comparison_available"))){
+                JSONArray changes=pixels.getJSONArray("changed_regions"),tiles=new JSONArray();
+                for(int i=0;i<changes.length();i++)tiles.put(changes.getJSONObject(i).getJSONArray("native_bounds"));
+                scene.put("changed",tiles);
+            }
+            return pin.current()?new Region(scene.toString(),"Sampled layout",true):null;
+        }catch(Exception invalid){return null;}
+    }
     static List<Region> regions(JSONObject receipt,Pin pin){
         if(pin==null||!pin.current()||receipt==null||!Boolean.TRUE.equals(receipt.opt("ok")))return List.of();
         JSONObject pixels=receipt.optJSONObject("pixels"),accessibility=receipt.optJSONObject("accessibility");
@@ -47,7 +76,7 @@ final class ControlScreenTranslation {
     }
     interface Worker{JSONObject run(JSONObject request,BooleanSupplier cancelled)throws Exception;}
     static String translate(Region region,String target,Pin pin,BooleanSupplier cancelled,Worker worker)throws Exception{
-        if(region==null||region.text().isBlank()||!List.of("en","fr","de","ja","es","it","pt","zh","ko").contains(target)||
+        if(region==null||region.layout()||region.text().isBlank()||!List.of("en","fr","de","ja","es","it","pt","zh","ko").contains(target)||
             pin==null||!pin.current()||cancelled.getAsBoolean())throw new InterruptedException("screen_translation_retired");
         BooleanSupplier stop=()->cancelled.getAsBoolean()||!pin.current();
         String id="screen-translation:"+UUID.randomUUID();
@@ -83,6 +112,7 @@ final class ControlScreenTranslation {
             if(!retired&&(pin==null||!pin.current()))retire();
             return !retired;
         }
+        synchronized boolean layout(){return current()&&region.layout();}
         synchronized boolean hasContext(){return current()&&context!=null;}
         synchronized void retire(){retired=true;region=null;pin=null;context=null;}
         JSONObject ask(String question,BooleanSupplier cancelled,DialogueWorker worker)throws Exception{
@@ -123,7 +153,7 @@ final class ControlScreenTranslation {
         String id="screen-question:"+UUID.randomUUID(),root=sourceRoot(region.text()),sha=root.substring("reviewed-screen:".length());
         if(!ControlNativeCognition.validScreenDialogueContext(prior,root))throw new SecurityException("screen_dialogue_scope");
         JSONObject source=new JSONObject().put("sourceRoot",root).put("sourceRevision",sha).put("sourceSha256",sha)
-            .put("kind","document").put("text",region.text());
+            .put("kind",region.layout()?"transient-screen-layout":"document").put("text",region.text());
         JSONObject request=new JSONObject().put("text",question.strip()).put("language","auto")
             .put("objectiveId",id).put("requestId",id).put("conversation_id",conversation).put("project","Control")
             .put("reviewedSources",new JSONArray().put(source));

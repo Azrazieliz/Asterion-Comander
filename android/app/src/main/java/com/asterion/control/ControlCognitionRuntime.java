@@ -2009,7 +2009,8 @@ public final class ControlCognitionRuntime {
         JSONArray reviewed=original.optJSONArray("reviewedSources");
         JSONObject source=reviewed==null||reviewed.length()!=1?null:reviewed.optJSONObject(0);
         if(source==null||!"Control".equals(original.opt("project"))||!original.optString("conversation_id").startsWith("screen-dialogue:")||
-            !"document".equals(source.opt("kind"))||!source.optString("sourceRoot").matches("reviewed-screen:[0-9a-f]{64}")||
+            !("document".equals(source.opt("kind"))||"transient-screen-layout".equals(source.opt("kind")))||
+            !source.optString("sourceRoot").matches("reviewed-screen:[0-9a-f]{64}")||
             !source.optString("sourceRoot").equals("reviewed-screen:"+source.optString("sourceSha256"))||
             !source.optString("sourceRevision").equals(source.optString("sourceSha256"))||
             !ControlNativeCognition.validScreenDialogueContext(context,source.optString("sourceRoot")))

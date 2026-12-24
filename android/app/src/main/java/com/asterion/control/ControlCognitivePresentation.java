@@ -408,7 +408,7 @@ public final class ControlCognitivePresentation {
                 message+=" Progress is saved in Native work.";
             if(established!=null)message+="\n"+established;
         }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&"done".equals(result.opt("phase"))&&
-                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis").contains(status)){
+                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis","screen-layout-reading").contains(status)){
             JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding");
             boolean noEffects=meaning!=null&&grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));
             boolean verified=false;
@@ -418,6 +418,17 @@ public final class ControlCognitivePresentation {
                     "asterion.control.source-backed-social-act/1".equals(speech.opt("schema"))&&
                     meaning.optString("speechAct").equals(speech.optString("speechAct"))&&speech.optJSONObject("sourceEvidence")!=null&&
                     Boolean.FALSE.equals(speech.opt("worldFactsAsserted"))&&Boolean.FALSE.equals(speech.opt("externalEffectsAuthorized"));
+            }else if(noEffects&&historyOff&&"screen-layout-reading".equals(status)){
+                JSONObject layout=answers.optJSONObject("layout"),evidence=result.optJSONObject("reviewedEvidence");
+                JSONArray receipts=evidence==null?null:evidence.optJSONArray("sourceReceipts");
+                JSONObject sample=receipts==null||receipts.length()!=1?null:receipts.optJSONObject(0);
+                verified=layout!=null&&sample!=null&&"screen-layout-query".equals(meaning.opt("act"))&&
+                    "transient-screen-layout".equals(sample.opt("kind"))&&
+                    ("reviewed-screen:"+sample.optString("sourceSha256")).equals(layout.opt("sourceRoot"))&&
+                    layout.optString("sourceRoot").equals(sample.opt("sourceRoot"))&&
+                    layout.optString("sourceRoot").equals(meaning.opt("sourceRoot"))&&
+                    layout.optString("operation").equals(meaning.opt("operation"))&&
+                    layout.optJSONArray("matches")!=null&&Boolean.FALSE.equals(layout.opt("pixelAlignmentVerified"));
             }else if(noEffects&&"visual-topology-hypothesis".equals(status)){
                 JSONObject graph=answers.optJSONObject("visualTopology");
                 verified=graph!=null&&"source-visual-topology-query".equals(meaning.opt("act"))&&

@@ -24,5 +24,6 @@ jobs:
           python3 -m pip install pytest
           export CONTROL_JSON_JAR="$RUNNER_TEMP/json.jar"
           curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o "$CONTROL_JSON_JAR"
+          export ASTERION_JSON_JAR="$CONTROL_JSON_JAR"
           test -s native/control-intelligence/target/debug/libcontrol_intelligence.so
           python3 -m pytest -v -rs tests/native_control/test_control_screen_context.py tests/native_control/test_screen_translation_jni.py
