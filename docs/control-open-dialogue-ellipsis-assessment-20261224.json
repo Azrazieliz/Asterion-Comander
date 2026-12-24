@@ -1,0 +1,175 @@
+{
+  "schema": "asterion.control.open-dialogue-ellipsis-assessment/1",
+  "originalOwnerStatement": "Mira restores radios and Leon restores clocks.",
+  "initialSourceReviewConfirmedByOwnerSimulation": true,
+  "actualNativeQueries": [
+    "What does Mira restore?",
+    "And Leon?",
+    "Who restores radios?",
+    "What about clocks?",
+    "And unknown person?"
+  ],
+  "results": [
+    {
+      "state": "answered",
+      "answer": "Radios.",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              "mira",
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "restore"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1"
+      },
+      "actualHostExecution": true,
+      "exactReceiptSha256": "432d311231c43fc3d107a78d40d6ab3b20a49a773893180d4ab90ae388affa3c"
+    },
+    {
+      "state": "answered",
+      "answer": "Clocks.",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              "leon",
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "restore"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEllipsis": {
+          "newMentionSource": "utterance:e2f0ce78443025de1d611deae6ec53a97b820e985778a6e5e39d35a08787f091",
+          "newMentionSpan": [
+            4,
+            8
+          ],
+          "priorQuestionMeaning": {
+            "act": "query",
+            "atoms": [
+              {
+                "arguments": [
+                  "mira",
+                  {
+                    "var": "answer"
+                  }
+                ],
+                "negative": false,
+                "predicate": "restore"
+              }
+            ],
+            "composition": "asterion.control.open-dialogue-frame/1"
+          },
+          "priorQuestionSource": "utterance:511924af6709d342ef26ed82a1fe7b8be92f84866840763e0d1039e809986bb5",
+          "replacedFixedArgument": 0
+        }
+      },
+      "actualHostExecution": true,
+      "exactReceiptSha256": "e362f28bdefd8f81bf4190ff538178ea004fdf4df22a730235bc17756289d444"
+    },
+    {
+      "state": "answered",
+      "answer": "Mira.",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "var": "answer"
+              },
+              "radios"
+            ],
+            "negative": false,
+            "predicate": "restore"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1"
+      },
+      "actualHostExecution": true,
+      "exactReceiptSha256": "a0346a19c3172fd901fb2a9aff42d4784004fd379527c9e4c1a1dd980563a346"
+    },
+    {
+      "state": "answered",
+      "answer": "Leon.",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "var": "answer"
+              },
+              "clocks"
+            ],
+            "negative": false,
+            "predicate": "restore"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEllipsis": {
+          "newMentionSource": "utterance:8e25671edaced79570ccc03ab3e2d1b706c662f6cdc68670dc237362513fd83e",
+          "newMentionSpan": [
+            11,
+            17
+          ],
+          "priorQuestionMeaning": {
+            "act": "query",
+            "atoms": [
+              {
+                "arguments": [
+                  {
+                    "var": "answer"
+                  },
+                  "radios"
+                ],
+                "negative": false,
+                "predicate": "restore"
+              }
+            ],
+            "composition": "asterion.control.open-dialogue-frame/1"
+          },
+          "priorQuestionSource": "utterance:193d34711d560b84083ab5f19d61c3fc1996d77390e5eb3a38aad56b6043ac41",
+          "replacedFixedArgument": 1
+        }
+      },
+      "actualHostExecution": true,
+      "exactReceiptSha256": "42c64ced62cd6be1d0011bbb094ed6f7d2eb9cffd5d06899eaba6f6052e7b55b"
+    },
+    {
+      "state": "unresolved",
+      "answer": null,
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              {
+                "var": "answer"
+              },
+              "unknown person"
+            ],
+            "negative": false,
+            "predicate": "restore"
+          }
+        ],
+        "composition": "relational-discourse/1"
+      },
+      "actualHostExecution": true,
+      "exactReceiptSha256": "141ba73d272c1713387a65db67171eff428d91a05adb91097351d4f9611012c5"
+    }
+  ],
+  "scope": "Same native language, proof and discourse mechanisms, role ellipsis transfers from prior grounded query to exact known mention. Alternate source interrogative graph disallows a literal question word entity interpretation. Four actual grounded queries answered; unknown reference unestablished. Not arbitrary natural conversation or device qualification."
+}

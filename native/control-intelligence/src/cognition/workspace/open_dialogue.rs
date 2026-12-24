@@ -226,12 +226,63 @@ fn segment_coordination(s:&mut Interaction,model:&control_language_structure::St
  let output=result.into_iter().map(|(atoms,provenance,known,rank)|json!({"meaning":{"act":if ask{"query"}else{"assert"},"atoms":atoms,"composition":SCHEMA,"coordination":"conjunction"},"sourceClauseEvidence":provenance,"connectorSourceSpans":boundaries,"originalClauseSpans":spans,"sourceSegmentation":"exact original coordinating tokens; all segments independently source-covered","structureRank":rank,"knownPredicateInConversation":known,"completeSourceCoverage":true})).collect::<Vec<_>>();
  if crate::cognition::engineering::resident_bytes(&json!(output))?.saturating_mul(2)>memory{return Ok(vec![]);}Ok(output)
 }
+/// Reuse the exact relation and interrogative role of an independently
+/// grounded prior question. The new mention must be a known conversation
+/// entity; a new arbitrary topic is not silently treated as a referent.
+/// Works for either subject or object replacement, not a list of predicates.
+pub(super) fn elliptical_query(s:&mut Interaction)->Result<bool,String>{
+    if !registered_utterance(&s.source)||!s.meaning.is_null()||!s.discourse["independentFocus"].as_bool().unwrap_or(false){return Ok(false);}
+    let prior=&s.discourse["meaning"];
+    if prior["act"]!="query"||prior["composition"]!=SCHEMA{return Ok(false);}
+    let Some([atom])=prior["atoms"].as_array().map(Vec::as_slice)else{return Ok(false);};
+    let Some(args)=atom["arguments"].as_array().filter(|v|v.len()==2)else{return Ok(false);};
+    let fixed=match(args[0].is_string(),args[1].is_string()){
+        (true,false)if args[1]["var"]=="answer"=>0,
+        (false,true)if args[0]["var"]=="answer"=>1,
+        _=>return Ok(false),
+    };
+    let original=s.text.trim();
+    let Some(question)=original.strip_suffix('?')else{return Ok(false);};
+    let lower=question.to_lowercase();let prefix=if lower.starts_with("and "){"and "}else if lower.starts_with("what about "){"what about "}else{return Ok(false);};
+    let mention=question[prefix.len()..].trim();if mention.is_empty()||!mention.chars().all(|c|c.is_alphabetic()||c.is_whitespace()||matches!(c,'-'|'\''|'’')){return Ok(false);}
+    let Ok(entity)=dialogue::open_frame_term(s,mention,fixed,true)else{return Ok(false);};let Some(entity_name)=entity.as_str()else{return Ok(false);};
+    let context_known=s.knowledge.bases.iter().any(|f|f.valid.contains(s.time)&&f.atom.arguments.iter().any(|v|v.as_str()==Some(entity_name)));
+    if !context_known{return Ok(false);}
+    let Some(root)=s.discourse["source"].as_str().filter(|v|registered_utterance(v))else{return Ok(false);};
+    let mut meaning=prior.clone();meaning["atoms"][0]["arguments"][fixed]=entity.clone();
+    meaning["openEllipsis"]=json!({"priorQuestionSource":root,"newMentionSource":s.source,"newMentionSpan":[prefix.len(),prefix.len()+mention.len()],"replacedFixedArgument":fixed,"priorQuestionMeaning":prior});
+    s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"sourceCoverage":"explicit connective, exact current mention, prior independently grounded query roles","externalEffectsAuthorized":false}]);
+    s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
+    experience(s,"language.open-question-ellipsis",1,Some(true),Value::Null);Ok(true)
+}
 pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||s.meaning.is_object(){return Ok(false);}
  let mut proposals=derive(s,model,baseline,0,memory,cancel)?;proposals.extend(coordinated(s,model,baseline,0,memory,cancel)?);
  for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: open predicate recovery".into());}proposals.extend(derive(s,model,&row["graph"],i+1,memory,cancel)?);proposals.extend(coordinated(s,model,&row["graph"],i+1,memory,cancel)?);}
  if proposals.is_empty(){proposals.extend(segment_coordination(s,model,baseline,memory,cancel)?);}
  if proposals.is_empty(){proposals.extend(lexical_role_search(s,model,baseline,s.text.trim_end().ends_with('?'),memory,cancel)?);}
+ // An original source question-role token must not become a literal
+ // entity merely because the greedy tagger preferred a nominal reading.
+ // Use the independently retained structural alternatives to constrain
+ // the same exact byte span; do not memorize interrogative words.
+ let mut question_spans=BTreeSet::<(u64,u64)>::new();
+ if s.text.trim_end().ends_with('?'){
+  let graphs=std::iter::once(baseline).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"]));
+  for graph in graphs{for token in graph["tokens"].as_array().into_iter().flatten(){
+   if token["tag"].as_str().is_some_and(|tag|tag.contains("PronType=Int"))&&matches!(token["relation"].as_str(),Some("nsubj"|"obj")){
+    if let(Some(a),Some(b))=(token["byteSpan"][0].as_u64(),token["byteSpan"][1].as_u64()){question_spans.insert((a,b));}
+   }
+  }}
+  proposals.retain_mut(|p|{
+   if p["meaning"]["act"]!="query"||p["meaning"]["atoms"].as_array().is_none_or(|a|a.len()!=1){return true;}
+   let mut verified=false;for (slot,field) in [(0,"subjectSpan"),(1,"objectSpan")]{
+    let span=&p["sourceRoles"][field];let original=(span[0].as_u64(),span[1].as_u64());
+    if let(Some(a),Some(b))=original{if question_spans.contains(&(a,b)){
+       if p["meaning"]["atoms"][0]["arguments"][slot]["var"]!="answer"{return false;}verified=true;
+    }}
+   }if verified{p["sourceQuestionRoleVerified"]=json!(true);}true
+  });
+ }
  // The same complete proposition may be reached by several structural
  // alternatives; retain its strongest (earliest) source interpretation.
  if correction_requested(s){proposals.retain(|p|p["meaning"]["supersedesFact"].is_string());}
@@ -241,7 +292,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  // need not ask a redundant confirmation once all predicates are already
  // present in the conversation. Distinct interpretations remain reviewable.
  let unique_coordinated=proposals.len()==1&&proposals[0]["meaning"]["coordination"]=="conjunction"&&proposals[0]["completeSourceCoverage"]==true;
- let known=proposals.iter().filter(|p|p["knownPredicateInConversation"]==true&&(p["structureRank"]==0||unique_coordinated)).cloned().collect::<Vec<_>>();
+ let known=proposals.iter().filter(|p|p["knownPredicateInConversation"]==true&&(p["structureRank"]==0||unique_coordinated||p["sourceQuestionRoleVerified"]==true)).cloned().collect::<Vec<_>>();
  if known.len()==1&&proposals.iter().filter(|p|p["knownPredicateInConversation"]==true).count()==1&&known[0]["meaning"]["act"]=="query"{
   s.meaning=known[0]["meaning"].clone();s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":known[0],"ownerReviewedPriorPredicate":true,"externalEffectsAuthorized":false}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;return Ok(true);
  }
