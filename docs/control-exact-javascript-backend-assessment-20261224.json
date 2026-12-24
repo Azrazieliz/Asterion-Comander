@@ -1,0 +1,388 @@
+{
+  "actualRetainedWorkJni": {
+    "nativeLibrarySha256": "9f00c92336c6be48366a945c1a9c53d376aafd0c4524af9981d6b68737363d6d",
+    "result": {
+      "actualNativeKernel": true,
+      "androidDeviceExecuted": false,
+      "checks": 7,
+      "ok": true,
+      "scope": "native original dependency-recursion synthesis and isolated graph source"
+    },
+    "sourcesUnchangedDuringExecution": true
+  },
+  "independentActualRenderAndApkAssessment": {
+    "actualNativeEmittedSources": true,
+    "actualRetainedWorkSource": true,
+    "androidDeviceExecuted": false,
+    "developmentTemplateSmokeOnly": false,
+    "fixtureSha256": "6b6e6c3cc19ab09860a00bc75f82975fa414ba950b0b4987bbf20aa2a276b72f",
+    "generalInterfaceInventionQualified": false,
+    "reports": [
+      {
+        "actualAsyncWorkerEvaluation": true,
+        "actualBrowserRendered": true,
+        "affectedNodesVerified": 4,
+        "androidApkAssessment": {
+          "actualUnsignedApkAssembled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 11629,
+          "apkSha256": "9d0b83df46a14ecce791c67ba0270e6bcaacfe74b2613cf43b243813e66f6dd3",
+          "assetPinsVerified": true,
+          "badging": "package: name='com.asterion.generated.graph.g61998eca3516' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nminSdkVersion:'26'\ntargetSdkVersion:'35'\napplication: label='task graph' icon=''\nlaunchable-activity: name='com.asterion.generated.graph.g61998eca3516.GraphActivity'  label='' icon=''\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+          "exactSourcePins": {
+            "AndroidManifest.xml": "bee2d466e3e5433f13bdfd1808c3a619c3cfc826eff3e6d28fadc5ecb1aebcd3",
+            "assets/graph_contract.js": "2720a9c42707d6376e97a1c0d49e43758162af42dd98acc683b638280ec49bf0",
+            "assets/graph_workspace.css": "d88bd4b47a5620782c0ed307aad318e9947aa4f774d1f9b1b319f2b040367e3e",
+            "assets/graph_workspace.html": "ca085c5002879fd5ad1eaa5d7e2d6ad14ab0ca0fdcf375c33315966d25d62e14",
+            "assets/graph_workspace.js": "6c24d628c4b388576697d57ac282fc26d7b653e8767389172af4f9adc98dcd9e",
+            "assets/graph_workspace_worker.js": "09045def13a127e9edd9c1ff6b5f87059fac23c0bcc70eabcd862a7d46514469",
+            "src/com/asterion/generated/graph/g61998eca3516/GraphActivity.java": "3dbe5d8fbb90b7a09492c9ad6c0f3f9a198d31ea50014a970b0cc393a340f202"
+          },
+          "permissions": [],
+          "toolSha256": {
+            "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+            "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+            "java": "a9671e22d7a1e033d7018d0259ba3853ca5a83f0292e0e6805bcf39cac9abf47",
+            "javac": "3d0e0460be0bbb1729c85977ddd442e40215da49b5811055ff2d9c5860c2331d",
+            "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+          }
+        },
+        "androidDeviceExecuted": false,
+        "config": {
+          "aggregate": "maximum",
+          "arithmetic": "add",
+          "dependencyField": "predecessors",
+          "digest": "61998eca3516605f892f45e1f9b5fdd1851cce48972d3b00db7bbf4a8b9b4dae",
+          "emptyAggregate": "0",
+          "entity": "task",
+          "localField": "duration",
+          "resultField": "finish"
+        },
+        "derivedOverflowRejected": true,
+        "desktop": {
+          "documentWidth": 1280,
+          "graphScrollable": true,
+          "nodeLabelContrast": 12.036100100243,
+          "visibleButtons": [
+            {
+              "height": 44,
+              "label": "+ Add node",
+              "width": 120.78125
+            },
+            {
+              "height": 95,
+              "label": "aFinish6",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "eFinish10",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "bFinish11",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "cFinish8",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "dFinish15",
+              "width": 166
+            },
+            {
+              "height": 44,
+              "label": "Save node",
+              "width": 278
+            },
+            {
+              "height": 44,
+              "label": "Delete node",
+              "width": 278
+            }
+          ],
+          "width": 1280
+        },
+        "exactGeneratedSourcePins": {
+          "graph_contract.js": "2720a9c42707d6376e97a1c0d49e43758162af42dd98acc683b638280ec49bf0",
+          "graph_workspace.css": "d88bd4b47a5620782c0ed307aad318e9947aa4f774d1f9b1b319f2b040367e3e",
+          "graph_workspace.html": "ca085c5002879fd5ad1eaa5d7e2d6ad14ab0ca0fdcf375c33315966d25d62e14",
+          "graph_workspace.js": "6c24d628c4b388576697d57ac282fc26d7b653e8767389172af4f9adc98dcd9e",
+          "graph_workspace_worker.js": "09045def13a127e9edd9c1ff6b5f87059fac23c0bcc70eabcd862a7d46514469"
+        },
+        "exactSignedBoundariesVerified": true,
+        "independentValuesVerified": true,
+        "invalidCandidateRollbackChecks": 4,
+        "mobile": {
+          "documentWidth": 390,
+          "graphScrollable": true,
+          "nodeLabelContrast": 12.036100100243,
+          "visibleButtons": [
+            {
+              "height": 44,
+              "label": "+ Add node",
+              "width": 120.78125
+            },
+            {
+              "height": 95,
+              "label": "aFinish6",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "eFinish10",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "bFinish11",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "cFinish8",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "dFinish15",
+              "width": 166
+            },
+            {
+              "height": 44,
+              "label": "Save node",
+              "width": 336
+            },
+            {
+              "height": 44,
+              "label": "Delete node",
+              "width": 336
+            }
+          ],
+          "width": 390
+        },
+        "reloadPersistenceVerified": true,
+        "screenshots": {
+          "desktop": "51bc8bf68870ca4ceab4b66e5836fdd63179e3240b1b56f95dd8823754eedd2e",
+          "mobile": "52adbbbfecc610310f2cba30f7b904dbb78af5b90152d7a4261ac71aeec7d6b8"
+        }
+      },
+      {
+        "actualAsyncWorkerEvaluation": true,
+        "actualBrowserRendered": true,
+        "affectedNodesVerified": 4,
+        "androidApkAssessment": {
+          "actualUnsignedApkAssembled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 11616,
+          "apkSha256": "70486edf7a575278b2920f0b5d1129facf360d0a8d4b4ebff2a69390c5ec564b",
+          "assetPinsVerified": true,
+          "badging": "package: name='com.asterion.generated.graph.g8e31e4eb3bcd' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nminSdkVersion:'26'\ntargetSdkVersion:'35'\napplication: label='assembly graph' icon=''\nlaunchable-activity: name='com.asterion.generated.graph.g8e31e4eb3bcd.GraphActivity'  label='' icon=''\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+          "exactSourcePins": {
+            "AndroidManifest.xml": "1f798cb266584b327536e39ac40c795cc44e5d5a6b02dea0739f5f6a936813a6",
+            "assets/graph_contract.js": "36915a71e323b8651b781d8c3d2413c6fa06b19ddc4fa7e2c6d8ca8e68e4d6fe",
+            "assets/graph_workspace.css": "d88bd4b47a5620782c0ed307aad318e9947aa4f774d1f9b1b319f2b040367e3e",
+            "assets/graph_workspace.html": "ca085c5002879fd5ad1eaa5d7e2d6ad14ab0ca0fdcf375c33315966d25d62e14",
+            "assets/graph_workspace.js": "6c24d628c4b388576697d57ac282fc26d7b653e8767389172af4f9adc98dcd9e",
+            "assets/graph_workspace_worker.js": "09045def13a127e9edd9c1ff6b5f87059fac23c0bcc70eabcd862a7d46514469",
+            "src/com/asterion/generated/graph/g8e31e4eb3bcd/GraphActivity.java": "1cef207e965709aae8dbfa04d4cbd04583b3f5e802dd50b6fd6240f60a368179"
+          },
+          "permissions": [],
+          "toolSha256": {
+            "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+            "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+            "java": "a9671e22d7a1e033d7018d0259ba3853ca5a83f0292e0e6805bcf39cac9abf47",
+            "javac": "3d0e0460be0bbb1729c85977ddd442e40215da49b5811055ff2d9c5860c2331d",
+            "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+          }
+        },
+        "androidDeviceExecuted": false,
+        "config": {
+          "aggregate": "sum",
+          "arithmetic": "add",
+          "dependencyField": "dependencies",
+          "digest": "8e31e4eb3bcd85ec6d3d8c29a091c9530a1837891f956aeb8a6cf93361c637c3",
+          "emptyAggregate": "0",
+          "entity": "assembly",
+          "localField": "expense",
+          "resultField": "total"
+        },
+        "derivedOverflowRejected": true,
+        "desktop": {
+          "documentWidth": 1280,
+          "graphScrollable": true,
+          "nodeLabelContrast": 12.036100100243,
+          "visibleButtons": [
+            {
+              "height": 44,
+              "label": "+ Add node",
+              "width": 120.78125
+            },
+            {
+              "height": 95,
+              "label": "aTotal7",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "eTotal0",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "bTotal9",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "cTotal6",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "dTotal23",
+              "width": 166
+            },
+            {
+              "height": 44,
+              "label": "Save node",
+              "width": 278
+            },
+            {
+              "height": 44,
+              "label": "Delete node",
+              "width": 278
+            }
+          ],
+          "width": 1280
+        },
+        "exactGeneratedSourcePins": {
+          "graph_contract.js": "36915a71e323b8651b781d8c3d2413c6fa06b19ddc4fa7e2c6d8ca8e68e4d6fe",
+          "graph_workspace.css": "d88bd4b47a5620782c0ed307aad318e9947aa4f774d1f9b1b319f2b040367e3e",
+          "graph_workspace.html": "ca085c5002879fd5ad1eaa5d7e2d6ad14ab0ca0fdcf375c33315966d25d62e14",
+          "graph_workspace.js": "6c24d628c4b388576697d57ac282fc26d7b653e8767389172af4f9adc98dcd9e",
+          "graph_workspace_worker.js": "09045def13a127e9edd9c1ff6b5f87059fac23c0bcc70eabcd862a7d46514469"
+        },
+        "exactSignedBoundariesVerified": true,
+        "independentValuesVerified": true,
+        "invalidCandidateRollbackChecks": 4,
+        "mobile": {
+          "documentWidth": 390,
+          "graphScrollable": true,
+          "nodeLabelContrast": 12.036100100243,
+          "visibleButtons": [
+            {
+              "height": 44,
+              "label": "+ Add node",
+              "width": 120.78125
+            },
+            {
+              "height": 95,
+              "label": "aTotal7",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "eTotal0",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "bTotal9",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "cTotal6",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "dTotal23",
+              "width": 166
+            },
+            {
+              "height": 44,
+              "label": "Save node",
+              "width": 336
+            },
+            {
+              "height": 44,
+              "label": "Delete node",
+              "width": 336
+            }
+          ],
+          "width": 390
+        },
+        "reloadPersistenceVerified": true,
+        "screenshots": {
+          "desktop": "8cca020c1e2b58b0e3c1002773f8fc541560838116488d63637f62c99b023220",
+          "mobile": "8c82271a88b556c029f9c4c24283e31d2f2a245a9143f1f38ab244bd5a04a0a7"
+        }
+      }
+    ],
+    "schema": "asterion.control.independent-graph-workspace-render/1",
+    "sourceWorkSha256": "1a9eedc2e0ad033bacc4b4c0ac6fcab1258e0e6fa93bc8be6a86b3a05f59d94a"
+  },
+  "independentGeneralNodeAssessment": {
+    "actualIndependentResults": {
+      "overflow": true,
+      "result": {
+        "exactMaximum": "9223372036854775807",
+        "exactMinimum": "-9223372036854775808",
+        "ordered": [
+          "2",
+          "3",
+          "9223372036854775802"
+        ],
+        "ordinals": [
+          "-2",
+          "0",
+          "2"
+        ],
+        "summed": "9223372036854775807"
+      },
+      "sortExact": {
+        "exactMaximum": "9223372036854775807",
+        "exactMinimum": "-9223372036854775808",
+        "ordered": [
+          "-9007199254740993",
+          "0",
+          "9007199254740993"
+        ],
+        "ordinals": [
+          "-2",
+          "0",
+          "2"
+        ],
+        "summed": "0"
+      }
+    },
+    "actualNodeExecuted": true,
+    "generalIntelligenceQualified": false,
+    "independentSourceFixture": true,
+    "nativeAssessmentPassed": true,
+    "nativeGeneratedJavaScriptSha256": "f7c497ead4ed9489cc2500391252087e1dcf9c5fc10cff5a6274d84e43e6e4b8",
+    "originalNativeProgramSha256": "7906cf1542da0dab488869365459cf256dfa9a92345690a41f5925ce0c56bf77"
+  },
+  "nativeFocusedTestsPassed": 2,
+  "provenance": {
+    "actualAndroidDeviceExecuted": false,
+    "exactIntegerCompilerInfrastructureManuallyDeveloped": true,
+    "finalProductRequirementsQualified": 0,
+    "generalEngineeringQualified": false,
+    "generalInterfaceInventionQualified": false,
+    "independentGenericProgramFixtureDeveloperAuthored": true,
+    "independentRenderCasesDeveloperAuthored": true,
+    "originalGraphRecurrencesGeneratedByControl": true,
+    "sameNativeProgramGeneratesJavaPythonAndExactJavaScript": true,
+    "separateManuallyCodedGraphArithmeticRemoved": true
+  },
+  "schema": "asterion.control.exact-javascript-general-backend-assessment/1",
+  "testedSourceCommit": "8d1a7820268753b1aa0ff4fc9bb936b56be51625",
+  "testedSourceTree": "852d6ae7052fb7fb330f398cb3deef32257b07f6"
+}
