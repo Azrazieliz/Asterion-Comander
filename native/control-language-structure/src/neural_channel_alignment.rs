@@ -77,6 +77,7 @@ impl Network{
    }
   }bias
  }
+ pub fn predict(&self,e:&Example)->[f32;3]{self.forward(e).prob}
  fn train_one(&mut self,e:&Example,rate:f32)->Result<f32,String>{
   let f=self.forward(e);if f.prob.iter().any(|v|!v.is_finite()){return Err("E_INVARIANT: native alignment probability".into());}
   let mut dp=f.prob;dp[e.label]-=1.;let mut dh=[0.;H];let mut dx=[0.;INPUT];

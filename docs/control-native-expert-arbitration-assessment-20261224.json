@@ -1,0 +1,1995 @@
+{
+  "actualHeldAssessments": {
+    "anli-r2-regression": {
+      "actualNativeAssessment": true,
+      "candidateActivated": false,
+      "externalModel": false,
+      "frozenArbitrationSha256": "11d12cebff4e582168da4c3598f3092539fda49c24f1219381d98eec2a036fdc",
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "orderedIndividualMetrics": [
+        {
+          "correct": 2295,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.4015134190073521,
+          "matrix": [
+            [
+              644,
+              860,
+              151
+            ],
+            [
+              415,
+              1510,
+              247
+            ],
+            [
+              360,
+              672,
+              141
+            ]
+          ],
+          "meanCrossEntropy": 1.1224233617649413,
+          "rows": 5000
+        },
+        {
+          "correct": 2324,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.4328323882661431,
+          "matrix": [
+            [
+              910,
+              522,
+              223
+            ],
+            [
+              617,
+              1165,
+              390
+            ],
+            [
+              610,
+              314,
+              249
+            ]
+          ],
+          "meanCrossEntropy": 1.1422097605665213,
+          "rows": 5000
+        },
+        {
+          "correct": 2462,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.4379723626609555,
+          "matrix": [
+            [
+              829,
+              701,
+              125
+            ],
+            [
+              497,
+              1477,
+              198
+            ],
+            [
+              528,
+              489,
+              156
+            ]
+          ],
+          "meanCrossEntropy": 1.0949882272540592,
+          "rows": 5000
+        }
+      ],
+      "originalGroupsDisjoint": true,
+      "originalHeldSourceSha256": "83e07d51d67c61862ae8572db155f4482c6d08fa81eff0ff5be22741ccc01d9c",
+      "schema": "asterion.control.native-expert-arbitration-assessment/1",
+      "selectedCandidate": {
+        "kind": "static",
+        "quarters": [
+          0,
+          2,
+          2
+        ]
+      },
+      "selectedMetrics": {
+        "correct": 2414,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.43901076072350936,
+        "matrix": [
+          [
+            868,
+            615,
+            172
+          ],
+          [
+            550,
+            1340,
+            282
+          ],
+          [
+            577,
+            390,
+            206
+          ]
+        ],
+        "meanCrossEntropy": 1.089987212213222,
+        "rows": 5000
+      }
+    },
+    "anli-test-regression": {
+      "actualNativeAssessment": true,
+      "candidateActivated": false,
+      "externalModel": false,
+      "frozenArbitrationSha256": "11d12cebff4e582168da4c3598f3092539fda49c24f1219381d98eec2a036fdc",
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "orderedIndividualMetrics": [
+        {
+          "correct": 970,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.3027471699501237,
+          "matrix": [
+            [
+              271,
+              663,
+              136
+            ],
+            [
+              309,
+              609,
+              150
+            ],
+            [
+              287,
+              685,
+              90
+            ]
+          ],
+          "meanCrossEntropy": 1.3273202987597323,
+          "rows": 3200
+        },
+        {
+          "correct": 870,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.2715594497848702,
+          "matrix": [
+            [
+              349,
+              519,
+              202
+            ],
+            [
+              442,
+              392,
+              234
+            ],
+            [
+              533,
+              400,
+              129
+            ]
+          ],
+          "meanCrossEntropy": 1.4081762396808335,
+          "rows": 3200
+        },
+        {
+          "correct": 874,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.27274529916963847,
+          "matrix": [
+            [
+              284,
+              669,
+              117
+            ],
+            [
+              400,
+              518,
+              150
+            ],
+            [
+              475,
+              515,
+              72
+            ]
+          ],
+          "meanCrossEntropy": 1.4173683443397749,
+          "rows": 3200
+        }
+      ],
+      "originalGroupsDisjoint": true,
+      "originalHeldSourceSha256": "5773d3ee4ed26f891b154bebe7480c2465a46e56cf65d1b2770c21b0cf7bfac3",
+      "schema": "asterion.control.native-expert-arbitration-assessment/1",
+      "selectedCandidate": {
+        "kind": "static",
+        "quarters": [
+          0,
+          2,
+          2
+        ]
+      },
+      "selectedMetrics": {
+        "correct": 873,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.27245507770232036,
+        "matrix": [
+          [
+            316,
+            592,
+            162
+          ],
+          [
+            421,
+            462,
+            185
+          ],
+          [
+            506,
+            461,
+            95
+          ]
+        ],
+        "meanCrossEntropy": 1.377429872736393,
+        "rows": 3200
+      }
+    },
+    "fresh-assessment": {
+      "actualNativeAssessment": true,
+      "candidateActivated": false,
+      "externalModel": false,
+      "frozenArbitrationSha256": "11d12cebff4e582168da4c3598f3092539fda49c24f1219381d98eec2a036fdc",
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "orderedIndividualMetrics": [
+        {
+          "correct": 2334,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.4475685709318032,
+          "matrix": [
+            [
+              738,
+              870,
+              178
+            ],
+            [
+              401,
+              1243,
+              213
+            ],
+            [
+              361,
+              643,
+              353
+            ]
+          ],
+          "meanCrossEntropy": 1.0917894712581764,
+          "rows": 5000
+        },
+        {
+          "correct": 2491,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.48885319030770463,
+          "matrix": [
+            [
+              841,
+              689,
+              256
+            ],
+            [
+              427,
+              1110,
+              320
+            ],
+            [
+              449,
+              368,
+              540
+            ]
+          ],
+          "meanCrossEntropy": 1.0648195372382339,
+          "rows": 5000
+        },
+        {
+          "correct": 2579,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.4967611731726375,
+          "matrix": [
+            [
+              820,
+              806,
+              160
+            ],
+            [
+              369,
+              1336,
+              152
+            ],
+            [
+              403,
+              531,
+              423
+            ]
+          ],
+          "meanCrossEntropy": 1.0391227315214928,
+          "rows": 5000
+        }
+      ],
+      "originalGroupsDisjoint": true,
+      "originalHeldSourceSha256": "3e827456f8aacbac13a37eac629bde516593a9d012af1669202a62f6905af478",
+      "schema": "asterion.control.native-expert-arbitration-assessment/1",
+      "selectedCandidate": {
+        "kind": "static",
+        "quarters": [
+          0,
+          2,
+          2
+        ]
+      },
+      "selectedMetrics": {
+        "correct": 2573,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.5015167459475346,
+        "matrix": [
+          [
+            831,
+            745,
+            210
+          ],
+          [
+            395,
+            1232,
+            230
+          ],
+          [
+            429,
+            418,
+            510
+          ]
+        ],
+        "meanCrossEntropy": 1.0210643136397703,
+        "rows": 5000
+      }
+    },
+    "matched-regression": {
+      "actualNativeAssessment": true,
+      "candidateActivated": false,
+      "externalModel": false,
+      "frozenArbitrationSha256": "11d12cebff4e582168da4c3598f3092539fda49c24f1219381d98eec2a036fdc",
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "orderedIndividualMetrics": [
+        {
+          "correct": 4767,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.4894811768444365,
+          "matrix": [
+            [
+              1512,
+              1675,
+              292
+            ],
+            [
+              429,
+              2315,
+              379
+            ],
+            [
+              609,
+              1664,
+              940
+            ]
+          ],
+          "meanCrossEntropy": 1.0688304091836736,
+          "rows": 9815
+        },
+        {
+          "correct": 5876,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.5989248271245619,
+          "matrix": [
+            [
+              2128,
+              1000,
+              351
+            ],
+            [
+              558,
+              2073,
+              492
+            ],
+            [
+              607,
+              931,
+              1675
+            ]
+          ],
+          "meanCrossEntropy": 0.88897320362725,
+          "rows": 9815
+        },
+        {
+          "correct": 5752,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.5886910934783068,
+          "matrix": [
+            [
+              1923,
+              1251,
+              305
+            ],
+            [
+              403,
+              2409,
+              311
+            ],
+            [
+              482,
+              1311,
+              1420
+            ]
+          ],
+          "meanCrossEntropy": 0.8931168888208646,
+          "rows": 9815
+        }
+      ],
+      "originalGroupsDisjoint": true,
+      "originalHeldSourceSha256": "a8f74662367eaa55bf2f193972173885965e5585fb8f0217d1aa4ad473a3e3bc",
+      "schema": "asterion.control.native-expert-arbitration-assessment/1",
+      "selectedCandidate": {
+        "kind": "static",
+        "quarters": [
+          0,
+          2,
+          2
+        ]
+      },
+      "selectedMetrics": {
+        "correct": 5933,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6060035953064237,
+        "matrix": [
+          [
+            2061,
+            1117,
+            301
+          ],
+          [
+            462,
+            2285,
+            376
+          ],
+          [
+            550,
+            1076,
+            1587
+          ]
+        ],
+        "meanCrossEntropy": 0.8669977028388515,
+        "rows": 9815
+      }
+    },
+    "technical-regression": {
+      "actualNativeAssessment": true,
+      "candidateActivated": false,
+      "externalModel": false,
+      "frozenArbitrationSha256": "11d12cebff4e582168da4c3598f3092539fda49c24f1219381d98eec2a036fdc",
+      "generalLanguageQualified": false,
+      "heldParametersUpdated": false,
+      "orderedIndividualMetrics": [
+        {
+          "correct": 20,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.4761904761904761,
+          "matrix": [
+            [
+              8,
+              3,
+              3
+            ],
+            [
+              2,
+              10,
+              2
+            ],
+            [
+              10,
+              2,
+              2
+            ]
+          ],
+          "meanCrossEntropy": 1.2629845708697325,
+          "rows": 42
+        },
+        {
+          "correct": 24,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.5714285714285715,
+          "matrix": [
+            [
+              9,
+              2,
+              3
+            ],
+            [
+              3,
+              9,
+              2
+            ],
+            [
+              7,
+              1,
+              6
+            ]
+          ],
+          "meanCrossEntropy": 1.0969504316204362,
+          "rows": 42
+        },
+        {
+          "correct": 28,
+          "labels": [
+            "entailment",
+            "neutral",
+            "contradiction"
+          ],
+          "macroAccuracy": 0.6666666666666666,
+          "matrix": [
+            [
+              8,
+              2,
+              4
+            ],
+            [
+              3,
+              10,
+              1
+            ],
+            [
+              3,
+              1,
+              10
+            ]
+          ],
+          "meanCrossEntropy": 0.8912272726939547,
+          "rows": 42
+        }
+      ],
+      "originalGroupsDisjoint": true,
+      "originalHeldSourceSha256": "993d262fab92cf164f1c8aca01b1fc071a5237ceebca2f89a6519bc573c236fb",
+      "schema": "asterion.control.native-expert-arbitration-assessment/1",
+      "selectedCandidate": {
+        "kind": "static",
+        "quarters": [
+          0,
+          2,
+          2
+        ]
+      },
+      "selectedMetrics": {
+        "correct": 27,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6428571428571429,
+        "matrix": [
+          [
+            9,
+            2,
+            3
+          ],
+          [
+            3,
+            9,
+            2
+          ],
+          [
+            4,
+            1,
+            9
+          ]
+        ],
+        "meanCrossEntropy": 0.9294753540750771,
+        "rows": 42
+      }
+    }
+  },
+  "actualNativeFit": true,
+  "actualRawPairRankRows": 16,
+  "calibrationFitRows": 12564,
+  "calibrationSelectionRows": 6278,
+  "candidateActivated": false,
+  "candidateComparisons": [
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          0,
+          0,
+          4
+        ]
+      },
+      "selection": {
+        "correct": 4136,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6580709636748053,
+        "matrix": [
+          [
+            1366,
+            567,
+            163
+          ],
+          [
+            258,
+            1631,
+            223
+          ],
+          [
+            216,
+            715,
+            1139
+          ]
+        ],
+        "meanCrossEntropy": 0.7725360513211887,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          0,
+          1,
+          3
+        ]
+      },
+      "selection": {
+        "correct": 4194,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6674605469452798,
+        "matrix": [
+          [
+            1410,
+            506,
+            180
+          ],
+          [
+            281,
+            1588,
+            243
+          ],
+          [
+            224,
+            650,
+            1196
+          ]
+        ],
+        "meanCrossEntropy": 0.7556970491431407,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          0,
+          2,
+          2
+        ]
+      },
+      "selection": {
+        "correct": 4253,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6770484466302588,
+        "matrix": [
+          [
+            1469,
+            447,
+            180
+          ],
+          [
+            303,
+            1524,
+            285
+          ],
+          [
+            249,
+            561,
+            1260
+          ]
+        ],
+        "meanCrossEntropy": 0.7531569089225904,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          0,
+          3,
+          1
+        ]
+      },
+      "selection": {
+        "correct": 4195,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6680037283723395,
+        "matrix": [
+          [
+            1480,
+            429,
+            187
+          ],
+          [
+            344,
+            1425,
+            343
+          ],
+          [
+            281,
+            499,
+            1290
+          ]
+        ],
+        "meanCrossEntropy": 0.7626107052314172,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          0,
+          4,
+          0
+        ]
+      },
+      "selection": {
+        "correct": 4134,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6584230958774603,
+        "matrix": [
+          [
+            1495,
+            391,
+            210
+          ],
+          [
+            387,
+            1340,
+            385
+          ],
+          [
+            306,
+            465,
+            1299
+          ]
+        ],
+        "meanCrossEntropy": 0.7886848902385671,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          1,
+          0,
+          3
+        ]
+      },
+      "selection": {
+        "correct": 4160,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6618649921607936,
+        "matrix": [
+          [
+            1403,
+            539,
+            154
+          ],
+          [
+            266,
+            1630,
+            216
+          ],
+          [
+            225,
+            718,
+            1127
+          ]
+        ],
+        "meanCrossEntropy": 0.767520187442423,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          1,
+          1,
+          2
+        ]
+      },
+      "selection": {
+        "correct": 4226,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6725448491441687,
+        "matrix": [
+          [
+            1454,
+            492,
+            150
+          ],
+          [
+            291,
+            1582,
+            239
+          ],
+          [
+            243,
+            637,
+            1190
+          ]
+        ],
+        "meanCrossEntropy": 0.7582966677752077,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          1,
+          2,
+          1
+        ]
+      },
+      "selection": {
+        "correct": 4204,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.669258011858825,
+        "matrix": [
+          [
+            1467,
+            462,
+            167
+          ],
+          [
+            323,
+            1494,
+            295
+          ],
+          [
+            268,
+            559,
+            1243
+          ]
+        ],
+        "meanCrossEntropy": 0.7615590798145339,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          1,
+          3,
+          0
+        ]
+      },
+      "selection": {
+        "correct": 4135,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6584568266747572,
+        "matrix": [
+          [
+            1493,
+            410,
+            193
+          ],
+          [
+            384,
+            1381,
+            347
+          ],
+          [
+            301,
+            508,
+            1261
+          ]
+        ],
+        "meanCrossEntropy": 0.7782480796676209,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          2,
+          0,
+          2
+        ]
+      },
+      "selection": {
+        "correct": 4119,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6552767517804442,
+        "matrix": [
+          [
+            1404,
+            566,
+            126
+          ],
+          [
+            282,
+            1625,
+            205
+          ],
+          [
+            272,
+            708,
+            1090
+          ]
+        ],
+        "meanCrossEntropy": 0.7789293033464809,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          2,
+          1,
+          1
+        ]
+      },
+      "selection": {
+        "correct": 4130,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6572291290211552,
+        "matrix": [
+          [
+            1432,
+            534,
+            130
+          ],
+          [
+            312,
+            1551,
+            249
+          ],
+          [
+            283,
+            640,
+            1147
+          ]
+        ],
+        "meanCrossEntropy": 0.775465989515239,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          2,
+          2,
+          0
+        ]
+      },
+      "selection": {
+        "correct": 4083,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6499869777261497,
+        "matrix": [
+          [
+            1445,
+            490,
+            161
+          ],
+          [
+            363,
+            1441,
+            308
+          ],
+          [
+            313,
+            560,
+            1197
+          ]
+        ],
+        "meanCrossEntropy": 0.7860587063168712,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          3,
+          0,
+          1
+        ]
+      },
+      "selection": {
+        "correct": 3986,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6340432620261695,
+        "matrix": [
+          [
+            1365,
+            595,
+            136
+          ],
+          [
+            298,
+            1592,
+            222
+          ],
+          [
+            300,
+            741,
+            1029
+          ]
+        ],
+        "meanCrossEntropy": 0.8056142635343083,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          3,
+          1,
+          0
+        ]
+      },
+      "selection": {
+        "correct": 3991,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6350650617805447,
+        "matrix": [
+          [
+            1388,
+            554,
+            154
+          ],
+          [
+            342,
+            1510,
+            260
+          ],
+          [
+            322,
+            655,
+            1093
+          ]
+        ],
+        "meanCrossEntropy": 0.809290803116133,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "static",
+        "quarters": [
+          4,
+          0,
+          0
+        ]
+      },
+      "selection": {
+        "correct": 3843,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6112771145462815,
+        "matrix": [
+          [
+            1324,
+            616,
+            156
+          ],
+          [
+            325,
+            1536,
+            251
+          ],
+          [
+            336,
+            751,
+            983
+          ]
+        ],
+        "meanCrossEntropy": 0.8560891901050524,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "gate",
+        "weight_bits": [
+          3183048741,
+          3197475332,
+          3173036688,
+          3182390936,
+          3181148777,
+          3196392465,
+          1027419409,
+          3184948569,
+          3199866552,
+          3206847430,
+          3197300330,
+          3191846022,
+          3182298866,
+          3197446615,
+          3200935783,
+          3199790963,
+          3170645496,
+          3202048155,
+          3182486571,
+          1019449912,
+          1039615405,
+          3194301526,
+          3190324462,
+          1055172020,
+          3131629877,
+          3184635540,
+          1042664366,
+          1040869734,
+          3192863914,
+          1045338420,
+          3163831939,
+          1046810516,
+          3183031027,
+          1035845337,
+          1023951866,
+          1031337721,
+          1043672657,
+          1049190615,
+          3181833331,
+          1050571226,
+          1047968251,
+          3191808935,
+          3174557182,
+          1045697006,
+          1045324190,
+          1057096033,
+          1056607414,
+          3161343847,
+          1037243965,
+          1032489145,
+          1056486453,
+          1049198563,
+          3139602976,
+          1052525045
+        ]
+      },
+      "selection": {
+        "correct": 4189,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6666537142360657,
+        "matrix": [
+          [
+            1390,
+            522,
+            184
+          ],
+          [
+            265,
+            1601,
+            246
+          ],
+          [
+            215,
+            657,
+            1198
+          ]
+        ],
+        "meanCrossEntropy": 0.7583564941450491,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "gate",
+        "weight_bits": [
+          3173655467,
+          3198698430,
+          3159163761,
+          3177972098,
+          3178738987,
+          3196549399,
+          1034874868,
+          3180702682,
+          3200926041,
+          3207156772,
+          3196604169,
+          3190023071,
+          3169679918,
+          3196443341,
+          3200214849,
+          3200621745,
+          3166549183,
+          3201045882,
+          3182111834,
+          1014567349,
+          1041887265,
+          3194819956,
+          3192657032,
+          1057178896,
+          1022745431,
+          3186272609,
+          1042973699,
+          1040579899,
+          3196774816,
+          1052550689,
+          1008512271,
+          1050853860,
+          3192142931,
+          1034258796,
+          1037504776,
+          1035377356,
+          1040195405,
+          1050704643,
+          3188531177,
+          1049889532,
+          1048903894,
+          3195937323,
+          3186386773,
+          1044392606,
+          1047133751,
+          1057477805,
+          1057594450,
+          3193268403,
+          1017062063,
+          3177658174,
+          1058063035,
+          1050426011,
+          3181880143,
+          1050570449
+        ]
+      },
+      "selection": {
+        "correct": 4199,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6683189030195752,
+        "matrix": [
+          [
+            1401,
+            508,
+            187
+          ],
+          [
+            273,
+            1577,
+            262
+          ],
+          [
+            214,
+            635,
+            1221
+          ]
+        ],
+        "meanCrossEntropy": 0.7546629677861337,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "gate",
+        "weight_bits": [
+          990124329,
+          3199787214,
+          1004874409,
+          3173175202,
+          3175251552,
+          3196557770,
+          1038583709,
+          3174669169,
+          3201757851,
+          3207433394,
+          3195939294,
+          3188638116,
+          1015255522,
+          3195372307,
+          3199657821,
+          3201262955,
+          3164488352,
+          3200241928,
+          3183447128,
+          1024401019,
+          1041721490,
+          3194693591,
+          3192710869,
+          1057283517,
+          1024438154,
+          3185827007,
+          1042902071,
+          1040894622,
+          3197512938,
+          1055730366,
+          1013695923,
+          1052235228,
+          3196293425,
+          1032309988,
+          1042309891,
+          1036778424,
+          1035693023,
+          1051131094,
+          3189674502,
+          1049226715,
+          1048413704,
+          3196199517,
+          3189223401,
+          1042306363,
+          1048722441,
+          1057675763,
+          1057661150,
+          3198536222,
+          3170464813,
+          3186905618,
+          1058880603,
+          1051554358,
+          3188496999,
+          1049416203
+        ]
+      },
+      "selection": {
+        "correct": 4216,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6710760805309427,
+        "matrix": [
+          [
+            1412,
+            497,
+            187
+          ],
+          [
+            279,
+            1564,
+            269
+          ],
+          [
+            218,
+            612,
+            1240
+          ]
+        ],
+        "meanCrossEntropy": 0.7528681682149094,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "gate",
+        "weight_bits": [
+          1025961683,
+          3200775913,
+          1018306198,
+          3169314332,
+          3172315440,
+          3196502668,
+          1040733508,
+          3165340252,
+          3202444752,
+          3207705663,
+          3194902155,
+          3187455181,
+          1029401520,
+          3194308288,
+          3199235531,
+          3201790914,
+          3163570910,
+          3199604156,
+          3185464761,
+          1030731999,
+          1041282275,
+          3194401497,
+          3192369265,
+          1057158733,
+          1023816920,
+          3185591081,
+          1043074209,
+          1041364938,
+          3197853382,
+          1057369702,
+          1011166118,
+          1053046905,
+          3197816689,
+          1030168013,
+          1044888903,
+          1037343697,
+          1032511119,
+          1051328466,
+          3190225121,
+          1048696767,
+          1047338074,
+          3195950702,
+          3190415991,
+          1040550353,
+          1049323313,
+          1057830465,
+          1057572127,
+          3201118166,
+          3179698996,
+          3189975794,
+          1059431120,
+          1052413844,
+          3191190649,
+          1048637120
+        ]
+      },
+      "selection": {
+        "correct": 4232,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6736353851324396,
+        "matrix": [
+          [
+            1419,
+            492,
+            185
+          ],
+          [
+            277,
+            1565,
+            270
+          ],
+          [
+            222,
+            600,
+            1248
+          ]
+        ],
+        "meanCrossEntropy": 0.7518979054068641,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "gate",
+        "weight_bits": [
+          1033524454,
+          3201669009,
+          1023920910,
+          3165407796,
+          3168722180,
+          3196409439,
+          1041730592,
+          975461403,
+          3203014940,
+          3207964884,
+          3194001398,
+          3185740382,
+          1034878094,
+          3193505781,
+          3198905422,
+          3202234716,
+          3163294312,
+          3199086678,
+          3187696045,
+          1034291104,
+          1040865721,
+          3194060387,
+          3191998319,
+          1056972787,
+          1021932835,
+          3185738544,
+          1043402416,
+          1041866977,
+          3198058310,
+          1058072524,
+          1004028420,
+          1053595078,
+          3198941559,
+          1028533798,
+          1046887803,
+          1037499652,
+          1028447618,
+          1051465113,
+          3190574264,
+          1047988109,
+          1046340357,
+          3195393512,
+          3191126676,
+          1038170654,
+          1049729420,
+          1057964178,
+          1057449389,
+          3202952559,
+          3183247456,
+          3191874620,
+          1059828576,
+          1053062044,
+          3193224129,
+          1047585332
+        ]
+      },
+      "selection": {
+        "correct": 4237,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6744393647449156,
+        "matrix": [
+          [
+            1426,
+            484,
+            186
+          ],
+          [
+            278,
+            1561,
+            273
+          ],
+          [
+            222,
+            598,
+            1250
+          ]
+        ],
+        "meanCrossEntropy": 0.7513505163650888,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "gate",
+        "weight_bits": [
+          1037691343,
+          3202474564,
+          1026343235,
+          3162973410,
+          3164379347,
+          3196294022,
+          1042480634,
+          1017240552,
+          3203492862,
+          3208206188,
+          3193205879,
+          3184336516,
+          1038570258,
+          3192884563,
+          3198640233,
+          3202614141,
+          3163368566,
+          3198657147,
+          3188846394,
+          1037048365,
+          1040514923,
+          3193717290,
+          3191675899,
+          1056586988,
+          1019543702,
+          3186184532,
+          1043801583,
+          1042361735,
+          3198206473,
+          1058578077,
+          3114795776,
+          1053993967,
+          3199812256,
+          1027573676,
+          1048488353,
+          1037423696,
+          1024715181,
+          1051581317,
+          3190829074,
+          1047340703,
+          1045475053,
+          3194836353,
+          3191578001,
+          1036048923,
+          1050007729,
+          1058081785,
+          1057324630,
+          3204314565,
+          3186010837,
+          3193293506,
+          1060131298,
+          1053561489,
+          3194815407,
+          1046764213
+        ]
+      },
+      "selection": {
+        "correct": 4245,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.6757252313487793,
+        "matrix": [
+          [
+            1432,
+            480,
+            184
+          ],
+          [
+            281,
+            1558,
+            273
+          ],
+          [
+            224,
+            591,
+            1255
+          ]
+        ],
+        "meanCrossEntropy": 0.7510296461165931,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "gate",
+        "weight_bits": [
+          1040816995,
+          3203202591,
+          1028298707,
+          3160557530,
+          3158632132,
+          3196167096,
+          1043053615,
+          1024923968,
+          3203898902,
+          3208428307,
+          3192493131,
+          3183162935,
+          1040991640,
+          3192394941,
+          3198422615,
+          3202943290,
+          3163629928,
+          3198294306,
+          3189973504,
+          1039536698,
+          1040224619,
+          3193391537,
+          3191411961,
+          1056205557,
+          1017371046,
+          3186834113,
+          1044224725,
+          1042836807,
+          3198326741,
+          1058954294,
+          3154254415,
+          1054298560,
+          3200510823,
+          1027043065,
+          1049189781,
+          1037211118,
+          1020016313,
+          1051687311,
+          3191027676,
+          1046834768,
+          1044734811,
+          3194327255,
+          3191879412,
+          1034399170,
+          1050202246,
+          1058185120,
+          1057206553,
+          3204904355,
+          3187942346,
+          3194392411,
+          1060371787,
+          1053956925,
+          3196078767,
+          1046144743
+        ]
+      },
+      "selection": {
+        "correct": 4251,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.676689829481897,
+        "matrix": [
+          [
+            1436,
+            476,
+            184
+          ],
+          [
+            282,
+            1556,
+            274
+          ],
+          [
+            225,
+            586,
+            1259
+          ]
+        ],
+        "meanCrossEntropy": 0.750833009803649,
+        "rows": 6278
+      }
+    },
+    {
+      "candidate": {
+        "kind": "gate",
+        "weight_bits": [
+          1042516452,
+          3203863089,
+          1029906333,
+          3159042436,
+          3149616596,
+          3196011651,
+          1043497154,
+          1029072578,
+          3204249030,
+          3208631949,
+          3191847060,
+          3182165852,
+          1042414591,
+          3192004149,
+          3198241322,
+          3203232616,
+          3163985114,
+          3197983536,
+          3191056050,
+          1040986459,
+          1039776795,
+          3193090231,
+          3191200378,
+          1055848749,
+          1015502455,
+          3187615156,
+          1044648177,
+          1043288555,
+          3198431180,
+          1059242150,
+          3162614385,
+          1054539829,
+          3201086960,
+          1026786022,
+          1049741572,
+          1036917966,
+          1015081039,
+          1051785611,
+          3191187125,
+          1046438786,
+          1044100354,
+          3193876551,
+          3192089343,
+          1033105929,
+          1050340577,
+          1058275817,
+          1057097264,
+          3205316873,
+          3188836022,
+          3195265796,
+          1060569182,
+          1054278234,
+          3196608303,
+          1045669759
+        ]
+      },
+      "selection": {
+        "correct": 4252,
+        "labels": [
+          "entailment",
+          "neutral",
+          "contradiction"
+        ],
+        "macroAccuracy": 0.676851272152882,
+        "matrix": [
+          [
+            1439,
+            470,
+            187
+          ],
+          [
+            282,
+            1554,
+            276
+          ],
+          [
+            225,
+            586,
+            1259
+          ]
+        ],
+        "meanCrossEntropy": 0.7507061893444755,
+        "rows": 6278
+      }
+    }
+  ],
+  "conclusion": "Native arbitration compared all 15 static quarter mixtures and eight fitted context-dependent gates. Disjoint source-group selection chose equal mixture of the two multi-genre experts, not the dynamic gate. Fresh original adversarial source macro accuracy improved relative to each expert, while a separate prior adversarial test regressed relative to the incumbent. No global dominance or automatic activation.",
+  "expertModelFileSha256": [
+    "3b4f01ba64de5217149c6058eb40ed7c761073f728f0e3728f906fe78b759dbe",
+    "23ef658585bde4a044bd9f5a0e2b41b4f9f9cad214d6dd915dae590244d427cc",
+    "f2a26d3f23d2c49df77a20a78ca7f044d8b63a0021b1f38d2e7a3b3726b21a4c"
+  ],
+  "frozenArbitrationSha256": "11d12cebff4e582168da4c3598f3092539fda49c24f1219381d98eec2a036fdc",
+  "heldParametersUpdated": false,
+  "originalFreshSource": {
+    "arbitrationFrozenSha256": "11d12cebff4e582168da4c3598f3092539fda49c24f1219381d98eec2a036fdc",
+    "eligibleOriginalRows": 66775,
+    "excludedExactPriorPremiseRows": 33684,
+    "freshRows": 5000,
+    "freshSha256": "3e827456f8aacbac13a37eac629bde516593a9d012af1669202a62f6905af478",
+    "heldOpenedAfterSelectionFrozen": true,
+    "labels": {
+      "contradiction": 1357,
+      "entailment": 1786,
+      "neutral": 1857
+    },
+    "originalParquetSha256": "c1d3f614d673888ac56b9ab62324e21583c98a11c4fef84e938d0f8fc414b29a",
+    "originalSourcePartition": "train_r3, not fitted by compared candidates; original training label quality differs from adjudicated development and test",
+    "publisher": "https://github.com/facebookresearch/anli/",
+    "sourcePremiseGroups": 292
+  },
+  "rawRankEvidenceSha256": "1c6a7877a5cbc086b7cc4eccdb35720ee24528c53841237b6db37dca022faa26",
+  "runtimeRefactorExactAggregateParity": true,
+  "schema": "asterion.control.native-language-expert-arbitration-transfer-assessment/1",
+  "selectedCandidate": {
+    "kind": "static",
+    "quarters": [
+      0,
+      2,
+      2
+    ]
+  },
+  "sourceGroupDisjoint": true
+}
