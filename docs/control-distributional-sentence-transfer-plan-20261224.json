@@ -1,0 +1,22 @@
+{
+  "contextWidth": 96,
+  "externalModel": false,
+  "freshHeldMirrors": {
+    "r1": "https://huggingface.co/datasets/facebook/anli/resolve/8e4813d81f46d313dac7892e1c28076917cfcdf9/plain_text/test_r1-00000-of-00001.parquet",
+    "r2": "https://huggingface.co/datasets/facebook/anli/resolve/8e4813d81f46d313dac7892e1c28076917cfcdf9/plain_text/test_r2-00000-of-00001.parquet",
+    "r3": "https://huggingface.co/datasets/facebook/anli/resolve/8e4813d81f46d313dac7892e1c28076917cfcdf9/plain_text/test_r3-00000-of-00001.parquet"
+  },
+  "freshHeldSource": "https://github.com/facebookresearch/anli/",
+  "heldOpened": false,
+  "heldParametersUpdated": false,
+  "license": "CC BY-NC 4.0, local noncommercial research evaluation only, no raw source redistribution or product training.",
+  "minimumContextSupport": 5,
+  "newProfile": "joint-distributional",
+  "originalAcquisitionManifestSha256": "1d4816a2d857e8ffeb853ed6e791bee5de2b027928642ccbaafd62d28141f3c7",
+  "priorBankSha256": "7860266fb1676a332c10f30db0c9396721366fbb500f516317d644ee499f4db2",
+  "priorModelSha256": "e1c31e74d9d3dde3d18463e963433b409f84a6020a6625b8a6cf8de2b791b8da",
+  "relativeWindow": 2,
+  "schema": "asterion.control.distributional-sentence-transfer-plan/1",
+  "selection": "SNLI original validation macro accuracy only; fresh ANLI never opened before freeze; previous original MultiNLI, official SNLI and technical results remain regressions",
+  "unsupervisedExactTokenSequenceDeduplication": true
+}

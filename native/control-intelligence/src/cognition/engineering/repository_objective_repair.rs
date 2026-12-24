@@ -143,6 +143,55 @@ fn composed_output_mutation(program:&Value,binding:&Value,report:&Value)->Option
  let (after,ty)=lower_output_expression(expression,&fields)?;let before=&function["body"];if *before==after||ty!="String"{return None;}
  Some(json!({"path":format!("/functions/{}/body",escape(root)),"field":"$expression","before":before,"after":after,"sourceNodeOperation":"original-objective-expression-construction","resultType":"string","sourceContractId":rule["id"],"originalOutputExpression":expression,"existingOperationSubstitutionOnly":false}))
 }
+// Exact integer difference constraints for relational guards. For integer
+// operands x<y is x-y<=-1, and equality gives two zero bounds. An inconsistent
+// negative cycle or a disequality contradicted by implied equality proves
+// impossibility without sampling source behavior or assuming precedence.
+fn inconsistent_integer_order(a:&[Value],b:&[Value])->bool{
+ use std::collections::{BTreeMap,BTreeSet};
+ let mut names=BTreeSet::from(["$zero".to_owned()]);let mut edges=Vec::<(String,String,i128)>::new();let mut unequal=vec![];
+ for r in a.iter().chain(b){
+  let Some(op)=r["operator"].as_str().filter(|v|matches!(*v,"eq"|"ne"|"lt"|"le"|"gt"|"ge"))else{continue;};
+  let lhs=format!("field:{}",r["path"]);
+  let rhs=if let Some(e)=r.get("valueExpression"){
+   if e["op"]!="input-field"||e["shape"]["kind"]!="integer"{continue;}
+   format!("field:{}",e["path"])
+  }else if let Some(n)=r.get("value").and_then(Value::as_i64){
+   let rhs=format!("integer:{n}");edges.push(("$zero".into(),rhs.clone(),n as i128));edges.push((rhs.clone(),"$zero".into(),-(n as i128)));rhs
+  }else{continue;};
+  names.insert(lhs.clone());names.insert(rhs.clone());
+  // An edge u -> v of weight w records v-u <= w.
+  match op{
+   "eq"=>{edges.push((lhs.clone(),rhs.clone(),0));edges.push((rhs,lhs,0));},
+   "ne"=>unequal.push((lhs,rhs)),
+   "lt"=>edges.push((rhs,lhs,-1)),
+   "le"=>edges.push((rhs,lhs,0)),
+   "gt"=>edges.push((lhs,rhs,-1)),
+   "ge"=>edges.push((lhs,rhs,0)),
+   _=>unreachable!()
+  }
+ }
+ // Sparse Bellman-Ford, not a dense quadratic matrix. All vertices have
+ // implicit zero-distance super-source edges for cycle detection.
+ let vertices=names.into_iter().enumerate().map(|(i,name)|(name,i)).collect::<BTreeMap<_,_>>();
+ let n=vertices.len();
+ let edges=edges.into_iter().map(|(u,v,w)|(vertices[&u],vertices[&v],w)).collect::<Vec<_>>();
+ let mut distance=vec![0i128;n];
+ for turn in 0..n{
+  let mut changed=false;
+  for &(u,v,w) in &edges{if let Some(value)=distance[u].checked_add(w){if value<distance[v]{distance[v]=value;changed=true;}}}
+  if !changed{break;}
+  if turn+1==n{return true;}
+ }
+ let upper=|from:usize,to:usize|{
+  let mut d=vec![None;n];d[from]=Some(0i128);
+  for _ in 1..n{let mut changed=false;for &(u,v,w) in &edges{
+   if let Some(value)=d[u].and_then(|x|x.checked_add(w)){if d[v].is_none_or(|old|value<old){d[v]=Some(value);changed=true;}}
+  }if !changed{break;}}
+  d[to]
+ };
+ unequal.into_iter().any(|(a,b)|{let x=vertices[&a];let y=vertices[&b];upper(x,y).is_some_and(|v|v<=0)&&upper(y,x).is_some_and(|v|v<=0)})
+}
 // Exact equality/disequality refutation of overlapping declared guards.
 // An unproved overlap is not resolved by inventing precedence between
 // potentially different owner requirements.
@@ -165,7 +214,7 @@ fn mutually_exclusive(a:&[Value],b:&[Value])->bool{
  if ne.iter().any(|(a,b)|root(&parent,a)==root(&parent,b)){return true;}
  let mut assigned=BTreeMap::<String,String>::new();
  for value in constants{let r=root(&parent,&value);if assigned.insert(r,value.clone()).is_some_and(|previous|previous!=value){return true;}}
- false
+ inconsistent_integer_order(a,b)
 }
 fn guarded_output_mutation(program:&Value,binding:&Value,report:&Value)->Option<Value>{
  let fields=source_fields(program,binding)?;let root=program["body"]["name"].as_str()?;let function=&program["functions"][root];
@@ -196,7 +245,7 @@ fn guarded_output_mutation(program:&Value,binding:&Value,report:&Value)->Option<
  let before=&function["body"];let mut after=before.clone();
  for (_,guard,result,_)in guards.iter().rev(){after=json!({"op":"if","condition":guard,"then":result,"else":after});}
  if after==*before{return None;}
- Some(json!({"path":format!("/functions/{}/body",escape(root)),"field":"$expression","before":before,"after":after,"sourceNodeOperation":"original-objective-guarded-construction","resultType":return_type,"sourceContractIds":guards.iter().map(|r|r.3.clone()).collect::<Vec<_>>(),"guardedFallbackPreservesOriginalComputation":true,"guardOverlapEvidence":"exact equality constraint contradiction or identical consequent","existingOperationSubstitutionOnly":false}))
+ Some(json!({"path":format!("/functions/{}/body",escape(root)),"field":"$expression","before":before,"after":after,"sourceNodeOperation":"original-objective-guarded-construction","resultType":return_type,"sourceContractIds":guards.iter().map(|r|r.3.clone()).collect::<Vec<_>>(),"guardedFallbackPreservesOriginalComputation":true,"guardOverlapEvidence":"exact equality or integer difference-constraint contradiction or identical consequent","existingOperationSubstitutionOnly":false}))
 }
 fn seed_frontier(program:&Value,binding:&Value,report:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
  let mut seen=vec![digest("control.objective.repair.program",program)?];let mut candidates=vec![];
@@ -397,6 +446,19 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   state["proposal"]=proposal;state["revised"]=revised;state["candidateProgram"]=Value::Null;state["selectedEdit"]=edit;state["selectedEdits"]=edits;state["phase"]=json!("fit");state["case"]=json!(0);state["entry"]=json!(0);state["vm"]=Value::Null;state["assessment"]=json!([]);return suspended(&state,Value::Null);
  },
  "fit"|"selection"|"final"=>{
+  // Retain candidate observations across VM cases within the same renewable
+  // grant. A checkpoint is emitted only at a partition/entry boundary, an
+  // interruption, exhaustion, or a candidate rejection. No final case is
+  // replayed before the selection phase has already completed.
+  let mut left=q["grant"]["steps"].as_u64().unwrap_or(4096);
+  let mut primitive=q["grant"]["primitiveWork"].as_u64().unwrap_or(1_000_000);
+  let parent=resident_bytes(q)?.saturating_mul(2);
+  while left>0&&primitive>0{
+  if c.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
+  let held=parent.saturating_add(resident_bytes(&state)?.saturating_mul(2));
+  let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)}));};
+  let mut grant=q.get("grant").cloned().unwrap_or_else(||json!({}));
+  grant["memoryBytes"]=json!(available);grant["steps"]=json!(left);grant["primitiveWork"]=json!(primitive);
   let phase=state["phase"].as_str().unwrap().to_owned();let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=state["entry"].as_u64().unwrap_or(0)as usize;
   let entries=state["report"]["sourceEntries"].as_array().ok_or("E_SOURCE: original probe entry report")?;
   if entry>=entries.len(){
@@ -419,7 +481,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    state["entry"]=json!(entry+1);state["case"]=json!(0);state["candidateProgram"]=Value::Null;
    return suspended(&state,Value::Null);
   };
-  let row=row.clone();let Some((wanted,explicit))=expected(&row)?else{state["case"]=json!(at+1);return suspended(&state,Value::Null);};
+  let row=row.clone();let Some((wanted,explicit))=expected(&row)?else{state["case"]=json!(at+1);left-=1;continue;};
   let original_entry=original["entry"].clone();
   if state["candidateProgram"].is_null(){
    let linked=match link(&state["revised"],&original_entry,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{
@@ -428,14 +490,17 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    }};
    analysis::pure_closed(&linked["program"])?;state["candidateProgram"]=linked["program"].clone();return suspended(&state,Value::Null);
   }
-  if state["vm"].is_null(){state["vm"]=continuation::start(&state["candidateProgram"],&row["input"])?;state["case"]=json!(at);return suspended(&state,Value::Null);}
+  if state["vm"].is_null(){state["vm"]=continuation::start(&state["candidateProgram"],&row["input"])?;state["case"]=json!(at);left-=1;continue;}
   let result=continuation::resume(&state["vm"],&grant,c)?;
+  left=left.saturating_sub(result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0).max(1));
+  primitive=primitive.saturating_sub(result["receipt"]["nativeWorkThisGrant"].as_u64().unwrap_or(0));
   if result["state"]=="suspended"{state["vm"]=result["checkpoint"].clone();let mut b=result["blocker"].clone();super::include_parent_memory(&mut b,held);return suspended(&state,b);}
   let matched=result["state"]=="completed"&&result["result"]==wanted;
   state["assessment"].as_array_mut().ok_or("E_CHECKPOINT: candidate source observations")?.push(json!({"phase":phase,"entry":original_entry,"originalProbeId":row["id"],"inputPartition":row["partition"],"expected":wanted,"observed":result["result"],"matched":matched,"explicitObjectiveExpectation":explicit,"required":entry==target||explicit,"sourceProgramDigest":result["receipt"]["sourceProgramDigest"]}));
   state["vm"]=Value::Null;state["case"]=json!(at+1);
-  if phase!="final"&&!matched{reject(&mut state,&phase,json!({"probeId":row["id"],"input":row["input"],"expected":wanted,"observed":result["result"],"vmState":result["state"]}));next_variant(&mut state);}
-  return suspended(&state,Value::Null);
+  if phase!="final"&&!matched{reject(&mut state,&phase,json!({"probeId":row["id"],"input":row["input"],"expected":wanted,"observed":result["result"],"vmState":result["state"]}));next_variant(&mut state);return suspended(&state,Value::Null);}
+  }
+  suspended(&state,Value::Null)
  },
  _=>Err("E_CHECKPOINT: original objective repair phase".into())
  }
@@ -466,6 +531,25 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
 
 #[cfg(test)]mod guarded_construction_tests{
  use super::*;
+ #[test]fn integer_order_refutes_transitive_and_boundary_conflicts_without_inventing_precedence(){
+  let shape=json!({"kind":"integer","minimum":-2147483648i64,"maximum":2147483647i64});
+  let field=|a:&str,op:&str,b:&str|json!({"path":[a],"operator":op,"valueExpression":{"op":"input-field","path":[b],"shape":shape}});
+  let constant=|a:&str,op:&str,b:i64|json!({"path":[a],"operator":op,"value":b});
+  assert!(mutually_exclusive(&[field("a","lt","b"),field("b","le","c")],&[field("c","le","a")]));
+  assert!(mutually_exclusive(&[field("a","le","b"),field("b","le","a")],&[field("a","ne","b")]));
+  assert!(mutually_exclusive(&[constant("a","lt",i64::MIN)],&[constant("a","ge",i64::MIN)]));
+  assert!(mutually_exclusive(&[constant("a","gt",i64::MAX)],&[constant("a","le",i64::MAX)]));
+  assert!(!mutually_exclusive(&[field("a","le","b")],&[field("b","le","a")]));
+  assert!(!mutually_exclusive(&[field("a","lt","b")],&[field("b","gt","a")]));
+  let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"java","shape":{"kind":"record","fields":{"requested":shape,"limit":shape},"additional":false}});
+  let entry=json!({"symbol":"classify","discoveredSourceRoleTokens":["capacity","disposition"]});
+  let rules=super::super::repository_probe_objective::derive("The capacity disposition must return \"under\" when requested is less than limit. The capacity disposition must return \"over\" when requested is greater than limit. The capacity disposition must return \"exact\" when requested is equal to limit.",&entry,&projection).unwrap();
+  assert_eq!(rules.len(),3);
+  let report=json!({"objectiveAssessments":rules.iter().map(|r|json!({"contract":r})).collect::<Vec<_>>()});
+  let program=json!({"body":{"op":"call","name":"root","args":[]},"functions":{"root":{"parameters":["arg0","arg1"],"body":{"op":"const","value":"exact"}}}});
+  let binding=json!({"returnType":"String","parameters":[{"name":"requested","type":"int"},{"name":"limit","type":"int"}]});
+  assert!(guarded_output_mutation(&program,&binding,&report).is_some());
+ }
  #[test]fn exact_relational_guard_refutation_and_original_fallback_construction(){
   let shape=json!({"kind":"string"});let projection=json!({"schema":"asterion.control.source-input-projection/1","sourceLanguage":"java","shape":{"kind":"record","fields":{"base":shape,"local":shape,"remote":shape},"additional":false}});
   let entry=json!({"symbol":"resolve","discoveredSourceRoleTokens":["version","merge"]});

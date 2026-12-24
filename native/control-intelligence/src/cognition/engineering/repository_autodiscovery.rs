@@ -225,8 +225,18 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    let primitive=grant["primitiveWork"].as_u64().unwrap_or(1_000_000);
    let transitions=grant["work"].as_u64().unwrap_or(32).min(steps).min(primitive);
    if transitions==0{return Err("E_RESOURCE: positive renewable original repair grants required".into());}
-   let mut local_grant=grant.clone();local_grant["steps"]=json!(steps/transitions);local_grant["primitiveWork"]=json!(primitive/transitions);local_grant["work"]=json!(1);
-   for _ in 0..transitions{
+   // The child probe/replay VM now batches actual cases internally. Giving
+   // it a tiny fraction of the parent budget would force serialization
+   // during every original case. If the quantum begins in one of those
+   // stages, delegate its entire physical grant once and return the result.
+   // Other transitions retain their partitioned grant and never borrow
+   // unused work already delegated in this quantum.
+   let initial=&s["child"]["state"];
+   let batched_child=matches!(initial["phase"].as_str(),Some("fit"|"selection"|"final"))&&!initial["candidateProgram"].is_null()
+     || initial["phase"]=="probe"&&initial["child"]["state"]["phase"]=="execute";
+   let count=if batched_child{1}else{transitions};
+   let mut local_grant=grant.clone();local_grant["steps"]=json!(steps/count);local_grant["primitiveWork"]=json!(primitive/count);local_grant["work"]=json!(1);
+   for _ in 0..count{
     if c.load(Ordering::Acquire){return suspended(&s,json!({"kind":"interrupted"}));}
     let held=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&s)?.saturating_mul(2));
     let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{return suspended(&s,json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)}));};

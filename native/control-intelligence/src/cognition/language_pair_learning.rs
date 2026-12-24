@@ -14,7 +14,63 @@ pub struct LexicalBank{
  pub global:[u64;3],pub edit:BTreeMap<String,[u64;3]>,pub hypothesis:BTreeMap<String,[u64;3]>,
  #[serde(default,skip_serializing_if="is_false")] pub compositional:bool,
  #[serde(default,skip_serializing_if="BTreeMap::is_empty")] pub spans:BTreeMap<String,[u64;3]>,
- #[serde(default,skip_serializing_if="BTreeMap::is_empty")] pub context:BTreeMap<String,[u64;3]>
+ #[serde(default,skip_serializing_if="BTreeMap::is_empty")] pub context:BTreeMap<String,[u64;3]>,
+ #[serde(default,skip_serializing_if="is_false")] pub distributional:bool,
+ #[serde(default,skip_serializing_if="BTreeMap::is_empty")] pub distributional_words:BTreeMap<String,ContextSketch>,
+ #[serde(skip)] distributional_seen:BTreeSet<String>
+}
+const CONTEXT_WIDTH:usize=96;
+#[derive(Serialize,Deserialize)]
+pub struct ContextSketch{pub occurrences:u64,pub buckets:Vec<i64>}
+impl ContextSketch{
+ fn new()->Self{Self{occurrences:0,buckets:vec![0;CONTEXT_WIDTH]}}
+ fn valid(&self)->bool{self.occurrences>0&&self.buckets.len()==CONTEXT_WIDTH}
+}
+fn context_slot(neighbor:&str,offset:i32)->(usize,i64){
+ // Deterministic signed feature hashing of an original token and relative
+ // position; no pretrained vector or injected semantic vocabulary.
+ let digest=Sha256::digest(format!("context\0{offset}\0{neighbor}").as_bytes());
+ let key=u64::from_le_bytes(digest[..8].try_into().unwrap());
+ ((key%(CONTEXT_WIDTH as u64))as usize,if digest[8]&1==0{1}else{-1})
+}
+fn observe_context(words:&mut BTreeMap<String,ContextSketch>,seen:&mut BTreeSet<String>,tokens:&[String],c:&AtomicBool)->Result<(),String>{
+ // Multiple labels on one original premise do not multiply its
+ // unsupervised context evidence. Same exact token sequence appears once.
+ let identity=hash(&tokens.join("\u{1f}"));
+ if !seen.insert(identity){return Ok(());}
+ let keys=tokens.iter().map(|t|hash(t)).collect::<Vec<_>>();
+ for (i,key) in keys.iter().enumerate(){check(c)?;let w=words.entry(key.clone()).or_insert_with(ContextSketch::new);w.occurrences+=1;
+  for offset in [-2i32,-1,1,2]{let j=i as i64+offset as i64;if j<0||j>=keys.len()as i64{continue;}
+   let (slot,sign)=context_slot(&keys[j as usize],offset);w.buckets[slot]+=sign;
+  }
+ }
+ Ok(())
+}
+fn cosine(a:&ContextSketch,b:&ContextSketch)->f64{
+ let (mut aa,mut bb,mut ab)=(0f64,0f64,0f64);
+ for(&x,&y)in a.buckets.iter().zip(&b.buckets){let x=x as f64;let y=y as f64;aa+=x*x;bb+=y*y;ab+=x*y;}
+ if aa==0.||bb==0.{0.}else{(ab/(aa*bb).sqrt()).clamp(-1.,1.)}
+}
+fn distributional_features(bank:&LexicalBank,a:&[String],b:&[String],edits:&[Edit<'_>],c:&AtomicBool)->Result<Vec<f32>,String>{
+ let left=a.iter().map(|x|(x.as_str(),bank.distributional_words.get(&hash(x)))).collect::<Vec<_>>();
+ let right=b.iter().map(|x|(x.as_str(),bank.distributional_words.get(&hash(x)))).collect::<Vec<_>>();
+ let directed=|xs:&[(&str,Option<&ContextSketch>)],ys:&[(&str,Option<&ContextSketch>)]|->Result<[f32;5],String>{
+  let(mut known,mut unknown_exact,mut weight,mut average,mut unmatched,mut unmatched_weight,mut unmatched_count)=(0usize,0usize,0f64,0f64,0f64,0f64,0usize);
+  for &(x,w)in xs{check(c)?;let exact=ys.iter().any(|(y,_)|*y==x);if w.is_some(){known+=1;}
+   let support=w.map_or(1.,|v|v.occurrences as f64);let confidence=1./(1.+support.ln());
+   let score=if exact{if w.is_none(){unknown_exact+=1;}1.}else if let Some(word)=w{
+    ys.iter().filter_map(|(_,other)|other.map(|other|cosine(word,other))).fold(0.,f64::max)
+   }else{0.};
+   average+=confidence*score;weight+=confidence;
+   if !exact{unmatched+=confidence*score;unmatched_weight+=confidence;unmatched_count+=1;}
+  }
+  Ok([known as f32/xs.len().max(1)as f32,unknown_exact as f32/xs.len().max(1)as f32,(average/weight.max(f64::MIN_POSITIVE))as f32,(unmatched/unmatched_weight.max(f64::MIN_POSITIVE))as f32,unmatched_count as f32/xs.len().max(1)as f32])
+ };
+ let mut out=Vec::from(directed(&left,&right)?);out.extend(directed(&right,&left)?);
+ let(mut replacements,mut supported,mut total)=(0usize,0usize,0f64);
+ for e in edits{if let Edit::Replace(x,y)=e{replacements+=1;if let Some((a,b))=bank.distributional_words.get(&hash(x)).zip(bank.distributional_words.get(&hash(y))){supported+=1;total+=cosine(a,b);}}}
+ out.extend([supported as f32/replacements.max(1)as f32,(total/supported.max(1)as f64)as f32]);
+ Ok(out)
 }
 fn is_false(x:&bool)->bool{!*x}
 fn hash(x:&str)->String{format!("{:x}",Sha256::digest(x.as_bytes()))}
@@ -93,12 +149,13 @@ pub fn label_index(label:&str)->Result<usize,String>{LABELS.iter().position(|&x|
 impl LexicalBank{
  pub fn new(source_digest:String,minimum_source_support:u64)->Result<Self,String>{
   if source_digest.is_empty()||minimum_source_support==0{return Err("E_INPUT: original acquisition source and support".into());}
-  Ok(Self{schema:"asterion.control.owned-original-sentence-pair-lexical-bank/1".into(),source_digest,minimum_source_support,source_rows:0,global:[0;3],edit:BTreeMap::new(),hypothesis:BTreeMap::new(),compositional:false,spans:BTreeMap::new(),context:BTreeMap::new()})
+  Ok(Self{schema:"asterion.control.owned-original-sentence-pair-lexical-bank/1".into(),source_digest,minimum_source_support,source_rows:0,global:[0;3],edit:BTreeMap::new(),hypothesis:BTreeMap::new(),compositional:false,spans:BTreeMap::new(),context:BTreeMap::new(),distributional:false,distributional_words:BTreeMap::new(),distributional_seen:BTreeSet::new()})
  }
  pub fn observe(&mut self,row:&SourcePair,memory:u64,c:&AtomicBool)->Result<(),String>{
   check(c)?;let k=label_index(&row.label)?;let a=tokenize(&row.premise);let b=tokenize(&row.hypothesis);
   if a.is_empty()||b.is_empty(){return Err("E_EVIDENCE: empty original sentence pair".into());}
   let edits=alignment(&a,&b,memory,c)?;
+  if self.distributional{observe_context(&mut self.distributional_words,&mut self.distributional_seen,&a,c)?;observe_context(&mut self.distributional_words,&mut self.distributional_seen,&b,c)?;}
   if self.compositional{
    let composed=span_evidence(&edits,a.len(),b.len());
    for key in composed.spans.into_iter().collect::<BTreeSet<_>>(){self.spans.entry(key).or_default()[k]+=1;}
@@ -111,7 +168,7 @@ impl LexicalBank{
   let h=b.into_iter().map(|t|hash(&t)).collect::<BTreeSet<_>>();
   for key in e{self.edit.entry(key).or_default()[k]+=1;}
   for key in h{self.hypothesis.entry(key).or_default()[k]+=1;}
-  let estimate=((self.edit.len()+self.hypothesis.len()+self.spans.len()+self.context.len())as u64).saturating_mul(192).saturating_add(1<<20);
+  let estimate=((self.edit.len()+self.hypothesis.len()+self.spans.len()+self.context.len())as u64).saturating_mul(192).saturating_add(1<<20).saturating_add((self.distributional_words.len()as u64).saturating_mul(1024)).saturating_add((self.distributional_seen.len()as u64).saturating_mul(160));
   if estimate>memory{return Err(format!("E_RESOURCE: original lexical observations need {estimate} bytes"));}
   Ok(())
  }
@@ -119,10 +176,11 @@ impl LexicalBank{
   if self.global.iter().any(|&v|v==0){return Err("E_EVIDENCE: all three original source labels required".into());}
   let n=self.minimum_source_support;
   self.edit.retain(|_,v|v.iter().sum::<u64>()>=n);
-  self.hypothesis.retain(|_,v|v.iter().sum::<u64>()>=n);self.spans.retain(|_,v|v.iter().sum::<u64>()>=n);self.context.retain(|_,v|v.iter().sum::<u64>()>=n);Ok(())
+  self.hypothesis.retain(|_,v|v.iter().sum::<u64>()>=n);self.spans.retain(|_,v|v.iter().sum::<u64>()>=n);self.context.retain(|_,v|v.iter().sum::<u64>()>=n);self.distributional_words.retain(|_,v|v.occurrences>=n.max(5));self.distributional_seen.clear();Ok(())
  }
  pub fn valid(&self)->bool{
   self.schema=="asterion.control.owned-original-sentence-pair-lexical-bank/1"&&self.source_rows==self.global.iter().sum::<u64>()&&self.global.iter().all(|&x|x>0)&&self.minimum_source_support>0&&
+  (!self.distributional||self.compositional&&!self.distributional_words.is_empty()&&self.distributional_words.values().all(ContextSketch::valid))&&
   self.edit.values().chain(self.hypothesis.values()).chain(self.spans.values()).chain(self.context.values()).all(|v|v.iter().sum::<u64>()>=self.minimum_source_support&&v.iter().zip(self.global).all(|(&x,n)|x<=n))
  }
 }
@@ -145,6 +203,7 @@ fn aggregate<'a>(keys:impl Iterator<Item=String>,counts:&BTreeMap<String,[u64;3]
 pub const HYPOTHESIS_WIDTH:usize=17;
 pub const JOINT_WIDTH:usize=49;
 pub const COMPOSITIONAL_WIDTH:usize=85;
+pub const DISTRIBUTIONAL_WIDTH:usize=97;
 pub fn features(bank:&LexicalBank,premise:&str,hypothesis:&str,profile:&str,memory:u64,c:&AtomicBool)->Result<Vec<f32>,String>{
  check(c)?;let a=tokenize(premise);let b=tokenize(hypothesis);
  if a.is_empty()||b.is_empty(){return Err("E_EVIDENCE: original nonempty sentence pair".into());}
@@ -152,8 +211,9 @@ pub fn features(bank:&LexicalBank,premise:&str,hypothesis:&str,profile:&str,memo
  let setb=b.iter().collect::<BTreeSet<_>>();let mut h=vec![(b.len()as f64).ln_1p()as f32,setb.len()as f32/b.len()as f32,b.iter().filter(|x|x.chars().any(|c|c.is_ascii_digit())).count()as f32/b.len()as f32];
  h.extend(aggregate(b.iter().map(|t|hash(t)),&bank.hypothesis,prior));
  if profile=="hypothesis-only"{return Ok(h);}
- if profile!="joint-alignment"&&profile!="joint-compositional"{return Err("E_INPUT: original source feature profile".into());}
- if profile=="joint-compositional"&&!bank.compositional{return Err("E_INTEGRITY: original phrase-context source bank required".into());}
+ if profile!="joint-alignment"&&profile!="joint-compositional"&&profile!="joint-distributional"{return Err("E_INPUT: original source feature profile".into());}
+ if matches!(profile,"joint-compositional"|"joint-distributional")&&!bank.compositional{return Err("E_INTEGRITY: original phrase-context source bank required".into());}
+ if profile=="joint-distributional"&&!bank.distributional{return Err("E_INTEGRITY: original distributional context bank required".into());}
  let edits=alignment(&a,&b,memory,c)?;
  let mut counts=[0usize;4];for e in &edits{counts[match e{Edit::Match(_)=>0,Edit::Replace(_,_)=>1,Edit::Delete(_)=>2,Edit::Insert(_)=>3}]+=1;}
  let seta=a.iter().collect::<BTreeSet<_>>();let inter=seta.intersection(&setb).count();let union=seta.union(&setb).count();
@@ -169,11 +229,12 @@ pub fn features(bank:&LexicalBank,premise:&str,hypothesis:&str,profile:&str,memo
  // Joint source alignment evidence, plus the exact same hypothesis-only
  // comparator features. This makes added relational evidence measurable.
  out.extend(aggregate(edits.iter().copied().map(edit_key),&bank.edit,prior));out.extend(h);
- if profile=="joint-compositional"{
+ if matches!(profile,"joint-compositional"|"joint-distributional"){
   let composed=span_evidence(&edits,a.len(),b.len());
   out.extend(aggregate(composed.spans.into_iter(),&bank.spans,prior));out.extend(aggregate(composed.context.into_iter(),&bank.context,prior));out.extend(composed.structural);
  }
- let width=if profile=="joint-compositional"{COMPOSITIONAL_WIDTH}else{JOINT_WIDTH};
+ if profile=="joint-distributional"{out.extend(distributional_features(bank,&a,&b,&edits,c)?);}
+ let width=match profile{"joint-distributional"=>DISTRIBUTIONAL_WIDTH,"joint-compositional"=>COMPOSITIONAL_WIDTH,_=>JOINT_WIDTH};
  if out.len()!=width{return Err("E_INVARIANT: native sentence pair feature extent".into());}Ok(out)
 }
 #[cfg(test)]
@@ -187,6 +248,13 @@ mod tests{
   let x=features(&b,"A man sits.","A man stands.","joint-alignment",64<<20,&c).unwrap();assert_eq!(x.len(),JOINT_WIDTH);
   let y=features(&b,"Any original premise.","A man stands.","hypothesis-only",64<<20,&c).unwrap();assert_eq!(y.len(),HYPOTHESIS_WIDTH);
   let same=features(&b,"A man sits.","A man sits.","joint-alignment",64<<20,&c).unwrap();assert_ne!(x,same);assert_eq!(same[13],1.0);
+ }
+ #[test]fn unsupervised_original_directional_context_is_deduplicated_and_learns_transferable_similarity(){
+  let c=AtomicBool::new(false);let mut words=BTreeMap::new();let mut seen=BTreeSet::new();
+  for text in ["the cat sleeps on a rug","the dog sleeps on a rug","one cat sleeps on a mat","one dog sleeps on a mat","bright cat sleeps on a bed","bright dog sleeps on a bed","the engine drives a motor","the cat sleeps on a rug"]{
+   observe_context(&mut words,&mut seen,&tokenize(text),&c).unwrap();
+  }
+  let cat=&words[&hash("cat")];let dog=&words[&hash("dog")];let motor=&words[&hash("motor")];assert_eq!(cat.occurrences,3);assert_eq!(seen.len(),7);assert!(cosine(cat,dog)>cosine(cat,motor));assert!(cosine(cat,dog)>0.99);
  }
  #[test]fn ordered_phrase_edit_and_context_are_acquired_from_original_pairs(){
   let c=AtomicBool::new(false);let mut b=LexicalBank::new("source".into(),1).unwrap();b.compositional=true;

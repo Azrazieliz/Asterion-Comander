@@ -8,12 +8,13 @@ fn main(){
  match args[1].as_str(){
   "acquire"=>{
    let source=fs::read(&args[2]).unwrap();let mut bank=LexicalBank::new(sha(&source),args[4].parse().unwrap()).unwrap();
-   bank.compositional=args.get(6).is_some_and(|x|x=="compositional");
+   bank.compositional=args.get(6).is_some_and(|x|matches!(x.as_str(),"compositional"|"distributional"));
+   bank.distributional=args.get(6).is_some_and(|x|x=="distributional");
    let memory=args[5].parse().unwrap();for (i,line) in BufReader::new(source.as_slice()).lines().enumerate(){
     let row:SourcePair=serde_json::from_str(&line.unwrap()).unwrap();bank.observe(&row,memory,&cancel).unwrap();
     if (i+1)%20000==0{eprintln!("actual native lexical source acquisition {}",i+1);}
    }bank.freeze().unwrap();let raw=serde_json::to_vec(&bank).unwrap();fs::write(&args[3],&raw).unwrap();
-   println!("{}",json!({"actualNativeLexicalAcquisition":true,"originalSourceRows":bank.source_rows,"editIdentities":bank.edit.len(),"hypothesisTokenIdentities":bank.hypothesis.len(),"orderedSpanIdentities":bank.spans.len(),"contextIdentities":bank.context.len(),"compositional":bank.compositional,"bankSha256":sha(&raw),"sourceDigest":bank.source_digest,"externalModel":false}));
+   println!("{}",json!({"actualNativeLexicalAcquisition":true,"originalSourceRows":bank.source_rows,"editIdentities":bank.edit.len(),"hypothesisTokenIdentities":bank.hypothesis.len(),"orderedSpanIdentities":bank.spans.len(),"contextIdentities":bank.context.len(),"compositional":bank.compositional,"distributional":bank.distributional,"distributionalWordIdentities":bank.distributional_words.len(),"bankSha256":sha(&raw),"sourceDigest":bank.source_digest,"externalModel":false}));
   }
   "features"=>{
    let bank_bytes=fs::read(&args[2]).unwrap();let bank:LexicalBank=serde_json::from_slice(&bank_bytes).unwrap();assert!(bank.valid());

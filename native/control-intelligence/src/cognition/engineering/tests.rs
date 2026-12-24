@@ -1828,8 +1828,14 @@ fn original_objective_prospective_repair_relinks_target_and_dependent_without_so
     // must rank the foundational target before the dependent rather than use
     // caller order as a scripted repair choice.
     let mut q=json!({"operation":"cognition.engineering.repository.objective_repair","snapshot":snapshot,"entries":[entry("respond"),entry("canReserve")],"probeObjective":objective,"grant":{"steps":512,"memoryBytes":128<<20}});
-    let mut final_report=None;for _ in 0..400{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{final_report=Some(r);break;}q["checkpoint"]=r["checkpoint"].clone();}
+    let mut fine_cursor=None;
+    let mut final_report=None;for _ in 0..400{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{final_report=Some(r);break;}q["checkpoint"]=r["checkpoint"].clone();
+      if fine_cursor.is_none()&&q["checkpoint"]["state"]["phase"]=="fit"{fine_cursor=Some(q.clone());}
+    }
     let r=final_report.expect("original objective candidate should settle");
+    let mut fine=fine_cursor.expect("fit cursor before candidate replay");fine["grant"]["steps"]=json!(3);fine["grant"]["primitiveWork"]=json!(1000);
+    let mut fine_report=None;for _ in 0..4000{let f=execute_cancelable(&fine,&stop()).unwrap();if f["complete"]==true{fine_report=Some(f);break;}fine["checkpoint"]=f["checkpoint"].clone();}
+    assert_eq!(fine_report.expect("small renewable grants must preserve progress"),r,"candidate replay changed across renewable grants");
     assert_eq!(r["state"],"objective-derived-isolated-repair-proposed","{r}");
     assert_eq!(r["originalSnapshotModified"],false);assert_eq!(r["independentSourceEvaluationEstablished"],false);
     assert_eq!(r["originalObjectiveEvidence"]["objectiveContradictions"],8);

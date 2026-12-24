@@ -1,0 +1,32 @@
+{
+  "schema": "asterion.control.real-original-public-defect-assessment/1",
+  "originalIssue": "https://issues.apache.org/jira/browse/LANG-1695",
+  "originalSource": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.12.0/commons-lang3-3.12.0-sources.jar",
+  "originalSourceSha256": "325a4551eee7d99f7616aa05b00ee3ca9d0cdc8face1b252a9864f2d945c58b3",
+  "sourceFileCount": 215,
+  "sourceBytes": 3329942,
+  "sourceOnlyNoEntryPointsOrEvaluationDriverProvided": true,
+  "testedSourceCommit": "8167b6ff84df809bb186e2f7a3e262dac308825c",
+  "processQuanta": 4,
+  "elapsedSeconds": 5.903125238000939,
+  "independentOriginalCompilation": {
+    "checks": 20,
+    "failures": 7,
+    "originalReportedInputObserved": false
+  },
+  "generalEngineeringQualified": false,
+  "originalIssueSource": "https://issues.apache.org/jira/browse/LANG-1695",
+  "nativeState": "source-entry-discovery-unresolved",
+  "originalUnresolvedReason": "No original source role and typed condition established a covered objective.",
+  "nativeIndexedOriginalSourceFiles": 215,
+  "nativeTypedAdmittedEntries": 107,
+  "unadmittedOriginalSourceDeclarations": 3118,
+  "firstObservedFailure": "No original source role and typed condition established a covered objective; exact method signature existed but source objective scope rejected before executable linkage.",
+  "actualNativeAssessmentSha256": "b7e0de81570ec852adc2381d9d08e51cd1746d8094b901e475101df4ac55d13b",
+  "actualIndependentOriginalCompilation": {
+    "checks": 20,
+    "failures": 7,
+    "originalReportedInputObserved": false
+  },
+  "candidateQualified": false
+}
