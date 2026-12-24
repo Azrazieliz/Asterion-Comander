@@ -1273,9 +1273,11 @@ public final class BrowserActivity extends Activity {
         startActivity(intent);
     }
     private void showTorOptions(){
-        new AlertDialog.Builder(this).setTitle("Hide your public IP")
-            .setItems(new String[]{"Private web through Tor (no setup, restricted browsing)","Official Tor Browser / Tor VPN"},(d,choice)->{
-                if(choice==0)openEmbeddedTor(null);else ControlTorRoute.panel(this);
+        new AlertDialog.Builder(this).setTitle("IP and location protection")
+            .setItems(new String[]{"Private web through Tor (no setup, restricted browsing)","Protect the whole phone","Official Tor options"},(d,choice)->{
+                if(choice==0)openEmbeddedTor(null);
+                else if(choice==1)startActivity(new Intent(this,MainActivity.class).putExtra("open_public_ip_settings",true));
+                else ControlTorRoute.panel(this);
             }).setNegativeButton("Cancel",null).show();
     }
     private boolean navigate(String value) {

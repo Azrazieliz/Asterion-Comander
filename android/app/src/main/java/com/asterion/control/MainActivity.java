@@ -1442,16 +1442,16 @@ public final class MainActivity extends Activity {
       boolean active=tunnel.optBoolean("active"),full=tunnel.optBoolean("full_tunnel_owner_approved");
       boolean systemVpn=!active&&activeVpnRoute();
       boolean changing=tunnel.optBoolean("transition_in_progress");
-      OwnerWorkspace page=new OwnerWorkspace(this,"Public IP and location");
+      OwnerWorkspace page=new OwnerWorkspace(this,"IP and location protection");
       LinearLayout privacy=card();
-      rowTitle(privacy,"Public IP and location",null,icon("globe",DesignSystem.TEAL,23));
+      rowTitle(privacy,"IP and location protection",null,icon("globe",DesignSystem.TEAL,23));
       gap(privacy,12);
       String current=changing?"Connection changing…":
-        systemVpn?"Another Android VPN is active. Its public exit has not been checked here.":
+        systemVpn?"An external Android tunnel is active. Its public exit has not been checked here.":
         active?(tunnel.optBoolean("active_profile_verified")?
-          full?"VPN active. Location not checked.":"Private routes only. Public location is not protected.":
-          "VPN active; the current connection could not be verified."):
-        "Not connected";
+          full?"Whole-phone protection active. Location not checked.":"Private routes only. Public location is not protected.":
+          "Tunnel active; the current public exit could not be verified."):
+        "Protection off";
       TextView publicStatus=t(current,19,DesignSystem.TEXT,true);wide(privacy,publicStatus);
       TextView exitEvidence=t("",13,DesignSystem.MUTED,false);
       exitEvidence.setVisibility(View.GONE);wide(privacy,exitEvidence);
@@ -1464,13 +1464,14 @@ public final class MainActivity extends Activity {
         }
         gap(privacy,12);
         if(active||systemVpn)button(privacy,"Check location","globe",true,()->{page.dialog.dismiss();showVpnVerification();});
-        else button(privacy,"Protect whole phone","shield",true,()->{
+        else button(privacy,"Enable protection","shield",true,()->{
           if(!page.dialog.isShowing())return;
           page.dialog.dismiss();beginDefaultRegionalExit();
         });
       }
       page.add(page.body,privacy);
-      page.row("globe","Private web · no setup","Open the verified Tor route for websites. Other apps are not protected; active content is restricted.",()->{
+      page.heading("Protection scope");
+      page.row("globe","Private web · no setup","Alternative: protect websites through Tor without Android tunnel consent. Other apps are not protected; active content is restricted.",()->{
         page.dialog.dismiss();startActivity(new Intent(this,TorActivity.class));
       });
       if(active&&full&&!changing){
@@ -1485,7 +1486,7 @@ public final class MainActivity extends Activity {
       }
       if(active){
         boolean blocks=tunnel.optBoolean("android_blocks_traffic_without_vpn");
-        page.row("power","Disconnect",blocks?"Android will still block access without a VPN":"Return to your direct connection",()->{
+        page.row("power","Disable protection",blocks?"Android will still block access without a VPN":"Return to your direct connection",()->{
           Runnable stop=()->{
             page.dialog.dismiss();ControlPrivateVpn.disconnect(this,message->{
               if(!destroyed){toast(message);showVpnDetails();}
@@ -2453,7 +2454,7 @@ public final class MainActivity extends Activity {
     settingRow(advanced,"activity","Test speaker and microphone now","Run the local audio self-test",this::testVoiceDialogue);
     voiceTestStatus=t("",12,DesignSystem.MUTED,false);wide(advanced,voiceTestStatus);
     settingRow(advanced,"storage","Check installed speech packs","Inspect speech engine support",()->{page.dialog.dismiss();VoicePackReadiness.show(this);});
-    settingRow(advanced,"folder","Optional VPN profile import","Choose an existing provider file; Connect does not require one",()->{
+    settingRow(advanced,"folder","Optional custom connection","Advanced override only; automatic protection does not require a file",()->{
       page.dialog.dismiss();showAdvancedVpnFiles();
     });
     settingRow(advanced,"settings","VPN test receiver","Manage the optional independent upload and DNS service",()->{
@@ -5800,6 +5801,7 @@ public final class MainActivity extends Activity {
   @Override protected void onNewIntent(Intent intent){
     super.onNewIntent(intent);setIntent(intent);
     if(intent.getBooleanExtra("open_schedules",false))handler.post(()->AssistantScheduleUi.show(this));
+    if(intent.getBooleanExtra("open_public_ip_settings",false))handler.post(this::showVpnDetails);
   }
 
 }
