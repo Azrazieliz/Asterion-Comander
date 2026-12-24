@@ -444,7 +444,7 @@ final class BrowserNetworkRules {
         // empty scope sets, a wildcard object and a per-host list each.
         private final Set<String> allHosts=new HashSet<>(),thirdHosts=new HashSet<>();
         private final Set<String> badAll=new HashSet<>(),badThird=new HashSet<>();
-        private final Set<String> supplemental=new HashSet<>();
+        private final ArrayList<String> supplemental=new ArrayList<>();
         private static final int MAX_SUPPLEMENTAL=200000;
         int supplementalCount(){return supplemental.size();}
         void acceptSupplemental(String line)throws java.io.IOException{
@@ -453,7 +453,7 @@ final class BrowserNetworkRules {
                 throw new java.io.IOException("Unexpected supplemental domain rule");
             String raw=line.substring(2,line.length()-1);
             if(!raw.equals(scopeHost(raw)))throw new java.io.IOException("Invalid supplemental domain");
-            if(supplemental.size()>=MAX_SUPPLEMENTAL&&!supplemental.contains(raw))
+            if(supplemental.size()>=MAX_SUPPLEMENTAL)
                 throw new java.io.IOException("Supplemental domain capacity exceeded");
             supplemental.add(raw);
         }
@@ -528,15 +528,40 @@ final class BrowserNetworkRules {
             count++;return true;
         }
         Book build(){
+            // Pack the additional feed before building general rule maps:
+            // a refresh retains the previous book while validating the next.
+            // Avoid two large supplemental HashSets plus temporary copies.
+            supplemental.sort(String::compareTo);
+            String previous=null;
+            int extraCount=0,bytes=0;
+            for(String domain:supplemental){
+                if(domain.equals(previous))throw new IllegalArgumentException("Duplicate supplemental domain");
+                previous=domain;
+                if(allHosts.contains(domain)||thirdHosts.contains(domain)||badAll.contains(domain)||badThird.contains(domain))continue;
+                extraCount++;bytes+=domain.length();
+            }
+            byte[] flat=new byte[bytes];int[] offsets=new int[extraCount+1];
+            int pos=0,domainEntry=0;
+            for(String domain:supplemental){
+                if(allHosts.contains(domain)||thirdHosts.contains(domain)||badAll.contains(domain)||badThird.contains(domain))continue;
+                offsets[domainEntry++]=pos;
+                for(int n=0;n<domain.length();n++)flat[pos++]=(byte)domain.charAt(n);
+            }
+            offsets[domainEntry]=pos;
+            supplemental.clear();supplemental.trimToSize();
+            DomainIndex extra=new DomainIndex(flat,offsets);
+            seen.clear();
             Map<String,List<Rule>> h=withoutDisabled(byHost),g=withoutDisabled(byGram);
             int total=g.values().stream().mapToInt(List::size).sum();
             for(Map.Entry<String,List<Rule>> entry:h.entrySet())
                 for(Rule r:entry.getValue())if(r.primaryHost.equals(entry.getKey()))total++;
-            Set<String> all=new HashSet<>(allHosts),third=new HashSet<>(thirdHosts);
-            Set<String> extra=new HashSet<>(supplemental);
-            extra.removeAll(all);extra.removeAll(third);extra.removeAll(badAll);extra.removeAll(badThird);
-            all.removeAll(badAll);third.removeAll(badThird);
-            return new Book(h,g,total+all.size()+third.size()+extra.size(),sites,all,third,extra);
+            allHosts.removeAll(badAll);thirdHosts.removeAll(badThird);
+            int size=total+allHosts.size()+thirdHosts.size()+extraCount;
+            DomainIndex all=DomainIndex.pack(allHosts),third=DomainIndex.pack(thirdHosts);
+            // Builder is consumed at publication; immutable books retain only
+            // packed host data and the final pattern maps.
+            allHosts.clear();thirdHosts.clear();byHost.clear();byGram.clear();disabled.clear();
+            return new Book(h,g,size,sites,all,third,extra);
         }
         private Map<String,List<Rule>> withoutDisabled(Map<String,List<Rule>> source){
             Map<String,List<Rule>> result=new HashMap<>();
@@ -548,12 +573,43 @@ final class BrowserNetworkRules {
             return result;
         }
     }
+    /** Sorted, compact immutable ASCII domain index. Lookup cost is
+     * logarithmic per hostname suffix without allocating a domain object. */
+    private static final class DomainIndex {
+        final byte[] bytes;final int[] offsets;
+        DomainIndex(byte[] bytes,int[] offsets){this.bytes=bytes;this.offsets=offsets;}
+        static DomainIndex pack(Set<String> domains){
+            String[] sorted=domains.toArray(new String[0]);Arrays.sort(sorted);
+            int size=0;for(String domain:sorted)size+=domain.length();
+            byte[] flat=new byte[size];int[] offsets=new int[sorted.length+1];
+            int pos=0;
+            for(int i=0;i<sorted.length;i++){
+                offsets[i]=pos;
+                for(int n=0;n<sorted[i].length();n++)flat[pos++]=(byte)sorted[i].charAt(n);
+            }
+            offsets[sorted.length]=pos;return new DomainIndex(flat,offsets);
+        }
+        boolean contains(String host){
+            int low=0,high=offsets.length-2;
+            while(low<=high){
+                int middle=(low+high)>>>1,start=offsets[middle],length=offsets[middle+1]-start;
+                int n=0,cmp=0;
+                for(;n<Math.min(length,host.length());n++){
+                    cmp=(bytes[start+n]&255)-host.charAt(n);if(cmp!=0)break;
+                }
+                if(cmp==0)cmp=length-host.length();
+                if(cmp==0)return true;
+                if(cmp<0)low=middle+1;else high=middle-1;
+            }
+            return false;
+        }
+    }
     static final class Book {
         private final Map<String,List<Rule>> hosts,grams;
         private final int count;
         private final BrowserSiteBoundary sites;
         private final boolean threeGrams,fourGrams;
-        private final Set<String> allHosts,thirdHosts,supplementalHosts;
+        private final DomainIndex allHosts,thirdHosts,supplementalHosts;
         // Document exceptions are evaluated for every resource of the same
         // page. Reuse the result in memory; no page URL is persisted here.
         private final Map<String,Integer> policyCache=Collections.synchronizedMap(
@@ -569,17 +625,16 @@ final class BrowserNetworkRules {
                 }
             });
         Book(Map<String,List<Rule>> h,Map<String,List<Rule>> g,int n,BrowserSiteBoundary sites,
-                Set<String> all,Set<String> third,Set<String> supplemental){
-            allHosts=Collections.unmodifiableSet(all);thirdHosts=Collections.unmodifiableSet(third);
-            supplementalHosts=Collections.unmodifiableSet(supplemental);
+                DomainIndex all,DomainIndex third,DomainIndex supplemental){
+            allHosts=all;thirdHosts=third;
+            supplementalHosts=supplemental;
             hosts=copy(h);grams=copy(g);count=n;this.sites=sites;
             threeGrams=grams.keySet().stream().anyMatch(k->k.length()==3);
             fourGrams=grams.keySet().stream().anyMatch(k->k.length()==4);
         }
         private static Map<String,List<Rule>> copy(Map<String,List<Rule>> from){
-            Map<String,List<Rule>> out=new HashMap<>();
-            from.forEach((k,v)->out.put(k,Collections.unmodifiableList(new ArrayList<>(v))));
-            return Collections.unmodifiableMap(out);
+            from.replaceAll((k,v)->Collections.unmodifiableList(v));
+            return Collections.unmodifiableMap(from);
         }
         int count(){return count;}
         /** Explicit document allow rules disable shielding for the admitted
