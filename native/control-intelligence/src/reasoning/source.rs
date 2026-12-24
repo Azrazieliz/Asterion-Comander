@@ -4,6 +4,7 @@ use super::{array, cancelled, text};
 mod java;
 mod rust;
 pub(crate) mod java_values;
+pub(crate) mod c_values;
 mod java_api_surface;
 pub(crate) mod java_trace;
 mod jvm_numeric;

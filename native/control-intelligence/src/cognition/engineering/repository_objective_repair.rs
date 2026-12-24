@@ -287,7 +287,7 @@ fn seed_frontier(program:&Value,binding:&Value,report:&Value,snapshot:&Value,lin
  // Exact source-spelling opportunities remain a separately re-lowered
  // candidate family before unconstrained local semantic variations.
  let source_candidates=if binding["schema"]=="asterion.control.python-source-binding/1"{super::python_source::source_token_frontier(snapshot,linked,memory,c)?}
- else if linked["entry"]["language"]=="rust"{super::rust_source_frontier::frontier(snapshot,linked,memory,c)?}else if linked["entry"]["language"]=="typescript"{super::typescript_repository::frontier(snapshot,linked,memory,c)?}else{vec![]};
+ else if linked["entry"]["language"]=="rust"{super::rust_source_frontier::frontier(snapshot,linked,memory,c)?}else if matches!(linked["entry"]["language"].as_str(),Some("typescript"|"c"|"cpp")){super::typescript_repository::frontier(snapshot,linked,memory,c)?}else{vec![]};
  for chain in source_candidates{
   let chain=json!(chain);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
   if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id}));}
@@ -507,7 +507,7 @@ pub(super) fn materialize_verified_transfer(snapshot:&Value,entry:&Value,origina
  if original["programDigest"]==intended{return Err("E_EVIDENCE: transferred source candidate is unchanged".into());}
  let (revised,proposal)=if entry["language"]=="rust"{
   match super::rust_source_frontier::materialize_frozen_candidate(snapshot,original,program,memory,c)?{Some(v)=>v,None=>match emit_interprocedural(snapshot,entry,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true,c)?}}
- }else if entry["language"]=="typescript"{match super::typescript_repository::materialize_frozen_candidate(snapshot,original,program,memory,c)?{Some(v)=>v,None=>return Err("E_UNSUPPORTED: transferred TypeScript candidate cannot be reified through exact original source witness".into())}}else{match emit_interprocedural(snapshot,entry,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true,c)?}};
+ }else if matches!(entry["language"].as_str(),Some("typescript"|"c"|"cpp")){match super::typescript_repository::materialize_frozen_candidate(snapshot,original,program,memory,c)?{Some(v)=>v,None=>return Err("E_UNSUPPORTED: transferred foreign-language candidate cannot be reified through exact original source witness".into())}}else{match emit_interprocedural(snapshot,entry,original,program,memory,c)?{Some(v)=>v,None=>emit_program(snapshot,entry,original,program,true,c)?}};
  let (_,proposal,linked)=relink_candidate(snapshot,entry,original,program,revised,proposal,memory,c)?;
  let exact=linked["programDigest"]==intended;let alpha=if exact{Some((linked["program"].clone(),0))}else{alpha_relinked_program(original,&linked)?};
  let Some((relinked,relocations))=alpha else{return Err("E_EVIDENCE: transferred source did not preserve original callable correspondence".into());};

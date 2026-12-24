@@ -168,6 +168,8 @@ public final class ControlCognitionActivity extends Activity {
     @Override protected void onPause(){if(voiceTurn!=null){voiceTurn.close();voiceTurn=null;}observation.stop();super.onPause();}
     @Override protected void onStop(){
         if(nexusOperationalPanel!=null)nexusOperationalPanel.suspendActive();
+        if(officeRevisionPanel!=null)officeRevisionPanel.suspendActive();
+        if(artifactLabPanel!=null)artifactLabPanel.suspendActive();
         started=false;repositoryImporting=false;
         if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
         pendingForeground=-1;observation.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
@@ -189,6 +191,8 @@ public final class ControlCognitionActivity extends Activity {
     }
     @Override protected void onDestroy(){
         if(nexusOperationalPanel!=null){nexusOperationalPanel.close();nexusOperationalPanel=null;}
+        if(officeRevisionPanel!=null){officeRevisionPanel.close();officeRevisionPanel=null;}
+        if(artifactLabPanel!=null){artifactLabPanel.close();artifactLabPanel=null;}
         readingImport=false;repositoryImporting=false;
         if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
         alive=false;observation.stop();characters.destroy();if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();}
@@ -1863,10 +1867,12 @@ public final class ControlCognitionActivity extends Activity {
         JSONObject world=state.optJSONObject("world");if(world!=null&&world.length()>0){LinearLayout c=card("Observed environment","Facts, observations and inferences remain distinguishable in the persistent world representation.");gap(c,10);c.addView(button("Inspect observations",()->showResult("Observed environment",world)));card(c);}
         JSONArray evolution=state.optJSONArray("evolution");if(evolution!=null&&evolution.length()>0){LinearLayout c=card("Evolution history",evolution.length()+" recorded candidate events");gap(c,10);c.addView(button("Review candidate evidence",()->showResult("Evolution history",evolution)));card(c);}
     }
+    private ControlArtifactLabPanel artifactLabPanel;
+    private void artifactLab(){if(artifactLabPanel==null)artifactLabPanel=new ControlArtifactLabPanel(this,reads,()->alive&&started,this::showNotice,runtime);artifactLabPanel.open();}
     private void newWork(){
         if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
-        String[] choices={"Import and index repository folder","Index retained repository sources","Understand source structure","Reason from facts and rules","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Solve a system of equations","Learn from annotated language corpora","Acquire Japanese lexeme readings","Invent a mechanism from an objective","Invent an interactive interface","Advanced typed task"};
-        new AlertDialog.Builder(this).setTitle("Specialized tools").setItems(choices,(d,item)->{switch(item){case 0:pickRepositoryFolder();break;case 1:repositoryTask();break;case 2:sourceTask();break;case 3:deductionTask();break;case 4:constructMechanism();break;case 5:importSource();break;case 6:inspectImplementation(0);break;case 7:linearTask();break;case 8:corpusTask(false);break;case 9:corpusTask(true);break;case 10:inventMechanismTask();break;case 11:inventInterfaceTask();break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+        String[] choices={"Import and index repository folder","Index retained repository sources","Understand source structure","Reason from facts and rules","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Solve a system of equations","Learn from annotated language corpora","Acquire Japanese lexeme readings","Invent a mechanism from an objective","Invent an interactive interface","Inspect paired binary artifact","Advanced typed task"};
+        new AlertDialog.Builder(this).setTitle("Specialized tools").setItems(choices,(d,item)->{switch(item){case 0:pickRepositoryFolder();break;case 1:repositoryTask();break;case 2:sourceTask();break;case 3:deductionTask();break;case 4:constructMechanism();break;case 5:importSource();break;case 6:inspectImplementation(0);break;case 7:linearTask();break;case 8:corpusTask(false);break;case 9:corpusTask(true);break;case 10:inventMechanismTask();break;case 11:inventInterfaceTask();break;case 12:artifactLab();break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
     }
     private record RepositoryChoice(String id,String project,String name,String sha,String revision){}
     private void trialLanguageModel(String taskId,String revision){
@@ -2592,15 +2598,20 @@ public final class ControlCognitionActivity extends Activity {
         perform(()->{JSONObject task=new JSONObject().put("objective",objective.isBlank()?operationLabel(request.optString("operation")):objective).put("request",request).put("dependencies",new JSONArray()).put("resources",new JSONArray()).put("replaySafe",replaySafe);return new JSONObject().put("id",runtime.submit(task));},result->{select("Work");toast("Task queued");refresh();});
     }
     private NexusOperationalPanel nexusOperationalPanel;
+    private ControlOfficeRevisionPanel officeRevisionPanel;
+    private ControlOfficeRevisionPanel officeRevisionPanel(){
+        if(officeRevisionPanel==null)officeRevisionPanel=new ControlOfficeRevisionPanel(this,reads,()->{if(nextImportRequest>0xffff)throw new IllegalStateException("Reopen the workspace to select another Office document.");return nextImportRequest++;},()->alive&&started,this::showNotice,runtime);
+        return officeRevisionPanel;
+    }
     private NexusOperationalPanel nexusOperationalPanel(){
         if(nexusOperationalPanel==null)nexusOperationalPanel=new NexusOperationalPanel(this,reads,()->{if(nextImportRequest>0xffff)throw new IllegalStateException("Reopen the workspace to select another Nexus source.");return nextImportRequest++;},()->alive&&started,this::showNotice,runtime);
         return nexusOperationalPanel;
     }
     private void importSource(){
-        new AlertDialog.Builder(this).setTitle("Sources and Knowledge").setItems(new String[]{"Import local text source","Ask about Nexus source","Publish signed Knowledge to Nexus"},(d,w)->{
+        new AlertDialog.Builder(this).setTitle("Sources and Knowledge").setItems(new String[]{"Import local text source","Ask about Nexus source","Publish signed Knowledge to Nexus","Analyze or revise an Office document"},(d,w)->{
             if(w==0){new AlertDialog.Builder(this).setTitle("Import a text source").setMessage("Choose a UTF-8 text document up to 8 MiB. Control saves the text and its source details in the General project. Deleting a conversation won’t remove this copy.").setNegativeButton("Cancel",null).setPositiveButton("Select document",(x,y)->pickSource()).show();return;}
-            if(!alive||!started||runtime==null||pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport){showNotice("Finish the current source action first.");return;}
-            if(w==1)nexusOperationalPanel().startRead();else nexusOperationalPanel().startWrite(memoryProject);
+            if(!alive||!started||runtime==null||pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport||nexusOperationalPanel!=null&&nexusOperationalPanel.pending()||officeRevisionPanel!=null&&officeRevisionPanel.pending()){showNotice("Finish the current source action first.");return;}
+            if(w==1)nexusOperationalPanel().startRead();else if(w==2)nexusOperationalPanel().startWrite(memoryProject);else officeRevisionPanel().start();
         }).setNegativeButton("Cancel",null).show();
     }
     private int nextImportRequest=IMPORT_SOURCE,pendingImportRequest=-1,restoredImportFloor=IMPORT_SOURCE;
@@ -2609,7 +2620,7 @@ public final class ControlCognitionActivity extends Activity {
     private AlertDialog repositoryProgress;
     private void pickSource(){
         if(!alive||!started)return;
-        if(pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport||nexusOperationalPanel!=null&&nexusOperationalPanel.pending()){showNotice("Finish the current source import first.");return;}
+        if(pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport||nexusOperationalPanel!=null&&nexusOperationalPanel.pending()||officeRevisionPanel!=null&&officeRevisionPanel.pending()){showNotice("Finish the current source import first.");return;}
         // Android activity results have a 16-bit request code. Never reuse a
         // consumed code in this workspace, including after recreation.
         if(nextImportRequest>0xffff){showNotice("Reopen the workspace to select another document.");return;}
@@ -2621,7 +2632,7 @@ public final class ControlCognitionActivity extends Activity {
     }
     private void pickRepositoryFolder(){
         if(!alive||!started||runtime==null)return;
-        if(pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport||nexusOperationalPanel!=null&&nexusOperationalPanel.pending()){showNotice("Finish the current source import first.");return;}
+        if(pendingImportRequest!=-1||pendingRepositoryRequest!=-1||readingImport||nexusOperationalPanel!=null&&nexusOperationalPanel.pending()||officeRevisionPanel!=null&&officeRevisionPanel.pending()){showNotice("Finish the current source import first.");return;}
         if(nextImportRequest>0xffff){showNotice("Reopen Native Work to select another folder.");return;}
         new AlertDialog.Builder(this).setTitle("Review repository folder")
             .setMessage("Select a folder you own or have permission to process. Control first reviews its inventory. No original file will be opened until you approve the text-source snapshot. Credentials, version-control metadata and non-text files are reported as omitted.")
@@ -2829,6 +2840,7 @@ public final class ControlCognitionActivity extends Activity {
         if(requestCode==ElysiumCharacterPicker.REQUEST){characters.receive(resultCode,data);return;}
         if(requestCode==ElysiumCharacterPicker.LIBRARY_REQUEST){characters.receiveLibrary(resultCode,data);return;}
         if(nexusOperationalPanel!=null&&nexusOperationalPanel.receive(requestCode,resultCode,data))return;
+        if(officeRevisionPanel!=null&&officeRevisionPanel.receive(requestCode,resultCode,data))return;
         if(requestCode==pendingRepositoryRequest){receiveRepositoryFolder(requestCode,resultCode,data);return;}
         if(requestCode>=IMPORT_SOURCE&&requestCode<=0xffff){receiveSource(requestCode,resultCode,data);return;}
         if(requestCode==EXPORT_RESULT)receiveExport(resultCode,data);

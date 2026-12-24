@@ -121,3 +121,10 @@ pub(super) fn differentiate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if matched<paths.len()*2{return Err("E_EVIDENCE: insufficient independent interior derivative qualification".into());}
  Ok(json!({"schema":"asterion.control.native-symbolic-differentiation/1","state":"native-symbolic-derivative-source-proposed","sourceRoot":root,"originalProgramDigest":pin,"originalSourcePreserved":true,"entry":q["entry"],"program":program,"mechanismDigest":asterion_store::operative::digest("control.target-source-program",&program).map_err(|e|e.to_string())?,"differentialDomains":domains,"structuralCalculusRulesApplied":rules,"actualIndependentDerivativeChecks":matched,"actualDifferentialDomainRejections":domain_reject,"qualificationEvidence":evidence,"exactSymbolicRulesUnderAdmittedDomains":true,"floatingNumericalQualificationIsNotGlobalProof":true,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
 }
+
+/// Normalize pure source to an explicit numerical expression, preserving the
+/// same admitted calculus-domain restrictions and original callable semantics.
+pub(super) fn normalized_numeric_body(program:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ let mut fuel=16384;
+ normalize(&program["body"],&BTreeMap::new(),&program["functions"],&mut BTreeSet::new(),&mut fuel,0,cancel)
+}

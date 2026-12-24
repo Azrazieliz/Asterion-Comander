@@ -63,6 +63,7 @@ fn stage_from_candidate(c:&Value,stage:&str,remaining:&mut u64,memory:u64,cancel
     let program=&c["program"];engineering::validate_owned_execution(program)?;
     let source=str_field(c,"sourceRoot")?;let original=str_field(c,"originalObjective")?;
     let rows=c["prospectiveEvaluation"].as_array().ok_or("E_EVIDENCE: prospective source examples absent")?;
+    let predictive=c["sourceExamplesAreExecutablePredictions"]==true||rows.iter().any(|r|r["evidenceKind"]=="source-executable-prediction-replay");
     let mut paths=BTreeSet::new();input_paths(program,&mut paths);
     let wrapped=paths.iter().filter(|p|!p.is_empty()).all(|p|p=="/problem"||p.starts_with("/problem/"))&&paths.iter().any(|p|!p.is_empty());
     let mut examples=Vec::new();
@@ -74,7 +75,9 @@ fn stage_from_candidate(c:&Value,stage:&str,remaining:&mut u64,memory:u64,cancel
         examples.push(json!({"input":input,"output":actual,"sourceRowDigest":pin("control.native-skill.source-example",r)?,"evidenceKind":"original-matched-source-observation"}));
     }
     let mut replayed=0u64;
-    if examples.len()<2{
+    if examples.len()<2||predictive{
+        // Predictive model rows are executable forecasts, not independent observations.
+        // Replay the exact source now rather than inherit a reported match.
         // Some real native construction mechanisms retain an expected
         // behavior case and a separate execution receipt, not the complete
         // successful output. Re-execute their own exact source programs
@@ -82,7 +85,7 @@ fn stage_from_candidate(c:&Value,stage:&str,remaining:&mut u64,memory:u64,cancel
         // Do not infer the result shape from an expected value alone.
         examples.clear();
         for r in rows{
-            cancelled(cancel)?;let Some(raw)=r.get("input")else{continue;};
+            cancelled(cancel)?;if predictive&&(r["matched"]!=true||r["evidenceKind"]!="source-executable-prediction-replay"){continue;}let Some(raw)=r.get("input")else{continue;};
             if *remaining==0{return Err("E_RESOURCE: native skill source observations require a larger creation work grant".into());}
             let input=if wrapped&&raw.get("problem").is_none(){json!({"problem":raw})}else{raw.clone()};
             let actual=continuation::run(program,&input,&json!({"steps":*remaining,"memoryBytes":memory}),cancel)?;
@@ -90,15 +93,15 @@ fn stage_from_candidate(c:&Value,stage:&str,remaining:&mut u64,memory:u64,cancel
             if used>*remaining{return Err("E_RESOURCE: source observation exceeded native skill creation grant".into());}*remaining-=used;
             if actual["state"]!="completed"{return Err(format!("E_RESOURCE: source observation did not complete during native skill creation ({})",actual["blocker"]));}
             let result=&actual["result"];
-            if r.get("expected").is_some_and(|expected|expected!=result)||r["expectedSatisfiable"].as_bool().is_some_and(|v|result["ok"].as_bool()!=Some(v)){return Err("E_EVIDENCE: replayed native source program contradicted its original prospective objective".into());}
-            examples.push(json!({"input":input,"output":result,"sourceRowDigest":pin("control.native-skill.source-example",r)?,"evidenceKind":"replayed-exact-source-program","actualReplayReceipt":actual["receipt"]}));replayed+=1;
+            if r.get("expected").is_some_and(|expected|expected!=result)||predictive&&r.get("actual").is_some_and(|expected|expected!=result)||r["expectedSatisfiable"].as_bool().is_some_and(|v|result["ok"].as_bool()!=Some(v)){return Err("E_EVIDENCE: replayed native source program contradicted its original prospective objective".into());}
+            examples.push(json!({"input":input,"output":result,"sourceRowDigest":pin("control.native-skill.source-example",r)?,"evidenceKind":if predictive{"source-executable-prediction-replay"}else{"replayed-exact-source-program"},"actualReplayReceipt":actual["receipt"]}));replayed+=1;
         }
     }
     if examples.len()<2{return Err("E_EVIDENCE: at least two actual matched source observations are required for a native computation skill".into());}
     let input=shape(&examples.iter().map(|e|&e["input"]).collect::<Vec<_>>())?;
     let output=shape(&examples.iter().map(|e|&e["output"]).collect::<Vec<_>>())?;
     let digest=pin("control.target-source-program",program)?;
-    Ok(json!({"id":stage,"sourceRoot":source,"sourceObjective":original,"sourceCandidateDigest":pin("control.native-skill.candidate",c)?,"program":program,"programDigest":digest,"inputShape":input,"outputShape":output,"sourceInputPaths":paths,"sourceExamples":examples,"sourceExamplesReplayed":replayed,"independentQualificationEstablished":false}))
+    Ok(json!({"id":stage,"sourceRoot":source,"sourceObjective":original,"sourceCandidateDigest":pin("control.native-skill.candidate",c)?,"program":program,"programDigest":digest,"inputShape":input,"outputShape":output,"sourceInputPaths":paths,"sourceExamples":examples,"sourceExamplesReplayed":replayed,"sourceExamplesAreExecutablePredictions":predictive,"predictionReplayEstablishesMeasuredObservation":false,"independentQualificationEstablished":false}))
 }
 fn collect_ports(shape:&Value,path:&str,out:&mut Vec<(String,Value)>){
     if shape["optional"]==true||shape["nullable"]==true{return;}
@@ -182,6 +185,7 @@ pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
     let stages=b["stages"].as_array().filter(|a|!a.is_empty()&&a.len()<=32).ok_or("E_TYPE: native skill stages")?;
     let mut ids=BTreeSet::new();for (i,s) in stages.iter().enumerate(){let id=str_field(s,"id")?;if id!=format!("step{}",i+1)||!ids.insert(id){return Err("E_TYPE: native skill ordered stage identity".into());}str_field(s,"sourceRoot")?;str_field(s,"sourceCandidateDigest")?;str_field(s,"sourceObjective")?;engineering::validate_owned_execution(&s["program"])?;if s["programDigest"]!=pin("control.target-source-program",&s["program"])?||s["independentQualificationEstablished"]!=false{return Err("E_INTEGRITY: native skill source program identity".into());}
         let rows=s["sourceExamples"].as_array().filter(|v|v.len()>=2).ok_or("E_EVIDENCE: native skill source examples")?;
+        if s["sourceExamplesAreExecutablePredictions"]==true&&(s["predictionReplayEstablishesMeasuredObservation"]!=false||rows.iter().any(|r|r["evidenceKind"]!="source-executable-prediction-replay"||r["actualReplayReceipt"].is_null())){return Err("E_EVIDENCE: predictive source replay is not a measured observation".into());}
         if rows.iter().any(|r|r.get("input").is_none()||r.get("output").is_none()||r["sourceRowDigest"].as_str().is_none_or(|v|v.len()!=64)){return Err("E_EVIDENCE: incomplete skill source row".into());}
         if s["inputShape"]!=shape(&rows.iter().map(|e|&e["input"]).collect::<Vec<_>>())?||s["outputShape"]!=shape(&rows.iter().map(|e|&e["output"]).collect::<Vec<_>>())?{return Err("E_INTEGRITY: native skill evidence shape changed".into());}
         let mut paths=BTreeSet::new();input_paths(&s["program"],&mut paths);if s["sourceInputPaths"]!=json!(paths){return Err("E_INTEGRITY: native skill source input paths changed".into());}

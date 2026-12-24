@@ -1094,7 +1094,7 @@ pub(super) fn pattern_first(s:&mut Interaction)->Result<bool,String>{pattern_dis
 pub(super) fn pattern_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{pattern_discovery::finish(s,grant,cancel)}
 
 mod discourse_dependencies;
-pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots}
+pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots.extend(goal_deliberation::roots(s));roots}
 
 mod pattern_feedback;
 pub(super) fn pattern_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){
@@ -1146,7 +1146,13 @@ pub(super) fn judgment_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool
 
 /// Preserve independent acquired reasoning records across unrelated source
 /// deletion, while removing dependent definitions/investigations/feedback.
-pub(super) fn learned_reasoning_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut out=json!({});let concepts=concept_induction::retained_after_retraction(s,removed);if concepts.is_object(){out["nativeConceptHypotheses"]=concepts;}let evidence=evidence_dialogue::retained_after_retraction(s,removed);if evidence.is_object(){out["activeSourceInvestigation"]=evidence;}out}
+pub(super) fn learned_reasoning_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut out=json!({});let concepts=concept_induction::retained_after_retraction(s,removed);if concepts.is_object(){out["nativeConceptHypotheses"]=concepts;}let evidence=evidence_dialogue::retained_after_retraction(s,removed);if evidence.is_object(){out["activeSourceInvestigation"]=evidence;}let deliberation=goal_deliberation::retained_after_retraction(s,removed);if deliberation.is_object(){out["activeSourceGoalDeliberation"]=deliberation;}out}
 
 mod narrative_dialogue;
 pub(super) fn narrative_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{narrative_dialogue::begin(s,grant,cancel)}
+
+mod goal_deliberation;
+pub(super) fn goal_deliberation_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{goal_deliberation::begin(s,grant,cancel)}
+pub(super) fn goal_deliberation_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{goal_deliberation::finish(s,grant,cancel)}
+
+mod compositional_response;

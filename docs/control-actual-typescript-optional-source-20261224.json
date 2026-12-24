@@ -1,0 +1,22 @@
+{
+  "schema": "asterion.control.actual-typescript-optional-mixed-source/1",
+  "originalSourceHash": {
+    "src/model.ts": "e315fa98e2482af62c0aa40285ae25dc7a99ca7f96db67fd30ae366e6f089c51",
+    "src/policy.ts": "f957492951c8778853f228899fbb18033cc83f3d2ae5ca8f3c5883f190ac9bc4",
+    "src/qualification.ts": "3aec92c730159e5acd45785b48045e89fe2a3c696487ec776907217af345ebf3",
+    "src/workflow.ts": "55cf14c11bc6b6e131bff82c134f8dca9bf6f0ad8834db45d8acc21c7798b330"
+  },
+  "originalSourceCount": 4,
+  "nativeNoOwnerEntryInputsOutputs": true,
+  "actualNativeGeneratedHostComparedCases": 1827,
+  "actualIndependentOriginalHostWorkflows": 5,
+  "optionalPresenceAndOmissionPreserved": true,
+  "unrelatedUnsupportedSiblingBodiesExcluded": true,
+  "actualNodeOriginalTypeScriptParserTransform": true,
+  "actualHostTypeCheckerExecuted": false,
+  "originalSnapshotModified": false,
+  "publicationAuthorized": false,
+  "actualNativeHostKernelBuild": 20,
+  "actualNativeHostKernelSha256": "eeae492af26cc502e3b51d95e98caf7081532ea2880973e14394708887506287",
+  "androidDeviceExecuted": false
+}

@@ -31,7 +31,7 @@ fn schema(shape:&Value,depth:usize)->Result<(),String>{
             for (name,field) in fields{if name.is_empty(){return Err("E_TYPE: nonempty source argument identity".into());}schema(field,depth+1)?;}
         },
         "array"=>{
-            if shape.as_object().unwrap().keys().any(|k|!matches!(k.as_str(),"kind"|"items")){return Err("E_TYPE: source array projection fields".into());}schema(&shape["items"],depth+1)?;
+            if shape.as_object().unwrap().keys().any(|k|!matches!(k.as_str(),"kind"|"items"|"length")){return Err("E_TYPE: source array projection fields".into());}if let Some(n)=shape.get("length"){if n.as_u64().is_none_or(|n|n==0||n>4096){return Err("E_TYPE: exact original fixed array extent".into());}}schema(&shape["items"],depth+1)?;
         },
         "union"=>{
             let options=shape["options"].as_array().filter(|v|!v.is_empty()).ok_or("E_TYPE: source projection alternatives")?;
@@ -51,7 +51,7 @@ fn matches_shape(shape:&Value,value:&Value,depth:usize)->Result<bool,String>{
         "record"=>{let Some(args)=value.as_object()else{return Ok(false);};let fields=shape["fields"].as_object().unwrap();
             if shape["additional"]==false&&args.keys().any(|key|!fields.contains_key(key)){return Ok(false);}
             for(name,field)in fields{let Some(value)=args.get(name)else{if record_field_optional(shape,name){continue;}return Ok(false);};if !matches_shape(field,value,depth+1)?{return Ok(false);}}true},
-        "array"=>{let Some(items)=value.as_array()else{return Ok(false);};for item in items{if !matches_shape(&shape["items"],item,depth+1)?{return Ok(false);}}true},
+        "array"=>{let Some(items)=value.as_array()else{return Ok(false);};if shape.get("length").is_some_and(|n|n.as_u64()!=Some(items.len()as u64)){return Ok(false);}for item in items{if !matches_shape(&shape["items"],item,depth+1)?{return Ok(false);}}true},
         "union"=>{for option in shape["options"].as_array().unwrap(){if matches_shape(option,value,depth+1)?{return Ok(true);}}false},_=>false,
     })
 }

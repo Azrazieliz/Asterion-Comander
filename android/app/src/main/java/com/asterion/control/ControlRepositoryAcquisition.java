@@ -276,14 +276,14 @@ final class ControlRepositoryAcquisition {
     }
     private static boolean admittedNativeDeclarationPath(String path){
         String lower=path.toLowerCase(java.util.Locale.ROOT);
-        return lower.endsWith(".java")||lower.endsWith(".kt")||lower.endsWith(".kts")||lower.endsWith(".py")||lower.endsWith(".rs")||lower.endsWith(".ts")||lower.endsWith(".mts");
+        return lower.endsWith(".java")||lower.endsWith(".kt")||lower.endsWith(".kts")||lower.endsWith(".py")||lower.endsWith(".rs")||lower.endsWith(".ts")||lower.endsWith(".mts")||lower.endsWith(".c")||lower.endsWith(".cpp")||lower.endsWith(".cc")||lower.endsWith(".cxx");
     }
     private static JSONObject nativeObjectiveRequest(ControlCognitiveTasks tasks,ControlCognitiveStore store,String indexId,String digest,String objective,String operation)throws Exception{
         JSONObject parent=requireObjectiveSourceSelection(tasks,store,indexId,digest,false),prior=parent.getJSONObject("request");
         boolean partial=!"indexed".equals(parent.getJSONObject("result").opt("state"));
         JSONArray refs=prior.getJSONArray("repositoryReferences");boolean source=false;
         for(int i=0;i<refs.length();i++)if(admittedNativeDeclarationPath(refs.getJSONObject(i).getString("path")))source=true;
-        if(!source)throw new IllegalArgumentException("Native original-source declaration discovery currently requires retained Java, Kotlin, Python, Rust or TypeScript source");
+        if(!source)throw new IllegalArgumentException("Native original-source declaration discovery currently requires retained Java, Kotlin, Python, Rust, TypeScript, C or C++ source");
         JSONObject request=new JSONObject();
         for(String field:new String[]{"retainedRepository","ownerRepositoryPermission","project","repositoryId","repositoryRevision","repositoryReferences","repositoryBytes","largestRepositorySourceBytes","sourceDependencies"})request.put(field,prior.get(field));
         copyDraftPins(prior,request);

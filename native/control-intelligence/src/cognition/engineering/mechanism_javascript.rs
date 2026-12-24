@@ -35,12 +35,21 @@ const M={
  truth(v){if(typeof v!=='boolean')throw new TypeError('native boolean');return v;},
  require(v,f,code){if(!M.truth(v))throw new Error('E_PREDICATE: '+code);return f();},
  integer(v){if(typeof v!=='bigint'||v<-(1n<<63n)||v>(1n<<63n)-1n)throw new TypeError('native signed integer overflow or type');return v;},
+ numeric(v){if(typeof v==='bigint')return M.integer(v);if(typeof v==='number'&&Number.isFinite(v))return v;throw new TypeError('native finite numeric operand');},
+ real(v){return Number(M.numeric(v));},
+ arithmeticOp(op,...values){const a=values.map(M.real);let r;
+  if(op==='add'){r=0;for(const x of a)r+=x;}else if(op==='mul'){r=1;for(const x of a)r*=x;}
+  else if(['sub','div','pow','atan2'].includes(op)){if(a.length!==2)throw new TypeError('native binary arithmetic arity');const [x,y]=a;if(op==='sub')r=x-y;else if(op==='div')r=x/y;else if(op==='pow')r=Math.pow(x,y);else{if(x===0&&y===0)throw new RangeError('native atan2 origin');r=Math.atan2(x,y);}}
+  else if(op==='min'||op==='max'){if(!a.length)throw new TypeError('native empty reduction');r=a[0];for(const v of a.slice(1))r=op==='min'?Math.min(r,v):Math.max(r,v);}
+  else{if(!a.length)throw new TypeError('native unary operand');const x=a[0];if(op==='neg')r=-x;else if(op==='abs')r=Math.abs(x);else if(op==='sqrt')r=Math.sqrt(x);else if(op==='sin')r=Math.sin(x);else if(op==='cos')r=Math.cos(x);else if(op==='exp')r=Math.exp(x);else if(op==='log')r=Math.log(x);else if(op==='acos'){if(a.length!==1)throw new TypeError('native acos arity');r=Math.acos(x);}else if(op==='floor')r=Math.floor(x);else if(op==='ceil')r=Math.ceil(x);else throw new TypeError('native binary64 operator');}
+  if(!Number.isFinite(r))throw new RangeError('native nonfinite arithmetic');return r;},
+
  get(v,path){if(path==='')return v;if(!path.startsWith('/'))throw new TypeError('native path');for(const encoded of path.slice(1).split('/')){const key=encoded.replaceAll('~1','/').replaceAll('~0','~');if(v===null||typeof v!=='object'||!Object.hasOwn(v,key))throw new TypeError('native path '+path);v=v[key];}return v;},
  at(v,key){if(v===null||typeof v!=='object'||!Object.hasOwn(v,key))throw new TypeError('native index');return v[key];},
  length(v){if(Array.isArray(v))return BigInt(v.length);if(typeof v==='string')return BigInt([...v].length);if(v!==null&&typeof v==='object')return BigInt(Object.keys(v).length);throw new TypeError('native extent');},
- canonical(v){if(typeof v==='bigint')return 'i:'+M.integer(v).toString();if(v===null||typeof v!=='object')return JSON.stringify(v);if(Array.isArray(v))return '['+v.map(x=>M.canonical(x)).join(',')+']';return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+M.canonical(v[k])).join(',')+'}';},
+ canonical(v){if(typeof v==='bigint')return 'i:'+M.integer(v).toString();if(typeof v==='number')return 'f:'+M.real(v).toString();if(v===null||typeof v!=='object')return JSON.stringify(v);if(Array.isArray(v))return '['+v.map(x=>M.canonical(x)).join(',')+']';return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+M.canonical(v[k])).join(',')+'}';},
  equal(a,b){return M.canonical(a)===M.canonical(b);},
- cmp(op,a,b){if(op==='eq')return M.equal(a,b);if(op==='ne')return !M.equal(a,b);if(op==='in')return M.list(b).some(v=>M.equal(v,a));let x=M.integer(a),y=M.integer(b);if(op==='lt')return x<y;if(op==='le')return x<=y;if(op==='gt')return x>y;if(op==='ge')return x>=y;throw new TypeError('native comparison');},
+ cmp(op,a,b,exact=false){if(op==='eq')return M.equal(a,b);if(op==='ne')return !M.equal(a,b);if(op==='in')return M.list(b).some(v=>M.equal(v,a));const x=M.numeric(a),y=M.numeric(b);if(!exact&&typeof x!==typeof y)throw new TypeError('native default comparison requires same numeric type');if(op==='lt')return x<y;if(op==='le')return x<=y;if(op==='gt')return x>y;if(op==='ge')return x>=y;throw new TypeError('native comparison');},
  integerOp(op,a,b){let x=M.integer(a),y=M.integer(b);if(op==='add')return M.integer(x+y);if(op==='sub')return M.integer(x-y);if(op==='mul')return M.integer(x*y);if(op==='div'||op==='rem'){if(y===0n||(op==='div'&&x===-(1n<<63n)&&y===-1n))throw new RangeError('native integer divisor');let r=op==='div'?x/y:x%y;if(op==='rem'&&r<0n)r=y<0n?r-y:r+y;return M.integer(r);}throw new TypeError('native integer operator');},
  fold(v,a,f){M.list(v).forEach((item,index)=>{a=f(item,BigInt(index),a)});return a;},
  iterate(state,maximum,condition,body){maximum=M.integer(maximum);if(maximum<0n)throw new RangeError('native iterate maximum');for(let index=0n;;index++){const active=M.truth(condition(state,index));if(!active||index===maximum)return M.rec('state',state,'iterations',index,'complete',!active);state=body(state,index);}},
@@ -52,22 +61,31 @@ const M={
 "#;
 // Strict TypeScript recursive value ABI, independent of domain vocabularies.
 const RUNTIME_TS:&str=r#"
-export type V=null|boolean|bigint|string|V[]|{[key:string]:V};
+export type V=null|boolean|bigint|number|string|V[]|{[key:string]:V};
 type Fn=(v:V,i:bigint)=>V;
 function list(v:V):V[]{if(!Array.isArray(v))throw new TypeError('native collection');return v}
 function truth(v:V):boolean{if(typeof v!=='boolean')throw new TypeError('native boolean');return v}
 function integer(v:V):bigint{if(typeof v!=='bigint'||v<-(1n<<63n)||v>(1n<<63n)-1n)throw new TypeError('native signed integer');return v}
+function numeric(v:V):bigint|number{if(typeof v==='bigint')return integer(v);if(typeof v==='number'&&Number.isFinite(v))return v;throw new TypeError('native finite numeric operand')}
+function real(v:V):number{return Number(numeric(v))}
+function arithmeticOp(op:string,...values:V[]):number{const a=values.map(real);let r:number;
+ if(op==='add'){r=0;for(const x of a)r+=x}else if(op==='mul'){r=1;for(const x of a)r*=x}
+ else if(['sub','div','pow','atan2'].includes(op)){if(a.length!==2)throw new TypeError('native binary arithmetic arity');const[x,y]=a;if(op==='sub')r=x-y;else if(op==='div')r=x/y;else if(op==='pow')r=Math.pow(x,y);else{if(x===0&&y===0)throw new RangeError('native atan2 origin');r=Math.atan2(x,y)}}
+ else if(op==='min'||op==='max'){if(!a.length)throw new TypeError('native empty reduction');r=a[0];for(const v of a.slice(1))r=op==='min'?Math.min(r,v):Math.max(r,v)}
+ else{if(!a.length)throw new TypeError('native unary operand');const x=a[0];if(op==='neg')r=-x;else if(op==='abs')r=Math.abs(x);else if(op==='sqrt')r=Math.sqrt(x);else if(op==='sin')r=Math.sin(x);else if(op==='cos')r=Math.cos(x);else if(op==='exp')r=Math.exp(x);else if(op==='log')r=Math.log(x);else if(op==='acos'){if(a.length!==1)throw new TypeError('native acos arity');r=Math.acos(x)}else if(op==='floor')r=Math.floor(x);else if(op==='ceil')r=Math.ceil(x);else throw new TypeError('native binary64 operator')}
+ if(!Number.isFinite(r))throw new RangeError('native nonfinite arithmetic');return r}
+
 function at(v:V,k:V):V{if(v===null||typeof v!=='object')throw new TypeError('native index');if(Array.isArray(v)){const i=typeof k==='bigint'?k:typeof k==='string'&&/^(0|[1-9][0-9]*)$/.test(k)?BigInt(k):-1n;if(i<0n||i>=BigInt(v.length))throw new TypeError('native index');return v[Number(i)]}if(typeof k!=='string'||!Object.hasOwn(v,k))throw new TypeError('native key');return v[k]}
-function canonical(v:V):string{if(typeof v==='bigint')return 'i:'+integer(v);if(v===null||typeof v!=='object')return JSON.stringify(v);if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}'}
+function canonical(v:V):string{if(typeof v==='bigint')return 'i:'+integer(v);if(typeof v==='number')return 'f:'+real(v).toString();if(v===null||typeof v!=='object')return JSON.stringify(v);if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}'}
 const M={
  arr:(...v:V[]):V=>v,
  rec:(...pairs:V[]):V=>{const out:{[k:string]:V}=Object.create(null);for(let i=0;i<pairs.length;i+=2){const k=pairs[i];if(typeof k!=='string')throw new TypeError('native key');out[k]=pairs[i+1]}return out},
- list,truth,integer,at,canonical,
+ list,truth,integer,at,canonical,arithmeticOp,
  require(v:V,f:()=>V,code:string):V{if(!truth(v))throw new Error('E_PREDICATE: '+code);return f()},
  get(v:V,path:string):V{if(path==='')return v;if(!path.startsWith('/'))throw new TypeError('native path');for(const key of path.slice(1).split('/'))v=at(v,key.replaceAll('~1','/').replaceAll('~0','~'));return v},
  length(v:V):V{if(Array.isArray(v))return BigInt(v.length);if(typeof v==='string')return BigInt([...v].length);if(v!==null&&typeof v==='object')return BigInt(Object.keys(v).length);throw new TypeError('native extent')},
  equal(a:V,b:V):boolean{return canonical(a)===canonical(b)},
- cmp(op:string,a:V,b:V):V{if(op==='eq')return M.equal(a,b);if(op==='ne')return !M.equal(a,b);if(op==='in')return list(b).some(v=>M.equal(v,a));const x=integer(a),y=integer(b);if(op==='lt')return x<y;if(op==='le')return x<=y;if(op==='gt')return x>y;if(op==='ge')return x>=y;throw new TypeError('native comparison')},
+ cmp(op:string,a:V,b:V,exact:boolean=false):V{if(op==='eq')return M.equal(a,b);if(op==='ne')return !M.equal(a,b);if(op==='in')return list(b).some(v=>M.equal(v,a));const x=numeric(a),y=numeric(b);if(!exact&&typeof x!==typeof y)throw new TypeError('native default comparison requires same numeric type');if(op==='lt')return x<y;if(op==='le')return x<=y;if(op==='gt')return x>y;if(op==='ge')return x>=y;throw new TypeError('native comparison')},
  integerOp(op:string,a:V,b:V):V{const x=integer(a),y=integer(b);if(op==='add')return integer(x+y);if(op==='sub')return integer(x-y);if(op==='mul')return integer(x*y);if(op==='div'||op==='rem'){if(y===0n||(op==='div'&&x===-(1n<<63n)&&y===-1n))throw new RangeError('native integer divisor');let r=op==='div'?x/y:x%y;if(op==='rem'&&r<0n)r=y<0n?r-y:r+y;return integer(r)}throw new TypeError('native integer operator')},
  fold(v:V,a:V,f:(item:V,index:bigint,acc:V)=>V):V{list(v).forEach((item,index)=>{a=f(item,BigInt(index),a)});return a},
  iterate(state:V,maximum:V,condition:(s:V,i:bigint)=>V,body:(s:V,i:bigint)=>V):V{const max=integer(maximum);if(max<0n)throw new RangeError('native iterate maximum');for(let index=0n;;index++){const active=truth(condition(state,index));if(!active||index===max)return M.rec('state',state,'iterations',index,'complete',!active);state=body(state,index)}},
@@ -79,7 +97,7 @@ const M={
 };
 "#;
 fn exact_literal(v:&Value)->Result<String,String>{Ok(match v{
- Value::Number(n)=>format!("{}n",n.as_i64().ok_or("E_TYPE: JavaScript signed integer source literal")?),
+ Value::Number(n)=>if let Some(v)=n.as_i64(){format!("{v}n")}else if n.is_f64(){let _=n.as_f64().filter(|v|v.is_finite()).ok_or("E_TYPE: JavaScript finite binary64 literal")?;n.to_string()}else{return Err("E_TYPE: JavaScript signed integer source literal".into())},
  Value::Array(a)=>format!("M.arr({})",a.iter().map(exact_literal).collect::<Result<Vec<_>,_>>()?.join(",")),
  Value::Object(o)=>format!("M.rec({})",o.iter().map(|(k,x)|Ok(format!("{},{}",quoted(k),exact_literal(x)?))).collect::<Result<Vec<_>,String>>()?.join(",")),
  _=>v.to_string()
@@ -104,7 +122,9 @@ impl Emitter{
    "record"=>{let fields=node["fields"].as_object().ok_or("E_TYPE: JavaScript record fields")?;let args=fields.iter().map(|(k,v)|Ok(format!("{},{}",quoted(k),self.expression(v,env,d)?))).collect::<Result<Vec<_>,String>>()?;format!("M.rec({})",args.join(","))},
    "if"=>format!("(M.truth({})?({}):({}))",self.expression(&node["condition"],env,d)?,self.expression(&node["then"],env,d)?,self.expression(&node["else"],env,d)?),
    "assert"=>{let code=match node.get("code"){None=>"required owned constraint",Some(v)=>v.as_str().ok_or("E_TYPE: JavaScript owned predicate identifier")?};format!("M.require({},()=>({}),{})",self.expression(&node["condition"],env,d)?,self.expression(&node["value"],env,d)?,quoted(code))},
-   "compare"|"integer"=>{let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: JavaScript binary operands")?;format!("M.{}({},{},{})",if op=="compare"{"cmp"}else{"integerOp"},quoted(node["operator"].as_str().ok_or("E_TYPE: JavaScript binary operator")?),self.expression(&args[0],env,d)?,self.expression(&args[1],env,d)?)},
+   "arithmetic"=>{if !self.exact_i64{return Err("E_UNSUPPORTED: binary64 source requires distinct exact-integer JS ABI".into());}let operator=node["operator"].as_str().ok_or("E_TYPE: JS binary64 operator")?;if !matches!(operator,"add"|"mul"|"sub"|"div"|"pow"|"min"|"max"|"neg"|"abs"|"sqrt"|"sin"|"cos"|"exp"|"log"|"acos"|"atan2"|"floor"|"ceil"){return Err("E_UNSUPPORTED: JS binary64 operator".into());}let args=node["args"].as_array().ok_or("E_TYPE: JS binary64 operands")?.iter().map(|v|self.expression(v,env,d)).collect::<Result<Vec<_>,_>>()?;format!("M.arithmeticOp({}{})",quoted(operator),if args.is_empty(){String::new()}else{format!(",{}",args.join(","))})},
+   "integer"=>{let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: JavaScript integer operands")?;format!("M.integerOp({},{},{})",quoted(node["operator"].as_str().ok_or("E_TYPE: JavaScript integer operator")?),self.expression(&args[0],env,d)?,self.expression(&args[1],env,d)?)},
+   "compare"=>{let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: JavaScript comparison operands")?;let operator=node["operator"].as_str().ok_or("E_TYPE: JavaScript comparator")?;let exact=match node.get("numeric"){None=>false,Some(_) if matches!(operator,"eq"|"ne"|"in")=>false,Some(v) if v=="exact-real"&&self.exact_i64=>true,_=>return Err("E_UNSUPPORTED: explicit JS numeric comparison policy".into())};format!("M.cmp({},{},{})",quoted(operator),self.expression(&args[0],env,d)?,format!("{}{}",self.expression(&args[1],env,d)?,if self.exact_i64{if exact{",true"}else{",false"}}else{""}))},
    "and"|"or"=>{let terms=node["items"].as_array().ok_or("E_TYPE: JavaScript boolean operands")?.iter().map(|v|Ok(format!("M.truth({})",self.expression(v,env,d)?))).collect::<Result<Vec<_>,String>>()?;if terms.is_empty(){(op=="and").to_string()}else{format!("({})",terms.join(if op=="and"{"&&"}else{"||"}))}},
    "not"=>format!("(!M.truth({}))",self.expression(&node["value"],env,d)?),
    "let"=>{let mut local=env.clone();let mut body=String::new();for row in node["bindings"].as_array().ok_or("E_TYPE: JavaScript lexical block")?{let value=self.expression(&row["value"],&local,d)?;let name=self.fresh();body.push_str(&format!("const {name}={value};"));local.insert(row["name"].as_str().ok_or("E_TYPE: lexical symbol")?.into(),name);}

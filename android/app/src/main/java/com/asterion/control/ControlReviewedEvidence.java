@@ -423,8 +423,13 @@ final class ControlReviewedEvidence {
         JSONObject graph=result.getJSONObject("temporalContinuity");JSONArray facts=new JSONArray(),tracks=graph.getJSONArray("tracks");
         recordingFact(facts,root,"decoded-frame-count","recording_decoded_frame_count",new JSONArray().put(root).put(result.getLong("actualDecodedOriginalFrameCount")),false);
         recordingFact(facts,root,"continuous-track-count","recording_supported_continuity_count",new JSONArray().put(root).put(graph.getInt("multiPairTrackCount")),false);
-        for(int i=0;i<tracks.length();i++){JSONObject track=tracks.getJSONObject(i);String id=root+":trajectory:"+track.getInt("trackIndex");
-            recordingFact(facts,root,id,"recording_visual_trajectory_hypothesis",new JSONArray().put(root).put(id).put(track.getLong("firstOrdinal")).put(track.getLong("lastOrdinal")).put(track.getInt("sourcePairCount")).put(track.getInt("observedDirectionReversals")).put(track.getJSONArray("normalizedResidualDisplacement").getDouble(0)).put(track.getJSONArray("normalizedResidualDisplacement").getDouble(1)),true);}
+        JSONArray timestamps=result.getJSONArray("originalPresentationTimeUs");
+        for(int i=0;i<tracks.length();i++){JSONObject track=tracks.getJSONObject(i);String id=root+":trajectory:"+track.getLong("trackIndex");
+            long first=track.getLong("firstOrdinal"),last=track.getLong("lastOrdinal");
+            recordingFact(facts,root,id,"recording_visual_trajectory_hypothesis",new JSONArray().put(root).put(id).put(first).put(last).put(track.getLong("sourcePairCount")).put(track.getLong("observedDirectionReversals")).put(track.getJSONArray("normalizedResidualDisplacement").getDouble(0)).put(track.getJSONArray("normalizedResidualDisplacement").getDouble(1)),true);
+            if(first>=0&&last>=first&&last<timestamps.length())
+                recordingFact(facts,root,id+":time","recording_trajectory_presentation_interval",new JSONArray().put(root).put(id).put(timestamps.getLong((int)first)).put(timestamps.getLong((int)last)),true);
+        }
         sources.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",original).put("sourceSha256",sha(description)).put("kind","local-video-measurement").put("text",description).put("facts",facts));
         imageSummary=description;imageEvidence="Original video SHA-256 "+original+"; decoded frame count "+result.getLong("actualDecodedOriginalFrameCount")+".";
     }

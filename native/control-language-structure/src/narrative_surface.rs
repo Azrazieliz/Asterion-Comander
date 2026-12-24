@@ -11,7 +11,7 @@ fn verify(graph:&Value,text:&str,actor:&str,verb:&str,object:Option<&str>,case:O
  let(a,ap,aa)=nominal(nodes,subject?,&excluded,text)?;if a!=actor{return None;}covered.extend(aa);let mut object_span=Value::Null;
  if let Some(expected)=object{let theme=theme?;if let Some(prep)=case{let markers=nodes.iter().filter(|n|n["head"].as_u64()==Some(theme)&&n["relation"]=="case"&&n["surface"]==prep&&n["partOfSpeech"]=="ADP").collect::<Vec<_>>();let [marker]=markers.as_slice()else{return None;};let id=marker["id"].as_u64()?;excluded.insert(id);covered.insert(id);case_span=marker["byteSpan"].clone();}let(b,bp,bb)=nominal(nodes,theme,&excluded,text)?;if b!=expected{return None;}covered.extend(bb);object_span=bp;}else if theme.is_some(){return None;}
  if nodes.iter().any(|n|n["id"].as_u64().is_none_or(|i|!covered.contains(&i))){return None;}Some(json!({"subjectSpan":ap,"predicateSpan":root["byteSpan"],"objectSpan":object_span,"caseMarkerSpan":case_span,"completeGeneratedRoleCoverage":true,"nativeReparsedDependencyGraph":graph}))}
-fn forms(profile:&Value,lemma:&str,tense:&str,singular:bool)->Vec<Value>{
+pub(crate) fn forms(profile:&Value,lemma:&str,tense:&str,singular:bool)->Vec<Value>{
  let eligible=|r:&Value|r["tense"]==tense&&r["mood"]=="Ind"&&(tense=="Past"||r["person"]=="3"&&r["number"]==if singular{"Sing"}else{"Plur"});
  let mut rows=profile["finiteVerbForms"][lemma].as_array().into_iter().flatten().filter(|r|eligible(r)).cloned().collect::<Vec<_>>();
  rows.sort_by(|a,b|b["observations"].as_u64().cmp(&a["observations"].as_u64()).then(a["surface"].as_str().cmp(&b["surface"].as_str())));rows.dedup_by(|a,b|a["surface"]==b["surface"]);

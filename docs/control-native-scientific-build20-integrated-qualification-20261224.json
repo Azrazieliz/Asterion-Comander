@@ -1,0 +1,392 @@
+{
+  "qualificationRoute": "exact pinned Build20 locked host-only native source and independent external/original source evaluation",
+  "actualBuildReceipt": {
+    "schema": "asterion.control.exact-host-resource-bounded-build/1",
+    "hostOnly": true,
+    "nativeInputsSha256": "fec9634c6c733ed72d3ae205375ec79d472d7bdd12393e9b0ff832224e2af8ce",
+    "sourceDirtyAtBuild": "true",
+    "sourceIdentityPin": "false",
+    "lockedCargoCommandLogSha256": "30bdd1bb391707e50a408e9f67f9116e109305db0f6e93801d2e2cbef12fb1a5",
+    "lockedDependencies": {
+      "asterion_store": {
+        "sha256": "28a34f8c021927cd9c2c19bea033649d2ab8659116916ebb8644d67ad61e88d9",
+        "bytes": 499615874
+      },
+      "control_language_structure": {
+        "sha256": "3c339ea5b036cb99e1bc34eead9a85dc26a36eeb7245aecdbad7d79dd9eb960f",
+        "bytes": 230717114
+      },
+      "ed25519_dalek": {
+        "sha256": "56d722a735cd257ab0f0d7e72f0a76cdd27035930ad45ea39995098c7202a56f",
+        "bytes": 322344
+      },
+      "fs2": {
+        "sha256": "eacaa739195ceefab6af061d301c7ad52721bf9f1631a77fed7caf3513a7eb7c",
+        "bytes": 73004
+      },
+      "getrandom": {
+        "sha256": "d5e314b862882590e8b929dae8aacedf9bfab6d12363d471d83c2f32c88e5ebc",
+        "bytes": 142376
+      },
+      "jni": {
+        "sha256": "32900db0a3c9ac8c21d485de7a451feb72e7af8a89ee9455495b8ad28a476cd2",
+        "bytes": 4960022
+      },
+      "num_bigint": {
+        "sha256": "70dee0d633c2fa70fa245fabedb3134de5ae7cc05aa146f36c4039960296ec44",
+        "bytes": 3174584
+      },
+      "num_rational": {
+        "sha256": "936c288007d0b94d2d23a896e37665d46f7b171ffb8e21434930f4bc04914d6a",
+        "bytes": 1100290
+      },
+      "num_traits": {
+        "sha256": "db4d50192823908fd57982aa5a06fc33b6973622f11f863193172b70835e71e6",
+        "bytes": 1898054
+      },
+      "proc_macro2": {
+        "sha256": "61422e81c1a37f104e279b0c5ee946dd646c46b253e0d84efc0c635290d17c21",
+        "bytes": 1643294
+      },
+      "quote": {
+        "sha256": "c0f98f97f8882f7d5e48f053b707c01d6bd88d2744c059372283ac8c5f53ba9b",
+        "bytes": 521248
+      },
+      "rustpython_parser": {
+        "sha256": "53218bdeff3ccf6e0536b59786870d01fa31a66bd55fc0395df84ddeb6622ae3",
+        "bytes": 10328006
+      },
+      "serde": {
+        "sha256": "c0711d91e3d64df180e5b4ba84fbc1fa401268f54f94f65679ed821cafb52902",
+        "bytes": 956274
+      },
+      "serde_json": {
+        "sha256": "135737774b04209da7acbe4b110ca8217ffa977dc563120b8d00aad0372e5252",
+        "bytes": 3455618
+      },
+      "sha2": {
+        "sha256": "58c4e85ee91b2fed3668bb8ff947f949030cfdbac11f30f68f96503d0bcc169c",
+        "bytes": 1009722
+      },
+      "syn": {
+        "sha256": "aa9ed71b9f2e4ca9ad66d5f8e68270c03cfbb05a40f72408f9a65ff9e14277cd",
+        "bytes": 9269926
+      },
+      "tempfile": {
+        "sha256": "8d8250d4394bba985b2adf83e34aa5d80ea53a1eb607e90a5b2609d1360a89f4",
+        "bytes": 735266
+      },
+      "unicode_normalization": {
+        "sha256": "e618a3ad9c58ab824de677755bf381a7d6fcde780b57bc7472ba562c98a75c47",
+        "bytes": 1956348
+      },
+      "zip": {
+        "sha256": "4aba3d27097ba5de8a42a5f84f115205df15a67e1d741c647074d9b4e45260e4",
+        "bytes": 1986876
+      }
+    },
+    "nativeLibrarySha256": "56687cff0c8e5fe2ce8b592ef7dbe5567f4e14dcefa136411e74c0d5a8505655",
+    "nativeKernelSha256": "eeae492af26cc502e3b51d95e98caf7081532ea2880973e14394708887506287",
+    "nativeKernelBytes": 477893464,
+    "incremental": false,
+    "codegenUnits": 8,
+    "cpuAffinityCount": 2,
+    "physicalAndroidExecuted": false,
+    "externalModel": false
+  },
+  "sourceSha256": {
+    "science_invariant_discovery.rs": "4590bd9a7450175c3fc671e2826a458d39e036c004125c590cddae642893f995",
+    "science.rs": "2d5fdcf045533e52bf56ae184b988b161f24f7fde6f28c5d655ef32ec426ce5a",
+    "science_skill_candidate.rs": "8c7c601653339b3b1fdfb463cc2677e203bbc6ad1b906e4b15c73ce9b84ac7b4",
+    "science_exact_interval.rs": "6a87a24b8fe3faa4c2d1d3702729a459ca161725d11c343a1c686216e7d6acb1",
+    "science_derivative.rs": "1dee7dbb51d1e3ae7dc34cf8402f1e99a9a7f70c688cb216e5d6ff83e61ded44",
+    "science_exact_algebra.rs": "24e60985a8cc7bf0403e3a59617de26c964900031532453fe205e871e6b848f6",
+    "science_dynamics_discovery.rs": "32e22eaeb143d93e3e6af6bede668c8f2797a1e188ff9e435f076b0a0a006d49",
+    "science_feature_pair_screen.rs": "c0440e460f291aef85393dde8a32d1ad3aa303315392eb6e0a3b8fb1c8337c8c",
+    "science_inverse_design.rs": "f28f5066a6831da17055e071085cfef7c9547c275de1e685fe6d2f8598f406fc",
+    "science_discovery.rs": "e453f73cd0860b1caf85054841306e5d10a0d51ab03331b88695c34bb797fab7",
+    "mechanism_java.rs": "d9a81fd65f72ea3104cf57dce67862a6c612d1b05cc521494bd28834fa9716b1",
+    "source_backends.rs": "3848b2eb3c911c6fea724a0d4f912bed13619b04f5e8d10f7c1c40ff2b75e9d2",
+    "mechanism_javascript.rs": "40bc263cdeff4a26997ab90c6cf09961933cc5ffe82c172526bbd2c9da11d401",
+    "python_backend.rs": "7272bc0001ddc8ca43ae594ff25701ebe92e670ebe1f64afc61079efc45c1aac"
+  },
+  "static": {
+    "actualIndependentSyntheticScientificDomains": 2,
+    "actualOriginalModelFormulasAndExperimentCandidatesNotProvided": true,
+    "actualNativeModelSourceExecuted": true,
+    "actualIndependentOriginalConstructionSourceSeparation": true,
+    "actualModelParameterUncertaintyAndUnitsDerived": true,
+    "actualDiscriminatingExperimentProposedThenIndependentlySimulated": true,
+    "actualIndependentEvidenceUpdatedNativePosterior": true,
+    "actualIndependentHeldoutPredictionCases": 24,
+    "actualConstructionAssessmentOverlapRejected": true,
+    "physicalExperimentExecuted": false,
+    "causalClaim": false,
+    "generalScientificCompetenceQualified": false,
+    "externalEffectsAuthorized": false,
+    "domains": [
+      {
+        "objective": "Discover an executable radiometric response model from the original observations and propose a discriminating measurement.",
+        "actualModelStructuresEvaluated": 4275,
+        "independentHeldoutCount": 12,
+        "freshIndependentPredictionRmse": 0.007487217012943567,
+        "measurementSigma": 0.04
+      },
+      {
+        "objective": "Discover an executable interacting process-response law from the original independently observed numerical evidence and derive the next informative experimental condition.",
+        "actualModelStructuresEvaluated": 4277,
+        "independentHeldoutCount": 12,
+        "freshIndependentPredictionRmse": 0.005117980201081006,
+        "measurementSigma": 0.06
+      }
+    ]
+  },
+  "dynamics": {
+    "actualIndependentSyntheticDynamicSystems": 2,
+    "actualOriginalDifferentialEquationsAndDerivativeObservationsNotSupplied": true,
+    "actualNativeCoupledVectorFieldConstructionAndSimulation": true,
+    "actualIndependentTrajectorySourceSeparation": true,
+    "actualCalculusLocalDerivativeAndAdaptiveIntegration": true,
+    "actualNativeStepHalvingSensitivityMeasured": true,
+    "actualIndependentExternalTrajectoryPrediction": true,
+    "actualOverlapRejected": true,
+    "physicalExperimentExecuted": false,
+    "causalClaim": false,
+    "generalScientificCompetenceQualified": false,
+    "externalEffectsAuthorized": false,
+    "domains": [
+      {
+        "objective": "Discover coupled differential laws underlying an original experimentally observed displacement and velocity process; produce an executable simulator and propose a discriminating initial condition.",
+        "actualStructuresEvaluated": 5269,
+        "freshIndependentTrajectoryRmse": 0.0006226882065433633,
+        "maximumActualStepHalvingDifference": 6.136544644652631e-07
+      },
+      {
+        "objective": "Discover a coupled mass-exchange differential system from original time-series observations, generate its executable model and independently propose the next informative experiment.",
+        "actualStructuresEvaluated": 10450,
+        "freshIndependentTrajectoryRmse": 0.00026054115306454415,
+        "maximumActualStepHalvingDifference": 1.4980543938669655e-07
+      }
+    ],
+    "earlierB19MassExchangeFailureCorrectedWithoutChangingObjectiveOrIndependentTest": true,
+    "earlierB19WorstHeldoutRmse": 0.034324987089493504
+  },
+  "conservation": {
+    "actualUnknownWeightedConservationLawDiscovered": true,
+    "actualOriginalEquationsAndConservationCoefficientsNotProvided": true,
+    "actualDimensionCompatibleConservationSupportedAcrossTrajectorySources": true,
+    "actualConstrainedNativeVectorFieldSelectedByWholeTrajectoryEvidence": true,
+    "actualFreshIndependentModelPredictionRmse": 0.0001189362314180336,
+    "actualUnconstrainedInvariantDrift": 0.0016879465362658053,
+    "actualConstrainedInvariantDrift": 2.6645352591003757e-15,
+    "physicalExperimentExecuted": false,
+    "causalClaim": false,
+    "externalEffectsAuthorized": false,
+    "actualDiscoveredInvariant": {
+      "dimensionallyCompatibleStateTerms": true,
+      "physicalConservationProven": false,
+      "projectionMethod": "orthogonal nullspace projection of candidate conserved linear state combinations",
+      "sourceConsistentConservationCandidates": [
+        {
+          "constructionTrajectoryResiduals": [
+            {
+              "maximumAbsoluteDrift": 0.0028739399360473428,
+              "normalizedMeanSquaredDrift": 0.08182813369874326,
+              "sourceRoot": "independent-synthetic-conservation-trajectory:1dcc2792fe657c32f917b0b81690c11a0f57771079d01565ccc7e5a7d3608e47"
+            },
+            {
+              "maximumAbsoluteDrift": 0.002881778144908642,
+              "normalizedMeanSquaredDrift": 0.0621702440116937,
+              "sourceRoot": "independent-synthetic-conservation-trajectory:907bc04016ed6d968949193e72a68b41553043bad89bc0101de5eee7da144236"
+            },
+            {
+              "maximumAbsoluteDrift": 0.002875102303685706,
+              "normalizedMeanSquaredDrift": 0.10757333259240416,
+              "sourceRoot": "independent-synthetic-conservation-trajectory:647732ec825ef944ebac0302ee0ff276cddd0dc024aa0fb45dd10d4158ac6a6a"
+            },
+            {
+              "maximumAbsoluteDrift": 0.002352439178464394,
+              "normalizedMeanSquaredDrift": 0.06847859300404362,
+              "sourceRoot": "independent-synthetic-conservation-trajectory:c500864b283381afc9fa156e5b6d54a29bb0c14a574b3528ad7188525ac812f6"
+            },
+            {
+              "maximumAbsoluteDrift": 0.003145880964337877,
+              "normalizedMeanSquaredDrift": 0.1326888733638471,
+              "sourceRoot": "independent-synthetic-conservation-trajectory:8dcc506acf3ac4f85b9888b5b12c432bf148cbf3820efb25796944116d8f4a7c"
+            },
+            {
+              "maximumAbsoluteDrift": 0.0034503694180072486,
+              "normalizedMeanSquaredDrift": 0.11239148089042095,
+              "sourceRoot": "independent-synthetic-conservation-trajectory:fc6e42ce20c4f76389ac4fc66cd840692ebe4545b15f419721ac5a6b683b74c9"
+            }
+          ],
+          "heldConstructionTrajectoryResiduals": [
+            {
+              "maximumAbsoluteDrift": 0.003983102106580816,
+              "normalizedMeanSquaredDrift": 0.31626477863234886,
+              "sourceRoot": "independent-synthetic-conservation-trajectory:ad3a55e9d39bb67fa24c21b4a43106d223d10860a78b7fb92ce26ceaf54928e0"
+            }
+          ],
+          "terms": [
+            {
+              "coefficient": 2,
+              "dimensions": {
+                "mass": 1
+              },
+              "state": "left"
+            },
+            {
+              "coefficient": 3,
+              "dimensions": {
+                "mass": 1
+              },
+              "state": "right"
+            }
+          ]
+        }
+      ],
+      "trajectoryDisjointSupport": true
+    }
+  },
+  "inverse": {
+    "actualIndependentOriginalBenignModelSources": 2,
+    "actualOriginalSolverAndJacobianNotSupplied": true,
+    "actualNativeEmittedProjectedGaussNewtonSourceExecuted": true,
+    "actualNativeSourceQualificationObjectives": 4,
+    "actualLocalRankDeficiencyReportedWithoutUniqueSolutionClaim": true,
+    "actualOriginalModelReplayVerified": true,
+    "globalOptimalityClaimed": false,
+    "physicalExperimentExecuted": false,
+    "externalEffectsAuthorized": false,
+    "independentFreshTargetCases": [
+      {
+        "independentlySpecifiedTargets": [
+          2.08,
+          4.120000000000001
+        ],
+        "actualNativeSolverResult": {
+          "actualModelPrediction": {
+            "drying": 4.119999999962951,
+            "finish": 2.080000000369678
+          },
+          "candidateInput": {
+            "curing": 1.5999999999204608,
+            "mixture": 1.200000000167289
+          },
+          "iterations": 5,
+          "terminatedBeforeIterationBound": true,
+          "weightedSquaredResidual": 1.3803460181673597e-19,
+          "withinTargetTolerance": true
+        },
+        "independentSourceLawPrediction": [
+          2.080000000369678,
+          4.119999999962951
+        ]
+      },
+      {
+        "independentlySpecifiedTargets": [
+          0.85,
+          1.72
+        ],
+        "actualNativeSolverResult": {
+          "actualModelPrediction": {
+            "drying": 1.719999999894021,
+            "finish": 0.8500000003362154
+          },
+          "candidateInput": {
+            "curing": 0.8999999997072747,
+            "mixture": 0.7000000003237896
+          },
+          "iterations": 5,
+          "terminatedBeforeIterationBound": true,
+          "weightedSquaredResidual": 1.2427233685959327e-19,
+          "withinTargetTolerance": true
+        },
+        "independentSourceLawPrediction": [
+          0.8500000003362154,
+          1.719999999894021
+        ]
+      },
+      {
+        "independentlySpecifiedTargets": [
+          100.0,
+          100.0
+        ],
+        "actualNativeSolverResult": {
+          "actualModelPrediction": {
+            "drying": 6.6,
+            "finish": 4.8
+          },
+          "candidateInput": {
+            "curing": 2.0,
+            "mixture": 2.0
+          },
+          "iterations": 21,
+          "terminatedBeforeIterationBound": true,
+          "weightedSquaredResidual": 17786.600000000002,
+          "withinTargetTolerance": false
+        },
+        "independentSourceLawPrediction": [
+          4.8,
+          6.6
+        ]
+      }
+    ]
+  },
+  "interval": {
+    "actualIndependentBoundedMathematicalObjectives": 6,
+    "actualExactRationalSubdivisionProof": true,
+    "actualIndependentlyVerifiedCompletePartitionLeaves": 8,
+    "actualExactWitnessAndSeparateNativeExecution": true,
+    "actualLiveSingularDomainRemainedUnresolved": true,
+    "actualOriginalEagerUndefinedSourcePreserved": true,
+    "actualResourceExhaustionRemainedUnresolved": true,
+    "actualOwnedCallablePiecewiseProof": true,
+    "binary64GlobalProofClaimed": false,
+    "physicalExperimentExecuted": false,
+    "externalEffectsAuthorized": false
+  },
+  "derivative": {
+    "actualOwnedNativeSourceCalculusModels": 3,
+    "actualSourceCallableAndRecordDerivative": true,
+    "actualChainProductQuotientAndVariablePowerRules": true,
+    "actualDifferentialDomainRejection": true,
+    "actualVariableDependentBranchRejected": true,
+    "actualFreshIndependentAnalyticGradientCases": 24,
+    "actualSymbolicDerivativeOfDiscoveredDynamicVectorField": true,
+    "globalMathematicalProofClaimed": false,
+    "externalEffectsAuthorized": false
+  },
+  "retention": {
+    "actualScientificSourceProgramsReplayed": 3,
+    "actualStaticModelIndependentMeasurementSources": 13,
+    "actualDynamicIndependentTrajectorySources": 2,
+    "actualSymbolicPriorPerturbationChecksRetained": 6,
+    "actualTamperedOriginalModelRejected": true,
+    "actualConstructionMeasurementOverlapRejected": true,
+    "actualBadPredictiveModelAdmissionRejected": true,
+    "predictionReplayEstablishesMeasuredObservation": false,
+    "physicalExperimentExecuted": false,
+    "globalScientificTruthClaimed": false,
+    "externalEffectsAuthorized": false
+  },
+  "binary64Backends": {
+    "actualGenericNativeBinary64ArithmeticAcrossTargets": true,
+    "actualExactTypedEqualityAndMembershipPreserved": true,
+    "actualDefaultMixedComparisonRejectedAndExplicitExactRealSupported": true,
+    "actualExactIntegerDivisionAndRemainderRetained": true,
+    "actualInvalidNonfiniteOperationsRejected": true,
+    "actualPythonJavaJavaScriptExecution": true,
+    "actualTypeScriptParsedStrippedAndExecuted": true,
+    "typescriptStandaloneTypecheckerAvailable": false,
+    "actualScientificSimulatorAndDerivativeSourcesExecuted": true,
+    "actualIndependentNativeParityCases": 18,
+    "externalEffectsAuthorized": false,
+    "actualGeneratedInverseSourceParityCases": 2,
+    "typescriptExecutionScope": "actual Node TypeScript parser/strip transform and execution, no standalone TypeScript compiler typecheck"
+  },
+  "physicalAndroidExecuted": false,
+  "physicalExperimentExecuted": false,
+  "globalScientificCompetenceQualified": false,
+  "externalEffectsAuthorized": false
+}

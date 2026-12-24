@@ -1,0 +1,20 @@
+{
+  "actualQualifiedOwnSourceDigest": "8c646a482783b91ee1e9924812c269d142cc034f933252cd3e1abe554ee8a9f0",
+  "actualOriginalSourceQualificationReplayed": true,
+  "actualIndependentPortableExecutableReplays": 225,
+  "actualSandboxWasmExecution": true,
+  "exactExistingAuthoritativeEmitterBytes": true,
+  "actualWasmBodySha256": "43a7c0ba561255a938fc862bc54278537eb24f4e29d8136948fd7cf859228be4",
+  "actualFreshJVMUsesEncryptedQualifiedSource": true,
+  "signedPackageActuallyConstructed": false,
+  "signingAuthorityUsed": false,
+  "productionKernelActivated": false,
+  "schema": "asterion.control.native-qualified-source-portable-executable-assessment/1",
+  "actualNativeBuild": "build20-direct-host",
+  "actualOriginatedFromAutonomouslyDiagnosedControlSourceProof": "docs/control-native-autonomous-own-source-diagnosis-assessment-20261224.json",
+  "actualPriorEncryptedSourceComponentQualification": "docs/control-native-source-successor-host-assessment-20261224.json",
+  "actualPortableResultSha256": "192f2b56fea3dfee5ff459502e523abae1e212069adffbf7bc367a47411d02fe",
+  "actualNativeOwnedWasmBodyCandidateConstructed": true,
+  "actualAuthoritativeOwnerSigningMaterializerStillRequired": true,
+  "verificationHarness": "tests/transfer_learning_actual/source_portable_host.py"
+}

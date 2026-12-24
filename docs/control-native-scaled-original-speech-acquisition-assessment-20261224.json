@@ -1,0 +1,104 @@
+{
+  "schema": "asterion.control.scaled-original-native-acoustic-acquisition/1",
+  "originalSource": "https://openslr.org/31/",
+  "license": "CC BY 4.0",
+  "actualFitRecordingCount": 1438,
+  "actualFitSpeakerCount": 26,
+  "actualFitBookCount": 26,
+  "actualOriginalFitSeconds": 18118.3848125,
+  "originalFitRefused": 0,
+  "calibrationAndEvaluationSourceGroupsExactlyUnchanged": true,
+  "originalFinalEvaluationOpened": false,
+  "originalSourceReceiptSha256": "27b8f34af8d97384a8a2c70098861be57abf97ef84857f589adce5030e239994",
+  "actualNativeFitPlanSha256": "89a20c0f3cb201de89eef516ee1ad0355092325c4affaf93e2c266c6ea906b32",
+  "originalAudioLosslesslyDecoded": true,
+  "archiveBackedOriginalFlac": true,
+  "nativeHostBuildReceipt": {
+    "schema": "asterion.control.exact-native-acoustic-host-compile/1",
+    "sourceRevision": "8f70a2463492deb2537ca8bf4734882e1c036b76",
+    "sourceTree": "cff6b8d53048e6435fee7605cb53094373c9de72",
+    "sharedTree": "d6f0750ab2bce76eb79164f6f799741a6454d226",
+    "nativeInputsSha256": "9baa96b93beef214776bca6500aba5c183e19799a0687357d5f7cdb9a62a5fab",
+    "explicitSourceIdentityPin": true,
+    "officialBuildRsOutputSha256": "c43fd7d888e2e408ae734feab00d7828595ae6a0c6138c0999a8093cab553bf4",
+    "lockedReusableDependencies": {
+      "asterion_store": {
+        "sha256": "28a34f8c021927cd9c2c19bea033649d2ab8659116916ebb8644d67ad61e88d9",
+        "bytes": 499615874
+      },
+      "serde": {
+        "sha256": "c0711d91e3d64df180e5b4ba84fbc1fa401268f54f94f65679ed821cafb52902",
+        "bytes": 956274
+      },
+      "serde_json": {
+        "sha256": "135737774b04209da7acbe4b110ca8217ffa977dc563120b8d00aad0372e5252",
+        "bytes": 3455618
+      },
+      "sha2": {
+        "sha256": "58c4e85ee91b2fed3668bb8ff947f949030cfdbac11f30f68f96503d0bcc169c",
+        "bytes": 1009722
+      },
+      "ed25519_dalek": {
+        "sha256": "56d722a735cd257ab0f0d7e72f0a76cdd27035930ad45ea39995098c7202a56f",
+        "bytes": 322344
+      },
+      "tempfile": {
+        "sha256": "8d8250d4394bba985b2adf83e34aa5d80ea53a1eb607e90a5b2609d1360a89f4",
+        "bytes": 735266
+      },
+      "getrandom": {
+        "sha256": "d5e314b862882590e8b929dae8aacedf9bfab6d12363d471d83c2f32c88e5ebc",
+        "bytes": 142376
+      },
+      "fs2": {
+        "sha256": "eacaa739195ceefab6af061d301c7ad52721bf9f1631a77fed7caf3513a7eb7c",
+        "bytes": 73004
+      }
+    },
+    "dependencySharedTree": "d6f0750ab2bce76eb79164f6f799741a6454d226",
+    "dependencyBuildLogSha256": "7db3c9a2e05a621e93a43e8997ed6ffb36ac716b09f94c34b3556a01a7144c65",
+    "lockedManifestSha256": "8e1ec8f9b587e24329d2e508ec26a4ed8c30e7652f97077a183f71a721bbb11b",
+    "artifacts": {
+      "control-voice-prepare": {
+        "sha256": "938d6bbdee1838a24d9e2c639858da3e85d9bbd6e22ec73776370b7a4bec8ef7",
+        "bytes": 15045952
+      },
+      "control-voice-fit": {
+        "sha256": "e06d7f32193c6679601c6cbb73b7266a5fa4773af82cb6b98ecf4f66f8b33817",
+        "bytes": 15670472
+      },
+      "control-voice-score": {
+        "sha256": "6606c2586098a347f539da9845d464071823a504c806d8752a810bad5d91791c",
+        "bytes": 15806432
+      },
+      "control-voice-calibrate": {
+        "sha256": "90eb46b30b5bb7e679a2be9bf399f41b0378b19d67092fe21aa2751273e3dba4",
+        "bytes": 11358960
+      }
+    },
+    "hostOnly": true,
+    "externalModel": false
+  },
+  "firstRenewableGrant": {
+    "activationAuthorized": false,
+    "independentQualification": false,
+    "manifestSha256": "321ded052a0d1aba009b51388d06cb780d88612dc41a71c3ffdaffa10791965a",
+    "planVisits": 4314,
+    "recognitionAcquired": false,
+    "state": "work_grant_exhausted",
+    "visits": 256
+  },
+  "actualSeparateProcessResumeCheckpoint": {
+    "checkpoint": "control-native-speech-original/cohort-scaled/fitted/checkpoint-000000000128-6-1798145996858659245",
+    "independentQualification": false,
+    "manifestSha256": "07c43b1843ecc5002611cd6a94753791e13f0a33838be3b9e260041b682483f4",
+    "planVisits": 4314,
+    "recognitionAcquired": false,
+    "state": "checkpointed",
+    "updates": 128,
+    "visits": 512
+  },
+  "fitComplete": false,
+  "recognitionAcquired": false,
+  "activationAuthorized": false
+}

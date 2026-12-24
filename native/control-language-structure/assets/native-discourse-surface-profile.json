@@ -1,0 +1,217 @@
+{
+  "fitOriginalDocuments": 430,
+  "fitPatterns": {
+    "distinct-subject-coordinate|and|subject predicate object connector second-subject second-predicate second-object": {
+      "independentDocuments": 33,
+      "occurrences": 37,
+      "originalSentenceWitnesses": [
+        "weblog-blogspot.com_healingiraq_20050121235804_ENG_20050121_235804-0030",
+        "email-enronsent15_01-0030",
+        "email-enronsent10_01-0064",
+        "email-enronsent10_01-0078",
+        "email-enronsent05_02-0079",
+        "email-enronsent37_01-0039",
+        "email-enronsent43_01-0054",
+        "email-enronsent43_01-0071",
+        "newsgroup-groups.google.com_alt.animals.cat_01ff709c4bf2c60c_ENG_20040418_040100-0006",
+        "newsgroup-groups.google.com_alt.animals.cat_01ff709c4bf2c60c_ENG_20040418_040100-0016",
+        "newsgroup-groups.google.com_alt.animals_434fe80fb3577e8e_ENG_20031011_200300-0057",
+        "answers-20111108065707AAj7DaH_ans-0003"
+      ]
+    },
+    "distinct-subject-coordinate|but|subject predicate object connector second-subject second-predicate second-object": {
+      "independentDocuments": 9,
+      "occurrences": 10,
+      "originalSentenceWitnesses": [
+        "weblog-blogspot.com_alaindewitt_20040929103700_ENG_20040929_103700-0070",
+        "email-enronsent10_01-0070",
+        "email-enronsent10_01-0084",
+        "answers-20111108110012AAK8Azy_ans-0006",
+        "answers-20111108091921AAaLK4e_ans-0009",
+        "answers-20111108104724AAuBUR7_ans-0020",
+        "reviews-397066-0004",
+        "reviews-135010-0005",
+        "reviews-187266-0012",
+        "reviews-117115-0013"
+      ]
+    },
+    "distinct-subject-coordinate|yet|subject predicate object connector second-subject second-predicate second-object": {
+      "independentDocuments": 1,
+      "occurrences": 1,
+      "originalSentenceWitnesses": [
+        "reviews-187875-0003"
+      ]
+    },
+    "object-relative-object|that|subject predicate object relative-connector relative-subject relative-predicate": {
+      "independentDocuments": 4,
+      "occurrences": 4,
+      "originalSentenceWitnesses": [
+        "answers-20111108111031AARG57j_ans-0013",
+        "answers-20111108092643AAXe4lD_ans-0008",
+        "reviews-029218-0003",
+        "reviews-345182-0002"
+      ]
+    },
+    "object-relative-subject|comma:which|subject predicate object relative-connector relative-predicate relative-object": {
+      "independentDocuments": 2,
+      "occurrences": 2,
+      "originalSentenceWitnesses": [
+        "weblog-blogspot.com_alaindewitt_20060924104100_ENG_20060924_104100-0145",
+        "reviews-292997-0004"
+      ]
+    },
+    "object-relative-subject|that|subject predicate object relative-connector relative-predicate relative-object": {
+      "independentDocuments": 11,
+      "occurrences": 12,
+      "originalSentenceWitnesses": [
+        "weblog-juancole.com_juancole_20051126063000_ENG_20051126_063000-0022",
+        "weblog-blogspot.com_dakbangla_20041028153019_ENG_20041028_153019-0024",
+        "newsgroup-groups.google.com_alt.animals.cat_01ff709c4bf2c60c_ENG_20040418_040100-0004",
+        "answers-20111108104015AAGxHNm_ans-0010",
+        "answers-20111108082304AAEbrNs_ans-0006",
+        "answers-20111108090913AAf83Jh_ans-0023",
+        "answers-20111108090524AAofoXT_ans-0006",
+        "answers-20111108092321AAK0Eqp_ans-0029",
+        "answers-20111108104724AAuBUR7_ans-0006",
+        "reviews-216456-0010",
+        "reviews-008585-0005"
+      ]
+    },
+    "object-relative-subject|which|subject predicate object relative-connector relative-predicate relative-object": {
+      "independentDocuments": 1,
+      "occurrences": 1,
+      "originalSentenceWitnesses": [
+        "weblog-blogspot.com_alaindewitt_20060924104100_ENG_20060924_104100-0221"
+      ]
+    },
+    "object-relative-subject|who|subject predicate object relative-connector relative-predicate relative-object": {
+      "independentDocuments": 2,
+      "occurrences": 2,
+      "originalSentenceWitnesses": [
+        "answers-20111108093211AA8bYFE_ans-0008",
+        "answers-20111108103914AAcdeIt_ans-0002"
+      ]
+    },
+    "shared-subject-coordinate|and|subject predicate object connector second-predicate second-object": {
+      "independentDocuments": 43,
+      "occurrences": 49,
+      "originalSentenceWitnesses": [
+        "weblog-blogspot.com_rigorousintuition_20050518101500_ENG_20050518_101500-0010",
+        "weblog-blogspot.com_rigorousintuition_20050518101500_ENG_20050518_101500-0019",
+        "weblog-blogspot.com_dakbangla_20050210141134_ENG_20050210_141134-0041",
+        "weblog-blogspot.com_alaindewitt_20060924104100_ENG_20060924_104100-0191",
+        "weblog-blogspot.com_dakbangla_20050311135387_ENG_20050311_135387-0024",
+        "weblog-blogspot.com_dakbangla_20050311135387_ENG_20050311_135387-0098",
+        "email-enronsent27_01-0004",
+        "email-enronsent10_01-0089",
+        "email-enronsent41_01-0004",
+        "email-enronsent41_01-0099",
+        "email-enronsent37_01-0096",
+        "newsgroup-groups.google.com_alt.animals.bear_395d998336aec581_ENG_20031225_105300-0013"
+      ]
+    },
+    "shared-subject-coordinate|but|subject predicate object connector second-predicate second-object": {
+      "independentDocuments": 2,
+      "occurrences": 2,
+      "originalSentenceWitnesses": [
+        "weblog-blogspot.com_alaindewitt_20060924104100_ENG_20060924_104100-0131",
+        "reviews-330966-0005"
+      ]
+    },
+    "shared-subject-coordinate|or|subject predicate object connector second-predicate second-object": {
+      "independentDocuments": 2,
+      "occurrences": 2,
+      "originalSentenceWitnesses": [
+        "answers-20111104175256AAL21Ha_ans-0017",
+        "reviews-292997-0005"
+      ]
+    },
+    "subject-relative-subject|that|subject relative-connector relative-predicate relative-object predicate object": {
+      "independentDocuments": 1,
+      "occurrences": 1,
+      "originalSentenceWitnesses": [
+        "weblog-blogspot.com_healingiraq_20050121235804_ENG_20050121_235804-0041"
+      ]
+    }
+  },
+  "fitSentences": 9596,
+  "generalGenerationQualified": false,
+  "heldoutOccurrences": 20,
+  "heldoutOriginalDocuments": 110,
+  "heldoutParametersUpdated": false,
+  "heldoutPatterns": {
+    "distinct-subject-coordinate|and|subject predicate object connector second-subject second-predicate second-object": {
+      "independentDocuments": 3,
+      "occurrences": 3,
+      "originalSentenceWitnesses": [
+        "weblog-typepad.com_ripples_20040407125600_ENG_20040407_125600-0053",
+        "answers-20111107092617AAgKm4X_ans-0027",
+        "reviews-192713-0008"
+      ]
+    },
+    "distinct-subject-coordinate|but|subject predicate object connector second-subject second-predicate second-object": {
+      "independentDocuments": 1,
+      "occurrences": 1,
+      "originalSentenceWitnesses": [
+        "newsgroup-groups.google.com_alt.animals_0e65f540816d780c_ENG_20041116_124800-0053"
+      ]
+    },
+    "object-relative-object|comma:which|subject predicate object relative-connector relative-subject relative-predicate": {
+      "independentDocuments": 1,
+      "occurrences": 1,
+      "originalSentenceWitnesses": [
+        "reviews-363685-0004"
+      ]
+    },
+    "object-relative-subject|comma:which|subject predicate object relative-connector relative-predicate relative-object": {
+      "independentDocuments": 1,
+      "occurrences": 1,
+      "originalSentenceWitnesses": [
+        "weblog-juancole.com_juancole_20030911085700_ENG_20030911_085700-0008"
+      ]
+    },
+    "object-relative-subject|which|subject predicate object relative-connector relative-predicate relative-object": {
+      "independentDocuments": 1,
+      "occurrences": 1,
+      "originalSentenceWitnesses": [
+        "weblog-typepad.com_ripples_20040407125600_ENG_20040407_125600-0014"
+      ]
+    },
+    "shared-subject-coordinate|and|subject predicate object connector second-predicate second-object": {
+      "independentDocuments": 12,
+      "occurrences": 13,
+      "originalSentenceWitnesses": [
+        "weblog-blogspot.com_rigorousintuition_20060511134300_ENG_20060511_134300-0237",
+        "email-enronsent07_01-0064",
+        "newsgroup-groups.google.com_emails_ec0a1064de05e74b_ENG_20040929_023800-0039",
+        "newsgroup-groups.google.com_Meditation20052_06390a5f75b2e1f2_ENG_20050316_091700-0019",
+        "newsgroup-groups.google.com_alt.animals_0e65f540816d780c_ENG_20041116_124800-0057",
+        "newsgroup-groups.google.com_humanities.lit.authors.shakespeare_0018a7697318f71f_ENG_20031006_163200-0035",
+        "newsgroup-groups.google.com_humanities.lit.authors.shakespeare_0018a7697318f71f_ENG_20031006_163200-0103",
+        "answers-20111108103211AA4XhnU_ans-0008",
+        "answers-20111107092617AAgKm4X_ans-0030",
+        "reviews-217359-0006",
+        "reviews-094621-0004",
+        "reviews-091704-0007"
+      ]
+    }
+  },
+  "heldoutRepeatedFitCoverage": 0.85,
+  "heldoutRepeatedFitOccurrences": 17,
+  "heldoutSentences": 2948,
+  "originalDocumentSplitDisjoint": true,
+  "originalSentenceProseRetained": false,
+  "revision": "de5e25c0cb4c1ac2edae88401c8aeff3e05bf12d1d7369210c28a9a6afae4fb3",
+  "schema": "asterion.control.native-discourse-surface-acquisition/1",
+  "source": {
+    "attribution": "Universal Dependencies English-EWT contributors; original train data",
+    "completeBytes": 15040965,
+    "completeSha256": "fa6b2c9fc048273ee52f9609bcdc5880df366b6b72847e01a353259ea78c2a37",
+    "independentGenerationQualified": false,
+    "license": "CC-BY-SA-4.0",
+    "source": "Original English EWT annotated train corpus, finite morphology and source-attested inflection inventory",
+    "sourceCommit": "491be069d36e378f67c29f183699eea88308ea42",
+    "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-train.conllu"
+  },
+  "sourceSha256": "fa6b2c9fc048273ee52f9609bcdc5880df366b6b72847e01a353259ea78c2a37"
+}

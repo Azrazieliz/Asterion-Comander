@@ -58,6 +58,11 @@ fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Graph>,String
      }
     }
    }
+   if p=="recording_trajectory_presentation_interval"&&root.starts_with("reviewed-recording:")&&f.epistemic==Epistemic::Hypothesis{
+    if let(Some(id),Some(first),Some(last))=(args.get(1).and_then(|v|exact_region(v,root)),args.get(2).and_then(Value::as_i64),args.get(3).and_then(Value::as_i64)){
+     if last>=first{g.label(&id,&format!("Recording presentation interval {:.3} to {:.3} seconds (source track timestamps)",first as f64/1e6,last as f64/1e6),&f.id,kind);}
+    }
+   }
    if root.starts_with("reviewed-recording:")&&f.epistemic==Epistemic::Observed{
     if let Some(n)=args.get(1).and_then(Value::as_u64){if p=="recording_decoded_frame_count"{g.label(root,&format!("{n} decoded original recording frames"),&f.id,kind);}else if p=="recording_supported_continuity_count"{g.label(root,&format!("{n} visually supported multi-frame movement trajectories"),&f.id,kind);}}
    }

@@ -839,6 +839,7 @@ fn shift_lines(node: &mut Value, lines: u64) {
 pub(crate) fn import(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     if request["entry"]["language"]=="rust"{return super::rust_repository::import(request,cancel);}
     if request["entry"]["language"]=="typescript"{return super::typescript_repository::import(request,cancel);}
+    if matches!(request["entry"]["language"].as_str(),Some("c"|"cpp")){return crate::reasoning::source::c_values::import(request,cancel);}
     if request["entry"]["language"]=="java"{return crate::reasoning::source::java_values::import(request,cancel);}
     if request["entry"]["language"]=="kotlin"{return crate::reasoning::source::kotlin::import(request,cancel);}
     let snapshot = required(request, "snapshot")?;

@@ -1,0 +1,383 @@
+{
+  "schema": "asterion.control.tool-intelligence-build20-integrated-assessment/1",
+  "exactNativeKernelSha256": "eeae492af26cc502e3b51d95e98caf7081532ea2880973e14394708887506287",
+  "actualNativeDispatch": true,
+  "independentOfficeOriginalStructureRevisionAndAnalysis": {
+    "schema": "asterion.control.independent-office-structural-revision-assessment/1",
+    "actualExternallyAuthoredXlsxPptx": true,
+    "actualXlsxRevisionSha256": "21a36f0510259e303631dd5c576a783fb7d7a80a56f3173447be67e33dd3f84e",
+    "actualPptxRevisionSha256": "e0b3a7354f70964a737328e697c3aaab007ac91a7a1b01469de597f37be52f1e",
+    "independentOfficeReadersReopenedBothCandidates": true,
+    "actualUnrelatedPartBytesPreserved": true,
+    "sourceOriginalBytesUnchanged": true,
+    "actualNaturalObjectivesDerivedTypedEditsWithoutCellOrShapeId": true,
+    "actualAnalysisIndependentTotals": {
+      "Reserved": 7,
+      "Stock": 50
+    },
+    "actualExactOwnerReviewPlanReplayed": true,
+    "wrongPriorValueAndWrongHashRejected": true,
+    "formulaNotEvaluatedOrModified": true,
+    "externalHyperlinkPreservedNotRetrieved": true,
+    "externalEffectsAuthorized": false,
+    "publicationAuthorized": false,
+    "executionMode": "integrated actual native dispatch",
+    "physicalAndroidExecution": false
+  },
+  "actualOfficeDerivedQuery": {
+    "collectionPath": "/Inventory",
+    "filters": [],
+    "groupBy": "/Category",
+    "matchedRows": 3,
+    "measure": "/Quantity",
+    "operation": "sum",
+    "originalCollectionCount": 3,
+    "results": [
+      {
+        "extremaRows": [],
+        "group": "Reserved",
+        "rowCount": 1,
+        "value": 7
+      },
+      {
+        "extremaRows": [],
+        "group": "Stock",
+        "rowCount": 2,
+        "value": 50
+      }
+    ]
+  },
+  "actualOriginalOfficeWitnessCount": 7,
+  "actualSourceFreeOriginalArtifactAnalysis": {
+    "naturalOriginalObjectivePlan": {
+      "actualEntryEvidence": [
+        {
+          "address": 4377,
+          "basis": "actual declared export",
+          "name": "total"
+        }
+      ],
+      "actualSectionEvidence": {
+        "entry_size": 0,
+        "file_bytes": 323,
+        "file_offset": 4160,
+        "flags": 6,
+        "index": 9,
+        "link": 0,
+        "logical_bytes": 323,
+        "type": 1,
+        "virtual_address": 4160
+      },
+      "externalEffectsAuthorized": false,
+      "originalArtifactSha256": "c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+      "originalObjective": "Analyze the control flow of exported function total",
+      "schema": "asterion.control.native-artifact-structure-plan/1",
+      "state": "planned-exact-static-window",
+      "targetExecutionAuthorized": false,
+      "workerRequest": {
+        "entry_addresses": [
+          4377
+        ],
+        "expectedSha256": "c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+        "length": 138,
+        "offset": 185,
+        "section": 9
+      }
+    },
+    "nativeOriginalGraphEvidence": {
+      "claimedLoopEvidenceRechecked": true,
+      "compatibilityCertified": false,
+      "externalEffectsAuthorized": false,
+      "nativeDirectCalls": [
+        {
+          "callerBlock": 4434,
+          "instruction": 4458,
+          "kind": "call-target",
+          "target": 4345
+        }
+      ],
+      "nativeReachabilityRecomputed": true,
+      "nativeReachableBlockCount": 8,
+      "originalArtifactSha256": "c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+      "reviewedSource": {
+        "kind": "document",
+        "label": "Exact paired-worker static binary structural observation",
+        "sourceRevision": "0a9bdd7663ed128c3ddcec81cc7669881c60416ac1bee7f5890366b17a5e564e",
+        "sourceRoot": "reviewed-original:c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+        "sourceSha256": "eb3bdb1d86b1f409ab46d761c473563408f9c2c881e064650c996b6f539aa960",
+        "text": "Exact original binary SHA-256 c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845. Bounded static graph, not dynamic behavior. 8 reachable blocks under actual entry assumptions; 1 direct call edges; 1 possible loop components.\nBlock 4345 spans 12 decoded instructions to address 4377. Terminator \"return\".\nBlock 4377 spans 8 decoded instructions to address 4408. Terminator \"jump\".\nBlock 4377 has \"branch\" edge to 4470.\nBlock 4408 spans 8 decoded instructions to address 4434. Terminator \"conditional\".\nBlock 4408 has \"taken\" edge to 4466.\nBlock 4408 has \"not-taken\" edge to 4434.\nBlock 4434 spans 8 decoded instructions to address 4463. Terminator \"call\".\nBlock 4434 has \"call-target\" edge to 4345.\nBlock 4434 has \"possible-return-continuation\" edge to 4463.\nBlock 4463 spans 1 decoded instructions to address 4466. Terminator \"regular\".\nBlock 4463 has \"fallthrough\" edge to 4466.\nBlock 4466 spans 1 decoded instructions to address 4470. Terminator \"regular\".\nBlock 4466 has \"fallthrough\" edge to 4470.\nBlock 4470 spans 3 decoded instructions to address 4478. Terminator \"conditional\".\nBlock 4470 has \"taken\" edge to 4408.\nBlock 4470 has \"not-taken\" edge to 4478.\nBlock 4478 spans 3 decoded instructions to address 4483. Terminator \"return\".\nNo dynamic branch feasibility, full program graph, original source, ABI signature or behavioral equivalence is established."
+      },
+      "schema": "asterion.control.native-artifact-evidence/1",
+      "sourceRecovered": false,
+      "state": "observed",
+      "targetExecuted": false,
+      "workerReceiptSha256": "0a9bdd7663ed128c3ddcec81cc7669881c60416ac1bee7f5890366b17a5e564e"
+    },
+    "nativePairCompatibilityEvidence": {
+      "compatibilityCertified": false,
+      "externalEffectsAuthorized": false,
+      "leftArtifactSha256": "c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+      "reviewedSource": {
+        "kind": "document",
+        "label": "Exact paired declared binary interface compatibility observation",
+        "sourceRevision": "c72debc2e565312dfaf57d8f182d9aa70eae917b49ad9c447b660357c69b21d3",
+        "sourceRoot": "reviewed-pair:c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845",
+        "sourceSha256": "7330624208ef28a171d1000d4008b334897bfb5df31398b95ce641c9374a5018",
+        "text": "Comparison of exact original binary SHA-256 \"c562ed43bf4ec9f17c94def06eea5e0582c58a4cbfd3f53583b85816e4949845\" and \"fb1547dffda62d3c11697f1399ab7a47647457be1426d8951667c700674c762f\". Declared symbol interface observations only, not behavioral equivalence. Same format: true; machine: true; width: true.\nDeclared \"exports\" \"classify\": \"declared-identity-removed\".\nDeclared \"exports\" \"revised\": \"declared-identity-added\".\nDeclared \"exports\" \"total\": \"declared-identity-retained\".\nDeclared \"imports\" \"_ITM_deregisterTMCloneTable\": \"declared-identity-retained\".\nDeclared \"imports\" \"_ITM_registerTMCloneTable\": \"declared-identity-retained\".\nDeclared \"imports\" \"__cxa_finalize\": \"declared-identity-retained\".\nDeclared \"imports\" \"__gmon_start__\": \"declared-identity-retained\".\nKnown structural obstacles: [\"removed-declared-export\"]. Complete declared comparison: true. Original source and behavioral compatibility are not established."
+      },
+      "rightArtifactSha256": "fb1547dffda62d3c11697f1399ab7a47647457be1426d8951667c700674c762f",
+      "schema": "asterion.control.native-artifact-evidence/1",
+      "sourceRecovered": false,
+      "state": "observed",
+      "targetExecuted": false,
+      "workerReceiptSha256": "c72debc2e565312dfaf57d8f182d9aa70eae917b49ad9c447b660357c69b21d3"
+    },
+    "rehashedAlteredGraphRejected": true,
+    "originalBinaryUnchanged": true,
+    "targetExecuted": false
+  },
+  "actualUnfamiliarSemanticDataflow": {
+    "originalOwnerObjective": "Observe actual inventory history then for each returned item use native skill portable-chain with all dependency values set to [2,3] and all local set to zero except step1 stage1 local using item version number",
+    "actualSourceReceipt": "6fb85becec6439771b39fe91f0d6c66d5abc73ea28fb88b1da79d0e0175c4dc0",
+    "actualSemanticBinding": {
+      "bindingOrigin": "native-semantic-common-field-hypothesis",
+      "fromPath": "/revisionNumber",
+      "originalFieldMeaning": "version number",
+      "semanticEvidence": {
+        "independentSemanticEquivalenceEstablished": false,
+        "inputValueFromActualObservationOnly": true,
+        "nativeSemanticEvidence": {
+          "actualObservedFieldPhrase": [
+            "revision",
+            "number"
+          ],
+          "actualOriginalPhrase": [
+            "version",
+            "number"
+          ],
+          "basis": "exact shared phrase terms with original lexical graph proximity",
+          "candidateRetrievalOnly": true,
+          "changedTermIndex": 0,
+          "lexicalEquivalenceEstablished": false,
+          "lexicalSourceWitnesses": [
+            {
+              "actualSharedAncestor": [
+                "06374360-n"
+              ],
+              "basis": "original-shared-immediate-noun-ancestor",
+              "leftDefinition": [
+                "a written work (as a novel) that has been recast in a new form"
+              ],
+              "leftOriginalSynsetSha256": "bbd95396c30e64bac36362d61ee409affba734e232a514b0aba4f084e66833e2",
+              "leftSense": {
+                "lemma": "version",
+                "originalSenseOrdinal": 2,
+                "pos": "n",
+                "sense": "version%1:10:02::",
+                "sourceFile": "src/yaml/entries-v.json",
+                "synset": "06420422-n"
+              },
+              "lexicalEquivalenceEstablished": false,
+              "originalLexicalSource": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+              "rank": 1,
+              "rightDefinition": [
+                "something that has been written again"
+              ],
+              "rightOriginalSynsetSha256": "bbd95396c30e64bac36362d61ee409affba734e232a514b0aba4f084e66833e2",
+              "rightSense": {
+                "lemma": "revision",
+                "originalSenseOrdinal": 2,
+                "pos": "n",
+                "sense": "revision%1:10:00::",
+                "sourceFile": "src/yaml/entries-r.json",
+                "synset": "06375556-n"
+              }
+            }
+          ],
+          "unchangedTermCount": 1
+        },
+        "originalMeaning": "version number",
+        "path": "/revisionNumber",
+        "typedCandidateCount": 3
+      },
+      "toPath": "/step1/problem/stage1/local"
+    },
+    "actualSourceInvocations": 1,
+    "actualNativeResults": [
+      {
+        "step1": {
+          "stage1": 7,
+          "stage2": 10,
+          "stage3": 5
+        },
+        "step2": {
+          "stage1": 8,
+          "stage2": 13,
+          "stage3": 18
+        }
+      },
+      {
+        "step1": {
+          "stage1": 9,
+          "stage2": 12,
+          "stage3": 7
+        },
+        "step2": {
+          "stage1": 10,
+          "stage2": 15,
+          "stage3": 20
+        }
+      },
+      {
+        "step1": {
+          "stage1": 11,
+          "stage2": 14,
+          "stage3": 9
+        },
+        "step2": {
+          "stage1": 12,
+          "stage2": 17,
+          "stage3": 22
+        }
+      }
+    ],
+    "physicalAndroidExecution": false,
+    "externalEffectsAuthorized": false
+  },
+  "actualGenericScientificSourceCapsules": {
+    "actualReusableScienceCapsules": [
+      {
+        "kind": "static",
+        "sourceMechanismDigest": "0ef38d0b23d0a739d0c18ff74fa0a890c21753cab7b085857c01b37105575226",
+        "actualCapsuleDigest": "273f08122445baa95b0a695901456b119f301168d6143b39758bdd54c85041a0",
+        "actualPredictionReplayRows": 13,
+        "actualStandaloneExecution": {
+          "schema": "asterion.control.native-computation-skill-execution/1",
+          "requestId": "science-static",
+          "skillDigest": "273f08122445baa95b0a695901456b119f301168d6143b39758bdd54c85041a0",
+          "externalInputDigest": "6241da1acf088703e0a651839510d97d3b7bfd1a97bceba9a226408802d0cbcb",
+          "executionEstablished": true,
+          "independentQualificationEstablished": false,
+          "externalEffectsAuthorized": false,
+          "publicationAuthorized": false,
+          "resultRootSha256": "05dc008b2b44df2cfa05df24f0a8276d59ad0ad68a43fb79ad77320a6456eefd",
+          "stageCount": 1
+        },
+        "sourcePredictiveQualificationSeparate": {
+          "actualEvidenceSha256": "6ca2f7525a91793eaddc8650b1ab9df650e91d98f4043b3d641ca4597ad50516",
+          "actualEvidenceRetainedInRawAssessment": true
+        },
+        "predictionReplayEstablishesMeasuredObservation": false,
+        "freshProcessImport": true
+      },
+      {
+        "kind": "dynamic",
+        "sourceMechanismDigest": "62a24fb7744c692a5f92bdd85bf73d5cf75956fdd75172c7886a94cc8c0cacb3",
+        "actualCapsuleDigest": "a422731da08c20aa32f65868823a484e2c8db74d8b0854d621c9e617bbe4d347",
+        "actualPredictionReplayRows": 2,
+        "actualStandaloneExecution": {
+          "schema": "asterion.control.native-computation-skill-execution/1",
+          "requestId": "science-dynamic",
+          "skillDigest": "a422731da08c20aa32f65868823a484e2c8db74d8b0854d621c9e617bbe4d347",
+          "externalInputDigest": "d64e12c29535cc3a08c2dabd80a59368d94cad1df91e7fb5c64c066d493bb14a",
+          "executionEstablished": true,
+          "independentQualificationEstablished": false,
+          "externalEffectsAuthorized": false,
+          "publicationAuthorized": false,
+          "resultRootSha256": "e46db2c39c42647e83ad598c14f0c18eade90f500a9d3c4e1f0477ebc40e9965",
+          "stageCount": 1
+        },
+        "sourcePredictiveQualificationSeparate": {
+          "actualEvidenceSha256": "d11b4b1b07cf0295adf488c1e1bd39ab8b16d4551fd7e6bb1d71328352713445",
+          "actualEvidenceRetainedInRawAssessment": true
+        },
+        "predictionReplayEstablishesMeasuredObservation": false,
+        "freshProcessImport": true
+      },
+      {
+        "kind": "derivative",
+        "sourceMechanismDigest": "acf5b858ed989a26d0de43be148016d390cce97ed8e535bb18d5da927c57dd28",
+        "actualCapsuleDigest": "9c688da6f4d15b65ffdeef8cfa93f717f6dbcf2045a31ee05021e5e36bd182fd",
+        "actualPredictionReplayRows": 3,
+        "actualStandaloneExecution": {
+          "schema": "asterion.control.native-computation-skill-execution/1",
+          "requestId": "science-derivative",
+          "skillDigest": "9c688da6f4d15b65ffdeef8cfa93f717f6dbcf2045a31ee05021e5e36bd182fd",
+          "externalInputDigest": "a5adf7b079b51425d4752627d41cd10aef593aa9c4730184ac7ab704a2cb823f",
+          "executionEstablished": true,
+          "independentQualificationEstablished": false,
+          "externalEffectsAuthorized": false,
+          "publicationAuthorized": false,
+          "resultRootSha256": "4afbe5d625841ded9827c4ab92a0aa7d9a6ac1bb2c141a24208c240415acd563",
+          "stageCount": 1
+        },
+        "sourcePredictiveQualificationSeparate": {
+          "actualEvidenceSha256": "5aeb034aeda51a6b7f3ebeb35490ab5cb03e08dd767d9bcb2e2b01e0504fed29",
+          "actualEvidenceRetainedInRawAssessment": true
+        },
+        "predictionReplayEstablishesMeasuredObservation": false,
+        "freshProcessImport": true
+      },
+      {
+        "kind": "coating-inverse",
+        "sourceMechanismDigest": "e4e0f9b856f1f73692c9a93690a1d996abe840b42272474a0354c3c5a30d6298",
+        "actualCapsuleDigest": "8589610b52eb6efbc9e17a2825426835bcfaa3b2851316d1aea9e39098576da6",
+        "actualPredictionReplayRows": 2,
+        "actualStandaloneExecution": {
+          "schema": "asterion.control.native-computation-skill-execution/1",
+          "requestId": "science-coating-inverse",
+          "skillDigest": "8589610b52eb6efbc9e17a2825426835bcfaa3b2851316d1aea9e39098576da6",
+          "externalInputDigest": "560709db0f5ec852f6a6d13dd0753bac51b9f20d76ea5b470b6ef806af68c458",
+          "executionEstablished": true,
+          "independentQualificationEstablished": false,
+          "externalEffectsAuthorized": false,
+          "publicationAuthorized": false,
+          "resultRootSha256": "d82c5a23ad7ed824eb0a1ec794fc2def5b8a9d0e437198a20fa48b915116d452",
+          "stageCount": 1
+        },
+        "sourcePredictiveQualificationSeparate": null,
+        "predictionReplayEstablishesMeasuredObservation": false,
+        "freshProcessImport": true
+      },
+      {
+        "kind": "brightness-inverse",
+        "sourceMechanismDigest": "a5c4c35a5a0ad56b9d3e97c16058717096c1edc92fcd55ba07ab0ef6f458cc01",
+        "actualCapsuleDigest": "c4a9ce1a08b63c8ffcad8764bfd228132c1450bb9377802e36b6da92723d0b2a",
+        "actualPredictionReplayRows": 2,
+        "actualStandaloneExecution": {
+          "schema": "asterion.control.native-computation-skill-execution/1",
+          "requestId": "science-brightness-inverse",
+          "skillDigest": "c4a9ce1a08b63c8ffcad8764bfd228132c1450bb9377802e36b6da92723d0b2a",
+          "externalInputDigest": "7b701913191388de8ab4d02596e35faeabaab74278a1676a441a4755281f319f",
+          "executionEstablished": true,
+          "independentQualificationEstablished": false,
+          "externalEffectsAuthorized": false,
+          "publicationAuthorized": false,
+          "resultRootSha256": "70abf08146ee1d83696ca750a55e98b49074facea4a99b591ebb5d4095f3b186",
+          "stageCount": 1
+        },
+        "sourcePredictiveQualificationSeparate": null,
+        "predictionReplayEstablishesMeasuredObservation": false,
+        "freshProcessImport": true
+      }
+    ],
+    "manualSpecialAdapterUsed": false,
+    "independentMeasurementClaimedByCapsule": false,
+    "externalEffectsAuthorized": false,
+    "physicalAndroidExecution": false
+  },
+  "sourceChangesNotExternalModel": true,
+  "limitations": [
+    "Office source reading and revision bounded to ordinary XLSX/PPTX supported shapes/cells; no formula execution or full package interpretation. B20 first-header worksheet projection, B21 region architecture not yet qualified.",
+    "Binary analysis limited to exact owner-authorized source-free structure and bounded direct control flow; not source recovery or whole-program semantics certification.",
+    "Semantic field binding unique source-grounded original lexical relation hypothesis, not a proof of synonym equivalence or generalized free conversation.",
+    "Scientific model skills prove exact executable prediction replay and native portability, not measurements or external scientific validity.",
+    "Host and worker fixtures actually executed; physical Android and live owner provider execution not established."
+  ],
+  "actualRawEvidenceHashes": {
+    "office-observation-build20/office-observation-assessment.json": "91553d3d7d5cfe847c94850593f6496033be7389d310cac81ca5ff94595e410b",
+    "artifact-native-build20-assessment.json": "6ad2d76023ab03beeea291737c5961764bb9f60e96dcd4b030c104553da00518",
+    "semantic-dataflow-assessment.json": "04a90721063469a305b076b586d21152e3cbe3fedb4b5be1f536510d17a7e99c",
+    "scientific-capsule-transfer-assessment.json": "1e8125bad5f2493ec44690ed977caea309037bb1297bde2ebc55dba653cf6d17"
+  }
+}

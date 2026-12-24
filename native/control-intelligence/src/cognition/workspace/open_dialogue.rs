@@ -723,7 +723,9 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
 }
 
 mod conditional_learning;
+mod quantified_learning;
 pub(super) fn rule_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if quantified_learning::begin(s,grant,cancel)?{return Ok(true);}
  conditional_learning::begin(s,grant,cancel)
 }
 

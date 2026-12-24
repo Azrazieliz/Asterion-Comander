@@ -5,9 +5,10 @@
 use control_intelligence::voice::{scorer::sha256,temporal::Trainer,temporal_artifact::{self,read_bounded},offline_corpus::*};
 use serde_json::json;
 use std::{env,fs,path::Path};
-fn run(plan_path:&Path,permission_path:&Path,output:&Path,batches:u64,resume:Option<(&Path,&str)>)->Result<()>{
+fn run(plan_path:&Path,permission_path:&Path,output:&Path,batches:u64,resume:Option<(&Path,&str)>)->Result<()>{run_checkpointed(plan_path,permission_path,output,batches,resume,1)}
+fn run_checkpointed(plan_path:&Path,permission_path:&Path,output:&Path,batches:u64,resume:Option<(&Path,&str)>,interval:u64)->Result<()>{
     require_clean_native_build()?;
-    if batches==0{return Err("E_CTC_PLAN: positive renewable batch grant required".into());}
+    if batches==0||!(1..=256).contains(&interval){return Err("E_CTC_PLAN: positive renewable batch grant and checkpoint interval 1..256 required".into());}
     let plan_bytes=read_bounded(plan_path,MAX_PLAN)?;let plan_pin=sha256(&plan_bytes);
     let plan:Plan=parse(&plan_bytes)?;
     let permissions:Permissions=parse(&pinned(permission_path,&plan.permission_manifest_sha256,MAX_PLAN)?)?;
@@ -24,22 +25,34 @@ fn run(plan_path:&Path,permission_path:&Path,output:&Path,batches:u64,resume:Opt
         (trainer,Some(pin.to_owned()))
     }else{(Trainer::new(plan.spec.clone(),plan_pin.clone(),exclusion_pin.clone())?,None)};
     let total=plan.visits_total()?;
-    for _ in 0..batches{
+    let mut since_checkpoint=0u64;let mut training_chain=String::new();
+    for batch in 0..batches{
         if trainer.visits==total{break;}
         let (start,_)=plan.cursor(trainer.visits)?;
         let end=(start+plan.batch_size).min(plan.fit.len());
         let mut recordings=Vec::with_capacity(end-start);
         for row in &plan.fit[start..end]{recordings.push(plan.load_record(&base,row)?);}
         let report=trainer.fit_source_batch(recordings,plan.learning_rate)?;
+        since_checkpoint+=1;
+        if interval>1{
+            let report_bytes=serde_json::to_vec(&report).map_err(|e|e.to_string())?;
+            training_chain=sha256(&[training_chain.as_bytes(),sha256(&report_bytes).as_bytes()].concat());
+        }
+        // Every completed renewable grant and every final model has an exact
+        // manifest-last checkpoint. Between durable save boundaries, the
+        // deterministically repeatable isolated fit may advance in memory.
+        if since_checkpoint<interval&&trainer.visits!=total&&batch+1!=batches{continue;}
         // Preserve incomplete manifest-last directories after interruption,
         // never overwrite a previous optimizer or recover by guessing.
         let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .map_err(|e|e.to_string())?.as_nanos();
         let path=output.join(format!("checkpoint-{:012}-{}-{nonce}",trainer.updates,std::process::id()));
-        let receipt=json!({"schema":"asterion.control.temporal-fit-batch/1","training":report,
+        let mut receipt=json!({"schema":"asterion.control.temporal-fit-batch/1","training":report,
             "permissionMetadataMatched":true,"sourceRightsIndependentlyVerified":false,
             "recognitionAcquired":false,"independentQualification":false});
+        if interval>1{receipt["actualCheckpointInterval"]=json!(interval);receipt["batchesSincePreviousCheckpoint"]=json!(since_checkpoint);receipt["trainingReportChainSha256"]=json!(training_chain);}
         let saved=temporal_artifact::save(&path,&trainer,parent,&receipt)?;
+        since_checkpoint=0;training_chain.clear();
         let pin=saved["manifestSha256"].as_str().ok_or("E_ACOUSTIC_FORMAT: manifest pin absent")?.to_owned();
         parent=Some(pin.clone());
         println!("{}",json!({"state":if trainer.visits==total{"candidate_fit_complete"}else{"checkpointed"},
@@ -52,16 +65,17 @@ fn run(plan_path:&Path,permission_path:&Path,output:&Path,batches:u64,resume:Opt
     Ok(())
 }
 fn main(){
-    let args=env::args().skip(1).collect::<Vec<_>>();
+    let mut args=env::args().skip(1).collect::<Vec<_>>();
+    let mut interval=Ok(1u64);if args.len()>=2&&args[args.len()-2]=="--checkpoint-interval"{interval=args.pop().unwrap().parse::<u64>();args.pop();}
     // The operator owns the source directory, permissions artifact and
     // checkpoint destination; no ordinary Chat/voice request exposes paths.
     let result=if args.len()==4||args.len()==6{
-        match args[3].parse::<u64>(){
-            Ok(batches)=>run(Path::new(&args[0]),Path::new(&args[1]),Path::new(&args[2]),batches,
-                (args.len()==6).then(||(Path::new(&args[4]),args[5].as_str()))),
-            Err(_)=>Err("E_CTC_PLAN: invalid renewable batch grant".into()),
+        match (args[3].parse::<u64>(),interval){
+            (Ok(batches),Ok(checkpoint_interval))=>run_checkpointed(Path::new(&args[0]),Path::new(&args[1]),Path::new(&args[2]),batches,
+                (args.len()==6).then(||(Path::new(&args[4]),args[5].as_str())),checkpoint_interval),
+            _=>Err("E_CTC_PLAN: invalid renewable batch grant or checkpoint interval".into()),
         }
-    }else{Err("usage: control-voice-fit PLAN.json PERMISSIONS.json OUTPUT_DIR BATCHES [RESUME_DIR MANIFEST_SHA256]".into())};
+    }else{Err("usage: control-voice-fit PLAN.json PERMISSIONS.json OUTPUT_DIR BATCHES [RESUME_DIR MANIFEST_SHA256] [--checkpoint-interval 1..256]".into())};
     if let Err(error)=result{eprintln!("{}",json!({"state":"blocked","error":error,"recognitionAcquired":false}));std::process::exit(1);}
 }
 

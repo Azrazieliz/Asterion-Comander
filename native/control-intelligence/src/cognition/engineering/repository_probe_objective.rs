@@ -90,18 +90,18 @@ fn parse_condition(words:&[Token],a:usize,b:usize,projection:&Value)->Option<Val
   let rhs=i+op.len();
   if rhs>=b||!op.iter().zip(&words[i..rhs]).all(|(p,t)|*p==t.word){continue;}
   let Some((path,shape))=match_field(words,a,i,projection)else{continue;};
-  let finite_ecmascript=projection["sourceLanguage"]=="typescript"&&shape["kind"]=="number";
+  let finite_ecmascript=projection["sourceLanguage"]=="typescript"&&shape["kind"]=="number";let c_fixed_unsigned=matches!(projection["sourceLanguage"].as_str(),Some("c"|"cpp"))&&shape["kind"]=="unsignedInteger"&&shape["maximum"].as_u64().is_some_and(|n|n<=u32::MAX as u64);
   let literal_value=if rhs+1==b{literal(&words[rhs]).or_else(||if finite_ecmascript{words[rhs].word.parse::<f64>().ok().filter(|n|n.is_finite()).map(|n|json!(n))}else{None})}else{None};
   let mut result=json!({"path":path,"operator":kind,"sourceSpan":[words[a].start,words[b-1].end]});
   if finite_ecmascript{result["numericPolicy"]=json!("finite-ecmascript-number");}
   if let Some(value)=literal_value{
    if !source_projection::matches_value_shape(&shape,&value).ok()?{continue;}
-   if !matches!(kind,"eq"|"ne")&&!finite_ecmascript&&(shape["kind"]!="integer"||!value.is_i64()){continue;}
+   if !matches!(kind,"eq"|"ne")&&!finite_ecmascript&&!c_fixed_unsigned&&(shape["kind"]!="integer"||!value.is_i64()){continue;}
    result["value"]=value;
   }else{
    let Some((right_path,right_shape))=match_field(words,rhs,b,projection)else{continue;};
-   if shape!=right_shape||(!finite_ecmascript&&!matches!(shape["kind"].as_str(),Some("string"|"boolean"|"integer"))){continue;}
-   if !matches!(kind,"eq"|"ne")&&!finite_ecmascript&&shape["kind"]!="integer"{continue;}
+   if shape!=right_shape||(!finite_ecmascript&&!c_fixed_unsigned&&!matches!(shape["kind"].as_str(),Some("string"|"boolean"|"integer"))){continue;}
+   if !matches!(kind,"eq"|"ne")&&!finite_ecmascript&&!c_fixed_unsigned&&shape["kind"]!="integer"{continue;}
    result["valueExpression"]=json!({"op":"input-field","path":right_path,"shape":right_shape,"sourceSpan":[words[rhs].start,words[b-1].end]});
   }
   found.push(result);

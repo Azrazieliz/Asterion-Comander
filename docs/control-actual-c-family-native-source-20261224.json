@@ -1,0 +1,121 @@
+{
+  "schema": "asterion.control.actual-c-family-typed-repository-source/1",
+  "languageAssessments": [
+    {
+      "language": "c",
+      "originalSourceCount": 7,
+      "sourceClosure": [
+        {
+          "language": "c",
+          "path": "src/aggregate.c",
+          "sourceSha256": "8444cd974b1a769c1825255db70adc28c996a38d71218ffc5ba60e26b5ca3e33"
+        },
+        {
+          "language": "c",
+          "path": "src/model.h",
+          "sourceSha256": "c7dafed425989bb6dd43832a22716df89660a18c83520066c49826023e737003"
+        },
+        {
+          "language": "c",
+          "path": "src/policy.c",
+          "sourceSha256": "590daed028db4b93cd6218368e07a0032c5f59ff2662265dbad8da760f4d68f3"
+        },
+        {
+          "language": "c",
+          "path": "src/weight.c",
+          "sourceSha256": "ef4e13be390309265cbb82925450102955da31e08088f8b134cb487ff7977594"
+        }
+      ],
+      "nativeNoOwnerEntryDiscovery": true,
+      "nativeNoOwnerEntryBehaviorObserved": false,
+      "nativeGeneratedActualCompiledHostInputs": 0,
+      "independentActualCompiledHostInputs": 24,
+      "nativeDiscoveryTransitions": 7,
+      "nativeOriginalFiniteLoopProofs": [
+        {
+          "inductionLocal": "i",
+          "initialAndBoundComparedBeforeRange": true,
+          "loopBoundUnchangedByBody": true,
+          "originalLoopCarriesOnlyOwnedLocalState": true,
+          "originalMutableLocals": [
+            "count",
+            "sum"
+          ],
+          "originalStrictLessThanBound": true,
+          "originalUnitIncrement": true,
+          "sourcePath": "src/aggregate.c"
+        }
+      ],
+      "actualHostCompilerVersion": "gcc (Debian 14.2.0-19) 14.2.0",
+      "actualHostCompilerExecuted": true,
+      "nativeSourceScopeIncludesOriginalHeader": true,
+      "actualFixedArrayProjectionVerified": true,
+      "actualUnsignedWrapBoundaryCompared": true,
+      "nativeAutonomousOriginalPolicySourceCorrection": true,
+      "nativeRepairTransitions": 20,
+      "actualCandidateCompiledConnectedWorkflows": 24,
+      "generalCOrCppQualified": false
+    },
+    {
+      "language": "cpp",
+      "originalSourceCount": 7,
+      "sourceClosure": [
+        {
+          "language": "cpp",
+          "path": "src/aggregate.cpp",
+          "sourceSha256": "c7b9386ba2b09b11c93a80934f710cec3bd4f6cfc09ac02bc9e995c0344b6043"
+        },
+        {
+          "language": "cpp",
+          "path": "src/model.hpp",
+          "sourceSha256": "15b5302852fef740a5df5430fd09c7d1940686a7ce6093bff10fde488d21ead8"
+        },
+        {
+          "language": "cpp",
+          "path": "src/policy.cpp",
+          "sourceSha256": "1e155cdda11ebdf81f1911d16634b7aa2674741a24bf5c75e005a98c5144d48d"
+        },
+        {
+          "language": "cpp",
+          "path": "src/weight.cpp",
+          "sourceSha256": "aeb690c6f895114672181617aafbf859987bd9ad7487e0c5d9af4219f57f76c1"
+        }
+      ],
+      "nativeNoOwnerEntryDiscovery": true,
+      "nativeNoOwnerEntryBehaviorObserved": false,
+      "nativeGeneratedActualCompiledHostInputs": 0,
+      "independentActualCompiledHostInputs": 24,
+      "nativeDiscoveryTransitions": 7,
+      "nativeOriginalFiniteLoopProofs": [
+        {
+          "inductionLocal": "i",
+          "initialAndBoundComparedBeforeRange": true,
+          "loopBoundUnchangedByBody": true,
+          "originalLoopCarriesOnlyOwnedLocalState": true,
+          "originalMutableLocals": [
+            "count",
+            "sum"
+          ],
+          "originalStrictLessThanBound": true,
+          "originalUnitIncrement": true,
+          "sourcePath": "src/aggregate.cpp"
+        }
+      ],
+      "actualHostCompilerVersion": "g++ (Debian 14.2.0-19) 14.2.0",
+      "actualHostCompilerExecuted": true,
+      "nativeSourceScopeIncludesOriginalHeader": true,
+      "actualFixedArrayProjectionVerified": true,
+      "actualUnsignedWrapBoundaryCompared": true,
+      "nativeAutonomousOriginalPolicySourceCorrection": true,
+      "nativeRepairTransitions": 20,
+      "actualCandidateCompiledConnectedWorkflows": 24,
+      "generalCOrCppQualified": false
+    }
+  ],
+  "originalSnapshotModified": false,
+  "publicationAuthorized": false,
+  "actualNativeHostKernelBuild": 20,
+  "actualNativeHostKernelSha256": "eeae492af26cc502e3b51d95e98caf7081532ea2880973e14394708887506287",
+  "androidDeviceExecuted": false,
+  "broadBehaviorProbeLimitation": "Build20 source representative cases were discarded by a contract-only filter for zero-contract targeted source behavior. The exact no-entry original typed declarations and closure were selected, exact independent direct inputs executed, original policy repaired and independently compiled revised connected repository passed. Broad representative filter fixed in subsequent source, not claimed executed here."
+}

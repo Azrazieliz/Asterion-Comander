@@ -1,0 +1,126 @@
+//! Owner-pinned conventional Office analysis and isolated source-native
+//! revision. No execution of formulas, macros, links or external objects.
+use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::io::{Cursor,Read,Write};use std::sync::atomic::{AtomicBool,Ordering};
+#[path="office_observation/xml.rs"]mod xml;
+#[path="office_observation/revision_objective.rs"]mod revision_objective;
+#[path="office_observation/analysis.rs"]mod analysis;
+use xml::{Tree,local};
+const SHEET:&str="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const PRESENTATION:&str="http://schemas.openxmlformats.org/presentationml/2006/main";
+const REL_NS:&str="http://schemas.openxmlformats.org/package/2006/relationships";
+const OFFICE_REL:&str="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+fn fail(s:&str)->String{format!("E_EVIDENCE: {s}")}
+fn hash(bytes:&[u8])->String{asterion_store::persistence::hash(bytes)}
+fn stop(cancel:&AtomicBool)->Result<(),String>{if cancel.load(Ordering::Acquire){Err("E_CANCELLED: conventional Office observation".into())}else{Ok(())}}
+fn required<'a>(v:&'a Value,k:&str)->Result<&'a str,String>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||fail(k))}
+type Package=BTreeMap<String,Vec<u8>>;
+fn path_name(path:&str)->bool{!path.is_empty()&&!path.starts_with('/')&&!path.contains('\\')&&path.trim_end_matches('/').split('/').all(|p|!p.is_empty()&&!matches!(p,"."|"..")&&!p.contains(':')&&!p.chars().any(char::is_control))}
+fn resolve(base:&str,target:&str)->Result<String,String>{
+ if target.contains('\\')||target.contains(':')||target.contains('%')||target.contains('#')||target.contains('?'){return Err(fail("unsupported package relationship target"));}
+ let mut parts:Vec<&str>=if target.starts_with('/'){vec![]}else{base.rsplit_once('/').map(|(p,_)|p.split('/').collect()).unwrap_or_default()};
+ for p in target.trim_start_matches('/').split('/'){match p{""|"."=>return Err(fail("noncanonical package relationship")),".."=>{if parts.pop().is_none(){return Err(fail("package relationship escaped root"));}},_=>parts.push(p)}}
+ let route=parts.join("/");if !path_name(&route){return Err(fail("invalid package part identity"));}Ok(route)
+}
+fn unpack(q:&Value,budget:&mut asterion_store::owned_inference::Budget,cancel:&AtomicBool)->Result<Package,String>{
+ let rows=q["bytes"].as_array().filter(|v|!v.is_empty()).ok_or_else(||fail("exact original Office bytes"))?;
+ budget.reserve((rows.len()as u64).saturating_mul(2)).map_err(|e|e.to_string())?;
+ if rows.len()>64<<20{return Err("E_RESOURCE: conventional Office archive extent".into());}
+ let raw=rows.iter().map(|b|b.as_u64().filter(|v|*v<=255).map(|v|v as u8).ok_or_else(||fail("invalid original byte"))).collect::<Result<Vec<_>,_>>()?;
+ if hash(&raw)!=required(q,"sha256")?{return Err(fail("original Office archive digest changed"));}
+ let mut archive=zip::ZipArchive::new(Cursor::new(raw)).map_err(|e|e.to_string())?;if archive.len()>2048{return Err("E_RESOURCE: conventional Office package part count".into());}
+ let mut parts=Package::new();let mut total=0u64;for i in 0..archive.len(){stop(cancel)?;let mut item=archive.by_index(i).map_err(|e|e.to_string())?;let name=item.name().to_owned();
+ if !path_name(&name)||parts.contains_key(&name)||item.enclosed_name().is_none(){return Err(fail("noncanonical or duplicate Office package part"));}
+ let size=item.size();total=total.checked_add(size).ok_or("E_RESOURCE: decompression extent")?;if size>32<<20||total>64<<20{return Err("E_RESOURCE: actual decompressed Office package extent".into());}
+ budget.reserve(size.saturating_mul(3)+128).map_err(|e|e.to_string())?;budget.charge(size.saturating_mul(4)+1,cancel).map_err(|e|e.to_string())?;
+ let mut body=Vec::with_capacity(size as usize);let mut buffer=[0u8;65536];loop{stop(cancel)?;let n=item.read(&mut buffer).map_err(|e|e.to_string())?;if n==0{break;}if body.len()+n>size as usize{return Err(fail("actual decompressed part exceeded declared extent"));}body.extend_from_slice(&buffer[..n]);}
+ if body.len()as u64!=size{return Err(fail("truncated Office package part"));}parts.insert(name,body);
+ }Ok(parts)
+}
+fn source<'a>(p:&'a Package,path:&str)->Result<&'a str,String>{let data=p.get(path).ok_or_else(||fail("relationship target part missing"))?;std::str::from_utf8(data).map_err(|_|fail("non-UTF8 Office XML part"))}
+fn part_tree(p:&Package,path:&str,namespace:&str,root:&str)->Result<Tree,String>{
+ let tree=Tree::parse(source(p,path)?)?;
+ if local(&tree.nodes[tree.root].name)!=root||tree.namespace(tree.root)!=Some(namespace){return Err(fail("unexpected Office XML root or namespace"));}Ok(tree)
+}
+fn rel_path(part:&str)->String{if let Some((dir,name))=part.rsplit_once('/'){format!("{dir}/_rels/{name}.rels")}else if part.is_empty(){"_rels/.rels".into()}else{format!("_rels/{part}.rels")}}
+#[derive(Clone)]struct Relation{kind:String,path:Option<String>}
+fn relations(p:&Package,part:&str)->Result<BTreeMap<String,Relation>,String>{
+ let tree=part_tree(p,&rel_path(part),REL_NS,"Relationships")?;let mut out=BTreeMap::new();
+ for n in tree.desc(tree.root,"Relationship"){if tree.namespace(n)!=Some(REL_NS){return Err(fail("relationship namespace changed"));}
+ let id=tree.attr(n,"Id").ok_or_else(||fail("relationship identity missing"))?;let kind=tree.attr(n,"Type").ok_or_else(||fail("relationship type missing"))?.to_owned();let target=tree.attr(n,"Target").ok_or_else(||fail("relationship target missing"))?;
+ let path=if tree.attr(n,"TargetMode")==Some("External"){None}else{Some(resolve(part,target)?)};
+ if out.insert(id.to_owned(),Relation{kind,path}).is_some(){return Err(fail("duplicate relationship id"));}}
+ Ok(out)
+}
+fn relation_kind(rels:&BTreeMap<String,Relation>,kind:&str)->Result<String,String>{let wanted=format!("{OFFICE_REL}/{kind}");let found=rels.values().filter(|v|v.kind==wanted).filter_map(|v|v.path.clone()).collect::<Vec<_>>();if found.len()!=1{return Err(fail("unique internal Office relationship required"));}Ok(found[0].clone())}
+fn by_id(rels:&BTreeMap<String,Relation>,id:&str,kind:&str)->Result<String,String>{let row=rels.get(id).filter(|r|r.kind==format!("{OFFICE_REL}/{kind}")).ok_or_else(||fail("relationship identity or type changed"))?;row.path.clone().ok_or_else(||fail("external Office relationship is not retrieved"))}
+fn rel_id<'a>(tree:&'a Tree,index:usize)->Result<&'a str,String>{
+ for(name,value)in &tree.nodes[index].attrs{if let Some((prefix,local))=name.split_once(':'){if local!="id"{continue;}let k=format!("xmlns:{prefix}");let mut at=Some(index);while let Some(n)=at{if let Some(ns)=tree.attr(n,&k){if ns==OFFICE_REL{return Ok(value);}break;}at=tree.nodes[n].parent;}}}Err(fail("missing Office relationship id"))
+}
+fn string_runs(tree:&Tree,index:usize)->String{tree.desc(index,"t").iter().map(|i|tree.nodes[*i].text.as_str()).collect::<String>()}
+fn cell_value(tree:&Tree,index:usize,shared:&[String])->Result<Value,String>{
+ let t=tree.attr(index,"t").unwrap_or("n");let raw=tree.child(index,"v").map(|i|tree.nodes[i].text.clone());let formula=tree.child(index,"f").map(|i|tree.nodes[i].text.clone());let(kind,value)=match t{
+ "inlineStr"=>("text",json!(tree.child(index,"is").map(|i|string_runs(tree,i)).unwrap_or_default())),
+ "s"=>{let index=raw.as_ref().and_then(|s|s.parse::<usize>().ok()).ok_or_else(||fail("shared string index"))?;("text",json!(shared.get(index).ok_or_else(||fail("shared string outside table"))?))},
+ "b"=>{let b=match raw.as_deref(){Some("0")=>false,Some("1")=>true,_=>return Err(fail("invalid boolean cell"))};("boolean",json!(b))},
+ "n"=>if let Some(ref r)=raw{("number",serde_json::from_str::<Value>(r).ok().filter(Value::is_number).unwrap_or_else(||json!(r)))}else{("blank",Value::Null)},
+ "str"=>("text",json!(raw.as_deref().unwrap_or(""))),"d"=>("iso-date-text",json!(raw.as_deref().unwrap_or(""))),"e"=>("error-text",json!(raw.as_deref().unwrap_or(""))),_=>("unsupported-type",json!(raw))};
+ Ok(json!({"kind":kind,"value":value,"rawCachedValue":raw,"formula":formula,"formulaEvaluated":false,"style":tree.attr(index,"s")}))
+}
+fn spreadsheet(p:&Package,main:&str,deep:bool)->Result<Value,String>{
+ let book=part_tree(p,main,SHEET,"workbook")?;let rell=relations(p,main)?;
+ let shared=if let Ok(path)=relation_kind(&rell,"sharedStrings"){let t=part_tree(p,&path,SHEET,"sst")?;t.desc(t.root,"si").iter().map(|i|string_runs(&t,*i)).collect::<Vec<_>>()}else{vec![]};
+ let mut sheets=vec![];let mut names=BTreeSet::new();let mut total=0usize;
+ for index in book.desc(book.root,"sheet"){if book.namespace(index)!=Some(SHEET){continue;}let name=book.attr(index,"name").ok_or_else(||fail("worksheet identity missing"))?;if !names.insert(name){return Err(fail("duplicate worksheet name"));}let path=by_id(&rell,rel_id(&book,index)?,"worksheet")?;let t=part_tree(p,&path,SHEET,"worksheet")?;let mut cells=vec![];let mut refs=BTreeSet::new();
+ for i in t.desc(t.root,"c"){if t.namespace(i)!=Some(SHEET){continue;}let address=t.attr(i,"r").ok_or_else(||fail("exact worksheet cell address required"))?;if !refs.insert(address){return Err(fail("duplicate worksheet cell"));}total+=1;if total>200_000{return Err("E_RESOURCE: actual worksheet cell extent".into());}
+ let mut v=cell_value(&t,i,&shared)?;v["address"]=json!(address);if deep{v["xmlStart"]=json!(t.nodes[i].start);v["xmlEnd"]=json!(t.nodes[i].end);v["xmlNode"]=json!(i);}cells.push(v);}
+ sheets.push(json!({"name":name,"part":path,"partSha256":hash(p.get(&path).ok_or_else(||fail("worksheet missing"))?),"cells":cells}));}
+ Ok(json!({"kind":"spreadsheet","worksheets":sheets,"actualCellCount":total,"formulaExecutionEstablished":false,"styleNumberDateInterpretationEstablished":false}))
+}
+fn presentation(p:&Package,main:&str,deep:bool)->Result<Value,String>{
+ let book=part_tree(p,main,PRESENTATION,"presentation")?;let rels=relations(p,main)?;let mut slides=vec![];
+ for index in book.desc(book.root,"sldId"){if book.namespace(index)!=Some(PRESENTATION){continue;}let id=book.attr(index,"id").ok_or_else(||fail("slide identity required"))?;let path=by_id(&rels,rel_id(&book,index)?,"slide")?;let t=part_tree(p,&path,PRESENTATION,"sld")?;let mut shapes=vec![];let mut ids=BTreeSet::new();
+ for i in t.desc(t.root,"sp"){if t.namespace(i)!=Some(PRESENTATION){continue;}let meta=t.first(i,"cNvPr").ok_or_else(||fail("slide shape identity required"))?;let sid=t.attr(meta,"id").ok_or_else(||fail("slide shape id"))?;if !ids.insert(sid){return Err(fail("duplicate shape id on slide"));}
+ let runs=t.desc(i,"t");let text=runs.iter().map(|n|t.nodes[*n].text.as_str()).collect::<Vec<_>>().join("\n");let geometry=t.first(i,"xfrm").map(|n|{let a=t.child(n,"off");let b=t.child(n,"ext");json!({"x":a.and_then(|n|t.attr(n,"x")),"y":a.and_then(|n|t.attr(n,"y")),"width":b.and_then(|n|t.attr(n,"cx")),"height":b.and_then(|n|t.attr(n,"cy"))})});
+ let mut v=json!({"shapeId":sid,"name":t.attr(meta,"name"),"text":text,"textRuns":runs.len(),"geometryEmu":geometry});if deep{v["xmlTextNodes"]=json!(runs);}shapes.push(v);}
+ slides.push(json!({"slideId":id,"part":path,"partSha256":hash(p.get(&path).ok_or_else(||fail("slide missing"))?),"shapes":shapes}));}
+ Ok(json!({"kind":"presentation","slides":slides,"renderedAppearanceEstablished":false,"animationOrMediaExecuted":false}))
+}
+fn model(p:&Package,mime:&str,deep:bool)->Result<Value,String>{let roots=relations(p,"")?;let main=relation_kind(&roots,"officeDocument")?;
+ match mime{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"=>spreadsheet(p,&main,deep),"application/vnd.openxmlformats-officedocument.presentationml.presentation"=>presentation(p,&main,deep),_=>Err(fail("supported ordinary XLSX or PPTX MIME required"))}
+}
+pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let work=q["grant"]["work"].as_u64().unwrap_or(10000000);let mut budget=asterion_store::owned_inference::Budget::new(memory,work);let mut package=unpack(q,&mut budget,cancel)?;
+ let mime=required(q,"mime")?;let sha=required(q,"sha256")?;let original_source=required(q,"sourceRoot")?;let before=model(&package,mime,false)?;
+ if q["operation"]=="cognition.integration.office.observe"{return Ok(json!({"schema":"asterion.control.conventional-office-observation/1","state":"observed","originalSource":original_source,"originalSha256":sha,"mime":mime,"actualPartCount":package.len(),"model":before,"externalRetrievalPerformed":false,"externalEffectsAuthorized":false,"fullPackageInterpretationEstablished":false}));}
+ if q["operation"]=="cognition.integration.office.plan"{return revision_objective::plan(q,&before);}
+ if q["operation"]=="cognition.integration.office.analyze"{return analysis::answer(q,&before,memory,cancel);}
+ if q["operation"]!="cognition.integration.office.revise"{return Err(fail("unknown Office operation"));}
+ if !q["reviewedPlan"].is_null(){let actual=revision_objective::plan(q,&before)?;if actual["state"]!="review-required"||actual!=q["reviewedPlan"]||actual["body"]["edits"]!=q["edits"]{return Err(fail("exact original owner-reviewed revision plan changed"));}}
+ revise(q,cancel,&mut budget,&mut package,before,mime)
+}
+fn revise(q:&Value,cancel:&AtomicBool,budget:&mut asterion_store::owned_inference::Budget,p:&mut Package,before:Value,mime:&str)->Result<Value,String>{
+ let edits=q["edits"].as_array().filter(|e|!e.is_empty()&&e.len()<=256).ok_or_else(||fail("exact explicitly reviewed Office revisions required"))?;
+ let deep=model(p,mime,true)?;let mut replacements:BTreeMap<String,Vec<(usize,usize,String)>>=BTreeMap::new();let mut used=BTreeSet::new();
+ for edit in edits{stop(cancel)?;match deep["kind"].as_str(){
+ Some("spreadsheet")=>{let sheet=required(edit,"sheet")?;let address=required(edit,"cell")?;let s=deep["worksheets"].as_array().unwrap().iter().find(|row|row["name"]==sheet).ok_or_else(||fail("exact worksheet absent"))?;let row=s["cells"].as_array().unwrap().iter().find(|row|row["address"]==address).ok_or_else(||fail("exact cell absent"))?;
+ if !used.insert(format!("{sheet}:{address}"))||row["value"]!=edit["expectedValue"]||row["kind"]!=edit["expectedKind"]||!row["formula"].is_null(){return Err(fail("cell source/expected value changed or formula revision not admitted"));}
+ let path=required(s,"part")?;let tree=Tree::parse(source(p,path)?)?;let index=row["xmlNode"].as_u64().unwrap()as usize;let original=&tree.nodes[index];
+ if original.children.iter().any(|i|!matches!(local(&tree.nodes[*i].name),"v"|"is"))||tree.child(index,"is").is_some_and(|n|tree.nodes[n].children.len()!=1||tree.child(n,"t").is_none()){return Err(fail("complex cell revision not admitted"));}
+ let replacement=edit.get("replacement").ok_or_else(||fail("replacement value"))?;let tag=&original.name;let mut attributes=String::new();for(k,v)in &original.attrs{if k=="t"{continue;}attributes.push_str(&format!(" {k}=\"{}\"",xml::escape(v)?));}
+ let prefix=tag.split_once(':').map(|(p,_)|format!("{p}:")).unwrap_or_default();
+ let markup=if replacement.is_null(){format!("<{tag}{attributes}/>")}else if let Some(b)=replacement.as_bool(){format!("<{tag}{attributes} t=\"b\"><{prefix}v>{}</{prefix}v></{tag}>",u8::from(b))}else if let Some(n)=replacement.as_number(){if n.to_string().chars().filter(|c|c.is_ascii_digit()).count()>15{return Err(fail("number exceeds conventional spreadsheet precision; supply exact text"));}format!("<{tag}{attributes} t=\"n\"><{prefix}v>{n}</{prefix}v></{tag}>")}else if let Some(text)=replacement.as_str(){format!("<{tag}{attributes} t=\"inlineStr\"><{prefix}is><{prefix}t xml:space=\"preserve\">{}</{prefix}t></{prefix}is></{tag}>",xml::escape(text)?)}else{return Err(fail("typed scalar cell replacement required"));};
+ replacements.entry(path.into()).or_default().push((original.start,original.end,markup));},
+ Some("presentation")=>{let slide=required(edit,"slideId")?;let shape=required(edit,"shapeId")?;let s=deep["slides"].as_array().unwrap().iter().find(|row|row["slideId"]==slide).ok_or_else(||fail("exact slide absent"))?;let row=s["shapes"].as_array().unwrap().iter().find(|row|row["shapeId"]==shape).ok_or_else(||fail("exact shape absent"))?;
+ if !used.insert(format!("{slide}:{shape}"))||row["text"]!=edit["expectedText"]||row["textRuns"]!=1{return Err(fail("text shape changed or complex text revision not admitted"));}
+ let path=required(s,"part")?;let tree=Tree::parse(source(p,path)?)?;let index=row["xmlTextNodes"][0].as_u64().unwrap()as usize;let node=&tree.nodes[index];if node.self_closing||!node.children.is_empty(){return Err(fail("complex text run not admitted"));}
+ replacements.entry(path.into()).or_default().push((node.open_end,node.close_start,xml::escape(required(edit,"replacementText")?)?));},
+ _=>return Err(fail("unknown Office model"))}}
+ let mut changed=vec![];let mut untouched=vec![];
+ for(path,body)in p.iter_mut(){if let Some(mut updates)=replacements.remove(path){updates.sort_by_key(|r|r.0);let before=hash(body);let original=std::str::from_utf8(body).map_err(|_|fail("original XML encoding"))?;let mut candidate=String::new();let mut at=0usize;for(start,end,replacement)in updates{if start<at||end<start||end>original.len(){return Err(fail("overlapping or invalid exact XML revision"));}candidate.push_str(&original[at..start]);candidate.push_str(&replacement);at=end;}candidate.push_str(&original[at..]);*body=candidate.into_bytes();changed.push(json!({"part":path,"beforeSha256":before,"afterSha256":hash(body)}));}else{untouched.push(json!({"part":path,"sha256":hash(body)}));}}
+ if !replacements.is_empty(){return Err(fail("changed package part absent"));}
+ let after=model(p,mime,false)?;if before==after{return Err(fail("no independently reopened model change"));}
+ let mut writer=zip::ZipWriter::new(Cursor::new(Vec::new()));let options=zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+ for(path,bytes)in p.iter(){stop(cancel)?;budget.charge((bytes.len()as u64).saturating_mul(6)+1,cancel).map_err(|e|e.to_string())?;if path.ends_with('/'){writer.add_directory(path,options).map_err(|e|e.to_string())?;}else{writer.start_file(path,options).map_err(|e|e.to_string())?;writer.write_all(bytes).map_err(|e|e.to_string())?;}}
+ let bytes=writer.finish().map_err(|e|e.to_string())?.into_inner();let sha=hash(&bytes);
+ Ok(json!({"schema":"asterion.control.conventional-office-revision/1","state":"isolated-revision-created","originalSource":q["sourceRoot"],"originalSha256":q["sha256"],"candidateSha256":sha,"mime":mime,"candidateBytes":bytes,"changedParts":changed,"unchangedParts":untouched,"actualReopenedCandidateModel":after,"originalModified":false,"formulaExecuted":false,"externalRetrievalPerformed":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
+}

@@ -18,6 +18,7 @@ final class ControlIntegrationServices {
     private static final String CATALOG="/api/v1/v2/intelligence/capabilities", READ="/api/v1/v2/intelligence/read";
     private static final String SKILL_DRAFT="/api/v1/v2/intelligence/skills/draft", SKILL_RUN="/api/v1/v2/intelligence/skills/run";
     private static final String NATIVE_DRAFT="/api/v1/v2/intelligence/native-skills/draft", NATIVE_LOAD="/api/v1/v2/intelligence/native-skills/load-approved";
+    private static final String ARTIFACT_INSPECT="/api/v1/v2/laboratory/artifacts/inspect",ARTIFACT_GRAPH="/api/v1/v2/laboratory/artifacts/control-flow",ARTIFACT_COMPATIBILITY="/api/v1/v2/laboratory/artifacts/compatibility";
     private static final String CATALOG_SCHEMA="asterion.control.integration-catalog/1";
     private static final String OBSERVATION_SCHEMA="asterion.control.integration-observation/1";
     private record Cached(String pairing,WindowsReverseRpc.Session session,long time,JSONObject catalog){}
@@ -37,7 +38,7 @@ final class ControlIntegrationServices {
         if(token(app).length()<32)throw new IOException("Windows worker pairing unavailable");return pairing(app);
     }
     private static JSONObject request(Context app,String path,JSONObject body)throws Exception{
-        if(!Set.of(CATALOG,READ,SKILL_DRAFT,SKILL_RUN,NATIVE_DRAFT,NATIVE_LOAD).contains(path)||path.equals(CATALOG)!=(body==null))throw new SecurityException("unregistered_worker_service_route");
+        if(!Set.of(CATALOG,READ,SKILL_DRAFT,SKILL_RUN,NATIVE_DRAFT,NATIVE_LOAD,ARTIFACT_INSPECT,ARTIFACT_GRAPH,ARTIFACT_COMPATIBILITY).contains(path)||path.equals(CATALOG)!=(body==null))throw new SecurityException("unregistered_worker_service_route");
         String bearer=token(app),pin=pairing(app);if(bearer.length()<32)throw new IOException("Windows worker pairing unavailable");
         WindowsReverseRpc.Session reverse=WindowsReverseRpc.currentSession();
         if(reverse!=null){
@@ -62,6 +63,10 @@ final class ControlIntegrationServices {
             return new JSONObject(new String(data,StandardCharsets.UTF_8));
         }finally{conn.disconnect();}
     }
+    private static void artifactPin(JSONObject exact)throws Exception{if(exact==null||exact.length()!=2||exact.optString("path").isBlank()||exact.optString("path").length()>2048||!NexusLibraryProtocol.sha(exact.optString("expected_sha256")))throw new SecurityException("exact_owner_artifact_path_and_sha_required");}
+    static JSONObject artifactInspect(Context app,JSONObject exact)throws Exception{artifactPin(exact);return request(app,ARTIFACT_INSPECT,exact);}
+    static JSONObject artifactGraph(Context app,JSONObject exact)throws Exception{artifactPin(new JSONObject().put("path",exact.get("path")).put("expected_sha256",exact.get("expected_sha256")));JSONArray entries=exact.getJSONArray("entry_addresses");if(exact.length()!=6||entries.length()<1||entries.length()>64||exact.getInt("section")<0||exact.getInt("section")>=96||exact.getLong("offset")<0||exact.getLong("offset")>64L*1024*1024||exact.getInt("length")<1||exact.getInt("length")>16384)throw new SecurityException("exact_native_artifact_window_required");return request(app,ARTIFACT_GRAPH,exact);}
+    static JSONObject artifactCompatibility(Context app,JSONObject exact)throws Exception{if(exact.length()!=2)throw new SecurityException("exact_reviewed_artifact_pair_required");artifactPin(exact.getJSONObject("left"));artifactPin(exact.getJSONObject("right"));return request(app,ARTIFACT_COMPATIBILITY,exact);}
     static JSONObject catalog(Context app,boolean fresh)throws Exception{
         String pin=pairing(app);WindowsReverseRpc.Session session=WindowsReverseRpc.currentSession();Cached old=cached;
         if(!fresh&&old!=null&&old.pairing.equals(pin)&&old.session==session&&System.currentTimeMillis()-old.time<60000)

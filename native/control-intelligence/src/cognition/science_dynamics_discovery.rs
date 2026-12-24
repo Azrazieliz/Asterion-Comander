@@ -3,12 +3,13 @@
 //! numerical experiments. Measured states are not mislabeled as measured
 //! derivatives; derivative targets and uncertainty are derived locally.
 use super::*;
+#[path="science_invariant_discovery.rs"] mod science_invariant_discovery;
 #[derive(Clone,Debug,Serialize,Deserialize)]#[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Sample{time:f64,state:BTreeMap<String,f64>,standard_deviations:BTreeMap<String,f64>}
 #[derive(Clone,Debug,Serialize,Deserialize)]#[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Trajectory{id:String,source_root:String,controls:BTreeMap<String,f64>,samples:Vec<Sample>}
 type State=BTreeMap<String,f64>;
-#[derive(Clone)]struct Model{fits:Vec<Fit>,selection_error:f64}
+#[derive(Clone)]struct Model{fits:Vec<Fit>,selection_error:f64,projection:Option<Vec<Vec<f64>>>}
 fn state_values(values:&State,vars:&[Variable])->Option<Vec<f64>>{if values.len()!=vars.len(){return None;}vars.iter().map(|v|values.get(&v.name).copied().filter(|x|finite(*x)&&*x>=v.minimum&&*x<=v.maximum)).collect()}
 fn validate_trajectories(states:&[Variable],controls:&[Variable],construction:&[Trajectory],assessment:&[Trajectory])->Result<(f64,f64),String>{
  if states.is_empty()||states.len()>3||states.len()+controls.len()>3||construction.len()<5||construction.len()>12||assessment.len()>8{return Err("E_RESOURCE: dynamic model discovery needs 1–3 total variables and 5–12 separate original trajectories".into());}
@@ -48,16 +49,17 @@ fn grouped_assess(terms:Vec<usize>,features:&[Feature],columns:&[Vec<f64>],rows:
  Some(Fit{terms,coefficients,standard_errors,chi2,cv,criterion,complexity})
 }
 fn grouped_search(features:&[Feature],columns:&[Vec<f64>],rows:&[Measurement],groups:&[usize],cancel:&AtomicBool)->Result<(Vec<Fit>,usize),String>{
- let mut seen=BTreeSet::new();let mut all=vec![];let mut previous=Vec::<Fit>::new();let mut attempted=0;
+ let mut seen=BTreeSet::new();let mut all=vec![];let mut previous=Vec::<Fit>::new();let mut attempted=0;let screened=super::science_feature_pair_screen::screen(features,columns,rows,256,cancel)?;
  for level in 1..=4{let mut current=vec![];for i in 0..features.len(){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: coupled differential law invention".into());}
-  let candidates=if level==1{vec![vec![i]]}else{previous.iter().filter(|m|!m.terms.contains(&i)).map(|m|{let mut t=m.terms.clone();t.push(i);t.sort_unstable();t}).collect()};
+  let mut candidates=if level==1{vec![vec![i]]}else{previous.iter().filter(|m|!m.terms.contains(&i)).map(|m|{let mut t=m.terms.clone();t.push(i);t.sort_unstable();t}).collect()};if level==2&&i==0{candidates.extend(screened.iter().cloned());}
   for terms in candidates{if !seen.insert(terms.clone()){continue;}attempted+=1;if let Some(f)=grouped_assess(terms,features,columns,rows,groups){current.push(f);}}
  }current.sort_by(|a,b|a.criterion.total_cmp(&b.criterion).then(a.complexity.cmp(&b.complexity)));current.truncate(12);all.extend(current.iter().cloned());previous=current;if previous.is_empty(){break;}}
  all.sort_by(|a,b|a.criterion.total_cmp(&b.criterion).then(a.complexity.cmp(&b.complexity)));all.truncate(5);if all.is_empty(){return Err("E_EVIDENCE: no rank-valid differential hypothesis".into());}Ok((all,attempted))
 }
 fn field(model:&Model,features:&[Feature],states:&[Variable],controls:&[Variable],state:&State,control:&State)->Option<State>{
  let input=states.iter().map(|v|state[&v.name]).chain(controls.iter().map(|v|control[&v.name])).collect::<Vec<_>>();
- states.iter().zip(&model.fits).map(|(v,f)|predict(f,features,&input).map(|p|(v.name.clone(),p))).collect()
+ let raw=states.iter().zip(&model.fits).map(|(v,f)|predict(f,features,&input).map(|p|(v.name.clone(),p))).collect::<Option<State>>()?;
+ if let Some(matrix)=&model.projection{let values=states.iter().map(|s|raw[&s.name]).collect::<Vec<_>>();states.iter().zip(matrix).map(|(s,row)|{let value=dot(row,&values);finite(value).then_some((s.name.clone(),value))}).collect()}else{Some(raw)}
 }
 fn advance(state:&State,rate:&State,h:f64)->Option<State>{state.iter().map(|(k,v)|{let next=v+h*rate[k];finite(next).then_some((k.clone(),next))}).collect()}
 fn rk4(model:&Model,features:&[Feature],states:&[Variable],controls:&[Variable],s:&State,c:&State,h:f64)->Option<State>{
@@ -82,7 +84,8 @@ fn feature_scoped(f:&Feature,scope:&[Value])->Value{match f{
 }}
 fn simulator(model:&Model,features:&[Feature],states:&[Variable],controls:&[Variable],hmax:f64,max_interval:f64)->Value{
  let scope=states.iter().map(|v1|g(v("state"),&v1.name)).chain(controls.iter().map(|v1|g(v("controls"),&v1.name))).collect::<Vec<_>>();
- let field=rec(states.iter().zip(&model.fits).map(|(state,f)|{let terms=f.terms.iter().zip(&f.coefficients).map(|(t,k)|mul(c(json!(*k)),feature_scoped(&features[*t],&scope))).collect::<Vec<_>>();(state.name.clone(),if terms.len()==1{terms[0].clone()}else{arithmetic("add",terms)})}).collect());
+ let raw_field=rec(states.iter().zip(&model.fits).map(|(state,f)|{let terms=f.terms.iter().zip(&f.coefficients).map(|(t,k)|mul(c(json!(*k)),feature_scoped(&features[*t],&scope))).collect::<Vec<_>>();(state.name.clone(),if terms.len()==1{terms[0].clone()}else{arithmetic("add",terms)})}).collect());
+ let field=if let Some(matrix)=&model.projection{let projected=rec(states.iter().zip(matrix).map(|(s,row)|{let terms=states.iter().zip(row).filter(|(_,w)|**w!=0.).map(|(source,w)|mul(c(json!(*w)),g(v("raw_field"),&source.name))).collect::<Vec<_>>();(s.name.clone(),if terms.is_empty(){c(json!(0.))}else if terms.len()==1{terms[0].clone()}else{arithmetic("add",terms)})}).collect());letv("raw_field",raw_field,projected)}else{raw_field};
  let step=|rate:&str,factor:f64|rec(states.iter().map(|s|(s.name.clone(),add(g(v("state"),&s.name),mul(mul(v("h"),c(json!(factor))),g(v(rate),&s.name))))).collect());
  let next=rec(states.iter().map(|s|{let k1=g(v("k1"),&s.name);let k2=g(v("k2"),&s.name);let k3=g(v("k3"),&s.name);let k4=g(v("k4"),&s.name);
   let sum=arithmetic("add",vec![k1,mul(c(json!(2.)),k2),mul(c(json!(2.)),k3),k4]);(s.name.clone(),add(g(v("state"),&s.name),mul(v("h"),arithmetic("div",vec![sum,c(json!(6.))]))))}).collect());
@@ -118,10 +121,22 @@ pub(super) fn discover(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  features.retain(|f|derivative_data.iter().all(|(_,_,inputs)|inputs.iter().all(|x|feature_value(f,x).is_some())));
  let mut ranked=vec![];let mut attempted=0;let mut derivative_counts=vec![];for(rows,groups,inputs)in &derivative_data{let columns=features.iter().map(|f|inputs.iter().map(|x|feature_value(f,x).unwrap()).collect::<Vec<_>>()).collect::<Vec<_>>();let(fits,count)=grouped_search(&features,&columns,rows,groups,cancel)?;attempted+=count;derivative_counts.push(rows.len());ranked.push(fits);}
  let mut combinations=vec![vec![]];for fits in ranked{let mut next=vec![];for prev in &combinations{for fit in fits.iter().take(3){let mut combination=prev.clone();combination.push(fit.clone());next.push(combination);}}combinations=next;}
- let mut models=vec![];for fits in combinations{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: dynamic model selection".into());}let mut model=Model{fits,selection_error:0.};if let Some(error)=score(&model,&features,&states,&controls,selection,hmax){model.selection_error=error;models.push(model);}}
+ let mut models=vec![];for fits in combinations{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: dynamic model selection".into());}let mut model=Model{fits,selection_error:0.,projection:None};if let Some(error)=score(&model,&features,&states,&controls,selection,hmax){model.selection_error=error;models.push(model);}}
  models.sort_by(|a,b|a.selection_error.total_cmp(&b.selection_error));if models.is_empty(){return Err("E_EVIDENCE: no stable coupled dynamic model on whole held construction trajectory".into());}
  let mut distinct=vec![];let mut signatures=vec![];for model in models{let signature=model.fits.iter().map(|f|f.terms.clone()).collect::<Vec<_>>();if !signatures.contains(&signature){signatures.push(signature);distinct.push(model);if distinct.len()==4{break;}}}
- let selected=&distinct[0];let p=simulator(selected,&features,&states,&controls,hmax,max_interval);let fine=simulator(selected,&features,&states,&controls,hmax/2.,max_interval);
+ let baseline=distinct[0].clone();let invariant=science_invariant_discovery::discover(&states,fit_trajectories,selection);
+ let baseline_program=simulator(&baseline,&features,&states,&controls,hmax,max_interval);
+ let mut chosen=baseline.clone();let mut projected=false;let mut invariant_optimization=Value::Null;
+ if let Some(inv)=&invariant{
+  let drift_of=|m:&Model|->Option<f64>{let mut drift=0.0f64;for t in selection{let trace=simulate(m,&features,&states,&controls,&t.samples[0].state,&t.controls,&deltas(t),hmax)?;drift=drift.max(science_invariant_discovery::drift(&states,&inv.basis,&trace));}Some(drift)};
+  let before=drift_of(&baseline).ok_or("E_EVIDENCE: unconstrained invariant drift")?;let mut alternatives=vec![];
+  for current in &distinct{let mut candidate=current.clone();candidate.projection=Some(inv.projection.clone());if let Some(error)=score(&candidate,&features,&states,&controls,selection,hmax){candidate.selection_error=error;if let Some(after)=drift_of(&candidate){alternatives.push((candidate,after));}}}
+  alternatives.sort_by(|a,b|a.0.selection_error.total_cmp(&b.0.selection_error));
+  if let Some((candidate,after))=alternatives.into_iter().next(){if before>1e-10&&after<=before*0.1&&candidate.selection_error<=baseline.selection_error*1.05+0.001{chosen=candidate.clone();projected=true;}
+   invariant_optimization=json!({"baselineHeldTrajectoryError":baseline.selection_error,"constrainedHeldTrajectoryError":candidate.selection_error,"baselineNormalizedInvariantDrift":before,"constrainedNormalizedInvariantDrift":after,"selected":projected,"selectionRequiresNoMeaningfulHeldPredictionRegressionAndActualDriftReduction":true});}
+ }
+ if projected{distinct.insert(0,chosen.clone());}
+ let selected=&chosen;let p=simulator(selected,&features,&states,&controls,hmax,max_interval);let fine=simulator(selected,&features,&states,&controls,hmax/2.,max_interval);
  let mut grant=q.get("grant").cloned().unwrap_or(json!({}));if !grant.is_object(){return Err("E_TYPE: dynamics grant".into());}if grant["steps"].is_null(){grant["steps"]=json!(3000000);}if grant["memoryBytes"].is_null(){grant["memoryBytes"]=json!(128<<20);}
  let mut evidences=vec![];let mut numerical_error=0.0f64;for t in selection.iter().chain(&assessment){let ds=deltas(t);let initial=&t.samples[0].state;
   let predicted=actual_trace(&p,initial,&t.controls,&ds,&grant,cancel)?;let finer=actual_trace(&fine,initial,&t.controls,&ds,&grant,cancel)?;
@@ -134,5 +149,5 @@ pub(super) fn discover(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  }
  let time_dimension=q.get("timeDimension").and_then(Value::as_str).unwrap_or("time");if !identifier(time_dimension){return Err("E_TYPE: time dimension label".into());}
  let fields=states.iter().zip(&selected.fits).map(|(s,f)|{let mut dims=s.dimensions.clone();*dims.entry(time_dimension.into()).or_default()-=1;let response=Response{name:s.name.clone(),measurement_standard_deviation:1.,dimensions:dims};json!({"state":s.name,"derivativeDimensions":response.dimensions,"constructionTrajectoryFoldPredictiveStandardizedMse":f.cv,"terms":f.terms.iter().enumerate().map(|(i,t)|json!({"feature":feature_name(&features[*t],&vars),"coefficient":f.coefficients[i],"coefficientStandardError":f.standard_errors[i],"coefficientDimensions":coefficient_dimension(&features[*t],&vars,&response)})).collect::<Vec<_>>()})}).collect::<Vec<_>>();
- Ok(json!({"schema":"asterion.control.native-differential-model-discovery/1","state":"native-differential-model-and-experiment-proposed","originalObjective":objective,"sourceRoot":root,"originalDifferentialEquationsProvided":false,"originalDerivativeObservationsProvided":false,"originalExperimentCandidatesProvided":false,"declaredStates":states,"declaredControls":controls,"fitTrajectorySourceRoots":fit_trajectories.iter().map(|t|&t.source_root).collect::<Vec<_>>(),"constructionSelectionTrajectorySourceRoots":selection.iter().map(|t|&t.source_root).collect::<Vec<_>>(),"independentAssessmentTrajectorySourceRoots":assessment.iter().map(|t|&t.source_root).collect::<Vec<_>>(),"derivedDerivativeSampleCounts":derivative_counts,"derivativeEvidence":"local weighted cubic derivative estimate; uncertainty includes conditional fit error and cubic/quadratic discrepancy; samples correlated within a trajectory; trajectory-disjoint folds, not independent sensor derivatives","derivedModelStructuresEvaluated":attempted,"derivedVectorFields":fields,"constructionSelectionNormalizedTrajectoryError":selected.selection_error,"selectedNativeSimulationProgram":p,"refinedStepNativeSimulationProgram":fine,"actualTrajectoryEvidence":evidences,"maximumActualStepHalvingDifference":numerical_error,"numericalMethod":"native generated fourth-order Runge-Kutta with bounded source-scale substeps and independent numerical step-halving sensitivity","nextExperiment":proposal(&distinct,&features,&states,&controls,duration,hmax,max_interval),"physicalExperimentExecuted":false,"causalClaim":false,"generalScientificCompetenceQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
+ Ok(json!({"schema":"asterion.control.native-differential-model-discovery/1","state":"native-differential-model-and-experiment-proposed","originalObjective":objective,"sourceRoot":root,"originalDifferentialEquationsProvided":false,"originalDerivativeObservationsProvided":false,"originalExperimentCandidatesProvided":false,"declaredStates":states,"declaredControls":controls,"fitTrajectorySourceRoots":fit_trajectories.iter().map(|t|&t.source_root).collect::<Vec<_>>(),"constructionSelectionTrajectorySourceRoots":selection.iter().map(|t|&t.source_root).collect::<Vec<_>>(),"independentAssessmentTrajectorySourceRoots":assessment.iter().map(|t|&t.source_root).collect::<Vec<_>>(),"derivedDerivativeSampleCounts":derivative_counts,"derivativeEvidence":"local weighted cubic derivative estimate; uncertainty includes conditional fit error and cubic/quadratic discrepancy; samples correlated within a trajectory; trajectory-disjoint folds, not independent sensor derivatives","derivedModelStructuresEvaluated":attempted,"derivedVectorFields":fields,"constructionSelectionNormalizedTrajectoryError":selected.selection_error,"selectedNativeSimulationProgram":p,"unconstrainedBaselineSimulationProgram":baseline_program,"refinedStepNativeSimulationProgram":fine,"sourceInvariantDiscovery":invariant.as_ref().map(|v|v.evidence.clone()),"invariantOptimization":invariant_optimization,"invariantProjectionSelected":projected,"sourceInvariantProjectionMatrix":selected.projection,"actualTrajectoryEvidence":evidences,"maximumActualStepHalvingDifference":numerical_error,"numericalMethod":"native generated fourth-order Runge-Kutta with bounded source-scale substeps and independent numerical step-halving sensitivity","nextExperiment":proposal(&distinct,&features,&states,&controls,duration,hmax,max_interval),"physicalExperimentExecuted":false,"causalClaim":false,"generalScientificCompetenceQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
 }

@@ -1,0 +1,49 @@
+{
+  "schema": "asterion.control.native-generalized-source-abstraction-assessment/1",
+  "actualNativeBuild": "build20-direct-host",
+  "actualNativeState": "native-discovered-rust-shared-abstraction-source-proposed",
+  "actualNativeDiscoveredNonidenticalRepeatedComputations": true,
+  "actualNativeInferredVaryingLiteralArgumentSets": [
+    [
+      "\"archive\"",
+      "12",
+      "true"
+    ],
+    [
+      "\"dispatch\"",
+      "5",
+      "false"
+    ]
+  ],
+  "actualNativeInventedTypedHelper": {
+    "module": "crate::policy",
+    "nativeName": "controlSharedNative_a6efb6323ebb313c254aadcb",
+    "parameterTypes": [
+      "i64",
+      "&str",
+      "bool",
+      "bool",
+      "bool",
+      "bool",
+      "i64",
+      "&str",
+      "bool"
+    ],
+    "path": "src/policy.rs",
+    "returnType": "bool",
+    "symbol": "control_shared_a6efb6323ebb313c",
+    "visibility": "private module"
+  },
+  "actualOriginalSemanticNodeCount": 91,
+  "actualNewSemanticNodeCount": 77,
+  "actualNativeOriginalBehaviorReplayCases": 467,
+  "actualIndependentOriginalAndRevisedRustcCases": 1152,
+  "allOriginalPlusExactlyOneNewSignatureRelinked": true,
+  "exactCaptureAvoidingBetaRestorationIncludingInertTypedValues": true,
+  "callerSuppliedRepairRule": false,
+  "callerSuppliedTargetExpression": false,
+  "executionSpeedImprovementEstablished": false,
+  "sourcePublicationAuthorized": false,
+  "nativeResultSha256": "02d3251fbe779c05c8f59f23d5ed7e9628f499ecced3c32963bd4694bb26df6f",
+  "verificationHarness": "tests/transfer_learning_actual/native_generalized_source_abstraction.py"
+}

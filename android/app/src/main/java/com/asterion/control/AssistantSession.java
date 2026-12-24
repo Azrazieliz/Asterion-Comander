@@ -1336,6 +1336,13 @@ final class AssistantSession {
         }
         try{
             String mime=provider.getType(uri);
+            String officeMime=ControlOfficeSourceProjection.supports(mime)?mime:name.toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")?ControlOfficeSourceProjection.XLSX:name.toLowerCase(java.util.Locale.ROOT).endsWith(".pptx")?ControlOfficeSourceProjection.PPTX:"";
+            if(ControlOfficeSourceProjection.supports(officeMime)){
+                String digest=NexusLibraryProtocol.hash(raw);var projection=ControlOfficeSourceProjection.observe("document:"+digest,officeMime,raw,NativeControlKernel::call,()->Thread.currentThread().isInterrupted());
+                if(!digest.equals(projection.originalSha256()))throw new SecurityException("original_office_source_identity_changed");
+                String shortName=name.length()>40?name.substring(0,40):name;
+                return new ProjectSourceText(shortName+" [Office structural projection, original SHA-256 "+digest+"]",projection.text().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
             if("application/vnd.openxmlformats-officedocument.wordprocessingml.document".equals(mime)||name.toLowerCase(java.util.Locale.ROOT).endsWith(".docx")){
                 long available=ProjectSourceText.availableHeap(),grant=available/3;
                 long required=Math.multiplyExact((long)raw.length,32L);

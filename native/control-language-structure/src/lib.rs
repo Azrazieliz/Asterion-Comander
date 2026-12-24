@@ -357,3 +357,6 @@ pub fn attach_source_segmentation(model:&mut StructureModel,profile:Value,receip
 pub mod narrative_lexical_plan;
 pub mod narrative_surface;
 pub mod narrative_story;
+
+pub mod discourse_surface_acquisition;
+pub mod relational_surface_synthesis;

@@ -1,0 +1,19 @@
+"""Actual stripped benign binary native entry planning + paired static decoder
++ native graph reachability/relation evidence; no original artifact execution."""
+import pathlib,subprocess,hashlib,sys,json,tempfile
+from asterion_remote.artifact_inspection import inspect,control_flow,compatibility
+kernel=pathlib.Path(sys.argv[1]).resolve();out=pathlib.Path(sys.argv[2]).resolve();proc=subprocess.Popen([kernel] if '--module' in sys.argv else [kernel,'--host-continuation'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+def call(request,ok=True):
+ proc.stdin.write(json.dumps(request)+'\n');proc.stdin.flush();r=json.loads(proc.stdout.readline());assert r['ok']==ok,r;return r.get('result',r.get('error'))
+def compile(d,name,s):
+ src=d/(name+'.c');binary=d/(name+'.so');src.write_text(s);subprocess.run(['cc','-O0','-fno-stack-protector','-shared','-fPIC','-Wl,-Bsymbolic','-o',str(binary),str(src)],check=True);subprocess.run(['strip','--strip-all',str(binary)],check=True);src.unlink();return binary,hashlib.sha256(binary.read_bytes()).hexdigest()
+with tempfile.TemporaryDirectory() as isolated:
+ d=pathlib.Path(isolated);binary,sha=compile(d,'inventory','__attribute__((noinline)) int classify(int v){return v>12?12:v<0?0:v;} __attribute__((noinline)) int total(const int *v,int n){int sum=0;for(int i=0;i<n;i++){if(v[i]!=0)sum+=classify(v[i]);}return sum;}')
+ original=inspect(binary,sha);symbols={x['name']:x['value'] for x in original['interfaces']['exports'] if x['name'] in ('total','classify')}
+ plan=call({'operation':'cognition.integration.artifact.plan','expectedSha256':sha,'objective':'Analyze the control flow of exported function total','workerReport':original});assert plan['state']=='planned-exact-static-window',plan;request=plan['workerRequest'];assert request['entry_addresses']==[symbols['total']] and not plan['targetExecutionAuthorized']
+ graph=control_flow(binary,sha,request['section'],request['offset'],request['length'],request['entry_addresses'])
+ result=call({'operation':'cognition.integration.artifact.observe','expectedSha256':sha,'sourceRoot':'reviewed-original:'+sha,'workerReport':graph});assert result['nativeReachabilityRecomputed'] and result['nativeReachableBlockCount']==graph['reachableBlockCount'] and result['claimedLoopEvidenceRechecked'] and any(e['target']==symbols['classify'] for e in result['nativeDirectCalls'])
+ tamper=json.loads(json.dumps(graph));tamper['reachableBlockCount']+=1;tamper.pop('receiptSha256');tamper['receiptSha256']=hashlib.sha256(json.dumps(tamper,sort_keys=True,separators=(',',':')).encode()).hexdigest();call({'operation':'cognition.integration.artifact.observe','expectedSha256':sha,'sourceRoot':'reviewed-original:'+sha,'workerReport':tamper},False)
+ other,b=compile(d,'revised','int total(int i){return i*3;} int revised(int i){return i<5;}');compat=compatibility(binary,sha,other,b);comp=call({'operation':'cognition.integration.artifact.observe','leftSha256':sha,'rightSha256':b,'sourceRoot':'reviewed-pair:'+sha,'workerReport':compat});assert 'declared-identity-removed' in comp['reviewedSource']['text'] and not comp['compatibilityCertified']
+ assert hashlib.sha256(binary.read_bytes()).hexdigest()==sha and hashlib.sha256(other.read_bytes()).hexdigest()==b
+proc.stdin.close();proc.wait();out.write_text(json.dumps({'actualNativeOriginalObjectivePlan':plan,'actualWorkerSourceFreeGraph':graph,'nativeOriginalGraphEvidence':result,'rehashedAlteredGraphRejected':True,'nativePairCompatibilityEvidence':comp,'actualOriginalBinariesUnchanged':True,'physicalAndroidExecution':False,'targetExecuted':False,'externalEffectsAuthorized':False},indent=2));print('verified native selected exact original export entry, actual worker decode, independent native graph reachability/witness recheck, rehashed altered graph rejected, two actual stripped artifact compatibility observations')

@@ -23,6 +23,7 @@ fn samples(shape:&Value,literals:&[Value],memory:u64,depth:usize,c:&AtomicBool)-
   Some("null")=>out.push(Value::Null),
   Some("any")=>out=vec![Value::Null,json!(false),json!(true),json!(0),json!(-1),json!(1.25),json!(""),json!("value"),json!([]),json!([1,"value"]),json!({}),json!({"value":true})],
   Some("union")=>for shape in shape["options"].as_array().ok_or("E_TYPE: original union options")?{for value in samples(shape,literals,memory,depth+1,c)?{distinct(&mut out,&mut seen,value);}},
+  Some("array") if shape["length"].is_u64()=>{let n=shape["length"].as_u64().filter(|n|*n>0&&*n<=4096).ok_or("E_TYPE: exact original array size")? as usize;let values=samples(&shape["items"],literals,memory,depth+1,c)?;let first=values.first().ok_or("E_TYPE: fixed original array item domain empty")?;let base=vec![first.clone();n];distinct(&mut out,&mut seen,json!(base));for value in &values{check_mem(&json!(out),memory)?;distinct(&mut out,&mut seen,json!(vec![value.clone();n]));}for pos in (0..n).filter(|i|*i<8||*i+1==n){for value in &values{let mut row=base.clone();row[pos]=value.clone();distinct(&mut out,&mut seen,json!(row));check_mem(&json!(out),memory)?;}}if values.len()>1{distinct(&mut out,&mut seen,json!((0..n).map(|i|values[i%values.len()].clone()).collect::<Vec<_>>()));}},
   Some("array")=>{let data=samples(&shape["items"],literals,memory,depth+1,c)?;out.push(json!([]));for value in &data{distinct(&mut out,&mut seen,json!([value]));}
    if let Some(first)=data.first(){for value in &data{distinct(&mut out,&mut seen,json!([first,value]));distinct(&mut out,&mut seen,json!([value,first]));distinct(&mut out,&mut seen,json!([value,value]));}}
    if data.len()>2{distinct(&mut out,&mut seen,json!(data.iter().take(6).collect::<Vec<_>>()));distinct(&mut out,&mut seen,json!(data.iter().rev().take(6).collect::<Vec<_>>()));}},
@@ -85,6 +86,29 @@ pub(super) fn typed_input_samples(projection:&Value,program:&Value,memory:u64,c:
 fn objective_seed(shape:&Value,literals:&[Value],memory:u64,c:&AtomicBool)->Result<Value,String>{
  if shape["kind"]=="record"{let mut fields=serde_json::Map::new();for(name,child)in shape["fields"].as_object().ok_or("E_TYPE: objective seed record fields")?{fields.insert(name.clone(),objective_seed(child,literals,memory,c)?);}return Ok(Value::Object(fields));}
  samples(shape,literals,memory,0,c)?.into_iter().next().ok_or("E_TYPE: empty typed source objective seed".into())
+}
+/// A fully declared structural source type already establishes a useful
+/// prospective input domain, even if code provenance only observed the
+/// first array field. Build shape-complete typed variations without expanding
+/// the entire nested Cartesian domain or fabricating intended requirements.
+fn representative_typed(shape:&Value,literals:&[Value],memory:u64,c:&AtomicBool,depth:usize)->Result<Vec<Value>,String>{
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: typed original structural source witnesses".into());}if depth>128{return Err("E_RESOURCE: typed structural source shape nesting".into());}
+ let mut rows=vec![];let mut seen=BTreeSet::new();let max_rows=128usize;let mut used=0u64;
+ let mut add=|value:Value|->Result<(),String>{if rows.len()>=max_rows{return Ok(());}if !super::source_projection::matches_value_shape(shape,&value)?{return Ok(());}let key=value.to_string();if !seen.insert(key){return Ok(());}let cost=resident_bytes(&value)?.saturating_mul(4);if used.saturating_add(cost)<=memory/4{used=used.saturating_add(cost);rows.push(value);}Ok(())};
+ match shape["kind"].as_str(){
+  Some("record")=>{let fields=shape["fields"].as_object().ok_or("E_TYPE: original typed structural fields")?;let mut base=serde_json::Map::new();let mut domains=vec![];
+   for(name,field)in fields{let values=representative_typed(field,literals,memory,c,depth+1)?;let first=values.first().ok_or("E_TYPE: typed source field has no representative")?;if !super::source_projection::record_field_optional(shape,name){base.insert(name.clone(),first.clone());}domains.push((name,values));}
+   add(json!(base))?;
+   // First preserve coverage of every field and both presence/absence
+   // before widening pairwise combinations.
+   let per_field=if domains.len()==1{max_rows-1}else{(max_rows/2/domains.len().max(1)).clamp(4,24)};
+   for (name,values)in &domains{for value in values.iter().take(per_field){let mut r=base.clone();r.insert((*name).clone(),value.clone());add(Value::Object(r))?;}}
+   for(i,(name,values))in domains.iter().enumerate(){for(other,alternates)in domains.iter().skip(i+1){for a in values.iter().take(3){for b in alternates.iter().take(3){let mut r=base.clone();r.insert((*name).clone(),a.clone());r.insert((*other).clone(),b.clone());add(Value::Object(r))?;}}}}
+  },Some("array")=>{let values=representative_typed(&shape["items"],literals,memory,c,depth+1)?;let first=values.first().ok_or("E_TYPE: original typed collection item representative")?;
+   if let Some(size)=shape["length"].as_u64(){let n=size as usize;let base=vec![first.clone();n];add(json!(base))?;for value in values.iter().take(12){for pos in [0,n/2,n.saturating_sub(1)]{let mut row=base.clone();if pos<n{row[pos]=value.clone();}add(json!(row))?;}add(json!(vec![value.clone();n]))?;}add(json!((0..n).map(|i|values[i%values.len()].clone()).collect::<Vec<_>>()))?;}
+   else{add(json!([]))?;for value in values.iter().take(32){add(json!([value]))?;add(json!([value,first]))?;add(json!([first,value]))?;}add(json!(values.iter().take(8).collect::<Vec<_>>()))?;}
+  },_=>for value in samples(shape,literals,memory,depth+1,c)?.into_iter().take(32){add(value)?;}
+ }drop(add);if rows.is_empty(){return Err("E_RESOURCE: typed source representative shape exceeds available memory".into())}Ok(rows)
 }
 fn probes(shape:&Value,identity:&Value,literals:&[Value],memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
  let raw=samples(shape,literals,memory,0,c)?;let mut rows=vec![];
@@ -374,7 +398,8 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   for rule in &contracts{for cond in rule["contract"]["conditions"].as_array().into_iter().flatten(){if let Some(value)=cond.get("value"){distinct(&mut boundaries,&mut seen,value.clone());}}}
   let mut sampling_literals=literals.clone();sampling_literals.extend(boundaries.iter().cloned());
   let targeted=q["targetedObjectiveProbes"]==true;
-  let constructed=if targeted{objective_seed(&projection["shape"],&sampling_literals,available,c).and_then(|input|{let id=digest("control.repository.probe.original-input",&json!({"identity":ident,"input":input}))?;Ok(vec![json!({"id":id,"input":input,"partition":"fit","originalProspectivePartition":"objective-seed","independentlyAuthored":false,"observedOriginalSource":true})])})}else{probes(&projection["shape"],&ident,&sampling_literals,available,c)};
+  let typed_behavior=targeted&&contracts.is_empty()&&q["sourceDerivedStructuralProbes"]==true&&matches!(entry["language"].as_str(),Some("typescript"|"c"|"cpp"));
+  let constructed=if typed_behavior{representative_typed(&projection["shape"],&sampling_literals,available,c,0).and_then(|inputs|inputs.into_iter().map(|input|{let id=digest("control.repository.probe.original-input",&json!({"identity":ident,"input":input}))?;Ok(json!({"id":id,"input":input,"partition":"typed-structural-observation","originalProspectivePartition":"declared-source-type-representative","independentlyAuthored":false,"observedOriginalSource":true}))}).collect::<Result<Vec<_>,String>>())}else if targeted{objective_seed(&projection["shape"],&sampling_literals,available,c).and_then(|input|{let id=digest("control.repository.probe.original-input",&json!({"identity":ident,"input":input}))?;Ok(vec![json!({"id":id,"input":input,"partition":"fit","originalProspectivePartition":"objective-seed","independentlyAuthored":false,"observedOriginalSource":true})])})}else{probes(&projection["shape"],&ident,&sampling_literals,available,c)};
   let mut rows=match constructed{Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
   if let Err(error)=objective_witnesses(&mut rows,projection,&ident,&contracts,&sampling_literals,available,c){
    if error.starts_with("E_RESOURCE"){return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error}));}
@@ -389,6 +414,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>return Err(error)
    };
    structural_evidence=evidence;
+   if typed_behavior{structural_evidence["declaredTypedShapeRepresentativeCases"]=json!(rows.len());structural_evidence["declaredSourceShapeCompletesMissingRequiredMembers"]=json!(true);structural_evidence["representativeTypedCoverageNotFullCartesianDomain"]=json!(true);}
    for input in witnesses{let id=digest("control.repository.probe.original-input",&json!({"identity":ident,"input":input}))?;
     if let Some(row)=rows.iter_mut().find(|r|r["id"]==id){row["sourceDerivedStructureWitness"]=json!(true);}
     else{rows.push(json!({"id":id,"input":input,"partition":"source-structural-observation","sourceDerivedStructureWitness":true,"independentlyAuthored":false,"observedOriginalSource":true}));}

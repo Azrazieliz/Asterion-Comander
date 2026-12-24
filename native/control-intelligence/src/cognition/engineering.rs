@@ -80,7 +80,10 @@ mod protocol_goal_planner;
 mod transfer_behavior_regions;
 mod self_source_diagnosis;
 mod self_source_abstraction;
+mod abstraction_beta;
+mod self_abstraction_qualification;
 mod source_successor;
+mod source_portable_component;
 mod rust_structural_source;
 mod transfer_value_regions;
 mod relational_fixed_point_invention;
@@ -344,7 +347,10 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.project.minimum-cost-planning" => declarative_transition_invention::construct_planning(request,cancel),
         "cognition.engineering.project.protocol-goal-planning" => protocol_goal_planner::construct(request,cancel),
         "cognition.engineering.project.multi-skill-goal-planning" => declarative_transition_invention::construct_multi_skill_planning(request,cancel),
+        "cognition.engineering.self.source_abstraction.qualify" => self_abstraction_qualification::qualify(request,cancel),
         "cognition.engineering.self.source_abstraction" => self_source_abstraction::propose(request,cancel),
+        "cognition.engineering.self.source_abstraction.generalize" => self_source_abstraction::generalize(request,cancel),
+        "cognition.engineering.source_successor.portable" => source_portable_component::construct(request,cancel),
         "cognition.engineering.source_successor.qualify" => source_successor::qualify(request,cancel),
         "cognition.engineering.source_successor.invoke"|"cognition.engineering.source_successor.verify" => source_successor::execute(request,cancel),
         "cognition.engineering.self.source_repair" => self_source_diagnosis::run(request,cancel),

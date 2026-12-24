@@ -3,7 +3,80 @@
 use super::{analysis, nonempty, python_source::literal, required};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-pub(super) const RUNTIME: &str = r#"def @P@fold(values, initial, step):
+pub(super) const RUNTIME: &str = r#"import math as @P@math
+
+def @P@real(value):
+    if type(value) is int:
+        if not -(2 ** 63) <= value <= 2 ** 64 - 1:
+            raise ValueError("native integer input extent")
+        value = float(value)
+    if type(value) is not float or not @P@math.isfinite(value):
+        raise TypeError("native finite binary64")
+    return value
+
+def @P@arithmetic(operator, *values):
+    a = [@P@real(value) for value in values]
+    if operator == "add":
+        result = 0.0
+        for x in a: result += x
+    elif operator == "mul":
+        result = 1.0
+        for x in a: result *= x
+    elif operator in ("sub", "div", "pow", "atan2"):
+        if len(a) != 2: raise TypeError("native binary arithmetic arity")
+        x, y = a
+        if operator == "sub": result = x-y
+        elif operator == "div": result = x/y
+        elif operator == "pow": result = @P@math.pow(x,y)
+        else:
+            if x == 0.0 and y == 0.0: raise ValueError("native atan2 origin")
+            result = @P@math.atan2(x,y)
+    elif operator in ("min", "max"):
+        if not a: raise TypeError("native empty arithmetic reduction")
+        result = min(a) if operator == "min" else max(a)
+    else:
+        if not a: raise TypeError("native unary arithmetic operand")
+        x = a[0]
+        if operator == "neg": result = -x
+        elif operator == "abs": result = abs(x)
+        elif operator == "sqrt": result = @P@math.sqrt(x)
+        elif operator == "sin": result = @P@math.sin(x)
+        elif operator == "cos": result = @P@math.cos(x)
+        elif operator == "exp": result = @P@math.exp(x)
+        elif operator == "log": result = @P@math.log(x)
+        elif operator == "acos":
+            if len(a) != 1: raise TypeError("native acos arity")
+            result = @P@math.acos(x)
+        elif operator == "floor": result = float(@P@math.floor(x))
+        elif operator == "ceil": result = float(@P@math.ceil(x))
+        else: raise ValueError("native arithmetic operator")
+    if not @P@math.isfinite(result): raise ValueError("native nonfinite arithmetic")
+    return result
+
+def @P@equal(left,right):
+    if type(left) is not type(right): return False
+    if type(left) is list: return len(left)==len(right) and all(@P@equal(a,b) for a,b in zip(left,right))
+    if type(left) is dict: return left.keys()==right.keys() and all(@P@equal(left[k],right[k]) for k in left)
+    if type(left) is float: @P@real(left); @P@real(right)
+    return left == right
+
+def @P@compare(operator,left,right,exact_real):
+    if operator == "eq": return @P@equal(left,right)
+    if operator == "ne": return not @P@equal(left,right)
+    if operator == "in":
+        if type(right) is not list: raise TypeError("native membership list")
+        return any(@P@equal(left,item) for item in right)
+    if type(left) not in (int,float) or type(right) not in (int,float): raise TypeError("native numerical comparison")
+    if not exact_real and type(left) is not type(right): raise TypeError("native default comparison requires same numeric type")
+    if type(left) is float: @P@real(left)
+    if type(right) is float: @P@real(right)
+    if operator == "lt": return left < right
+    if operator == "le": return left <= right
+    if operator == "gt": return left > right
+    if operator == "ge": return left >= right
+    raise ValueError("native comparator")
+
+def @P@fold(values, initial, step):
     if type(values) is not list:
         raise TypeError("native collection")
     for ordinal, element in enumerate(values):
@@ -446,26 +519,18 @@ impl Backend {
                     literal(&p["$type"])?
                 )
             }
+            "arithmetic" => {
+                let op=node["operator"].as_str().ok_or("E_TYPE: binary64 operator")?;
+                if !matches!(op,"add"|"mul"|"sub"|"div"|"pow"|"min"|"max"|"neg"|"abs"|"sqrt"|"sin"|"cos"|"exp"|"log"|"acos"|"atan2"|"floor"|"ceil"){return Err("E_UNSUPPORTED: Python binary64 operator".into());}
+                let args=node["args"].as_array().ok_or("E_TYPE: binary64 operands")?.iter().map(|x|self.expr(x,scope,depth+1)).collect::<Result<Vec<_>,_>>()?;
+                format!("{}arithmetic({}{})",self.prefix,literal(&json!(op))?,if args.is_empty(){String::new()}else{format!(", {}",args.join(", "))})
+            }
             "compare" => {
-                let args = node["args"]
-                    .as_array()
-                    .filter(|v| v.len() == 2)
-                    .ok_or("E_TYPE: comparison operands")?;
-                let op = match node["operator"].as_str().unwrap_or("") {
-                    "eq" => "==",
-                    "ne" => "!=",
-                    "lt" => "<",
-                    "le" => "<=",
-                    "gt" => ">",
-                    "ge" => ">=",
-                    "in" => "in",
-                    _ => return Err("E_UNSUPPORTED: Python backend comparator".into()),
-                };
-                format!(
-                    "({} {op} {})",
-                    self.expr(&args[0], scope, depth + 1)?,
-                    self.expr(&args[1], scope, depth + 1)?
-                )
+                let args=node["args"].as_array().filter(|v|v.len()==2).ok_or("E_TYPE: comparison operands")?;
+                let op=node["operator"].as_str().ok_or("E_TYPE: comparator")?;
+                if !matches!(op,"eq"|"ne"|"lt"|"le"|"gt"|"ge"|"in"){return Err("E_UNSUPPORTED: Python backend comparator".into());}
+                let exact=match node.get("numeric"){None=>false,Some(_) if matches!(op,"eq"|"ne"|"in")=>false,Some(v) if v=="exact-real"=>true,_=>return Err("E_UNSUPPORTED: explicit numeric comparison policy".into())};
+                let left=self.expr(&args[0],scope,depth+1)?;let right=self.expr(&args[1],scope,depth+1)?;format!("{}compare({}, {}, {}, {})",self.prefix,literal(&json!(op))?,left,right,if exact{"True"}else{"False"})
             }
             "and" | "or" => {
                 let args = node["items"]

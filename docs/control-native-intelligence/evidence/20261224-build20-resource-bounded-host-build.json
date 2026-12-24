@@ -1,0 +1,95 @@
+{
+  "schema": "asterion.control.exact-host-resource-bounded-build/1",
+  "hostOnly": true,
+  "nativeInputsSha256": "fec9634c6c733ed72d3ae205375ec79d472d7bdd12393e9b0ff832224e2af8ce",
+  "sourceDirtyAtBuild": "true",
+  "sourceIdentityPin": "false",
+  "lockedCargoCommandLogSha256": "30bdd1bb391707e50a408e9f67f9116e109305db0f6e93801d2e2cbef12fb1a5",
+  "lockedDependencies": {
+    "asterion_store": {
+      "sha256": "28a34f8c021927cd9c2c19bea033649d2ab8659116916ebb8644d67ad61e88d9",
+      "bytes": 499615874
+    },
+    "control_language_structure": {
+      "sha256": "3c339ea5b036cb99e1bc34eead9a85dc26a36eeb7245aecdbad7d79dd9eb960f",
+      "bytes": 230717114
+    },
+    "ed25519_dalek": {
+      "sha256": "56d722a735cd257ab0f0d7e72f0a76cdd27035930ad45ea39995098c7202a56f",
+      "bytes": 322344
+    },
+    "fs2": {
+      "sha256": "eacaa739195ceefab6af061d301c7ad52721bf9f1631a77fed7caf3513a7eb7c",
+      "bytes": 73004
+    },
+    "getrandom": {
+      "sha256": "d5e314b862882590e8b929dae8aacedf9bfab6d12363d471d83c2f32c88e5ebc",
+      "bytes": 142376
+    },
+    "jni": {
+      "sha256": "32900db0a3c9ac8c21d485de7a451feb72e7af8a89ee9455495b8ad28a476cd2",
+      "bytes": 4960022
+    },
+    "num_bigint": {
+      "sha256": "70dee0d633c2fa70fa245fabedb3134de5ae7cc05aa146f36c4039960296ec44",
+      "bytes": 3174584
+    },
+    "num_rational": {
+      "sha256": "936c288007d0b94d2d23a896e37665d46f7b171ffb8e21434930f4bc04914d6a",
+      "bytes": 1100290
+    },
+    "num_traits": {
+      "sha256": "db4d50192823908fd57982aa5a06fc33b6973622f11f863193172b70835e71e6",
+      "bytes": 1898054
+    },
+    "proc_macro2": {
+      "sha256": "61422e81c1a37f104e279b0c5ee946dd646c46b253e0d84efc0c635290d17c21",
+      "bytes": 1643294
+    },
+    "quote": {
+      "sha256": "c0f98f97f8882f7d5e48f053b707c01d6bd88d2744c059372283ac8c5f53ba9b",
+      "bytes": 521248
+    },
+    "rustpython_parser": {
+      "sha256": "53218bdeff3ccf6e0536b59786870d01fa31a66bd55fc0395df84ddeb6622ae3",
+      "bytes": 10328006
+    },
+    "serde": {
+      "sha256": "c0711d91e3d64df180e5b4ba84fbc1fa401268f54f94f65679ed821cafb52902",
+      "bytes": 956274
+    },
+    "serde_json": {
+      "sha256": "135737774b04209da7acbe4b110ca8217ffa977dc563120b8d00aad0372e5252",
+      "bytes": 3455618
+    },
+    "sha2": {
+      "sha256": "58c4e85ee91b2fed3668bb8ff947f949030cfdbac11f30f68f96503d0bcc169c",
+      "bytes": 1009722
+    },
+    "syn": {
+      "sha256": "aa9ed71b9f2e4ca9ad66d5f8e68270c03cfbb05a40f72408f9a65ff9e14277cd",
+      "bytes": 9269926
+    },
+    "tempfile": {
+      "sha256": "8d8250d4394bba985b2adf83e34aa5d80ea53a1eb607e90a5b2609d1360a89f4",
+      "bytes": 735266
+    },
+    "unicode_normalization": {
+      "sha256": "e618a3ad9c58ab824de677755bf381a7d6fcde780b57bc7472ba562c98a75c47",
+      "bytes": 1956348
+    },
+    "zip": {
+      "sha256": "4aba3d27097ba5de8a42a5f84f115205df15a67e1d741c647074d9b4e45260e4",
+      "bytes": 1986876
+    }
+  },
+  "nativeLibrarySha256": "56687cff0c8e5fe2ce8b592ef7dbe5567f4e14dcefa136411e74c0d5a8505655",
+  "nativeKernelSha256": "eeae492af26cc502e3b51d95e98caf7081532ea2880973e14394708887506287",
+  "nativeKernelBytes": 477893464,
+  "incremental": false,
+  "codegenUnits": 8,
+  "cpuAffinityCount": 2,
+  "physicalAndroidExecuted": false,
+  "externalModel": false,
+  "scopeNote": "Host-only exact frozen working snapshot. Original source code was compiled with the locked dependency artifacts and official build.rs-derived source identity; no incremental cache and bounded compiler CPU affinity. This is not a clean signed Android release or JNI qualification."
+}
