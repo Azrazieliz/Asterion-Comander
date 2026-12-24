@@ -141,8 +141,23 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   if projection["schema"]!="asterion.control.source-input-projection/1"{state["current"]=json!({"identity":source_identity(&linked,entry),"projection":projection,"results":[]});finish_entry(&mut state,"original-typed-projection-unavailable")?;return suspended(&state,Value::Null);}
   let ident=source_identity(&linked,entry);
   let literals=original_literals(&linked["program"],c)?;
-  let rows=match probes(&projection["shape"],&ident,&literals,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
+  let mut rows=match probes(&projection["shape"],&ident,&literals,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
   let contracts=super::repository_probe_objective::derive(q["probeObjective"].as_str().unwrap_or(""),entry,projection)?;
+  // The original explicit requirement is known before source execution.
+  // Reserve at least one witness to each covered declared condition for
+  // fitting. A unique exact boundary cannot be hidden in the prospective
+  // final partition as though it were independently authored information.
+  // Partition assignment uses only input shapes and original requirements,
+  // never prior candidate outcomes or held independent test results.
+  for contract in &contracts{
+   let covers=|row:&Value|super::repository_probe_objective::covers(contract,&row["input"]);
+   if !rows.iter().any(|r|covers(r)&&matches!(r["partition"].as_str(),Some("fit"|"finite-domain-probe"))){
+    if let Some(row)=rows.iter_mut().find(|r|covers(r)){
+     row["originalProspectivePartition"]=row["partition"].clone();row["partition"]=json!("fit");
+     row["coverageAllocation"]=json!({"origin":"original declared condition witness before source execution","contractId":contract["id"],"independentlyAuthored":false});
+    }
+   }
+  }
   state["current"]=json!({"identity":ident,"projection":projection,"program":linked["program"],"probes":rows,"objectiveContracts":contracts,"sourceScalarLiterals":literals,"returnProjection":linked["originalEntryBinding"]["returnProjection"],"results":[],"vm":null});state["phase"]=json!("execute");return suspended(&state,Value::Null);
  }
  // Process multiple original cases per native grant, retaining exactly

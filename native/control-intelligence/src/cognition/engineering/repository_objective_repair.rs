@@ -8,7 +8,7 @@ use serde_json::{json,Value};use std::sync::atomic::{AtomicBool,Ordering};
 fn pin(q:&Value)->Result<String,String>{digest("control.repository.objective-repair.input",&json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?,"probeObjective":required(q,"probeObjective")?}))}
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.objective-source-repair/1","state":"suspended","complete":false,"objectiveComplete":false,"checkpoint":{"state":state,"digest":digest("control.repository.objective-repair.cursor",state)?},"blocker":blocker,
  "progress":{"stage":state["phase"],"editCandidate":state["at"],"assessmentCase":state["case"],"assessmentEntry":state["entry"]},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
-fn finish(state:&Value,status:&str,detail:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.objective-source-repair/1","state":status,"complete":true,"objectiveComplete":false,"detail":detail,"originalObjectiveEvidence":state["report"],"candidate":state["proposal"],"selectedEdit":state["selectedEdit"],"candidateRejections":state["candidateRejections"],"targetRankingHypotheses":state["targetRanks"],"originalSnapshotModified":false,"independentSourceEvaluationEstablished":false,"independentlyAuthoredCases":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
+fn finish(state:&Value,status:&str,detail:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.objective-source-repair/1","state":status,"complete":true,"objectiveComplete":false,"detail":detail,"originalObjectiveEvidence":state["report"],"candidate":state["proposal"],"selectedEdit":state["selectedEdit"],"selectedEdits":state["selectedEdits"],"searchDepth":state["depth"],"candidateRejections":state["candidateRejections"],"targetRankingHypotheses":state["targetRanks"],"originalSnapshotModified":false,"independentSourceEvaluationEstablished":false,"independentlyAuthoredCases":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn escape(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn variants(program:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
  let (nodes,_)=analysis::inspect_nodes(program,None)?;
@@ -61,11 +61,47 @@ fn expected(row:&Value)->Result<Option<(Value,bool)>,String>{
  }
  if row["state"]=="observed-completion"{Ok(Some((row["output"].clone(),false)))}else{Ok(None)}
 }
-fn emit(snapshot:&Value,entry:&Value,linked:&Value,mutation:&Value)->Result<(Value,Value),String>{
- let mut program=linked["program"].clone();let node=program.pointer_mut(mutation["path"].as_str().ok_or("E_SOURCE: edit path")?).ok_or("E_SOURCE: edit target")?;
+fn apply(program:&mut Value,mutation:&Value)->Result<(),String>{
+ let node=program.pointer_mut(mutation["path"].as_str().ok_or("E_SOURCE: edit path")?).ok_or("E_SOURCE: edit target")?;
  let field=mutation["field"].as_str().ok_or("E_SOURCE: edit field")?;
- if field=="$expression"{if *node!=mutation["before"]{return Err("E_REVISION: original source expression changed".into());}*node=mutation["after"].clone();}else{if node[field]!=mutation["before"]{return Err("E_REVISION: original edit operand changed".into());}node[field]=mutation["after"].clone();}
- analysis::pure_closed(&program)?;
+ if field=="$expression"{if *node!=mutation["before"]{return Err("E_REVISION: original source expression changed".into());}*node=mutation["after"].clone();}
+ else{if node[field]!=mutation["before"]{return Err("E_REVISION: original edit operand changed".into());}node[field]=mutation["after"].clone();}
+ Ok(())
+}
+fn materialize(original:&Value,edits:&Value)->Result<Value,String>{
+ let mut program=original.clone();
+ for mutation in edits.as_array().ok_or("E_CHECKPOINT: edit sequence")?{apply(&mut program,mutation)?;}
+ analysis::pure_closed(&program)?;Ok(program)
+}
+fn seed_frontier(program:&Value,c:&AtomicBool)->Result<(Vec<Value>,Vec<String>),String>{
+ let mut seen=vec![digest("control.objective.repair.program",program)?];let mut candidates=vec![];
+ for mutation in variants(program,c)?{
+  let chain=json!([mutation]);let changed=materialize(program,&chain)?;let id=digest("control.objective.repair.program",&changed)?;
+  if !seen.contains(&id){seen.push(id.clone());candidates.push(json!({"edits":chain,"programDigest":id}));}
+ }
+ Ok((candidates,seen))
+}
+fn expand_parent(state:&mut Value,memory:u64,c:&AtomicBool)->Result<(),String>{
+ let at=state["expandAt"].as_u64().unwrap_or(0)as usize;
+ let parents=state["frontier"].as_array().ok_or("E_CHECKPOINT: source repair breadth frontier")?;
+ let Some(parent)=parents.get(at)else{return Ok(());};
+ let mut chain=parent["edits"].as_array().ok_or("E_CHECKPOINT: source repair edit sequence")?.clone();
+ let original=&state["original"]["program"];let program=materialize(original,&json!(chain))?;
+ let mut successors=vec![];
+ let mut seen=state["seen"].as_array().ok_or("E_CHECKPOINT: source repair deduplication")?.iter().filter_map(Value::as_str).map(str::to_owned).collect::<std::collections::BTreeSet<_>>();
+ let mut added=vec![];
+ for mutation in variants(&program,c)?{
+  let mut changed=program.clone();apply(&mut changed,&mutation)?;analysis::pure_closed(&changed)?;
+  let id=digest("control.objective.repair.program",&changed)?;
+  if seen.insert(id.clone()){chain.push(mutation);successors.push(json!({"edits":chain,"programDigest":id}));chain.pop();added.push(json!(id));}
+ }
+ let need=resident_bytes(&json!({"successors":successors,"seen":added}))?.saturating_mul(4);if need>memory{return Err(format!("E_RESOURCE: renewable source repair frontier expansion requires {need} bytes"));}
+ state["seen"].as_array_mut().unwrap().extend(added);
+ state["nextFrontier"].as_array_mut().ok_or("E_CHECKPOINT: next breadth frontier")?.extend(successors);
+ state["expandAt"]=json!(at+1);Ok(())
+}
+fn emit_program(snapshot:&Value,entry:&Value,linked:&Value,program:&Value)->Result<(Value,Value),String>{
+ analysis::pure_closed(program)?;
  let binding=&linked["originalEntryBinding"];let path=binding["sourcePath"].as_str().ok_or("E_SOURCE: exact original source path")?;
  let mut revised=snapshot.clone();let file=revised["files"].as_array_mut().ok_or("E_SOURCE: exact original source")?.iter_mut().find(|f|f["path"]==path).ok_or("E_SOURCE: source edit unit absent")?;
  let source=file["source"].as_str().ok_or("E_SOURCE: source edit original bytes")?;
@@ -83,11 +119,11 @@ fn emit(snapshot:&Value,entry:&Value,linked:&Value,mutation:&Value)->Result<(Val
 }
 fn reject(state:&mut Value,stage:&str,detail:Value){
  if !state["candidateRejections"].is_array(){state["candidateRejections"]=json!([]);}
- let record=json!({"candidate":state["at"],"stage":stage,"detail":detail});
+ let record=json!({"candidate":state["at"],"depth":state["depth"],"stage":stage,"detail":detail});
  state["candidateRejections"].as_array_mut().unwrap().push(record);
  state["rejected"]=json!(state["rejected"].as_u64().unwrap_or(0)+1);
 }
-fn next_variant(state:&mut Value){let next=state["at"].as_u64().unwrap_or(0)+1;state["at"]=json!(next);state["phase"]=json!("candidate");for k in ["proposal","revised","candidateProgram","vm","assessment","case","entry","selectedEdit"]{state[k]=Value::Null;}}
+fn next_variant(state:&mut Value){let next=state["at"].as_u64().unwrap_or(0)+1;state["at"]=json!(next);state["phase"]=json!("candidate");for k in ["proposal","revised","candidateProgram","vm","assessment","case","entry","selectedEdit","selectedEdits"]{state[k]=Value::Null;}}
 fn link(snapshot:&Value,entry:&Value,memory:u64,c:&AtomicBool)->Result<Value,String>{repository::import(&json!({"snapshot":snapshot,"entry":entry,"grant":{"memoryBytes":memory}}),c)}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let identity=pin(q)?;let mut state=if let Some(cursor)=q.get("checkpoint"){
@@ -127,43 +163,65 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=&state["report"]["sourceEntries"][target]["entry"];
   let original=match link(&q["snapshot"],entry,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>return finish(&state,"objective-repair-not-supported",json!({"reason":"original target cannot be re-linked","detail":error}))};
   if original["programDigest"]!=state["report"]["sourceEntries"][target]["identity"]["programDigest"]{return Err("E_REVISION: original probed program identity changed".into());}
-  state["variants"]=json!(variants(&original["program"],c)?);state["original"]=original;state["phase"]=json!("candidate");return suspended(&state,Value::Null);
+  let (frontier,seen)=seed_frontier(&original["program"],c)?;state["frontier"]=json!(frontier);state["seen"]=json!(seen);state["depth"]=json!(1);state["original"]=original;state["phase"]=json!("candidate");return suspended(&state,Value::Null);
+ },
+ "expand-frontier"=>{
+  let at=state["expandAt"].as_u64().unwrap_or(0)as usize;
+  let parents=state["frontier"].as_array().ok_or("E_CHECKPOINT: source repair frontier")?.len();
+  if at<parents{match expand_parent(&mut state,available,c){Ok(())=>{},Err(e)if e.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":e})),Err(e)if e.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(e)=>return Err(e)}return suspended(&state,Value::Null);}
+  if state["nextFrontier"].as_array().is_none_or(Vec::is_empty){
+   return finish(&state,"objective-repair-frontier-exhausted",json!({"reason":"reachable typed source edit graph exhausted without satisfying prospective evidence","rejected":state["rejected"],"deduplicatedPrograms":state["seen"].as_array().map_or(0,Vec::len),"multiEditSearchRequired":false}));
+  }
+  state["frontier"]=state["nextFrontier"].take();state["nextFrontier"]=Value::Null;
+  state["depth"]=json!(state["depth"].as_u64().unwrap_or(0)+1);state["at"]=json!(0);state["phase"]=json!("candidate");return suspended(&state,Value::Null);
  },
  "candidate"=>{
-  let at=state["at"].as_u64().unwrap_or(0)as usize;let Some(edit)=state["variants"].get(at).cloned()else{return finish(&state,"objective-repair-frontier-exhausted",json!({"reason":"available typed single-expression substitutions did not satisfy original prospective fit and selection cases","rejected":state["rejected"],"multiEditSearchRequired":true}));};
+  let at=state["at"].as_u64().unwrap_or(0)as usize;
+  let Some(candidate)=state["frontier"].as_array().and_then(|r|r.get(at)).cloned()else{
+   state["phase"]=json!("expand-frontier");state["expandAt"]=json!(0);state["nextFrontier"]=json!([]);return suspended(&state,Value::Null);
+  };
+  let edits=candidate["edits"].clone();let edit=edits.as_array().and_then(|r|r.last()).ok_or("E_CHECKPOINT: empty repair edit sequence")?.clone();
+  let program=materialize(&state["original"]["program"],&edits)?;
+  if candidate["programDigest"]!=digest("control.objective.repair.program",&program)?{return Err("E_CHECKPOINT: source repair candidate digest mismatch".into());}
   let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=state["report"]["sourceEntries"][target]["entry"].clone();
-  let (revised,proposal)=match emit(&q["snapshot"],&entry,&state["original"],&edit){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-emission",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
+  let (revised,proposal)=match emit_program(&q["snapshot"],&entry,&state["original"],&program){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-emission",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
   let linked=match link(&revised,&entry,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-relink",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
   analysis::pure_closed(&linked["program"])?;
   if linked["programDigest"]==state["original"]["programDigest"]{reject(&mut state,"source-relink",json!({"error":"re-linked original program did not change","edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}
-  state["proposal"]=proposal;state["revised"]=revised;state["candidateProgram"]=linked["program"].clone();state["selectedEdit"]=edit;state["phase"]=json!("fit");state["case"]=json!(0);state["entry"]=json!(target);state["vm"]=Value::Null;state["assessment"]=json!([]);return suspended(&state,Value::Null);
+  state["proposal"]=proposal;state["revised"]=revised;state["candidateProgram"]=Value::Null;state["selectedEdit"]=edit;state["selectedEdits"]=edits;state["phase"]=json!("fit");state["case"]=json!(0);state["entry"]=json!(0);state["vm"]=Value::Null;state["assessment"]=json!([]);return suspended(&state,Value::Null);
  },
  "fit"|"selection"|"final"=>{
   let phase=state["phase"].as_str().unwrap().to_owned();let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=state["entry"].as_u64().unwrap_or(0)as usize;
   let entries=state["report"]["sourceEntries"].as_array().ok_or("E_SOURCE: original probe entry report")?;
   if entry>=entries.len(){
+   if phase!="final"{
+    state["phase"]=json!(if phase=="fit"{"selection"}else{"final"});
+    state["entry"]=json!(0);state["case"]=json!(0);state["candidateProgram"]=Value::Null;
+    return suspended(&state,Value::Null);
+   }
    let rows=state["assessment"].as_array().ok_or("E_CHECKPOINT: repaired source assessment")?;
    let failures=rows.iter().filter(|r|r["phase"]=="final"&&r["matched"]==false&&r["required"]==true).count();
    let unknown=rows.iter().filter(|r|r["phase"]=="final"&&r["matched"]==false&&r["required"]==false).count();
    let unexplored=entries.iter().filter(|row|row["status"]!="observed").count();
    let status=if failures==0&&unknown==0&&unexplored==0{"objective-derived-isolated-repair-proposed"}else{"objective-derived-isolated-repair-needs-evidence"};
-   return finish(&state,status,json!({"prospectiveCases":rows,"explicitOrPreservationFailures":failures,"unresolvedDownstreamBehaviorChanges":unknown,"unexploredOriginalEntries":unexplored,"candidateFrozenBeforeFinalReplay":true,"originalSourceNotPublished":true,"originalContradictedEntries":state["contradictedEntries"],"targetRankingHypotheses":state["targetRanks"],"assessmentOrigin":"distinct input partitions generated from the same original objective and exact original source, not independent source tests"}));
+   return finish(&state,status,json!({"prospectiveCases":rows,"explicitOrPreservationFailures":failures,"unresolvedDownstreamBehaviorChanges":unknown,"unexploredOriginalEntries":unexplored,"candidateFrozenBeforeFinalReplay":true,"selectedEditCount":state["selectedEdits"].as_array().map_or(0,Vec::len),"searchedEditBreadth":state["depth"],"deduplicatedPrograms":state["seen"].as_array().map_or(0,Vec::len),"originalSourceNotPublished":true,"originalContradictedEntries":state["contradictedEntries"],"targetRankingHypotheses":state["targetRanks"],"assessmentOrigin":"original declared condition coverage allocated before source execution; actual target and dependent fit/selection assessed before freezing; final prospective replay from the same original objective and source, not independent source tests"}));
   }
   let original=&entries[entry];let cases=original["cases"].as_array().ok_or("E_SOURCE: original probe case list")?;
   let at=state["case"].as_u64().unwrap_or(0)as usize;
   let next=cases.iter().enumerate().skip(at).find(|(_,row)|if phase=="fit"{row["partition"]=="fit"||row["partition"]=="finite-domain-probe"}else if phase=="selection"{row["partition"]=="candidate-selection"}else{entry!=target||row["partition"]=="final-evaluation"||row["partition"]=="finite-domain-probe"});
   let Some((at,row))=next else{
-   if phase=="fit"{state["phase"]=json!("selection");state["case"]=json!(0);}
-   else if phase=="selection"{state["phase"]=json!("final");state["entry"]=json!(0);state["case"]=json!(0);state["candidateProgram"]=Value::Null;}
-   else{state["entry"]=json!(entry+1);state["case"]=json!(0);state["candidateProgram"]=Value::Null;}
+   state["entry"]=json!(entry+1);state["case"]=json!(0);state["candidateProgram"]=Value::Null;
    return suspended(&state,Value::Null);
   };
   let row=row.clone();let Some((wanted,explicit))=expected(&row)?else{state["case"]=json!(at+1);return suspended(&state,Value::Null);};
+  let original_entry=original["entry"].clone();
   if state["candidateProgram"].is_null(){
-   let linked=match link(&state["revised"],&original["entry"],available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>return finish(&state,"objective-derived-isolated-repair-needs-evidence",json!({"reason":"a downstream source entry could not be re-linked","entry":original["entry"],"detail":error}))};
+   let linked=match link(&state["revised"],&original_entry,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{
+    if phase!="final"{reject(&mut state,&phase,json!({"reason":"candidate source entry failed re-link","entry":original_entry,"detail":error}));next_variant(&mut state);return suspended(&state,Value::Null);}
+    return finish(&state,"objective-derived-isolated-repair-needs-evidence",json!({"reason":"a downstream source entry could not be re-linked","entry":original_entry,"detail":error}));
+   }};
    analysis::pure_closed(&linked["program"])?;state["candidateProgram"]=linked["program"].clone();return suspended(&state,Value::Null);
   }
-  let original_entry=original["entry"].clone();
   if state["vm"].is_null(){state["vm"]=continuation::start(&state["candidateProgram"],&row["input"])?;state["case"]=json!(at);return suspended(&state,Value::Null);}
   let result=continuation::resume(&state["vm"],&grant,c)?;
   if result["state"]=="suspended"{state["vm"]=result["checkpoint"].clone();let mut b=result["blocker"].clone();super::include_parent_memory(&mut b,held);return suspended(&state,b);}

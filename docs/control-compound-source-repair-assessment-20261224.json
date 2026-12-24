@@ -1,0 +1,211 @@
+{
+  "actualWorkJni": {
+    "checks": 7,
+    "nativeLibrarySha256": "0caa3e103499b6c9374dd218ed8082aeeed75f5917d5320fabdb74fafcf6ec7f",
+    "sourcesUnchangedDuringExecution": true
+  },
+  "androidDeviceExecuted": false,
+  "candidateFrozenBeforeFinalReplay": true,
+  "compiledIndependentHostEvaluation": {
+    "actualHostExecution": true,
+    "androidDeviceExecuted": false,
+    "compilerInputPins": {
+      "annotations-24.1.0.jar": "27a770dc7ce50500918bb8c3c0660c98290630ec796b5e3cf6b90f403b3033c6",
+      "kotlin-compiler-embeddable-2.2.10.jar": "79628fd5d64b4692a62f98962baab00e9076a37e2cffd6ace33cd0b7be7d1cdf",
+      "kotlin-daemon-embeddable-2.2.10.jar": "b31573d418961fa080760fedcfc90d68ad67a85eafa245c73fe3d551476777ba",
+      "kotlin-reflect-1.6.10.jar": "3277ac102ae17aad10a55abec75ff5696c8d109790396434b496e75087854203",
+      "kotlin-script-runtime-2.2.10.jar": "c304a67dba6a61dde560e6310920bed746307c3854f6675c29ac29114731b6b0",
+      "kotlin-stdlib.jar": "9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a",
+      "kotlinx-coroutines-core-jvm-1.8.0.jar": "9860906a1937490bf5f3b06d2f0e10ef451e65b95b269f22daf68a3d1f5065c5"
+    },
+    "generalEngineeringQualified": false,
+    "independentCasesNotUsedInConstruction": true,
+    "independentlyAuthoredCompilerDriverSha256": "3c9ed604486972bd0255deebabf099cac23ef5a186d3c140048228cea4974258",
+    "originalModules": 3,
+    "originalRequirementsProvided": true,
+    "originalWorkSha256": "e5e68d4990a3b5cf36e9a14221da966c78d8dc9891ecff3eebe00f82f91d9279",
+    "reports": [
+      {
+        "checks": 777,
+        "compiled": true,
+        "executed": true,
+        "failures": 6,
+        "revision": "original",
+        "sourcePins": {
+          "src/main/kotlin/policy/Range.kt": "9eaff5987320bd17e02113739f11a3934adcc0d0ed5e575fc205cfe18c45586f",
+          "src/main/kotlin/service/Routes.kt": "b78335f150571069025be3f8bcd7defb66afa64c0c6665d8b10248fc73d5b9b6",
+          "src/main/kotlin/ui/Messages.kt": "b571062d144dc56d1d2b1eec117fbc8a283b83f247b6da43f3fa3567877d8bbc"
+        }
+      },
+      {
+        "checks": 777,
+        "compiled": true,
+        "executed": true,
+        "failures": 0,
+        "revision": "nativeCandidate",
+        "sourcePins": {
+          "src/main/kotlin/policy/Range.kt": "26a0d2df1c4fdfd2f64f0de4dc53b5dbf49d87a372b7f171b25d1dc581ab10ed",
+          "src/main/kotlin/service/Routes.kt": "b78335f150571069025be3f8bcd7defb66afa64c0c6665d8b10248fc73d5b9b6",
+          "src/main/kotlin/ui/Messages.kt": "b571062d144dc56d1d2b1eec117fbc8a283b83f247b6da43f3fa3567877d8bbc"
+        }
+      }
+    ],
+    "schema": "asterion.control.compound-source-repair-host-assessment/1"
+  },
+  "coverageAllocations": [
+    {
+      "allocated": [
+        {
+          "coverageAllocation": {
+            "contractId": "037918b457f5172fb1de5b6334162cec56bc958a4de596d123374dde2e8489c9",
+            "independentlyAuthored": false,
+            "origin": "original declared condition witness before source execution"
+          },
+          "id": "fd35a18b0df0050b43e0b717146a0102c7319b1bea3bef6a47dcaf2bd0f93001",
+          "input": {
+            "value": 0
+          },
+          "originalPartition": "final-evaluation"
+        }
+      ],
+      "entry": {
+        "language": "kotlin",
+        "parameterTypes": [
+          "Int"
+        ],
+        "path": "src/main/kotlin/policy/Range.kt",
+        "symbol": "validRange"
+      }
+    },
+    {
+      "allocated": [
+        {
+          "coverageAllocation": {
+            "contractId": "cd927cd785014afec393e1ecf8d98d9b8edd4b612c43b39305c937a0303a5d56",
+            "independentlyAuthored": false,
+            "origin": "original declared condition witness before source execution"
+          },
+          "id": "9173129c02554b8869a5025749397d1e6893c91e3b8f84ca0ee8235f07b3a340",
+          "input": {
+            "value": 0
+          },
+          "originalPartition": "candidate-selection"
+        },
+        {
+          "coverageAllocation": {
+            "contractId": "54966ea16950315c42da6ca2310107ed404909e2f9db1e21f187244bb939d7e8",
+            "independentlyAuthored": false,
+            "origin": "original declared condition witness before source execution"
+          },
+          "id": "ede808b02d727c5d2524df36ca9535c42e8e9e931a50df00dcea6fd6b595b9fb",
+          "input": {
+            "value": 10
+          },
+          "originalPartition": "final-evaluation"
+        }
+      ],
+      "entry": {
+        "language": "kotlin",
+        "parameterTypes": [
+          "Int"
+        ],
+        "path": "src/main/kotlin/ui/Messages.kt",
+        "symbol": "message"
+      }
+    },
+    {
+      "allocated": [],
+      "entry": {
+        "language": "kotlin",
+        "parameterTypes": [
+          "Int"
+        ],
+        "path": "src/main/kotlin/service/Routes.kt",
+        "symbol": "route"
+      }
+    }
+  ],
+  "deduplicatedPrograms": 69,
+  "explicitOrPreservationFailures": 0,
+  "generalEngineeringQualified": false,
+  "initialActualWorkFailure": {
+    "correction": "allocate original requirement condition witness before original behavior observed; assess all original linked source entries in fit and selection before freezing; never use separate independently authored host evaluation in construction",
+    "finalProspectiveFailures": 3,
+    "rootCause": "sole explicit original declared condition witness hash-partitioned into final-only; dependent source expectations not part of fitting and candidate selection",
+    "selectedEditCount": 1
+  },
+  "nativeGeneratedCandidate": {
+    "afterSha256": "26a0d2df1c4fdfd2f64f0de4dc53b5dbf49d87a372b7f171b25d1dc581ab10ed",
+    "beforeSha256": "9eaff5987320bd17e02113739f11a3934adcc0d0ed5e575fc205cfe18c45586f",
+    "entry": "validRange",
+    "generalKotlinEngineeringQualified": false,
+    "helperInsertion": null,
+    "importsAdded": false,
+    "language": "kotlin",
+    "nativeAuthoredSource": true,
+    "patch": {
+      "after": "= (if ((value >= 0)) (value <= 10) else false)",
+      "before": "= value > 0 && value < 10",
+      "endByte": 76,
+      "startByte": 51
+    },
+    "programDigest": "8ff0716adccfd7d80d0c4f0469c5c49472c5d7083f5516c2d324115d5bc0559b",
+    "publicationAuthorized": false,
+    "replacementSource": "package policy\nfun validRange(value: Int): Boolean = (if ((value >= 0)) (value <= 10) else false)\n",
+    "retainedSignature": {
+      "language": "kotlin",
+      "parameterTypes": [
+        "Int"
+      ],
+      "path": "src/main/kotlin/policy/Range.kt",
+      "symbol": "validRange"
+    },
+    "sourcePath": "src/main/kotlin/policy/Range.kt",
+    "state": "source-proposed",
+    "verificationRequired": [
+      "relink exact revised Kotlin source and original owned call routes",
+      "independent behavioral replay",
+      "original downstream source retention"
+    ],
+    "written": false
+  },
+  "nativeTests": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 191
+  },
+  "originalObservedContradictions": 6,
+  "originalSnapshotModified": false,
+  "originalSourceFiles": {
+    "src/main/kotlin/policy/Range.kt": "package policy\nfun validRange(value: Int): Boolean = value > 0 && value < 10\n",
+    "src/main/kotlin/service/Routes.kt": "package service\nimport policy.validRange\nfun route(value: Int): String = if (validRange(value)) \"start\" else \"stop\"\n",
+    "src/main/kotlin/ui/Messages.kt": "package ui\nimport policy.validRange\nfun message(value: Int): String = if (validRange(value)) \"accepted\" else \"rejected\"\n"
+  },
+  "prospectiveCases": 78,
+  "publicationAuthorizedForCandidate": false,
+  "rejectedCandidates": 59,
+  "schema": "asterion.control.compound-source-repair-evidence/1",
+  "searchedEditBreadth": 2,
+  "selectedEditCount": 2,
+  "selectedEdits": [
+    {
+      "after": "ge",
+      "before": "gt",
+      "field": "operator",
+      "path": "/functions/kotlin:src~1main~1kotlin~1policy~1Range.kt:19:validRange/body/condition",
+      "resultType": "boolean",
+      "sourceNodeOperation": "compare"
+    },
+    {
+      "after": "le",
+      "before": "lt",
+      "field": "operator",
+      "path": "/functions/kotlin:src~1main~1kotlin~1policy~1Range.kt:19:validRange/body/then",
+      "resultType": "boolean",
+      "sourceNodeOperation": "compare"
+    }
+  ],
+  "testedSourceCommit": "af079792bcbeea9722aad957d71a1e56aa478b36",
+  "testedSourceTree": "1b470a9baedd16cb4d441993d74741b4b53d118d",
+  "unresolvedDownstreamBehaviorChanges": 0
+}

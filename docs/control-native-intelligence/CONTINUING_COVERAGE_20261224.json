@@ -1,0 +1,534 @@
+{
+  "additionalTestedSourceCommit": "af079792bcbeea9722aad957d71a1e56aa478b36",
+  "additionalTestedSourceTree": "1b470a9baedd16cb4d441993d74741b4b53d118d",
+  "androidDeviceExecutedForLatestCheckpoint": false,
+  "checkpointCommit": "4d98332f971194f8edf2e617cc222654e8999c96",
+  "finalRequirementsQualified": 0,
+  "frontierParityClaimed": false,
+  "generalIntelligenceQualified": false,
+  "latestVerifiedBranch": "dot/control-native-ai-20261219",
+  "originalClarifications": "docs/control-native-intelligence/DESIGN_CLARIFICATIONS.json",
+  "originalRequirements": "docs/control-native-intelligence/REQUIREMENTS.json",
+  "requirements": [
+    {
+      "finalProductQualified": false,
+      "id": "CI-001",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Complete reconstruction"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-002",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Continuously moving frontier target"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-003",
+      "latestScopedEvidence": "Native owned Rust source, genuine JNI, owned learned visual model; no external intelligence for these pathways.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Full native general intelligence and every phone-native capability qualified on Samsung.",
+      "title": "Native and independently functioning"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-004",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Unified intelligence with a persistent identity"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-005",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Comprehensive operational self-knowledge"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-006",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Owner philosophy and operational distinction"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-007",
+      "latestScopedEvidence": "Native constraint construction, source-composed predicates, strategy execution, image-language retrieval.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Independent general comprehension, novel reasoning, creativity and transfer at intended frontier standard.",
+      "title": "General intelligence"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-008",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Default reasoning behavior"
+    },
+    {
+      "additionalReference": "docs/control-compound-source-repair-assessment-20261224.json",
+      "finalProductQualified": false,
+      "id": "CI-009",
+      "latestScopedEvidence": "Finite relational programs and source-composed mechanisms, actual compiled Python/Java, interactive source beyond shared framework. Compound source-only repair across three Kotlin modules selected two edits, all 777 independently authored compiled checks passed (original six failures).",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Autonomous complete unfamiliar software systems, novel algorithms beyond finite relational scope, science/general engineering qualification.",
+      "title": "Engineering, programming and science priority"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-010",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Mathematical and scientific reasoning"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-011",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Research and autonomous acquisition"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-012",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "specified-not-implemented",
+      "title": "Multilingual and creative competence"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-013",
+      "latestScopedEvidence": "Owned visual-text neural model reproduced on 1,000 disjoint original photos, actual JNI, fit-only analogue retrieval.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Complex visual meaning, broad object/relationship grounding, video/audio and Samsung perception qualification.",
+      "title": "Multimodal perception"
+    },
+    {
+      "additionalReference": "docs/control-compound-source-repair-assessment-20261224.json",
+      "finalProductQualified": false,
+      "id": "CI-014",
+      "latestScopedEvidence": "Source-only diagnosis/repair and actual source composition from reviewed Control Rust repository. Compound source-only repair across three Kotlin modules selected two edits, all 777 independently authored compiled checks passed (original six failures).",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Full unfamiliar repository understanding, scalable architecture, cross-file modifications and independently compiled execution.",
+      "title": "Project-scale cognition"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-015",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Intelligent memory, not indiscriminate accumulation"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-016",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Deletion semantics"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-017",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Full authorized Nexus access"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-018",
+      "latestScopedEvidence": "Exact source predicates linked into new mechanism, original source-typed input generation.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "General cross-domain learned program reuse and durable independently qualified expansion.",
+      "title": "Reusable native knowledge"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-019",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Storage and data integrity"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-020",
+      "latestScopedEvidence": "Actual own Control native source examined and acquired; independent generated source assessment.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Genuine self-development tackling unfamiliar Control architecture and qualified promoted successors.",
+      "title": "Genuine self-evolution from the beginning"
+    },
+    {
+      "additionalReference": "docs/control-compound-source-repair-assessment-20261224.json",
+      "finalProductQualified": false,
+      "id": "CI-021",
+      "latestScopedEvidence": "Native candidate strategy execution, selection and source output, actual measured interface revision. Compound source-only repair across three Kotlin modules selected two edits, all 777 independently authored compiled checks passed (original six failures).",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Complete autonomous engineering cycle across substantial systems and safe isolated successor qualification.",
+      "title": "Autonomous engineering cycle"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-022",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Governed succession and recovery"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-023",
+      "latestScopedEvidence": "New mechanism composition using exact original source beyond predeclared domain operator list; owned source-trained neural model.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "General open-ended invention and independently derived learning mechanisms.",
+      "title": "Beyond fixed neural training"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-024",
+      "latestScopedEvidence": "Actual Elysium Work initiatives surfaced native source and interactive application candidates.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Persistent independently contextual initiative and complete Elysium functionality on device.",
+      "title": "Proactive initiative"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-025",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Competitive evolution"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-026",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Author adaptation"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-027",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Central head of ecosystem"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-028",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Genuine tool intelligence"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-029",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Dynamic autonomous agents and parallel working lanes"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-030",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Persistent tasks without artificial duration ceilings"
+    },
+    {
+      "additionalReference": "docs/control-compound-source-repair-assessment-20261224.json",
+      "finalProductQualified": false,
+      "id": "CI-031",
+      "latestScopedEvidence": "Actual original source linking, independent authored host cases, compiled Python/Java, actual browser rendering. Compound source-only repair across three Kotlin modules selected two edits, all 777 independently authored compiled checks passed (original six failures).",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Large repository repair, complete systems and independent user-facing Android verification.",
+      "title": "Independent development and verification"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-032",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "specified-not-implemented",
+      "title": "Authorized reverse engineering and compatibility"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-033",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Complete assistant-product functionality"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-034",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Existing service boundaries"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-035",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Identity and purpose"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-036",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Own personality"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-037",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Computational affect and emotional continuity"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-038",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Touch and direct physical interaction"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-039",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Perception-grounded behavior"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-040",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "specified-not-implemented",
+      "title": "Replace the voice interface"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-041",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Native embodiment"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-042",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Independent presence and initiative"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-043",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Embodiment acceptance"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-044",
+      "latestScopedEvidence": "Native generated distinct application interfaces with measured render-driven source correction.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Full premium Control UI plus autonomous professional application-specific interface design and target-device usability.",
+      "title": "Full premium UI rework"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-045",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Autonomous workspace"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-046",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Owner interaction boundary"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-047",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Quality before time"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-048",
+      "latestScopedEvidence": "Actual browser interaction, persistence and responsive geometry; Android source compiles.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Complete product interaction and accessibility on physical target.",
+      "title": "Functional interface acceptance"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-049",
+      "latestScopedEvidence": "Native Rust and real Java/JNI host execution; Android source compiler.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Samsung device install, actual runtime performance and full requirements qualification.",
+      "title": "Samsung first, phone-native intelligence"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-050",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Heterogeneous compute and memory"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-051",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Health-aware background computation"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-052",
+      "latestScopedEvidence": "Frozen independent original held photo evidence and separate author-written native/Python/Java cases.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Broad independent benchmarks covering general intelligence, engineering, perception, language and voice.",
+      "title": "Benchmark grounding"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-053",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Dependency, build and deployment integrity"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-054",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "title": "Replace fixed-volume conventional-model evaluation"
+    },
+    {
+      "additionalReference": "docs/control-compound-source-repair-assessment-20261224.json",
+      "finalProductQualified": false,
+      "id": "CI-055",
+      "latestScopedEvidence": "Measured native strategy selection with separate prospective cases; frozen independent visual source assessment. Compound source-only repair across three Kotlin modules selected two edits, all 777 independently authored compiled checks passed (original six failures).",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Continuously comparative general intelligence evidence, independent product acceptance.",
+      "title": "Comparative and continuous evidence"
+    },
+    {
+      "additionalReference": "docs/control-compound-source-repair-assessment-20261224.json",
+      "finalProductQualified": false,
+      "id": "CI-056",
+      "latestScopedEvidence": "Actual program compilation and execution, source-grounded mechanism composition and browser render validation. Compound source-only repair across three Kotlin modules selected two edits, all 777 independently authored compiled checks passed (original six failures).",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Independent software development across substantial unfamiliar applications, real Android deployment and quality.",
+      "title": "Real engineering acceptance"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-057",
+      "latestScopedEvidence": "Candidate source and native strategy evaluations; no unauthorized promotion.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Autonomous self-modification, successor verification and release recovery at intended level.",
+      "title": "Native evolution acceptance"
+    },
+    {
+      "finalProductQualified": false,
+      "id": "CI-058",
+      "latestScopedEvidence": "No new qualification claim from this checkpoint; previous evidence remains cumulative.",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "specified-not-implemented",
+      "title": "Full product acceptance"
+    },
+    {
+      "additionalReference": "docs/control-compound-source-repair-assessment-20261224.json",
+      "finalProductQualified": false,
+      "id": "CI-059",
+      "latestScopedEvidence": "Actual evidence, source pins, distinction of generated versus reused, branch pushed. Compound source-only repair across three Kotlin modules selected two edits, all 777 independently authored compiled checks passed (original six failures).",
+      "originalRequirementUnchanged": true,
+      "priorImplementationStatus": "partial-source-not-product-qualified",
+      "reference": "docs/control-native-mechanism-and-visual-evidence-20261224.json",
+      "remainingQualification": "Full product proof, outstanding requirements and owner acceptance preserved.",
+      "title": "Honest delivery and continuation"
+    }
+  ],
+  "requirementsTotal": 59,
+  "schema": "asterion.control.continuing-requirement-coverage/1",
+  "statusMeaning": "No complete product/device requirement is declared qualified on the basis of scoped development evidence. Prior partial source evidence is preserved; unknown qualifications are not treated as either complete or absent implementation."
+}

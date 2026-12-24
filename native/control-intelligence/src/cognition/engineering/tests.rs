@@ -1965,3 +1965,21 @@ fn actual_control_source_function_extends_constraint_compiler_without_new_domain
     assert!(output["assignment"].as_array().unwrap().iter().any(|r|r["id"]=="task-a"&&r["value"]=="integer"));
     assert!(output["assignment"].as_array().unwrap().iter().any(|r|r["id"]=="task-b"&&r["value"]=="any"));
 }
+#[test]
+fn original_objective_repair_composes_two_typed_edits_after_single_edit_frontier_fails(){
+    let path="app/Range.kt";
+    let source="package app\nfun validRange(value: Int): Boolean = value > 0 && value < 10\nfun message(value: Int): String = if (validRange(value)) \"accepted\" else \"rejected\"\n";
+    let snapshot=json!({"repositoryId":"owner/source-only-range-workflow","revision":"exact-original-two-exclusive-boundary-defects","files":[{"path":path,"source":source}]});
+    let entry=|symbol:&str|json!({"language":"kotlin","path":path,"symbol":symbol,"parameterTypes":["Int"]});
+    let goal="When value is 0, validRange must return true. When value is 10, validRange must return true. When value is less than 0, validRange must return false. When value is greater than 10, validRange must return false. When value is 0, message must return \"accepted\". When value is 10, message must return \"accepted\".";
+    let mut q=json!({"operation":"cognition.engineering.repository.objective_repair","snapshot":snapshot,"entries":[entry("message"),entry("validRange")],"probeObjective":goal,"grant":{"steps":16384,"memoryBytes":128<<20}});
+    let result=loop{let r=execute_cancelable(&q,&stop()).unwrap();if r["complete"]==true{break r;}q["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(result["state"],"objective-derived-isolated-repair-proposed","{result}");
+    assert_eq!(result["detail"]["selectedEditCount"],2);assert_eq!(result["detail"]["searchedEditBreadth"],2);
+    assert!(result["candidateRejections"].as_array().unwrap().iter().any(|r|r["depth"]==1));
+    assert_eq!(result["detail"]["explicitOrPreservationFailures"],0);assert_eq!(result["detail"]["unresolvedDownstreamBehaviorChanges"],0);
+    assert_eq!(result["originalSnapshotModified"],false);assert_eq!(result["independentSourceEvaluationEstablished"],false);
+    let revised=result["candidate"]["replacementSource"].as_str().unwrap();
+    assert!(revised.contains(">= 0")&&revised.contains("<= 10"),"{revised}");
+    assert!(revised.contains("fun message(value: Int): String = if (validRange(value)) \"accepted\" else \"rejected\""));
+}

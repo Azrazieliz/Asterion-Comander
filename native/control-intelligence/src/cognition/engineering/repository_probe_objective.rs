@@ -100,10 +100,13 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
  let body=json!({"sourceObjectiveSha256":root,"sourceSpan":[a,b],"originalRequirement":source,"entry":entry,"conditions":conditions,"expectedOutput":expected,"expectedOutputOrigin":"explicit original objective consequent","independentlyAuthoredTestCases":false});
  Ok(Some(json!({"id":digest("control.source.probe.objective.contract",&body)?,"contract":body})))
 }
+pub(super) fn covers(rule:&Value,input:&Value)->bool{
+ rule["contract"]["conditions"].as_array().is_some_and(|conditions|conditions.iter().all(|p|at_path(input,&p["path"]).is_some_and(|v|condition(v,p["operator"].as_str().unwrap_or(""),&p["value"]))))
+}
 pub(super) fn assess(rules:&[Value],probe:&Value)->Vec<Value>{
  let mut observed=vec![];
- for rule in rules{let body=&rule["contract"];let Some(conditions)=body["conditions"].as_array()else{continue;};
-  if conditions.iter().all(|p|at_path(&probe["input"],&p["path"]).is_some_and(|v|condition(v,p["operator"].as_str().unwrap_or(""),&p["value"]))){
+ for rule in rules{let body=&rule["contract"];
+  if covers(rule,&probe["input"]){
    let matched=probe["state"]=="observed-completion"&&probe["output"]==body["expectedOutput"];
    observed.push(json!({"contractId":rule["id"],"expected":body["expectedOutput"],"observed":probe["output"],"matched":matched,"sourceRequirementDerived":true}));
   }
