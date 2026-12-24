@@ -1183,7 +1183,7 @@ pub(crate) fn index(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
             state.structural_profile=13;
         }
         if state.structural_profile==13{
-            let stale=state.units.iter().enumerate().filter(|(_,u)|u["language"]=="java"&&u["file"]["javaValueProfile"]!=2).map(|(i,_)|i).collect::<Vec<_>>();
+            let stale=state.units.iter().enumerate().filter(|(_,u)|u["language"]=="java"&&(u["file"]["javaValueProfile"]!=2||u["file"]["javaApiProfile"]!=1)).map(|(i,_)|i).collect::<Vec<_>>();
             state.kotlin_reindex.extend(stale);state.kotlin_reindex.sort_unstable();state.kotlin_reindex.dedup();
             if !state.kotlin_reindex.is_empty(){state.prior_legacy_work=state.prior_legacy_work.saturating_add(state.link_cursor as u64);state.work=state.work.saturating_sub(state.link_cursor as u64);state.link_cursor=0;state.links.clear();}
             state.structural_profile=14;

@@ -25,6 +25,7 @@ mod repository_probe_objective;
 mod repository_objective_repair;
 mod repository_autodiscovery;
 mod repository_investigation;
+mod repository_api_scenarios;
 mod repository_behavioral_compiler;
 mod repository_exception_scope;
 mod source_role_learning;
@@ -228,6 +229,9 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.import" => repository::import(request,cancel),
         "cognition.engineering.repository.index" => repository::index(request,cancel),
         "cognition.engineering.repository.investigate" => repository_investigation::run(request,cancel),
+        "cognition.engineering.repository.api_scenarios" => repository_api_scenarios::run(request,cancel),
+        "cognition.engineering.repository.api_trace_candidate" => repository_api_scenarios::trace_candidate(request,cancel),
+        "cognition.engineering.repository.api_trace_repair" => repository_api_scenarios::trace_repair(request,cancel),
         "cognition.engineering.repository.propose_repair" => repository_revision::propose(request,cancel),
         "cognition.engineering.repository.repair_workflow" => repository_workflow::run(request,cancel),
         "cognition.engineering.repository.execute_workflow" => repository_execution::run(request,cancel),

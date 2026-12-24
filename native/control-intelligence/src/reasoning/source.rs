@@ -4,6 +4,8 @@ use super::{array, cancelled, text};
 mod java;
 mod rust;
 pub(crate) mod java_values;
+mod java_api_surface;
+pub(crate) mod java_trace;
 mod jvm_numeric;
 pub(crate) mod java_api_repair;
 pub(crate) mod kotlin;
@@ -822,10 +824,10 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
         }
         let encoded=ss.iter().map(|s|{let parent=ss.iter().filter(|p|p.id!=s.id&&p.start<s.start&&s.end<=p.end).min_by_key(|p|p.end-p.start);
             let mut row=json!({"id":s.id,"name":s.name,"kind":s.kind,"path":path,"line":ts[s.start].line,"end_line":ts[s.end].line,"byte_start":ts[s.start].byte,"byte_end":ts[s.end].end,"parent":parent.map(|p|p.id.clone()),"has_body":s.body.is_some()||language=="python"});
-            if let Some(owner)=java_owners.get(&s.id){row["javaOwner"]=json!(owner);if let Some(signature)=java_values::signature_metadata(&ts,s,owner){row["javaValueSignature"]=signature;}}row}).collect::<Vec<_>>();
+            if let Some(owner)=java_owners.get(&s.id){row["javaOwner"]=json!(owner);if let Some(signature)=java_values::signature_metadata(&ts,s,owner){row["javaValueSignature"]=signature;}if let Some(surface)=java_api_surface::surface(&ts,&pairs,s,owner){row["javaApiSurface"]=surface;}}row}).collect::<Vec<_>>();
         let digest = asterion_store::persistence::hash(source.as_bytes());
         let mut file=json!({"path":path,"language":language,"source_sha256":digest,"revision_claim":file.get("revision"),"lines":source.lines().count(),"tokens":ts.len(),"symbols":encoded,"lexicalOnly":true,"semanticQualification":false});
-        if language=="java"{file["javaNamespace"]=namespace;file["javaValueProfile"]=json!(2);}file_results.push(file);
+        if language=="java"{file["javaNamespace"]=namespace;file["javaValueProfile"]=json!(2);file["javaApiProfile"]=json!(1);}file_results.push(file);
     }
     let java_index=JavaSourceIndex::new(file_results.iter());
     for dep in &mut dependencies{if dep["javaImport"]==true{dep["candidateSourcePaths"]=json!(java_index.import_paths(dep));dep["runtimeBindingEstablished"]=json!(false);}}

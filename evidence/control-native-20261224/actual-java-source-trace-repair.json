@@ -1,0 +1,201 @@
+{
+  "schema": "asterion.control.actual-source-trace-repair-assessment/1",
+  "originalRepository": {
+    "url": "https://github.com/apache/commons-text",
+    "version": "1.9",
+    "originalIssue": "https://issues.apache.org/jira/browse/TEXT-179",
+    "sourceFiles": 100,
+    "sourceBytes": 971115,
+    "sourceArchiveSha256": "86e6fae70b9bf61d6dccd8bfecdfa8c893b44cac78afac9ca9c584e9169de44d",
+    "dependencySha256": "4ee380259c068d1dbe9e84ab52186f2acd65de067ec09beff731fca1697fdb16",
+    "referencePatchProvided": false
+  },
+  "sourceImpact": {
+    "originalLinks": 3043,
+    "nativeSelectedAPIs": [
+      {
+        "owner": "org.apache.commons.text.StringSubstitutor",
+        "method": "replace",
+        "originalSha256": "46993a615632b585dc781a4ca0023dc4f419320e90e71897b4bed6a994ec9fc5"
+      },
+      {
+        "owner": "org.apache.commons.text.StrSubstitutor",
+        "method": "replace",
+        "originalSha256": "6c37dac562c0ad4ad3905a41a41f7554e42deb359cd7678be3634d9cd792d1e8"
+      }
+    ],
+    "ownerSuppliedEntryPoints": false,
+    "originalRequirement": "Escaped nested interpolation must preserve the inner unresolved variable. The original reporter observes that a string substitutor returns a resolved value for \"$${${a}\" with a mapped to \"1\". It should return \"${${a}\" after removing only the outer escape. Preserve ordinary replacement and escaped complete expressions.",
+    "nativeGeneratedControlCases": [
+      {
+        "basis": "mapped key with source-derived repeated opening delimiter",
+        "expected": "1",
+        "independentlyAuthored": false,
+        "input": "${a}"
+      },
+      {
+        "basis": "original escape prefix on a structurally simpler expression",
+        "expected": "${a}",
+        "independentlyAuthored": false,
+        "input": "$${a}"
+      }
+    ]
+  },
+  "actualTrace": [
+    {
+      "owner": "org.apache.commons.text.StringSubstitutor",
+      "originalAndInstrumentedCompiled": true,
+      "actualOutputParity": true,
+      "cases": [
+        {
+          "input": "$${${a}",
+          "expected": "${${a}",
+          "actual": "${1",
+          "matchesExpected": false,
+          "branchEvents": 47
+        },
+        {
+          "input": "${a}",
+          "expected": "1",
+          "actual": "1",
+          "matchesExpected": true,
+          "branchEvents": 27
+        },
+        {
+          "input": "$${a}",
+          "expected": "${a}",
+          "actual": "${a}",
+          "matchesExpected": true,
+          "branchEvents": 21
+        }
+      ]
+    },
+    {
+      "owner": "org.apache.commons.text.StrSubstitutor",
+      "originalAndInstrumentedCompiled": true,
+      "actualOutputParity": true,
+      "cases": [
+        {
+          "input": "$${${a}",
+          "expected": "${${a}",
+          "actual": "${1",
+          "matchesExpected": false,
+          "branchEvents": 36
+        },
+        {
+          "input": "${a}",
+          "expected": "1",
+          "actual": "1",
+          "matchesExpected": true,
+          "branchEvents": 28
+        },
+        {
+          "input": "$${a}",
+          "expected": "${a}",
+          "actual": "${a}",
+          "matchesExpected": true,
+          "branchEvents": 16
+        }
+      ]
+    }
+  ],
+  "nativeRepair": {
+    "proposedUniqueEdits": 1,
+    "originalSourceSha256": "46993a615632b585dc781a4ca0023dc4f419320e90e71897b4bed6a994ec9fc5",
+    "candidateSourceSha256": "dfb7db1dd168ec760445779c41fb35c7b06a45b645689339061fd7fd4526f3be",
+    "actualSourcePath": "org/apache/commons/text/StringSubstitutor.java",
+    "originalStatement": "pos = startPos + 1;",
+    "nativeReplacementStatement": "pos = pos + endMatchLen - 1;",
+    "sourceSpan": [
+      56035,
+      56054
+    ],
+    "sourceForwardSpan": [
+      60612,
+      60631
+    ],
+    "candidateDerivedByDevelopmentAuthoredGeneralStructuralMechanism": true,
+    "referencePatchNotUsed": true,
+    "originalRepositoryUnchanged": true,
+    "otherLegacyApiRepairUnresolved": true
+  },
+  "actualIndependentHostExecution": {
+    "original": {
+      "actualCompiled": true,
+      "checks": 14,
+      "pass": 12,
+      "failures": [
+        "FAIL\t$${${a}\t${1\t${${a}",
+        "FAIL\t$${${a}}\t${1}\t${${a}}"
+      ],
+      "originalIndependentDriver": [
+        "false\t$${${a}\t${1",
+        "false\t$${${a}}\t${1}",
+        "false\t$${animal}\t${animal}",
+        "false\t${a}\t1",
+        "false\tprefix ${animal} suffix\tprefix cat suffix",
+        "true\t$${${a}\t$${${a}",
+        "true\t$${${a}}\t${1}",
+        "true\t$${animal}\t${animal}",
+        "true\t${a}\t1",
+        "true\tprefix ${animal} suffix\tprefix cat suffix"
+      ],
+      "actualOutput": [
+        "FAIL\t$${${a}\t${1\t${${a}",
+        "PASS\t$${a}\t${a}\t${a}",
+        "PASS\t${a}\t1\t1",
+        "PASS\tprefix ${animal} suffix\tprefix cat suffix\tprefix cat suffix",
+        "PASS\t$${a} then ${b}\t${a} then bee\t${a} then bee",
+        "PASS\t${a}$${b}\t1${b}\t1${b}",
+        "PASS\tplain\tplain\tplain",
+        "PASS\t${unknown}\t${unknown}\t${unknown}",
+        "FAIL\t$${${a}}\t${1}\t${${a}}",
+        "PASS\t${animal}${a}\tcat1\tcat1",
+        "PASS\t$${animal}x${a}\t${animal}x1\t${animal}x1",
+        "PASS\t!<<a>>after<<b>>\t<<a>>afterbee\t<<a>>afterbee",
+        "PASS\t<<animal>>\tcat\tcat",
+        "PASS\t!<<a>>\t<<a>>\t<<a>>"
+      ]
+    },
+    "nativeCandidate": {
+      "actualCompiled": true,
+      "checks": 14,
+      "pass": 14,
+      "failures": [],
+      "originalIndependentDriver": [
+        "false\t$${${a}\t${${a}",
+        "false\t$${${a}}\t${${a}}",
+        "false\t$${animal}\t${animal}",
+        "false\t${a}\t1",
+        "false\tprefix ${animal} suffix\tprefix cat suffix",
+        "true\t$${${a}\t$${${a}",
+        "true\t$${${a}}\t${${a}}",
+        "true\t$${animal}\t${animal}",
+        "true\t${a}\t1",
+        "true\tprefix ${animal} suffix\tprefix cat suffix"
+      ],
+      "actualOutput": [
+        "PASS\t$${${a}\t${${a}\t${${a}",
+        "PASS\t$${a}\t${a}\t${a}",
+        "PASS\t${a}\t1\t1",
+        "PASS\tprefix ${animal} suffix\tprefix cat suffix\tprefix cat suffix",
+        "PASS\t$${a} then ${b}\t${a} then bee\t${a} then bee",
+        "PASS\t${a}$${b}\t1${b}\t1${b}",
+        "PASS\tplain\tplain\tplain",
+        "PASS\t${unknown}\t${unknown}\t${unknown}",
+        "PASS\t$${${a}}\t${${a}}\t${${a}}",
+        "PASS\t${animal}${a}\tcat1\tcat1",
+        "PASS\t$${animal}x${a}\t${animal}x1\t${animal}x1",
+        "PASS\t!<<a>>after<<b>>\t<<a>>afterbee\t<<a>>afterbee",
+        "PASS\t<<animal>>\tcat\tcat",
+        "PASS\t!<<a>>\t<<a>>\t<<a>>"
+      ]
+    }
+  },
+  "independentDriverSha256": "a183d300cc660d329f4609c8d61474446954932b4b7be3b6468be3ca8b98d4c8",
+  "originalIssueDriverSha256": "bb5c47057a3e133aa976c0ee4e06e7fb86a2456789d64dcb9126a6a05f3db4ec",
+  "nativeCliSha256": "fa309a2825440a7c9571c4cdbdf379435ee26ee35579ae3acbdc359482d06859",
+  "androidDeviceExecuted": false,
+  "productionPublicationAuthorized": false,
+  "generalRepairQualified": false
+}
