@@ -11,7 +11,7 @@ public final class ControlVisualNarrativeJniTest{
    JSONObject c=data.getJSONObject(i);JSONArray raw=c.getJSONArray("rgb96");byte[] rgb=new byte[raw.length()];
    for(int j=0;j<rgb.length;j++)rgb[j]=(byte)raw.getInt(j);
    check(Arrays.equals(rgb,ControlVisualNarrativeEvidence.raster(96,96,rgb,()->false)),"exact source raster extent changed");
-   JSONObject analogue=ControlVisualNarrativeEvidence.inspect(96,96,rgb,"Describe the relevant visual relationships and meaning",()->false);
+   JSONObject analogue=ControlVisualNarrativeEvidence.inspect(96,96,rgb,c.optString("objective","Describe the relevant visual relationships and meaning"),()->false);
    check(analogue.getInt("allPrototypeCount")==2048&&analogue.getJSONArray("sourceAnalogueCandidates").getJSONObject(0).getString("sourceImageId").equals(c.getString("expectedAnalogueSourceId")),"Actual Java visual path did not retrieve the source analogue");
    check(analogue.getBoolean("objectiveComparedSeparately")&&!analogue.getBoolean("visualDescriptionVerified")&&!analogue.getBoolean("generalVisualQualified"),"Analogue evidence was treated as verified scene truth");
    JSONObject concepts=analogue.getJSONObject("currentImageConceptHypotheses");JSONArray ranked=concepts.getJSONArray("conceptHypotheses"),expected=c.getJSONArray("expectedConceptLogits");
@@ -19,6 +19,11 @@ public final class ControlVisualNarrativeJniTest{
    check(concepts.getBoolean("objectiveComparedSeparately")&&!concepts.getBoolean("verifiedSceneTruthEstablished")&&!concepts.getBoolean("objectLocalizationEstablished"),"Concept score was represented as verified scene understanding");
    int last=-1;java.util.HashSet<Integer> seen=new java.util.HashSet<>();
    for(int k=0;k<ranked.length();k++){JSONObject row=ranked.getJSONObject(k);int index=row.getInt("classIndex"),layer=row.getInt("jointParetoLayer");check(seen.add(index)&&layer>=last&&Math.abs(row.getDouble("visualLogit")-expected.getDouble(index))<0.003&&row.has("objectiveTextSimilarity")&&!row.getBoolean("currentSceneTruthEstablished"),"Actual JNI concept scores, identity or relevance ordering changed");last=layer;}
+   JSONArray mentionExpected=c.optJSONArray("expectedMentionLogits");
+   if(mentionExpected!=null){JSONArray order=concepts.getJSONArray("objectiveMentionRanking");check(order.length()==ranked.length(),"Learned objective ranking omitted admitted concepts");java.util.Map<Integer,Double> values=new java.util.HashMap<>();
+     for(int k=0;k<ranked.length();k++){JSONObject row=ranked.getJSONObject(k);int index=row.getInt("classIndex");double score=row.getDouble("objectiveMentionLogit");check(Math.abs(score-mentionExpected.getDouble(index))<0.003,"Actual native original mention score differed");values.put(index,score);}
+     double previous=Double.POSITIVE_INFINITY;for(int k=0;k<order.length();k++){double score=values.get(order.getInt(k));check(score<=previous,"learned mention ranking order changed");previous=score;}
+   }
    check(ControlVisualNarrativeEvidence.summary(analogue).contains("not confirmed object identities"),"Visual concept presentation lost qualification");
 
    JSONObject result=NativeControlKernel.call(new JSONObject().put("operation","cognition.vision.narrative_rank").put("rgb96",raw).put("narrativeCandidates",c.getJSONArray("candidates")).put("grant",new JSONObject().put("memoryBytes",64L<<20)));

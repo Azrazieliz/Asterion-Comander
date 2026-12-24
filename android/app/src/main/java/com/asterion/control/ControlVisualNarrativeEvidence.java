@@ -62,9 +62,12 @@ final class ControlVisualNarrativeEvidence {
         if(concepts!=null){
             if(!"asterion.control.owned-current-image-concept-hypotheses/1".equals(concepts.opt("schema"))||!Boolean.FALSE.equals(concepts.opt("verifiedSceneTruthEstablished")))throw new SecurityException("visual_concept_hypothesis_scope");
             JSONArray ranked=concepts.getJSONArray("conceptHypotheses");
+            JSONArray order=concepts.optJSONArray("objectiveMentionRanking");
+            if(order!=null){java.util.Map<Integer,JSONObject> byIndex=new java.util.HashMap<>();for(int i=0;i<ranked.length();i++){JSONObject row=ranked.getJSONObject(i);byIndex.put(row.getInt("classIndex"),row);}JSONArray ordered=new JSONArray();for(int i=0;i<order.length();i++){JSONObject row=byIndex.get(order.getInt(i));if(row!=null)ordered.put(row);}if(ordered.length()==ranked.length())ranked=ordered;}
+
             text.append("\n\nPhoto-trained current-image concept hypotheses, not confirmed object identities:");
             for(int i=0;i<Math.min(5,ranked.length());i++){JSONObject row=ranked.getJSONObject(i);text.append("\n• ").append(row.getString("label")).append(" · image score ").append(String.format(java.util.Locale.ROOT,"%.2f",row.getDouble("learnedPositiveScore")));if(!row.isNull("objectiveTextSimilarity"))text.append(" · objective similarity ").append(String.format(java.util.Locale.ROOT,"%.2f",row.getDouble("objectiveTextSimilarity")));}
-            text.append("\nScores represent distinct learned visual and language evidence, not verified relevance or calibrated probabilities.");
+            text.append("\nObjective ordering learns explicit mentions in human photo narratives. Scores are not verified relevance, scene truth or calibrated probabilities.");
         }
         return text.toString();
     }

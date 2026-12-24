@@ -40,7 +40,7 @@ fn model(memory:u64)->Result<&'static Model,String>{
 }
 fn normalize(v:&mut [f32],epsilon:f32){let norm=v.iter().map(|x|x*x).sum::<f32>().sqrt().max(epsilon);for x in v{*x/=norm;}}
 fn project(v:&[f32],w:&[f32])->Vec<f32>{let mut out=vec![0.0;EMBED];for(i,&x)in v.iter().enumerate(){if x!=0.0{for (o,&weight)in out.iter_mut().zip(&w[i*EMBED..(i+1)*EMBED]){*o+=x*weight;}}}normalize(&mut out,1e-6);out}
-fn raster_embedding(rgb:&[u8],m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{
+fn raster_pooled(rgb:&[u8],m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{
  if rgb.len()!=SIDE*SIDE*3{return Err("E_VISUAL_INPUT: expected 96x96 RGB source-preprocessed raster".into());}
  let mut x:Vec<f32>=rgb.iter().map(|&v|v as f32/127.5-1.0).collect();let(mut h,mut w)=(SIDE,SIDE);
  for l in &m.layers{
@@ -65,8 +65,9 @@ fn raster_embedding(rgb:&[u8],m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{
   for row in y0..y1{for col in x0..x1{let pixels=&x[(row*w+col)*channels..(row*w+col+1)*channels];for(ch,&v)in pixels.iter().enumerate(){pooled[i*channels+ch]+=v/count;}}}
  }
  for pixel in x.chunks_exact(channels){for (o,&v)in pooled[5*channels..].iter_mut().zip(pixel){*o=o.max(v);}}
- Ok(project(&pooled,&m.image_w))
+ Ok(pooled)
 }
+fn raster_embedding(rgb:&[u8],m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{Ok(project(&raster_pooled(rgb,m,c)?,&m.image_w))}
 fn text_embedding(text:&str,m:&Model,c:&AtomicBool)->Result<Vec<f32>,String>{
  let lower=text.to_lowercase();let mut counts=vec![0u32;TEXT];
  for word in lower.split(|ch:char|!ch.is_ascii_lowercase()&&!ch.is_ascii_digit()).filter(|v|!v.is_empty()){
@@ -178,6 +179,7 @@ fn concepts_from_embedding(image:&[f32],objective:Option<&str>,memory:u64,c:&Ato
  for name in &head.names{check(c)?;relevance.push(if let Some(query)=&objective{let candidate=text_embedding(name,m,c)?;Some(query.iter().zip(candidate).map(|(&a,b)|a*b).sum::<f32>())}else{None});}
  // Maintain separate visual and language scores. Pareto layers express a
  // joint ordering without fabricating a calibrated scalar relevance model.
+ let learned_mention=if objective.is_some(){Some(mention_logits(&logits,&relevance.iter().map(|r|r.unwrap()).collect::<Vec<_>>(),head,m,memory)?)}else{None};
  let mut layers=vec![0usize;logits.len()];
  if objective.is_some(){
   let mut remaining=(0..logits.len()).collect::<std::collections::BTreeSet<_>>();let mut rank=0;
@@ -188,8 +190,9 @@ fn concepts_from_embedding(image:&[f32],objective:Option<&str>,memory:u64,c:&Ato
  }
  let mut indices=(0..logits.len()).collect::<Vec<_>>();
  indices.sort_by(|&a,&b|layers[a].cmp(&layers[b]).then(logits[b].total_cmp(&logits[a])).then(a.cmp(&b)));
- let rows=indices.into_iter().map(|i|json!({"classIndex":i,"sourceClassId":head.ids[i],"label":head.names[i],"visualLogit":logits[i],"learnedPositiveScore":1./(1.+(-logits[i]).exp()),"objectiveTextSimilarity":relevance[i],"jointParetoLayer":if objective.is_some(){Some(layers[i])}else{None},"currentSceneTruthEstablished":false})).collect::<Vec<_>>();
- Ok(json!({"schema":"asterion.control.owned-current-image-concept-hypotheses/1","state":"ranked","allSourceConceptCount":head.ids.len(),"conceptHypotheses":rows,"objectiveComparedSeparately":objective.is_some(),"sourceDomain":"original-photo-verified-labels","objectiveOrdering":"nondominated layers; separate learned visual and text similarity scores","originalEncoderSha256":m.manifest["packedModelSha256"],"conceptHeadSha256":head.assessment["weightsSha256"],"heldMetrics":{"knownLabelPairs":head.assessment["held"]["verifiedLabelPairs"],"knownClasses":head.assessment["held"]["verifiedClasses"],"macroAuc":head.assessment["held"]["macroRocAuc"],"macroAveragePrecision":head.assessment["held"]["macroAveragePrecision"]},"unknownLabelsTreatedAsNegative":false,"verifiedSceneTruthEstablished":false,"objectLocalizationEstablished":false,"generalVisualQualified":false,"externalModel":false}))
+ let mut mention_order=(0..logits.len()).collect::<Vec<_>>();if let Some(sc)=&learned_mention{mention_order.sort_by(|&a,&b|sc[b].total_cmp(&sc[a]).then(a.cmp(&b)));}
+ let rows=indices.into_iter().map(|i|json!({"classIndex":i,"sourceClassId":head.ids[i],"label":head.names[i],"visualLogit":logits[i],"learnedPositiveScore":1./(1.+(-logits[i]).exp()),"objectiveTextSimilarity":relevance[i],"objectiveMentionLogit":learned_mention.as_ref().map(|scores|scores[i]),"jointParetoLayer":if objective.is_some(){Some(layers[i])}else{None},"currentSceneTruthEstablished":false})).collect::<Vec<_>>();
+ Ok(json!({"schema":"asterion.control.owned-current-image-concept-hypotheses/1","state":"ranked","allSourceConceptCount":head.ids.len(),"conceptHypotheses":rows,"objectiveMentionRanking":if objective.is_some(){Some(mention_order)}else{None},"objectiveMentionRankingScope":"learned explicit narrative concept mentions among verified labels, not arbitrary established relevance","objectiveComparedSeparately":objective.is_some(),"sourceDomain":"original-photo-verified-labels","objectiveOrdering":"nondominated layers; separate learned visual and text similarity scores","originalEncoderSha256":m.manifest["packedModelSha256"],"conceptHeadSha256":head.assessment["weightsSha256"],"heldMetrics":{"knownLabelPairs":head.assessment["held"]["verifiedLabelPairs"],"knownClasses":head.assessment["held"]["verifiedClasses"],"macroAuc":head.assessment["held"]["macroRocAuc"],"macroAveragePrecision":head.assessment["held"]["macroAveragePrecision"]},"unknownLabelsTreatedAsNegative":false,"verifiedSceneTruthEstablished":false,"objectLocalizationEstablished":false,"generalVisualQualified":false,"externalModel":false}))
 }
 pub fn concept_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: source-preprocessed RGB bytes")?;
@@ -207,4 +210,50 @@ mod concept_tests{
   assert!(rows.iter().all(|v|v["objectiveTextSimilarity"].is_number()&&v["visualLogit"].is_number()&&v["currentSceneTruthEstablished"]==false));
   c.store(true,Ordering::Release);assert!(concept_query(&q,&c).is_err());
  }
+}
+
+// Learned joint visual/language explicit narrative mention association. The
+// underlying evidence remains separate, neither score verifies scene meaning.
+const MENTION_PACKED:&[u8]=include_bytes!("../../assets/visual/original-visual-objective-ranker.f32");
+const MENTION_ASSESSMENT:&str=include_str!("../../assets/visual/original-visual-objective-ranker-assessment.json");
+static MENTION:OnceLock<Result<Vec<f32>,String>>=OnceLock::new();
+fn mention_logits(visual:&[f32],text:&[f32],head:&Concepts,m:&Model,memory:u64)->Result<Vec<f32>,String>{
+ if visual.len()!=head.ids.len()||text.len()!=visual.len()||memory<(1<<20){return Err("E_RESOURCE: original objective mention extent".into());}
+ let w=MENTION.get_or_init(||{
+  let a:Value=serde_json::from_str(MENTION_ASSESSMENT).map_err(|e|e.to_string())?;
+  if a["schema"]!="asterion.control.owned-visual-objective-mention-ranker/1"||a["weightsSha256"]!=sha(MENTION_PACKED)||a["originalConceptHeadSha256"]!=head.assessment["weightsSha256"]||a["originalEncoderSha256"]!=m.assessment["modelSha256"]||a["heldParametersUpdated"]!=false||a["qualifiedExplicitMentionRanking"]!=true||a["externalModel"]!=false||MENTION_PACKED.len()!=7*4{return Err("E_INTEGRITY: original objective mention model".into());}
+  let w=MENTION_PACKED.chunks_exact(4).map(|p|f32::from_le_bytes(p.try_into().unwrap())).collect::<Vec<_>>();if w.iter().any(|v|!v.is_finite()){return Err("E_INTEGRITY: original objective mention coefficients".into());}Ok(w)
+ }).as_ref().map_err(Clone::clone)?;
+ Ok(visual.iter().zip(text).map(|(&v,&t)|{let p=1./(1.+(-v).exp());[v,t,p,p*t,v*t,t*t].iter().zip(&w[..6]).map(|(&f,&w)|f*w).sum::<f32>()+w[6]}).collect())
+}
+pub fn concept_objective_scores(rgb:&[u8],objective:&str,memory:u64,c:&AtomicBool)->Result<(Vec<f32>,Vec<f32>),String>{
+ let m=model(memory)?;let head=concept_model(memory,m)?;let image=raster_embedding(rgb,m,c)?;let logits=logits_from_embedding(&image,head,c)?;
+ let query=text_embedding(objective,m,c)?;let mut relevance=vec![];for name in &head.names{check(c)?;let candidate=text_embedding(name,m,c)?;relevance.push(query.iter().zip(candidate).map(|(&a,b)|a*b).sum::<f32>());}
+ let joint=mention_logits(&logits,&relevance,head,m,memory)?;Ok((logits,joint))
+}
+
+const REGION_PACKED:&[u8]=include_bytes!("../../assets/visual/original-visual-region-head.f32");
+const REGION_ASSESSMENT:&str=include_str!("../../assets/visual/original-visual-region-head-assessment.json");
+struct RegionHead{weights:Vec<f32>,ids:Vec<String>,names:Vec<String>,assessment:Value}
+static REGION:OnceLock<Result<RegionHead,String>>=OnceLock::new();
+fn region_model(memory:u64,m:&Model)->Result<&'static RegionHead,String>{
+ if memory<((REGION_PACKED.len()*2+REGION_ASSESSMENT.len()*5)as u64+(5<<20)){return Err("E_RESOURCE: original region head physical memory".into());}
+ REGION.get_or_init(||{
+  let a:Value=serde_json::from_str(REGION_ASSESSMENT).map_err(|e|e.to_string())?;
+  if a["schema"]!="asterion.control.owned-visual-annotated-region-head/1"||a["weightsSha256"]!=sha(REGION_PACKED)||a["originalFittedEncoderSha256"]!=m.assessment["modelSha256"]||a["mode"]!="pool"||a["featureCount"]!=288||a["qualifiedAnnotatedRegionRanking"]!=true||a["heldImagesDisjointFromOriginalEncoderFitAndSelection"]!=true||a["heldParametersUpdated"]!=false||a["externalModel"]!=false{return Err("E_INTEGRITY: original annotated region source and model".into());}
+  let ids:Vec<String>=serde_json::from_value(a["sourceClassIds"].clone()).map_err(|_|"E_INTEGRITY: source region class IDs")?;let names:Vec<String>=serde_json::from_value(a["sourceClassNames"].clone()).map_err(|_|"E_INTEGRITY: source region class names")?;
+  if ids.is_empty()||ids.len()!=names.len()||REGION_PACKED.len()!=289*ids.len()*4{return Err("E_INTEGRITY: original source region head dimensions".into());}
+  let w=REGION_PACKED.chunks_exact(4).map(|p|f32::from_le_bytes(p.try_into().unwrap())).collect::<Vec<_>>();if w.iter().any(|v|!v.is_finite()){return Err("E_INTEGRITY: original region head nonfinite coefficients".into());}
+  Ok(RegionHead{weights:w,ids,names,assessment:a})
+ }).as_ref().map_err(Clone::clone)
+}
+fn region_from_pool(pool:&[f32],head:&RegionHead)->Result<Vec<f32>,String>{
+ if pool.len()!=288{return Err("E_VISUAL_INPUT: original region pooled feature size".into());}let k=head.ids.len();let mut scores=head.weights[288*k..].to_vec();for(i,&p)in pool.iter().enumerate(){for(j,v)in scores.iter_mut().enumerate(){*v+=p*head.weights[i*k+j];}}Ok(scores)
+}
+pub fn region_logits(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<Vec<f32>,String>{let m=model(memory)?;let head=region_model(memory,m)?;let pool=raster_pooled(rgb,m,c)?;region_from_pool(&pool,head)}
+pub fn region_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: original supplied region RGB")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let m=model(memory)?;let head=region_model(memory,m)?;let logits=region_from_pool(&raster_pooled(&rgb,m,c)?,head)?;
+ let mut order=(0..logits.len()).collect::<Vec<_>>();order.sort_by(|&a,&b|logits[b].total_cmp(&logits[a]).then(a.cmp(&b)));
+ let max=logits.iter().copied().fold(f32::NEG_INFINITY,f32::max);let denom=logits.iter().map(|&v|(v-max).exp()).sum::<f32>();
+ Ok(json!({"schema":"asterion.control.owned-supplied-region-concept-hypotheses/1","state":"ranked","rasterSha256":sha(&rgb),"allEnrolledRegionClasses":head.ids.len(),"rankedRegionHypotheses":order.iter().map(|&i|json!({"classIndex":i,"sourceClassId":head.ids[i],"label":head.names[i],"visualLogit":logits[i],"enrolledCategoryRelativeScore":(logits[i]-max).exp()/denom})).collect::<Vec<_>>(),"headSha256":head.assessment["weightsSha256"],"heldAnnotatedRegionMetrics":head.assessment["held"],"regionRasterSuppliedNotDetected":true,"objectDetectionEstablished":false,"verifiedSceneTruthEstablished":false,"generalVisualQualified":false,"externalModel":false}))
 }

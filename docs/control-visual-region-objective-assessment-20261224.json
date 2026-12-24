@@ -1,0 +1,683 @@
+{
+  "actualControlAndroidSourceCompile": {
+    "androidApi": "37.2",
+    "androidExecuted": false,
+    "apkAssembled": false,
+    "compiledClasses": 936,
+    "compiledFlatMembers": 29,
+    "gitCommit": "1801c39fe29ba0cc0ae26c452693d957d9d67379",
+    "inputSha256": {
+      "aapt2-linux.jar": "f5bebd466ecf14d341fd465f2756a16d86052f29eb4532003d5ff7bcffd08de5",
+      "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+      "annotation.jar": "9aab326d9492800991854360ac248f493ce7f7c3183519309b78ace9e240f6f6",
+      "jtorctl.jar": "51bbed22de9fe0028095223ceeb4694d8731eda2fc01edee07b8c0c8a46681c3",
+      "kotlin-stdlib.jar": "9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a",
+      "tor.aar": "9ffd3a8dab490733e1b29c7966922a9078989cd4ee386201a57d6c39d1403ddc",
+      "tunnel.aar": "2b9c16db026496123e4db695d26d03d1958a201096c7c4c89b21077dc70f3119",
+      "webkit.aar": "001c836ea612e835991288a7a66877f25288e4cf5ec89729ee7ae066e3491a35"
+    },
+    "installed": false,
+    "javaCompiler": "javac 25.0.5.1",
+    "javaFiles": 237,
+    "javaRelease": 17,
+    "nativeFilesJava": 1,
+    "resourceCompiler": "Android Asset Packaging Tool (aapt) 2.20-15978811",
+    "resourceFiles": 29,
+    "schema": "asterion.control.android-source-compile/1",
+    "signed": false,
+    "sourceTreeSha256": "e72f2745e14ec6c2a2750f0379dfb4874816edc120d850cc9dbfabc6b9f0fa9d",
+    "wp09IntegrationManifestSha256": "c2a19727f16e3068c8d55a05a4f07e29b0ad29e3f9dd08e02ff93402abb81722",
+    "wp09JavaAdapters": 38
+  },
+  "actualNativeAnnotatedRegionParity": {
+    "actualNativeRegionScoreParity": true,
+    "exactTopRegionSelections": 1250,
+    "maxAbsoluteScoreDifference": 9.834766387939453e-06,
+    "originalHeldAnnotatedRegions": 1250,
+    "originalRegionScores": 18750
+  },
+  "actualNativeObjectiveParity": {
+    "actualNativeMentionScoreParity": true,
+    "exactTopMentionSelections": 1000,
+    "maxAbsoluteScoreDifference": 3.814697265625e-06,
+    "originalHeldPhotos": 1000,
+    "originalMentionScores": 79000
+  },
+  "actualRegionNativeJni": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "checks": 102,
+    "objectDetectionEstablished": false,
+    "ok": true,
+    "originalHeldAnnotatedRegionProbes": 6
+  },
+  "actualVisualAdapterJni": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "checks": 1478,
+    "exactOriginalHeldPhotos": 6,
+    "generalVisualQualified": false,
+    "ok": true
+  },
+  "additionalNotActivatedResearch": {
+    "actualEndToEndAnnotatedLocalizationCandidate": {
+      "classCandidatesPerRegion": 1,
+      "evaluationProposalBudgetPerImage": 64,
+      "externalModel": false,
+      "generalVisualQualified": false,
+      "held": {
+        "admitted": 922,
+        "annotatedMatchPrecision": 0.13665943600867678,
+        "annotatedMatches": 126,
+        "annotatedRecall": 0.1008,
+        "annotatedTargetBoxes": 1250,
+        "f1": 0.11602209944751381,
+        "threshold": 0.3503030303030303
+      },
+      "heldOpenedAfterSelectionFrozen": true,
+      "heldParametersUpdated": false,
+      "heldPreviouslyAssessedForDifferentDetectorAndProposalObjectives": true,
+      "originalProposalModelSha256": "674da95d88f50415661322d28c4a8373221108799c2d9c51a6a6b02b4e23e608",
+      "originalRegionHeadSha256": "70436bf3b8cae7bf6b4489c30cd94706b80d604f286ed8cd62c95cc5deea7b05",
+      "originalSourceManifestSha256": "535ca2133ee36717ec55463ff866a3e9c818ae785cb4b362238c0849cf418edb",
+      "previousOwnedDenseDetectorHeld": {
+        "admitted": 2562,
+        "annotatedMatchPrecision": 0.04957064793130367,
+        "annotatedMatches": 127,
+        "annotatedRecall": 0.1016,
+        "annotatedTargetBoxes": 1250,
+        "f1": 0.06663168940188877,
+        "images": 493,
+        "imagesWithMatch": 110,
+        "threshold": 0.37999999999999995
+      },
+      "proposalExponent": 2.0,
+      "qualifiedAnnotatedLocalizationRanking": true,
+      "schema": "asterion.control.owned-visual-region-localization-candidate/1",
+      "selection": {
+        "admitted": 532,
+        "annotatedMatchPrecision": 0.12030075187969924,
+        "annotatedMatches": 64,
+        "annotatedRecall": 0.0798004987531172,
+        "annotatedTargetBoxes": 802,
+        "f1": 0.09595202398800598,
+        "threshold": 0.3503030303030303
+      },
+      "selectionChoices": [
+        {
+          "classCandidatesPerRegion": 1,
+          "proposalExponent": 0.0,
+          "selection": {
+            "admitted": 1464,
+            "annotatedMatchPrecision": 0.0430327868852459,
+            "annotatedMatches": 63,
+            "annotatedRecall": 0.07855361596009976,
+            "annotatedTargetBoxes": 802,
+            "f1": 0.0556045895851721,
+            "threshold": 0.5992424242424242
+          }
+        },
+        {
+          "classCandidatesPerRegion": 3,
+          "proposalExponent": 0.0,
+          "selection": {
+            "admitted": 1464,
+            "annotatedMatchPrecision": 0.0430327868852459,
+            "annotatedMatches": 63,
+            "annotatedRecall": 0.07855361596009976,
+            "annotatedTargetBoxes": 802,
+            "f1": 0.0556045895851721,
+            "threshold": 0.5992424242424242
+          }
+        },
+        {
+          "classCandidatesPerRegion": 1,
+          "proposalExponent": 0.5,
+          "selection": {
+            "admitted": 1124,
+            "annotatedMatchPrecision": 0.06761565836298933,
+            "annotatedMatches": 76,
+            "annotatedRecall": 0.09476309226932668,
+            "annotatedTargetBoxes": 802,
+            "f1": 0.07892004153686397,
+            "threshold": 0.4386363636363636
+          }
+        },
+        {
+          "classCandidatesPerRegion": 3,
+          "proposalExponent": 0.5,
+          "selection": {
+            "admitted": 1124,
+            "annotatedMatchPrecision": 0.06761565836298933,
+            "annotatedMatches": 76,
+            "annotatedRecall": 0.09476309226932668,
+            "annotatedTargetBoxes": 802,
+            "f1": 0.07892004153686397,
+            "threshold": 0.4386363636363636
+          }
+        },
+        {
+          "classCandidatesPerRegion": 1,
+          "proposalExponent": 1.0,
+          "selection": {
+            "admitted": 738,
+            "annotatedMatchPrecision": 0.09349593495934959,
+            "annotatedMatches": 69,
+            "annotatedRecall": 0.08603491271820449,
+            "annotatedTargetBoxes": 802,
+            "f1": 0.08961038961038961,
+            "threshold": 0.41454545454545455
+          }
+        },
+        {
+          "classCandidatesPerRegion": 3,
+          "proposalExponent": 1.0,
+          "selection": {
+            "admitted": 738,
+            "annotatedMatchPrecision": 0.09349593495934959,
+            "annotatedMatches": 69,
+            "annotatedRecall": 0.08603491271820449,
+            "annotatedTargetBoxes": 802,
+            "f1": 0.08961038961038961,
+            "threshold": 0.41454545454545455
+          }
+        },
+        {
+          "classCandidatesPerRegion": 1,
+          "proposalExponent": 2.0,
+          "selection": {
+            "admitted": 532,
+            "annotatedMatchPrecision": 0.12030075187969924,
+            "annotatedMatches": 64,
+            "annotatedRecall": 0.0798004987531172,
+            "annotatedTargetBoxes": 802,
+            "f1": 0.09595202398800598,
+            "threshold": 0.3503030303030303
+          }
+        },
+        {
+          "classCandidatesPerRegion": 3,
+          "proposalExponent": 2.0,
+          "selection": {
+            "admitted": 534,
+            "annotatedMatchPrecision": 0.1198501872659176,
+            "annotatedMatches": 64,
+            "annotatedRecall": 0.0798004987531172,
+            "annotatedTargetBoxes": 802,
+            "f1": 0.09580838323353294,
+            "threshold": 0.3503030303030303
+          }
+        }
+      ],
+      "sourceClasses": [
+        "/m/015p6",
+        "/m/0199g",
+        "/m/019jd",
+        "/m/01g317",
+        "/m/01mzpv",
+        "/m/01yrx",
+        "/m/03k3r",
+        "/m/04_sv",
+        "/m/04bcr3",
+        "/m/04dr76w",
+        "/m/07j7r",
+        "/m/0bt9lr",
+        "/m/0c9ph5",
+        "/m/0cgh4",
+        "/m/0k4j"
+      ],
+      "verifiedBackgroundEstablished": false
+    },
+    "deployedAsDetector": false,
+    "learnedProposalRanking": {
+      "arbitraryObjectDetectionEstablished": false,
+      "externalModel": false,
+      "fitBoxCount": 7007,
+      "held": {
+        "candidateCountPerImage": 1829,
+        "images": 493,
+        "rankings": {
+          "geometry": {
+            "128": {
+              "boxes": 1250,
+              "coveredAtIoU50": 708,
+              "coveredAtIoU70": 278,
+              "recallAtIoU50": 0.5664,
+              "recallAtIoU70": 0.2224
+            },
+            "32": {
+              "boxes": 1250,
+              "coveredAtIoU50": 505,
+              "coveredAtIoU70": 248,
+              "recallAtIoU50": 0.404,
+              "recallAtIoU70": 0.1984
+            },
+            "64": {
+              "boxes": 1250,
+              "coveredAtIoU50": 610,
+              "coveredAtIoU70": 261,
+              "recallAtIoU50": 0.488,
+              "recallAtIoU70": 0.2088
+            }
+          },
+          "geometry-and-pixels": {
+            "128": {
+              "boxes": 1250,
+              "coveredAtIoU50": 771,
+              "coveredAtIoU70": 286,
+              "recallAtIoU50": 0.6168,
+              "recallAtIoU70": 0.2288
+            },
+            "32": {
+              "boxes": 1250,
+              "coveredAtIoU50": 534,
+              "coveredAtIoU70": 248,
+              "recallAtIoU50": 0.4272,
+              "recallAtIoU70": 0.1984
+            },
+            "64": {
+              "boxes": 1250,
+              "coveredAtIoU50": 658,
+              "coveredAtIoU70": 270,
+              "recallAtIoU50": 0.5264,
+              "recallAtIoU70": 0.216
+            }
+          }
+        }
+      },
+      "heldOpenedAfterSelectionFrozen": true,
+      "heldParametersUpdated": false,
+      "heldPreviouslyAssessedForDifferentRegionDetectorObjective": true,
+      "learnedAnchorShapes": [
+        [
+          0.08470568060874939,
+          0.30187296867370605
+        ],
+        [
+          0.737567126750946,
+          0.4443732798099518
+        ],
+        [
+          0.19456151127815247,
+          0.46737122535705566
+        ],
+        [
+          0.05557910352945328,
+          0.13452309370040894
+        ],
+        [
+          0.016353439539670944,
+          0.029777880758047104
+        ],
+        [
+          0.3738202750682831,
+          0.23965778946876526
+        ],
+        [
+          0.13560514152050018,
+          0.08945559710264206
+        ],
+        [
+          0.4090612828731537,
+          0.6753275394439697
+        ],
+        [
+          0.8684272170066833,
+          0.8854315280914307
+        ],
+        [
+          0.05515018105506897,
+          0.04579737037420273
+        ],
+        [
+          0.023788169026374817,
+          0.08041335642337799
+        ],
+        [
+          0.1614019125699997,
+          0.19946959614753723
+        ]
+      ],
+      "originalGeometryCandidateCount": 1829,
+      "originalSourceManifestSha256": "535ca2133ee36717ec55463ff866a3e9c818ae785cb4b362238c0849cf418edb",
+      "qualifiedSourceAnnotationProposalRanking": true,
+      "schema": "asterion.control.owned-visual-region-proposals/1",
+      "selection": {
+        "candidateCountPerImage": 1829,
+        "images": 294,
+        "rankings": {
+          "geometry": {
+            "128": {
+              "boxes": 802,
+              "coveredAtIoU50": 456,
+              "coveredAtIoU70": 173,
+              "recallAtIoU50": 0.5685785536159601,
+              "recallAtIoU70": 0.21571072319201995
+            },
+            "32": {
+              "boxes": 802,
+              "coveredAtIoU50": 316,
+              "coveredAtIoU70": 148,
+              "recallAtIoU50": 0.3940149625935162,
+              "recallAtIoU70": 0.18453865336658354
+            },
+            "64": {
+              "boxes": 802,
+              "coveredAtIoU50": 382,
+              "coveredAtIoU70": 158,
+              "recallAtIoU50": 0.4763092269326683,
+              "recallAtIoU70": 0.1970074812967581
+            }
+          },
+          "geometry-and-pixels": {
+            "128": {
+              "boxes": 802,
+              "coveredAtIoU50": 484,
+              "coveredAtIoU70": 179,
+              "recallAtIoU50": 0.6034912718204489,
+              "recallAtIoU70": 0.2231920199501247
+            },
+            "32": {
+              "boxes": 802,
+              "coveredAtIoU50": 342,
+              "coveredAtIoU70": 150,
+              "recallAtIoU50": 0.42643391521197005,
+              "recallAtIoU70": 0.18703241895261846
+            },
+            "64": {
+              "boxes": 802,
+              "coveredAtIoU50": 425,
+              "coveredAtIoU70": 164,
+              "recallAtIoU50": 0.529925187032419,
+              "recallAtIoU70": 0.20448877805486285
+            }
+          }
+        }
+      },
+      "sourceAnnotationMatchNotVerifiedBackground": true,
+      "weightsSha256": "674da95d88f50415661322d28c4a8373221108799c2d9c51a6a6b02b4e23e608"
+    },
+    "reason": "actual annotated match precision still 13.7% and recall 10.1%; despite F1 rising from .0666 to .1160 over previous owned detector, actual object localization remains insufficient to assert scene truth. No general detector qualification."
+  },
+  "finalProductQualified": false,
+  "learnedOriginalObjectiveMentionAssessment": {
+    "externalModel": false,
+    "features": [
+      "visualLogit",
+      "objectiveTextCosine",
+      "visualSigmoid",
+      "visualSigmoidTimesObjectiveTextCosine",
+      "visualLogitTimesObjectiveTextCosine",
+      "objectiveTextCosineSquared"
+    ],
+    "fitKnownPairs": 68928,
+    "fitVerifiedMentionPairs": 5268,
+    "generalVisualQualified": false,
+    "heldJointRanking": {
+      "explicitVerifiedMentions": 354,
+      "knownPairs": 5039,
+      "meanPerPhotoAveragePrecision": 0.8638425584077758,
+      "photosWithExplicitMentionAndContrast": 299,
+      "pooledAveragePrecision": 0.6305527169312923,
+      "top1ExplicitMention": 237
+    },
+    "heldOpenedAfterSelectionFrozen": true,
+    "heldParametersUpdated": false,
+    "heldPreviouslyAssessedForDifferentVisualObjectives": true,
+    "heldTextOnly": {
+      "explicitVerifiedMentions": 354,
+      "knownPairs": 5039,
+      "meanPerPhotoAveragePrecision": 0.857957863392646,
+      "photosWithExplicitMentionAndContrast": 299,
+      "pooledAveragePrecision": 0.6333524558696128,
+      "top1ExplicitMention": 231
+    },
+    "heldVisualOnly": {
+      "explicitVerifiedMentions": 354,
+      "knownPairs": 5039,
+      "meanPerPhotoAveragePrecision": 0.5660672730279753,
+      "photosWithExplicitMentionAndContrast": 299,
+      "pooledAveragePrecision": 0.1437068046035116,
+      "top1ExplicitMention": 116
+    },
+    "objectiveTarget": "explicit exact human narrative class-name mention among human-verified source labels; omission is not proof of irrelevance",
+    "originalConceptHeadSha256": "f933f8322bf8ea4a8d00fb27512b0fb6b0ba136b7dabdf115bc6eed1ad0bc286",
+    "originalEncoderSha256": "2a6f509fa66a3b62e22fc0acbb26d2d75963411e6f73eb15cdeb6cd9916bf703",
+    "originalFitCaptionSha256": "01c5eb64af111c546c8b0fec7ea1fee7f74ea9c0449c493e49c0bb749c2d618a",
+    "originalHeldCaptionSha256": "382d1c59be20cddf336444166b69cd2e66dc16b57478de51744584d4c92370b1",
+    "originalSourceManifestSha256": "4d13fba874f74bb7dcd1fb270aab3a7c3b3c20f06c62a6c737c890e0f04e95ab",
+    "qualifiedExplicitMentionRanking": true,
+    "schema": "asterion.control.owned-visual-objective-mention-ranker/1",
+    "selectedC": 0.1,
+    "selection": {
+      "explicitVerifiedMentions": 306,
+      "knownPairs": 4929,
+      "meanPerPhotoAveragePrecision": 0.9138572032108153,
+      "photosWithExplicitMentionAndContrast": 263,
+      "pooledAveragePrecision": 0.6921982065011201,
+      "top1ExplicitMention": 229
+    },
+    "selectionChoices": [
+      {
+        "C": 0.01,
+        "selection": {
+          "explicitVerifiedMentions": 306,
+          "knownPairs": 4929,
+          "meanPerPhotoAveragePrecision": 0.9126185812497599,
+          "photosWithExplicitMentionAndContrast": 263,
+          "pooledAveragePrecision": 0.6918960365624491,
+          "top1ExplicitMention": 229
+        }
+      },
+      {
+        "C": 0.1,
+        "selection": {
+          "explicitVerifiedMentions": 306,
+          "knownPairs": 4929,
+          "meanPerPhotoAveragePrecision": 0.9138572032108153,
+          "photosWithExplicitMentionAndContrast": 263,
+          "pooledAveragePrecision": 0.6921982065011201,
+          "top1ExplicitMention": 229
+        }
+      },
+      {
+        "C": 1.0,
+        "selection": {
+          "explicitVerifiedMentions": 306,
+          "knownPairs": 4929,
+          "meanPerPhotoAveragePrecision": 0.9128822592700919,
+          "photosWithExplicitMentionAndContrast": 263,
+          "pooledAveragePrecision": 0.692120666049551,
+          "top1ExplicitMention": 229
+        }
+      },
+      {
+        "C": 10.0,
+        "selection": {
+          "explicitVerifiedMentions": 306,
+          "knownPairs": 4929,
+          "meanPerPhotoAveragePrecision": 0.9123752884209158,
+          "photosWithExplicitMentionAndContrast": 263,
+          "pooledAveragePrecision": 0.6919577424928768,
+          "top1ExplicitMention": 229
+        }
+      }
+    ],
+    "verifiedSemanticRelevanceEstablished": false,
+    "weightsSha256": "35a92018b23a551f9c8852c64232c8a1f0fbf62551e1e0c0deefc498e364703e"
+  },
+  "learnedOriginalRegionAssessment": {
+    "externalModel": false,
+    "featureCount": 288,
+    "generalVisualQualified": false,
+    "held": {
+      "boxes": 1250,
+      "macroTop1": 0.41077898635626736,
+      "top1": 508,
+      "top3": 868
+    },
+    "heldImagesDisjointFromOriginalEncoderFitAndSelection": true,
+    "heldOpenedAfterSelectionFrozen": true,
+    "heldParametersUpdated": false,
+    "mode": "pool",
+    "objectDetectionEstablished": false,
+    "originalFitClassFrequencyBaseline": {
+      "boxes": 1250,
+      "macroTop1": 0.06666666666666667,
+      "top1": 319,
+      "top3": 543
+    },
+    "originalFittedEncoderSha256": "2a6f509fa66a3b62e22fc0acbb26d2d75963411e6f73eb15cdeb6cd9916bf703",
+    "originalHeldPreviouslyAssessedForDifferentRegionDetectorObjective": true,
+    "originalHumanAnnotatedBoxesSupplied": true,
+    "originalNarrativeClassNameSimilarityBaseline": {
+      "boxes": 1250,
+      "macroTop1": 0.21785161783910237,
+      "top1": 262,
+      "top3": 598
+    },
+    "originalSourceManifestSha256": "535ca2133ee36717ec55463ff866a3e9c818ae785cb4b362238c0849cf418edb",
+    "qualifiedAnnotatedRegionRanking": true,
+    "regularizationC": 0.01,
+    "schema": "asterion.control.owned-visual-annotated-region-head/1",
+    "selection": {
+      "boxes": 802,
+      "macroTop1": 0.4164053965122013,
+      "top1": 331,
+      "top3": 580
+    },
+    "selectionChoices": [
+      {
+        "C": 0.01,
+        "mode": "pool",
+        "selection": {
+          "boxes": 802,
+          "macroTop1": 0.4164053965122013,
+          "top1": 331,
+          "top3": 580
+        }
+      },
+      {
+        "C": 0.1,
+        "mode": "pool",
+        "selection": {
+          "boxes": 802,
+          "macroTop1": 0.3768436775131715,
+          "top1": 308,
+          "top3": 563
+        }
+      },
+      {
+        "C": 1.0,
+        "mode": "pool",
+        "selection": {
+          "boxes": 802,
+          "macroTop1": 0.36693810132836735,
+          "top1": 302,
+          "top3": 550
+        }
+      },
+      {
+        "C": 10.0,
+        "mode": "pool",
+        "selection": {
+          "boxes": 802,
+          "macroTop1": 0.3608372954508027,
+          "top1": 298,
+          "top3": 545
+        }
+      },
+      {
+        "C": 0.01,
+        "mode": "embedding",
+        "selection": {
+          "boxes": 802,
+          "macroTop1": 0.395429311872976,
+          "top1": 296,
+          "top3": 566
+        }
+      },
+      {
+        "C": 0.1,
+        "mode": "embedding",
+        "selection": {
+          "boxes": 802,
+          "macroTop1": 0.3900022639473543,
+          "top1": 301,
+          "top3": 553
+        }
+      },
+      {
+        "C": 1.0,
+        "mode": "embedding",
+        "selection": {
+          "boxes": 802,
+          "macroTop1": 0.3891928155477013,
+          "top1": 303,
+          "top3": 549
+        }
+      },
+      {
+        "C": 10.0,
+        "mode": "embedding",
+        "selection": {
+          "boxes": 802,
+          "macroTop1": 0.3888134546815693,
+          "top1": 305,
+          "top3": 550
+        }
+      }
+    ],
+    "sourceClassIds": [
+      "/m/015p6",
+      "/m/0199g",
+      "/m/019jd",
+      "/m/01g317",
+      "/m/01mzpv",
+      "/m/01yrx",
+      "/m/03k3r",
+      "/m/04_sv",
+      "/m/04bcr3",
+      "/m/04dr76w",
+      "/m/07j7r",
+      "/m/0bt9lr",
+      "/m/0c9ph5",
+      "/m/0cgh4",
+      "/m/0k4j"
+    ],
+    "sourceClassNames": [
+      "Bird",
+      "Bicycle",
+      "Boat",
+      "Person",
+      "Chair",
+      "Cat",
+      "Horse",
+      "Motorcycle",
+      "Table",
+      "Bottle",
+      "Tree",
+      "Dog",
+      "Flower",
+      "Building",
+      "Car"
+    ],
+    "sourceFitBoxes": 7007,
+    "sourceSelectionBoxes": 802,
+    "weightsSha256": "70436bf3b8cae7bf6b4489c30cd94706b80d604f286ed8cd62c95cc5deea7b05"
+  },
+  "limits": [
+    "Original supplied region 508/1250 top1 vs 262 class text similarity, 868 top3; object detection not established.",
+    "Objective explicit mention per-photo AP .86384 vs .85796 text-only; pooled AP .63055 vs .63335 text-only slightly lower. Narrow original narrative class-name mention ranking, not arbitrary semantic relevance.",
+    "Proposal and end-to-end localization research not integrated as verified detections. No device execution. No general visual intelligence qualification."
+  ],
+  "nativeUnitTests": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 197
+  },
+  "provenance": "Owned original image encoder with source-trained region classification and explicit original narrative mention ranker. Actual original held annotation group disjoint from base narrative fit/selection for region task. Original held sets previously assessed for other tasks; new selections frozen before respective held assessment. Actual original crop boxes provided by annotators, not generated by integrated region model.",
+  "schema": "asterion.control.owned-visual-region-objective-checkpoint/1",
+  "testedSourceCommit": "1801c39fe29ba0cc0ae26c452693d957d9d67379",
+  "testedSourceTree": "cc89cde8f5a62cacf8d4ea3dd55d5116aa4e0dfe"
+}

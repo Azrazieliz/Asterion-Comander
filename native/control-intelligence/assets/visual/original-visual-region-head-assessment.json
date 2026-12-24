@@ -1,0 +1,160 @@
+{
+  "externalModel": false,
+  "featureCount": 288,
+  "generalVisualQualified": false,
+  "held": {
+    "boxes": 1250,
+    "macroTop1": 0.41077898635626736,
+    "top1": 508,
+    "top3": 868
+  },
+  "heldImagesDisjointFromOriginalEncoderFitAndSelection": true,
+  "heldOpenedAfterSelectionFrozen": true,
+  "heldParametersUpdated": false,
+  "mode": "pool",
+  "objectDetectionEstablished": false,
+  "originalFitClassFrequencyBaseline": {
+    "boxes": 1250,
+    "macroTop1": 0.06666666666666667,
+    "top1": 319,
+    "top3": 543
+  },
+  "originalFittedEncoderSha256": "2a6f509fa66a3b62e22fc0acbb26d2d75963411e6f73eb15cdeb6cd9916bf703",
+  "originalHeldPreviouslyAssessedForDifferentRegionDetectorObjective": true,
+  "originalHumanAnnotatedBoxesSupplied": true,
+  "originalNarrativeClassNameSimilarityBaseline": {
+    "boxes": 1250,
+    "macroTop1": 0.21785161783910237,
+    "top1": 262,
+    "top3": 598
+  },
+  "originalSourceManifestSha256": "535ca2133ee36717ec55463ff866a3e9c818ae785cb4b362238c0849cf418edb",
+  "qualifiedAnnotatedRegionRanking": true,
+  "regularizationC": 0.01,
+  "schema": "asterion.control.owned-visual-annotated-region-head/1",
+  "selection": {
+    "boxes": 802,
+    "macroTop1": 0.4164053965122013,
+    "top1": 331,
+    "top3": 580
+  },
+  "selectionChoices": [
+    {
+      "C": 0.01,
+      "mode": "pool",
+      "selection": {
+        "boxes": 802,
+        "macroTop1": 0.4164053965122013,
+        "top1": 331,
+        "top3": 580
+      }
+    },
+    {
+      "C": 0.1,
+      "mode": "pool",
+      "selection": {
+        "boxes": 802,
+        "macroTop1": 0.3768436775131715,
+        "top1": 308,
+        "top3": 563
+      }
+    },
+    {
+      "C": 1.0,
+      "mode": "pool",
+      "selection": {
+        "boxes": 802,
+        "macroTop1": 0.36693810132836735,
+        "top1": 302,
+        "top3": 550
+      }
+    },
+    {
+      "C": 10.0,
+      "mode": "pool",
+      "selection": {
+        "boxes": 802,
+        "macroTop1": 0.3608372954508027,
+        "top1": 298,
+        "top3": 545
+      }
+    },
+    {
+      "C": 0.01,
+      "mode": "embedding",
+      "selection": {
+        "boxes": 802,
+        "macroTop1": 0.395429311872976,
+        "top1": 296,
+        "top3": 566
+      }
+    },
+    {
+      "C": 0.1,
+      "mode": "embedding",
+      "selection": {
+        "boxes": 802,
+        "macroTop1": 0.3900022639473543,
+        "top1": 301,
+        "top3": 553
+      }
+    },
+    {
+      "C": 1.0,
+      "mode": "embedding",
+      "selection": {
+        "boxes": 802,
+        "macroTop1": 0.3891928155477013,
+        "top1": 303,
+        "top3": 549
+      }
+    },
+    {
+      "C": 10.0,
+      "mode": "embedding",
+      "selection": {
+        "boxes": 802,
+        "macroTop1": 0.3888134546815693,
+        "top1": 305,
+        "top3": 550
+      }
+    }
+  ],
+  "sourceClassIds": [
+    "/m/015p6",
+    "/m/0199g",
+    "/m/019jd",
+    "/m/01g317",
+    "/m/01mzpv",
+    "/m/01yrx",
+    "/m/03k3r",
+    "/m/04_sv",
+    "/m/04bcr3",
+    "/m/04dr76w",
+    "/m/07j7r",
+    "/m/0bt9lr",
+    "/m/0c9ph5",
+    "/m/0cgh4",
+    "/m/0k4j"
+  ],
+  "sourceClassNames": [
+    "Bird",
+    "Bicycle",
+    "Boat",
+    "Person",
+    "Chair",
+    "Cat",
+    "Horse",
+    "Motorcycle",
+    "Table",
+    "Bottle",
+    "Tree",
+    "Dog",
+    "Flower",
+    "Building",
+    "Car"
+  ],
+  "sourceFitBoxes": 7007,
+  "sourceSelectionBoxes": 802,
+  "weightsSha256": "70436bf3b8cae7bf6b4489c30cd94706b80d604f286ed8cd62c95cc5deea7b05"
+}

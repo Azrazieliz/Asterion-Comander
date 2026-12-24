@@ -1,0 +1,106 @@
+{
+  "externalModel": false,
+  "features": [
+    "visualLogit",
+    "objectiveTextCosine",
+    "visualSigmoid",
+    "visualSigmoidTimesObjectiveTextCosine",
+    "visualLogitTimesObjectiveTextCosine",
+    "objectiveTextCosineSquared"
+  ],
+  "fitKnownPairs": 68928,
+  "fitVerifiedMentionPairs": 5268,
+  "generalVisualQualified": false,
+  "heldJointRanking": {
+    "explicitVerifiedMentions": 354,
+    "knownPairs": 5039,
+    "meanPerPhotoAveragePrecision": 0.8638425584077758,
+    "photosWithExplicitMentionAndContrast": 299,
+    "pooledAveragePrecision": 0.6305527169312923,
+    "top1ExplicitMention": 237
+  },
+  "heldOpenedAfterSelectionFrozen": true,
+  "heldParametersUpdated": false,
+  "heldPreviouslyAssessedForDifferentVisualObjectives": true,
+  "heldTextOnly": {
+    "explicitVerifiedMentions": 354,
+    "knownPairs": 5039,
+    "meanPerPhotoAveragePrecision": 0.857957863392646,
+    "photosWithExplicitMentionAndContrast": 299,
+    "pooledAveragePrecision": 0.6333524558696128,
+    "top1ExplicitMention": 231
+  },
+  "heldVisualOnly": {
+    "explicitVerifiedMentions": 354,
+    "knownPairs": 5039,
+    "meanPerPhotoAveragePrecision": 0.5660672730279753,
+    "photosWithExplicitMentionAndContrast": 299,
+    "pooledAveragePrecision": 0.1437068046035116,
+    "top1ExplicitMention": 116
+  },
+  "objectiveTarget": "explicit exact human narrative class-name mention among human-verified source labels; omission is not proof of irrelevance",
+  "originalConceptHeadSha256": "f933f8322bf8ea4a8d00fb27512b0fb6b0ba136b7dabdf115bc6eed1ad0bc286",
+  "originalEncoderSha256": "2a6f509fa66a3b62e22fc0acbb26d2d75963411e6f73eb15cdeb6cd9916bf703",
+  "originalFitCaptionSha256": "01c5eb64af111c546c8b0fec7ea1fee7f74ea9c0449c493e49c0bb749c2d618a",
+  "originalHeldCaptionSha256": "382d1c59be20cddf336444166b69cd2e66dc16b57478de51744584d4c92370b1",
+  "originalSourceManifestSha256": "4d13fba874f74bb7dcd1fb270aab3a7c3b3c20f06c62a6c737c890e0f04e95ab",
+  "qualifiedExplicitMentionRanking": true,
+  "schema": "asterion.control.owned-visual-objective-mention-ranker/1",
+  "selectedC": 0.1,
+  "selection": {
+    "explicitVerifiedMentions": 306,
+    "knownPairs": 4929,
+    "meanPerPhotoAveragePrecision": 0.9138572032108153,
+    "photosWithExplicitMentionAndContrast": 263,
+    "pooledAveragePrecision": 0.6921982065011201,
+    "top1ExplicitMention": 229
+  },
+  "selectionChoices": [
+    {
+      "C": 0.01,
+      "selection": {
+        "explicitVerifiedMentions": 306,
+        "knownPairs": 4929,
+        "meanPerPhotoAveragePrecision": 0.9126185812497599,
+        "photosWithExplicitMentionAndContrast": 263,
+        "pooledAveragePrecision": 0.6918960365624491,
+        "top1ExplicitMention": 229
+      }
+    },
+    {
+      "C": 0.1,
+      "selection": {
+        "explicitVerifiedMentions": 306,
+        "knownPairs": 4929,
+        "meanPerPhotoAveragePrecision": 0.9138572032108153,
+        "photosWithExplicitMentionAndContrast": 263,
+        "pooledAveragePrecision": 0.6921982065011201,
+        "top1ExplicitMention": 229
+      }
+    },
+    {
+      "C": 1.0,
+      "selection": {
+        "explicitVerifiedMentions": 306,
+        "knownPairs": 4929,
+        "meanPerPhotoAveragePrecision": 0.9128822592700919,
+        "photosWithExplicitMentionAndContrast": 263,
+        "pooledAveragePrecision": 0.692120666049551,
+        "top1ExplicitMention": 229
+      }
+    },
+    {
+      "C": 10.0,
+      "selection": {
+        "explicitVerifiedMentions": 306,
+        "knownPairs": 4929,
+        "meanPerPhotoAveragePrecision": 0.9123752884209158,
+        "photosWithExplicitMentionAndContrast": 263,
+        "pooledAveragePrecision": 0.6919577424928768,
+        "top1ExplicitMention": 229
+      }
+    }
+  ],
+  "verifiedSemanticRelevanceEstablished": false,
+  "weightsSha256": "35a92018b23a551f9c8852c64232c8a1f0fbf62551e1e0c0deefc498e364703e"
+}

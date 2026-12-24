@@ -450,7 +450,7 @@ final class ControlReviewedEvidence {
                 facts.put(new JSONObject().put("id",root+":visual-current-concept:"+row.getString("sourceClassId"))
                     .put("atom",new JSONObject().put("predicate","image_current_concept_hypothesis")
                         .put("arguments",new JSONArray().put(root).put(row.getString("sourceClassId")).put(row.getString("label"))
-                            .put(row.getDouble("learnedPositiveScore")).put(row.opt("objectiveTextSimilarity")).put(concepts.getString("conceptHeadSha256"))).put("negative",false))
+                            .put(row.getDouble("learnedPositiveScore")).put(row.opt("objectiveTextSimilarity")).put(row.opt("objectiveMentionLogit")).put(concepts.getString("conceptHeadSha256"))).put("negative",false))
                     .put("epistemic","hypothesis").put("sources",new JSONArray().put(root)));
             }
         }
