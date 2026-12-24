@@ -13,6 +13,7 @@ mod open_dialogue;
 mod social_act;
 mod visual_topology;
 mod visual_chart;
+mod event_comparison;
 mod adaptation;
 mod context_model;
 mod calls;
@@ -875,6 +876,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
+            if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_chart::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_topology::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&matches!(s.language.as_str(),"en"|"auto"){

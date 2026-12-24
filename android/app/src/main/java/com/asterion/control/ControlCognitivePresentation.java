@@ -408,7 +408,7 @@ public final class ControlCognitivePresentation {
                 message+=" Progress is saved in Native work.";
             if(established!=null)message+="\n"+established;
         }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&"done".equals(result.opt("phase"))&&
-                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis","source-chart-estimate").contains(status)){
+                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis","source-chart-estimate","attributed-event-comparison").contains(status)){
             JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding");
             boolean noEffects=meaning!=null&&grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));
             boolean verified=false;
@@ -425,6 +425,13 @@ public final class ControlCognitivePresentation {
                     meaning.optString("imageSource").equals(graph.optString("sourceRoot"))&&meaning.optString("operation").equals(graph.optString("operation"))&&
                     graph.optJSONArray("witnesses")!=null&&Boolean.TRUE.equals(graph.opt("hypothetical"))&&
                     Boolean.FALSE.equals(graph.opt("visualSceneTruthEstablished"))&&Boolean.FALSE.equals(graph.opt("externalEffectsAuthorized"));
+            }else if(noEffects&&"attributed-event-comparison".equals(status)){
+                JSONArray events=answers.optJSONArray("events"),operands=meaning.optJSONArray("operandSources");
+                verified="attributed-event-comparison".equals(meaning.opt("act"))&&"shared-event-role-comparison/1".equals(meaning.opt("composition"))&&
+                    "asterion.control.attributed-event-comparison/1".equals(answers.opt("schema"))&&meaning.optString("operation").equals(answers.optString("operation"))&&events!=null&&events.length()>=2&&operands!=null&&Boolean.FALSE.equals(answers.opt("sourceTruthIndependentlyEstablished"));
+                if(events!=null&&operands!=null)for(int i=0;i<events.length();i++){JSONObject event=events.optJSONObject(i);boolean matched=false;
+                    if(event!=null)for(int j=0;j<operands.length();j++)matched|=event.optString("source").equals(operands.optString(j));
+                    verified&=event!=null&&matched&&!event.optString("statement").isBlank()&&event.optJSONArray("factIds")!=null;}
             }else if(noEffects&&"source-chart-estimate".equals(status)){
                 JSONArray operands=meaning.optJSONArray("operandSources"),marks=answers.optJSONArray("marks");JSONObject axis=answers.optJSONObject("axisCalibration");
                 String source=answers.optString("sourceRoot");boolean sourceMatched=false;

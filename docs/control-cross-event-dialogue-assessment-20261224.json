@@ -1,0 +1,873 @@
+{
+  "schema": "asterion.control.cross-event-dialogue-assessment/1",
+  "scope": "Three previously unseen combinations of event roles admitted through actual native ordinary conversation; three subsequent natural queries compare or summarize exact retained events. Final comparator re-executed from actual prior native context; production Java Chat rendering verified.",
+  "cases": [
+    {
+      "originalUtterance": "Mira delivered a letter to Leon in Paris.",
+      "actualNativeAnswer": "Understood. Mira delivered a letter to Leon in Paris.",
+      "actualNativeState": "answered",
+      "meaning": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+              "deliver"
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+              "subject",
+              "mira"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+              "object",
+              "letter"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+              "oblique:to",
+              "leon"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+              "oblique:in",
+              "paris"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+              "Mira delivered a letter to Leon in Paris."
+            ],
+            "negative": false,
+            "predicate": "event_source_statement"
+          },
+          {
+            "arguments": [
+              "mira",
+              "letter"
+            ],
+            "negative": false,
+            "predicate": "deliver"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+          "grammaticalTense": "past",
+          "predicate": "deliver",
+          "retrieveAttributedEvent": false,
+          "roles": [
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "Mira",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                0,
+                4
+              ],
+              "value": "mira"
+            },
+            {
+              "grammaticalRelation": "obj",
+              "originalSourceText": "a letter",
+              "role": "object",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                15,
+                23
+              ],
+              "value": "letter"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Leon",
+              "role": "oblique:to",
+              "sourceCaseTokens": [
+                5
+              ],
+              "sourceSpan": [
+                27,
+                31
+              ],
+              "value": "leon"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Paris",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                7
+              ],
+              "sourceSpan": [
+                35,
+                40
+              ],
+              "value": "paris"
+            }
+          ]
+        },
+        "openOriginalText": "Mira delivered a letter to Leon in Paris.",
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:02948ffe015ad8caf2a7d171eac8cefd5ced88ee8cfd4bf5d2ac7f3d5c7efb53",
+          "ownerStatementAttributed": true,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualComparison": {
+        "status": "supported"
+      },
+      "actualProductionJavaPresentation": false,
+      "receiptSha256": "3b6837a0ad4f0dfbe05f6c7c004bcb15d018473dad7c9afb8f56113e843c46ab"
+    },
+    {
+      "originalUtterance": "Mira delivered a radio to Omar in Lyon.",
+      "actualNativeAnswer": "Understood. Mira delivered a radio to Omar in Lyon.",
+      "actualNativeState": "answered",
+      "meaning": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+              "deliver"
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+              "subject",
+              "mira"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+              "object",
+              "radio"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+              "oblique:to",
+              "omar"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+              "oblique:in",
+              "lyon"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+              "Mira delivered a radio to Omar in Lyon."
+            ],
+            "negative": false,
+            "predicate": "event_source_statement"
+          },
+          {
+            "arguments": [
+              "mira",
+              "radio"
+            ],
+            "negative": false,
+            "predicate": "deliver"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+          "grammaticalTense": "past",
+          "predicate": "deliver",
+          "retrieveAttributedEvent": false,
+          "roles": [
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "Mira",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                0,
+                4
+              ],
+              "value": "mira"
+            },
+            {
+              "grammaticalRelation": "obj",
+              "originalSourceText": "a radio",
+              "role": "object",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                15,
+                22
+              ],
+              "value": "radio"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Omar",
+              "role": "oblique:to",
+              "sourceCaseTokens": [
+                5
+              ],
+              "sourceSpan": [
+                26,
+                30
+              ],
+              "value": "omar"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Lyon",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                7
+              ],
+              "sourceSpan": [
+                34,
+                38
+              ],
+              "value": "lyon"
+            }
+          ]
+        },
+        "openOriginalText": "Mira delivered a radio to Omar in Lyon.",
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:c64a77a9e056d72af1ee333d5e42d84546e3da7a89e013108f8568854ac0b2fe",
+          "ownerStatementAttributed": true,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualComparison": {
+        "status": "supported"
+      },
+      "actualProductionJavaPresentation": false,
+      "receiptSha256": "f500f156455d2fd7a70e0f27a39ca5f401120d5b9d89f0dd848298146cec98ca"
+    },
+    {
+      "originalUtterance": "Ada delivered a parcel to Omar in Bristol.",
+      "actualNativeAnswer": "Understood. Ada delivered a parcel to Omar in Bristol.",
+      "actualNativeState": "answered",
+      "meaning": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb",
+              "deliver"
+            ],
+            "negative": false,
+            "predicate": "event_relation"
+          },
+          {
+            "arguments": [
+              "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb",
+              "past"
+            ],
+            "negative": false,
+            "predicate": "event_grammatical_tense"
+          },
+          {
+            "arguments": [
+              "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb",
+              "subject",
+              "ada"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb",
+              "object",
+              "parcel"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb",
+              "oblique:to",
+              "omar"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb",
+              "oblique:in",
+              "bristol"
+            ],
+            "negative": false,
+            "predicate": "event_argument"
+          },
+          {
+            "arguments": [
+              "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb",
+              "Ada delivered a parcel to Omar in Bristol."
+            ],
+            "negative": false,
+            "predicate": "event_source_statement"
+          },
+          {
+            "arguments": [
+              "ada",
+              "parcel"
+            ],
+            "negative": false,
+            "predicate": "deliver"
+          }
+        ],
+        "composition": "asterion.control.open-dialogue-frame/1",
+        "openEventFrame": {
+          "event": "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb",
+          "grammaticalTense": "past",
+          "predicate": "deliver",
+          "retrieveAttributedEvent": false,
+          "roles": [
+            {
+              "grammaticalRelation": "nsubj",
+              "originalSourceText": "Ada",
+              "role": "subject",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                0,
+                3
+              ],
+              "value": "ada"
+            },
+            {
+              "grammaticalRelation": "obj",
+              "originalSourceText": "a parcel",
+              "role": "object",
+              "sourceCaseTokens": [],
+              "sourceSpan": [
+                14,
+                22
+              ],
+              "value": "parcel"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Omar",
+              "role": "oblique:to",
+              "sourceCaseTokens": [
+                5
+              ],
+              "sourceSpan": [
+                26,
+                30
+              ],
+              "value": "omar"
+            },
+            {
+              "grammaticalRelation": "obl",
+              "originalSourceText": "Bristol",
+              "role": "oblique:in",
+              "sourceCaseTokens": [
+                7
+              ],
+              "sourceSpan": [
+                34,
+                41
+              ],
+              "value": "bristol"
+            }
+          ]
+        },
+        "openOriginalText": "Ada delivered a parcel to Omar in Bristol.",
+        "openSourceAdmission": {
+          "completeSourceCoverage": true,
+          "externalEffectsAuthorized": false,
+          "independentStructuralWitness": true,
+          "originalUtteranceSource": "utterance:8084b0994411f4f51c704771de334afe21ddef66a51d581a6d9a14ce1fea6c08",
+          "ownerStatementAttributed": true,
+          "uniqueInterpretableProposition": true
+        }
+      },
+      "actualComparison": {
+        "status": "supported"
+      },
+      "actualProductionJavaPresentation": false,
+      "receiptSha256": "a30a259c17e9ac28db80dee152c63b33f94243deba1c4dcdf744e8eed190d02f"
+    },
+    {
+      "originalUtterance": "Compare the reported events involving Mira.",
+      "actualNativeAnswer": "Across 2 events you reported involving mira:\nShared: action = deliver; actor = mira.\nDifferences: object (letter versus radio); in relationship (lyon versus paris); to relationship (leon versus omar).",
+      "actualNativeState": "answered",
+      "meaning": {
+        "act": "attributed-event-comparison",
+        "composition": "shared-event-role-comparison/1",
+        "operandSources": [
+          "utterance:02948ffe015ad8caf2a7d171eac8cefd5ced88ee8cfd4bf5d2ac7f3d5c7efb53",
+          "utterance:c64a77a9e056d72af1ee333d5e42d84546e3da7a89e013108f8568854ac0b2fe"
+        ],
+        "operation": "compare",
+        "utteranceSource": "utterance:26b1449bcddd6509ed999d4b6eba910653eccb873c251e8224737a6cf53923dd"
+      },
+      "actualComparison": {
+        "differingRoles": [
+          {
+            "groups": {
+              "letter": [
+                "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce"
+              ],
+              "radio": [
+                "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584"
+              ]
+            },
+            "missingFor": 0,
+            "reportedFor": 2,
+            "role": "object"
+          },
+          {
+            "groups": {
+              "lyon": [
+                "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584"
+              ],
+              "paris": [
+                "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce"
+              ]
+            },
+            "missingFor": 0,
+            "reportedFor": 2,
+            "role": "oblique:in"
+          },
+          {
+            "groups": {
+              "leon": [
+                "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce"
+              ],
+              "omar": [
+                "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584"
+              ]
+            },
+            "missingFor": 0,
+            "reportedFor": 2,
+            "role": "oblique:to"
+          }
+        ],
+        "events": [
+          {
+            "event": "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+            "factIds": [
+              "f57e10d09e796c50d78d36e370e6237a85840e4944df3bb21f8ac8f813150721",
+              "129af6c09916cd14c16cbe8d8f0e3ef8b9012c5e340976c610a12d35ee5a20bd",
+              "9696c7e0738424c36745da8cf5bf320c77b810aa1fb707ff7283eefb8e590bef",
+              "cf6abb3c774c8ef396a1c06d21b57efc7898dceeb4b75d22eb6adcc58defc3f0",
+              "791be9fac6427140ae17b4e339f565ad6c84b205f1e9f1ed3e80be15adaf3742",
+              "e19286940e7abf3b035536e0ef3fa452536900172c4f1b1bff8de1a0b472547e"
+            ],
+            "predicate": "deliver",
+            "roles": {
+              "object": "letter",
+              "oblique:in": "paris",
+              "oblique:to": "leon",
+              "subject": "mira"
+            },
+            "source": "utterance:02948ffe015ad8caf2a7d171eac8cefd5ced88ee8cfd4bf5d2ac7f3d5c7efb53",
+            "statement": "Mira delivered a letter to Leon in Paris."
+          },
+          {
+            "event": "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+            "factIds": [
+              "aac86efc3cd5a58fa2ecde472c85a9157bcbb13bcb9adcef1d97c9fdc79bd577",
+              "7c97a295d651aab7696bddfc096ccc534e3d54759d3a9dedc2206eeb83000a1c",
+              "a808adba8ad7df14a61e0075319cee8daf84cb550d625962c085e7178661ef11",
+              "613c92cd142bdbbf8765ded5dfa9eeb28ca73cee37bcf6c6784d0f785208bf45",
+              "dc7fab22f969f60e804407660277dd19e9c508e0f12125a923e14b996a3f338d",
+              "5815947b5971bf446e5464ef349037c5204d4e395114ab806cfb4c04d9c7452a"
+            ],
+            "predicate": "deliver",
+            "roles": {
+              "object": "radio",
+              "oblique:in": "lyon",
+              "oblique:to": "omar",
+              "subject": "mira"
+            },
+            "source": "utterance:c64a77a9e056d72af1ee333d5e42d84546e3da7a89e013108f8568854ac0b2fe",
+            "statement": "Mira delivered a radio to Omar in Lyon."
+          }
+        ],
+        "externalEffectsAuthorized": false,
+        "incompleteRoles": [],
+        "operation": "compare",
+        "schema": "asterion.control.attributed-event-comparison/1",
+        "sharedRoles": [
+          {
+            "events": [
+              "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+              "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584"
+            ],
+            "role": "predicate",
+            "value": "deliver"
+          },
+          {
+            "events": [
+              "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+              "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584"
+            ],
+            "role": "subject",
+            "value": "mira"
+          }
+        ],
+        "sourceTruthIndependentlyEstablished": false,
+        "status": "attributed-event-comparison"
+      },
+      "actualProductionJavaPresentation": true,
+      "receiptSha256": "9cf0e1d72a4e200914ca8e493746a029e6f3cbb14ff63819d458dabb1d4c1b1c"
+    },
+    {
+      "originalUtterance": "What do the reported events have in common?",
+      "actualNativeAnswer": "Across 3 events you reported:\nShared: action = deliver.",
+      "actualNativeState": "answered",
+      "meaning": {
+        "act": "attributed-event-comparison",
+        "composition": "shared-event-role-comparison/1",
+        "operandSources": [
+          "utterance:02948ffe015ad8caf2a7d171eac8cefd5ced88ee8cfd4bf5d2ac7f3d5c7efb53",
+          "utterance:8084b0994411f4f51c704771de334afe21ddef66a51d581a6d9a14ce1fea6c08",
+          "utterance:c64a77a9e056d72af1ee333d5e42d84546e3da7a89e013108f8568854ac0b2fe"
+        ],
+        "operation": "common",
+        "utteranceSource": "utterance:32796ceb0bc8dc7ddaa97bec869eb18a69ec6432988b36fcb3c21669c9ccb121"
+      },
+      "actualComparison": {
+        "differingRoles": [
+          {
+            "groups": {
+              "letter": [
+                "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce"
+              ],
+              "parcel": [
+                "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb"
+              ],
+              "radio": [
+                "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584"
+              ]
+            },
+            "missingFor": 0,
+            "reportedFor": 3,
+            "role": "object"
+          },
+          {
+            "groups": {
+              "bristol": [
+                "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb"
+              ],
+              "lyon": [
+                "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584"
+              ],
+              "paris": [
+                "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce"
+              ]
+            },
+            "missingFor": 0,
+            "reportedFor": 3,
+            "role": "oblique:in"
+          },
+          {
+            "groups": {
+              "leon": [
+                "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce"
+              ],
+              "omar": [
+                "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+                "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb"
+              ]
+            },
+            "missingFor": 0,
+            "reportedFor": 3,
+            "role": "oblique:to"
+          },
+          {
+            "groups": {
+              "ada": [
+                "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb"
+              ],
+              "mira": [
+                "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+                "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584"
+              ]
+            },
+            "missingFor": 0,
+            "reportedFor": 3,
+            "role": "subject"
+          }
+        ],
+        "events": [
+          {
+            "event": "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+            "factIds": [
+              "f57e10d09e796c50d78d36e370e6237a85840e4944df3bb21f8ac8f813150721",
+              "129af6c09916cd14c16cbe8d8f0e3ef8b9012c5e340976c610a12d35ee5a20bd",
+              "9696c7e0738424c36745da8cf5bf320c77b810aa1fb707ff7283eefb8e590bef",
+              "cf6abb3c774c8ef396a1c06d21b57efc7898dceeb4b75d22eb6adcc58defc3f0",
+              "791be9fac6427140ae17b4e339f565ad6c84b205f1e9f1ed3e80be15adaf3742",
+              "e19286940e7abf3b035536e0ef3fa452536900172c4f1b1bff8de1a0b472547e"
+            ],
+            "predicate": "deliver",
+            "roles": {
+              "object": "letter",
+              "oblique:in": "paris",
+              "oblique:to": "leon",
+              "subject": "mira"
+            },
+            "source": "utterance:02948ffe015ad8caf2a7d171eac8cefd5ced88ee8cfd4bf5d2ac7f3d5c7efb53",
+            "statement": "Mira delivered a letter to Leon in Paris."
+          },
+          {
+            "event": "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+            "factIds": [
+              "aac86efc3cd5a58fa2ecde472c85a9157bcbb13bcb9adcef1d97c9fdc79bd577",
+              "7c97a295d651aab7696bddfc096ccc534e3d54759d3a9dedc2206eeb83000a1c",
+              "a808adba8ad7df14a61e0075319cee8daf84cb550d625962c085e7178661ef11",
+              "613c92cd142bdbbf8765ded5dfa9eeb28ca73cee37bcf6c6784d0f785208bf45",
+              "dc7fab22f969f60e804407660277dd19e9c508e0f12125a923e14b996a3f338d",
+              "5815947b5971bf446e5464ef349037c5204d4e395114ab806cfb4c04d9c7452a"
+            ],
+            "predicate": "deliver",
+            "roles": {
+              "object": "radio",
+              "oblique:in": "lyon",
+              "oblique:to": "omar",
+              "subject": "mira"
+            },
+            "source": "utterance:c64a77a9e056d72af1ee333d5e42d84546e3da7a89e013108f8568854ac0b2fe",
+            "statement": "Mira delivered a radio to Omar in Lyon."
+          },
+          {
+            "event": "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb",
+            "factIds": [
+              "8cfab8c3e91009a66d669961cbcc6431ebb14929da333e86992b4e33996c73a4",
+              "5fd37ef59e9bb16caa6bed1edce5d60fa66e575b70f0bd6196b08854b8e5ae39",
+              "ec5a86344a5534ce78bb82c526811ba2976371f5dfc7054f6b6f00b4fea3127b",
+              "97392e23ba41183128f6badb411cdb4d46b611735a1c8c07f23f1b9cf90b7814",
+              "75ca9c771d7e599a4cc89f5749cc5e8fabd73cb57af3ce45b14862e4ed92752e",
+              "e236622976b7cf752ea1bf466766da91c671e1360d9179d7a46cca09245714d4"
+            ],
+            "predicate": "deliver",
+            "roles": {
+              "object": "parcel",
+              "oblique:in": "bristol",
+              "oblique:to": "omar",
+              "subject": "ada"
+            },
+            "source": "utterance:8084b0994411f4f51c704771de334afe21ddef66a51d581a6d9a14ce1fea6c08",
+            "statement": "Ada delivered a parcel to Omar in Bristol."
+          }
+        ],
+        "externalEffectsAuthorized": false,
+        "incompleteRoles": [],
+        "operation": "common",
+        "schema": "asterion.control.attributed-event-comparison/1",
+        "sharedRoles": [
+          {
+            "events": [
+              "event:16c2619613bb7f9c8a091a62b9409e2c4b6816636076678b9de8b8cb36795cce",
+              "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+              "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb"
+            ],
+            "role": "predicate",
+            "value": "deliver"
+          }
+        ],
+        "sourceTruthIndependentlyEstablished": false,
+        "status": "attributed-event-comparison"
+      },
+      "actualProductionJavaPresentation": true,
+      "receiptSha256": "866b84bbb2f3df3c061ac154ae1b36e2b36edbc3331b50906fb1484f71e70a8b"
+    },
+    {
+      "originalUtterance": "Summarize the events involving Omar.",
+      "actualNativeAnswer": "Across 2 events you reported involving omar:\n\u2022 Mira delivered a radio to Omar in Lyon.\n\u2022 Ada delivered a parcel to Omar in Bristol.",
+      "actualNativeState": "answered",
+      "meaning": {
+        "act": "attributed-event-comparison",
+        "composition": "shared-event-role-comparison/1",
+        "operandSources": [
+          "utterance:8084b0994411f4f51c704771de334afe21ddef66a51d581a6d9a14ce1fea6c08",
+          "utterance:c64a77a9e056d72af1ee333d5e42d84546e3da7a89e013108f8568854ac0b2fe"
+        ],
+        "operation": "summary",
+        "utteranceSource": "utterance:b7bd92b2c7c7fb88cd7196d76e94529383bd00d24a448132442df14738927178"
+      },
+      "actualComparison": {
+        "differingRoles": [
+          {
+            "groups": {
+              "parcel": [
+                "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb"
+              ],
+              "radio": [
+                "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584"
+              ]
+            },
+            "missingFor": 0,
+            "reportedFor": 2,
+            "role": "object"
+          },
+          {
+            "groups": {
+              "bristol": [
+                "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb"
+              ],
+              "lyon": [
+                "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584"
+              ]
+            },
+            "missingFor": 0,
+            "reportedFor": 2,
+            "role": "oblique:in"
+          },
+          {
+            "groups": {
+              "ada": [
+                "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb"
+              ],
+              "mira": [
+                "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584"
+              ]
+            },
+            "missingFor": 0,
+            "reportedFor": 2,
+            "role": "subject"
+          }
+        ],
+        "events": [
+          {
+            "event": "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+            "factIds": [
+              "aac86efc3cd5a58fa2ecde472c85a9157bcbb13bcb9adcef1d97c9fdc79bd577",
+              "7c97a295d651aab7696bddfc096ccc534e3d54759d3a9dedc2206eeb83000a1c",
+              "a808adba8ad7df14a61e0075319cee8daf84cb550d625962c085e7178661ef11",
+              "613c92cd142bdbbf8765ded5dfa9eeb28ca73cee37bcf6c6784d0f785208bf45",
+              "dc7fab22f969f60e804407660277dd19e9c508e0f12125a923e14b996a3f338d",
+              "5815947b5971bf446e5464ef349037c5204d4e395114ab806cfb4c04d9c7452a"
+            ],
+            "predicate": "deliver",
+            "roles": {
+              "object": "radio",
+              "oblique:in": "lyon",
+              "oblique:to": "omar",
+              "subject": "mira"
+            },
+            "source": "utterance:c64a77a9e056d72af1ee333d5e42d84546e3da7a89e013108f8568854ac0b2fe",
+            "statement": "Mira delivered a radio to Omar in Lyon."
+          },
+          {
+            "event": "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb",
+            "factIds": [
+              "8cfab8c3e91009a66d669961cbcc6431ebb14929da333e86992b4e33996c73a4",
+              "5fd37ef59e9bb16caa6bed1edce5d60fa66e575b70f0bd6196b08854b8e5ae39",
+              "ec5a86344a5534ce78bb82c526811ba2976371f5dfc7054f6b6f00b4fea3127b",
+              "97392e23ba41183128f6badb411cdb4d46b611735a1c8c07f23f1b9cf90b7814",
+              "75ca9c771d7e599a4cc89f5749cc5e8fabd73cb57af3ce45b14862e4ed92752e",
+              "e236622976b7cf752ea1bf466766da91c671e1360d9179d7a46cca09245714d4"
+            ],
+            "predicate": "deliver",
+            "roles": {
+              "object": "parcel",
+              "oblique:in": "bristol",
+              "oblique:to": "omar",
+              "subject": "ada"
+            },
+            "source": "utterance:8084b0994411f4f51c704771de334afe21ddef66a51d581a6d9a14ce1fea6c08",
+            "statement": "Ada delivered a parcel to Omar in Bristol."
+          }
+        ],
+        "externalEffectsAuthorized": false,
+        "incompleteRoles": [],
+        "operation": "summary",
+        "schema": "asterion.control.attributed-event-comparison/1",
+        "sharedRoles": [
+          {
+            "events": [
+              "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+              "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb"
+            ],
+            "role": "oblique:to",
+            "value": "omar"
+          },
+          {
+            "events": [
+              "event:6759ca0a75e28b76fd4fcc45339818f108b71843f1bf4598df135983af33c584",
+              "event:bc0b81c131cadaaf13c487fb4e36e62ae25741da3c63891d3991d7e44ebc0ddb"
+            ],
+            "role": "predicate",
+            "value": "deliver"
+          }
+        ],
+        "sourceTruthIndependentlyEstablished": false,
+        "status": "attributed-event-comparison"
+      },
+      "actualProductionJavaPresentation": true,
+      "receiptSha256": "1606a66e8bceaaf2410aa91d8ec500e5c1aca6254fae13206d5b94372f399057"
+    }
+  ],
+  "androidJavaSourcesCompiled": 240,
+  "limitations": [
+    "Explicit attributed event comparison requests; no implied real-world causation or time order.",
+    "Results depend on successful source role acquisition; general conversation and arbitrary semantic similarity are not qualified.",
+    "No handset execution."
+  ],
+  "externalEffectsAuthorized": false
+}
