@@ -8,11 +8,12 @@ fn ordinal_project(i:usize)->String{let labels=["first project","second project"
 fn projects(s:&Interaction)->Result<Value,String>{
  let mut rows=vec![];for (i,record) in s.discourse[PROJECT_CATALOG].as_array().into_iter().flatten().enumerate(){
   if record["digest"]!=digest("control.conversation.original-project",&record["body"])?{return Err("E_EVIDENCE: retained original construction project changed".into());}
-  rows.push(json!({"label":ordinal_project(i),"candidate":record["body"]}));
+  let aliases=record["body"]["contract"]["originalDomainLabel"].as_str().map(|s|vec![format!("{} project",s.to_lowercase())]).unwrap_or_default();
+  rows.push(json!({"label":ordinal_project(i),"aliases":aliases,"candidate":record["body"]}));
  }Ok(json!(rows))
 }
 fn retain_project(s:&mut Interaction)->Result<(),String>{
- let c=&s.answers["candidate"];if c["schema"]!="asterion.control.composed-mechanisms/1"{return Ok(());}
+ let c=&s.answers["candidate"];if c["complete"]!=true||!c["program"].is_object()||!c["prospectiveEvaluation"].is_array(){return Ok(());}
  let mut body=c.clone();if let Some(row)=body.as_object_mut(){for k in ["generatedFiles","interfaceCandidate","durableProject","architecture","prospectiveEvaluation"]{if matches!(k,"architecture"|"prospectiveEvaluation"){continue;}row.remove(k);}}
  let pin=digest("control.conversation.original-project",&body)?;
  if !s.discourse[PROJECT_CATALOG].is_array(){s.discourse[PROJECT_CATALOG]=json!([]);}
@@ -46,7 +47,7 @@ fn retarget(s:&mut Interaction,catalog:&Value,cancel:&AtomicBool)->Result<bool,S
         let Some(row)=catalog.as_array().into_iter().flatten().find(|r|r["candidate"]["sourceRoot"]==*root)else{return Ok(false);};&row["candidate"]
     }
  }else{
-    let Some(row)=catalog.as_array().into_iter().flatten().find(|r|r["label"]==reference)else{return Ok(false);};&row["candidate"]
+    let owned=catalog.as_array().into_iter().flatten().filter(|r|r["label"]==reference||r["aliases"].as_array().is_some_and(|a|a.iter().any(|v|v==reference))).collect::<Vec<_>>();let [row]=owned.as_slice()else{return Ok(false);};&row["candidate"]
  };
  if prior["complete"]!=true||prior["publicationAuthorized"]!=false||prior["externalEffectsAuthorized"]!=false||!prior["program"].is_object(){return Ok(false);}
  let original_root=prior["sourceRoot"].clone();let original_mechanism=prior["mechanismDigest"].clone();let program=prior["program"].clone();
@@ -87,7 +88,7 @@ fn application(s:&mut Interaction,catalog:&Value,grant:&Value,cancel:&AtomicBool
   if record["digest"]!=digest("control.conversation.last-source-program",&record["body"])?{return Err("E_EVIDENCE: last source program changed".into());}
   &record["body"]
  }else{
-  let Some(row)=catalog.as_array().into_iter().flatten().find(|r|r["label"]==reference)else{return Ok(false);};&row["candidate"]
+  let owned=catalog.as_array().into_iter().flatten().filter(|r|r["label"]==reference||r["aliases"].as_array().is_some_and(|a|a.iter().any(|v|v==reference))).collect::<Vec<_>>();let [row]=owned.as_slice()else{return Ok(false);};&row["candidate"]
  };
  if prior["complete"]!=true||!prior["program"].is_object(){return Ok(false);}
  if !prior["prospectiveEvaluation"].is_array(){return Ok(false);}
@@ -109,7 +110,8 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
     let record=&s.discourse[ACQUISITION];
     let grammar=if record.is_object()&&record["digest"]==digest("control.conversation.original-construction-acquisition",&record["body"])?{&record["body"]["grammar"]}else{&Value::Null};
     let conditional=if grammar.is_object()&&catalog.as_array().is_some_and(|v|v.len()>=2){crate::cognition::engineering::probe_conditional_project(&s.text,&s.source,&catalog,grammar)?}else{None};
-    let probe=if let Some(contract)=conditional{json!({"operation":"cognition.engineering.mechanism.conditional_project","contract":contract})}else{let Some(probe)=crate::cognition::engineering::probe_original_construction(&s.text,&s.source,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?else{return Ok(false);};probe};
+    let flow=crate::cognition::engineering::probe_project_dataflow(&s.text,&s.source,&catalog)?;
+    let probe=if let Some(contract)=flow{json!({"operation":"cognition.engineering.project.dataflow","contract":contract})}else if let Some(contract)=conditional{json!({"operation":"cognition.engineering.mechanism.conditional_project","contract":contract})}else{let Some(probe)=crate::cognition::engineering::probe_original_construction(&s.text,&s.source,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?else{return Ok(false);};probe};
     s.meaning=json!({"act":"construct-original-native-mechanism","utteranceSource":s.source,"originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"contractDigest":digest("control.conversation.original-construction-contract",&probe["contract"])?});
     s.answers=json!({"status":"original-native-construction-admitted","contract":probe["contract"],"operation":probe["operation"],"publicationAuthorized":false,"externalEffectsAuthorized":false});
     s.responses.clear();s.response_meanings.clear();s.response_index=0;s.blocker=Value::Null;s.pending=None;
@@ -123,9 +125,10 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
-    let operation=s.answers["operation"].as_str().filter(|op|matches!(*op,"cognition.engineering.mechanism.compose"|"cognition.engineering.mechanism.conditional_project")).unwrap_or("cognition.engineering.mechanism.invent");
+    let operation=s.answers["operation"].as_str().filter(|op|matches!(*op,"cognition.engineering.mechanism.compose"|"cognition.engineering.mechanism.conditional_project"|"cognition.engineering.project.dataflow")).unwrap_or("cognition.engineering.mechanism.invent");
     let mut request=json!({"operation":operation,"objective":s.text,"sourceRoot":s.source,
         "grant":{"memoryBytes":available,"steps":grant["work"].as_u64().unwrap_or(1),"executionSteps":grant["work"].as_u64().unwrap_or(1)}});
+    if operation=="cognition.engineering.project.dataflow"{request["projects"]=projects(s)?;}
     if operation=="cognition.engineering.mechanism.conditional_project"{let record=&s.discourse[ACQUISITION];if record["digest"]!=digest("control.conversation.original-construction-acquisition",&record["body"])?{return Err("E_EVIDENCE: original project acquisition changed".into());}request["projects"]=projects(s)?;request["grammar"]=record["body"]["grammar"].clone();}
     if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
     let result=crate::cognition::engineering::execute_cancelable(&request,cancel)?;
@@ -135,7 +138,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         crate::cognition::engineering::include_parent_memory(&mut s.blocker,held);return Ok(());
     }
     s.pending=None;s.blocker=Value::Null;
-    let known=matches!(result["state"].as_str(),Some("constraint-derived-mechanism-source-proposed"|"native-incremental-graph-source-proposed"|"native-lifecycle-source-proposed"|"native-indexed-catalog-source-proposed"|"native-replica-algebra-source-proposed"|"native-composite-mechanism-source-proposed"|"native-source-conditional-project-proposed"));
+    let known=matches!(result["state"].as_str(),Some("constraint-derived-mechanism-source-proposed"|"native-incremental-graph-source-proposed"|"native-lifecycle-source-proposed"|"native-indexed-catalog-source-proposed"|"native-replica-algebra-source-proposed"|"native-composite-mechanism-source-proposed"|"native-source-conditional-project-proposed"|"native-source-project-dataflow-proposed"));
     let validated=known&&result["complete"]==true&&result["publicationAuthorized"]==false&&result["externalEffectsAuthorized"]==false&&
         result["originalObjective"]==s.text&&result["sourceRoot"]==s.source&&result["contract"]==s.answers["contract"]&&
         result["generatedFiles"].as_array().is_some_and(|rows|!rows.is_empty());
