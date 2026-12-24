@@ -25,16 +25,22 @@ fn features(e:&Example)->BTreeSet<String>{
  format!("pair-dx:{pair}:{xb}"),format!("pair-dy:{pair}:{yb}"),format!("pair-iou:{pair}:{overlap}"),format!("pair-containment:{pair}:{ca}:{cb}")].into_iter().collect()
 }
 fn total(c:&Counts)->f64{c.values().sum::<u64>()as f64}
-fn predict(m:&Model,e:&Example,p:Param)->Vec<Value>{
+struct RelationScore<'a>{relation:&'a str,score:f64,fit_pair_count:u64,fit_relation_count:u64}
+fn predict_raw<'a>(m:&'a Model,e:&Example,p:Param)->Vec<RelationScore<'a>>{
  let pair=m.pairs.get(&pair_key(e));let pn=pair.map_or(0.0,total);let n=total(&m.global);let k=m.global.len()as f64;
  let fs=features(e);let found=fs.iter().filter_map(|f|m.features.get(f).map(|row|(row,total(row)))).collect::<Vec<_>>();
  let mut scores=vec![];
  for(rel,&global)in &m.global{
-  let gp=(global as f64+0.5)/(n+0.5*k);let own=pair.and_then(|m|m.get(rel)).copied().unwrap_or(0)as f64;
-  let prior=(own+p.prior*gp)/(pn+p.prior);let mut score=prior.ln();
+  let gp=(global as f64+0.5)/(n+0.5*k);let own=pair.and_then(|m|m.get(rel)).copied().unwrap_or(0);
+  let prior=(own as f64+p.prior*gp)/(pn+p.prior);let mut score=prior.ln();
   if p.alpha!=0.0{for (row,support) in &found{let count=row.get(rel).copied().unwrap_or(0)as f64;let likelihood=(count+p.beta*gp)/(*support+p.beta);score+=p.alpha*(likelihood/gp).ln();}}
-  scores.push((rel.clone(),score));
- }scores.sort_by(|a,b|b.1.total_cmp(&a.1).then_with(||a.0.cmp(&b.0)));scores.into_iter().map(|(r,score)|json!({"relation":r,"score":score,"fitPairCount":pair.and_then(|m|m.get(&r)).copied().unwrap_or(0),"fitRelationCount":m.global.get(&r).copied().unwrap_or(0)})).collect()
+  scores.push(RelationScore{relation:rel,score,fit_pair_count:own,fit_relation_count:global});
+ }
+ scores.sort_by(|a,b|b.score.total_cmp(&a.score).then_with(||a.relation.cmp(b.relation)));
+ scores
+}
+fn predict(m:&Model,e:&Example,p:Param)->Vec<Value>{
+ predict_raw(m,e,p).into_iter().map(|r|json!({"relation":r.relation,"score":r.score,"fitPairCount":r.fit_pair_count,"fitRelationCount":r.fit_relation_count})).collect()
 }
 const MODEL:&str=include_str!("../../assets/visual/original-visual-relation-model.json");
 const ASSESSMENT:&str=include_str!("../../assets/visual/original-visual-relation-assessment.json");
@@ -98,14 +104,15 @@ fn joint_region_relationships(request:&Value,cancel:&AtomicBool)->Result<Value,S
  let b2:[f64;4]=serde_json::from_value(request["objectBox"].clone()).map_err(|_|"E_VISUAL_INPUT: object box")?;
  if !valid_box(&b1)||!valid_box(&b2){return Err("E_VISUAL_INPUT: normalized original sample bounding boxes".into());}
  let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
- let region_memory=super::vision_narrative::joint_region_memory();
+ let profile=request["regionProfile"].as_str().unwrap_or("original");
+ let region_memory=super::vision_narrative::joint_region_memory(profile)?;
  let relation_memory=((MODEL.len()+ASSESSMENT.len()+SOURCE.len()+MANIFEST.len())as u64).saturating_mul(8).saturating_add(1<<20);
  let working_memory=memory.checked_sub(region_memory).and_then(|m|m.checked_sub(relation_memory)).ok_or("E_RESOURCE: joint visual model memory")?;
  let limit=match request.get("rankLimit"){None=>20,Some(v)=>v.as_u64().and_then(|n|usize::try_from(n).ok()).filter(|&n|n>0).ok_or("E_VISUAL_INPUT: positive rankLimit required")?};
  let rgb1:Vec<u8>=serde_json::from_value(request["subjectRgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: subject supplied 96x96 RGB")?;
  let rgb2:Vec<u8>=serde_json::from_value(request["objectRgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: object supplied 96x96 RGB")?;
- let (subject,evidence1)=super::vision_narrative::region_evidence(&rgb1,region_memory,cancel)?;
- let (object,evidence2)=super::vision_narrative::region_evidence(&rgb2,region_memory,cancel)?;
+ let (subject,evidence1)=super::vision_narrative::region_evidence(&rgb1,region_memory,cancel,profile)?;
+ let (object,evidence2)=super::vision_narrative::region_evidence(&rgb2,region_memory,cancel,profile)?;
  let bank=embedded(relation_memory)?;
  let count=subject.len().checked_mul(object.len()).and_then(|n|n.checked_mul(bank.model.global.len())).ok_or("E_RESOURCE: joint visual candidate extent")?;
  let retained=count.min(limit);
@@ -122,17 +129,17 @@ fn joint_region_relationships(request:&Value,cancel:&AtomicBool)->Result<Value,S
   // source vocabulary. A vocabulary mismatch is a model integration error,
   // not a reason to silently discard a possible visual interpretation.
   if label(&bank.source,id1).is_none()||label(&bank.source,id2).is_none(){return Err("E_INTEGRITY: joint visual source class vocabulary".into());}
-  let rows=predict(&bank.model,&Example{label1:id1.clone(),label2:id2.clone(),box1:b1,box2:b2},bank.params);
-  let max=rows.first().and_then(|r|r["score"].as_f64()).ok_or("E_INTEGRITY: empty relation scores")?;
-  let normalizer=rows.iter().map(|r|(r["score"].as_f64().unwrap()-max).exp()).sum::<f64>().ln()+max;
+  let rows=predict_raw(&bank.model,&Example{label1:id1.clone(),label2:id2.clone(),box1:b1,box2:b2},bank.params);
+  let max=rows.first().map(|r|r.score).ok_or("E_INTEGRITY: empty relation scores")?;
+  let normalizer=rows.iter().map(|r|(r.score-max).exp()).sum::<f64>().ln()+max;
   for (k,row) in rows.iter().enumerate(){
-   let score=log1+log2+row["score"].as_f64().ok_or("E_INTEGRITY: relation score")?-normalizer;
+   let score=log1+log2+row.score-normalizer;
    let mass=score.exp();total_relative_mass+=mass;
-   let relation=row["relation"].as_str().ok_or("E_INTEGRITY: relation name")?;
+   let relation=row.relation;
    let outranks_worst=triples.peek().is_none_or(|a|score.total_cmp(&a.relative_log_score)
     .then_with(||a.subject_source_class.cmp(id1)).then_with(||a.object_source_class.cmp(id2))
     .then_with(||a.relation.as_str().cmp(relation))==std::cmp::Ordering::Greater);
-   let candidate=||JointTriple{subject_source_class:id1.clone(),subject_label:name1.clone(),object_source_class:id2.clone(),object_label:name2.clone(),relation:relation.into(),enrolled_triple_relative_score:mass,relative_log_score:score,fit_pair_count:row["fitPairCount"].as_u64().unwrap_or(0)};
+   let candidate=||JointTriple{subject_source_class:id1.clone(),subject_label:name1.clone(),object_source_class:id2.clone(),object_label:name2.clone(),relation:relation.into(),enrolled_triple_relative_score:mass,relative_log_score:score,fit_pair_count:row.fit_pair_count};
    if i==best1&&j==best2&&k==0{baseline=Some(candidate());}
    if triples.len()<retained||outranks_worst{
     if triples.len()==retained{triples.pop();}
@@ -142,7 +149,7 @@ fn joint_region_relationships(request:&Value,cancel:&AtomicBool)->Result<Value,S
  }}
  let triples=triples.into_sorted_vec();
  Ok(json!({"schema":"asterion.control.owned-joint-region-relationship-hypotheses/1","state":"ranked",
-  "classPairsScored":subject.len()*object.len(),"tripleCandidatesScored":count,"rankedTripleHypotheses":triples,"fullCandidateSpaceScored":true,"retainedPresentationExtent":retained,
+  "regionProfile":profile,"classPairsScored":subject.len()*object.len(),"tripleCandidatesScored":count,"rankedTripleHypotheses":triples,"fullCandidateSpaceScored":true,"retainedPresentationExtent":retained,
   "independentTopClassThenRelationBaseline":baseline,"totalEnrolledRelativeMass":total_relative_mass,
   "subjectRegionEvidence":evidence1,"objectRegionEvidence":evidence2,"suppliedNormalizedBoxes":[b1,b2],
   "relationModelSha256":bank.manifest["modelSha256"],"originalSourceRoot":SOURCE_ROOT,
@@ -163,6 +170,20 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
 #[cfg(test)]
 mod joint_tests{
  use super::*;
+ #[test]fn expanded_original_profiles_score_all_forty_enrolled_categories(){
+  let c=AtomicBool::new(false);let rgb=vec![127u8;96*96*3];
+  for profile in ["expanded-relation-pooled","expanded-relation-native"]{
+   let q=json!({"operation":"cognition.vision.joint_region_relationships","regionProfile":profile,
+    "subjectRgb96":rgb,"objectRgb96":rgb,"subjectBox":[0.05,0.1,0.4,0.8],"objectBox":[0.5,0.2,0.95,0.9],
+    "rankLimit":10,"grant":{"memoryBytes":64<<20}});
+   let r=execute_cancelable(&q,&c).unwrap();
+   assert_eq!(r["regionProfile"],profile);assert_eq!(r["classPairsScored"],1600);assert_eq!(r["tripleCandidatesScored"],41600);
+   assert_eq!(r["rankedTripleHypotheses"].as_array().unwrap().len(),10);
+   assert_eq!(r["fullCandidateSpaceScored"],true);assert_eq!(r["relationshipExistsEstablished"],false);
+   assert_eq!(r["subjectRegionEvidence"]["automaticallyActivated"],false);
+   assert!((r["totalEnrolledRelativeMass"].as_f64().unwrap()-1.0).abs()<1e-8);
+  }
+ }
  #[test]fn joint_ranking_preserves_all_source_class_hypotheses_and_uncertainty(){
   let c=AtomicBool::new(false);
   let rgb=vec![127u8;96*96*3];

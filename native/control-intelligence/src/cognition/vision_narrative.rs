@@ -251,21 +251,75 @@ fn region_from_pool(pool:&[f32],head:&RegionHead)->Result<Vec<f32>,String>{
  if pool.len()!=288{return Err("E_VISUAL_INPUT: original region pooled feature size".into());}let k=head.ids.len();let mut scores=head.weights[288*k..].to_vec();for(i,&p)in pool.iter().enumerate(){for(j,v)in scores.iter_mut().enumerate(){*v+=p*head.weights[i*k+j];}}Ok(scores)
 }
 pub fn region_logits(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<Vec<f32>,String>{let m=model(memory)?;let head=region_model(memory,m)?;let pool=raster_pooled(rgb,m,c)?;region_from_pool(&pool,head)}
-pub(crate) fn region_evidence(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<(Vec<(String,String,f64)>,Value),String>{
- let m=model(memory)?;let head=region_model(memory,m)?;
- let logits=region_from_pool(&raster_pooled(rgb,m,c)?,head)?;
+// These candidate profiles enroll the source categories from observed
+// source support, not a manually selected application vocabulary. The
+// previous validated head remains intact and stays the default.
+const EXPANDED_POOL:&[u8]=include_bytes!("../../assets/visual/original-expanded-relation-region-pooled.f32");
+const EXPANDED_POOL_ASSESSMENT:&str=include_str!("../../assets/visual/original-expanded-relation-region-pooled-assessment.json");
+const EXPANDED_NATIVE:&[u8]=include_bytes!("../../assets/visual/original-expanded-relation-region-native.f32");
+const EXPANDED_NATIVE_ASSESSMENT:&str=include_str!("../../assets/visual/original-expanded-relation-region-native-assessment.json");
+struct ExpandedRegionHead{head:RegionHead,feature_width:usize}
+static EXPANDED_POOL_HEAD:OnceLock<Result<ExpandedRegionHead,String>>=OnceLock::new();
+static EXPANDED_NATIVE_HEAD:OnceLock<Result<ExpandedRegionHead,String>>=OnceLock::new();
+fn expanded_source(profile:&str)->Result<(&'static [u8],&'static str,&'static OnceLock<Result<ExpandedRegionHead,String>>,usize),String>{
+ match profile{
+  "expanded-relation-pooled"=>Ok((EXPANDED_POOL,EXPANDED_POOL_ASSESSMENT,&EXPANDED_POOL_HEAD,288)),
+  "expanded-relation-native"=>Ok((EXPANDED_NATIVE,EXPANDED_NATIVE_ASSESSMENT,&EXPANDED_NATIVE_HEAD,96)),
+  _=>Err("E_VISUAL_INPUT: unknown owned region profile".into())
+ }
+}
+fn expanded_model(profile:&str,memory:u64,m:&Model)->Result<&'static ExpandedRegionHead,String>{
+ let (packed,receipt,slot,width)=expanded_source(profile)?;
+ if memory<(packed.len()*2+receipt.len()*5)as u64+(5<<20){return Err("E_RESOURCE: expanded original region head memory".into());}
+ slot.get_or_init(||{
+  let a:Value=serde_json::from_str(receipt).map_err(|e|e.to_string())?;
+  if a["schema"]!="asterion.control.owned-expanded-relation-region-head/1"||a["profile"]!=profile||
+    a["weightsSha256"]!=sha(packed)||a["originalFittedEncoderSha256"]!=m.assessment["modelSha256"]||
+    a["packedEncoderSha256"]!=m.manifest["packedModelSha256"]||a["featureCount"]!=width||
+    a["heldOpenedAfterSelectionFrozen"]!=true||a["heldParametersUpdated"]!=false||
+    a["heldPhotosDisjointFromPriorJointPhotoTest"]!=true||a["originalFitSelectionOnly"]!=true||
+    a["qualifiedAnnotatedExpandedRegionRanking"].as_bool().is_none()||a["externalModel"]!=false||
+    a["objectDetectionEstablished"]!=false||a["generalVisualQualified"]!=false{
+   return Err("E_INTEGRITY: expanded original region source and candidate".into());
+  }
+  let ids:Vec<String>=serde_json::from_value(a["sourceClassIds"].clone()).map_err(|_|"E_INTEGRITY: expanded source class IDs")?;
+  let names:Vec<String>=serde_json::from_value(a["sourceClassNames"].clone()).map_err(|_|"E_INTEGRITY: expanded source class names")?;
+  if ids.is_empty()||ids.len()!=names.len()||ids.iter().collect::<std::collections::BTreeSet<_>>().len()!=ids.len()||
+    (width+1).checked_mul(ids.len()).and_then(|n|n.checked_mul(4))!=Some(packed.len()){
+   return Err("E_INTEGRITY: expanded source region head dimensions".into());
+  }
+  let weights=packed.chunks_exact(4).map(|p|f32::from_le_bytes(p.try_into().unwrap())).collect::<Vec<_>>();
+  if weights.iter().any(|v|!v.is_finite()){return Err("E_INTEGRITY: expanded region nonfinite coefficients".into());}
+  Ok(ExpandedRegionHead{head:RegionHead{weights,ids,names,assessment:a},feature_width:width})
+ }).as_ref().map_err(Clone::clone)
+}
+fn selected_region(rgb:&[u8],memory:u64,c:&AtomicBool,profile:&str)->Result<(&'static RegionHead,Vec<f32>),String>{
+ let m=model(memory)?;let pool=raster_pooled(rgb,m,c)?;
+ if profile=="original"{
+  let head=region_model(memory,m)?;return Ok((head,region_from_pool(&pool,head)?));
+ }
+ let expanded=expanded_model(profile,memory,m)?;
+ let x=if expanded.feature_width==288{pool}else{project(&pool,&m.image_w)};
+ let head=&expanded.head;let n=expanded.feature_width;let k=head.ids.len();
+ let mut scores=head.weights[n*k..].to_vec();
+ for (i,&v) in x.iter().enumerate(){check(c)?;for (j,s) in scores.iter_mut().enumerate(){*s+=v*head.weights[i*k+j];}}
+ Ok((head,scores))
+}
+pub(crate) fn region_evidence(rgb:&[u8],memory:u64,c:&AtomicBool,profile:&str)->Result<(Vec<(String,String,f64)>,Value),String>{
+ let (head,logits)=selected_region(rgb,memory,c,profile)?;
  let max=logits.iter().copied().fold(f32::NEG_INFINITY,f32::max)as f64;
  let log_denom=logits.iter().map(|&v|(v as f64-max).exp()).sum::<f64>().ln()+max;
  let rows=head.ids.iter().zip(&head.names).zip(logits).map(|((id,name),v)|(id.clone(),name.clone(),v as f64-log_denom)).collect();
- Ok((rows,json!({"rasterSha256":sha(rgb),"regionHeadSha256":head.assessment["weightsSha256"]})))
+ Ok((rows,json!({"rasterSha256":sha(rgb),"regionHeadSha256":head.assessment["weightsSha256"],"regionProfile":profile,"independentlyImprovedAnnotatedRegionRanking":if profile=="original"{head.assessment["qualifiedAnnotatedRegionRanking"]==true}else{head.assessment["qualifiedAnnotatedExpandedRegionRanking"]==true},"automaticallyActivated":false})))
 }
-pub(crate) fn joint_region_memory()->u64{
- (MODEL.len() as u64).saturating_mul(3).saturating_add(5<<20)
- .saturating_add((REGION_PACKED.len()*2+REGION_ASSESSMENT.len()*5)as u64+(5<<20))
+pub(crate) fn joint_region_memory(profile:&str)->Result<u64,String>{
+ let (packed,receipt)=if profile=="original"{(REGION_PACKED,REGION_ASSESSMENT)}else{let (p,r,_,_)=expanded_source(profile)?;(p,r)};
+ Ok((MODEL.len() as u64).saturating_mul(3).saturating_add(5<<20)
+ .saturating_add((packed.len()*2+receipt.len()*5)as u64+(5<<20)))
 }
 pub fn region_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
- let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: original supplied region RGB")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let m=model(memory)?;let head=region_model(memory,m)?;let logits=region_from_pool(&raster_pooled(&rgb,m,c)?,head)?;
+ let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: original supplied region RGB")?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let profile=q["regionProfile"].as_str().unwrap_or("original");let (head,logits)=selected_region(&rgb,memory,c,profile)?;
  let mut order=(0..logits.len()).collect::<Vec<_>>();order.sort_by(|&a,&b|logits[b].total_cmp(&logits[a]).then(a.cmp(&b)));
  let max=logits.iter().copied().fold(f32::NEG_INFINITY,f32::max);let denom=logits.iter().map(|&v|(v-max).exp()).sum::<f32>();
- Ok(json!({"schema":"asterion.control.owned-supplied-region-concept-hypotheses/1","state":"ranked","rasterSha256":sha(&rgb),"allEnrolledRegionClasses":head.ids.len(),"rankedRegionHypotheses":order.iter().map(|&i|json!({"classIndex":i,"sourceClassId":head.ids[i],"label":head.names[i],"visualLogit":logits[i],"enrolledCategoryRelativeScore":(logits[i]-max).exp()/denom})).collect::<Vec<_>>(),"headSha256":head.assessment["weightsSha256"],"heldAnnotatedRegionMetrics":head.assessment["held"],"regionRasterSuppliedNotDetected":true,"objectDetectionEstablished":false,"verifiedSceneTruthEstablished":false,"generalVisualQualified":false,"externalModel":false}))
+ Ok(json!({"schema":"asterion.control.owned-supplied-region-concept-hypotheses/1","state":"ranked","rasterSha256":sha(&rgb),"regionProfile":profile,"independentlyImprovedAnnotatedRegionRanking":if profile=="original"{head.assessment["qualifiedAnnotatedRegionRanking"]==true}else{head.assessment["qualifiedAnnotatedExpandedRegionRanking"]==true},"allEnrolledRegionClasses":head.ids.len(),"rankedRegionHypotheses":order.iter().map(|&i|json!({"classIndex":i,"sourceClassId":head.ids[i],"label":head.names[i],"visualLogit":logits[i],"enrolledCategoryRelativeScore":(logits[i]-max).exp()/denom})).collect::<Vec<_>>(),"headSha256":head.assessment["weightsSha256"],"heldAnnotatedRegionMetrics":head.assessment["held"],"regionRasterSuppliedNotDetected":true,"objectDetectionEstablished":false,"verifiedSceneTruthEstablished":false,"generalVisualQualified":false,"externalModel":false}))
 }

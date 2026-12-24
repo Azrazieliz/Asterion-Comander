@@ -1,0 +1,3425 @@
+{
+  "actualNativeFit": true,
+  "actualNativeParityEstablished": false,
+  "automaticActivationAuthorized": false,
+  "externalModel": false,
+  "featureCount": 96,
+  "featureMode": "normalized-original-embedding-96",
+  "fitBoxes": 2909,
+  "generalVisualQualified": false,
+  "held": {
+    "boxes": 3958,
+    "macroTop1": 0.12227944324210874,
+    "top1": 661,
+    "top3": 1563
+  },
+  "heldAllObservedCropAnnotations": 3958,
+  "heldAttributionSha256": "aa4b3e85637042c018fadc17eb61911924fc4a027d186cc5ce4f18b6c0d44e0c",
+  "heldClassSupport": {
+    "/m/014y4n": 62,
+    "/m/017ftj": 92,
+    "/m/0199g": 124,
+    "/m/01b638": 66,
+    "/m/01bl7v": 160,
+    "/m/01mzpv": 115,
+    "/m/01y9k5": 57,
+    "/m/025rp__": 62,
+    "/m/026t6": 23,
+    "/m/02_n6y": 88,
+    "/m/02fq_6": 83,
+    "/m/02p3w7d": 99,
+    "/m/02p5f1q": 86,
+    "/m/02vqfm": 31,
+    "/m/02wbtzl": 95,
+    "/m/0342h": 55,
+    "/m/03bt1vf": 532,
+    "/m/03fp41": 30,
+    "/m/03m3pdh": 4,
+    "/m/03nfch": 61,
+    "/m/03p3bw": 69,
+    "/m/03ssj5": 28,
+    "/m/04bcr3": 140,
+    "/m/04dr76w": 22,
+    "/m/04yx4": 677,
+    "/m/05r5c": 29,
+    "/m/05r655": 438,
+    "/m/06k2mb": 56,
+    "/m/078n6m": 21,
+    "/m/07clx": 30,
+    "/m/07fbm7": 0,
+    "/m/07gql": 37,
+    "/m/07y_7": 27,
+    "/m/080hkjn": 26,
+    "/m/09tvcd": 44,
+    "/m/0bt9lr": 96,
+    "/m/0fm3zh": 31,
+    "/m/0jyfg": 110,
+    "/m/0k4j": 88,
+    "/m/0qmmr": 64
+  },
+  "heldOpenedAfterSelectionFrozen": true,
+  "heldOriginalAnnotationSha256": {
+    "test-annotations-vrd.csv": "418a1e22a6da1fd2fdcffb53cb92fdc796cc41d7ca0c3311cfd298f1639c9ef6",
+    "test-images-with-rotation.csv": "de55c6b8cbda32a79f4a20f28572d54e9c49d527a4006725675764074a51a36d"
+  },
+  "heldParametersUpdated": false,
+  "heldPhotosDisjointFromPriorJointPhotoTest": true,
+  "heldSamplingSha256": "89503bf89d121a59e401ffc3755d8ba758a20c2b041a8b83311a5a71cc44d825",
+  "nativeFeatureOriginalFitSourceDigest": "7ecb16dac4680cb89d49093dc3671fb6bffa103de9ddf02a7e2a56e3f639d8c0",
+  "nativeFeatureOriginalSelectionSourceDigest": "1595deb06a02b6fbdc634323bf31fa62047aee0ca41ff9b627167ddd4e1d97fa",
+  "nativeFitGroupDigestsSha256": "64c89f2eb4e647142ba60c9695de2bea2f2c2b579cb031e4b91d453105bb7d89",
+  "nativeHeldSourceAssessment": {
+    "actualNativeHeldAssessment": true,
+    "complete": true,
+    "fitSelectionHeldGroupsDisjoint": true,
+    "generalSelfEvolutionQualified": false,
+    "held": {
+      "classes": [
+        {
+          "averagePrecision": 0.10218949059782109,
+          "label": "/m/014y4n",
+          "rocAuc": 0.8121812280585546,
+          "verifiedNegative": 3896,
+          "verifiedPositive": 62
+        },
+        {
+          "averagePrecision": 0.30271347574382723,
+          "label": "/m/017ftj",
+          "rocAuc": 0.9204337142085967,
+          "verifiedNegative": 3866,
+          "verifiedPositive": 92
+        },
+        {
+          "averagePrecision": 0.234875134088414,
+          "label": "/m/0199g",
+          "rocAuc": 0.837456038501018,
+          "verifiedNegative": 3834,
+          "verifiedPositive": 124
+        },
+        {
+          "averagePrecision": 0.13344670931941713,
+          "label": "/m/01b638",
+          "rocAuc": 0.7933406521536018,
+          "verifiedNegative": 3892,
+          "verifiedPositive": 66
+        },
+        {
+          "averagePrecision": 0.08906484489153793,
+          "label": "/m/01bl7v",
+          "rocAuc": 0.7215318917851501,
+          "verifiedNegative": 3798,
+          "verifiedPositive": 160
+        },
+        {
+          "averagePrecision": 0.11269845150752479,
+          "label": "/m/01mzpv",
+          "rocAuc": 0.7270655850841168,
+          "verifiedNegative": 3843,
+          "verifiedPositive": 115
+        },
+        {
+          "averagePrecision": 0.04455601810161487,
+          "label": "/m/01y9k5",
+          "rocAuc": 0.7428999311917323,
+          "verifiedNegative": 3901,
+          "verifiedPositive": 57
+        },
+        {
+          "averagePrecision": 0.17748213233899623,
+          "label": "/m/025rp__",
+          "rocAuc": 0.9060761243955753,
+          "verifiedNegative": 3896,
+          "verifiedPositive": 62
+        },
+        {
+          "averagePrecision": 0.016190173010711018,
+          "label": "/m/026t6",
+          "rocAuc": 0.7349096734987017,
+          "verifiedNegative": 3935,
+          "verifiedPositive": 23
+        },
+        {
+          "averagePrecision": 0.14355519758418733,
+          "label": "/m/02_n6y",
+          "rocAuc": 0.8792929292929293,
+          "verifiedNegative": 3870,
+          "verifiedPositive": 88
+        },
+        {
+          "averagePrecision": 0.1851554264108625,
+          "label": "/m/02fq_6",
+          "rocAuc": 0.8741904391760591,
+          "verifiedNegative": 3875,
+          "verifiedPositive": 83
+        },
+        {
+          "averagePrecision": 0.12242846350808777,
+          "label": "/m/02p3w7d",
+          "rocAuc": 0.7840100931575407,
+          "verifiedNegative": 3859,
+          "verifiedPositive": 99
+        },
+        {
+          "averagePrecision": 0.26714324590877764,
+          "label": "/m/02p5f1q",
+          "rocAuc": 0.8566422016144531,
+          "verifiedNegative": 3872,
+          "verifiedPositive": 86
+        },
+        {
+          "averagePrecision": 0.19263903479205227,
+          "label": "/m/02vqfm",
+          "rocAuc": 0.9460886994093826,
+          "verifiedNegative": 3927,
+          "verifiedPositive": 31
+        },
+        {
+          "averagePrecision": 0.22223986785190586,
+          "label": "/m/02wbtzl",
+          "rocAuc": 0.9088736596863632,
+          "verifiedNegative": 3863,
+          "verifiedPositive": 95
+        },
+        {
+          "averagePrecision": 0.020599908827376733,
+          "label": "/m/0342h",
+          "rocAuc": 0.5775743600493792,
+          "verifiedNegative": 3903,
+          "verifiedPositive": 55
+        },
+        {
+          "averagePrecision": 0.23438944697916933,
+          "label": "/m/03bt1vf",
+          "rocAuc": 0.7113202226231077,
+          "verifiedNegative": 3426,
+          "verifiedPositive": 532
+        },
+        {
+          "averagePrecision": 0.2312805676031227,
+          "label": "/m/03fp41",
+          "rocAuc": 0.8333503054989817,
+          "verifiedNegative": 3928,
+          "verifiedPositive": 30
+        },
+        {
+          "averagePrecision": 0.0072809540756454795,
+          "label": "/m/03m3pdh",
+          "rocAuc": 0.9025670207384927,
+          "verifiedNegative": 3954,
+          "verifiedPositive": 4
+        },
+        {
+          "averagePrecision": 0.13387888672510967,
+          "label": "/m/03nfch",
+          "rocAuc": 0.8108423040842683,
+          "verifiedNegative": 3897,
+          "verifiedPositive": 61
+        },
+        {
+          "averagePrecision": 0.1512292923298493,
+          "label": "/m/03p3bw",
+          "rocAuc": 0.8237727369280132,
+          "verifiedNegative": 3889,
+          "verifiedPositive": 69
+        },
+        {
+          "averagePrecision": 0.05443905434921004,
+          "label": "/m/03ssj5",
+          "rocAuc": 0.7985005452562705,
+          "verifiedNegative": 3930,
+          "verifiedPositive": 28
+        },
+        {
+          "averagePrecision": 0.16697776738807069,
+          "label": "/m/04bcr3",
+          "rocAuc": 0.8426738007932351,
+          "verifiedNegative": 3818,
+          "verifiedPositive": 140
+        },
+        {
+          "averagePrecision": 0.012896383700966687,
+          "label": "/m/04dr76w",
+          "rocAuc": 0.7080446230598669,
+          "verifiedNegative": 3936,
+          "verifiedPositive": 22
+        },
+        {
+          "averagePrecision": 0.26587635410683746,
+          "label": "/m/04yx4",
+          "rocAuc": 0.6587300229556774,
+          "verifiedNegative": 3281,
+          "verifiedPositive": 677
+        },
+        {
+          "averagePrecision": 0.04655596064626823,
+          "label": "/m/05r5c",
+          "rocAuc": 0.8521427756470454,
+          "verifiedNegative": 3929,
+          "verifiedPositive": 29
+        },
+        {
+          "averagePrecision": 0.22524993892762296,
+          "label": "/m/05r655",
+          "rocAuc": 0.7190165784557908,
+          "verifiedNegative": 3520,
+          "verifiedPositive": 438
+        },
+        {
+          "averagePrecision": 0.10425515025357418,
+          "label": "/m/06k2mb",
+          "rocAuc": 0.7956222083913012,
+          "verifiedNegative": 3902,
+          "verifiedPositive": 56
+        },
+        {
+          "averagePrecision": 0.01750703039302239,
+          "label": "/m/078n6m",
+          "rocAuc": 0.7809306094802666,
+          "verifiedNegative": 3937,
+          "verifiedPositive": 21
+        },
+        {
+          "averagePrecision": 0.0692626064743644,
+          "label": "/m/07clx",
+          "rocAuc": 0.9090461642905635,
+          "verifiedNegative": 3928,
+          "verifiedPositive": 30
+        },
+        {
+          "label": "/m/07fbm7",
+          "metricsEstablished": false
+        },
+        {
+          "averagePrecision": 0.019295958896382425,
+          "label": "/m/07gql",
+          "rocAuc": 0.6983395024711015,
+          "verifiedNegative": 3921,
+          "verifiedPositive": 37
+        },
+        {
+          "averagePrecision": 0.0254181208545565,
+          "label": "/m/07y_7",
+          "rocAuc": 0.7483723866323714,
+          "verifiedNegative": 3931,
+          "verifiedPositive": 27
+        },
+        {
+          "averagePrecision": 0.013443538688213357,
+          "label": "/m/080hkjn",
+          "rocAuc": 0.6388312857031067,
+          "verifiedNegative": 3932,
+          "verifiedPositive": 26
+        },
+        {
+          "averagePrecision": 0.06833170763089035,
+          "label": "/m/09tvcd",
+          "rocAuc": 0.8149823477493381,
+          "verifiedNegative": 3914,
+          "verifiedPositive": 44
+        },
+        {
+          "averagePrecision": 0.0696273066231294,
+          "label": "/m/0bt9lr",
+          "rocAuc": 0.7521200155359917,
+          "verifiedNegative": 3862,
+          "verifiedPositive": 96
+        },
+        {
+          "averagePrecision": 0.1693401506909819,
+          "label": "/m/0fm3zh",
+          "rocAuc": 0.9056819208621865,
+          "verifiedNegative": 3927,
+          "verifiedPositive": 31
+        },
+        {
+          "averagePrecision": 0.39868194883143576,
+          "label": "/m/0jyfg",
+          "rocAuc": 0.9300285862785863,
+          "verifiedNegative": 3848,
+          "verifiedPositive": 110
+        },
+        {
+          "averagePrecision": 0.3948204588524478,
+          "label": "/m/0k4j",
+          "rocAuc": 0.9227419544280009,
+          "verifiedNegative": 3870,
+          "verifiedPositive": 88
+        },
+        {
+          "averagePrecision": 0.1124713198492809,
+          "label": "/m/0qmmr",
+          "rocAuc": 0.8424539355418593,
+          "verifiedNegative": 3894,
+          "verifiedPositive": 64
+        }
+      ],
+      "knownLabelPairs": 158320,
+      "macroAveragePrecision": 0.13742275588085295,
+      "macroConstantPriorAveragePrecision": 0.025641025641025647,
+      "macroRocAuc": 0.8057097198632969,
+      "verifiedClasses": 39
+    },
+    "heldParametersUpdated": false,
+    "heldRows": 3958,
+    "heldSourceDigest": "b34396d3ebce4aa3a666b25c156c685e3d1f10a264e1d5dd92987d313cac8ec8",
+    "modelDigest": "ec4bfa5f386dea9ff125ac9fad68bf8986515182ae8520b7543f240e5139469c",
+    "objectiveComplete": false,
+    "publicationAuthorized": false,
+    "schema": "asterion.control.native-feature-held-assessment/1",
+    "state": "held-assessed",
+    "successorActivated": false
+  },
+  "nativeModelDigest": "ec4bfa5f386dea9ff125ac9fad68bf8986515182ae8520b7543f240e5139469c",
+  "nativeOriginalCandidateWeightDigest": "609ee0659a908bbdc5a1e75db3a1ac58cf8891c6446998f178274dfe21318a0b",
+  "nativeSelectedLearnerFamily": "logistic",
+  "nativeSelectedRegularization": 0.1,
+  "nativeSelectionGroupDigestsSha256": "100ac81e06a59bb7d22c697bfce63c1090179633f287926e8f359ff3c9cf6588",
+  "objectDetectionEstablished": false,
+  "oldHeadClassCoverage": 585,
+  "originalAnnotations": {
+    "class-descriptions-boxable.csv": "1839e0e7e84130ae281f7f67413768601b031581c0c42e7fc17527b8e2a99aa9",
+    "validation-annotations-vrd.csv": "347d92ab753b4975f274732914e3fcd645942437dee496c2174f93dde570b82f",
+    "validation-images-with-rotation.csv": "ed93a0e121fe345effdfc7359b848dbc64a1ff6778c8c73563157cb500b33a17"
+  },
+  "originalFitFrequencyBaseline": {
+    "boxes": 3958,
+    "macroTop1": 0.02564102564102564,
+    "top1": 160,
+    "top3": 807
+  },
+  "originalFitSelectionOnly": true,
+  "originalFittedEncoderSha256": "2a6f509fa66a3b62e22fc0acbb26d2d75963411e6f73eb15cdeb6cd9916bf703",
+  "originalImageAttributionSha256": "fa0dd8909d6dff8899dc05a87b94b8c725835c11dbae1ce1b785736b1344ef14",
+  "packedEncoderSha256": "a1651f0574ee6cfca0c3a1a472051d0a56f55d96ad98768d07ee592a9337116b",
+  "priorJointTestPhotoCountExcluded": 226,
+  "profile": "expanded-relation-native",
+  "qualifiedAnnotatedExpandedRegionRanking": true,
+  "samplingPlanSha256": "faf0fffcff1c2aa2894f9c7776bb90f0ded28dc7c1086b23f3405e2fead0f5aa",
+  "schema": "asterion.control.owned-expanded-relation-region-head/1",
+  "selectedForResearchComparisonBeforeHeld": "owned-pooled-multinomial",
+  "selection": {
+    "boxes": 677,
+    "macroTop1": 0.13933704453441295,
+    "top1": 169,
+    "top3": 320
+  },
+  "selectionBoxes": 677,
+  "selectionChoices": [
+    {
+      "learnerFamily": "ridge",
+      "regularization": 0.0001,
+      "selection": {
+        "classes": [
+          {
+            "averagePrecision": 0.2952418606128853,
+            "label": "/m/014y4n",
+            "rocAuc": 0.8075780089153046,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.30008344363007267,
+            "label": "/m/017ftj",
+            "rocAuc": 0.9059233449477352,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.05466082689779641,
+            "label": "/m/0199g",
+            "rocAuc": 0.8083333333333333,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.03817026507932949,
+            "label": "/m/01b638",
+            "rocAuc": 0.8246656760772659,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.17630643816902816,
+            "label": "/m/01bl7v",
+            "rocAuc": 0.7286891679748823,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.1817615758913157,
+            "label": "/m/01mzpv",
+            "rocAuc": 0.7487048665620094,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.14280501283459823,
+            "label": "/m/01y9k5",
+            "rocAuc": 0.8566111308046792,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.06396828501820281,
+            "label": "/m/025rp__",
+            "rocAuc": 0.8339986693280107,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.0863795208622795,
+            "label": "/m/026t6",
+            "rocAuc": 0.86875,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.1294124352395029,
+            "label": "/m/02_n6y",
+            "rocAuc": 0.897228144989339,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.0538245449384267,
+            "label": "/m/02fq_6",
+            "rocAuc": 0.6991427247451344,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.07855959585051706,
+            "label": "/m/02p3w7d",
+            "rocAuc": 0.7417973286875726,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.2709974557489208,
+            "label": "/m/02p5f1q",
+            "rocAuc": 0.8657014877619581,
+            "verifiedNegative": 658,
+            "verifiedPositive": 19
+          },
+          {
+            "averagePrecision": 0.3485140702805465,
+            "label": "/m/02vqfm",
+            "rocAuc": 0.9024994613229907,
+            "verifiedNegative": 663,
+            "verifiedPositive": 14
+          },
+          {
+            "averagePrecision": 0.11056651508707648,
+            "label": "/m/02wbtzl",
+            "rocAuc": 0.8488095238095238,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.060437878486956295,
+            "label": "/m/0342h",
+            "rocAuc": 0.5547961075069509,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.13484105478212471,
+            "label": "/m/03bt1vf",
+            "rocAuc": 0.7402276295133438,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.31090100345245736,
+            "label": "/m/03fp41",
+            "rocAuc": 0.8400012761613068,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.04669077516703314,
+            "label": "/m/03m3pdh",
+            "rocAuc": 0.8717261904761905,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.07467062415013963,
+            "label": "/m/03nfch",
+            "rocAuc": 0.8045318045318045,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.11652822151224708,
+            "label": "/m/03p3bw",
+            "rocAuc": 0.8707280832095097,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.09400031927892258,
+            "label": "/m/03ssj5",
+            "rocAuc": 0.7704647676161919,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          },
+          {
+            "averagePrecision": 0.21853457369937448,
+            "label": "/m/04bcr3",
+            "rocAuc": 0.7536499215070643,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.3868445669360153,
+            "label": "/m/04dr76w",
+            "rocAuc": 0.8769230769230769,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.159111618579782,
+            "label": "/m/04yx4",
+            "rocAuc": 0.7561616954474097,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.22503252932628143,
+            "label": "/m/05r5c",
+            "rocAuc": 0.8862034239677744,
+            "verifiedNegative": 662,
+            "verifiedPositive": 15
+          },
+          {
+            "averagePrecision": 0.2270464376005481,
+            "label": "/m/05r655",
+            "rocAuc": 0.8271193092621664,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.23967381765969356,
+            "label": "/m/06k2mb",
+            "rocAuc": 0.9110249621785174,
+            "verifiedNegative": 661,
+            "verifiedPositive": 16
+          },
+          {
+            "averagePrecision": 0.022068121086314375,
+            "label": "/m/078n6m",
+            "rocAuc": 0.5444693572496263,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.30482702329288347,
+            "label": "/m/07clx",
+            "rocAuc": 0.9096369096369097,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.8237431425640902,
+            "label": "/m/07fbm7",
+            "rocAuc": 0.993746809596733,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.018647351154619216,
+            "label": "/m/07gql",
+            "rocAuc": 0.7184249628528975,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.17637571157495258,
+            "label": "/m/07y_7",
+            "rocAuc": 0.9803120356612184,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.036041813262225914,
+            "label": "/m/080hkjn",
+            "rocAuc": 0.6440582959641256,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.03459709096083323,
+            "label": "/m/09tvcd",
+            "rocAuc": 0.7827677977378577,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.030879407740248284,
+            "label": "/m/0bt9lr",
+            "rocAuc": 0.5797441364605543,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.20180692242412604,
+            "label": "/m/0fm3zh",
+            "rocAuc": 0.6994269171688526,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.5383150508674838,
+            "label": "/m/0jyfg",
+            "rocAuc": 0.9214725952014088,
+            "verifiedNegative": 649,
+            "verifiedPositive": 28
+          },
+          {
+            "averagePrecision": 0.07123529698905495,
+            "label": "/m/0k4j",
+            "rocAuc": 0.9202558635394457,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.046095673879314666,
+            "label": "/m/0qmmr",
+            "rocAuc": 0.7484257871064468,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          }
+        ],
+        "knownLabelPairs": 27080,
+        "macroAveragePrecision": 0.17325494681420556,
+        "macroConstantPriorAveragePrecision": 0.025000000000000005,
+        "macroRocAuc": 0.806118314643428,
+        "verifiedClasses": 40
+      }
+    },
+    {
+      "learnerFamily": "ridge",
+      "regularization": 0.001,
+      "selection": {
+        "classes": [
+          {
+            "averagePrecision": 0.2951606313237967,
+            "label": "/m/014y4n",
+            "rocAuc": 0.8053491827637445,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.3050580010213555,
+            "label": "/m/017ftj",
+            "rocAuc": 0.9058507549361208,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.05459897341444481,
+            "label": "/m/0199g",
+            "rocAuc": 0.8074404761904762,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.03818072004084632,
+            "label": "/m/01b638",
+            "rocAuc": 0.8242942050520059,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.17600569381255632,
+            "label": "/m/01bl7v",
+            "rocAuc": 0.7294348508634223,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.18282073604035917,
+            "label": "/m/01mzpv",
+            "rocAuc": 0.7498822605965463,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.1429328205860864,
+            "label": "/m/01y9k5",
+            "rocAuc": 0.8566702115089212,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.0664944217084543,
+            "label": "/m/025rp__",
+            "rocAuc": 0.83416500332668,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.08623001270220795,
+            "label": "/m/026t6",
+            "rocAuc": 0.8669642857142857,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.12894678773720933,
+            "label": "/m/02_n6y",
+            "rocAuc": 0.8974413646055437,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.05370067617960048,
+            "label": "/m/02fq_6",
+            "rocAuc": 0.6990268767377201,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.07830224788070925,
+            "label": "/m/02p3w7d",
+            "rocAuc": 0.7413617886178862,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.2723775459283129,
+            "label": "/m/02p5f1q",
+            "rocAuc": 0.8663413853783395,
+            "verifiedNegative": 658,
+            "verifiedPositive": 19
+          },
+          {
+            "averagePrecision": 0.34844863111902,
+            "label": "/m/02vqfm",
+            "rocAuc": 0.9023917259211377,
+            "verifiedNegative": 663,
+            "verifiedPositive": 14
+          },
+          {
+            "averagePrecision": 0.110786748107821,
+            "label": "/m/02wbtzl",
+            "rocAuc": 0.8491071428571428,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.05997745816806519,
+            "label": "/m/0342h",
+            "rocAuc": 0.5544485634847081,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.13494046060769757,
+            "label": "/m/03bt1vf",
+            "rocAuc": 0.740502354788069,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.3066371745766393,
+            "label": "/m/03fp41",
+            "rocAuc": 0.83961842776927,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.046577030812324935,
+            "label": "/m/03m3pdh",
+            "rocAuc": 0.8711309523809524,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.07033509456645591,
+            "label": "/m/03nfch",
+            "rocAuc": 0.8041223041223041,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.1165695792880259,
+            "label": "/m/03p3bw",
+            "rocAuc": 0.8722139673105498,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.09112091069636986,
+            "label": "/m/03ssj5",
+            "rocAuc": 0.7697151424287856,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          },
+          {
+            "averagePrecision": 0.21935175075083982,
+            "label": "/m/04bcr3",
+            "rocAuc": 0.7547095761381476,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.3887434495707011,
+            "label": "/m/04dr76w",
+            "rocAuc": 0.8770800627943485,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.15993106572734592,
+            "label": "/m/04yx4",
+            "rocAuc": 0.7575353218210361,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.22595413685977322,
+            "label": "/m/05r5c",
+            "rocAuc": 0.8868076535750252,
+            "verifiedNegative": 662,
+            "verifiedPositive": 15
+          },
+          {
+            "averagePrecision": 0.22747040504710755,
+            "label": "/m/05r655",
+            "rocAuc": 0.8281004709576139,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.24874996154732532,
+            "label": "/m/06k2mb",
+            "rocAuc": 0.911214069591528,
+            "verifiedNegative": 661,
+            "verifiedPositive": 16
+          },
+          {
+            "averagePrecision": 0.021808217513523923,
+            "label": "/m/078n6m",
+            "rocAuc": 0.5452167414050823,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.3048928708163581,
+            "label": "/m/07clx",
+            "rocAuc": 0.9097734097734098,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.8176667536752014,
+            "label": "/m/07fbm7",
+            "rocAuc": 0.993746809596733,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.018143131712240336,
+            "label": "/m/07gql",
+            "rocAuc": 0.7165676077265973,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.1714985994397759,
+            "label": "/m/07y_7",
+            "rocAuc": 0.9806835066864784,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.03630909313774017,
+            "label": "/m/080hkjn",
+            "rocAuc": 0.6438714499252616,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.03462222512803794,
+            "label": "/m/09tvcd",
+            "rocAuc": 0.7840984697272122,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.031041992414048515,
+            "label": "/m/0bt9lr",
+            "rocAuc": 0.5825159914712154,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.2020752809744714,
+            "label": "/m/0fm3zh",
+            "rocAuc": 0.7006676119579346,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.5382467989741825,
+            "label": "/m/0jyfg",
+            "rocAuc": 0.9213625357693155,
+            "verifiedNegative": 649,
+            "verifiedPositive": 28
+          },
+          {
+            "averagePrecision": 0.07248474293493579,
+            "label": "/m/0k4j",
+            "rocAuc": 0.9213219616204691,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.04638146809545132,
+            "label": "/m/0qmmr",
+            "rocAuc": 0.7494752623688156,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          }
+        ],
+        "knownLabelPairs": 27080,
+        "macroAveragePrecision": 0.1732893575159355,
+        "macroConstantPriorAveragePrecision": 0.025000000000000005,
+        "macroRocAuc": 0.806305543506521,
+        "verifiedClasses": 40
+      }
+    },
+    {
+      "learnerFamily": "ridge",
+      "regularization": 0.01,
+      "selection": {
+        "classes": [
+          {
+            "averagePrecision": 0.30148381492721116,
+            "label": "/m/014y4n",
+            "rocAuc": 0.7845468053491828,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.312529143993339,
+            "label": "/m/017ftj",
+            "rocAuc": 0.9061411149825784,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.05111497211497212,
+            "label": "/m/0199g",
+            "rocAuc": 0.8,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.03844144464648062,
+            "label": "/m/01b638",
+            "rocAuc": 0.8283803863298663,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.1756536511777745,
+            "label": "/m/01bl7v",
+            "rocAuc": 0.7362244897959184,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.2023081028907162,
+            "label": "/m/01mzpv",
+            "rocAuc": 0.7600863422291994,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.1481220955559888,
+            "label": "/m/01y9k5",
+            "rocAuc": 0.8540706605222734,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.06569098897433516,
+            "label": "/m/025rp__",
+            "rocAuc": 0.8344976713240186,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.07485577325687867,
+            "label": "/m/026t6",
+            "rocAuc": 0.8574404761904761,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.1431386856024612,
+            "label": "/m/02_n6y",
+            "rocAuc": 0.9006396588486141,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.056796043065121926,
+            "label": "/m/02fq_6",
+            "rocAuc": 0.694740500463392,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.08022983937627223,
+            "label": "/m/02p3w7d",
+            "rocAuc": 0.7431039488966318,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.2859434163396562,
+            "label": "/m/02p5f1q",
+            "rocAuc": 0.8708206686930091,
+            "verifiedNegative": 658,
+            "verifiedPositive": 19
+          },
+          {
+            "averagePrecision": 0.349786283040045,
+            "label": "/m/02vqfm",
+            "rocAuc": 0.9024994613229907,
+            "verifiedNegative": 663,
+            "verifiedPositive": 14
+          },
+          {
+            "averagePrecision": 0.11436498731766193,
+            "label": "/m/02wbtzl",
+            "rocAuc": 0.85625,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.05974013028842527,
+            "label": "/m/0342h",
+            "rocAuc": 0.5571130676552364,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.13565175486091724,
+            "label": "/m/03bt1vf",
+            "rocAuc": 0.7414050235478807,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.31008646980494337,
+            "label": "/m/03fp41",
+            "rocAuc": 0.838214650331802,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.045402127112653436,
+            "label": "/m/03m3pdh",
+            "rocAuc": 0.8666666666666667,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.07164646508330558,
+            "label": "/m/03nfch",
+            "rocAuc": 0.8093093093093093,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.12512005983309715,
+            "label": "/m/03p3bw",
+            "rocAuc": 0.8774145616641902,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.09629511938012117,
+            "label": "/m/03ssj5",
+            "rocAuc": 0.7694152923538231,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          },
+          {
+            "averagePrecision": 0.23082329367833557,
+            "label": "/m/04bcr3",
+            "rocAuc": 0.7605572998430141,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.394701904749854,
+            "label": "/m/04dr76w",
+            "rocAuc": 0.8777472527472527,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.16903847308002792,
+            "label": "/m/04yx4",
+            "rocAuc": 0.7673861852433281,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.24449232070673207,
+            "label": "/m/05r5c",
+            "rocAuc": 0.8895266868076536,
+            "verifiedNegative": 662,
+            "verifiedPositive": 15
+          },
+          {
+            "averagePrecision": 0.23815405870776982,
+            "label": "/m/05r655",
+            "rocAuc": 0.8339089481946624,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.252119040514518,
+            "label": "/m/06k2mb",
+            "rocAuc": 0.9105521936459909,
+            "verifiedNegative": 661,
+            "verifiedPositive": 16
+          },
+          {
+            "averagePrecision": 0.022138015526119346,
+            "label": "/m/078n6m",
+            "rocAuc": 0.5521300448430493,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.31651997549242156,
+            "label": "/m/07clx",
+            "rocAuc": 0.9133224133224134,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.8168717262168674,
+            "label": "/m/07fbm7",
+            "rocAuc": 0.9936830015313936,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.016530107319581003,
+            "label": "/m/07gql",
+            "rocAuc": 0.6972511144130757,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.1576086956521739,
+            "label": "/m/07y_7",
+            "rocAuc": 0.9795690936106983,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.03317616848536659,
+            "label": "/m/080hkjn",
+            "rocAuc": 0.6367713004484304,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.0330999336472138,
+            "label": "/m/09tvcd",
+            "rocAuc": 0.7854291417165669,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.028896647070615095,
+            "label": "/m/0bt9lr",
+            "rocAuc": 0.6059701492537314,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.2027463668342798,
+            "label": "/m/0fm3zh",
+            "rocAuc": 0.7122474299893655,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.5475569695197308,
+            "label": "/m/0jyfg",
+            "rocAuc": 0.9215276249174554,
+            "verifiedNegative": 649,
+            "verifiedPositive": 28
+          },
+          {
+            "averagePrecision": 0.07876045663960572,
+            "label": "/m/0k4j",
+            "rocAuc": 0.9279317697228145,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.046518157298847514,
+            "label": "/m/0qmmr",
+            "rocAuc": 0.7571214392803598,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          }
+        ],
+        "knownLabelPairs": 27080,
+        "macroAveragePrecision": 0.17685384199456095,
+        "macroConstantPriorAveragePrecision": 0.025000000000000005,
+        "macroRocAuc": 0.8077903461502076,
+        "verifiedClasses": 40
+      }
+    },
+    {
+      "learnerFamily": "ridge",
+      "regularization": 0.1,
+      "selection": {
+        "classes": [
+          {
+            "averagePrecision": 0.1502592954990215,
+            "label": "/m/014y4n",
+            "rocAuc": 0.7069093610698366,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.33831125967759434,
+            "label": "/m/017ftj",
+            "rocAuc": 0.9079558652729385,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.044927075250848804,
+            "label": "/m/0199g",
+            "rocAuc": 0.8047619047619048,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.03785014005602241,
+            "label": "/m/01b638",
+            "rocAuc": 0.8543833580980683,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.1775996445858975,
+            "label": "/m/01bl7v",
+            "rocAuc": 0.750392464678179,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.21926590516855984,
+            "label": "/m/01mzpv",
+            "rocAuc": 0.7790423861852434,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.14598777713069852,
+            "label": "/m/01y9k5",
+            "rocAuc": 0.8375280633345149,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.07086475689690577,
+            "label": "/m/025rp__",
+            "rocAuc": 0.8286759813705922,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.07133442781085944,
+            "label": "/m/026t6",
+            "rocAuc": 0.8336309523809524,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.13670325641539657,
+            "label": "/m/02_n6y",
+            "rocAuc": 0.9059701492537313,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.052865626564110035,
+            "label": "/m/02fq_6",
+            "rocAuc": 0.692191844300278,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.07260732219574488,
+            "label": "/m/02p3w7d",
+            "rocAuc": 0.734102787456446,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.25373590825061865,
+            "label": "/m/02p5f1q",
+            "rocAuc": 0.88865781474964,
+            "verifiedNegative": 658,
+            "verifiedPositive": 19
+          },
+          {
+            "averagePrecision": 0.34281621787191635,
+            "label": "/m/02vqfm",
+            "rocAuc": 0.9019607843137255,
+            "verifiedNegative": 663,
+            "verifiedPositive": 14
+          },
+          {
+            "averagePrecision": 0.1260979897009309,
+            "label": "/m/02wbtzl",
+            "rocAuc": 0.8800595238095238,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.0680331724532717,
+            "label": "/m/0342h",
+            "rocAuc": 0.5758804448563485,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.14348611943539377,
+            "label": "/m/03bt1vf",
+            "rocAuc": 0.7487441130298274,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.30136562228646085,
+            "label": "/m/03fp41",
+            "rocAuc": 0.8340033180193976,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.04639380920939175,
+            "label": "/m/03m3pdh",
+            "rocAuc": 0.8514880952380952,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.0669597838602417,
+            "label": "/m/03nfch",
+            "rocAuc": 0.8054873054873055,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.31007667031763414,
+            "label": "/m/03p3bw",
+            "rocAuc": 0.8930163447251115,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.1931442689831276,
+            "label": "/m/03ssj5",
+            "rocAuc": 0.7697151424287856,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          },
+          {
+            "averagePrecision": 0.24991968303630788,
+            "label": "/m/04bcr3",
+            "rocAuc": 0.7761773940345369,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.4201840115625092,
+            "label": "/m/04dr76w",
+            "rocAuc": 0.878061224489796,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.17650862102728904,
+            "label": "/m/04yx4",
+            "rocAuc": 0.7766875981161695,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.24989133213865863,
+            "label": "/m/05r5c",
+            "rocAuc": 0.8963746223564955,
+            "verifiedNegative": 662,
+            "verifiedPositive": 15
+          },
+          {
+            "averagePrecision": 0.23584449505570443,
+            "label": "/m/05r655",
+            "rocAuc": 0.8546703296703296,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.23859361068357704,
+            "label": "/m/06k2mb",
+            "rocAuc": 0.8997730711043873,
+            "verifiedNegative": 661,
+            "verifiedPositive": 16
+          },
+          {
+            "averagePrecision": 0.021942789081204946,
+            "label": "/m/078n6m",
+            "rocAuc": 0.6076233183856502,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.3773605260582524,
+            "label": "/m/07clx",
+            "rocAuc": 0.9256074256074256,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.7754749692833185,
+            "label": "/m/07fbm7",
+            "rocAuc": 0.9927896886166412,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.014454569913464372,
+            "label": "/m/07gql",
+            "rocAuc": 0.6760772659732541,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.10804079696394688,
+            "label": "/m/07y_7",
+            "rocAuc": 0.9632243684992571,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.02486013255496467,
+            "label": "/m/080hkjn",
+            "rocAuc": 0.6132286995515696,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.031033958402409106,
+            "label": "/m/09tvcd",
+            "rocAuc": 0.7812707917498337,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.0282534375409772,
+            "label": "/m/0bt9lr",
+            "rocAuc": 0.6443496801705757,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.1909691338581814,
+            "label": "/m/0fm3zh",
+            "rocAuc": 0.7488774666194021,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.5812898238281696,
+            "label": "/m/0jyfg",
+            "rocAuc": 0.9215826546335021,
+            "verifiedNegative": 649,
+            "verifiedPositive": 28
+          },
+          {
+            "averagePrecision": 0.11358516409536011,
+            "label": "/m/0k4j",
+            "rocAuc": 0.9443496801705757,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.05232175813759368,
+            "label": "/m/0qmmr",
+            "rocAuc": 0.7818590704647677,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          }
+        ],
+        "knownLabelPairs": 27080,
+        "macroAveragePrecision": 0.18153037157106341,
+        "macroConstantPriorAveragePrecision": 0.025000000000000005,
+        "macroRocAuc": 0.8116785588758655,
+        "verifiedClasses": 40
+      }
+    },
+    {
+      "learnerFamily": "ridge",
+      "regularization": 1.0,
+      "selection": {
+        "classes": [
+          {
+            "averagePrecision": 0.1424108387879981,
+            "label": "/m/014y4n",
+            "rocAuc": 0.6318722139673105,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.36067794090683714,
+            "label": "/m/017ftj",
+            "rocAuc": 0.9081010452961672,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.05467638053003907,
+            "label": "/m/0199g",
+            "rocAuc": 0.8264880952380952,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.040773809523809525,
+            "label": "/m/01b638",
+            "rocAuc": 0.8647845468053492,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.17230025322648682,
+            "label": "/m/01bl7v",
+            "rocAuc": 0.7572998430141288,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.23623746387721964,
+            "label": "/m/01mzpv",
+            "rocAuc": 0.7856357927786499,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.13914134436537107,
+            "label": "/m/01y9k5",
+            "rocAuc": 0.8324471227697035,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.0746812915310812,
+            "label": "/m/025rp__",
+            "rocAuc": 0.8359946773120426,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.06158788114540327,
+            "label": "/m/026t6",
+            "rocAuc": 0.8193452380952381,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.10418749499195631,
+            "label": "/m/02_n6y",
+            "rocAuc": 0.9017057569296375,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.07813392455301488,
+            "label": "/m/02fq_6",
+            "rocAuc": 0.7387627432808156,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.05685811641422851,
+            "label": "/m/02p3w7d",
+            "rocAuc": 0.6906939605110337,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.24067783584232172,
+            "label": "/m/02p5f1q",
+            "rocAuc": 0.9083346664533675,
+            "verifiedNegative": 658,
+            "verifiedPositive": 19
+          },
+          {
+            "averagePrecision": 0.3340162983395732,
+            "label": "/m/02vqfm",
+            "rocAuc": 0.9258780435251024,
+            "verifiedNegative": 663,
+            "verifiedPositive": 14
+          },
+          {
+            "averagePrecision": 0.12014219162842442,
+            "label": "/m/02wbtzl",
+            "rocAuc": 0.8985119047619048,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.0665696250724294,
+            "label": "/m/0342h",
+            "rocAuc": 0.5911723818350324,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.15469059187721634,
+            "label": "/m/03bt1vf",
+            "rocAuc": 0.7649136577708007,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.31010516372179786,
+            "label": "/m/03fp41",
+            "rocAuc": 0.8366194486983155,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.04343061137498478,
+            "label": "/m/03m3pdh",
+            "rocAuc": 0.8488095238095238,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.08102420816385493,
+            "label": "/m/03nfch",
+            "rocAuc": 0.8048048048048048,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.2964736864193386,
+            "label": "/m/03p3bw",
+            "rocAuc": 0.8978454680534919,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.19744548876255796,
+            "label": "/m/03ssj5",
+            "rocAuc": 0.7667166416791604,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          },
+          {
+            "averagePrecision": 0.24790593267703856,
+            "label": "/m/04bcr3",
+            "rocAuc": 0.790149136577708,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.381185974305935,
+            "label": "/m/04dr76w",
+            "rocAuc": 0.8688383045525903,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.1765172554064768,
+            "label": "/m/04yx4",
+            "rocAuc": 0.7571428571428571,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.22994708652568274,
+            "label": "/m/05r5c",
+            "rocAuc": 0.9026183282980866,
+            "verifiedNegative": 662,
+            "verifiedPositive": 15
+          },
+          {
+            "averagePrecision": 0.25039700463531006,
+            "label": "/m/05r655",
+            "rocAuc": 0.8800627943485086,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.20587792981542483,
+            "label": "/m/06k2mb",
+            "rocAuc": 0.888142965204236,
+            "verifiedNegative": 661,
+            "verifiedPositive": 16
+          },
+          {
+            "averagePrecision": 0.027755486301100238,
+            "label": "/m/078n6m",
+            "rocAuc": 0.702354260089686,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.38752384566338055,
+            "label": "/m/07clx",
+            "rocAuc": 0.9423969423969424,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.7761242102360634,
+            "label": "/m/07fbm7",
+            "rocAuc": 0.9924706482899438,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.015070748107030248,
+            "label": "/m/07gql",
+            "rocAuc": 0.6760772659732541,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.11975267379679146,
+            "label": "/m/07y_7",
+            "rocAuc": 0.9401931649331352,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.0182162722581787,
+            "label": "/m/080hkjn",
+            "rocAuc": 0.5519431988041853,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.026957436647614623,
+            "label": "/m/09tvcd",
+            "rocAuc": 0.7458416500332667,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.03316893394764806,
+            "label": "/m/0bt9lr",
+            "rocAuc": 0.6763326226012794,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.18931891784002094,
+            "label": "/m/0fm3zh",
+            "rocAuc": 0.7691421481744063,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.5882266404600162,
+            "label": "/m/0jyfg",
+            "rocAuc": 0.9186660796830288,
+            "verifiedNegative": 649,
+            "verifiedPositive": 28
+          },
+          {
+            "averagePrecision": 0.1930770602395316,
+            "label": "/m/0k4j",
+            "rocAuc": 0.9507462686567164,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.044673487726669556,
+            "label": "/m/0qmmr",
+            "rocAuc": 0.7515742128935532,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          }
+        ],
+        "knownLabelPairs": 27080,
+        "macroAveragePrecision": 0.18194848344114642,
+        "macroConstantPriorAveragePrecision": 0.025000000000000005,
+        "macroRocAuc": 0.8135357606510765,
+        "verifiedClasses": 40
+      }
+    },
+    {
+      "learnerFamily": "logistic",
+      "regularization": 0.0001,
+      "selection": {
+        "classes": [
+          {
+            "averagePrecision": 0.06099110855194281,
+            "label": "/m/014y4n",
+            "rocAuc": 0.7210252600297177,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.2504121105852733,
+            "label": "/m/017ftj",
+            "rocAuc": 0.8837108013937283,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.030906513120722234,
+            "label": "/m/0199g",
+            "rocAuc": 0.7550595238095238,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.02537527982605538,
+            "label": "/m/01b638",
+            "rocAuc": 0.8458395245170877,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.1774678950132671,
+            "label": "/m/01bl7v",
+            "rocAuc": 0.7396389324960754,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.15866187318545963,
+            "label": "/m/01mzpv",
+            "rocAuc": 0.7360675039246468,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.1387820536922567,
+            "label": "/m/01y9k5",
+            "rocAuc": 0.8522982393950136,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.05516994772849701,
+            "label": "/m/025rp__",
+            "rocAuc": 0.85395874916833,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.057220512890174845,
+            "label": "/m/026t6",
+            "rocAuc": 0.8705357142857143,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.13122060702573224,
+            "label": "/m/02_n6y",
+            "rocAuc": 0.9183368869936034,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.07733939751034989,
+            "label": "/m/02fq_6",
+            "rocAuc": 0.7430491195551436,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.0530456560225573,
+            "label": "/m/02p3w7d",
+            "rocAuc": 0.6518583042973287,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.20919603532095066,
+            "label": "/m/02p5f1q",
+            "rocAuc": 0.8693009118541033,
+            "verifiedNegative": 658,
+            "verifiedPositive": 19
+          },
+          {
+            "averagePrecision": 0.3007098988820953,
+            "label": "/m/02vqfm",
+            "rocAuc": 0.91413488472312,
+            "verifiedNegative": 663,
+            "verifiedPositive": 14
+          },
+          {
+            "averagePrecision": 0.06992165242165242,
+            "label": "/m/02wbtzl",
+            "rocAuc": 0.8422619047619048,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.05227576621488568,
+            "label": "/m/0342h",
+            "rocAuc": 0.5691612604263206,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.15116271765110303,
+            "label": "/m/03bt1vf",
+            "rocAuc": 0.7555729984301413,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.2398435382427313,
+            "label": "/m/03fp41",
+            "rocAuc": 0.7785541092394078,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.04295642032201172,
+            "label": "/m/03m3pdh",
+            "rocAuc": 0.868452380952381,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.044762493817911725,
+            "label": "/m/03nfch",
+            "rocAuc": 0.7841932841932842,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.10273917259211376,
+            "label": "/m/03p3bw",
+            "rocAuc": 0.9045319465081724,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.12287421240255886,
+            "label": "/m/03ssj5",
+            "rocAuc": 0.7353823088455772,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          },
+          {
+            "averagePrecision": 0.20800661284268035,
+            "label": "/m/04bcr3",
+            "rocAuc": 0.7543171114599686,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.3089386403795819,
+            "label": "/m/04dr76w",
+            "rocAuc": 0.85,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.1601517859437409,
+            "label": "/m/04yx4",
+            "rocAuc": 0.7664050235478806,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.15746959507514155,
+            "label": "/m/05r5c",
+            "rocAuc": 0.8341389728096676,
+            "verifiedNegative": 662,
+            "verifiedPositive": 15
+          },
+          {
+            "averagePrecision": 0.2148330759099828,
+            "label": "/m/05r655",
+            "rocAuc": 0.8169937205651492,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.17606177066827747,
+            "label": "/m/06k2mb",
+            "rocAuc": 0.8697049924357034,
+            "verifiedNegative": 661,
+            "verifiedPositive": 16
+          },
+          {
+            "averagePrecision": 0.030743218625412617,
+            "label": "/m/078n6m",
+            "rocAuc": 0.5721225710014948,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.2449212997315756,
+            "label": "/m/07clx",
+            "rocAuc": 0.9253344253344253,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.8269723827743871,
+            "label": "/m/07fbm7",
+            "rocAuc": 0.9903011740684022,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.04172417427228464,
+            "label": "/m/07gql",
+            "rocAuc": 0.7942050520059435,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.11601731601731602,
+            "label": "/m/07y_7",
+            "rocAuc": 0.9725111441307578,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.018799801469688363,
+            "label": "/m/080hkjn",
+            "rocAuc": 0.5913677130044843,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.030921681352608272,
+            "label": "/m/09tvcd",
+            "rocAuc": 0.7811044577511643,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.0390330013194238,
+            "label": "/m/0bt9lr",
+            "rocAuc": 0.6878464818763326,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.1939389202021401,
+            "label": "/m/0fm3zh",
+            "rocAuc": 0.7226456339359565,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.5285046031264473,
+            "label": "/m/0jyfg",
+            "rocAuc": 0.924058991855602,
+            "verifiedNegative": 649,
+            "verifiedPositive": 28
+          },
+          {
+            "averagePrecision": 0.07082801347076675,
+            "label": "/m/0k4j",
+            "rocAuc": 0.9187633262260128,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.09167565239356995,
+            "label": "/m/0qmmr",
+            "rocAuc": 0.7697151424287856,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          }
+        ],
+        "knownLabelPairs": 27080,
+        "macroAveragePrecision": 0.15031441021488318,
+        "macroConstantPriorAveragePrecision": 0.025000000000000005,
+        "macroRocAuc": 0.8033615121059515,
+        "verifiedClasses": 40
+      }
+    },
+    {
+      "learnerFamily": "logistic",
+      "regularization": 0.001,
+      "selection": {
+        "classes": [
+          {
+            "averagePrecision": 0.12225885695066882,
+            "label": "/m/014y4n",
+            "rocAuc": 0.6898216939078752,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.27858125900761516,
+            "label": "/m/017ftj",
+            "rocAuc": 0.912746806039489,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.029659523641559573,
+            "label": "/m/0199g",
+            "rocAuc": 0.7443452380952381,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.03546928059861331,
+            "label": "/m/01b638",
+            "rocAuc": 0.8655274888558693,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.18407002397117922,
+            "label": "/m/01bl7v",
+            "rocAuc": 0.7450156985871271,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.17262232211877343,
+            "label": "/m/01mzpv",
+            "rocAuc": 0.7533359497645212,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.14166334566240243,
+            "label": "/m/01y9k5",
+            "rocAuc": 0.8464492496750561,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.05337734318154258,
+            "label": "/m/025rp__",
+            "rocAuc": 0.8325016633399867,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.05670971082363488,
+            "label": "/m/026t6",
+            "rocAuc": 0.8482142857142857,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.1191312923667352,
+            "label": "/m/02_n6y",
+            "rocAuc": 0.9085287846481876,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.0735043173582011,
+            "label": "/m/02fq_6",
+            "rocAuc": 0.722775718257646,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.05611205765354026,
+            "label": "/m/02p3w7d",
+            "rocAuc": 0.6684814169570267,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.23272091206233433,
+            "label": "/m/02p5f1q",
+            "rocAuc": 0.8816989281714925,
+            "verifiedNegative": 658,
+            "verifiedPositive": 19
+          },
+          {
+            "averagePrecision": 0.32084809067583997,
+            "label": "/m/02vqfm",
+            "rocAuc": 0.9215686274509803,
+            "verifiedNegative": 663,
+            "verifiedPositive": 14
+          },
+          {
+            "averagePrecision": 0.09028177079112985,
+            "label": "/m/02wbtzl",
+            "rocAuc": 0.8544642857142857,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.06393319471725012,
+            "label": "/m/0342h",
+            "rocAuc": 0.5801668211306765,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.15062611677241167,
+            "label": "/m/03bt1vf",
+            "rocAuc": 0.7583987441130299,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.24988204917268286,
+            "label": "/m/03fp41",
+            "rocAuc": 0.7964203675344563,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.03905177468507591,
+            "label": "/m/03m3pdh",
+            "rocAuc": 0.8672619047619048,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.058213146167676595,
+            "label": "/m/03nfch",
+            "rocAuc": 0.7922467922467923,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.12155846517548645,
+            "label": "/m/03p3bw",
+            "rocAuc": 0.9201337295690936,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.18722547717259355,
+            "label": "/m/03ssj5",
+            "rocAuc": 0.7509745127436281,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          },
+          {
+            "averagePrecision": 0.2337233056995737,
+            "label": "/m/04bcr3",
+            "rocAuc": 0.7652668759811617,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.3193341705966149,
+            "label": "/m/04dr76w",
+            "rocAuc": 0.8579277864992151,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.1670764656682868,
+            "label": "/m/04yx4",
+            "rocAuc": 0.779945054945055,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.19416236519496125,
+            "label": "/m/05r5c",
+            "rocAuc": 0.8633434038267875,
+            "verifiedNegative": 662,
+            "verifiedPositive": 15
+          },
+          {
+            "averagePrecision": 0.24748658706648882,
+            "label": "/m/05r655",
+            "rocAuc": 0.8364992150706436,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.20468882044794773,
+            "label": "/m/06k2mb",
+            "rocAuc": 0.882375189107413,
+            "verifiedNegative": 661,
+            "verifiedPositive": 16
+          },
+          {
+            "averagePrecision": 0.027311345969406972,
+            "label": "/m/078n6m",
+            "rocAuc": 0.5801569506726457,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.29822683180409043,
+            "label": "/m/07clx",
+            "rocAuc": 0.9413049413049414,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.839008915601405,
+            "label": "/m/07fbm7",
+            "rocAuc": 0.9915773353751914,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.026580400260420373,
+            "label": "/m/07gql",
+            "rocAuc": 0.762630014858841,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.12633861236802413,
+            "label": "/m/07y_7",
+            "rocAuc": 0.962481426448737,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.01609403910131469,
+            "label": "/m/080hkjn",
+            "rocAuc": 0.5571748878923767,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.02910620424423665,
+            "label": "/m/09tvcd",
+            "rocAuc": 0.7666333998669328,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.03349783546009295,
+            "label": "/m/0bt9lr",
+            "rocAuc": 0.7189765458422175,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.19245941940498085,
+            "label": "/m/0fm3zh",
+            "rocAuc": 0.7376521328134231,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.5476431965303956,
+            "label": "/m/0jyfg",
+            "rocAuc": 0.9258199427690953,
+            "verifiedNegative": 649,
+            "verifiedPositive": 28
+          },
+          {
+            "averagePrecision": 0.14852030933519866,
+            "label": "/m/0k4j",
+            "rocAuc": 0.95863539445629,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.0627681521521273,
+            "label": "/m/0qmmr",
+            "rocAuc": 0.7391304347826086,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          }
+        ],
+        "knownLabelPairs": 27080,
+        "macroAveragePrecision": 0.16378818269081283,
+        "macroConstantPriorAveragePrecision": 0.025000000000000005,
+        "macroRocAuc": 0.8072152409948055,
+        "verifiedClasses": 40
+      }
+    },
+    {
+      "learnerFamily": "logistic",
+      "regularization": 0.01,
+      "selection": {
+        "classes": [
+          {
+            "averagePrecision": 0.2119308469639957,
+            "label": "/m/014y4n",
+            "rocAuc": 0.6411589895988113,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.35032397985371483,
+            "label": "/m/017ftj",
+            "rocAuc": 0.9129645760743321,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.042102567778901784,
+            "label": "/m/0199g",
+            "rocAuc": 0.7785714285714286,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.037472296989662,
+            "label": "/m/01b638",
+            "rocAuc": 0.861441307578009,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.17039853699665797,
+            "label": "/m/01bl7v",
+            "rocAuc": 0.7539638932496076,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.18863871130030715,
+            "label": "/m/01mzpv",
+            "rocAuc": 0.7813971742543171,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.14069233710499307,
+            "label": "/m/01y9k5",
+            "rocAuc": 0.8390050809405648,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.06757422562220951,
+            "label": "/m/025rp__",
+            "rocAuc": 0.845309381237525,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.06066406122504452,
+            "label": "/m/026t6",
+            "rocAuc": 0.83125,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.11496201320089915,
+            "label": "/m/02_n6y",
+            "rocAuc": 0.9031982942430704,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.057160415151223214,
+            "label": "/m/02fq_6",
+            "rocAuc": 0.7511584800741428,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.06056505913535283,
+            "label": "/m/02p3w7d",
+            "rocAuc": 0.6816927990708479,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.24349189486856518,
+            "label": "/m/02p5f1q",
+            "rocAuc": 0.8968165093585027,
+            "verifiedNegative": 658,
+            "verifiedPositive": 19
+          },
+          {
+            "averagePrecision": 0.27619487378623586,
+            "label": "/m/02vqfm",
+            "rocAuc": 0.9308338720103426,
+            "verifiedNegative": 663,
+            "verifiedPositive": 14
+          },
+          {
+            "averagePrecision": 0.10132144811947769,
+            "label": "/m/02wbtzl",
+            "rocAuc": 0.8872023809523809,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.06106492307416501,
+            "label": "/m/0342h",
+            "rocAuc": 0.5881603336422614,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.15786809032596552,
+            "label": "/m/03bt1vf",
+            "rocAuc": 0.7660910518053375,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.2767662751007243,
+            "label": "/m/03fp41",
+            "rocAuc": 0.8063744257274119,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.038026866617092175,
+            "label": "/m/03m3pdh",
+            "rocAuc": 0.8592261904761904,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.0810726742465655,
+            "label": "/m/03nfch",
+            "rocAuc": 0.800982800982801,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.30280341485925244,
+            "label": "/m/03p3bw",
+            "rocAuc": 0.9108469539375929,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.21724994783470714,
+            "label": "/m/03ssj5",
+            "rocAuc": 0.7703148425787106,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          },
+          {
+            "averagePrecision": 0.255306152039852,
+            "label": "/m/04bcr3",
+            "rocAuc": 0.7883045525902669,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.37785322805812843,
+            "label": "/m/04dr76w",
+            "rocAuc": 0.8671114599686028,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.16580476416139336,
+            "label": "/m/04yx4",
+            "rocAuc": 0.77723704866562,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.20937628146476658,
+            "label": "/m/05r5c",
+            "rocAuc": 0.8996978851963746,
+            "verifiedNegative": 662,
+            "verifiedPositive": 15
+          },
+          {
+            "averagePrecision": 0.25346452346677895,
+            "label": "/m/05r655",
+            "rocAuc": 0.868563579277865,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.2187445579610894,
+            "label": "/m/06k2mb",
+            "rocAuc": 0.8884266263237519,
+            "verifiedNegative": 661,
+            "verifiedPositive": 16
+          },
+          {
+            "averagePrecision": 0.02913626817249878,
+            "label": "/m/078n6m",
+            "rocAuc": 0.6631165919282511,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.3298189813830213,
+            "label": "/m/07clx",
+            "rocAuc": 0.9488124488124489,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.8491697745567715,
+            "label": "/m/07fbm7",
+            "rocAuc": 0.9938744257274119,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.0165097141112006,
+            "label": "/m/07gql",
+            "rocAuc": 0.7065378900445766,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.19597104305639781,
+            "label": "/m/07y_7",
+            "rocAuc": 0.9517087667161961,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.01707094357140068,
+            "label": "/m/080hkjn",
+            "rocAuc": 0.5506352765321375,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.02687300897921778,
+            "label": "/m/09tvcd",
+            "rocAuc": 0.7400199600798403,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.031738882299035445,
+            "label": "/m/0bt9lr",
+            "rocAuc": 0.6989339019189765,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.18899652050866567,
+            "label": "/m/0fm3zh",
+            "rocAuc": 0.7593938319744772,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.5594838686601774,
+            "label": "/m/0jyfg",
+            "rocAuc": 0.924389170151882,
+            "verifiedNegative": 649,
+            "verifiedPositive": 28
+          },
+          {
+            "averagePrecision": 0.24359198224744444,
+            "label": "/m/0k4j",
+            "rocAuc": 0.9594882729211087,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.044761554105721385,
+            "label": "/m/0qmmr",
+            "rocAuc": 0.7361319340329835,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          }
+        ],
+        "knownLabelPairs": 27080,
+        "macroAveragePrecision": 0.18180043772398188,
+        "macroConstantPriorAveragePrecision": 0.025000000000000005,
+        "macroRocAuc": 0.8130086097306741,
+        "verifiedClasses": 40
+      }
+    },
+    {
+      "learnerFamily": "logistic",
+      "regularization": 0.1,
+      "selection": {
+        "classes": [
+          {
+            "averagePrecision": 0.13758219793736398,
+            "label": "/m/014y4n",
+            "rocAuc": 0.6816493313521546,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.3238487519311398,
+            "label": "/m/017ftj",
+            "rocAuc": 0.9010598141695703,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.07082950550990921,
+            "label": "/m/0199g",
+            "rocAuc": 0.8238095238095238,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.03115170375578859,
+            "label": "/m/01b638",
+            "rocAuc": 0.8525260029717682,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.16534088233260982,
+            "label": "/m/01bl7v",
+            "rocAuc": 0.7520800627943485,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.23327287155779844,
+            "label": "/m/01mzpv",
+            "rocAuc": 0.7854003139717426,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.13757422050043747,
+            "label": "/m/01y9k5",
+            "rocAuc": 0.8391232423490488,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.08032885891402522,
+            "label": "/m/025rp__",
+            "rocAuc": 0.85645375914837,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.04802337530488183,
+            "label": "/m/026t6",
+            "rocAuc": 0.8136904761904762,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.08389676530159874,
+            "label": "/m/02_n6y",
+            "rocAuc": 0.8914712153518124,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.06180500978629558,
+            "label": "/m/02fq_6",
+            "rocAuc": 0.7928637627432809,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.05103458277993305,
+            "label": "/m/02p3w7d",
+            "rocAuc": 0.6724738675958188,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.21906543902167766,
+            "label": "/m/02p5f1q",
+            "rocAuc": 0.8947368421052632,
+            "verifiedNegative": 658,
+            "verifiedPositive": 19
+          },
+          {
+            "averagePrecision": 0.2694364642627964,
+            "label": "/m/02vqfm",
+            "rocAuc": 0.9461322990734755,
+            "verifiedNegative": 663,
+            "verifiedPositive": 14
+          },
+          {
+            "averagePrecision": 0.14202991452991454,
+            "label": "/m/02wbtzl",
+            "rocAuc": 0.9020833333333333,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.055332529188201814,
+            "label": "/m/0342h",
+            "rocAuc": 0.5806302131603337,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.16408943184780644,
+            "label": "/m/03bt1vf",
+            "rocAuc": 0.7755494505494506,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.32067985063379495,
+            "label": "/m/03fp41",
+            "rocAuc": 0.8285158244002042,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.02240640786920279,
+            "label": "/m/03m3pdh",
+            "rocAuc": 0.8038690476190476,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.15947905015669642,
+            "label": "/m/03nfch",
+            "rocAuc": 0.8011193011193011,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.29169393542757416,
+            "label": "/m/03p3bw",
+            "rocAuc": 0.9071322436849926,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.20116774912209914,
+            "label": "/m/03ssj5",
+            "rocAuc": 0.7692653673163419,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          },
+          {
+            "averagePrecision": 0.2460150614773649,
+            "label": "/m/04bcr3",
+            "rocAuc": 0.7900706436420722,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.33353928971795377,
+            "label": "/m/04dr76w",
+            "rocAuc": 0.8600078492935636,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.1881209453031886,
+            "label": "/m/04yx4",
+            "rocAuc": 0.7448979591836735,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.23406469249464246,
+            "label": "/m/05r5c",
+            "rocAuc": 0.8979859013091641,
+            "verifiedNegative": 662,
+            "verifiedPositive": 15
+          },
+          {
+            "averagePrecision": 0.2592885121425527,
+            "label": "/m/05r655",
+            "rocAuc": 0.8852433281004709,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.25254739514206936,
+            "label": "/m/06k2mb",
+            "rocAuc": 0.8770801815431165,
+            "verifiedNegative": 661,
+            "verifiedPositive": 16
+          },
+          {
+            "averagePrecision": 0.033628086589226884,
+            "label": "/m/078n6m",
+            "rocAuc": 0.7363602391629297,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.3412685731733744,
+            "label": "/m/07clx",
+            "rocAuc": 0.944034944034944,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.7952670259665228,
+            "label": "/m/07fbm7",
+            "rocAuc": 0.9931725370086779,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.012044627394731222,
+            "label": "/m/07gql",
+            "rocAuc": 0.6430163447251115,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.3179052704224329,
+            "label": "/m/07y_7",
+            "rocAuc": 0.9387072808320951,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.015699985244106276,
+            "label": "/m/080hkjn",
+            "rocAuc": 0.5433482810164425,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.026833794245810397,
+            "label": "/m/09tvcd",
+            "rocAuc": 0.7376912840984697,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.026900586939042445,
+            "label": "/m/0bt9lr",
+            "rocAuc": 0.6880597014925374,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.19162912081487882,
+            "label": "/m/0fm3zh",
+            "rocAuc": 0.760752688172043,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.5801358384973745,
+            "label": "/m/0jyfg",
+            "rocAuc": 0.9173453664979089,
+            "verifiedNegative": 649,
+            "verifiedPositive": 28
+          },
+          {
+            "averagePrecision": 0.33662615035612736,
+            "label": "/m/0k4j",
+            "rocAuc": 0.9426439232409382,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.03776036500887579,
+            "label": "/m/0qmmr",
+            "rocAuc": 0.7314842578710644,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          }
+        ],
+        "knownLabelPairs": 27080,
+        "macroAveragePrecision": 0.18748362046504555,
+        "macroConstantPriorAveragePrecision": 0.025000000000000005,
+        "macroRocAuc": 0.812588450150872,
+        "verifiedClasses": 40
+      }
+    },
+    {
+      "learnerFamily": "logistic",
+      "regularization": 1.0,
+      "selection": {
+        "classes": [
+          {
+            "averagePrecision": 0.1211642981481718,
+            "label": "/m/014y4n",
+            "rocAuc": 0.6816493313521546,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.287726397595122,
+            "label": "/m/017ftj",
+            "rocAuc": 0.8962688734030198,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.0833165159342078,
+            "label": "/m/0199g",
+            "rocAuc": 0.8214285714285714,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.026857385096602272,
+            "label": "/m/01b638",
+            "rocAuc": 0.837667161961367,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.162009874676182,
+            "label": "/m/01bl7v",
+            "rocAuc": 0.7417189952904238,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.23741463072950916,
+            "label": "/m/01mzpv",
+            "rocAuc": 0.7740973312401884,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.1267280301079881,
+            "label": "/m/01y9k5",
+            "rocAuc": 0.8245893891055182,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.07779994760339584,
+            "label": "/m/025rp__",
+            "rocAuc": 0.8606121091151031,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.04308379732282172,
+            "label": "/m/026t6",
+            "rocAuc": 0.8026785714285715,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.07839682772308249,
+            "label": "/m/02_n6y",
+            "rocAuc": 0.8904051172707889,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.06612405551872096,
+            "label": "/m/02fq_6",
+            "rocAuc": 0.7999304911955515,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.04344439451123966,
+            "label": "/m/02p3w7d",
+            "rocAuc": 0.6445267131242741,
+            "verifiedNegative": 656,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.15423975499322617,
+            "label": "/m/02p5f1q",
+            "rocAuc": 0.8642617181251,
+            "verifiedNegative": 658,
+            "verifiedPositive": 19
+          },
+          {
+            "averagePrecision": 0.26587953091382677,
+            "label": "/m/02vqfm",
+            "rocAuc": 0.9452704158586511,
+            "verifiedNegative": 663,
+            "verifiedPositive": 14
+          },
+          {
+            "averagePrecision": 0.13999384766826628,
+            "label": "/m/02wbtzl",
+            "rocAuc": 0.8991071428571429,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.04021967933054103,
+            "label": "/m/0342h",
+            "rocAuc": 0.5750695088044485,
+            "verifiedNegative": 664,
+            "verifiedPositive": 13
+          },
+          {
+            "averagePrecision": 0.15950598544333233,
+            "label": "/m/03bt1vf",
+            "rocAuc": 0.7736263736263737,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.30554922050497535,
+            "label": "/m/03fp41",
+            "rocAuc": 0.837385145482389,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.018635246186510968,
+            "label": "/m/03m3pdh",
+            "rocAuc": 0.7744047619047619,
+            "verifiedNegative": 672,
+            "verifiedPositive": 5
+          },
+          {
+            "averagePrecision": 0.1640314379469574,
+            "label": "/m/03nfch",
+            "rocAuc": 0.7953862953862953,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.2902057020701089,
+            "label": "/m/03p3bw",
+            "rocAuc": 0.9108469539375929,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.20376064851257328,
+            "label": "/m/03ssj5",
+            "rocAuc": 0.7770614692653673,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          },
+          {
+            "averagePrecision": 0.22030761268795052,
+            "label": "/m/04bcr3",
+            "rocAuc": 0.7793956043956044,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.2794995946894632,
+            "label": "/m/04dr76w",
+            "rocAuc": 0.8437990580847724,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.1947199793838026,
+            "label": "/m/04yx4",
+            "rocAuc": 0.7180141287284144,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.21881564434863762,
+            "label": "/m/05r5c",
+            "rocAuc": 0.881067472306143,
+            "verifiedNegative": 662,
+            "verifiedPositive": 15
+          },
+          {
+            "averagePrecision": 0.26625238290395215,
+            "label": "/m/05r655",
+            "rocAuc": 0.8825353218210361,
+            "verifiedNegative": 637,
+            "verifiedPositive": 40
+          },
+          {
+            "averagePrecision": 0.20799998534774036,
+            "label": "/m/06k2mb",
+            "rocAuc": 0.8683812405446294,
+            "verifiedNegative": 661,
+            "verifiedPositive": 16
+          },
+          {
+            "averagePrecision": 0.0339349708849768,
+            "label": "/m/078n6m",
+            "rocAuc": 0.7399103139013453,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.2550071710215707,
+            "label": "/m/07clx",
+            "rocAuc": 0.935025935025935,
+            "verifiedNegative": 666,
+            "verifiedPositive": 11
+          },
+          {
+            "averagePrecision": 0.7760545353731686,
+            "label": "/m/07fbm7",
+            "rocAuc": 0.9931087289433385,
+            "verifiedNegative": 653,
+            "verifiedPositive": 24
+          },
+          {
+            "averagePrecision": 0.01047239556307679,
+            "label": "/m/07gql",
+            "rocAuc": 0.6207280832095097,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.31969734036976194,
+            "label": "/m/07y_7",
+            "rocAuc": 0.9342496285289748,
+            "verifiedNegative": 673,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.01381235375439991,
+            "label": "/m/080hkjn",
+            "rocAuc": 0.522982062780269,
+            "verifiedNegative": 669,
+            "verifiedPositive": 8
+          },
+          {
+            "averagePrecision": 0.025249633278099207,
+            "label": "/m/09tvcd",
+            "rocAuc": 0.7282102461743181,
+            "verifiedNegative": 668,
+            "verifiedPositive": 9
+          },
+          {
+            "averagePrecision": 0.025974971533413473,
+            "label": "/m/0bt9lr",
+            "rocAuc": 0.6906183368869936,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.1827844237650656,
+            "label": "/m/0fm3zh",
+            "rocAuc": 0.7542538107054236,
+            "verifiedNegative": 651,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.5362797927225974,
+            "label": "/m/0jyfg",
+            "rocAuc": 0.9096412062513758,
+            "verifiedNegative": 649,
+            "verifiedPositive": 28
+          },
+          {
+            "averagePrecision": 0.3635691967606861,
+            "label": "/m/0k4j",
+            "rocAuc": 0.9390191897654584,
+            "verifiedNegative": 670,
+            "verifiedPositive": 7
+          },
+          {
+            "averagePrecision": 0.03547726769302196,
+            "label": "/m/0qmmr",
+            "rocAuc": 0.7245877061469266,
+            "verifiedNegative": 667,
+            "verifiedPositive": 10
+          }
+        ],
+        "knownLabelPairs": 27080,
+        "macroAveragePrecision": 0.17654991151546867,
+        "macroConstantPriorAveragePrecision": 0.025000000000000005,
+        "macroRocAuc": 0.8048380128841026,
+        "verifiedClasses": 40
+      }
+    }
+  ],
+  "selectionComparisonFrozenSha256": "0e49dd106fec458386a6023f250597f979a43c0a2e84cbedd8aa26092a3833ca",
+  "sourceClassIds": [
+    "/m/014y4n",
+    "/m/017ftj",
+    "/m/0199g",
+    "/m/01b638",
+    "/m/01bl7v",
+    "/m/01mzpv",
+    "/m/01y9k5",
+    "/m/025rp__",
+    "/m/026t6",
+    "/m/02_n6y",
+    "/m/02fq_6",
+    "/m/02p3w7d",
+    "/m/02p5f1q",
+    "/m/02vqfm",
+    "/m/02wbtzl",
+    "/m/0342h",
+    "/m/03bt1vf",
+    "/m/03fp41",
+    "/m/03m3pdh",
+    "/m/03nfch",
+    "/m/03p3bw",
+    "/m/03ssj5",
+    "/m/04bcr3",
+    "/m/04dr76w",
+    "/m/04yx4",
+    "/m/05r5c",
+    "/m/05r655",
+    "/m/06k2mb",
+    "/m/078n6m",
+    "/m/07clx",
+    "/m/07fbm7",
+    "/m/07gql",
+    "/m/07y_7",
+    "/m/080hkjn",
+    "/m/09tvcd",
+    "/m/0bt9lr",
+    "/m/0fm3zh",
+    "/m/0jyfg",
+    "/m/0k4j",
+    "/m/0qmmr"
+  ],
+  "sourceClassNames": [
+    "Paddle",
+    "Sunglasses",
+    "Bicycle",
+    "Boot",
+    "Boy",
+    "Chair",
+    "Desk",
+    "Cowboy hat",
+    "Drum",
+    "Goggles",
+    "Fedora",
+    "Roller skates",
+    "Coffee cup",
+    "Coffee (drink)",
+    "Sun hat",
+    "Guitar",
+    "Woman",
+    "Houseplant",
+    "Sofa bed",
+    "Sandal",
+    "Bicycle helmet",
+    "Bed",
+    "Table",
+    "Bottle",
+    "Man",
+    "Piano",
+    "Girl",
+    "High heels",
+    "Coffee table",
+    "Tea",
+    "Strawberry",
+    "Trumpet",
+    "Violin",
+    "Handbag",
+    "Wine glass",
+    "Dog",
+    "Flowerpot",
+    "Glasses",
+    "Car",
+    "Wheelchair"
+  ],
+  "weightsSha256": "ca00e7dd35d3f0763e151947bb30a2ba617cc2e0fc11ac45615581829069cf33"
+}

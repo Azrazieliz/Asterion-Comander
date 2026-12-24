@@ -1,0 +1,1642 @@
+{
+  "actualExpandedScope": "Source-supported 40-category research profiles; independent original held 39 observed categories and 145 relationship groups. Distinct from prior 226 official test photos. All 41,600 enrolled triples scored per provided positive pair. No independent detection or verified scene meaning.",
+  "actualNativeFeatureFitBinarySha256": "36e260fe5f96add362c08f4ab822bf136e8252e9f67f67704fc9847772e8036b",
+  "actualNativeFeatureFitLanes": 6,
+  "actualNativeFeatureFitSourceRevision": "90a20359bb0107b80371c6b743395b1fb83f1a1f",
+  "actualNativeFullTests": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 210
+  },
+  "actualNativeJointAssessment": {
+    "actualNativeJointMetrics": {
+      "jointTop1": 71,
+      "jointTop10": 420,
+      "jointTop3": 179,
+      "rows": 2503,
+      "separateTop1": 49
+    },
+    "actualNativeRegionParity": [
+      {
+        "actualSourceClassCount": 40,
+        "actualSourceCrops": 78,
+        "exactTopClass": 78,
+        "maxAbsoluteLogitDifference": 8.48621129989624e-06,
+        "nativeHeadSha256": "492e9c864c0147829310c944ebcac6d7151fabdbd70e6710a1617d3368ca7080",
+        "profile": "expanded-relation-pooled"
+      },
+      {
+        "actualSourceClassCount": 40,
+        "actualSourceCrops": 78,
+        "exactTopClass": 78,
+        "maxAbsoluteLogitDifference": 5.245208740234375e-06,
+        "nativeHeadSha256": "ca00e7dd35d3f0763e151947bb30a2ba617cc2e0fc11ac45615581829069cf33",
+        "profile": "expanded-relation-native"
+      }
+    ],
+    "actualOriginalPhotos": 1510,
+    "actualOriginalTripleGroups": 145,
+    "actualRowsSha256": "16d7828288b63cdf3f47676edd57ce924a012e727dc7be841f21884cd4fa82d2",
+    "all41600HypothesesScoredPerPair": true,
+    "androidDeviceExecuted": false,
+    "externalModel": false,
+    "generalVisualQualified": false,
+    "objectDetectionEstablished": false,
+    "originalHeldSamplingSha256": "89503bf89d121a59e401ffc3755d8ba758a20c2b041a8b83311a5a71cc44d825",
+    "plannedOriginalPairs": 2503,
+    "regionBoxesSuppliedBySourceAnnotations": true,
+    "relationshipExistsEstablished": false,
+    "schema": "asterion.control.owned-expanded-original-native-visual-assessment/1",
+    "selectedProfileBeforeIndependentHeld": "expanded-relation-pooled",
+    "selectionComparisonFrozenSha256": "0e49dd106fec458386a6023f250597f979a43c0a2e84cbedd8aa26092a3833ca",
+    "sourceRevision": "b8b9bd4e38e909dc4bbab3daab2f79fdaec9165b",
+    "sourceTripleMetrics": {
+      "/m/01bl7v|/m/014y4n|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 12,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/017ftj|wears": {
+        "jointTop1": 1,
+        "jointTop10": 6,
+        "jointTop3": 3,
+        "rows": 12,
+        "separateTop1": 1
+      },
+      "/m/01bl7v|/m/0199g|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 8,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/0199g|on": {
+        "jointTop1": 2,
+        "jointTop10": 10,
+        "jointTop3": 4,
+        "rows": 28,
+        "separateTop1": 2
+      },
+      "/m/01bl7v|/m/01mzpv|on": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 2,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/01y9k5|at": {
+        "jointTop1": 0,
+        "jointTop10": 3,
+        "jointTop3": 0,
+        "rows": 10,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/025rp__|wears": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 0,
+        "rows": 10,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/026t6|plays": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 1,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/02_n6y|wears": {
+        "jointTop1": 1,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 10,
+        "separateTop1": 1
+      },
+      "/m/01bl7v|/m/02fq_6|wears": {
+        "jointTop1": 1,
+        "jointTop10": 3,
+        "jointTop3": 1,
+        "rows": 11,
+        "separateTop1": 1
+      },
+      "/m/01bl7v|/m/02p3w7d|wears": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 0,
+        "rows": 12,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/02p5f1q|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 2,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/02wbtzl|wears": {
+        "jointTop1": 1,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 17,
+        "separateTop1": 1
+      },
+      "/m/01bl7v|/m/03m3pdh|on": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 0,
+        "rows": 1,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/03nfch|wears": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 2,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/03p3bw|wears": {
+        "jointTop1": 2,
+        "jointTop10": 2,
+        "jointTop3": 2,
+        "rows": 13,
+        "separateTop1": 2
+      },
+      "/m/01bl7v|/m/03ssj5|on": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 3,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/04bcr3|at": {
+        "jointTop1": 0,
+        "jointTop10": 5,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/05r5c|plays": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 2,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/0bt9lr|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 1,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/0bt9lr|interacts_with": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 6,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/0jyfg|wears": {
+        "jointTop1": 2,
+        "jointTop10": 8,
+        "jointTop3": 5,
+        "rows": 23,
+        "separateTop1": 2
+      },
+      "/m/01bl7v|/m/0k4j|inside_of": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 0,
+        "rows": 7,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/0k4j|ride": {
+        "jointTop1": 0,
+        "jointTop10": 4,
+        "jointTop3": 0,
+        "rows": 9,
+        "separateTop1": 0
+      },
+      "/m/01bl7v|/m/0qmmr|ride": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 1,
+        "separateTop1": 0
+      },
+      "/m/01mzpv|/m/01y9k5|at": {
+        "jointTop1": 1,
+        "jointTop10": 6,
+        "jointTop3": 2,
+        "rows": 27,
+        "separateTop1": 0
+      },
+      "/m/01mzpv|/m/078n6m|at": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/02p5f1q|/m/02vqfm|contain": {
+        "jointTop1": 4,
+        "jointTop10": 17,
+        "jointTop3": 8,
+        "rows": 30,
+        "separateTop1": 2
+      },
+      "/m/02p5f1q|/m/04bcr3|on": {
+        "jointTop1": 1,
+        "jointTop10": 9,
+        "jointTop3": 3,
+        "rows": 30,
+        "separateTop1": 1
+      },
+      "/m/02p5f1q|/m/07clx|contain": {
+        "jointTop1": 2,
+        "jointTop10": 15,
+        "jointTop3": 5,
+        "rows": 30,
+        "separateTop1": 2
+      },
+      "/m/03bt1vf|/m/014y4n|holds": {
+        "jointTop1": 0,
+        "jointTop10": 2,
+        "jointTop3": 1,
+        "rows": 19,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/017ftj|wears": {
+        "jointTop1": 3,
+        "jointTop10": 10,
+        "jointTop3": 6,
+        "rows": 30,
+        "separateTop1": 3
+      },
+      "/m/03bt1vf|/m/0199g|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 6,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/0199g|on": {
+        "jointTop1": 0,
+        "jointTop10": 13,
+        "jointTop3": 3,
+        "rows": 29,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/01b638|wears": {
+        "jointTop1": 0,
+        "jointTop10": 10,
+        "jointTop3": 5,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/01mzpv|on": {
+        "jointTop1": 0,
+        "jointTop10": 3,
+        "jointTop3": 2,
+        "rows": 25,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/01y9k5|at": {
+        "jointTop1": 0,
+        "jointTop10": 2,
+        "jointTop3": 1,
+        "rows": 16,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/025rp__|wears": {
+        "jointTop1": 0,
+        "jointTop10": 4,
+        "jointTop3": 2,
+        "rows": 20,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/026t6|holds": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 2,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/026t6|plays": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 6,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/02_n6y|wears": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/02fq_6|wears": {
+        "jointTop1": 0,
+        "jointTop10": 4,
+        "jointTop3": 3,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/02p3w7d|wears": {
+        "jointTop1": 1,
+        "jointTop10": 9,
+        "jointTop3": 3,
+        "rows": 30,
+        "separateTop1": 1
+      },
+      "/m/03bt1vf|/m/02p5f1q|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 2,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/02wbtzl|wears": {
+        "jointTop1": 0,
+        "jointTop10": 3,
+        "jointTop3": 1,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/0342h|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 11,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/0342h|plays": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 10,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/03m3pdh|on": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 1,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/03nfch|wears": {
+        "jointTop1": 2,
+        "jointTop10": 6,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 2
+      },
+      "/m/03bt1vf|/m/03p3bw|wears": {
+        "jointTop1": 0,
+        "jointTop10": 3,
+        "jointTop3": 0,
+        "rows": 24,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/03ssj5|on": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 0,
+        "rows": 19,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/04bcr3|at": {
+        "jointTop1": 0,
+        "jointTop10": 7,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/04dr76w|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 7,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/05r5c|plays": {
+        "jointTop1": 0,
+        "jointTop10": 2,
+        "jointTop3": 1,
+        "rows": 6,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/06k2mb|wears": {
+        "jointTop1": 0,
+        "jointTop10": 4,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/07gql|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 2,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/07gql|plays": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 2,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/07y_7|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 13,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/07y_7|plays": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 10,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/080hkjn|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 17,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/080hkjn|wears": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 13,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/09tvcd|holds": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 0,
+        "rows": 8,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/0bt9lr|holds": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 0,
+        "rows": 22,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/0bt9lr|interacts_with": {
+        "jointTop1": 0,
+        "jointTop10": 2,
+        "jointTop3": 1,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/0jyfg|wears": {
+        "jointTop1": 0,
+        "jointTop10": 5,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/0k4j|inside_of": {
+        "jointTop1": 1,
+        "jointTop10": 5,
+        "jointTop3": 4,
+        "rows": 19,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/0k4j|ride": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 21,
+        "separateTop1": 0
+      },
+      "/m/03bt1vf|/m/0qmmr|ride": {
+        "jointTop1": 3,
+        "jointTop10": 11,
+        "jointTop3": 3,
+        "rows": 30,
+        "separateTop1": 1
+      },
+      "/m/04yx4|/m/014y4n|holds": {
+        "jointTop1": 2,
+        "jointTop10": 8,
+        "jointTop3": 4,
+        "rows": 30,
+        "separateTop1": 1
+      },
+      "/m/04yx4|/m/017ftj|wears": {
+        "jointTop1": 1,
+        "jointTop10": 8,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 1
+      },
+      "/m/04yx4|/m/0199g|holds": {
+        "jointTop1": 1,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 30,
+        "separateTop1": 1
+      },
+      "/m/04yx4|/m/0199g|on": {
+        "jointTop1": 2,
+        "jointTop10": 4,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 2
+      },
+      "/m/04yx4|/m/01b638|wears": {
+        "jointTop1": 0,
+        "jointTop10": 4,
+        "jointTop3": 1,
+        "rows": 20,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/01mzpv|on": {
+        "jointTop1": 0,
+        "jointTop10": 4,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/01y9k5|at": {
+        "jointTop1": 0,
+        "jointTop10": 4,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/025rp__|wears": {
+        "jointTop1": 3,
+        "jointTop10": 6,
+        "jointTop3": 4,
+        "rows": 30,
+        "separateTop1": 3
+      },
+      "/m/04yx4|/m/026t6|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 5,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/026t6|plays": {
+        "jointTop1": 2,
+        "jointTop10": 3,
+        "jointTop3": 2,
+        "rows": 15,
+        "separateTop1": 1
+      },
+      "/m/04yx4|/m/02_n6y|wears": {
+        "jointTop1": 0,
+        "jointTop10": 2,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/02fq_6|wears": {
+        "jointTop1": 2,
+        "jointTop10": 7,
+        "jointTop3": 3,
+        "rows": 30,
+        "separateTop1": 2
+      },
+      "/m/04yx4|/m/02p3w7d|wears": {
+        "jointTop1": 0,
+        "jointTop10": 8,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/02p5f1q|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 2,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/02wbtzl|wears": {
+        "jointTop1": 1,
+        "jointTop10": 3,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 1
+      },
+      "/m/04yx4|/m/0342h|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/0342h|plays": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/03m3pdh|on": {
+        "jointTop1": 0,
+        "jointTop10": 2,
+        "jointTop3": 0,
+        "rows": 3,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/03nfch|wears": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 4,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/03p3bw|wears": {
+        "jointTop1": 2,
+        "jointTop10": 6,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 2
+      },
+      "/m/04yx4|/m/03ssj5|on": {
+        "jointTop1": 0,
+        "jointTop10": 2,
+        "jointTop3": 0,
+        "rows": 6,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/04bcr3|at": {
+        "jointTop1": 0,
+        "jointTop10": 5,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/04dr76w|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 15,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/05r5c|plays": {
+        "jointTop1": 1,
+        "jointTop10": 3,
+        "jointTop3": 1,
+        "rows": 19,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/07gql|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/07gql|plays": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/07y_7|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 14,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/07y_7|plays": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 14,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/080hkjn|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 1,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/080hkjn|wears": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 1,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/09tvcd|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 3,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/0bt9lr|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/0bt9lr|interacts_with": {
+        "jointTop1": 0,
+        "jointTop10": 5,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/0fm3zh|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 1,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/0jyfg|wears": {
+        "jointTop1": 1,
+        "jointTop10": 7,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 1
+      },
+      "/m/04yx4|/m/0k4j|inside_of": {
+        "jointTop1": 0,
+        "jointTop10": 3,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/0k4j|ride": {
+        "jointTop1": 1,
+        "jointTop10": 2,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/04yx4|/m/0qmmr|ride": {
+        "jointTop1": 1,
+        "jointTop10": 7,
+        "jointTop3": 3,
+        "rows": 30,
+        "separateTop1": 1
+      },
+      "/m/05r655|/m/014y4n|holds": {
+        "jointTop1": 0,
+        "jointTop10": 2,
+        "jointTop3": 1,
+        "rows": 11,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/017ftj|wears": {
+        "jointTop1": 0,
+        "jointTop10": 7,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/0199g|holds": {
+        "jointTop1": 1,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 14,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/0199g|on": {
+        "jointTop1": 0,
+        "jointTop10": 5,
+        "jointTop3": 1,
+        "rows": 16,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/01b638|wears": {
+        "jointTop1": 3,
+        "jointTop10": 13,
+        "jointTop3": 9,
+        "rows": 30,
+        "separateTop1": 3
+      },
+      "/m/05r655|/m/01mzpv|on": {
+        "jointTop1": 1,
+        "jointTop10": 2,
+        "jointTop3": 1,
+        "rows": 20,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/01y9k5|at": {
+        "jointTop1": 0,
+        "jointTop10": 2,
+        "jointTop3": 0,
+        "rows": 18,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/025rp__|wears": {
+        "jointTop1": 1,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 17,
+        "separateTop1": 1
+      },
+      "/m/05r655|/m/02_n6y|wears": {
+        "jointTop1": 0,
+        "jointTop10": 5,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/02fq_6|wears": {
+        "jointTop1": 0,
+        "jointTop10": 4,
+        "jointTop3": 1,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/02p3w7d|wears": {
+        "jointTop1": 2,
+        "jointTop10": 6,
+        "jointTop3": 4,
+        "rows": 30,
+        "separateTop1": 1
+      },
+      "/m/05r655|/m/02p5f1q|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 3,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/02vqfm|drink": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 1,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/02wbtzl|wears": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/0342h|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 7,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/0342h|plays": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 4,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/03m3pdh|on": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 1,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/03nfch|wears": {
+        "jointTop1": 1,
+        "jointTop10": 8,
+        "jointTop3": 4,
+        "rows": 30,
+        "separateTop1": 1
+      },
+      "/m/05r655|/m/03p3bw|wears": {
+        "jointTop1": 1,
+        "jointTop10": 2,
+        "jointTop3": 1,
+        "rows": 7,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/03ssj5|on": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 14,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/04bcr3|at": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 0,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/04dr76w|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 5,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/05r5c|plays": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 6,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/06k2mb|wears": {
+        "jointTop1": 0,
+        "jointTop10": 11,
+        "jointTop3": 2,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/07y_7|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 6,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/07y_7|plays": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 5,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/080hkjn|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 8,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/080hkjn|wears": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 10,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/09tvcd|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 9,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/0bt9lr|holds": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 10,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/0bt9lr|interacts_with": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 0,
+        "rows": 19,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/0jyfg|wears": {
+        "jointTop1": 1,
+        "jointTop10": 6,
+        "jointTop3": 4,
+        "rows": 30,
+        "separateTop1": 1
+      },
+      "/m/05r655|/m/0k4j|inside_of": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 20,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/0k4j|ride": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 1,
+        "rows": 17,
+        "separateTop1": 0
+      },
+      "/m/05r655|/m/0qmmr|ride": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 0,
+        "rows": 7,
+        "separateTop1": 0
+      },
+      "/m/09tvcd|/m/04bcr3|on": {
+        "jointTop1": 4,
+        "jointTop10": 9,
+        "jointTop3": 9,
+        "rows": 30,
+        "separateTop1": 0
+      },
+      "/m/0bt9lr|/m/03ssj5|on": {
+        "jointTop1": 0,
+        "jointTop10": 1,
+        "jointTop3": 0,
+        "rows": 4,
+        "separateTop1": 0
+      },
+      "/m/0bt9lr|/m/078n6m|under": {
+        "jointTop1": 0,
+        "jointTop10": 0,
+        "jointTop3": 0,
+        "rows": 1,
+        "separateTop1": 0
+      },
+      "/m/0fm3zh|/m/03fp41|contain": {
+        "jointTop1": 8,
+        "jointTop10": 15,
+        "jointTop3": 14,
+        "rows": 30,
+        "separateTop1": 4
+      }
+    }
+  },
+  "actualNativeSourceIdentitySha256": "991960995cdd9c8f185609fff0fb9939e89709780a7c47531731bade43582b28",
+  "actualOriginalDefault672RankedRowsPreservedExactly": true,
+  "actualOriginalDefaultRowsSha256": "8772ab8f96b11d31e6f5ba081726a3932dedd0f2c5c517ef48dc4460275da377",
+  "actualOriginalNativeFeatureAssessment": {
+    "externalModel": false,
+    "heldParametersUpdated": false,
+    "nativeCategoricalHeld": {
+      "boxes": 3958,
+      "macroTop1": 0.12227944324210874,
+      "top1": 661,
+      "top3": 1563
+    },
+    "nativeFeatureHeldAssessment": {
+      "actualNativeHeldAssessment": true,
+      "complete": true,
+      "fitSelectionHeldGroupsDisjoint": true,
+      "generalSelfEvolutionQualified": false,
+      "held": {
+        "classes": [
+          {
+            "averagePrecision": 0.10218949059782109,
+            "label": "/m/014y4n",
+            "rocAuc": 0.8121812280585546,
+            "verifiedNegative": 3896,
+            "verifiedPositive": 62
+          },
+          {
+            "averagePrecision": 0.30271347574382723,
+            "label": "/m/017ftj",
+            "rocAuc": 0.9204337142085967,
+            "verifiedNegative": 3866,
+            "verifiedPositive": 92
+          },
+          {
+            "averagePrecision": 0.234875134088414,
+            "label": "/m/0199g",
+            "rocAuc": 0.837456038501018,
+            "verifiedNegative": 3834,
+            "verifiedPositive": 124
+          },
+          {
+            "averagePrecision": 0.13344670931941713,
+            "label": "/m/01b638",
+            "rocAuc": 0.7933406521536018,
+            "verifiedNegative": 3892,
+            "verifiedPositive": 66
+          },
+          {
+            "averagePrecision": 0.08906484489153793,
+            "label": "/m/01bl7v",
+            "rocAuc": 0.7215318917851501,
+            "verifiedNegative": 3798,
+            "verifiedPositive": 160
+          },
+          {
+            "averagePrecision": 0.11269845150752479,
+            "label": "/m/01mzpv",
+            "rocAuc": 0.7270655850841168,
+            "verifiedNegative": 3843,
+            "verifiedPositive": 115
+          },
+          {
+            "averagePrecision": 0.04455601810161487,
+            "label": "/m/01y9k5",
+            "rocAuc": 0.7428999311917323,
+            "verifiedNegative": 3901,
+            "verifiedPositive": 57
+          },
+          {
+            "averagePrecision": 0.17748213233899623,
+            "label": "/m/025rp__",
+            "rocAuc": 0.9060761243955753,
+            "verifiedNegative": 3896,
+            "verifiedPositive": 62
+          },
+          {
+            "averagePrecision": 0.016190173010711018,
+            "label": "/m/026t6",
+            "rocAuc": 0.7349096734987017,
+            "verifiedNegative": 3935,
+            "verifiedPositive": 23
+          },
+          {
+            "averagePrecision": 0.14355519758418733,
+            "label": "/m/02_n6y",
+            "rocAuc": 0.8792929292929293,
+            "verifiedNegative": 3870,
+            "verifiedPositive": 88
+          },
+          {
+            "averagePrecision": 0.1851554264108625,
+            "label": "/m/02fq_6",
+            "rocAuc": 0.8741904391760591,
+            "verifiedNegative": 3875,
+            "verifiedPositive": 83
+          },
+          {
+            "averagePrecision": 0.12242846350808777,
+            "label": "/m/02p3w7d",
+            "rocAuc": 0.7840100931575407,
+            "verifiedNegative": 3859,
+            "verifiedPositive": 99
+          },
+          {
+            "averagePrecision": 0.26714324590877764,
+            "label": "/m/02p5f1q",
+            "rocAuc": 0.8566422016144531,
+            "verifiedNegative": 3872,
+            "verifiedPositive": 86
+          },
+          {
+            "averagePrecision": 0.19263903479205227,
+            "label": "/m/02vqfm",
+            "rocAuc": 0.9460886994093826,
+            "verifiedNegative": 3927,
+            "verifiedPositive": 31
+          },
+          {
+            "averagePrecision": 0.22223986785190586,
+            "label": "/m/02wbtzl",
+            "rocAuc": 0.9088736596863632,
+            "verifiedNegative": 3863,
+            "verifiedPositive": 95
+          },
+          {
+            "averagePrecision": 0.020599908827376733,
+            "label": "/m/0342h",
+            "rocAuc": 0.5775743600493792,
+            "verifiedNegative": 3903,
+            "verifiedPositive": 55
+          },
+          {
+            "averagePrecision": 0.23438944697916933,
+            "label": "/m/03bt1vf",
+            "rocAuc": 0.7113202226231077,
+            "verifiedNegative": 3426,
+            "verifiedPositive": 532
+          },
+          {
+            "averagePrecision": 0.2312805676031227,
+            "label": "/m/03fp41",
+            "rocAuc": 0.8333503054989817,
+            "verifiedNegative": 3928,
+            "verifiedPositive": 30
+          },
+          {
+            "averagePrecision": 0.0072809540756454795,
+            "label": "/m/03m3pdh",
+            "rocAuc": 0.9025670207384927,
+            "verifiedNegative": 3954,
+            "verifiedPositive": 4
+          },
+          {
+            "averagePrecision": 0.13387888672510967,
+            "label": "/m/03nfch",
+            "rocAuc": 0.8108423040842683,
+            "verifiedNegative": 3897,
+            "verifiedPositive": 61
+          },
+          {
+            "averagePrecision": 0.1512292923298493,
+            "label": "/m/03p3bw",
+            "rocAuc": 0.8237727369280132,
+            "verifiedNegative": 3889,
+            "verifiedPositive": 69
+          },
+          {
+            "averagePrecision": 0.05443905434921004,
+            "label": "/m/03ssj5",
+            "rocAuc": 0.7985005452562705,
+            "verifiedNegative": 3930,
+            "verifiedPositive": 28
+          },
+          {
+            "averagePrecision": 0.16697776738807069,
+            "label": "/m/04bcr3",
+            "rocAuc": 0.8426738007932351,
+            "verifiedNegative": 3818,
+            "verifiedPositive": 140
+          },
+          {
+            "averagePrecision": 0.012896383700966687,
+            "label": "/m/04dr76w",
+            "rocAuc": 0.7080446230598669,
+            "verifiedNegative": 3936,
+            "verifiedPositive": 22
+          },
+          {
+            "averagePrecision": 0.26587635410683746,
+            "label": "/m/04yx4",
+            "rocAuc": 0.6587300229556774,
+            "verifiedNegative": 3281,
+            "verifiedPositive": 677
+          },
+          {
+            "averagePrecision": 0.04655596064626823,
+            "label": "/m/05r5c",
+            "rocAuc": 0.8521427756470454,
+            "verifiedNegative": 3929,
+            "verifiedPositive": 29
+          },
+          {
+            "averagePrecision": 0.22524993892762296,
+            "label": "/m/05r655",
+            "rocAuc": 0.7190165784557908,
+            "verifiedNegative": 3520,
+            "verifiedPositive": 438
+          },
+          {
+            "averagePrecision": 0.10425515025357418,
+            "label": "/m/06k2mb",
+            "rocAuc": 0.7956222083913012,
+            "verifiedNegative": 3902,
+            "verifiedPositive": 56
+          },
+          {
+            "averagePrecision": 0.01750703039302239,
+            "label": "/m/078n6m",
+            "rocAuc": 0.7809306094802666,
+            "verifiedNegative": 3937,
+            "verifiedPositive": 21
+          },
+          {
+            "averagePrecision": 0.0692626064743644,
+            "label": "/m/07clx",
+            "rocAuc": 0.9090461642905635,
+            "verifiedNegative": 3928,
+            "verifiedPositive": 30
+          },
+          {
+            "label": "/m/07fbm7",
+            "metricsEstablished": false
+          },
+          {
+            "averagePrecision": 0.019295958896382425,
+            "label": "/m/07gql",
+            "rocAuc": 0.6983395024711015,
+            "verifiedNegative": 3921,
+            "verifiedPositive": 37
+          },
+          {
+            "averagePrecision": 0.0254181208545565,
+            "label": "/m/07y_7",
+            "rocAuc": 0.7483723866323714,
+            "verifiedNegative": 3931,
+            "verifiedPositive": 27
+          },
+          {
+            "averagePrecision": 0.013443538688213357,
+            "label": "/m/080hkjn",
+            "rocAuc": 0.6388312857031067,
+            "verifiedNegative": 3932,
+            "verifiedPositive": 26
+          },
+          {
+            "averagePrecision": 0.06833170763089035,
+            "label": "/m/09tvcd",
+            "rocAuc": 0.8149823477493381,
+            "verifiedNegative": 3914,
+            "verifiedPositive": 44
+          },
+          {
+            "averagePrecision": 0.0696273066231294,
+            "label": "/m/0bt9lr",
+            "rocAuc": 0.7521200155359917,
+            "verifiedNegative": 3862,
+            "verifiedPositive": 96
+          },
+          {
+            "averagePrecision": 0.1693401506909819,
+            "label": "/m/0fm3zh",
+            "rocAuc": 0.9056819208621865,
+            "verifiedNegative": 3927,
+            "verifiedPositive": 31
+          },
+          {
+            "averagePrecision": 0.39868194883143576,
+            "label": "/m/0jyfg",
+            "rocAuc": 0.9300285862785863,
+            "verifiedNegative": 3848,
+            "verifiedPositive": 110
+          },
+          {
+            "averagePrecision": 0.3948204588524478,
+            "label": "/m/0k4j",
+            "rocAuc": 0.9227419544280009,
+            "verifiedNegative": 3870,
+            "verifiedPositive": 88
+          },
+          {
+            "averagePrecision": 0.1124713198492809,
+            "label": "/m/0qmmr",
+            "rocAuc": 0.8424539355418593,
+            "verifiedNegative": 3894,
+            "verifiedPositive": 64
+          }
+        ],
+        "knownLabelPairs": 158320,
+        "macroAveragePrecision": 0.13742275588085295,
+        "macroConstantPriorAveragePrecision": 0.025641025641025647,
+        "macroRocAuc": 0.8057097198632969,
+        "verifiedClasses": 39
+      },
+      "heldParametersUpdated": false,
+      "heldRows": 3958,
+      "heldSourceDigest": "b34396d3ebce4aa3a666b25c156c685e3d1f10a264e1d5dd92987d313cac8ec8",
+      "modelDigest": "ec4bfa5f386dea9ff125ac9fad68bf8986515182ae8520b7543f240e5139469c",
+      "objectiveComplete": false,
+      "publicationAuthorized": false,
+      "schema": "asterion.control.native-feature-held-assessment/1",
+      "state": "held-assessed",
+      "successorActivated": false
+    },
+    "nativeModelDigest": "ec4bfa5f386dea9ff125ac9fad68bf8986515182ae8520b7543f240e5139469c",
+    "originalSourcePartitionDisjoint": true
+  },
+  "actualOriginalPooledHeadAssessment": {
+    "actualNativeParityEstablished": false,
+    "externalModel": false,
+    "featureCount": 288,
+    "fitBoxes": 2909,
+    "generalVisualQualified": false,
+    "held": {
+      "boxes": 3958,
+      "macroTop1": 0.1908059984339567,
+      "top1": 608,
+      "top3": 1416
+    },
+    "heldAllObservedCropAnnotations": 3958,
+    "heldAttributionSha256": "aa4b3e85637042c018fadc17eb61911924fc4a027d186cc5ce4f18b6c0d44e0c",
+    "heldClassSupport": {
+      "/m/014y4n": 62,
+      "/m/017ftj": 92,
+      "/m/0199g": 124,
+      "/m/01b638": 66,
+      "/m/01bl7v": 160,
+      "/m/01mzpv": 115,
+      "/m/01y9k5": 57,
+      "/m/025rp__": 62,
+      "/m/026t6": 23,
+      "/m/02_n6y": 88,
+      "/m/02fq_6": 83,
+      "/m/02p3w7d": 99,
+      "/m/02p5f1q": 86,
+      "/m/02vqfm": 31,
+      "/m/02wbtzl": 95,
+      "/m/0342h": 55,
+      "/m/03bt1vf": 532,
+      "/m/03fp41": 30,
+      "/m/03m3pdh": 4,
+      "/m/03nfch": 61,
+      "/m/03p3bw": 69,
+      "/m/03ssj5": 28,
+      "/m/04bcr3": 140,
+      "/m/04dr76w": 22,
+      "/m/04yx4": 677,
+      "/m/05r5c": 29,
+      "/m/05r655": 438,
+      "/m/06k2mb": 56,
+      "/m/078n6m": 21,
+      "/m/07clx": 30,
+      "/m/07fbm7": 0,
+      "/m/07gql": 37,
+      "/m/07y_7": 27,
+      "/m/080hkjn": 26,
+      "/m/09tvcd": 44,
+      "/m/0bt9lr": 96,
+      "/m/0fm3zh": 31,
+      "/m/0jyfg": 110,
+      "/m/0k4j": 88,
+      "/m/0qmmr": 64
+    },
+    "heldOpenedAfterSelectionFrozen": true,
+    "heldOriginalAnnotationSha256": {
+      "test-annotations-vrd.csv": "418a1e22a6da1fd2fdcffb53cb92fdc796cc41d7ca0c3311cfd298f1639c9ef6",
+      "test-images-with-rotation.csv": "de55c6b8cbda32a79f4a20f28572d54e9c49d527a4006725675764074a51a36d"
+    },
+    "heldParametersUpdated": false,
+    "heldPhotosDisjointFromPriorJointPhotoTest": true,
+    "heldSamplingSha256": "89503bf89d121a59e401ffc3755d8ba758a20c2b041a8b83311a5a71cc44d825",
+    "objectDetectionEstablished": false,
+    "oldHeadClassCoverage": 585,
+    "oldHeadCommonClassComparison": {
+      "expandedHead": {
+        "boxes": 585,
+        "macroTop1": 0.16454566451936717,
+        "top1": 102,
+        "top3": 231
+      },
+      "oldHead": {
+        "boxes": 585,
+        "macroTop1": 0.3554619906741225,
+        "top1": 208,
+        "top3": 400
+      }
+    },
+    "originalAnnotations": {
+      "class-descriptions-boxable.csv": "1839e0e7e84130ae281f7f67413768601b031581c0c42e7fc17527b8e2a99aa9",
+      "validation-annotations-vrd.csv": "347d92ab753b4975f274732914e3fcd645942437dee496c2174f93dde570b82f",
+      "validation-images-with-rotation.csv": "ed93a0e121fe345effdfc7359b848dbc64a1ff6778c8c73563157cb500b33a17"
+    },
+    "originalFitFrequencyBaseline": {
+      "boxes": 3958,
+      "macroTop1": 0.02564102564102564,
+      "top1": 160,
+      "top3": 807
+    },
+    "originalFitSelectionOnly": true,
+    "originalFittedEncoderSha256": "2a6f509fa66a3b62e22fc0acbb26d2d75963411e6f73eb15cdeb6cd9916bf703",
+    "originalImageAttributionSha256": "fa0dd8909d6dff8899dc05a87b94b8c725835c11dbae1ce1b785736b1344ef14",
+    "packedEncoderSha256": "a1651f0574ee6cfca0c3a1a472051d0a56f55d96ad98768d07ee592a9337116b",
+    "priorJointTestPhotoCountExcluded": 226,
+    "qualifiedAnnotatedExpandedRegionRanking": true,
+    "regularizationC": 0.1,
+    "samplingPlanSha256": "faf0fffcff1c2aa2894f9c7776bb90f0ded28dc7c1086b23f3405e2fead0f5aa",
+    "schema": "asterion.control.owned-expanded-relation-region-head/1",
+    "selection": {
+      "boxes": 677,
+      "macroTop1": 0.20568427369414213,
+      "top1": 142,
+      "top3": 300
+    },
+    "selectionBoxes": 677,
+    "selectionChoices": [
+      {
+        "C": 0.01,
+        "boxes": 677,
+        "macroTop1": 0.1835364598851441,
+        "top1": 120,
+        "top3": 267
+      },
+      {
+        "C": 0.1,
+        "boxes": 677,
+        "macroTop1": 0.20568427369414213,
+        "top1": 142,
+        "top3": 300
+      },
+      {
+        "C": 1.0,
+        "boxes": 677,
+        "macroTop1": 0.1819403787002471,
+        "top1": 137,
+        "top3": 287
+      },
+      {
+        "C": 10.0,
+        "boxes": 677,
+        "macroTop1": 0.18331222322998636,
+        "top1": 136,
+        "top3": 274
+      }
+    ],
+    "sourceClassIds": [
+      "/m/014y4n",
+      "/m/017ftj",
+      "/m/0199g",
+      "/m/01b638",
+      "/m/01bl7v",
+      "/m/01mzpv",
+      "/m/01y9k5",
+      "/m/025rp__",
+      "/m/026t6",
+      "/m/02_n6y",
+      "/m/02fq_6",
+      "/m/02p3w7d",
+      "/m/02p5f1q",
+      "/m/02vqfm",
+      "/m/02wbtzl",
+      "/m/0342h",
+      "/m/03bt1vf",
+      "/m/03fp41",
+      "/m/03m3pdh",
+      "/m/03nfch",
+      "/m/03p3bw",
+      "/m/03ssj5",
+      "/m/04bcr3",
+      "/m/04dr76w",
+      "/m/04yx4",
+      "/m/05r5c",
+      "/m/05r655",
+      "/m/06k2mb",
+      "/m/078n6m",
+      "/m/07clx",
+      "/m/07fbm7",
+      "/m/07gql",
+      "/m/07y_7",
+      "/m/080hkjn",
+      "/m/09tvcd",
+      "/m/0bt9lr",
+      "/m/0fm3zh",
+      "/m/0jyfg",
+      "/m/0k4j",
+      "/m/0qmmr"
+    ],
+    "sourceClassNames": [
+      "Paddle",
+      "Sunglasses",
+      "Bicycle",
+      "Boot",
+      "Boy",
+      "Chair",
+      "Desk",
+      "Cowboy hat",
+      "Drum",
+      "Goggles",
+      "Fedora",
+      "Roller skates",
+      "Coffee cup",
+      "Coffee (drink)",
+      "Sun hat",
+      "Guitar",
+      "Woman",
+      "Houseplant",
+      "Sofa bed",
+      "Sandal",
+      "Bicycle helmet",
+      "Bed",
+      "Table",
+      "Bottle",
+      "Man",
+      "Piano",
+      "Girl",
+      "High heels",
+      "Coffee table",
+      "Tea",
+      "Strawberry",
+      "Trumpet",
+      "Violin",
+      "Handbag",
+      "Wine glass",
+      "Dog",
+      "Flowerpot",
+      "Glasses",
+      "Car",
+      "Wheelchair"
+    ],
+    "weightsSha256": "492e9c864c0147829310c944ebcac6d7151fabdbd70e6710a1617d3368ca7080"
+  },
+  "androidDeviceExecuted": false,
+  "automaticExpandedProfileActivationAuthorized": false,
+  "enrolledSourceClasses": 40,
+  "externalModel": false,
+  "generalVisualQualified": false,
+  "originalFitSelectionCrops": 3586,
+  "originalFitSelectionPhotos": 2009,
+  "previousEnrolledSourceClasses": 15,
+  "qualityLimitation": "Expanded pooled head 608/3958 correct top class, native head 661/3958, lower absolute accuracy and weaker than original head on common held annotations (102/585 pooled vs 208/585 original). Broader joint profile 71/2503 top-1 vs 49 baseline, 420/2503 top-10. Original 15-class profile remains default. No general visual qualification.",
+  "schema": "asterion.control.expanded-original-photo-relation-assessment/1",
+  "selectionComparisonFrozenBeforeHeld": {
+    "heldOpened": false,
+    "heldParametersUpdated": false,
+    "nativeCategoricalSelection": {
+      "boxes": 677,
+      "macroTop1": 0.13933704453441295,
+      "top1": 169,
+      "top3": 320
+    },
+    "nativeModelDigest": "ec4bfa5f386dea9ff125ac9fad68bf8986515182ae8520b7543f240e5139469c",
+    "nativeSelectedLearnerFamily": "logistic",
+    "nativeSelectedRegularization": 0.1,
+    "pooledMultinomialSelection": {
+      "boxes": 677,
+      "macroTop1": 0.20568427369414213,
+      "top1": 142,
+      "top3": 300
+    },
+    "selectedForResearchComparisonBeforeHeld": "owned-pooled-multinomial"
+  },
+  "sourceRevision": "b8b9bd4e38e909dc4bbab3daab2f79fdaec9165b",
+  "sourceTree": "a22b841ec87974831b5a1e84a312c532d3cdb231"
+}
