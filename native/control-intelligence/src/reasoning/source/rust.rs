@@ -107,6 +107,13 @@ pub(super) fn analyze(source:&str,path:&str,memory:u64,cancel:&AtomicBool)->Resu
     let estimate=super::admit_rust_source(source,memory,cancel)?;
     let parsed=syn::parse_file(source).map_err(|error|format!("E_SOURCE: native Rust syntax: {error}"))?;
     let mut graph=Graph{path,source,cancel,symbols:vec![],calls:vec![],imports:vec![],parents:vec![],caller:None,error:None,memory,resident:estimate};graph.visit_file(&parsed);
+    if let Some(error)=graph.error.take(){return Err(error);}
+    let profiles=crate::cognition::engineering::source_projection::rust_declaration_profiles(&parsed,cancel)?;
+    for i in 0..graph.symbols.len(){
+        if graph.symbols[i]["kind"]!="function"||!graph.symbols[i]["parent"].is_null(){continue;}
+        let Some(profile)=graph.symbols[i]["name"].as_str().and_then(|n|profiles.get(n)).cloned()else{continue;};
+        if !graph.admit(&profile){break;}graph.symbols[i]["rustValueSignature"]=profile;
+    }
     if let Some(error)=graph.error{return Err(error);}
     Ok((graph.symbols,graph.calls,graph.imports))
 }

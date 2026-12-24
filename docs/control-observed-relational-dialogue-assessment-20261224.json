@@ -1,0 +1,697 @@
+{
+  "actualWorkerReceipts": [
+    {
+      "schema": "asterion.control.integration-observation/1",
+      "requestId": "actual-relational-skills-catalog",
+      "capability": "skills.catalog",
+      "revision": "148e6643e5c9b4911a65d9080d563197ed937fd430594c33605b47a6f08a1ba3",
+      "access": "local-read",
+      "payload": {
+        "ok": true,
+        "items": [
+          {
+            "id": "native:rel-0",
+            "version": 3,
+            "sha256": "8e413372b355552618225818c45021978f917b0333728b6f6dc0df7f038a9b16",
+            "state": "draft",
+            "created_ms": 1798138052509,
+            "approved_ms": 0,
+            "executions": 0
+          },
+          {
+            "id": "native:rel-4",
+            "version": 1,
+            "sha256": "d00d9bb456b198cccc23c6ef6e16474eaa109e863383df8665d57dfa730035f8",
+            "state": "draft",
+            "created_ms": 1798138052504,
+            "approved_ms": 0,
+            "executions": 0
+          },
+          {
+            "id": "native:rel-3",
+            "version": 1,
+            "sha256": "568bd672f2acb6da7461be5a7c79d59b0df0ba13fc4e065616e836b4e566551f",
+            "state": "draft",
+            "created_ms": 1798138052499,
+            "approved_ms": 0,
+            "executions": 0
+          },
+          {
+            "id": "native:rel-2",
+            "version": 1,
+            "sha256": "da79a92f22ffeb5cccde219264e6e0b38724e84aac7cb853871842c4917fe23b",
+            "state": "approved",
+            "created_ms": 1798138052495,
+            "approved_ms": 1798138052496,
+            "executions": 0
+          },
+          {
+            "id": "native:rel-1",
+            "version": 1,
+            "sha256": "45d581b37d32654863692a2c2e86f0d3e6bae88b8c223a308a332182c4c57029",
+            "state": "approved",
+            "created_ms": 1798138052492,
+            "approved_ms": 1798138052492,
+            "executions": 0
+          }
+        ]
+      },
+      "payloadJson": "{\"items\":[{\"approved_ms\":0,\"created_ms\":1798138052509,\"executions\":0,\"id\":\"native:rel-0\",\"sha256\":\"8e413372b355552618225818c45021978f917b0333728b6f6dc0df7f038a9b16\",\"state\":\"draft\",\"version\":3},{\"approved_ms\":0,\"created_ms\":1798138052504,\"executions\":0,\"id\":\"native:rel-4\",\"sha256\":\"d00d9bb456b198cccc23c6ef6e16474eaa109e863383df8665d57dfa730035f8\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":0,\"created_ms\":1798138052499,\"executions\":0,\"id\":\"native:rel-3\",\"sha256\":\"568bd672f2acb6da7461be5a7c79d59b0df0ba13fc4e065616e836b4e566551f\",\"state\":\"draft\",\"version\":1},{\"approved_ms\":1798138052496,\"created_ms\":1798138052495,\"executions\":0,\"id\":\"native:rel-2\",\"sha256\":\"da79a92f22ffeb5cccde219264e6e0b38724e84aac7cb853871842c4917fe23b\",\"state\":\"approved\",\"version\":1},{\"approved_ms\":1798138052492,\"created_ms\":1798138052492,\"executions\":0,\"id\":\"native:rel-1\",\"sha256\":\"45d581b37d32654863692a2c2e86f0d3e6bae88b8c223a308a332182c4c57029\",\"state\":\"approved\",\"version\":1}],\"ok\":true}",
+      "payloadSha256": "d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74",
+      "observedOnly": true,
+      "generalTruthEstablished": false,
+      "externalEffectsAuthorized": false
+    },
+    {
+      "schema": "asterion.control.integration-observation/1",
+      "requestId": "actual-relational-device-health",
+      "capability": "device.health",
+      "revision": "0c728e168c83ab962bbc22a9d8fe608962dfcd5b20a8c1c60bcec033b3517ada",
+      "access": "local-read",
+      "payload": {
+        "sampledAt": 1798138055.1253204,
+        "cpuPercent": 50.0,
+        "memory": {
+          "totalBytes": 10451402752,
+          "availableBytes": 5297082368,
+          "usedBytes": 5154320384,
+          "usedPercent": 49.3
+        },
+        "disk": {
+          "count": 9,
+          "observedFreeBytes": 143219793920,
+          "observedTotalBytes": 188617015296
+        },
+        "network": {
+          "bytes_sent": 0,
+          "bytes_recv": 0
+        },
+        "battery": null,
+        "thermal": {
+          "available": false,
+          "sensorCount": 0,
+          "pressure": "unknown"
+        },
+        "gpuAvailable": false,
+        "existingLocalHostObservation": true,
+        "worldEffectsExecuted": false
+      },
+      "payloadJson": "{\"battery\":null,\"cpuPercent\":50.0,\"disk\":{\"count\":9,\"observedFreeBytes\":143219793920,\"observedTotalBytes\":188617015296},\"existingLocalHostObservation\":true,\"gpuAvailable\":false,\"memory\":{\"availableBytes\":5297082368,\"totalBytes\":10451402752,\"usedBytes\":5154320384,\"usedPercent\":49.3},\"network\":{\"bytes_recv\":0,\"bytes_sent\":0},\"sampledAt\":1798138055.1253204,\"thermal\":{\"available\":false,\"pressure\":\"unknown\",\"sensorCount\":0},\"worldEffectsExecuted\":false}",
+      "payloadSha256": "a7cf27e8220263475280fcbe20364be1fb8f0aaf56db73a6ae74eb22026ce075",
+      "observedOnly": true,
+      "generalTruthEstablished": false,
+      "externalEffectsAuthorized": false
+    }
+  ],
+  "actualNativeSemanticAdmissions": [
+    38,
+    19
+  ],
+  "independentlyVerifiedOriginalQueries": [
+    {
+      "question": "How many skills are approved?",
+      "actualNativeAnswer": "From the actual skills.catalog observation: 2 matching rows.",
+      "actualDerivedPlan": {
+        "additionalToolInvocation": false,
+        "capability": "skills.catalog",
+        "derivedQuery": {
+          "collectionPath": "/items",
+          "filters": [
+            {
+              "comparisonValue": "approved",
+              "field": "/state",
+              "operator": "equals"
+            }
+          ],
+          "groupBy": null,
+          "matchedRows": 2,
+          "measure": null,
+          "operation": "count",
+          "originalCollectionCount": 5,
+          "results": [
+            {
+              "extremaRows": [],
+              "group": "all",
+              "rowCount": 2,
+              "value": 2
+            }
+          ]
+        },
+        "externalEffectsAuthorized": false,
+        "observationWitnesses": [
+          {
+            "factId": "c60e205cd2bf9de3bdc56828185c1a4cfbc07bd7b22bfc38aa8eb722220bcab4",
+            "observedValue": 5,
+            "path": "/items",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "5b5f6ced116591dec3e97a7cb05e7093d701e0edafd1d754bca490ee3dac9128",
+            "observedValue": "draft",
+            "path": "/items/0/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "a87649f16a8d6bfdab591b6568dd1a54b7e7847368128f9b38cb27fcd0110e5f",
+            "observedValue": "draft",
+            "path": "/items/1/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "03c8be601411b186d92c41454ca753c7537283c09f42204d9daf8381892be6ff",
+            "observedValue": "draft",
+            "path": "/items/2/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "6a6aff82e3f194fee548995bb84a0c10495f8dd063e056c45ad3b64eff0cc185",
+            "observedValue": "approved",
+            "path": "/items/3/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "d6ea934f707e3ea2dcf8d78a8dea4e10d949e1dc02de8547979ae0887a95b68b",
+            "observedValue": "approved",
+            "path": "/items/4/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          }
+        ],
+        "originalReceiptSha256": "d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74",
+        "requestId": "actual-relational-skills-catalog",
+        "schema": "asterion.control.observed-relational-query/1",
+        "sourceRoot": "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74",
+        "sourceTruthIndependentlyEstablished": false,
+        "status": "observed-relational-query-result"
+      }
+    },
+    {
+      "question": "Count skills by state.",
+      "actualNativeAnswer": "From the actual skills.catalog observation: approved: 2 matching rows; draft: 3 matching rows.",
+      "actualDerivedPlan": {
+        "additionalToolInvocation": false,
+        "capability": "skills.catalog",
+        "derivedQuery": {
+          "collectionPath": "/items",
+          "filters": [],
+          "groupBy": "/state",
+          "matchedRows": 5,
+          "measure": null,
+          "operation": "count",
+          "originalCollectionCount": 5,
+          "results": [
+            {
+              "extremaRows": [],
+              "group": "approved",
+              "rowCount": 2,
+              "value": 2
+            },
+            {
+              "extremaRows": [],
+              "group": "draft",
+              "rowCount": 3,
+              "value": 3
+            }
+          ]
+        },
+        "externalEffectsAuthorized": false,
+        "observationWitnesses": [
+          {
+            "factId": "c60e205cd2bf9de3bdc56828185c1a4cfbc07bd7b22bfc38aa8eb722220bcab4",
+            "observedValue": 5,
+            "path": "/items",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "5b5f6ced116591dec3e97a7cb05e7093d701e0edafd1d754bca490ee3dac9128",
+            "observedValue": "draft",
+            "path": "/items/0/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "a87649f16a8d6bfdab591b6568dd1a54b7e7847368128f9b38cb27fcd0110e5f",
+            "observedValue": "draft",
+            "path": "/items/1/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "03c8be601411b186d92c41454ca753c7537283c09f42204d9daf8381892be6ff",
+            "observedValue": "draft",
+            "path": "/items/2/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "6a6aff82e3f194fee548995bb84a0c10495f8dd063e056c45ad3b64eff0cc185",
+            "observedValue": "approved",
+            "path": "/items/3/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "d6ea934f707e3ea2dcf8d78a8dea4e10d949e1dc02de8547979ae0887a95b68b",
+            "observedValue": "approved",
+            "path": "/items/4/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          }
+        ],
+        "originalReceiptSha256": "d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74",
+        "requestId": "actual-relational-skills-catalog",
+        "schema": "asterion.control.observed-relational-query/1",
+        "sourceRoot": "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74",
+        "sourceTruthIndependentlyEstablished": false,
+        "status": "observed-relational-query-result"
+      }
+    },
+    {
+      "question": "Which skill has the highest version?",
+      "actualNativeAnswer": "From the actual skills.catalog observation: 3.0 max (native:rel-0).",
+      "actualDerivedPlan": {
+        "additionalToolInvocation": false,
+        "capability": "skills.catalog",
+        "derivedQuery": {
+          "collectionPath": "/items",
+          "filters": [],
+          "groupBy": null,
+          "matchedRows": 5,
+          "measure": "/version",
+          "operation": "max",
+          "originalCollectionCount": 5,
+          "results": [
+            {
+              "extremaRows": [
+                {
+                  "identity": "native:rel-0",
+                  "rowPath": "/items/0"
+                }
+              ],
+              "group": "all",
+              "rowCount": 5,
+              "value": 3.0
+            }
+          ]
+        },
+        "externalEffectsAuthorized": false,
+        "observationWitnesses": [
+          {
+            "factId": "c60e205cd2bf9de3bdc56828185c1a4cfbc07bd7b22bfc38aa8eb722220bcab4",
+            "observedValue": 5,
+            "path": "/items",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "7c0b8c1672cdd56b693d42e7b5eebb3364b3677da49d2ab4b48354868115d034",
+            "observedValue": 3,
+            "path": "/items/0/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "3a2c2cc590929382f1746478d17a7e80c29f25671b27f1d93d7559b85023bc08",
+            "observedValue": 1,
+            "path": "/items/1/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "d326a9ca7d35e5cafda50f5ff4e93eae647e2f8f4ae3d8ed5f8f43fee93020e8",
+            "observedValue": 1,
+            "path": "/items/2/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "943a6579ddfc3b733e045655e7bbec40274caefba04b97f8d997f0e5b4d47ad4",
+            "observedValue": 1,
+            "path": "/items/3/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "a65608a3e763326f0b16ab920757bdc1b79854e3e515a2c1a7f262f1822925ec",
+            "observedValue": 1,
+            "path": "/items/4/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "d4e68507056b9d5fb9ec4dd8f635dfd7cb89890d9ed6fa6b5c6ce80405a1f4ab",
+            "observedValue": "native:rel-0",
+            "path": "/items/0/id",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          }
+        ],
+        "originalReceiptSha256": "d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74",
+        "requestId": "actual-relational-skills-catalog",
+        "schema": "asterion.control.observed-relational-query/1",
+        "sourceRoot": "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74",
+        "sourceTruthIndependentlyEstablished": false,
+        "status": "observed-relational-query-result"
+      }
+    },
+    {
+      "question": "How many skills are draft with version above 1?",
+      "actualNativeAnswer": "From the actual skills.catalog observation: 1 matching rows.",
+      "actualDerivedPlan": {
+        "additionalToolInvocation": false,
+        "capability": "skills.catalog",
+        "derivedQuery": {
+          "collectionPath": "/items",
+          "filters": [
+            {
+              "comparisonValue": "draft",
+              "field": "/state",
+              "operator": "equals"
+            },
+            {
+              "comparisonValue": 1.0,
+              "field": "/version",
+              "operator": "gt"
+            }
+          ],
+          "groupBy": null,
+          "matchedRows": 1,
+          "measure": null,
+          "operation": "count",
+          "originalCollectionCount": 5,
+          "results": [
+            {
+              "extremaRows": [],
+              "group": "all",
+              "rowCount": 1,
+              "value": 1
+            }
+          ]
+        },
+        "externalEffectsAuthorized": false,
+        "observationWitnesses": [
+          {
+            "factId": "c60e205cd2bf9de3bdc56828185c1a4cfbc07bd7b22bfc38aa8eb722220bcab4",
+            "observedValue": 5,
+            "path": "/items",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "5b5f6ced116591dec3e97a7cb05e7093d701e0edafd1d754bca490ee3dac9128",
+            "observedValue": "draft",
+            "path": "/items/0/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "7c0b8c1672cdd56b693d42e7b5eebb3364b3677da49d2ab4b48354868115d034",
+            "observedValue": 3,
+            "path": "/items/0/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "a87649f16a8d6bfdab591b6568dd1a54b7e7847368128f9b38cb27fcd0110e5f",
+            "observedValue": "draft",
+            "path": "/items/1/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "3a2c2cc590929382f1746478d17a7e80c29f25671b27f1d93d7559b85023bc08",
+            "observedValue": 1,
+            "path": "/items/1/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "03c8be601411b186d92c41454ca753c7537283c09f42204d9daf8381892be6ff",
+            "observedValue": "draft",
+            "path": "/items/2/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "d326a9ca7d35e5cafda50f5ff4e93eae647e2f8f4ae3d8ed5f8f43fee93020e8",
+            "observedValue": 1,
+            "path": "/items/2/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "6a6aff82e3f194fee548995bb84a0c10495f8dd063e056c45ad3b64eff0cc185",
+            "observedValue": "approved",
+            "path": "/items/3/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "943a6579ddfc3b733e045655e7bbec40274caefba04b97f8d997f0e5b4d47ad4",
+            "observedValue": 1,
+            "path": "/items/3/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "d6ea934f707e3ea2dcf8d78a8dea4e10d949e1dc02de8547979ae0887a95b68b",
+            "observedValue": "approved",
+            "path": "/items/4/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "a65608a3e763326f0b16ab920757bdc1b79854e3e515a2c1a7f262f1822925ec",
+            "observedValue": 1,
+            "path": "/items/4/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          }
+        ],
+        "originalReceiptSha256": "d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74",
+        "requestId": "actual-relational-skills-catalog",
+        "schema": "asterion.control.observed-relational-query/1",
+        "sourceRoot": "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74",
+        "sourceTruthIndependentlyEstablished": false,
+        "status": "observed-relational-query-result"
+      }
+    },
+    {
+      "question": "Average version by state.",
+      "actualNativeAnswer": "From the actual skills.catalog observation: approved: 1.0 mean; draft: 1.6666666666666667 mean.",
+      "actualDerivedPlan": {
+        "additionalToolInvocation": false,
+        "capability": "skills.catalog",
+        "derivedQuery": {
+          "collectionPath": "/items",
+          "filters": [],
+          "groupBy": "/state",
+          "matchedRows": 5,
+          "measure": "/version",
+          "operation": "mean",
+          "originalCollectionCount": 5,
+          "results": [
+            {
+              "extremaRows": [],
+              "group": "approved",
+              "rowCount": 2,
+              "value": 1.0
+            },
+            {
+              "extremaRows": [],
+              "group": "draft",
+              "rowCount": 3,
+              "value": 1.6666666666666667
+            }
+          ]
+        },
+        "externalEffectsAuthorized": false,
+        "observationWitnesses": [
+          {
+            "factId": "c60e205cd2bf9de3bdc56828185c1a4cfbc07bd7b22bfc38aa8eb722220bcab4",
+            "observedValue": 5,
+            "path": "/items",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "5b5f6ced116591dec3e97a7cb05e7093d701e0edafd1d754bca490ee3dac9128",
+            "observedValue": "draft",
+            "path": "/items/0/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "a87649f16a8d6bfdab591b6568dd1a54b7e7847368128f9b38cb27fcd0110e5f",
+            "observedValue": "draft",
+            "path": "/items/1/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "03c8be601411b186d92c41454ca753c7537283c09f42204d9daf8381892be6ff",
+            "observedValue": "draft",
+            "path": "/items/2/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "6a6aff82e3f194fee548995bb84a0c10495f8dd063e056c45ad3b64eff0cc185",
+            "observedValue": "approved",
+            "path": "/items/3/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "d6ea934f707e3ea2dcf8d78a8dea4e10d949e1dc02de8547979ae0887a95b68b",
+            "observedValue": "approved",
+            "path": "/items/4/state",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "943a6579ddfc3b733e045655e7bbec40274caefba04b97f8d997f0e5b4d47ad4",
+            "observedValue": 1,
+            "path": "/items/3/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "a65608a3e763326f0b16ab920757bdc1b79854e3e515a2c1a7f262f1822925ec",
+            "observedValue": 1,
+            "path": "/items/4/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "7c0b8c1672cdd56b693d42e7b5eebb3364b3677da49d2ab4b48354868115d034",
+            "observedValue": 3,
+            "path": "/items/0/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "3a2c2cc590929382f1746478d17a7e80c29f25671b27f1d93d7559b85023bc08",
+            "observedValue": 1,
+            "path": "/items/1/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          },
+          {
+            "factId": "d326a9ca7d35e5cafda50f5ff4e93eae647e2f8f4ae3d8ed5f8f43fee93020e8",
+            "observedValue": 1,
+            "path": "/items/2/version",
+            "sourceRoots": [
+              "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74"
+            ]
+          }
+        ],
+        "originalReceiptSha256": "d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74",
+        "requestId": "actual-relational-skills-catalog",
+        "schema": "asterion.control.observed-relational-query/1",
+        "sourceRoot": "acquired:d7d9d3dca46571da69353cfb6107a280b4bf0f0377e6746b9e6af0003230df74",
+        "sourceTruthIndependentlyEstablished": false,
+        "status": "observed-relational-query-result"
+      }
+    },
+    {
+      "question": "What percentage of total memory is available?",
+      "actualNativeAnswer": "The observed /memory/availableBytes is 50.68% of /memory/totalBytes.",
+      "actualDerivedPlan": {
+        "additionalToolInvocation": false,
+        "capability": "device.health",
+        "derivedQuery": {
+          "approximateDecimal": true,
+          "denominatorPath": "/memory/totalBytes",
+          "numeratorPath": "/memory/availableBytes",
+          "observedDenominator": 10451402752,
+          "observedNumerator": 5297082368,
+          "operation": "percentage",
+          "result": 50.68298001420278
+        },
+        "externalEffectsAuthorized": false,
+        "observationWitnesses": [
+          {
+            "factId": "0e2bf1a1bb07ac33597b61f1946ceffb016bab2cb056fc0c01bc3aab62a46191",
+            "observedValue": 5297082368,
+            "path": "/memory/availableBytes",
+            "sourceRoots": [
+              "acquired:a7cf27e8220263475280fcbe20364be1fb8f0aaf56db73a6ae74eb22026ce075"
+            ]
+          },
+          {
+            "factId": "28e07fdc209b7c92cd980be6f454bb332d9318455fa98d2ae978043382ccd561",
+            "observedValue": 10451402752,
+            "path": "/memory/totalBytes",
+            "sourceRoots": [
+              "acquired:a7cf27e8220263475280fcbe20364be1fb8f0aaf56db73a6ae74eb22026ce075"
+            ]
+          }
+        ],
+        "originalReceiptSha256": "a7cf27e8220263475280fcbe20364be1fb8f0aaf56db73a6ae74eb22026ce075",
+        "requestId": "actual-relational-device-health",
+        "schema": "asterion.control.observed-relational-query/1",
+        "sourceRoot": "acquired:a7cf27e8220263475280fcbe20364be1fb8f0aaf56db73a6ae74eb22026ce075",
+        "sourceTruthIndependentlyEstablished": false,
+        "status": "observed-relational-query-result"
+      },
+      "independentExpected": 50.68298001420278
+    }
+  ],
+  "rawUnadmittedReceiptRejected": true,
+  "noAdditionalToolCallsForAnswers": true,
+  "physicalAndroidExecution": false,
+  "externalEffectsAuthorized": false,
+  "actualHostAssessmentSha256": "1270caa3662e092c7c2653e5247c29e518e30a24ff54756275f05a09ce3e95ae",
+  "limits": [
+    "Actual arbitrary observed connector payload schemas, actual semantic receipt admission and source fact witnesses. Worker fixture host only; no production owner machine or data.",
+    "Computed numeric relationship is source-attributed; no guarantee external world truth or unobserved values. No further connector invocations for follow-up queries.",
+    "Physical Android execution and unlimited natural language competence not established."
+  ]
+}

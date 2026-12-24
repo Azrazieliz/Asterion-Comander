@@ -39,16 +39,31 @@ fn value(raw:&str)->Result<Value,String>{
 fn remove(v:&mut Value,path:&[String]){if let Some((head,tail))=path.split_first(){if tail.is_empty(){if let Some(m)=v.as_object_mut(){m.remove(head);}}else if let Some(child)=v.get_mut(head){remove(child,tail);}}}
 fn assignment(node:&Value,inputs:&mut Value,text:&str,witnesses:&mut Vec<Value>)->Result<(),String>{
  for raw in text.split(" and "){let raw=raw.trim();if raw.is_empty(){continue;}let (all,raw)=raw.strip_prefix("all ").map(|v|(true,v)).unwrap_or((false,raw));
- let (target,value_text)=raw.split_once(" set to ").or_else(||raw.split_once(" = ")).or_else(||raw.split_once(" are ")).ok_or_else(||format!("E_INPUT: assignment {raw:?} needs an original value"))?;
- let value=value(value_text)?;for p in select(target,&ports(node,false),all)?{if !accepts(&value,&p.shape){return Err(format!("E_TYPE: supplied value does not fit port {}",p.path));}insert(inputs,&parts(&p.path)?,&value)?;witnesses.push(json!({"node":node["id"],"inputPath":p.path,"originalAssignment":raw,"value":value}));}
+ let (target,value_text)=split_ci(raw," set to ").or_else(||raw.split_once(" = ")).or_else(||split_ci(raw," are ")).ok_or_else(||format!("E_INPUT: assignment {raw:?} needs an original value"))?;
+ let (value_text,exception)=split_ci(value_text," except ").map(|(a,b)|(a,Some(b))).unwrap_or((value_text,None));
+ let value=value(value_text)?;let mut selected=select(target,&ports(node,false),all)?;
+ if let Some(exception)=exception{let excluded=select(exception,&selected,false)?.remove(0);selected.retain(|p|p.path!=excluded.path);witnesses.push(json!({"node":node["id"],"leftUnfilledInputPath":excluded.path,"originalAssignment":raw,"reason":"explicit owner exception"}));}
+ for p in selected{if !accepts(&value,&p.shape){return Err(format!("E_TYPE: supplied value does not fit port {}",p.path));}insert(inputs,&parts(&p.path)?,&value)?;witnesses.push(json!({"node":node["id"],"inputPath":p.path,"originalAssignment":raw,"value":value}));}
  }Ok(())
 }
-fn skill_for_clause<'a>(clause:&str,skills:&'a Value)->Result<Option<(&'a str,&'a Value)>,String>{
+fn skill_for_clause<'a>(clause:&str,skills:&'a Value)->Result<Option<(&'a str,&'a Value,&'static str)>,String>{
  let lower=clause.to_ascii_lowercase();let mut names=skills.as_object().into_iter().flat_map(|m|m.iter()).filter(|(name,_)|lower.match_indices(name.as_str()).any(|(i,_)|{
  let start=lower[..i].chars().next_back();let end=lower[i+name.len()..].chars().next();!start.is_some_and(|c|c.is_ascii_alphanumeric()||matches!(c,'-'|'_'))&&!end.is_some_and(|c|c.is_ascii_alphanumeric()||matches!(c,'-'|'_'))
  })).collect::<Vec<_>>();names.sort_by_key(|(name,_)|std::cmp::Reverse(name.len()));
  if names.len()>1&&names[0].0.len()==names[1].0.len(){return Err("E_INPUT: multiple retained native skills named in one objective clause".into());}
- Ok(names.first().map(|(name,c)|(name.as_str(),*c)))
+ if let Some((name,c))=names.first(){return Ok(Some((name.as_str(),*c,"exact-retained-skill-name")));}
+ // Source descriptions are original construction objectives, not an
+ // installed hand-maintained mapping by feature. Only a clear unique
+ // pure-computation match may choose a skill without its internal name.
+ let query=words(clause).into_iter().filter(|v|v.len()>=3&&!matches!(v.as_str(),"calculate"|"compute"|"derive"|"evaluate"|"solve"|"apply"|"native"|"skill"|"please")).collect::<BTreeSet<_>>();
+ if !["calculate","compute","derive","evaluate","solve","apply","use native"].iter().any(|v|lower.contains(v))||query.len()<2{return Ok(None);}
+ let mut scored=Vec::new();for(name,cap)in skills.as_object().into_iter().flatten(){
+  let mut terms=words(cap["body"]["originalObjective"].as_str().unwrap_or("")).into_iter().collect::<BTreeSet<_>>();
+  for stage in cap["body"]["stages"].as_array().into_iter().flatten(){terms.extend(words(stage["sourceObjective"].as_str().unwrap_or("")));}
+  let shared=query.intersection(&terms).cloned().collect::<Vec<_>>();if shared.len()>=2{scored.push((name,cap,shared.len()as f64/query.len()as f64));}
+ }scored.sort_by(|a,b|b.2.total_cmp(&a.2));
+ let Some((name,cap,score))=scored.first()else{return Ok(None);};if *score<0.5||scored.get(1).is_some_and(|v|(score-v.2).abs()<0.18){return Ok(None);}
+ Ok(Some((name.as_str(),*cap,"unique-original-source-objective-match")))
 }
 fn read_for_clause(clause:&str,catalog:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<(Value,Value,Value)>,String>{
  let plan=integration::execute(&json!({"objective":clause,"catalog":catalog,"grant":grant}),cancel)?;
@@ -64,29 +79,51 @@ fn source_path(phrase:&str,producer:&Value)->Result<String,String>{
  let mut tokens=words(v);if tokens.len()>1&&tokens.last().is_some_and(|x|matches!(x.as_str(),"value"|"values")){tokens.pop();}if tokens.len()!=1{return Err(format!("E_INPUT: exact original connector field name required for {v:?}"));}
  let key=v.split_whitespace().map(|x|x.trim_matches([',','.',':'])).find(|x|canon(x)==canon(&tokens[0])).unwrap_or(&tokens[0]);Ok(format!("/{}",esc(key)))
 }
+fn split_ci<'a>(s:&'a str,needle:&str)->Option<(&'a str,&'a str)>{let at=s.to_ascii_lowercase().find(needle)?;Some((&s[..at],&s[at+needle.len()..]))}
+fn clauses(objective:&str)->Vec<&str>{
+ let mut out=Vec::new();let mut remaining=objective;
+ loop{let lower=remaining.to_ascii_lowercase();let next=[" and then "," then "," followed by "," after that ",". finally ",";"," finally "].iter().filter_map(|needle|lower.find(needle).map(|i|(i,needle.len()))).min_by_key(|x|x.0);
+  let (one,rest)=if let Some((i,n))=next{(&remaining[..i],Some(&remaining[i+n..]))}else{(remaining,None)};
+  let mut one=one.trim().trim_end_matches(['.','!']);for prefix in ["first, ","first ","then, ","then ","after that, ","after that ","next, ","next ","finally, ","finally "]{if one.to_ascii_lowercase().starts_with(prefix){one=&one[prefix.len()..];break;}}
+  if !one.is_empty(){out.push(one);}if let Some(next)=rest{remaining=next;}else{break;}
+ }out
+}
 fn spec_clause(clause:&str)->(&str,Option<&str>,Option<&str>){
- let (base,binding)=clause.split_once(" using ").map(|(a,b)|(a,Some(b))).unwrap_or((clause,None));let (base,assign)=base.split_once(" with ").map(|(a,b)|(a,Some(b))).unwrap_or((base,None));(base.trim(),assign,binding)
+ let (base,binding)=split_ci(clause," using ").map(|(a,b)|(a,Some(b))).unwrap_or((clause,None));let (base,assign)=split_ci(base," with ").map(|(a,b)|(a,Some(b))).unwrap_or((base,None));(base.trim(),assign,binding)
+}
+fn implicit_target(source_path:&str,producer:&Value,consumer:&Value,inputs:&Value)->Result<Port,String>{
+ let missing=ports(consumer,false).into_iter().filter(|p|inputs.pointer(&p.path).is_none()).collect::<Vec<_>>();
+ let named=missing.iter().filter(|p|canon(&leaf(&p.path))==canon(&leaf(source_path))).cloned().collect::<Vec<_>>();
+ if named.len()==1{return Ok(named[0].clone());}
+ if named.len()>1{return Err("E_INPUT: multiple unfilled ports have the returned field identity".into());}
+ let compatible=if producer["kind"]=="native"{
+  let source=ports(producer,true).into_iter().find(|p|p.path==source_path).ok_or("E_TYPE: actual native result port not found")?;
+  let kind=source.shape["kind"].as_str().unwrap_or("");missing.into_iter().filter(|p|p.shape["kind"].as_str().or_else(||p.shape["type"].as_str())==Some(kind)||kind=="integer"&&p.shape["type"]=="number").collect::<Vec<_>>()
+ }else{missing};
+ if compatible.len()==1{Ok(compatible[0].clone())}else{Err(format!("E_INPUT: returned result has {} compatible unfilled target ports; exact consumer intent is unresolved",compatible.len()))}
 }
 pub(super) fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let objective=field(q,"objective")?;let catalog=&q["catalog"];let skills=&q["skills"];
- let clauses=objective.split(" then ").flat_map(|s|s.split(';')).map(|s|s.trim().trim_end_matches(['.','!'])).filter(|s|!s.is_empty()).collect::<Vec<_>>();
+ let clauses=clauses(objective);
  if clauses.len()<2||clauses.len()>16{return Ok(json!({"state":"workflow-objective-needs-sequenced-clauses","originalObjective":objective,"externalEffectsAuthorized":false}));}
  let mut nodes=Vec::<Value>::new();let mut links=Vec::new();let mut witnesses=Vec::new();let mut assignments=Vec::new();let mut missing=Vec::new();let mut unresolved=Vec::new();
  for (i,clause) in clauses.iter().enumerate(){stop(cancel)?;let (base,static_values,dependent)=spec_clause(clause);let id=format!("step{}",i+1);
- let (mut n,mut inputs,witness)=if let Some((name,cap))=skill_for_clause(base,skills)?{
-  native_skill::validate_capsule(cap)?;(json!({"id":id,"kind":"native","capsule":cap,"after":if i>0{vec![format!("step{i}")]}else{vec![]}}),json!({}),json!({"clause":clause,"nativeSkillName":name,"capsuleDigest":cap["digest"],"selection":"retained-executable-skill-identity"}))
+ let (mut n,mut inputs,witness)=if let Some((name,cap,selection))=skill_for_clause(base,skills)?{
+  native_skill::validate_capsule(cap)?;(json!({"id":id,"kind":"native","capsule":cap,"after":if i>0{vec![format!("step{i}")]}else{vec![]}}),json!({}),json!({"clause":clause,"nativeSkillName":name,"capsuleDigest":cap["digest"],"selection":selection}))
  }else{
   let Some((d,inputs,witness))=read_for_clause(base,catalog,&q["grant"],cancel)?else{unresolved.push(json!({"clause":clause,"reason":"no unique current read capability"}));continue;};
   (json!({"id":id,"kind":"read","capability":d["id"],"objective":base,"descriptor":d,"after":if i>0{vec![format!("step{i}")]}else{vec![]}}),inputs,json!({"clause":clause,"sourceCapabilitySelection":witness,"selection":"native-semantic-live-catalog"}))
  };
  if let Some(values)=static_values{if let Err(e)=assignment(&n,&mut inputs,values,&mut assignments){unresolved.push(json!({"clause":clause,"reason":e}));}}
  if let Some(binding)=dependent{
-  if let Some((from,to))=binding.split_once(" as "){
-   let producers=nodes.last().into_iter().collect::<Vec<_>>();if let [producer]=producers.as_slice(){match (source_path(from,producer),select(to,&ports(&n,false),false)){
-    (Ok(path),Ok(mut p))=>{let target=p.remove(0);remove(&mut inputs,&parts(&target.path)?);links.push(json!({"fromNode":producer["id"],"fromPath":path,"toNode":id,"toPath":target.path}));assignments.push(json!({"node":id,"inputPath":target.path,"originalDependency":binding,"producerNode":producer["id"],"producerPath":path,"requiresActualObservation":producer["kind"]=="read"}));},
-    (Err(e),_)|(_,Err(e))=>unresolved.push(json!({"clause":clause,"reason":e})),
-   }}else{unresolved.push(json!({"clause":clause,"reason":"dependent clause has no preceding source"}));}
-  }else{unresolved.push(json!({"clause":clause,"reason":"dependency must identify original result and its intended input"}));}
+  let (from,to)=split_ci(binding," as ").map(|(a,b)|(a,Some(b))).unwrap_or((binding,None));
+  if let Some(producer)=nodes.last(){
+   let resolution=source_path(from,producer).and_then(|path|{
+    let target=if let Some(to)=to{select(to,&ports(&n,false),false)?.remove(0)}else{implicit_target(&path,producer,&n,&inputs)?};
+    Ok((path,target))
+   });
+   match resolution{Ok((path,target))=>{remove(&mut inputs,&parts(&target.path)?);links.push(json!({"fromNode":producer["id"],"fromPath":path,"toNode":id,"toPath":target.path}));assignments.push(json!({"node":id,"inputPath":target.path,"originalDependency":binding,"producerNode":producer["id"],"producerPath":path,"requiresActualObservation":producer["kind"]=="read","targetSelection":if to.is_some(){"explicit-natural-consumer"}else{"unique-unfilled-typed-consumer"}}));},Err(e)=>unresolved.push(json!({"clause":clause,"reason":e}))}
+  }else{unresolved.push(json!({"clause":clause,"reason":"dependent clause has no preceding source"}));}
  }
  n["inputs"]=inputs;witnesses.push(witness);nodes.push(n);
  }
@@ -96,4 +133,36 @@ pub(super) fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let graph=json!({"nodes":nodes,"links":links});if !unresolved.is_empty()||!missing.is_empty(){return Ok(json!({"state":"workflow-objective-inputs-unresolved","originalObjective":objective,"partialGraph":graph,"unresolvedClauses":unresolved,"missingInputs":missing,"selectionWitnesses":witnesses,"bindingWitnesses":assignments,"noValuesInvented":true,"externalEffectsAuthorized":false}));}
  let result=compile(&json!({"objective":objective,"catalog":catalog,"nodes":graph["nodes"],"links":graph["links"],"grant":q["grant"]}),cancel)?;
  Ok(json!({"state":result["state"],"definition":result["definition"],"nativeObjectivePlan":{"originalObjective":objective,"nativeSelectedOperationCount":nodes.len(),"selectionWitnesses":witnesses,"bindingWitnesses":assignments,"graphNodeCount":nodes.len(),"graphLinkCount":links.len(),"sourceContractsUsed":true,"userSuppliedGraph":false,"noValuesInvented":true},"noConnectorExecuted":true,"externalEffectsAuthorized":false}))
+}
+
+/// Complete a source-derived partial task plan using focused owner-supplied
+/// data. Existing operation choices, result bindings and original objective
+/// are fixed; only genuinely missing source ports may receive new values.
+pub(super) fn complete(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ stop(cancel)?;let prior=&q["partial"];let catalog=&q["catalog"];let clarification=field(q,"clarification")?;
+ if prior["state"]!="workflow-objective-inputs-unresolved"||prior["externalEffectsAuthorized"]!=false||prior["noValuesInvented"]!=true||!prior["unresolvedClauses"].as_array().is_some_and(|v|v.is_empty()){
+  return Err("E_SCOPE: focused input clarification requires a partial plan with uniquely established operations".into());
+ }
+ let objective=field(prior,"originalObjective")?;let mut nodes=prior["partialGraph"]["nodes"].as_array().cloned().ok_or("E_TYPE: retained objective graph")?;
+ let links=prior["partialGraph"]["links"].clone();let old=prior["missingInputs"].as_array().ok_or("E_TYPE: retained input requirements")?;
+ let mut missing=old.clone();let mut additions=Vec::new();
+ for n in &nodes{if n["kind"]=="native"{native_skill::validate_capsule(&n["capsule"])?;}else if n["kind"]=="read"{
+  let d=catalog["descriptors"].as_array().into_iter().flatten().find(|r|r["id"]==n["capability"]).ok_or("E_SCOPE: retained capability is no longer available")?;
+  if *d!=n["descriptor"]{return Err("E_REVISION: retained read contract changed; source objective must be replanned".into());}
+ }}
+ for text in clarification.split(" and "){stop(cancel)?;let text=text.trim().trim_end_matches(['.','!']);let (all,raw)=text.strip_prefix("all ").map(|v|(true,v)).unwrap_or((false,text));
+  let (phrase,v)=split_ci(raw," set to ").or_else(||raw.split_once(" = ")).or_else(||split_ci(raw," are ")).ok_or_else(||format!("E_INPUT: clarification needs an original input value: {text}"))?;
+  let literal=value(v)?;let mut selected=Vec::new();for row in &missing{let node=field(row,"node")?;let path=field(row,"inputPath")?;let simple=matches(phrase,path);let qualified=phrase.strip_prefix("workflow ").and_then(|v|v.split_once(' ')).is_some_and(|(id,rest)|id==node&&matches(rest,path));
+    if simple||qualified{selected.push((node.to_owned(),path.to_owned()));}}
+  if selected.is_empty()||!all&&selected.len()!=1{return Err(format!("E_INPUT: clarification {phrase:?} matches {} missing original ports",selected.len()));}
+  for (node,path) in selected{let n=nodes.iter_mut().find(|n|n["id"]==node).ok_or("E_INTEGRITY: retained clarification node absent")?;if n["inputs"].pointer(&path).is_some(){return Err("E_SCOPE: clarification cannot replace retained input".into());}
+   let port=ports(n,false).into_iter().find(|p|p.path==path).ok_or("E_TYPE: missing original typed port no longer exists")?;
+   if !accepts(&literal,&port.shape){return Err("E_TYPE: clarified input violates original source port".into());}insert(&mut n["inputs"],&parts(&path)?,&literal)?;
+   missing.retain(|v|v["node"]!=node||v["inputPath"]!=path);additions.push(json!({"node":node,"inputPath":path,"value":literal,"originalClarification":text}));
+  }
+ }
+ let mut bindings=prior["bindingWitnesses"].as_array().cloned().unwrap_or_default();bindings.extend(additions);
+ if !missing.is_empty(){let mut next=prior.clone();next["partialGraph"]["nodes"]=json!(nodes);next["missingInputs"]=json!(missing);next["bindingWitnesses"]=json!(bindings);return Ok(next);}
+ let result=compile(&json!({"objective":objective,"catalog":catalog,"nodes":nodes,"links":links,"grant":q["grant"]}),cancel)?;
+ Ok(json!({"state":result["state"],"definition":result["definition"],"nativeObjectivePlan":{"originalObjective":objective,"origin":"continued-exact-source-objective","selectionWitnesses":prior["selectionWitnesses"],"bindingWitnesses":bindings,"graphNodeCount":nodes.len(),"graphLinkCount":links.as_array().map(Vec::len).unwrap_or(0),"sourceContractsUsed":true,"userSuppliedGraph":false,"noValuesInvented":true},"noConnectorExecuted":true,"externalEffectsAuthorized":false}))
 }

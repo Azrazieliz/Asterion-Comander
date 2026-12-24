@@ -1104,3 +1104,8 @@ pub(super) fn pattern_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBoo
 mod interaction_sequence;
 pub(super) fn sequence_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interaction_sequence::begin(s,grant,cancel)}
 pub(super) fn sequence_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{interaction_sequence::advance(s,grant,cancel)}
+
+mod role_equivalence_learning;
+pub(super) fn role_equivalence_teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::teach(s,grant,cancel)}
+pub(super) fn role_equivalence_apply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::apply(s,grant,cancel)}
+pub(super) fn role_equivalence_roots(s:&Interaction)->BTreeSet<String>{role_equivalence_learning::roots(s)}

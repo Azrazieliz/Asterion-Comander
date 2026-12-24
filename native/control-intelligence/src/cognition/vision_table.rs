@@ -50,8 +50,24 @@ pub(super) fn reconstruct(cells:&[Cell],cancel:&AtomicBool)->Result<Value,String
  // Distinguish structural header candidates from actual values only when
  // most later rows contain numerical readings that the first does not.
  let first=matrix[0]["cells"].as_array().unwrap();let header=(0..selected.len()).filter(|&j|number(&first[j]).is_none()&&(1..matrix.len()).filter(|&i|number(&matrix[i]["cells"][j]).is_some()).count()*2>=matrix.len()-1).count()>0;
+ // Infer finite re-observation regions from the measured row bands and
+ // repeated column centers, not missing text. This enables a later original
+ // raster crop pass to challenge incomplete global OCR.
+ let mut recovery=vec![];
+ for row in &matrix{
+  let cells_row=row["cells"].as_array().unwrap();let valid=cells_row.iter().filter(|v|!v.is_null()).collect::<Vec<_>>();
+  let top=valid.iter().filter_map(|v|v["bounds"][1].as_f64()).fold(f64::INFINITY,f64::min);let bottom=valid.iter().filter_map(|v|v["bounds"][3].as_f64()).fold(f64::NEG_INFINITY,f64::max);
+  if !top.is_finite()||!bottom.is_finite(){continue;}
+  for(j,cell)in cells_row.iter().enumerate(){if !cell.is_null()&&cell["admitted"]==cell["total"]{continue;}
+   let center=centers[j];let left=if j==0{let leftmost=selected[j].members.iter().map(|&i|cells[i].bounds[0]).fold(f64::INFINITY,f64::min);(leftmost-height).max(0.)}else{(centers[j-1]+center)*0.5};
+   let right=if j+1==centers.len(){let rightmost=selected[j].members.iter().map(|&i|cells[i].bounds[2]).fold(f64::NEG_INFINITY,f64::max);rightmost+height}else{(center+centers[j+1])*0.5};
+   let numeric_support=matrix.iter().filter_map(|r|{let v=&r["cells"][j];number(v).map(|_|v["witness"].clone())}).collect::<Vec<_>>();
+   let numeric_context=numeric_support.len()>=3&&numeric_support.len()*2>=matrix.len().saturating_sub(1)&&(cell.is_null()||cell["tentativeText"].as_str().is_some_and(|s|s.chars().all(|c|c.is_ascii_digit()||matches!(c,'.'|'-'|'+'|'�'))));
+   if left.is_finite()&&right.is_finite()&&right>left{recovery.push(json!({"sourceRowBand":row["sourceRowBand"],"column":j,"bounds":[left,(top-height*0.42).max(0.),right,bottom+height*0.42],"reason":if cell.is_null(){"missing-cell"}else{"incompletely-admitted-ocr"},"sourceWitness":cell["witness"],"numericContextCandidate":numeric_context,"numericContextWitnesses":numeric_support,"inferredCropNotObservedText":true}));}
+  }
+ }
  let cols=selected.iter().enumerate().map(|(i,a)|json!({"index":i,"alignment":(["left","center","right"][a.mode]),"anchorX":a.x,"supportedRowBands":a.rows,"headerCandidate":if header{first[i]["tentativeText"].clone()}else{Value::Null},"headerFullyAdmitted":header&&first[i]["admitted"]==first[i]["total"]&&first[i]["total"].as_u64().unwrap_or(0)>0})).collect::<Vec<_>>();
- Ok(json!({"schema":"asterion.control.visual-document-grid/1","state":"reconstructed","columns":cols,"rows":matrix,"headerCandidateEstablishedByTypeContrast":header,"occupiedCells":filled,"possibleCells":possible,"unassignedRecognizedRegions":unresolved,"cellValuesAreConditionalOcrCandidates":true,"documentTruthEstablished":false,"externalModel":false}))
+ Ok(json!({"schema":"asterion.control.visual-document-grid/1","state":"reconstructed","columns":cols,"rows":matrix,"headerCandidateEstablishedByTypeContrast":header,"occupiedCells":filled,"possibleCells":possible,"unassignedRecognizedRegions":unresolved,"reobservationRegions":recovery,"cellValuesAreConditionalOcrCandidates":true,"documentTruthEstablished":false,"externalModel":false}))
 }
 fn number(cell:&Value)->Option<f64>{if cell["total"].as_u64().unwrap_or(0)==0||cell["admitted"]!=cell["total"]{return None;}let t=cell["text"].as_str()?.trim();if t.is_empty()||!t.chars().all(|c|c.is_ascii_digit()||matches!(c,'.'|'-'|'+')){return None;}t.parse::<f64>().ok().filter(|x|x.is_finite())}
 fn tokens(v:&str)->Vec<String>{v.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|x|!x.is_empty()).map(str::to_owned).collect()}

@@ -28,10 +28,11 @@ fn unit_candidates(unit:&Value)->(Vec<Value>,usize){
       let Some(module)=unit["module"].as_str().map(str::to_owned).or_else(||repository::implicit_python_module(path))else{unsupported+=1;continue;};
       role.extend(words(&module));json!({"language":lang,"path":path,"module":module,"symbol":name,"moduleIdentityEvidence":if unit["module"].is_string(){"explicit source manifest"}else{"canonical repository-relative Python path"}})
     },
+    "rust" if symbol["rustValueSignature"]["inputProjection"].is_object()&&symbol["parent"].is_null()=>json!({"language":lang,"path":path,"symbol":name}),
     _=>{unsupported+=1;continue}
    };
    entry["discoveredSourceRoleTokens"]=json!(role);
-   let declaration=if lang=="java"{Some(&symbol["javaValueSignature"])}else if lang=="kotlin"{Some(kotlin_signature)}else if lang=="python"{Some(&symbol["pythonValueSignature"])}else{None};
+   let declaration=if lang=="java"{Some(&symbol["javaValueSignature"])}else if lang=="kotlin"{Some(kotlin_signature)}else if lang=="python"{Some(&symbol["pythonValueSignature"])}else if lang=="rust"{Some(&symbol["rustValueSignature"])}else{None};
    out.push(json!({"entry":entry,"originalSourceSha256":unit["sourceSha256"],"sourceDeclaration":symbol["id"],"sourceSpan":[symbol["byte_start"],symbol["byte_end"]],"declarationTypeQualification":if lang=="kotlin"&&symbol["kotlinValueSignature"].is_null(){"requires-original-record-linkage"}else{"native-value-signature"},"declaredValueSignature":declaration}));
   }
  (out,unsupported)
@@ -60,7 +61,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
   let impact=super::repository_investigation::impact(index,q["probeObjective"].as_str().unwrap_or(""),c)?;
   let priorities=impact["rankedSourceSlice"].as_array().into_iter().flatten().filter_map(|r|Some((r["path"].as_str()?.to_owned(),r["priority"].as_u64()?))).collect::<BTreeMap<_,_>>();
   let indexed_units=index["units"].as_array().ok_or("E_REVISION: completed source units")?;
-  if indexed_units.iter().any(|u|u["status"]=="indexed"&&u["language"]=="python"&&u["file"]["pythonValueProfile"]!=3){
+  if indexed_units.iter().any(|u|u["status"]=="indexed"&&(u["language"]=="python"&&u["file"]["pythonValueProfile"]!=3||u["language"]=="rust"&&u["file"]["rustValueProfile"]!=1)){
    // Earlier completed indexes predate declaration projections. Exact source
    // identity and call-impact ranking remain usable, but rescan original bytes
    // rather than claim Python declarations from an old structural profile.
@@ -72,7 +73,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
   if child["digest"]!=digest("control.engineering.repository-index-checkpoint",st)?||st["snapshotDigest"]!=s["indexDigest"]||st["manifest"]!=json!(manifest){return Err("E_REVISION: original full index migration identity changed".into())}
   let units=st["units"].as_array().ok_or("E_REVISION: original indexed units")?;
   if units.len()>manifest.len()||st["cursor"].as_u64()!=Some(units.len() as u64){return Err("E_REVISION: original index migration position".into());}
-  if units.iter().any(|u|u["status"]=="indexed"&&u["language"]=="python"&&u["file"]["pythonValueProfile"]!=3){s["declarationProfileMigrationRequired"]=json!(true);}else{for (unit,pin) in units.iter().zip(&manifest){retain_unit(s,unit,pin)?;scanned+=1;}}
+  if units.iter().any(|u|u["status"]=="indexed"&&(u["language"]=="python"&&u["file"]["pythonValueProfile"]!=3||u["language"]=="rust"&&u["file"]["rustValueProfile"]!=1)){s["declarationProfileMigrationRequired"]=json!(true);}else{for (unit,pin) in units.iter().zip(&manifest){retain_unit(s,unit,pin)?;scanned+=1;}}
  }
  s["retiredDeepIndexUnits"]=json!(scanned);s["fileAt"]=json!(scanned);s["phase"]=json!("compact-index");Ok(())
 }
@@ -129,7 +130,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     let source=ordered[path]["source"].as_str().unwrap();
     // Discovery only needs typed function declarations. Non-JVM source
     // remains in the exact original manifest for later linkage.
-    if !matches!(language,"java"|"kotlin"|"python"){
+    if !matches!(language,"java"|"kotlin"|"python"|"rust"){
      s["unresolvedSourceUnits"].as_array_mut().unwrap().push(json!({"path":path,"status":"outside-native-declaration-discovery-profile"}));
     }else{
      let current=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&s)?.saturating_mul(2));
@@ -177,6 +178,14 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
       let original_bound_count=bounds.len();bounds.retain(|bound|contracts.iter().any(|r|r["contract"]["sourceSpan"]==bound["sourceSpan"]));
       assessed["declarationTypedScopeRejected"]=json!(original_bound_count.saturating_sub(bounds.len()));
      }
+    }else if entry["language"]=="rust"{
+     let signature=&record["declaredValueSignature"];let p=&signature["inputProjection"];
+     if super::source_projection::validate(p).is_ok(){
+      let mut contracts=repository_probe_objective::derive(objective,entry,p)?;
+      if let Some(shape)=signature["returnProjection"].get("shape"){contracts.retain(|rule|repository_probe_objective::expected_matches_shape(rule,shape));}
+      let original_bound_count=bounds.len();bounds.retain(|bound|contracts.iter().any(|r|r["contract"]["sourceSpan"]==bound["sourceSpan"]));
+      assessed["declarationTypedScopeRejected"]=json!(original_bound_count.saturating_sub(bounds.len()));
+     }
     }else if entry["language"]=="java"{
      let signature=&record["declaredValueSignature"];
      if let Ok(p)=super::source_projection::java(signature){
@@ -206,11 +215,12 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
       Ok(linked)=>{
        if let Err(e)=analysis::pure_closed(&linked["program"]){assessed["status"]=json!("original-pure-execution-unavailable");assessed["detail"]=json!(e);}
        else{
-        let projection=if entry["language"]=="java"{super::source_projection::java(&linked["originalEntryBinding"])}else if entry["language"]=="python"{Ok(super::source_projection::python_witness_projection(&linked["originalEntryBinding"]["originalDeclaredValueSignature"]))}else{Ok(linked["originalEntryBinding"]["inputProjection"].clone())};
+        let projection=if entry["language"]=="java"{super::source_projection::java(&linked["originalEntryBinding"])}else if entry["language"]=="python"{Ok(super::source_projection::python_witness_projection(&linked["originalEntryBinding"]["originalDeclaredValueSignature"]))}else if entry["language"]=="rust"{super::rust_repository::validate_inputs(&q["snapshot"],entry,std::iter::empty::<&Value>()).and_then(|profile|super::source_projection::rust(&profile))}else{Ok(linked["originalEntryBinding"]["inputProjection"].clone())};
         match projection{
          Ok(p)if p["schema"]=="asterion.control.source-input-projection/1"=>{
           let mut contracts=repository_probe_objective::derive(objective,entry,&p)?;
           if let Some(shape)=linked["originalEntryBinding"]["returnProjection"].get("shape"){contracts.retain(|rule|repository_probe_objective::expected_matches_shape(rule,shape));}
+          else if entry["language"]=="rust"{let shape=if linked["originalEntryBinding"]["returnProjection"]=="boolean"{json!({"kind":"boolean"})}else{json!({"kind":"any"})};contracts.retain(|rule|repository_probe_objective::expected_matches_shape(rule,&shape));}
           else if entry["language"]=="java"{let ty=linked["originalEntryBinding"]["returnType"].as_str().unwrap_or("");let shape=match ty{"boolean"=>json!({"kind":"boolean"}),"String"=>json!({"kind":"string"}),"int"=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX}),_=>Value::Null};contracts.retain(|rule|!shape.is_null()&&repository_probe_objective::expected_matches_shape(rule,&shape));}
 
           assessed["status"]=json!(if contracts.is_empty(){"no-explicit-typed-objective-binding"}else{"source-role-candidate"});

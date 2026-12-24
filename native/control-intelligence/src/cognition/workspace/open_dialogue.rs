@@ -743,7 +743,8 @@ pub(super) fn structural_priority(s:&mut Interaction,grant:&Value,cancel:&Atomic
  if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
  let scoped=s.text.split_whitespace().any(|w|w.eq_ignore_ascii_case("that"));
  let relative=s.text.trim_end().ends_with('?')&&s.text.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).skip(1).any(|w|matches!(w.to_ascii_lowercase().as_str(),"that"|"who"|"whom"|"which"));
- if !scoped&&!relative{return Ok(false);}
+ let shaped=role_shapes::plausible(&s.text);
+ if !scoped&&!relative&&!shaped{return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);use control_language_structure::embedded;
  let newly_loaded=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};
  let model=match embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
@@ -753,9 +754,14 @@ pub(super) fn structural_priority(s:&mut Interaction,grant:&Value,cancel:&Atomic
  let mut lex=LexicalRecovery::new(available);
  let scopes=if scoped{propositional_scope::candidates(s,model,&baseline,&lattice,available,cancel,&mut lex)?}else{vec![]};
  let relatives=if relative{relative_candidates(s,model,&baseline,&lattice,available,cancel,&mut lex)?}else{vec![]};
- if !scopes.is_empty()&&!relatives.is_empty(){
-  reject(s,"structural-scope-ambiguity",json!({"propositionalReadings":scopes.len(),"relativeReadings":relatives.len(),"originalUtterancePreserved":true}));return Ok(true);
+ let shapes=if shaped{role_shapes::candidates(s,model,&baseline,&lattice,available,cancel,&mut lex)?}else{vec![]};
+ let readings=usize::from(!scopes.is_empty())+usize::from(!relatives.is_empty())+usize::from(!shapes.is_empty());
+ if readings>1{
+  reject(s,"structural-scope-ambiguity",json!({"propositionalReadings":scopes.len(),"relativeReadings":relatives.len(),"roleShapeReadings":shapes.len(),"originalUtterancePreserved":true}));return Ok(true);
  }
  if !scopes.is_empty(){return propositional_scope::admit(s,scopes);}
+ if !shapes.is_empty(){return role_shapes::admit(s,shapes);}
  relative_admission(s,model,&baseline,&lattice,available,cancel,relatives)
 }
+
+mod role_shapes;

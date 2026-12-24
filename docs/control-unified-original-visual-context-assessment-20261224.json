@@ -1,0 +1,618 @@
+{
+  "scope": "Actual two independently rendered original reviewed images, original source OCR/layout measured by production evidence, native ordinary Chat relevance query and graph reasoning.",
+  "sourceRoots": [
+    "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605",
+    "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde"
+  ],
+  "actualGraphNodes": 322,
+  "actualGraphLinks": 362,
+  "originalObservedFacts": 460,
+  "matchedSourceRegions": [
+    {
+      "candidateMeaningNotWorldTruth": true,
+      "directMatchedNode": "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:ocr-line:1",
+      "evidencePath": [],
+      "node": {
+        "id": "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:ocr-line:1",
+        "kind": "ocr-line",
+        "labels": [
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "ALPHA",
+            "witness": "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:local_ocr_candidate_text:72315c21d02694531165d3d1026f9efa9af630dc9204d521c4e418f2b8166bb7"
+          },
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "ALPHA",
+            "witness": "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:local_ocr_tentative_text:72315c21d02694531165d3d1026f9efa9af630dc9204d521c4e418f2b8166bb7"
+          },
+          {
+            "kind": "image-derived-hypothesis",
+            "value": "ALPHA",
+            "witness": "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:ocr-hypothesis:1"
+          }
+        ],
+        "source": "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605",
+        "witnesses": [
+          "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:local_ocr_candidate:d9820ec6cf3b99b7e6d7b9823dc052e46d67ea56d356cf73d61b6df7f2fc8a02",
+          "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:local_ocr_candidate_bounds:317b459e7303cc21276f2235865df83e2a2e0faf79b6eb125076ac9c83a3ddc2",
+          "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:local_ocr_candidate_support:bef181fe0c48f4d77c57b40656145f70dae0854397552247d09b245acccdd0b5",
+          "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:local_ocr_candidate_text:72315c21d02694531165d3d1026f9efa9af630dc9204d521c4e418f2b8166bb7",
+          "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:local_ocr_tentative_text:72315c21d02694531165d3d1026f9efa9af630dc9204d521c4e418f2b8166bb7",
+          "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:ocr-hypothesis:1"
+        ]
+      },
+      "relevanceScore": 240
+    },
+    {
+      "candidateMeaningNotWorldTruth": true,
+      "directMatchedNode": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+      "evidencePath": [],
+      "node": {
+        "id": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+        "kind": "ocr-line",
+        "labels": [
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "ALPHA",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963"
+          },
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "ALPHA",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963"
+          },
+          {
+            "kind": "image-derived-hypothesis",
+            "value": "ALPHA",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:6"
+          }
+        ],
+        "source": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+        "witnesses": [
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate:5e0d37b586d7e65571e1e9d6354a970340539d216aa1c61d989b7ee36ec2391b",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:80db9af537c3af8983651baafe19b46225cc04bcdd5b8f47ae146e09eadcc254",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:4d7a3d2af5753f0a04a1e8006cd801aff264a6a92f8f637ee6d93dde307e3c51",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:6"
+        ]
+      },
+      "relevanceScore": 240
+    },
+    {
+      "candidateMeaningNotWorldTruth": true,
+      "directMatchedNode": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+      "evidencePath": [
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:80db9af537c3af8983651baafe19b46225cc04bcdd5b8f47ae146e09eadcc254",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:4d7a3d2af5753f0a04a1e8006cd801aff264a6a92f8f637ee6d93dde307e3c51"
+          ]
+        }
+      ],
+      "node": {
+        "id": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+        "kind": "column",
+        "labels": [
+          {
+            "kind": "inferred-layout-ocr-hypothesis",
+            "value": "TEAM",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde"
+          }
+        ],
+        "source": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+        "witnesses": [
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde"
+        ]
+      },
+      "relevanceScore": 80
+    },
+    {
+      "candidateMeaningNotWorldTruth": true,
+      "directMatchedNode": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+      "evidencePath": [
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:row:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_row_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:80db9af537c3af8983651baafe19b46225cc04bcdd5b8f47ae146e09eadcc254",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:4d7a3d2af5753f0a04a1e8006cd801aff264a6a92f8f637ee6d93dde307e3c51"
+          ]
+        }
+      ],
+      "node": {
+        "id": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:row:1",
+        "kind": "row",
+        "labels": [],
+        "source": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+        "witnesses": [
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde"
+        ]
+      },
+      "relevanceScore": 80
+    },
+    {
+      "candidateMeaningNotWorldTruth": true,
+      "directMatchedNode": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+      "evidencePath": [
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:80db9af537c3af8983651baafe19b46225cc04bcdd5b8f47ae146e09eadcc254",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:4d7a3d2af5753f0a04a1e8006cd801aff264a6a92f8f637ee6d93dde307e3c51"
+          ]
+        },
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "witnesses": []
+        }
+      ],
+      "node": {
+        "id": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid",
+        "kind": "inferred-document-grid",
+        "labels": [
+          {
+            "kind": "inferred-layout",
+            "value": "document grid",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde"
+          }
+        ],
+        "source": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+        "witnesses": [
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde"
+        ]
+      },
+      "relevanceScore": 26
+    },
+    {
+      "candidateMeaningNotWorldTruth": true,
+      "directMatchedNode": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+      "evidencePath": [
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:80db9af537c3af8983651baafe19b46225cc04bcdd5b8f47ae146e09eadcc254",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:4d7a3d2af5753f0a04a1e8006cd801aff264a6a92f8f637ee6d93dde307e3c51"
+          ]
+        },
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:13",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:60b209fe875b73bfd0df96022a83de04cf03e45ca09b2f471fbd0f25ebff876e",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:2f048c3f6aa3580f78c740869a55bf5b8aacd1d19e2072845dac628e06552b5a",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:78ef1832ec839ab51d5e29808bdd8e86f6ddeff403002cc3b02976814f1d181e"
+          ]
+        }
+      ],
+      "node": {
+        "id": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:13",
+        "kind": "ocr-line",
+        "labels": [
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "GAMMA",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:60b209fe875b73bfd0df96022a83de04cf03e45ca09b2f471fbd0f25ebff876e"
+          },
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "GAMMA",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:60b209fe875b73bfd0df96022a83de04cf03e45ca09b2f471fbd0f25ebff876e"
+          },
+          {
+            "kind": "image-derived-hypothesis",
+            "value": "GAMMA",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:13"
+          }
+        ],
+        "source": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+        "witnesses": [
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate:40f98c38da74eeed333481bb355f266ff4ce128dcd79d63601ff4fe247f93e1f",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:2f048c3f6aa3580f78c740869a55bf5b8aacd1d19e2072845dac628e06552b5a",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:78ef1832ec839ab51d5e29808bdd8e86f6ddeff403002cc3b02976814f1d181e",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:60b209fe875b73bfd0df96022a83de04cf03e45ca09b2f471fbd0f25ebff876e",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:60b209fe875b73bfd0df96022a83de04cf03e45ca09b2f471fbd0f25ebff876e",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:13"
+        ]
+      },
+      "relevanceScore": 26
+    },
+    {
+      "candidateMeaningNotWorldTruth": true,
+      "directMatchedNode": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+      "evidencePath": [
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:80db9af537c3af8983651baafe19b46225cc04bcdd5b8f47ae146e09eadcc254",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:4d7a3d2af5753f0a04a1e8006cd801aff264a6a92f8f637ee6d93dde307e3c51"
+          ]
+        },
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:16",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:d47a4d0db9860166ecabab07136862698c643816df7ed6e66dcc9fc057f05bfb",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:c1b324958b2c27ccb0ddeb019aa1b226ed567fb857e337124f0a079287166f1f",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:1f9ff69cbbc02b27b5cf7f7792d936e477d41c091f3a8ccf5f01c69cf98cab74"
+          ]
+        }
+      ],
+      "node": {
+        "id": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:16",
+        "kind": "ocr-line",
+        "labels": [
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "DEL\ufffd",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:d47a4d0db9860166ecabab07136862698c643816df7ed6e66dcc9fc057f05bfb"
+          },
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "DELU",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:4fb34067c5e8dcea726e6b050d9fb898d0e4e511f79dad255b2736834b326598"
+          },
+          {
+            "kind": "image-derived-hypothesis",
+            "value": "DELU",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:16"
+          }
+        ],
+        "source": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+        "witnesses": [
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate:a92cb409a237fb6a1680d14c1a5acee0254f8530340ed482fa94c97f487c8c36",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:c1b324958b2c27ccb0ddeb019aa1b226ed567fb857e337124f0a079287166f1f",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:1f9ff69cbbc02b27b5cf7f7792d936e477d41c091f3a8ccf5f01c69cf98cab74",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:d47a4d0db9860166ecabab07136862698c643816df7ed6e66dcc9fc057f05bfb",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:4fb34067c5e8dcea726e6b050d9fb898d0e4e511f79dad255b2736834b326598",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:16"
+        ]
+      },
+      "relevanceScore": 26
+    },
+    {
+      "candidateMeaningNotWorldTruth": true,
+      "directMatchedNode": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+      "evidencePath": [
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:80db9af537c3af8983651baafe19b46225cc04bcdd5b8f47ae146e09eadcc254",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:4d7a3d2af5753f0a04a1e8006cd801aff264a6a92f8f637ee6d93dde307e3c51"
+          ]
+        },
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:19",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:8bcaa169ef6312bfacbcc707315ba9b3a23eb598c2390e007b28491ca47515f5",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:00618972eef4c6bd7bd8ae7c42ccfa168b8d7976acddaf63c0f6e2f9bf0523d9",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:dc40c061d8808e440532fd734edb695aa31ce41aaa85887983767d9943e0dea0"
+          ]
+        }
+      ],
+      "node": {
+        "id": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:19",
+        "kind": "ocr-line",
+        "labels": [
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "\ufffdMEGA",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:8bcaa169ef6312bfacbcc707315ba9b3a23eb598c2390e007b28491ca47515f5"
+          },
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "OMEGA",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:13c022f4a5b4ba52edac124afc39ba8d1c85eea5ea43ba3f4d266c10d3ee49b1"
+          },
+          {
+            "kind": "image-derived-hypothesis",
+            "value": "OMEGA",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:19"
+          }
+        ],
+        "source": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+        "witnesses": [
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate:cf17f72657a7adf62ee53bfb4e07a07ff62fd16c2369a38cd799ec313944ea59",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:00618972eef4c6bd7bd8ae7c42ccfa168b8d7976acddaf63c0f6e2f9bf0523d9",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:dc40c061d8808e440532fd734edb695aa31ce41aaa85887983767d9943e0dea0",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:8bcaa169ef6312bfacbcc707315ba9b3a23eb598c2390e007b28491ca47515f5",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:13c022f4a5b4ba52edac124afc39ba8d1c85eea5ea43ba3f4d266c10d3ee49b1",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:19"
+        ]
+      },
+      "relevanceScore": 26
+    },
+    {
+      "candidateMeaningNotWorldTruth": true,
+      "directMatchedNode": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+      "evidencePath": [
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:80db9af537c3af8983651baafe19b46225cc04bcdd5b8f47ae146e09eadcc254",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:4d7a3d2af5753f0a04a1e8006cd801aff264a6a92f8f637ee6d93dde307e3c51"
+          ]
+        },
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:2",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:6a90fc67c7a9712e677b643906c2609637b28f994df9bf6a48a46c012775fd2d",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:8c563f5a2281f3d477bca2dc71c9c29dca8d274102825ad557337baafab1b0ed",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:e926f84038e1f8ba84dace592fdcf7f565be523eaa930a0baca143c55f04fa83"
+          ]
+        }
+      ],
+      "node": {
+        "id": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:2",
+        "kind": "ocr-line",
+        "labels": [
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "TEAM",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:6a90fc67c7a9712e677b643906c2609637b28f994df9bf6a48a46c012775fd2d"
+          },
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "TEAM",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:6a90fc67c7a9712e677b643906c2609637b28f994df9bf6a48a46c012775fd2d"
+          },
+          {
+            "kind": "image-derived-hypothesis",
+            "value": "TEAM",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:2"
+          }
+        ],
+        "source": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+        "witnesses": [
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate:52be4d23b22130ff33df30fe5381a71f765ea5a7ecd8ef482ebfb1a33f4c346e",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:8c563f5a2281f3d477bca2dc71c9c29dca8d274102825ad557337baafab1b0ed",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:e926f84038e1f8ba84dace592fdcf7f565be523eaa930a0baca143c55f04fa83",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:6a90fc67c7a9712e677b643906c2609637b28f994df9bf6a48a46c012775fd2d",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:6a90fc67c7a9712e677b643906c2609637b28f994df9bf6a48a46c012775fd2d",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:2"
+        ]
+      },
+      "relevanceScore": 26
+    },
+    {
+      "candidateMeaningNotWorldTruth": true,
+      "directMatchedNode": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+      "evidencePath": [
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:80db9af537c3af8983651baafe19b46225cc04bcdd5b8f47ae146e09eadcc254",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:4d7a3d2af5753f0a04a1e8006cd801aff264a6a92f8f637ee6d93dde307e3c51"
+          ]
+        },
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:column:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_column_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:23",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:02c486449934a411346a7d181c476dde817b5423f1d8d6f4ed2b9a7d726e6e7a",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:552a75641119a077995050b1540289d27b258fbf68ba0d7f2a01e9ade855db2b",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:9f68ac7c5f2f5873b5b2c0063162c84a9d617622f1bddb01010d3055bd2d4e64"
+          ]
+        }
+      ],
+      "node": {
+        "id": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:23",
+        "kind": "ocr-line",
+        "labels": [
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "SIGMA",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:02c486449934a411346a7d181c476dde817b5423f1d8d6f4ed2b9a7d726e6e7a"
+          },
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "SIGMA",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:02c486449934a411346a7d181c476dde817b5423f1d8d6f4ed2b9a7d726e6e7a"
+          },
+          {
+            "kind": "image-derived-hypothesis",
+            "value": "SIGMA",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:23"
+          }
+        ],
+        "source": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+        "witnesses": [
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate:93b6b22d88f7378b83cd63d2e7418ec1b215700ddf7a0b65791752b34b14d108",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:552a75641119a077995050b1540289d27b258fbf68ba0d7f2a01e9ade855db2b",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:9f68ac7c5f2f5873b5b2c0063162c84a9d617622f1bddb01010d3055bd2d4e64",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:02c486449934a411346a7d181c476dde817b5423f1d8d6f4ed2b9a7d726e6e7a",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:02c486449934a411346a7d181c476dde817b5423f1d8d6f4ed2b9a7d726e6e7a",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:23"
+        ]
+      },
+      "relevanceScore": 26
+    },
+    {
+      "candidateMeaningNotWorldTruth": true,
+      "directMatchedNode": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+      "evidencePath": [
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:row:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_row_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:80db9af537c3af8983651baafe19b46225cc04bcdd5b8f47ae146e09eadcc254",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:4d7a3d2af5753f0a04a1e8006cd801aff264a6a92f8f637ee6d93dde307e3c51"
+          ]
+        },
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:row:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_row_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:7",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:6f0797a8e85a603f894b4f5b8b685762854af050e05d1b52487190034cabfc99",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:24ac1f90b9cc0606c5fbedd5836e05bbb736d71bef35caea17cb8429e4e171d9",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:af29172139bb16a549106403bfde5d85bdb08cf10fbae2f5af8968368a3c7fd7"
+          ]
+        }
+      ],
+      "node": {
+        "id": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:7",
+        "kind": "ocr-line",
+        "labels": [
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "24",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:6f0797a8e85a603f894b4f5b8b685762854af050e05d1b52487190034cabfc99"
+          },
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "24",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:6f0797a8e85a603f894b4f5b8b685762854af050e05d1b52487190034cabfc99"
+          },
+          {
+            "kind": "image-derived-hypothesis",
+            "value": "24",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:7"
+          }
+        ],
+        "source": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+        "witnesses": [
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate:9a385fe6fa1a59a29f8f34dc4677e1ccf343b6382635ccf081bd3f73744a66d9",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:24ac1f90b9cc0606c5fbedd5836e05bbb736d71bef35caea17cb8429e4e171d9",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:af29172139bb16a549106403bfde5d85bdb08cf10fbae2f5af8968368a3c7fd7",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:6f0797a8e85a603f894b4f5b8b685762854af050e05d1b52487190034cabfc99",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:6f0797a8e85a603f894b4f5b8b685762854af050e05d1b52487190034cabfc99",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:7"
+        ]
+      },
+      "relevanceScore": 26
+    },
+    {
+      "candidateMeaningNotWorldTruth": true,
+      "directMatchedNode": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+      "evidencePath": [
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:row:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_row_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:80db9af537c3af8983651baafe19b46225cc04bcdd5b8f47ae146e09eadcc254",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:4d7a3d2af5753f0a04a1e8006cd801aff264a6a92f8f637ee6d93dde307e3c51"
+          ]
+        },
+        {
+          "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:inferred-document-grid:row:1",
+          "kind": "inferred-layout",
+          "relation": "inferred_grid_row_cell",
+          "to": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:8",
+          "witnesses": [
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:dea99ae7105ced7aa502de7a8703759cd77a9b4fad6897ddcf2254d29f81bfbc",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:5ad3dd5e482071aee428b54f7a5f68861d647b84bdf4e34a3b6e64c7958d7ee2",
+            "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:8d1fb92030726e1e38159aa9080f589b7756a5d8946267b7d099e587d09728fc"
+          ]
+        }
+      ],
+      "node": {
+        "id": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:8",
+        "kind": "ocr-line",
+        "labels": [
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "12",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:dea99ae7105ced7aa502de7a8703759cd77a9b4fad6897ddcf2254d29f81bfbc"
+          },
+          {
+            "kind": "observed-candidate-receipt",
+            "value": "12",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:dea99ae7105ced7aa502de7a8703759cd77a9b4fad6897ddcf2254d29f81bfbc"
+          },
+          {
+            "kind": "image-derived-hypothesis",
+            "value": "12",
+            "witness": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:8"
+          }
+        ],
+        "source": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde",
+        "witnesses": [
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate:f7e684a5ea950b9033ab115e1897c450b1c6b87790276d767f959b3aa2aecef6",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:5ad3dd5e482071aee428b54f7a5f68861d647b84bdf4e34a3b6e64c7958d7ee2",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:8d1fb92030726e1e38159aa9080f589b7756a5d8946267b7d099e587d09728fc",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:dea99ae7105ced7aa502de7a8703759cd77a9b4fad6897ddcf2254d29f81bfbc",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_tentative_text:dea99ae7105ced7aa502de7a8703759cd77a9b4fad6897ddcf2254d29f81bfbc",
+          "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-hypothesis:8"
+        ]
+      },
+      "relevanceScore": 26
+    }
+  ],
+  "crossImageCorrespondenceCandidates": [
+    {
+      "from": "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:ocr-line:6",
+      "kind": "cross-image-text-correspondence-not-identity",
+      "relation": "matching_reading:alpha",
+      "to": "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:ocr-line:1",
+      "witnesses": [
+        "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_text:ac670be909a907f910c017c79ccbee37bb7773f83511e5d3bdcda9a4afed9963",
+        "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_bounds:80db9af537c3af8983651baafe19b46225cc04bcdd5b8f47ae146e09eadcc254",
+        "reviewed-image:d7613bf314d43c710ec6f273f3df2cabc08a9c28f93a6abe53f41b914a0b3bde:local_ocr_candidate_support:4d7a3d2af5753f0a04a1e8006cd801aff264a6a92f8f637ee6d93dde307e3c51",
+        "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:local_ocr_candidate_text:72315c21d02694531165d3d1026f9efa9af630dc9204d521c4e418f2b8166bb7",
+        "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:local_ocr_candidate_bounds:317b459e7303cc21276f2235865df83e2a2e0faf79b6eb125076ac9c83a3ddc2",
+        "reviewed-image:76d8b50be3670e358cffa13e590371edc4b83d912cac155e147e999511ef5605:local_ocr_candidate_support:bef181fe0c48f4d77c57b40656145f70dae0854397552247d09b245acccdd0b5"
+      ]
+    }
+  ],
+  "exactSourceWitnessCount": 55,
+  "actualAnswer": "I found relevant source evidence in 2 reviewed images.\n\u2022 Image 1: ALPHA\n\u2022 Image 2: ALPHA\n\u2022 Image 2: TEAM \u2014 inferred grid column cell\n\u2022 Image 2: row \u2014 inferred grid row cell\n\u2022 Image 2: document grid \u2014 inferred grid column\n\u2022 Image 2: GAMMA \u2014 inferred grid column cell\n\u2022 Image 2: DELU \u2014 inferred grid column cell\n\u2022 Image 2: OMEGA \u2014 inferred grid column cell\n1 exact OCR-text correspondence candidate(s) connect different reviewed images; this does not establish that the things depicted are the same.\nThese are attributed visual readings, structural inferences and hypotheses, not confirmed real-world meaning.",
+  "worldTruthEstablished": false,
+  "externalModel": false,
+  "qualification": "Relevance evidence and source-qualified graph topology; not confirmation of common entity identity or generalized photo recognition."
+}

@@ -8,7 +8,7 @@ const DOMAIN:&str="control.engineering.causal-acquired-rule-bundle";
 fn diff(a:&Value,b:&Value,path:&str,out:&mut Vec<String>){if a==b{return;}match(a,b){
  (Value::Object(a),Value::Object(b)) if a.keys().eq(b.keys())=>for(k,v)in a{diff(v,&b[k],&format!("{path}/{}",analysis::escape(k)),out);},
  (Value::Array(a),Value::Array(b)) if a.len()==b.len()=>for(i,(a,b))in a.iter().zip(b).enumerate(){diff(a,b,&format!("{path}/{i}"),out);},_=>out.push(path.into())}}
-pub(super) fn edit_groups(before:&Value,after:&Value)->Result<BTreeMap<String,Value>,String>{
+pub(super) fn change_groups(before:&Value,after:&Value,minimum:usize)->Result<BTreeMap<String,Value>,String>{
  analysis::pure_closed(before)?;analysis::pure_closed(after)?;let mut changes=vec![];diff(before,after,"",&mut changes);let (nodes,_)=analysis::inspect_nodes(before,None)?;let mut paths=BTreeSet::<String>::new();
  for change in changes{let path=nodes.iter().filter(|n|transfer_learning::prefix(&n.path,&change)&&after.pointer(&n.path).is_some_and(|v|v.get("op").and_then(Value::as_str).is_some())).max_by_key(|n|n.path.len()).ok_or("E_UNSUPPORTED: changed declaration has no original expression correspondence")?.path.clone();paths.insert(path);}
  let paths=paths.iter().filter(|p|!paths.iter().any(|q|q!=*p&&transfer_learning::prefix(q,p))).cloned().collect::<Vec<_>>();let mut groups=BTreeMap::new();
@@ -18,8 +18,9 @@ pub(super) fn edit_groups(before:&Value,after:&Value)->Result<BTreeMap<String,Va
   let shape=|v:&Value|json!({"op":v["op"],"operator":v["operator"],"kind":v["kind"],"comparison":v["comparison"],"function":v["function"],"callee":v["callee"]});
   let key=digest("control.engineering.independent-causal-edit-shape",&json!({"before":shape(a),"after":shape(b)}))?;
   if groups.insert(key,json!({"path":path,"before":a,"after":b})).is_some(){return Err("E_UNSUPPORTED: indistinguishable multiple structural changes require richer causal correspondence".into());}
- }if groups.len()<2||groups.len()>8{return Err("E_SCOPE: two to eight distinct original corrected expression groups required".into());}Ok(groups)
+ }if groups.len()<minimum||groups.len()>8{return Err("E_SCOPE: original corrected expression group extent outside supported scope".into());}Ok(groups)
 }
+pub(super) fn edit_groups(before:&Value,after:&Value)->Result<BTreeMap<String,Value>,String>{change_groups(before,after,2)}
 fn changed(program:&Value,path:&str,replacement:&Value)->Result<Value,String>{let mut p=program.clone();*p.pointer_mut(path).ok_or("E_EVIDENCE: original causal intervention path")?=replacement.clone();analysis::pure_closed(&p)?;Ok(p)}
 pub(super) fn learn(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mut budget=Budget::new(q)?;budget.memory(q)?;let examples=q["examples"].as_array().filter(|v|v.len()>=2&&v.len()<=16).ok_or("E_EVIDENCE: distinct independently corrected original programs required")?;
@@ -48,8 +49,8 @@ pub(super) fn learn(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let total_steps=q["grant"]["steps"].as_u64().unwrap_or(100000);let total_work=q["grant"]["primitiveWork"].as_u64().unwrap_or(10000000);let mut rules=vec![];
  for (key,examples) in groups{let used=budget.receipt();let steps=total_steps.checked_sub(used["nativeSteps"].as_u64().unwrap_or(total_steps)).filter(|n|*n>0).ok_or("E_RESOURCE: causal acquisition step grant")?;let work=total_work.checked_sub(used["nativePrimitiveWork"].as_u64().unwrap_or(total_work)).filter(|n|*n>0).ok_or("E_RESOURCE: causal acquisition work grant")?;
   let acquired=transfer_learning::learn(&json!({"examples":examples,"grant":{"steps":steps,"primitiveWork":work,"memoryBytes":q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)}}),cancel)?;
-  if acquired["state"]!="candidate-transfer-rule-acquired"{return Ok(json!({"state":"causal-acquisition-generalization-unresolved","originalExperiences":source_rows,"failedGroup":key,"acquired":acquired,"activationAuthorized":false,"publicationAuthorized":false}));}
-  budget.spend(acquired["receipt"]["nativeSteps"].as_u64().ok_or("E_EVIDENCE: generalized causal mechanism native steps")?,acquired["receipt"]["nativePrimitiveWork"].as_u64().ok_or("E_EVIDENCE: generalized causal mechanism work")?)?;rules.push(json!({"group":key,"rule":acquired["rule"]}));
+  budget.spend(acquired["receipt"]["nativeSteps"].as_u64().ok_or("E_EVIDENCE: generalized causal mechanism native steps")?,acquired["receipt"]["nativePrimitiveWork"].as_u64().ok_or("E_EVIDENCE: generalized causal mechanism work")?)?;
+  if acquired["state"]!="candidate-transfer-rule-acquired"{return Ok(json!({"state":"causal-acquisition-generalization-unresolved","originalExperiences":source_rows,"failedGroup":key,"acquired":acquired,"receipt":budget.receipt(),"activationAuthorized":false,"publicationAuthorized":false}));}rules.push(json!({"group":key,"rule":acquired["rule"]}));
  }
  let body=json!({"schema":"asterion.control.causally-decomposed-learned-rules/1","rules":rules,"sourceRoots":roots,"programDigests":program_digests,"originalExperiences":source_rows,"unresolvedInteractions":[],"allObservedDefectsUniquelyAttributed":true});budget.memory(&body)?;let pin=digest(DOMAIN,&body)?;
  Ok(json!({"state":"candidate-causal-rule-bundle-acquired","bundle":{"body":body,"digest":pin},"receipt":budget.receipt(),"activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"sourceIdentityAuthenticated":false}))

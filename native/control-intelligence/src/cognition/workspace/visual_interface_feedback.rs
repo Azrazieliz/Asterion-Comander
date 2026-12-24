@@ -18,7 +18,22 @@ fn audits(s:&Interaction)->Vec<Audit>{let mut out=vec![];for(root,facts)in s.evi
  marks.push(Mark{id:id.into(),line,surface,fg,bg,ratio:observed,groups,pixels});}
  if marks.len()as u64==count{out.push(Audit{root:root.into(),w,h,surfaces,marks});}
  }out}
-fn proposal(m:&Mark)->Option<Value>{if m.ratio>=4.5{return None;}let mut best=None::<Color>;for target in [0,255]{for n in 1..=255{let c=m.fg.blend(target,n);if c.ratio(m.bg)>=4.5{if best.is_none_or(|b|c.delta(m.fg)<b.delta(m.fg)){best=Some(c);}break;}}}best.map(|c|json!({"proposedForeground":c.hex(),"unchangedObservedBackground":m.bg.hex(),"predictedContrast":c.ratio(m.bg),"model":"minimal discrete RGB interpolation toward black or white","actualRevisedRenderObserved":false}))}
+/// A raster's measured dominant foreground may differ from the source
+/// color by rounding/antialiasing. Do not select the bare mathematical
+/// boundary; derive a minimal proposal that still meets the reference
+/// under an explicit conservative per-channel variation. This is a
+/// hypothesis to be re-rendered, not a claim that variation is bounded.
+fn robust_contrast(fg:Color,bg:Color,tolerance:u8)->f64{
+ let up=|c:Color|Color(c.0.saturating_add(tolerance),c.1.saturating_add(tolerance),c.2.saturating_add(tolerance));
+ let down=|c:Color|Color(c.0.saturating_sub(tolerance),c.1.saturating_sub(tolerance),c.2.saturating_sub(tolerance));
+ if fg.luma()<=bg.luma(){let (f,b)=(up(fg),down(bg));if f.luma()>b.luma(){1.}else{f.ratio(b)}}else{let(f,b)=(down(fg),up(bg));if f.luma()<b.luma(){1.}else{f.ratio(b)}}
+}
+fn proposal(m:&Mark)->Option<Value>{
+ if m.ratio>=4.5{return None;}
+ let tolerance=3u8;let mut best=None::<Color>;
+ for target in [0,255]{for n in 1..=255{let c=m.fg.blend(target,n);if robust_contrast(c,m.bg,tolerance)>=4.5{if best.is_none_or(|b|c.delta(m.fg)<b.delta(m.fg)){best=Some(c);}break;}}}
+ best.map(|c|json!({"proposedForeground":c.hex(),"unchangedObservedBackground":m.bg.hex(),"predictedContrast":c.ratio(m.bg),"predictedConservativeContrast":robust_contrast(c,m.bg,tolerance),"perChannelVariationAssumption":tolerance,"actualRenderingVariationBoundEstablished":false,"model":"minimal discrete RGB interpolation meeting reference under conservative foreground/background channel variation","actualRevisedRenderObserved":false}))
+}
 fn entries(a:&Audit)->Vec<Value>{a.marks.iter().map(|m|json!({"sourceRoot":a.root,"candidate":m.id,"sampleBounds":m.line.coords(),"observedSurfaceBounds":m.surface.coords(),"observedForeground":m.fg.hex(),"observedBackground":m.bg.hex(),"measuredContrast":m.ratio,"separatedForegroundColumnGroups":m.groups,"foregroundPixelCount":m.pixels,"belowReferenceContrast":m.ratio<4.5,"proposedColorAlternative":proposal(m),"actualTextIdentityEstablished":false,"actualTouchTargetEstablished":false})).collect()}
 fn comparisons(a:&Audit,b:&Audit)->Vec<Value>{
  let mut out=vec![];let mut used=BTreeSet::new();for m in &a.marks{let (x,y)=m.line.center(a.w,a.h);let mut matches=b.marks.iter().filter_map(|n|{let (u,v)=n.line.center(b.w,b.h);let distance=((x-u).powi(2)+(y-v).powi(2)).sqrt();let shape=(m.line.aspect()/n.line.aspect()).ln().abs();(distance<0.09&&shape<0.6).then_some((n,distance+shape*0.05))}).collect::<Vec<_>>();matches.sort_by(|x,y|x.1.total_cmp(&y.1));let Some((n,score))=matches.first()else{continue;};if matches.get(1).is_some_and(|x|(x.1-score).abs()<0.025)||!used.insert(n.id.clone()){continue;}
@@ -32,7 +47,7 @@ pub(super) fn answer(s:&mut Interaction,_grant:&Value,cancel:&AtomicBool)->Resul
  let rows=audits(s);if rows.is_empty()||rows.len()>2{return Ok(false);}let count=rows.iter().map(|a|a.marks.len()).sum::<usize>();let low=rows.iter().flat_map(|a|a.marks.iter()).filter(|m|m.ratio<4.5).count();let measured=rows.iter().map(|a|json!({"sourceRoot":a.root,"sampleWidth":a.w,"sampleHeight":a.h,"inspectedUniformSurfaces":a.surfaces,"candidates":entries(a)})).collect::<Vec<_>>();
  let compare=if rows.len()==2{comparisons(&rows[0],&rows[1])}else{vec![]};let mut text=format!("I measured {count} localized text-like raster groups across the selected interface image(s). {low} have foreground/background contrast below the 4.5:1 reference.");
  if count==0{text.push_str(" No reliable local readability candidate was established; a screenshot alone cannot identify actual interactive control semantics.");}
- for a in &rows{for m in a.marks.iter().filter(|m|m.ratio<4.5).take(4){if let Some(c)=proposal(m){text.push_str(&format!(" At sample ({},{}), {} on {} measures {:.2}:1. A proposed foreground {} reaches {:.2}:1 mathematically; it has not been rendered.",m.line.l,m.line.t,m.fg.hex(),m.bg.hex(),m.ratio,c["proposedForeground"].as_str().unwrap_or(""),c["predictedContrast"].as_f64().unwrap_or(0.)));}}}
+ for a in &rows{for m in a.marks.iter().filter(|m|m.ratio<4.5).take(4){if let Some(c)=proposal(m){text.push_str(&format!(" At sample ({},{}), {} on {} measures {:.2}:1. A proposed foreground {} reaches {:.2}:1 mathematically, with a conservative rendering margin; it has not been rendered.",m.line.l,m.line.t,m.fg.hex(),m.bg.hex(),m.ratio,c["proposedForeground"].as_str().unwrap_or(""),c["predictedContrast"].as_f64().unwrap_or(0.)));}}}
  if !compare.is_empty(){text.push_str(&format!(" I found {} uniquely corresponding raster groups across the two observed images; their measured contrast changes are retained.",compare.len()));}
  text.push_str(" These are measured pixel relationships, not proof of actual text content, touch-target size, DOM layout, application source identity, or overall usability.");
  let roots=rows.iter().map(|a|a.root.clone()).collect::<Vec<_>>();

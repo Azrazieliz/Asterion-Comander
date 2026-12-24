@@ -733,7 +733,7 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
             calls.append(&mut parsed_calls);dependencies.append(&mut parsed_imports);
             file_results.push(json!({"path":path,"language":language,"source_sha256":asterion_store::persistence::hash(source.as_bytes()),
                 "revision_claim":file.get("revision"),"lines":source.lines().count(),"symbols":symbols,
-                "parser":"native syn Rust syntax","lexicalOnly":false,"semanticQualification":false,
+                "parser":"native syn Rust syntax","rustValueProfile":1,"lexicalOnly":false,"semanticQualification":false,
                 "syntaxScope":"declarations, owned function call syntax, use trees and opaque macros; no compiler or build effects"}));
             continue;
         }

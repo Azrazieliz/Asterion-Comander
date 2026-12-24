@@ -197,6 +197,12 @@ pub(crate) fn python_declared_signature(definition:&Value)->Option<Value>{
     Some(signature)
 }
 
+/// Native Rust declaration index and semantic compiler share the exact
+/// original admitted primitive/JSON signature projection rather than
+/// manufacturing eligible Rust entries by lexical resemblance.
+pub(crate) fn rust_declaration_profiles(parsed:&syn::File,cancel:&std::sync::atomic::AtomicBool)->Result<std::collections::BTreeMap<String,Value>,String>{
+    super::rust_source::declaration_profiles(parsed,cancel)
+}
 pub(crate) fn rust(profile:&Value)->Result<Value,String>{
     let params=profile["parameters"].as_object().ok_or("E_TYPE: original Rust parameter profile")?;let mut fields=serde_json::Map::new();
     for(name,ty)in params{let shape=match ty.as_str(){

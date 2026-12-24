@@ -1,0 +1,245 @@
+{
+  "capability": "Automatically acquire and retain source competence from individually observed actual own-source repairs across fresh native processes, select new solution without manual rule IDs",
+  "verification": "Actual shared build10 native control-kernel; sealed checkpoint written and restored between distinct native kernel processes; independently compiled original Java/candidate/reference",
+  "actualSeparateObservations": [
+    {
+      "observationCount": 1,
+      "newMechanismCount": 0,
+      "receipt": {
+        "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+        "nativePrimitiveWork": 2475,
+        "nativeSteps": 631
+      },
+      "repertoireDigest": "0ac2997a95008f66fb94c4381cd19f22464cbd67b7b4d2843f028ab352b47f62"
+    },
+    {
+      "observationCount": 2,
+      "newMechanismCount": 1,
+      "receipt": {
+        "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+        "nativePrimitiveWork": 27675,
+        "nativeSteps": 7143
+      },
+      "repertoireDigest": "660269385395e89de826621ce80ed2f388bd4abc731f56fa894bcc218b6fcfce"
+    }
+  ],
+  "actualRestoredPreTargetRepertoireInspection": {
+    "activationAuthorized": false,
+    "activeCandidateMechanisms": [
+      {
+        "activationAuthorized": false,
+        "actualTrainingObservationCount": 2,
+        "id": "3ea2168bc8f1365ece7e525508fc0aadc43bde4452f504cd10c98c4a77a0bae7",
+        "kind": "causal"
+      }
+    ],
+    "experimentCount": 0,
+    "hostDurableStorageRequired": true,
+    "mechanismCount": 1,
+    "observationCount": 2,
+    "observedExperiments": [],
+    "publicationAuthorized": false,
+    "repertoireDigest": "660269385395e89de826621ce80ed2f388bd4abc731f56fa894bcc218b6fcfce",
+    "state": "valid-retained-source-competence-checkpoint"
+  },
+  "actualTargetState": "retained-source-competence-proposed",
+  "actualAutomaticMechanismSelection": true,
+  "selectedMechanisms": [
+    "3ea2168bc8f1365ece7e525508fc0aadc43bde4452f504cd10c98c4a77a0bae7"
+  ],
+  "candidateCount": 3,
+  "candidateSetFrozenBeforeSelection": true,
+  "uniqueCandidateFrozenBeforeHeldout": true,
+  "actualTargetComparatorReceipt": {
+    "actuallyCompared": 38,
+    "blockedInputs": [],
+    "generatedUniqueInputs": 38,
+    "nativePrimitiveWork": 7370,
+    "nativeSteps": 1534,
+    "notEvaluatedDueToProbeGrant": 0
+  },
+  "actualSelectedOriginalSourcePatches": [
+    {
+      "afterSha256": "45ac922d2db61725203b86c68a3d86f3031777e08fc895b24563a099adc6994a",
+      "beforeSha256": "1593bb5cb192fb8f8a236fa548fbaa63103eaf17290bf1769e9a0c1bd8d35779",
+      "path": "retainedinventory/Available.java",
+      "replacementSource": "package retainedinventory; public class Available {public static boolean allowed(int quantity) {return quantity >= 3;}}\n"
+    },
+    {
+      "afterSha256": "847de709afd8d03d68349e9b847ce2c935fa4d6627bd61bf955ff14fe170cb6b",
+      "beforeSha256": "efdb8f87b9d7a4d7ed0c554c655b075db02cdef62c51927473ae38a5bbd71fb9",
+      "path": "retainedinventory/Capacity.java",
+      "replacementSource": "package retainedinventory; public class Capacity {public static boolean allowed(int quantity) {return quantity <= 22;}}\n"
+    }
+  ],
+  "actualSourceReproductionPassed": true,
+  "actualJvmComparison": {
+    "baseline": [
+      "below:eligible",
+      "above:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above",
+      "below:eligible",
+      "above:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above"
+    ],
+    "repaired": [
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "eligible:eligible",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "below:below",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above",
+      "above:above"
+    ]
+  },
+  "actualFreshProcessFinalInspection": {
+    "activationAuthorized": false,
+    "activeCandidateMechanisms": [
+      {
+        "activationAuthorized": false,
+        "actualTrainingObservationCount": 2,
+        "id": "3ea2168bc8f1365ece7e525508fc0aadc43bde4452f504cd10c98c4a77a0bae7",
+        "kind": "causal"
+      }
+    ],
+    "experimentCount": 1,
+    "hostDurableStorageRequired": true,
+    "mechanismCount": 1,
+    "observationCount": 2,
+    "observedExperiments": [
+      {
+        "actualEvidenceDigest": "3326993ef844ded074855a770f97de60d9b821bb99c5fcf090417711b4752555",
+        "actualReceipt": {
+          "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+          "nativePrimitiveWork": 21760,
+          "nativeSteps": 4191
+        },
+        "evidenceSourceRoots": [
+          "reference-observation:90a469e8ebbaa47db5848949a7295e9b6d83b737b1fb688881dd469847f0e1ed",
+          "reference-observation:20a8f2b201c36f750af806cfe6e3da82643143035dadb06c3288f79cfaae272d",
+          "reference-observation:966d275fababb80d06e46059d036c61bfcac078530d48e6de1aa02579cfb39de",
+          "reference-observation:1648212c5318915dcd1be7a110c8f2b34441960916f398459ceaa1d059d57334",
+          "reference-observation:28b8ecd15ff6730177a201d2b8f779a0600cb9683d9242ff4f51beb7f9426375",
+          "reference-observation:a87c9aefdee131a397615450b055f273f63fe95cf0e7b229956245897ee1ffda",
+          "reference-observation:12d34db209d8355f35b4daa3013f47e05a4e0e89f9428a7da0b5b3806a910cea",
+          "reference-observation:8305fe3e7a21b4d5ba63397dacf99d9d1b6f0bafed9f795446170c0b1bfe711d",
+          "reference-observation:54033eed4071af9bffa4fcb89783b78e37504c2d9ddedd3d733563df5a1467dc",
+          "reference-observation:efbcabd8010957a2e127633479f1406c85e3115b3586be13daf1a3c321d2ea70",
+          "reference-observation:9efab1533466101e257c15152a568b375844f70aa8e19d36b7a1a89443bd6c64",
+          "reference-observation:1dd12294de0f7216d62977e27b9d882c8054cafda65b83f19447e9ab0cf13b46",
+          "reference-observation:afe9c0b5b8a4c95141d1882e34497ab399aa58ee5c0ae8ba47c0975fa10eb192",
+          "reference-observation:2fb1d95e3e199c399b8a969439785bb8c1d1e1e4f181195a0fd9dcd12d9bae7f",
+          "reference-observation:1fc548d093d452a752fdffe302d06024a670945a7ec0cfcb8bfa7bd471046dc9",
+          "reference-observation:291d4433ce5cdd7c2f37835d5c26936894d5bfa09b1625a81d2230e426a89cdc",
+          "reference-observation:4127c23ce775310465ffda10f6993fd1f81b2250db1c702f6d7722004e891eae",
+          "reference-observation:c78baa041bc63d33d31b98574cf3fa8eec503cf12ea70db229910733d7d46f76",
+          "reference-observation:0b332785d3d2ba6c667482e682a3163e10ba3124e1d7673972f52277472c974b",
+          "reference-observation:1460de05d5efa972d8748f04f8a6366f2e108c4de0cb034b71caf6eec421a843",
+          "reference-observation:6082dbeb1ee20cd4de4a6f93dc8a49cc31043f4c0c9d89b276c6ea83a165a11f",
+          "reference-observation:ef68113ceadf673be077c361fc1fdfb8a3f7a137155a929613a2ae834c47ffa7",
+          "reference-observation:221c1cfeed39c64af25d657ca7da7b676568a262809fff0af8d1179962461c1f",
+          "reference-observation:b53645dcc92209aeb4686d65bee8dd713adf5e308dde2b6557affb819000329a",
+          "reference-observation:9712cc3865e64e484bb6626da397a425d70cd152e2a27f410af5d698e5d3ae3d",
+          "reference-observation:75d3fef32143deaa820606b11b53ff92f2a4a0a904e996d3dcb1a2fbea3b0ea5",
+          "reference-observation:8101443a273f4c4b1a76dce42c4d5bf4fc763be8be5d071bb5714875cea950aa",
+          "reference-observation:1780cbe826c9d9365d6063d8aa82f942fd6ddf762358d1feb3e583c248edc0d9",
+          "reference-observation:35a396b17187e820e7aeff6a94bec8adb230cf628d114c8c1427feb5325c9681",
+          "reference-observation:5a89a097ce70199912b4a6f035b1b0ff4d2a2c56ea83ee7f8580d760cf308321",
+          "reference-observation:1dbf4c1c30c40bde3ae45baae839925ce4675f9659fc6a408bab863f501c6c14",
+          "reference-observation:2fa440aedd3e96530aa69555f37fbe0d901f4398f998e147fc55a709729c7d6f",
+          "reference-observation:ba75938a65a58e1fb6e85192d0ef11ce64900f76f41610d2e63454d1be2ea870",
+          "reference-observation:6cfac426d92e105a3eff40c58b49cae037950eb3794f6d6ef918455f78032371",
+          "reference-observation:613f690352b451364bc0f138ed9636c6475ae3d724051632275f6396d8b7ad61",
+          "reference-observation:0c283f5cfac1ceb5b0e64638de5d5293854ca3b1ddb57f25e33f27f10af38cf0",
+          "reference-observation:037049cb9102a102247582f5f00f4b6a744bef1b5147e0c33c0d5fff035a97e6",
+          "reference-observation:159be7a5c279a3b7d5f92b8cb035a1e0f128c3820da4099b8c5b7457f2d74697"
+        ],
+        "hostCompilationNotEstablished": true,
+        "nativeOnlyOutcome": true,
+        "originalObjective": "Make inventory available when quantity is between the inclusive availability and capacity boundaries, retaining below and above status.",
+        "originalProgramDigest": "92688977b39fd6849181b90bd672d1e17a5c97ff074ba03d696815f9d97bf2e1",
+        "outcome": "retained-source-competence-proposed",
+        "referencePartitionDigest": "495d8b37f71ab8c7269655cc6823a29995f2a0297fa542fdb0efd0f00cbcc975",
+        "selectedMechanisms": [
+          "3ea2168bc8f1365ece7e525508fc0aadc43bde4452f504cd10c98c4a77a0bae7"
+        ],
+        "targetSourceRoot": "retained-new-original:retainedinventory"
+      }
+    ],
+    "publicationAuthorized": false,
+    "repertoireDigest": "cc00347f5caf21e4305acc786c855b22028b684a0f84f944bef01135fbb85a76",
+    "state": "valid-retained-source-competence-checkpoint"
+  },
+  "nativeSolveReceipt": {
+    "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+    "nativePrimitiveWork": 21760,
+    "nativeSteps": 4191
+  },
+  "hostDurableStorageRequired": true,
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "limitations": "Native checkpoint portability and actual independent process restart verified, not automatic Android/PC host persistence integration. Target source reference independently supplied; bounded source scope and structurally acquired mechanisms; no claim of frontier general intelligence or arbitrary repo support."
+}

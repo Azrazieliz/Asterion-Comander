@@ -1,0 +1,178 @@
+{
+  "actualChromiumRenderedBeforeAndAfter": true,
+  "independentDomColorAndBoundsBefore": {
+    "low": {
+      "bounds": [
+        50,
+        124,
+        390,
+        204
+      ],
+      "fg": "rgb(170, 170, 170)",
+      "bg": "rgb(231, 231, 231)"
+    },
+    "high": {
+      "bounds": [
+        430,
+        124,
+        770,
+        204
+      ],
+      "fg": "rgb(23, 23, 23)",
+      "bg": "rgb(231, 231, 231)"
+    }
+  },
+  "independentDomColorAndBoundsAfter": {
+    "low": {
+      "bounds": [
+        50,
+        124,
+        390,
+        204
+      ],
+      "fg": "rgb(99, 99, 99)",
+      "bg": "rgb(231, 231, 231)"
+    },
+    "high": {
+      "bounds": [
+        430,
+        124,
+        770,
+        204
+      ],
+      "fg": "rgb(23, 23, 23)",
+      "bg": "rgb(231, 231, 231)"
+    }
+  },
+  "actualOriginalLowContrast": {
+    "separatedForegroundColumnGroups": 11,
+    "sourceRoot": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7",
+    "actualTouchTargetEstablished": false,
+    "observedForeground": "#AAAAAA",
+    "foregroundPixelCount": 1230,
+    "observedBackground": "#E7E7E7",
+    "sampleBounds": [
+      143,
+      154,
+      297,
+      173
+    ],
+    "actualTextIdentityEstablished": false,
+    "belowReferenceContrast": true,
+    "candidate": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7:interface-raster-line:1",
+    "measuredContrast": 1.8786382337858567,
+    "proposedColorAlternative": {
+      "predictedContrast": 4.858350447252688,
+      "unchangedObservedBackground": "#E7E7E7",
+      "perChannelVariationAssumption": 3,
+      "predictedConservativeContrast": 4.515939181267025,
+      "actualRevisedRenderObserved": false,
+      "model": "minimal discrete RGB interpolation meeting reference under conservative foreground/background channel variation",
+      "proposedForeground": "#636363",
+      "actualRenderingVariationBoundEstablished": false
+    },
+    "observedSurfaceBounds": [
+      50,
+      124,
+      390,
+      204
+    ]
+  },
+  "actualOriginalHighContrast": {
+    "separatedForegroundColumnGroups": 8,
+    "sourceRoot": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7",
+    "actualTouchTargetEstablished": false,
+    "observedForeground": "#171717",
+    "foregroundPixelCount": 1477,
+    "observedBackground": "#E7E7E7",
+    "sampleBounds": [
+      518,
+      154,
+      682,
+      173
+    ],
+    "actualTextIdentityEstablished": false,
+    "belowReferenceContrast": false,
+    "candidate": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7:interface-raster-line:2",
+    "measuredContrast": 14.49769356717207,
+    "proposedColorAlternative": null,
+    "observedSurfaceBounds": [
+      430,
+      124,
+      770,
+      204
+    ]
+  },
+  "nativeSuggestedForegroundAppliedToIsolatedFixture": {
+    "predictedContrast": 4.858350447252688,
+    "unchangedObservedBackground": "#E7E7E7",
+    "perChannelVariationAssumption": 3,
+    "predictedConservativeContrast": 4.515939181267025,
+    "actualRevisedRenderObserved": false,
+    "model": "minimal discrete RGB interpolation meeting reference under conservative foreground/background channel variation",
+    "proposedForeground": "#636363",
+    "actualRenderingVariationBoundEstablished": false
+  },
+  "actualRevisedContrast": {
+    "separatedForegroundColumnGroups": 9,
+    "sourceRoot": "reviewed-image:6e0e0ae933b028543770537b0d1438204f4e2cfc6c7df40ffdfd892d49194125",
+    "actualTouchTargetEstablished": false,
+    "observedForeground": "#646464",
+    "foregroundPixelCount": 1304,
+    "observedBackground": "#E7E7E7",
+    "sampleBounds": [
+      142,
+      154,
+      297,
+      173
+    ],
+    "actualTextIdentityEstablished": false,
+    "belowReferenceContrast": false,
+    "candidate": "reviewed-image:6e0e0ae933b028543770537b0d1438204f4e2cfc6c7df40ffdfd892d49194125:interface-raster-line:1",
+    "measuredContrast": 4.785357517803886,
+    "proposedColorAlternative": null,
+    "observedSurfaceBounds": [
+      50,
+      124,
+      390,
+      204
+    ]
+  },
+  "nativeComparison": [
+    {
+      "afterCandidate": "reviewed-image:6e0e0ae933b028543770537b0d1438204f4e2cfc6c7df40ffdfd892d49194125:interface-raster-line:1",
+      "afterContrast": 4.785357517803886,
+      "afterSource": "reviewed-image:6e0e0ae933b028543770537b0d1438204f4e2cfc6c7df40ffdfd892d49194125",
+      "beforeCandidate": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7:interface-raster-line:1",
+      "beforeContrast": 1.8786382337858567,
+      "beforeSource": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7",
+      "contrastDelta": 2.9067192840180294,
+      "correspondence": "unique normalized position and similar observed shape",
+      "sameSemanticControlEstablished": false
+    },
+    {
+      "afterCandidate": "reviewed-image:6e0e0ae933b028543770537b0d1438204f4e2cfc6c7df40ffdfd892d49194125:interface-raster-line:2",
+      "afterContrast": 14.49769356717207,
+      "afterSource": "reviewed-image:6e0e0ae933b028543770537b0d1438204f4e2cfc6c7df40ffdfd892d49194125",
+      "beforeCandidate": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7:interface-raster-line:2",
+      "beforeContrast": 14.49769356717207,
+      "beforeSource": "reviewed-image:bf2cef2d12f0428f048f28da7dbeae2b518b892eff9f0811bae23d4feade79a7",
+      "contrastDelta": 0.0,
+      "correspondence": "unique normalized position and similar observed shape",
+      "sameSemanticControlEstablished": false
+    }
+  ],
+  "actualRevisedContrastMetReference": true,
+  "sameSharedElysiumVisualAndNativePipeline": true,
+  "actualUserFacingQualityEstablished": false,
+  "originalProjectSourceModified": false,
+  "physicalAndroidExecution": false,
+  "actualHostAssessmentSha256": "e0c824903a0569f61b988993435caafee5b2efea4ec42843ef8e159a77051fd9",
+  "actualBeforeRasterSha256": "2fc851acd3a45b640903f2270a8f4d012522ad68f10f6e55e0a7ac8dd478eed5",
+  "actualAfterRasterSha256": "29a7cd513a7382b0f887bba520357fc1d533d010ec3759ee1153d03d8046a6ca",
+  "limits": [
+    "Actual Chromium-rendered isolated interface before and after native suggested color, exact shared Elysium raster measurement and comparison. Host platform capture fixture, no real phone screen.",
+    "Original below-reference raster measured and corrected through actual render; text-like group geometry remains a candidate, no general UI accessibility or source identity claimed.",
+    "No original project source changed or published."
+  ]
+}

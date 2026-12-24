@@ -16,6 +16,7 @@ mod visual_chart;
 mod visual_line_series;
 mod visual_scene_dialogue;
 mod visual_table_dialogue;
+mod visual_context_graph;
 mod visual_interface_feedback;
 mod event_comparison;
 mod adaptation;
@@ -34,6 +35,7 @@ mod semantic_choice;
 mod joint_meaning;
 mod product_dialogue;
 mod integration_dialogue;
+mod observed_relational_dialogue;
 mod native_skill_dialogue;
 mod hybrid_workflow_dialogue;
 mod research_compare;
@@ -168,6 +170,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(native_skill_dialogue::roots(s).map(str::to_owned));
     sources.extend(hybrid_workflow_dialogue::roots(s).map(str::to_owned));
     sources.extend(dialogue::discourse_roots(s));
+    sources.extend(dialogue::role_equivalence_roots(s));
     sources.extend(integration_dialogue::roots(s).map(str::to_owned));
 
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"],&s.discourse["lastGroundedValue"]["body"]["sourceDependencies"]]{
@@ -226,7 +229,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
     let history=dialogue::surviving_history(s,&removed);
-    let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
+    let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
     original_construction::retract(s,&removed);
     native_skill_dialogue::retract(s,&removed);
@@ -896,6 +899,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "parse-native"|"parse"=>{
             if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_interface_feedback::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_context_graph::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_table_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_line_series::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_chart::answer(s,grant,cancel)?{return Ok(());}
@@ -915,10 +919,12 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
             if s.pending.is_none()&&integration_dialogue::choose(s)?{return Ok(());}
             if s.pending.is_none()&&research_compare::begin(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&observed_relational_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&integration_dialogue::recall(s)?{return Ok(());}
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::role_equivalence_teach(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::scenario_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pattern_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::topic_first(s)?{return Ok(());}
@@ -1385,6 +1391,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             experience(s,"semantic.interpret",1,None,Value::Null);
             if s.meaning["act"]=="provide-goal-input"{goal_input::interpret_meaning(s,grant)?;return Ok(());}
             goal_input::clear(s);
+            let _=dialogue::role_equivalence_apply(s,grant,cancel)?;
             dialogue::annotate_history(s);
             let act=s.meaning["act"].as_str().unwrap_or("");
             match act{
@@ -2091,7 +2098,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(candidate)=s.discourse.get("originalConstructionAcquisition"){body.entry("originalConstructionAcquisition").or_insert_with(||candidate.clone());}
         // Ordinary conversation must never erase the owned project or its
         // separately acquired source history when the immediate focus changes.
-        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","lastHypothetical","lastDiscoveredPatterns"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
+        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
         if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
             body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
         }

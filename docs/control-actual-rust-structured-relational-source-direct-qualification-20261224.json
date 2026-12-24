@@ -1,0 +1,252 @@
+{
+  "schema": "asterion.control.actual-native-rust-structured-relational-source-diagnosis/1",
+  "originalSourcePath": "native/control-intelligence/src/cognition/engineering/relational_report.rs",
+  "originalSourceSha256": "7f62e518678e8c46aef9296e36b34aeb158b21dfa492c262a9391c244aebb2e5",
+  "actualOriginalRustSourceSubsetFileCount": 58,
+  "originalNaturalObjective": "When op is \"lt\" and a is 1 and b is 3, the relational report comparison decision must return true. When op is \"gt\" and a is 1 and b is 3, the relational report comparison decision must return false. When op is \"le\" and a is 3 and b is 3, the relational report comparison decision must return true. When op is \"ge\" and a is 3 and b is 3, the relational report comparison decision must return true. When op is \"eq\" and a is true and b is true, the relational report comparison decision must return true. When op is \"lt\" and a is \"1\" and b is 3, the relational report comparison decision must return false. When op is \"lt\" and a is null and b is 3, the relational report comparison decision must return false. When op is \"unknown\" and a is 1 and b is 1, the relational report comparison decision must return false.",
+  "nativeNoSuppliedEntryPoints": false,
+  "nativeDiscoveredActualOriginalFunction": null,
+  "objectiveCoveredCases": 0,
+  "objectiveContradictions": 0,
+  "nativeGeneratedActualCompiledHostComparedCases": [],
+  "actualIndependentOriginalRustcHostCases": [
+    {
+      "independentlyAuthoredInput": {
+        "op": "eq",
+        "a": {
+          "x": [
+            1,
+            "a",
+            null
+          ]
+        },
+        "b": {
+          "x": [
+            1,
+            "a",
+            null
+          ]
+        }
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "eq",
+        "a": {
+          "x": [
+            1
+          ]
+        },
+        "b": {
+          "x": [
+            2
+          ]
+        }
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "eq",
+        "a": 1,
+        "b": 1.0
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "eq",
+        "a": false,
+        "b": 0
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "eq",
+        "a": null,
+        "b": null
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "lt",
+        "a": -9223372036854775808,
+        "b": 9223372036854775807
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "gt",
+        "a": 9223372036854775807,
+        "b": -1
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "ge",
+        "a": 9223372036854775807,
+        "b": 9223372036854775807
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "le",
+        "a": -9223372036854775808,
+        "b": -9223372036854775808
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "lt",
+        "a": 9223372036854775808,
+        "b": 18446744073709551615
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "gt",
+        "a": 18446744073709551615,
+        "b": 0
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "lt",
+        "a": 0,
+        "b": 18446744073709551615
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "lt",
+        "a": 1.0,
+        "b": 2
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "gt",
+        "a": 3,
+        "b": 2.0
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "le",
+        "a": false,
+        "b": 0
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "ge",
+        "a": 0,
+        "b": false
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "lt",
+        "a": "1",
+        "b": 2
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "lt",
+        "a": null,
+        "b": 2
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "le",
+        "a": [],
+        "b": []
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "gt",
+        "a": {},
+        "b": {}
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "unknown",
+        "a": 1,
+        "b": 1
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "eq",
+        "a": "\u03b1",
+        "b": "\u03b1"
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "eq",
+        "a": "\u00e9",
+        "b": "e\u0301"
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "lt",
+        "a": -5,
+        "b": -2
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    }
+  ],
+  "actualOriginalRustFunctionCompiledWithSerdeJson": true,
+  "scope": "Actual original Control relational comparison code, exact serde_json Value match/Option/zip/tuple closure semantics, independent compiled host; no entire Rust engine qualification."
+}
