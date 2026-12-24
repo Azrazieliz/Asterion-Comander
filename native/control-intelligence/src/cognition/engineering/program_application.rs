@@ -6,7 +6,7 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 
-fn shape(values:&[&Value])->Result<Value,String>{
+pub(super) fn shape(values:&[&Value])->Result<Value,String>{
  let mut kinds=BTreeSet::new();
  for v in values { kinds.insert(match v {Value::Null=>"null",Value::Bool(_)=>"boolean",Value::Number(n) if n.as_i64().is_some()=>"integer",Value::Number(_)=>"number",Value::String(_)=>"string",Value::Array(_)=>"array",Value::Object(_)=>"record"}); }
  if kinds.len()>1&&kinds.contains("null"){let nonnull=values.iter().copied().filter(|v|!v.is_null()).collect::<Vec<_>>();let mut result=shape(&nonnull)?;result["nullable"]=json!(true);return Ok(result);}
@@ -61,9 +61,9 @@ fn abstract_read(node:&Value,env:&BTreeMap<String,Origin>,functions:&Value,stack
   None=>{match node{Value::Array(a)=>for v in a{let x=abstract_read(v,env,functions,stack,reads,d);consume(x,reads);},Value::Object(m)=>for v in m.values(){let x=abstract_read(v,env,functions,stack,reads,d);consume(x,reads);},_=>{}}Origin::Unknown}
  }
 }
-fn source_read_projection(program:&Value)->BTreeSet<String>{let mut reads=BTreeSet::new();let result=abstract_read(&program["body"],&BTreeMap::new(),&program["functions"],&mut BTreeSet::new(),&mut reads,0);consume(result,&mut reads);reads}
+pub(super) fn source_read_projection(program:&Value)->BTreeSet<String>{let mut reads=BTreeSet::new();let result=abstract_read(&program["body"],&BTreeMap::new(),&program["functions"],&mut BTreeSet::new(),&mut reads,0);consume(result,&mut reads);reads}
 fn unobserved(shape:&Value)->usize{match shape["kind"].as_str(){Some("unobserved")=>1,Some("array")=>unobserved(&shape["item"]),Some("record")=>shape["fields"].as_object().into_iter().flatten().map(|(_,v)|unobserved(v)).sum(),_=>0}}
-fn input_paths(node:&Value,paths:&mut BTreeSet<String>){match node{Value::Object(v)=>{if node["op"]=="input"{paths.insert(node["path"].as_str().unwrap_or("").into());}for child in v.values(){input_paths(child,paths);}},Value::Array(v)=>for child in v{input_paths(child,paths);},_=>{}}}
+pub(super) fn input_paths(node:&Value,paths:&mut BTreeSet<String>){match node{Value::Object(v)=>{if node["op"]=="input"{paths.insert(node["path"].as_str().unwrap_or("").into());}for child in v.values(){input_paths(child,paths);}},Value::Array(v)=>for child in v{input_paths(child,paths);},_=>{}}}
 /// Derive cross-collection identity links from actual original examples.
 /// No field names such as id, owner or member are required. A prospective
 /// reference is exposed as a suggestion, not a new domain constraint.
@@ -104,7 +104,7 @@ fn display_expression(v:&Value)->String{match v["kind"].as_str(){
 /// access paths are explicit. If an ancestor is read as a whole, its shape
 /// remains intact. Arrays are preserved because length/index semantics
 /// cannot be inferred merely from a fixed observed index.
-fn project_read_shape(shape:&mut Value,base:&str,paths:&BTreeSet<String>,removed:&mut Vec<String>){
+pub(super) fn project_read_shape(shape:&mut Value,base:&str,paths:&BTreeSet<String>,removed:&mut Vec<String>){
  if paths.iter().any(|path|path.is_empty()||path==base||base.starts_with(&(path.clone()+"/"))){return;}
  if shape["kind"]!="record"{return;}
  let Some(fields)=shape["fields"].as_object_mut()else{return;};

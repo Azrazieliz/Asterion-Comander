@@ -53,6 +53,7 @@ mod source_backends;
 mod mechanism_javascript;
 mod interface_invention;
 mod program_application;
+mod program_service;
 mod project_dataflow;
 mod interface_revision;
 mod repository_maintenance;
@@ -273,6 +274,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.mechanism.conditional_project" => conditional_project::construct(request,cancel),
         "cognition.engineering.project.dataflow" => project_dataflow::construct(request,cancel),
         "cognition.engineering.program.application" => program_application::plan(request,cancel),
+        "cognition.engineering.program.service" => program_service::plan(request,cancel),
         "cognition.engineering.interface.invent" => interface_invention::invent(request,cancel),
         "cognition.engineering.interface.revise" => interface_revision::revise(request,cancel),
         "cognition.engineering.interface.plan" => interface_invention::plan(required(request,"mechanism")?,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),

@@ -1,0 +1,504 @@
+{
+  "schema": "asterion.control.native-program-network-service-assessment/1",
+  "originalObjective": "Turn the third project into an asynchronous service.",
+  "scope": "Native conversation independently retained exact six-stage composed software program and generated new complete local service source with inferred original input contract. Generic reusable HTTP/SQLite/thread-pool infrastructure manually authored; actual computational source emitted from the independently constructed program, not a task-specific server. Real Python compile and actual local TCP/HTTP execution, three independently authored new input jobs, duplicate identity conflict, invalid typed input, and persistence across restarted actual service process.",
+  "nativeServiceContract": {
+    "abstractSourceReadPaths": [
+      "/problem/source/problem/stage1/dependencyValues",
+      "/problem/source/problem/stage1/local",
+      "/problem/source/problem/stage2/dependencyValues",
+      "/problem/source/problem/stage3/dependencyValues",
+      "/problem/target/problem/stage1/dependencyValues",
+      "/problem/target/problem/stage2/dependencyValues",
+      "/problem/target/problem/stage3/dependencyValues"
+    ],
+    "defaultListenAddress": "127.0.0.1",
+    "endpoints": [
+      {
+        "method": "GET",
+        "path": "/health"
+      },
+      {
+        "method": "GET",
+        "path": "/schema"
+      },
+      {
+        "input": {
+          "input": "original record",
+          "requestId": "string"
+        },
+        "method": "POST",
+        "path": "/jobs"
+      },
+      {
+        "method": "GET",
+        "path": "/jobs/{requestId}"
+      }
+    ],
+    "execution": "asynchronous bounded worker pool and durable exact request identities",
+    "inputShape": {
+      "fields": {
+        "problem": {
+          "fields": {
+            "source": {
+              "fields": {
+                "problem": {
+                  "fields": {
+                    "stage1": {
+                      "fields": {
+                        "dependencyValues": {
+                          "item": {
+                            "kind": "integer"
+                          },
+                          "kind": "array",
+                          "optional": false,
+                          "sourceObservedItems": 18
+                        },
+                        "local": {
+                          "kind": "integer",
+                          "optional": false
+                        }
+                      },
+                      "kind": "record",
+                      "optional": false
+                    },
+                    "stage2": {
+                      "fields": {
+                        "dependencyValues": {
+                          "item": {
+                            "kind": "integer"
+                          },
+                          "kind": "array",
+                          "optional": false,
+                          "sourceObservedItems": 18
+                        }
+                      },
+                      "kind": "record",
+                      "optional": false
+                    },
+                    "stage3": {
+                      "fields": {
+                        "dependencyValues": {
+                          "item": {
+                            "kind": "integer"
+                          },
+                          "kind": "array",
+                          "optional": false,
+                          "sourceObservedItems": 18
+                        }
+                      },
+                      "kind": "record",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                }
+              },
+              "kind": "record",
+              "optional": false
+            },
+            "target": {
+              "fields": {
+                "problem": {
+                  "fields": {
+                    "stage1": {
+                      "fields": {
+                        "dependencyValues": {
+                          "item": {
+                            "kind": "integer"
+                          },
+                          "kind": "array",
+                          "optional": false,
+                          "sourceObservedItems": 18
+                        }
+                      },
+                      "kind": "record",
+                      "optional": false
+                    },
+                    "stage2": {
+                      "fields": {
+                        "dependencyValues": {
+                          "item": {
+                            "kind": "integer"
+                          },
+                          "kind": "array",
+                          "optional": false,
+                          "sourceObservedItems": 18
+                        }
+                      },
+                      "kind": "record",
+                      "optional": false
+                    },
+                    "stage3": {
+                      "fields": {
+                        "dependencyValues": {
+                          "item": {
+                            "kind": "integer"
+                          },
+                          "kind": "array",
+                          "optional": false,
+                          "sourceObservedItems": 18
+                        }
+                      },
+                      "kind": "record",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                }
+              },
+              "kind": "record",
+              "optional": false
+            }
+          },
+          "kind": "record",
+          "optional": false
+        }
+      },
+      "kind": "record"
+    },
+    "originalBehaviorIndependentlyQualified": false,
+    "originalProgramSource": "utterance:4b649341ee154dd22d78035d73d94d443d0165e63c024430ed449161d70b7904",
+    "persistence": "sqlite",
+    "programDigest": "e1864d0da5fad00ef269e2be6597c01ce6c540c328d9df916c2316f2785d8967",
+    "remoteExposureAuthorized": false,
+    "schema": "asterion.control.native-program-network-contract/1",
+    "sourceInputExamples": 8,
+    "unusedOriginalFieldsOmittedFromRequiredShape": [
+      "/problem/source/problem/stage2/local",
+      "/problem/source/problem/stage3/local",
+      "/problem/target/problem/stage1/local",
+      "/problem/target/problem/stage2/local",
+      "/problem/target/problem/stage3/local"
+    ]
+  },
+  "generatedFiles": [
+    {
+      "path": "source_program.py",
+      "sha256": "fabdc57b1094b8c117bc1faaf73f0a34cca1d83ce317ab0289166a896df08391"
+    },
+    {
+      "path": "service.py",
+      "sha256": "a746ec767a43976b066a2007ef8419913ba1cde382ad6b5534d6874e1e71fdd2"
+    },
+    {
+      "path": "api-contract.json",
+      "sha256": "bb4adaa29a59a41044515bf7e8199fef024e1b142c095efe8e60d252f0fdb42f"
+    },
+    {
+      "path": "README.md",
+      "sha256": "057d0fbd80ab588cdff5de8b7b21799544cfbebe809bbfed15bfca933d705153"
+    }
+  ],
+  "actualJobs": [
+    {
+      "requestId": "independent-job-0",
+      "input": {
+        "problem": {
+          "source": {
+            "problem": {
+              "stage1": {
+                "local": 84,
+                "dependencyValues": [
+                  75,
+                  4
+                ]
+              },
+              "stage2": {
+                "local": 0,
+                "dependencyValues": [
+                  83,
+                  -1
+                ]
+              },
+              "stage3": {
+                "local": 0,
+                "dependencyValues": [
+                  1,
+                  74
+                ]
+              }
+            }
+          },
+          "target": {
+            "problem": {
+              "stage1": {
+                "local": 8888,
+                "dependencyValues": [
+                  154,
+                  -77
+                ]
+              },
+              "stage2": {
+                "local": 0,
+                "dependencyValues": [
+                  4,
+                  -2
+                ]
+              },
+              "stage3": {
+                "local": 0,
+                "dependencyValues": [
+                  77,
+                  5
+                ]
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "upstream": {
+          "stage1": 163,
+          "stage2": 246,
+          "stage3": 171
+        },
+        "downstream": {
+          "stage1": 325,
+          "stage2": 327,
+          "stage3": 409
+        }
+      },
+      "initial": {
+        "inputSha256": "8bfbb7faa8c02757bf07f0f857f87f89fe2bc4e466a960134feec97d3e675091",
+        "programDigest": "e1864d0da5fad00ef269e2be6597c01ce6c540c328d9df916c2316f2785d8967",
+        "requestId": "independent-job-0",
+        "state": "queued"
+      },
+      "actual": {
+        "inputSha256": "8bfbb7faa8c02757bf07f0f857f87f89fe2bc4e466a960134feec97d3e675091",
+        "programDigest": "e1864d0da5fad00ef269e2be6597c01ce6c540c328d9df916c2316f2785d8967",
+        "requestId": "independent-job-0",
+        "result": {
+          "downstream": {
+            "stage1": 325,
+            "stage2": 327,
+            "stage3": 409
+          },
+          "upstream": {
+            "stage1": 163,
+            "stage2": 246,
+            "stage3": 171
+          }
+        },
+        "state": "completed"
+      }
+    },
+    {
+      "requestId": "independent-job-1",
+      "input": {
+        "problem": {
+          "source": {
+            "problem": {
+              "stage1": {
+                "local": -25,
+                "dependencyValues": [
+                  -34,
+                  4
+                ]
+              },
+              "stage2": {
+                "local": 0,
+                "dependencyValues": [
+                  -26,
+                  -1
+                ]
+              },
+              "stage3": {
+                "local": 0,
+                "dependencyValues": [
+                  1,
+                  -35
+                ]
+              }
+            }
+          },
+          "target": {
+            "problem": {
+              "stage1": {
+                "local": 8888,
+                "dependencyValues": [
+                  -64,
+                  32
+                ]
+              },
+              "stage2": {
+                "local": 0,
+                "dependencyValues": [
+                  4,
+                  -2
+                ]
+              },
+              "stage3": {
+                "local": 0,
+                "dependencyValues": [
+                  -32,
+                  5
+                ]
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "upstream": {
+          "stage1": -55,
+          "stage2": -56,
+          "stage3": -22
+        },
+        "downstream": {
+          "stage1": 10,
+          "stage2": 12,
+          "stage3": -15
+        }
+      },
+      "initial": {
+        "inputSha256": "0e821b3a63dc2cb3db217c1dc2a685f222a15d8521f8d187d5a15dbed6f3f4fd",
+        "programDigest": "e1864d0da5fad00ef269e2be6597c01ce6c540c328d9df916c2316f2785d8967",
+        "requestId": "independent-job-1",
+        "state": "queued"
+      },
+      "actual": {
+        "inputSha256": "0e821b3a63dc2cb3db217c1dc2a685f222a15d8521f8d187d5a15dbed6f3f4fd",
+        "programDigest": "e1864d0da5fad00ef269e2be6597c01ce6c540c328d9df916c2316f2785d8967",
+        "requestId": "independent-job-1",
+        "result": {
+          "downstream": {
+            "stage1": 10,
+            "stage2": 12,
+            "stage3": -15
+          },
+          "upstream": {
+            "stage1": -55,
+            "stage2": -56,
+            "stage3": -22
+          }
+        },
+        "state": "completed"
+      }
+    },
+    {
+      "requestId": "independent-job-2",
+      "input": {
+        "problem": {
+          "source": {
+            "problem": {
+              "stage1": {
+                "local": 1031,
+                "dependencyValues": [
+                  1022,
+                  4
+                ]
+              },
+              "stage2": {
+                "local": 0,
+                "dependencyValues": [
+                  1030,
+                  -1
+                ]
+              },
+              "stage3": {
+                "local": 0,
+                "dependencyValues": [
+                  1,
+                  1021
+                ]
+              }
+            }
+          },
+          "target": {
+            "problem": {
+              "stage1": {
+                "local": 8888,
+                "dependencyValues": [
+                  2048,
+                  -1024
+                ]
+              },
+              "stage2": {
+                "local": 0,
+                "dependencyValues": [
+                  4,
+                  -2
+                ]
+              },
+              "stage3": {
+                "local": 0,
+                "dependencyValues": [
+                  1024,
+                  5
+                ]
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "upstream": {
+          "stage1": 2057,
+          "stage2": 3087,
+          "stage3": 2065
+        },
+        "downstream": {
+          "stage1": 4113,
+          "stage2": 4115,
+          "stage3": 5144
+        }
+      },
+      "initial": {
+        "inputSha256": "30a99c5b2a941f8512a82072805afe3d4649d7d07e8ec6cdbfee6cc8d7c8211e",
+        "programDigest": "e1864d0da5fad00ef269e2be6597c01ce6c540c328d9df916c2316f2785d8967",
+        "requestId": "independent-job-2",
+        "result": {
+          "downstream": {
+            "stage1": 4113,
+            "stage2": 4115,
+            "stage3": 5144
+          },
+          "upstream": {
+            "stage1": 2057,
+            "stage2": 3087,
+            "stage3": 2065
+          }
+        },
+        "state": "completed"
+      },
+      "actual": {
+        "inputSha256": "30a99c5b2a941f8512a82072805afe3d4649d7d07e8ec6cdbfee6cc8d7c8211e",
+        "programDigest": "e1864d0da5fad00ef269e2be6597c01ce6c540c328d9df916c2316f2785d8967",
+        "requestId": "independent-job-2",
+        "result": {
+          "downstream": {
+            "stage1": 4113,
+            "stage2": 4115,
+            "stage3": 5144
+          },
+          "upstream": {
+            "stage1": 2057,
+            "stage2": 3087,
+            "stage3": 2065
+          }
+        },
+        "state": "completed"
+      }
+    }
+  ],
+  "actualLoopbackTcpHTTP": true,
+  "actualPythonSourceCompiled": true,
+  "idempotentDuplicateObserved": true,
+  "mismatchedIdentityRejected": true,
+  "badStructuredInputRejected": true,
+  "restartRetainedAllReceipts": true,
+  "actualProductionJavaPresentation": true,
+  "androidJavaSourcesCompiled": 240,
+  "actualAssessmentSha256": "44433a77484905b0919afbc0a5c70022d350d98272f3c3f9106ecc57f2ffee02",
+  "limitations": [
+    "Initial service accepts record-shaped source inputs with admitted target-language parameter identifiers.",
+    "Generic service transport is manually implemented reusable infrastructure; native computational source and inferred service input contract generated.",
+    "Local loopback service only; actual remote deployment, authentication and cross-device operation not authorized or qualified.",
+    "No physical handset release."
+  ],
+  "externalEffectsAuthorized": false
+}

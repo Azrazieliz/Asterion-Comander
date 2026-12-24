@@ -102,6 +102,23 @@ fn application(s:&mut Interaction,catalog:&Value,grant:&Value,cancel:&AtomicBool
  s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  experience(s,"engineering.original-program-application",1,Some(source_ready),Value::Null);Ok(true)
 }
+/// Derive a reusable service around the exact owned program and its own
+/// source input evidence, including background jobs and durable receipts.
+fn service(s:&mut Interaction,catalog:&Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let text=s.text.trim().trim_end_matches(['.','!']).to_ascii_lowercase();let Some((verb,rest))=text.split_once(' ')else{return Ok(false);};
+ if !matches!(verb,"turn"|"convert"|"build"|"make"|"create"|"implement"|"generate"|"port"){return Ok(false);}
+ let suffixes=[" into a network service"," into an http service"," into a web service"," as a network service"," as an http service"," as a web service"," into an asynchronous service"," as an asynchronous service"];
+ let Some(reference)=suffixes.iter().find_map(|suffix|rest.strip_suffix(suffix))else{return Ok(false);};let reference=reference.strip_prefix("the ").unwrap_or(reference).trim();
+ let prior=if matches!(reference,"last project"|"latest project"|"current project"|"this project"|"it"){
+  let Some(record)=s.discourse.get(LAST_PROGRAM)else{return Ok(false);};if record["digest"]!=digest("control.conversation.last-source-program",&record["body"])?{return Err("E_EVIDENCE: last source program changed".into());}&record["body"]
+ }else{let rows=catalog.as_array().into_iter().flatten().filter(|r|r["label"]==reference||r["aliases"].as_array().is_some_and(|a|a.iter().any(|v|v==reference))).collect::<Vec<_>>();let [row]=rows.as_slice()else{return Ok(false);}; &row["candidate"]};
+ if prior["complete"]!=true||!prior["program"].is_object()||!prior["prospectiveEvaluation"].is_array(){return Ok(false);}
+ let mut candidate=crate::cognition::engineering::execute_cancelable(&json!({"operation":"cognition.engineering.program.service","candidate":prior,"programDigest":digest("control.target-source-program",&prior["program"])?,"grant":grant}),cancel)?;candidate["sourceRoot"]=json!(s.source);
+ s.meaning=json!({"act":"construct-original-native-mechanism","composition":"compile-original-native-program-service","utteranceSource":s.source,"originalProgramSource":prior["sourceRoot"]});let complete=candidate["state"]=="native-program-service-source-proposed"&&candidate["complete"]==true;
+ s.answers=json!({"status":if complete{"original-native-source-constructed"}else{"original-native-construction-unresolved"},"candidate":candidate,"publicationAuthorized":false,"externalEffectsAuthorized":false,"objectiveComplete":false});
+ s.responses.push(json!({"text":if complete{"I generated a local network service around the exact retained project, including a derived input contract, asynchronous job execution and persistent request receipts. The generated source still requires independent execution verification; nothing was deployed."}else{"I could not complete a source-verified network service for this exact retained project."}}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;experience(s,"engineering.original-program-network-service",1,Some(complete),Value::Null);Ok(true)
+}
+
 /// Execute the exact previously constructed project with new user-supplied
 /// typed input. This is native resumable computation, not a shell launch,
 /// publication, external action or replay of a prospective example.
@@ -145,6 +162,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
         !s.source.strip_prefix("utterance:").or_else(||s.source.strip_prefix("transient:")).is_some_and(|id|id.len()==64&&id.bytes().all(|c|c.is_ascii_hexdigit())){return Ok(false);}
     let catalog=projects(s)?;
     if run_owned(s,&catalog,cancel)?{return Ok(true);}
+    if service(s,&catalog,grant,cancel)?{return Ok(true);}
     if application(s,&catalog,grant,cancel)?{return Ok(true);}
     if retarget(s,&catalog,cancel)?{return Ok(true);}
     let record=&s.discourse[ACQUISITION];

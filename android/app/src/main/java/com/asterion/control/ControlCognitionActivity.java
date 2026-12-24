@@ -2919,7 +2919,8 @@ public final class ControlCognitionActivity extends Activity {
             return generatedSystemFiles(candidate);
         }
         if("asterion.control.native-program-application/1".equals(result.opt("schema"))&&"native-program-android-source-proposed".equals(result.opt("state"))||
-            "asterion.control.native-project-dataflow/1".equals(result.opt("schema"))&&"native-source-project-dataflow-proposed".equals(result.opt("state"))){
+            "asterion.control.native-project-dataflow/1".equals(result.opt("schema"))&&"native-source-project-dataflow-proposed".equals(result.opt("state"))||
+            "asterion.control.native-program-service/1".equals(result.opt("schema"))&&"native-program-service-source-proposed".equals(result.opt("state"))){
             if(!Boolean.TRUE.equals(result.opt("complete"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return null;
             return result.optJSONArray("generatedFiles");
         }
