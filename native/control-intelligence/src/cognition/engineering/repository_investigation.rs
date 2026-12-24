@@ -8,30 +8,45 @@ pub(super) fn impact(index:&Value,objective:&str,c:&AtomicBool)->Result<Value,St
  let units=index["units"].as_array().ok_or("E_INVESTIGATION: exact completed source units")?;
  let links=index["links"].as_array().ok_or("E_INVESTIGATION: exact structural links")?;
  let tokens=words(objective);if tokens.is_empty(){return Err("E_INVESTIGATION: original objective terms".into());}
- let mut vocabulary=BTreeMap::<String,BTreeSet<String>>::new();let mut definitions=BTreeMap::<String,Vec<Value>>::new();
+ let mut vocabulary=BTreeMap::<String,BTreeSet<String>>::new();let mut declarations=BTreeMap::<String,BTreeSet<String>>::new();let mut file_roles=BTreeMap::<String,BTreeSet<String>>::new();let mut definitions=BTreeMap::<String,Vec<Value>>::new();
  let mut languages=BTreeSet::new();
  for unit in units{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: source impact investigation".into());}
   let path=unit["path"].as_str().ok_or("E_INVESTIGATION: source path")?.to_owned();
-  let mut roles=words(&path);let mut symbols=vec![];
+  // Package prefixes and callers are structural context, not evidence that
+  // the file defines the requested behavior. Keep the defining file stem
+  // and declarations distinct from incoming/outgoing source references.
+  let stem=path.rsplit('/').next().unwrap_or(&path).rsplit_once('.').map(|(stem,_)|stem).unwrap_or(&path);
+  let file=words(stem);let mut declared=BTreeSet::new();let mut symbols=vec![];
   if let Some(lang)=unit["language"].as_str(){languages.insert(lang.to_owned());}
   for symbol in unit["file"]["symbols"].as_array().into_iter().flatten(){
-   let name=symbol["name"].as_str().unwrap_or("");let terms=words(name);roles.extend(terms.clone());
+   let name=symbol["name"].as_str().unwrap_or("");let terms=words(name);declared.extend(terms.clone());
    let matched=terms.intersection(&tokens).cloned().collect::<Vec<_>>();
    if !matched.is_empty(){symbols.push(json!({"name":name,"declaration":symbol["id"],"sourceSpan":[symbol["byte_start"],symbol["byte_end"]],"kind":symbol["kind"],"matchedObjectiveTerms":matched}));}
   }
-  for call in unit["calls"].as_array().into_iter().flatten(){roles.extend(words(call["target"].as_str().unwrap_or("")));}
-  vocabulary.insert(path.clone(),roles);definitions.insert(path,symbols);
+  let mut roles=file.clone();roles.extend(declared.clone());
+  vocabulary.insert(path.clone(),roles);file_roles.insert(path.clone(),file);declarations.insert(path.clone(),declared);definitions.insert(path,symbols);
  }
  let mut frequency=BTreeMap::<String,u64>::new();
  for roles in vocabulary.values(){for word in roles.intersection(&tokens){*frequency.entry(word.clone()).or_default()+=1;}}
- // Inverse corpus frequency makes generic role words less dominant without
- // introducing a task-specific keyword dictionary.
- let mut direct=BTreeMap::<String,u64>::new();let mut matched=BTreeMap::<String,Vec<String>>::new();
+ // Specificity is derived from the exact source corpus. A term in every
+ // defining unit provides zero discrimination. Short fragments retain lower
+ // weight because a single lexical token often shares incidental substrings
+ // with an identifier. A declared file role is stronger than an incidental
+ // declaration name, without treating either as proof of the actual defect.
+ let mut direct=BTreeMap::<String,u64>::new();let mut matched=BTreeMap::<String,Vec<String>>::new();let mut anchor_evidence=BTreeMap::<String,Value>::new();
+ let population=units.len() as u64;
  for (path,roles) in &vocabulary{
   let common=roles.intersection(&tokens).cloned().collect::<Vec<_>>();
-  let score=common.iter().map(|w|1_000_000/(1+frequency[w])).sum::<u64>();
-  if score>0{direct.insert(path.clone(),score);matched.insert(path.clone(),common);}
+  let mut evidence=vec![];let mut score=0u64;
+  for word in &common{
+   let count=frequency[word];let in_file=file_roles[path].contains(word);let in_decl=declarations[path].contains(word);
+   let specificity=1_000_000u64.saturating_mul(population.saturating_sub(count))/(population.max(1).saturating_mul(1+count));
+   let lexical_extent=(word.chars().count() as u64).min(4);let weight=specificity.saturating_mul(lexical_extent)/4;
+   let contribution=weight.saturating_mul(if in_file{4}else{1});score=score.saturating_add(contribution);
+   evidence.push(json!({"term":word,"definingUnitFrequency":count,"fileRole":in_file,"declarationRole":in_decl,"directContribution":contribution}));
+  }
+  if score>0{direct.insert(path.clone(),score);matched.insert(path.clone(),common);anchor_evidence.insert(path.clone(),json!(evidence));}
  }
  let mut edges=BTreeMap::<String,Vec<(String,Value)>>::new();let mut ambiguous=vec![];let mut unique=0u64;let mut unresolved=0u64;
  for link in links{
@@ -75,14 +90,14 @@ pub(super) fn impact(index:&Value,objective:&str,c:&AtomicBool)->Result<Value,St
   let unit=units.iter().find(|r|r["path"]==path).ok_or("E_INVESTIGATION: original unit missing")?;
   ranked.push(json!({"path":path,"originalSha256":unit["sourceSha256"],"language":unit["language"],
    "priority":score,"directPriority":direct.get(&path).copied().unwrap_or(0),"matchedOriginalObjectiveTerms":matched.get(&path),
-   "matchingDeclarations":definitions.get(&path),"impactPathToOriginalAnchor":chain,"anchor":cursor,"runtimeDefectEstablished":false}));
+   "matchingDeclarations":definitions.get(&path),"directAnchorEvidence":anchor_evidence.get(&path),"impactPathToOriginalAnchor":chain,"anchor":cursor,"runtimeDefectEstablished":false}));
  }
  let ranked_paths=ranked.iter().filter_map(|r|r["path"].as_str()).collect::<BTreeSet<_>>();
  let relevant_ambiguity=ambiguous.into_iter().filter(|row|row["evidence"]["sourcePath"].as_str().is_some_and(|p|ranked_paths.contains(p))||
   row["candidateSourcePaths"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|ranked_paths.contains(p))).collect::<Vec<_>>();
  Ok(json!({"schema":"asterion.control.repository-impact-graph/1","state":"source-impact-graph-derived","objective":objective,
   "originalSnapshotDigest":index["snapshotDigest"],"originalSourceUnits":units.len(),"sourceLanguages":languages,"structuralLinks":links.len(),
-  "uniqueCrossFileSourceCandidates":unique,"unresolvedStructuralLinks":unresolved,"directSourceAnchors":direct.len(),"impactedSourceFiles":ranked.len(),
+  "anchorMethod":"defining source roles, exact corpus specificity and separately propagated source references","uniqueCrossFileSourceCandidates":unique,"unresolvedStructuralLinks":unresolved,"directSourceAnchors":direct.len(),"impactedSourceFiles":ranked.len(),
   "rankedSourceSlice":ranked,"ambiguousRelevantLinks":relevant_ambiguity,"runtimeBindingEstablished":false,"defectEstablished":false,
   "ownerSuppliedEntryPoints":false,"generalRepositoryComprehensionEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
 }
