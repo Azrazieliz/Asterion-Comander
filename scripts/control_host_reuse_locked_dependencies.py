@@ -1,11 +1,23 @@
 """Recompile the exact snapshotted Control host source using completed locked
 Cargo dependency artifacts, official build.rs source identity, bounded CPU
 affinity and no incremental cache. Host-only; no JNI/deployment claim."""
-import pathlib,subprocess,shlex,os,json,hashlib,sys,tomllib
-root=pathlib.Path(sys.argv[1]).resolve();native=root/"native/control-intelligence";log=pathlib.Path(sys.argv[2]).resolve();out=pathlib.Path(sys.argv[3]).resolve();out.mkdir(exist_ok=False)
-def exact_rustc_command(crate):
+import pathlib,subprocess,shlex,os,json,hashlib,sys,tomllib,argparse
+args=argparse.ArgumentParser(description=__doc__)
+args.add_argument("source_root",type=pathlib.Path);args.add_argument("locked_main_log",type=pathlib.Path);args.add_argument("output",type=pathlib.Path)
+args.add_argument("--prior-lock",type=pathlib.Path)
+args.add_argument("--owned-package-log",type=pathlib.Path)
+args.add_argument("--prior-build-receipt",type=pathlib.Path)
+options=args.parse_args()
+root=options.source_root.resolve();native=root/"native/control-intelligence";log=options.locked_main_log.resolve();out=options.output.resolve()
+supplemental=bool(options.prior_lock or options.owned_package_log or options.prior_build_receipt)
+if supplemental and not (options.prior_lock and options.owned_package_log and options.prior_build_receipt):
+ raise ValueError("A split locked graph requires the complete prior lock, actual new owned package Cargo log, and previous exact build receipt")
+owned_log=options.owned_package_log.resolve() if supplemental else None
+out.mkdir(exist_ok=False)
+def exact_rustc_command(crate,recorded_log=None):
  marker="rustc --crate-name "+crate+" "
- for line in reversed(log.read_text().splitlines()):
+ recorded_log=recorded_log or log
+ for line in reversed(recorded_log.read_text().splitlines()):
   if marker not in line:continue
   if "process didn't exit successfully: `" in line:
    command=line.split("process didn't exit successfully: `",1)[1].split("` (",1)[0]
@@ -29,16 +41,83 @@ while i<len(argv):
  else:i+=1
 def sha(p):
  with open(p,"rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
-pins={n:{"sha256":sha(p),"bytes":pathlib.Path(p).stat().st_size}for n,p in extern.items()}
-# A newly decomposed owned package cannot be satisfied by the old locked
-# artifact list. Demand an exact fresh command and actual completed artifact
-# when its Cargo feature is active. Bind source bytes as well as binary bytes.
+# Require a strict exact lock delta, not a package version approximation.
 lock_path=native/"Cargo.lock"
 lock=tomllib.loads(lock_path.read_text())
 manifest=tomllib.loads((native/"Cargo.toml").read_text())
+split_proof=None
+owned_source_pins={}
+def recorded_package(crate):
+ command=exact_rustc_command(crate,owned_log)
+ if pathlib.Path(command[0]).resolve()!=pathlib.Path(rustc).resolve():
+  raise ValueError("Owned package uses a different toolchain: "+crate)
+ out_dir=pathlib.Path(command[command.index("--out-dir")+1])
+ extras=[command[i+1].split("=",1)[1] for i,x in enumerate(command[:-1]) if x=="-C" and command[i+1].startswith("extra-filename=")]
+ if len(extras)!=1:raise ValueError("Exact owned package artifact filename absent: "+crate)
+ artifact=out_dir/("lib"+crate+extras[0]+".rlib")
+ if not artifact.is_file():raise ValueError("Completed actual owned Cargo package artifact absent: "+str(artifact))
+ package=root/"native"/crate.replace("_","-")
+ source=[pathlib.Path(x) for x in command if x.endswith("/src/lib.rs") or x=="src/lib.rs"]
+ if len(source)!=1 or not source[0].is_absolute() or source[0].resolve()!=(package/"src/lib.rs").resolve():
+  raise ValueError("Actual owned package command does not bind this exact checkout: "+crate)
+ actual={}
+ for i,x in enumerate(command[:-1]):
+  if x=="--extern":
+   n,p=command[i+1].split("=",1);p=pathlib.Path(p);p=p.with_suffix(".rlib") if p.suffix==".rmeta" else p
+   if not p.is_file():raise ValueError("Owned package locked dependency absent: "+str(p))
+   actual[n]=p.resolve()
+ for name,p in actual.items():
+  if name in extern:
+   if p!=pathlib.Path(extern[name]).resolve():raise ValueError("Owned package dependency artifact differs from locked main graph: "+name)
+  elif "dependency="+str(p.parent) not in libs:
+   raise ValueError("Owned package non-direct dependency artifact outside original locked graph: "+name)
+ source_paths=[package/"Cargo.toml"]+sorted((package/"src").rglob("*"))
+ if (package/"Cargo.lock").is_file():source_paths.append(package/"Cargo.lock")
+ if (package/"assets").is_dir():source_paths+=sorted((package/"assets").rglob("*"))
+ source_pins={str(p.relative_to(root)):sha(p) for p in source_paths if p.is_file() and not p.is_symlink()}
+ owned_source_pins.update(source_pins)
+ return artifact,{"exactSourceSha256":source_pins,"actualLockedRustcCommandSha256":hashlib.sha256(json.dumps(command,separators=(",",":")).encode()).hexdigest(),"actualCargoBuildLogSha256":sha(owned_log)}
+if supplemental:
+ prior=tomllib.loads(options.prior_lock.read_text())
+ def package_key(p):return (p["name"],p["version"],p.get("source",""))
+ old_rows={package_key(p):p for p in prior["package"]}
+ new_rows={package_key(p):p for p in lock["package"]}
+ additions=set(new_rows)-set(old_rows);removals=set(old_rows)-set(new_rows)
+ if removals or additions!={("control-source-compiler","0.1.0","")}:
+  raise ValueError("Unexpected package inventory change in split locked graph")
+ for key,old in old_rows.items():
+  current=new_rows[key].copy()
+  if key[0]=="control-intelligence":
+   deps=current["dependencies"].copy()
+   if deps.count("control-source-compiler")!=1:raise ValueError("Expected owned compiler dependency missing from root lock")
+   deps.remove("control-source-compiler");current["dependencies"]=deps
+  if old!=current:raise ValueError("A previous exact locked package changed: "+str(key))
+ receipt=json.loads(options.prior_build_receipt.read_text())
+ if receipt.get("lockedCargoCommandLogSha256")!=sha(log):raise ValueError("Previous exact host build receipt does not bind the recorded prior Cargo graph")
+ previous_source=options.prior_build_receipt.parent/"actual-build-rs-output.txt"
+ old_shared=next((x.split("=",2)[2] for x in previous_source.read_text().splitlines() if x.startswith("cargo:rustc-env=CONTROL_BUILD_SHARED_TREE=")),None)
+ new_shared=subprocess.check_output(["git","rev-parse","HEAD:shared/asterion-files"],cwd=root,text=True).strip()
+ if not old_shared or old_shared!=new_shared or subprocess.check_output(["git","status","--porcelain","--untracked-files=normal","--","shared/asterion-files"],cwd=root,text=True).strip():
+  raise ValueError("Previous immutable shared source tree does not match the current exact checkout")
+ for name,p in extern.items():
+  if name=="control_language_structure":continue
+  expected=receipt.get("lockedDependencies",{}).get(name,{})
+  if expected.get("sha256")!=sha(p) or expected.get("bytes")!=pathlib.Path(p).stat().st_size:
+   raise ValueError("Previous exact locked reusable artifact changed: "+name)
+ if "Finished `dev` profile" not in owned_log.read_text() or "error: could not compile" in owned_log.read_text():
+  raise ValueError("Separate actual owned package Cargo build did not complete successfully")
+ metadata={}
+ for crate in ("control_language_structure","control_source_compiler"):
+  artifact,detail=recorded_package(crate);extern[crate]=str(artifact);metadata[crate]=detail
+ split_proof={"exactPriorCargoLockSha256":sha(options.prior_lock),"previousHostBuildReceiptSha256":sha(options.prior_build_receipt),"separateActualOwnedPackageCargoLogSha256":sha(owned_log),"unchangedPreviousLockedPackageRows":len(old_rows),"onlyNewPackage":"control-source-compiler@0.1.0","sharedSourceTree":new_shared,"actualOwnedPackages":metadata}
+pins={n:{"sha256":sha(p),"bytes":pathlib.Path(p).stat().st_size}for n,p in extern.items()}
+if split_proof:
+ for name,detail in split_proof["actualOwnedPackages"].items():pins[name].update(detail)
+# Full-runtime must always bind the new owned compiler. If it came from a
+# normal fresh main Cargo build rather than separate exact lock-delta reuse,
+# bind the actual package command and source in the same recorded build.
 compiler_dependency=manifest.get("dependencies",{}).get("control-source-compiler")
 full_runtime=any(cfg=='feature="full-runtime"' for cfg in cfgs)
-compiler_pins=None
 if compiler_dependency is not None and full_runtime:
  if "control_source_compiler" not in extern:
   raise ValueError("Fresh exact locked Cargo control_source_compiler artifact required for full-runtime")
@@ -53,40 +132,12 @@ if compiler_dependency is not None and full_runtime:
      or package["version"]!=owned_manifest["package"]["version"]
      or set(package.get("dependencies",[]))!=set(owned_manifest["dependencies"])):
   raise ValueError("Exact owned source compiler lock dependency declaration mismatch")
- compiler_argv=exact_rustc_command("control_source_compiler")
- if pathlib.Path(compiler_argv[0]).resolve()!=pathlib.Path(rustc).resolve():
-  raise ValueError("Owned source compiler was not built by the exact locked toolchain")
- compiler_sources=[pathlib.Path(x) for x in compiler_argv if x.endswith("/src/lib.rs") or x=="src/lib.rs"]
- if len(compiler_sources)!=1:
-  raise ValueError("Recorded source compiler root source file is ambiguous")
- compiler_source=compiler_sources[0]
- if compiler_source.is_absolute() and compiler_source.resolve()!=(compiler/"src/lib.rs").resolve():
-  raise ValueError("Recorded compiler build used a different checkout")
- # Cargo invokes package rustc with relative src/lib.rs sometimes. Bind that
- # only when the verbose command recorded the full owned manifest directory.
- if not compiler_source.is_absolute():
-  if compiler_source.parts==("src","lib.rs"):
-   if str(compiler) not in log.read_text():
-    raise ValueError("Relative compiler input has no exact checkout provenance in recorded Cargo build")
-  elif (native/compiler_source).resolve()!=(compiler/"src/lib.rs").resolve():
-   raise ValueError("Relative source compiler input does not match exact checkout")
- def compiler_extern(name):
-  for i,x in enumerate(compiler_argv[:-1]):
-   if x=="--extern":
-    key,path=compiler_argv[i+1].split("=",1)
-    if key==name:
-     path=pathlib.Path(path)
-     if path.suffix==".rmeta":path=path.with_suffix(".rlib")
-     return path.resolve()
-  raise ValueError("Owned compiler locked dependency absent: "+name)
- for name in ("serde_json","sha2"):
-  if compiler_extern(name)!=pathlib.Path(extern[name]).resolve():
-   raise ValueError("Owned compiler dependency artifact differs from locked Control graph: "+name)
- files=[compiler/"Cargo.toml"]+sorted((compiler/"src").rglob("*"))
- compiler_pins={str(p.relative_to(root)):sha(p) for p in files if p.is_file() and not p.is_symlink()}
- pins["control_source_compiler"]["exactSourceSha256"]=compiler_pins
- pins["control_source_compiler"]["actualLockedRustcCommandSha256"]=hashlib.sha256(json.dumps(compiler_argv,separators=(",",":")).encode()).hexdigest()
-
+ if not split_proof:
+  owned_log=log
+  artifact,detail=recorded_package("control_source_compiler")
+  if artifact.resolve()!=pathlib.Path(extern["control_source_compiler"]).resolve():
+   raise ValueError("Actual main compiler dependency differs from the owned package artifact")
+  pins["control_source_compiler"].update(detail)
 libs += [z for p in extern.values()for z in ["-L","dependency="+str(pathlib.Path(p).parent)]]
 for n,p in extern.items():
  if pathlib.Path(p).name==f"lib{n}.rlib":(out/f"lib{n}-locked.rlib").symlink_to(p)
@@ -94,7 +145,9 @@ libs += ["-L","dependency="+str(out)]
 dep=[v for n,p in extern.items()for v in ["--extern",n+"="+p]]
 # Restrict LLVM's view of CPUs to avoid peak compiler concurrency. No code
 # semantics or source identity changes arise from the host build profile.
-available=sorted(os.sched_getaffinity(0));cpus=set(available[:2])
+available=sorted(os.sched_getaffinity(0));cpu_count=int(os.environ.get("CONTROL_HOST_CPU_COUNT","2"));codegen_units=int(os.environ.get("CONTROL_HOST_CODEGEN_UNITS","8"))
+if not 1<=cpu_count<=2 or not 8<=codegen_units<=64:raise ValueError("Bounded native compiler resource profile required")
+cpus=set(available[:cpu_count])
 def bind():os.sched_setaffinity(0,cpus)
 identity_tool=out/"native-build-identity"
 subprocess.run([rustc,"--edition=2021",str(native/"build.rs"),"--extern","sha2="+extern["sha2"],*libs,"-o",str(identity_tool)],cwd=native,check=True,preexec_fn=bind)
@@ -104,14 +157,14 @@ identity=subprocess.check_output([identity_tool],cwd=native,env=env,text=True,pr
 for line in identity.splitlines():
  if line.startswith("cargo:rustc-env="):
   k,v=line[len("cargo:rustc-env="):].split("=",1);env[k]=v
-print(json.dumps({"state":"host_source_pinned","nativeInputsSha256":env["CONTROL_BUILD_INPUTS_SHA256"],"sourceDirtyAtBuild":env["CONTROL_BUILD_DIRTY"],"explicitSourceIdentityPin":env["CONTROL_BUILD_EXPLICIT_PIN"],"cpus":sorted(cpus),"incremental":False,"codegenUnits":8}),flush=True)
-common=[rustc,"--edition=2021","-C","opt-level=0","-C","debuginfo=0","-C","strip=debuginfo","-C","codegen-units=8",*cfgs,*libs,*dep]
+print(json.dumps({"state":"host_source_pinned","nativeInputsSha256":env["CONTROL_BUILD_INPUTS_SHA256"],"sourceDirtyAtBuild":env["CONTROL_BUILD_DIRTY"],"explicitSourceIdentityPin":env["CONTROL_BUILD_EXPLICIT_PIN"],"cpus":sorted(cpus),"incremental":False,"codegenUnits":codegen_units}),flush=True)
+common=[rustc,"--edition=2021","-C","opt-level=0","-C","debuginfo=0","-C","strip=debuginfo","-C","codegen-units="+str(codegen_units),*cfgs,*libs,*dep]
 lib=out/"libcontrol_intelligence.rlib"
 subprocess.run([*common,"--crate-name","control_intelligence","--crate-type","rlib","-C","metadata=control_host20_nonincremental",str(native/"src/lib.rs"),"-o",str(lib)],cwd=native,env=env,check=True,preexec_fn=bind)
 print(json.dumps({"state":"native_library_compiled","bytes":lib.stat().st_size,"sha256":sha(lib)}),flush=True)
 kernel=out/"control-kernel"
 subprocess.run([*common,"--crate-name","control_kernel","--crate-type","bin","--extern","control_intelligence="+str(lib),str(native/"src/bin/control-kernel.rs"),"-o",str(kernel)],cwd=native,env=env,check=True,preexec_fn=bind)
 if any(sha(p)!=pins[n]["sha256"] for n,p in extern.items()):raise ValueError("A locked dependency changed during host construction")
-if compiler_pins and any(sha(root/p)!=expected for p,expected in compiler_pins.items()):raise ValueError("Owned source compiler input changed during host construction")
-receipt={"schema":"asterion.control.exact-host-resource-bounded-build/1","hostOnly":True,"nativeInputsSha256":env["CONTROL_BUILD_INPUTS_SHA256"],"sourceDirtyAtBuild":env["CONTROL_BUILD_DIRTY"],"sourceIdentityPin":env["CONTROL_BUILD_EXPLICIT_PIN"],"lockedCargoCommandLogSha256":sha(log),"exactControlCargoLockSha256":sha(lock_path),"lockedDependencies":pins,"nativeLibrarySha256":sha(lib),"nativeKernelSha256":sha(kernel),"nativeKernelBytes":kernel.stat().st_size,"incremental":False,"codegenUnits":8,"cpuAffinityCount":len(cpus),"physicalAndroidExecuted":False,"externalModel":False}
+if owned_source_pins and any(sha(root/p)!=expected for p,expected in owned_source_pins.items()):raise ValueError("Owned dependent source input changed during host construction")
+receipt={"schema":"asterion.control.exact-host-resource-bounded-build/1","hostOnly":True,"nativeInputsSha256":env["CONTROL_BUILD_INPUTS_SHA256"],"sourceDirtyAtBuild":env["CONTROL_BUILD_DIRTY"],"sourceIdentityPin":env["CONTROL_BUILD_EXPLICIT_PIN"],"lockedCargoCommandLogSha256":sha(log),"exactControlCargoLockSha256":sha(lock_path),"exactLockedGraphSplitProof":split_proof,"lockedDependencies":pins,"nativeLibrarySha256":sha(lib),"nativeKernelSha256":sha(kernel),"nativeKernelBytes":kernel.stat().st_size,"incremental":False,"codegenUnits":codegen_units,"cpuAffinityCount":len(cpus),"physicalAndroidExecuted":False,"externalModel":False}
 (out/"build-receipt.json").write_text(json.dumps(receipt,indent=2)+"\n");print(json.dumps(receipt),flush=True)

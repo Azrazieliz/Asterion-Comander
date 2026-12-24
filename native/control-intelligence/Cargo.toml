@@ -8,7 +8,7 @@ build = "build.rs"
 # acoustic acquisition can compile the exact same voice modules independently
 # rather than relinking the whole engineering and language intelligence.
 default = ["full-runtime"]
-full-runtime = ["dep:control-language-structure", "dep:jni", "dep:rustpython-parser", "dep:syn", "dep:proc-macro2", "dep:quote", "dep:num-bigint", "dep:num-rational", "dep:num-traits", "dep:unicode-normalization", "dep:zip"]
+full-runtime = ["dep:control-source-compiler", "dep:control-language-structure", "dep:jni", "dep:rustpython-parser", "dep:syn", "dep:proc-macro2", "dep:quote", "dep:num-bigint", "dep:num-rational", "dep:num-traits", "dep:unicode-normalization", "dep:zip"]
 [lib]
 crate-type = ["rlib", "cdylib"]
 [[bin]]
@@ -28,6 +28,7 @@ path = "src/bin/control-voice-score.rs"
 name = "control-voice-calibrate"
 path = "src/bin/control-voice-calibrate.rs"
 [dependencies]
+control-source-compiler = { path = "../control-source-compiler", optional = true }
 control-language-structure = { path = "../control-language-structure", optional = true }
 asterion-store = { path = "../../shared/asterion-files/native" }
 serde = { version = "1", features = ["derive"] }

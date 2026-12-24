@@ -171,6 +171,8 @@ android {
 def generateControlSelfSource = tasks.register('generateControlSelfSource', Exec) {
   def repo = rootProject.projectDir.parentFile
   inputs.files(fileTree(new File(repo, 'native/control-intelligence/src')) { include '**/*.rs' },
+    fileTree(new File(repo, 'native/control-source-compiler/src')) { include '**/*.rs' },
+    new File(repo, 'native/control-source-compiler/Cargo.toml'),
     fileTree(new File(repo, 'shared/asterion-files/native/src')) { include '**/*.rs' },
     fileTree(new File(repo, 'shared/asterion-files/asterion')) { include '**/*.py' },
     fileTree(file('src/main/java')) { include '**/*.java' }, controlSelfSourceTool,

@@ -13,11 +13,11 @@ fn seal(v:Value)->Result<Value,String>{Ok(json!({"body":v,"digest":pin("control.
 fn source_rows(receipts:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{
  let mut sources=BTreeMap::new();let mut failures=Vec::new();
  for wrapper in receipts{let r=wrapper.get("observation").unwrap_or(wrapper);let raw=field(r,"payloadJson")?;
-  if r["schema"]!="asterion.control.integration-observation/1"||r["observedOnly"]!=true||r["externalEffectsAuthorized"]!=false||r["generalTruthEstablished"]!=false||!matches!(r["capability"].as_str(),Some("crawler.research"|"crawler.capture"))||r["payloadSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){
+  if r["schema"]!="asterion.control.integration-observation/1"||r["observedOnly"]!=true||r["externalEffectsAuthorized"]!=false||r["generalTruthEstablished"]!=false||!matches!(r["capability"].as_str(),Some("crawler.research"|"crawler.capture"|"crawler.scoped_capture"))||r["payloadSha256"]!=asterion_store::persistence::hash(raw.as_bytes()){
    return Err("E_EVIDENCE: exact actual crawler observation required".into());
   }
   let payload:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: captured source payload")?;if payload!=r["payload"]{return Err("E_INTEGRITY: original crawler payload changed".into());}
-  let captures=if r["capability"]=="crawler.capture"{vec![payload]}else{payload["sources"].as_array().cloned().ok_or("E_TYPE: actual crawler source list")?};
+  let captures=if matches!(r["capability"].as_str(),Some("crawler.capture"|"crawler.scoped_capture")){vec![payload]}else{payload["sources"].as_array().cloned().ok_or("E_TYPE: actual crawler source list")?};
   for c in captures{if c["ok"]!=true{failures.push(json!({"url":c["original_url"],"sourceReceipt":r["payloadSha256"],"reason":c["reason"]}));continue;}
    let url=c["source_url"].as_str().or_else(||c["original_url"].as_str()).ok_or("E_EVIDENCE: original captured URL")?;
    let content=field(&c,"content_sha256")?;let text=field(&c,"text")?;

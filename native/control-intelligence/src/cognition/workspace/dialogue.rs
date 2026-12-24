@@ -1156,3 +1156,13 @@ pub(super) fn goal_deliberation_first(s:&mut Interaction,grant:&Value,cancel:&At
 pub(super) fn goal_deliberation_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{goal_deliberation::finish(s,grant,cancel)}
 
 mod compositional_response;
+
+mod interlingual_dialogue;
+pub(super) fn interlingual_source_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_dialogue::query(s,grant,cancel)}
+pub(super) fn interlingual_lexical_translation(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_dialogue::translation(s,grant,cancel)}
+
+mod interlingual_class;
+pub(super) fn interlingual_class_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_class::begin(s,grant,cancel)}
+pub(super) fn interlingual_taxonomy_prepare(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_class::prepare(s,grant,cancel)}
+pub(super) fn interlingual_class_reply(s:&Interaction)->Option<String>{interlingual_class::reply(s)}
+pub(super) fn interlingual_class_conditional_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_class::conditional_query(s,grant,cancel)}

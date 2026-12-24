@@ -5,10 +5,10 @@
 use super::{analysis,digest,repository,repository_probes,required,resident_bytes};
 use crate::cognition::continuation;
 use serde_json::{json,Value};use std::sync::atomic::{AtomicBool,Ordering};
-fn pin(q:&Value)->Result<String,String>{digest("control.repository.objective-repair.input",&json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?,"probeObjective":required(q,"probeObjective")?}))}
+fn pin(q:&Value)->Result<String,String>{let mut identity=json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?,"probeObjective":required(q,"probeObjective")?});if q["repairFromOriginalAuthoredEvidence"]==true{identity["repairFromOriginalAuthoredEvidence"]=json!(true);}digest("control.repository.objective-repair.input",&identity)}
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.objective-source-repair/1","state":"suspended","complete":false,"objectiveComplete":false,"checkpoint":{"state":state,"digest":digest("control.repository.objective-repair.cursor",state)?},"blocker":blocker,
  "progress":{"stage":state["phase"],"editCandidate":state["at"],"assessmentCase":state["case"],"assessmentEntry":state["entry"]},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
-fn finish(state:&Value,status:&str,detail:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.objective-source-repair/1","state":status,"complete":true,"objectiveComplete":false,"detail":detail,"originalObjectiveEvidence":state["report"],"candidate":state["proposal"],"selectedEdit":state["selectedEdit"],"selectedEdits":state["selectedEdits"],"searchDepth":state["depth"],"candidateRejections":state["candidateRejections"],"targetRankingHypotheses":state["targetRanks"],"originalSnapshotModified":false,"independentSourceEvaluationEstablished":false,"independentlyAuthoredCases":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
+fn finish(state:&Value,status:&str,detail:Value)->Result<Value,String>{let mut result=json!({"schema":"asterion.control.objective-source-repair/1","state":status,"complete":true,"objectiveComplete":false,"detail":detail,"originalObjectiveEvidence":state["report"],"candidate":state["proposal"],"selectedEdit":state["selectedEdit"],"selectedEdits":state["selectedEdits"],"searchDepth":state["depth"],"candidateRejections":state["candidateRejections"],"targetRankingHypotheses":state["targetRanks"],"originalSnapshotModified":false,"independentSourceEvaluationEstablished":false,"independentlyAuthoredCases":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});if state["authoredMode"]==true{result["repairFromOriginalAuthoredEvidence"]=json!(true);result["originalAuthoredRepairEvidence"]=super::repository_authored_repair::summary(&state["report"]["sourceEntries"],&state["assessment"]);}Ok(result)}
 fn escape(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn variants(program:&Value,binding:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
  let (nodes,_)=analysis::inspect_nodes(program,None)?;
@@ -516,9 +516,10 @@ pub(super) fn materialize_verified_transfer(snapshot:&Value,entry:&Value,origina
  Ok(json!({"exactCandidateRelinked":equal,"lexicalAliasEquivalent":!equal,"lexicalAliasProof":proof,"exactDigestMatch":exact,"callableIdentityRelocations":relocations,"actualRelinkedProgramDigest":linked["programDigest"],"relinkedProgram":linked["program"],"sourceProposal":proposal,"originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
 }
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
- let identity=pin(q)?;let mut state=if let Some(cursor)=q.get("checkpoint"){
+ let authored=q["repairFromOriginalAuthoredEvidence"]==true;let identity=pin(q)?;let mut state=if let Some(cursor)=q.get("checkpoint"){
   let s=&cursor["state"];if cursor["digest"]!=digest("control.repository.objective-repair.cursor",s)?||s["inputDigest"]!=identity{return Err("E_REVISION: original objective or source repair cursor changed".into());}s.clone()
  }else{json!({"schema":"asterion.control.objective-source-repair-cursor/1","inputDigest":identity,"phase":"probe","child":null,"at":0,"case":0,"entry":0,"rejected":0})};
+ if authored{state["authoredMode"]=json!(true);}
  if c.load(Ordering::Acquire){return suspended(&state,json!({"kind":"interrupted"}));}
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
  let held=resident_bytes(q)?.saturating_mul(2).saturating_add(resident_bytes(&state)?.saturating_mul(2));
@@ -527,12 +528,15 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  match state["phase"].as_str().unwrap_or(""){
  "probe"=>{
   let mut request=json!({"snapshot":q["snapshot"],"entries":q["entries"],"probeObjective":q["probeObjective"],"grant":grant});
+  if authored{request["includeRepositoryAuthoredEvidence"]=json!(true);request["sourceDerivedStructuralProbes"]=json!(true);request["targetedObjectiveProbes"]=json!(true);}
   if !state["child"].is_null(){request["checkpoint"]=state["child"].clone();}
   let result=repository_probes::run(&request,c)?;
   if result["complete"]!=true{state["child"]=result["checkpoint"].clone();let mut b=result["blocker"].clone();super::include_parent_memory(&mut b,held);return suspended(&state,b);}
   state["report"]=result;state["child"]=Value::Null;
-  let candidates=state["report"]["sourceEntries"].as_array().ok_or("E_SOURCE: original probe entries")?.iter().enumerate().filter(|(_,r)|r["objectiveAssessments"].as_array().into_iter().flatten().any(|a|a["observedContradictions"].as_u64().unwrap_or(0)>0)).map(|(i,_)|i).collect::<Vec<_>>();
-  if candidates.is_empty(){return finish(&state,"objective-repair-not-supported",json!({"reason":"no original source contradiction to a covered explicit condition"}));}
+  let source_entries=state["report"]["sourceEntries"].as_array().ok_or("E_SOURCE: original probe entries")?;
+  if authored{for entry in source_entries{super::repository_authored_repair::validate(entry)?;}}
+  let candidates=source_entries.iter().enumerate().filter(|(_,r)|if authored{super::repository_authored_repair::contradicted(r)}else{r["objectiveAssessments"].as_array().into_iter().flatten().any(|a|a["observedContradictions"].as_u64().unwrap_or(0)>0)}).map(|(i,_)|i).collect::<Vec<_>>();
+  if candidates.is_empty(){return finish(&state,"objective-repair-not-supported",json!({"reason":if authored{"no qualified exact original authored return assertion contradicts observed source behavior"}else{"no original source contradiction to a covered explicit condition"}}));}
   state["contradictedEntries"]=json!(candidates);state["rankAt"]=json!(0);state["targetRanks"]=json!([]);state["phase"]=json!("rank-target");return suspended(&state,Value::Null);
  },
  "rank-target"=>{
@@ -611,16 +615,27 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    let unknown=rows.iter().filter(|r|r["phase"]=="final"&&r["matched"]==false&&r["required"]==false).count();
    let unexplored=entries.iter().filter(|row|row["status"]!="observed").count();
    let status=if failures==0&&unknown==0&&unexplored==0{"objective-derived-isolated-repair-proposed"}else{"objective-derived-isolated-repair-needs-evidence"};
-   return finish(&state,status,json!({"prospectiveCases":rows,"explicitOrPreservationFailures":failures,"unresolvedDownstreamBehaviorChanges":unknown,"unexploredOriginalEntries":unexplored,"candidateFrozenBeforeFinalReplay":true,"selectedEditCount":state["selectedEdits"].as_array().map_or(0,Vec::len),"searchedEditBreadth":state["depth"],"deduplicatedPrograms":state["seen"].as_array().map_or(0,Vec::len),"originalSourceNotPublished":true,"originalContradictedEntries":state["contradictedEntries"],"targetRankingHypotheses":state["targetRanks"],"assessmentOrigin":"original declared condition coverage allocated before source execution; actual target and dependent fit/selection assessed before freezing; final prospective replay from the same original objective and source, not independent source tests"}));
+   return finish(&state,status,json!({"prospectiveCases":rows,"explicitOrPreservationFailures":failures,"unresolvedDownstreamBehaviorChanges":unknown,"unexploredOriginalEntries":unexplored,"candidateFrozenBeforeFinalReplay":true,"selectedEditCount":state["selectedEdits"].as_array().map_or(0,Vec::len),"searchedEditBreadth":state["depth"],"deduplicatedPrograms":state["seen"].as_array().map_or(0,Vec::len),"originalSourceNotPublished":true,"originalContradictedEntries":state["contradictedEntries"],"targetRankingHypotheses":state["targetRanks"],"assessmentOrigin":if authored{"exact original repository-authored return assertions used for source candidate selection; final same authored assertions replayed; non-authored behavior changes are unresolved, not automatically incorrect; independent host testing still required"}else{"original declared condition coverage allocated before source execution; actual target and dependent fit/selection assessed before freezing; final prospective replay from the same original objective and source, not independent source tests"}}));
   }
   let original=&entries[entry];let cases=original["cases"].as_array().ok_or("E_SOURCE: original probe case list")?;
   let at=state["case"].as_u64().unwrap_or(0)as usize;
-  let next=cases.iter().enumerate().skip(at).find(|(_,row)|if phase=="fit"{row["partition"]=="fit"||row["partition"]=="finite-domain-probe"}else if phase=="selection"{row["partition"]=="candidate-selection"}else{entry!=target||row["partition"]=="final-evaluation"||row["partition"]=="finite-domain-probe"});
+  let next=cases.iter().enumerate().skip(at).find(|(_,row)|{
+   if authored{
+    if super::repository_authored_repair::qualified(row){return phase=="fit"||phase=="final";}
+    if row.get("repositoryAuthoredEvidence").is_some()||super::repository_authored_repair::input_covered(row,original){return false;}
+    // Explicit objective conditions remain mandatory when present, while
+    // unspecified observed behavior is inspected after candidate freezing.
+    if phase=="final"{return true;}if row["objectiveAssessment"].as_array().is_none_or(Vec::is_empty){return false;}
+   }
+   if phase=="fit"{row["partition"]=="fit"||row["partition"]=="finite-domain-probe"}else if phase=="selection"{row["partition"]=="candidate-selection"}else{entry!=target||row["partition"]=="final-evaluation"||row["partition"]=="finite-domain-probe"}
+  });
   let Some((at,row))=next else{
    state["entry"]=json!(entry+1);state["case"]=json!(0);state["candidateProgram"]=Value::Null;
    return suspended(&state,Value::Null);
   };
-  let row=row.clone();let Some((wanted,explicit))=expected(&row)?else{state["case"]=json!(at+1);left-=1;continue;};
+  let row=row.clone();let authored_expectation=authored&&super::repository_authored_repair::qualified(&row);
+  let expected_value=if authored_expectation{super::repository_authored_repair::expected(&row).map(|v|(v,false))}else{expected(&row)?};
+  let Some((wanted,explicit))=expected_value else{state["case"]=json!(at+1);left-=1;continue;};
   let original_entry=original["entry"].clone();
   if state["candidateProgram"].is_null(){
    let linked=match link(&state["revised"],&original_entry,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{
@@ -634,8 +649,8 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   left=left.saturating_sub(result["receipt"]["stepsThisGrant"].as_u64().unwrap_or(0).max(1));
   primitive=primitive.saturating_sub(result["receipt"]["nativeWorkThisGrant"].as_u64().unwrap_or(0));
   if result["state"]=="suspended"{state["vm"]=result["checkpoint"].clone();let mut b=result["blocker"].clone();super::include_parent_memory(&mut b,held);return suspended(&state,b);}
-  let matched=result["state"]=="completed"&&result["result"]==wanted;
-  state["assessment"].as_array_mut().ok_or("E_CHECKPOINT: candidate source observations")?.push(json!({"phase":phase,"entry":original_entry,"originalProbeId":row["id"],"inputPartition":row["partition"],"expected":wanted,"observed":result["result"],"matched":matched,"explicitObjectiveExpectation":explicit,"required":entry==target||explicit,"sourceProgramDigest":result["receipt"]["sourceProgramDigest"]}));
+  let matched=if authored_expectation{super::repository_authored_repair::matches(&row,&result)==Some(true)}else{result["state"]=="completed"&&result["result"]==wanted};
+  state["assessment"].as_array_mut().ok_or("E_CHECKPOINT: candidate source observations")?.push(json!({"phase":phase,"entry":original_entry,"originalProbeId":row["id"],"inputPartition":row["partition"],"expected":wanted,"observed":result["result"],"matched":matched,"explicitObjectiveExpectation":explicit,"originalRepositoryAuthoredExpectation":authored_expectation,"required":if authored{authored_expectation||explicit}else{entry==target||explicit},"sourceProgramDigest":result["receipt"]["sourceProgramDigest"]}));
   state["vm"]=Value::Null;state["case"]=json!(at+1);
   if phase!="final"&&!matched{reject(&mut state,&phase,json!({"probeId":row["id"],"input":row["input"],"expected":wanted,"observed":result["result"],"vmState":result["state"]}));next_variant(&mut state);return suspended(&state,Value::Null);}
   }

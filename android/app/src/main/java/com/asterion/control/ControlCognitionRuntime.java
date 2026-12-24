@@ -506,6 +506,70 @@ public final class ControlCognitionRuntime {
         }
         return result;
     }
+    /** Owner-selected indexed repository sources -> native multi-objective
+     * supervisor plan. Same pure repository registry; no new task authority. */
+    JSONObject prepareParallelReviewedObjective(String project,JSONArray selected,String objective,String ownerSource)throws Exception{
+        if(project==null||project.isBlank()||objective==null||objective.isBlank()||ownerSource==null||!ownerSource.startsWith("owner-reviewed-parallel:")||selected==null||selected.length()<1||selected.length()>16)throw new SecurityException("exact_owner_parallel_objective_scope_required");
+        JSONArray current=reviewedRepositoryChoices(project),sources=new JSONArray();java.util.HashSet<String> seen=new java.util.HashSet<>();
+        for(int i=0;i<selected.length();i++){JSONObject requested=selected.getJSONObject(i);String taskId=requested.getString("taskId"),digest=requested.getString("snapshotDigest");if(!seen.add(digest))throw new SecurityException("duplicate_parallel_source");JSONObject found=null;
+            for(int j=0;j<current.length();j++){JSONObject row=current.getJSONObject(j);if(taskId.equals(row.opt("taskId"))&&digest.equals(row.opt("snapshotDigest"))){found=row;break;}}
+            if(found==null||!reviewedRepository(project,taskId,digest).lease().current())throw new SecurityException("parallel_original_source_changed");String name=found.getString("name");int delimiter=name.lastIndexOf(" @ ");String alias=delimiter>0?name.substring(0,delimiter):name;String shortAlias=alias.substring(Math.max(alias.lastIndexOf('/'),alias.lastIndexOf('\\'))+1);
+            sources.put(new JSONObject().put("taskId",taskId).put("snapshotDigest",digest).put("name",name).put("alias",alias).put("shortAlias",shortAlias).put("project",project));}
+        long reservation=Math.max(64L<<20,Math.min(768L<<20,health.optLong("available_memory_bytes",Runtime.getRuntime().maxMemory())/4));
+        return execute(new JSONObject().put("operation","cognition.integration.parallel_objective.plan").put("objective",objective).put("sourceRoot",ownerSource).put("descriptors",ControlReviewedLocalWork.descriptors()).put("sources",sources).put("grant",new JSONObject().put("memoryBytes",reservation)));
+    }
+    /** Called only by the explicit contextual owner review action. Re-plan
+     * against current exact source scopes, then queue actual isolated lanes
+     * using existing repository-authorized scheduler submission. */
+    JSONObject submitParallelReviewedObjective(String project,JSONArray selected,String objective,String ownerSource,JSONObject reviewedPlan)throws Exception{
+        JSONObject confirmed=prepareParallelReviewedObjective(project,selected,objective,ownerSource);
+        if(!"asterion.control.native-parallel-objective-plan/1".equals(confirmed.opt("schema"))||!"review-required".equals(confirmed.opt("state"))||!ControlCognitiveTasks.requestSha256(confirmed).equals(ControlCognitiveTasks.requestSha256(reviewedPlan)))throw new SecurityException("parallel_owner_reviewed_plan_changed");
+        JSONObject body=confirmed.getJSONObject("body");String digest=confirmed.getString("digest");
+        if(!NexusLibraryProtocol.sha(digest)||!Boolean.TRUE.equals(body.opt("ownerReviewRequired"))||!Boolean.FALSE.equals(body.opt("sourcePublicationAuthorized"))||!Boolean.FALSE.equals(body.opt("externalEffectsAuthorized"))||!ownerSource.equals(body.opt("originalSource"))||!objective.equals(body.opt("originalObjective")))throw new SecurityException("parallel_bundle_authority_changed");
+        JSONArray lanes=body.getJSONArray("lanes");java.util.LinkedHashMap<String,JSONObject> requests=new java.util.LinkedHashMap<>();java.util.LinkedHashMap<String,ControlRepositoryEvidence.Lease> scopes=new java.util.LinkedHashMap<>();java.util.LinkedHashMap<String,String> taskIds=new java.util.LinkedHashMap<>();java.util.LinkedHashMap<String,String> preparationFailures=new java.util.LinkedHashMap<>();
+        for(int i=0;i<lanes.length();i++){JSONObject lane=lanes.getJSONObject(i),scope=lane.getJSONObject("sourceScope"),plan=lane.getJSONObject("plan");String id=lane.getString("id"),snapshot=scope.getString("snapshotDigest"),sourceTask=scope.getString("taskId");
+            ControlReviewedLocalWork.Capability capability=ControlReviewedLocalWork.capability(plan);
+            if(capability==null||!project.equals(scope.opt("project"))||!Boolean.FALSE.equals(lane.opt("publicationAuthorized"))||!Boolean.FALSE.equals(lane.opt("externalEffectsAuthorized"))||!plan.getJSONObject("inputs").getString("objective").equals(lane.getString("originalSubobjective"))||taskIds.containsKey(id))throw new SecurityException("parallel_registered_lane_changed");
+            taskIds.put(id,"parallel-work:"+sha256(digest+"\n"+id));
+            ControlRepositoryEvidence.Lease lease;JSONObject request;
+            try{lease=reviewedRepository(project,sourceTask,snapshot).lease();if(!lease.current())throw new SecurityException("parallel_original_source_changed");
+                request=ControlReviewedLocalWork.request(plan,tasks,cognition,sourceTask,snapshot);
+                if(!project.equals(request.optString("project"))||!snapshot.equals(request.opt("retainedIndexDigest")))throw new SecurityException("parallel_exact_prepared_source_changed");
+            }catch(SecurityException revoked){preparationFailures.put(id,"exact reviewed repository source changed");continue;}catch(IllegalArgumentException|org.json.JSONException inapplicable){preparationFailures.put(id,"selected pure capability not applicable to this exact source");continue;}catch(Exception unavailable){preparationFailures.put(id,"existing isolated repository request preparer unavailable");continue;}
+            // Carry host-owned bundle and original objective witnesses in
+            // each durable task. No copied source body or host permission.
+            request.put("parallelBundleOwnerAdmitted",true).put("parallelBundleDigest",digest).put("parallelLaneId",id).put("parallelOriginalObjective",objective).put("parallelOriginalClauseSpans",lane.getJSONArray("originalSourceSpans"))
+                .put("parallelSourceSnapshotDigest",snapshot).put("parallelCapability",capability.id());
+            requests.put(id,request);scopes.put(id,lease);
+        }
+        JSONArray queued=new JSONArray(),blocked=new JSONArray();java.util.HashSet<String> submitted=new java.util.HashSet<>();
+        for(int i=0;i<lanes.length();i++){JSONObject lane=lanes.getJSONObject(i);String id=lane.getString("id"),taskId=taskIds.get(id),resource=lane.getString("actualHostResourceScope");JSONArray required=lane.getJSONArray("dependencies"),dependencies=new JSONArray();boolean missing=false;for(int j=0;j<required.length();j++){String parent=required.getString(j);if(!submitted.contains(parent)){missing=true;break;}dependencies.put(taskIds.get(parent));}
+            if(missing||preparationFailures.containsKey(id)||!scopes.containsKey(id)||!scopes.get(id).current()){blocked.put(new JSONObject().put("laneId",id).put("reason",missing?"prerequisite lane was not admitted":preparationFailures.getOrDefault(id,"owner reviewed snapshot changed")));continue;}
+            JSONObject request=requests.get(id);boolean retained=false;
+            try{JSONObject old=tasks.task(taskId).getJSONObject("request");retained=digest.equals(old.opt("parallelBundleDigest"))&&id.equals(old.opt("parallelLaneId"))&&request.optString("retainedIndexDigest").equals(old.opt("retainedIndexDigest"))&&request.optString("parallelCapability").equals(old.opt("parallelCapability"))&&objective.equals(old.opt("parallelOriginalObjective"));if(!retained)throw new SecurityException("parallel_task_identity_collision");}catch(IllegalArgumentException absent){}
+            try{if(!retained)submit(new JSONObject().put("id",taskId).put("objective",lane.getString("originalSubobjective")).put("request",request).put("dependencies",dependencies).put("resources",new JSONArray().put(resource)),false,true);
+                submitted.add(id);queued.put(new JSONObject().put("laneId",id).put("taskId",taskId).put("sourceSnapshotDigest",request.getString("retainedIndexDigest")).put("capability",request.getString("parallelCapability")));
+            }catch(Exception unavailable){blocked.put(new JSONObject().put("laneId",id).put("reason","exact durable lane queue receipt unavailable"));}
+        }
+        return new JSONObject().put("schema","asterion.control.reviewed-parallel-work-queue/1").put("bundleDigest",digest).put("queued",queued).put("blocked",blocked).put("candidateFrontiers",body.getJSONArray("candidateFrontiers")).put("actualConcurrentExecutionEstablished",false).put("objectiveComplete",false).put("externalEffectsAuthorized",false);
+    }
+    JSONArray parallelReviewedObjectiveBundles(String project)throws Exception{
+        JSONArray all=tasks.snapshot().getJSONArray("tasks");java.util.LinkedHashMap<String,JSONObject> groups=new java.util.LinkedHashMap<>();
+        for(int i=0;i<all.length();i++){JSONObject task=all.getJSONObject(i),request=task.optJSONObject("request");if(request==null||!project.equals(request.opt("project"))||!Boolean.TRUE.equals(request.opt("parallelBundleOwnerAdmitted"))||!NexusLibraryProtocol.sha(request.optString("parallelBundleDigest")))continue;
+            String digest=request.getString("parallelBundleDigest"),objective=request.getString("parallelOriginalObjective");JSONObject group=groups.get(digest);if(group==null){group=new JSONObject().put("bundleDigest",digest).put("originalObjective",objective).put("laneCount",0).put("settledLaneCount",0);groups.put(digest,group);}else if(!objective.equals(group.opt("originalObjective")))throw new SecurityException("parallel_retained_bundle_objective_changed");
+            group.put("laneCount",group.getInt("laneCount")+1);if(java.util.Set.of("completed","failed","cancelled","blocked").contains(task.optString("status"))&&!task.optBoolean("workerActive"))group.put("settledLaneCount",group.getInt("settledLaneCount")+1);}
+        return new JSONArray(groups.values());
+    }
+    JSONObject parallelReviewedObjectiveProgress(String project,String bundleDigest)throws Exception{
+        if(!NexusLibraryProtocol.sha(bundleDigest))throw new SecurityException("exact_parallel_bundle_identity_required");JSONArray all=tasks.snapshot().getJSONArray("tasks"),rows=new JSONArray();java.util.ArrayList<JSONObject> eligible=new java.util.ArrayList<>();
+        for(int i=0;i<all.length();i++){JSONObject task=all.getJSONObject(i),request=task.optJSONObject("request");if(request==null||!project.equals(request.opt("project"))||!bundleDigest.equals(request.opt("parallelBundleDigest")))continue;
+            JSONObject result=task.optJSONObject("result");JSONObject row=new JSONObject().put("taskId",task.getString("id")).put("laneId",request.getString("parallelLaneId")).put("capability",request.getString("parallelCapability")).put("sourceSnapshotDigest",request.getString("parallelSourceSnapshotDigest")).put("status",task.opt("status")).put("workerActive",task.optBoolean("workerActive")).put("actualAttempts",task.optLong("attempts")).put("startedAt",task.opt("startedAt")).put("completedAt",task.opt("completedAt"));
+            JSONArray persisted=task.optJSONArray("actualParallelWorkerObservations");if(persisted!=null)row.put("actualParallelWorkerObservations",persisted);
+            if(result!=null)row.put("actualResultSha256",ControlCognitiveTasks.requestSha256(result)).put("actualResultState",result.opt("state")).put("actualObjectiveComplete",result.opt("objectiveComplete"));rows.put(row);eligible.add(row);}
+        JSONArray overlaps=new JSONArray();for(int i=0;i<eligible.size();i++)for(int j=i+1;j<eligible.size();j++){JSONObject a=eligible.get(i),b=eligible.get(j);if(a.optBoolean("workerActive")&&b.optBoolean("workerActive")&&!a.optString("sourceSnapshotDigest").equals(b.optString("sourceSnapshotDigest")))overlaps.put(new JSONObject().put("firstLane",a.getString("laneId")).put("secondLane",b.getString("laneId")).put("observedAt",System.currentTimeMillis()).put("basis","simultaneously active scheduler workers"));}
+        boolean retainedOverlap=false;for(JSONObject row:eligible){JSONArray observed=row.optJSONArray("actualParallelWorkerObservations");if(observed!=null&&observed.length()>0){retainedOverlap=true;break;}}
+        return new JSONObject().put("schema","asterion.control.parallel-work-actual-progress/1").put("bundleDigest",bundleDigest).put("lanes",rows).put("simultaneouslyActiveWorkerWitnesses",overlaps).put("actualSimultaneousWorkerActivityObserved",overlaps.length()>0||retainedOverlap).put("durableOverlappingHandlerInvocationWitnessEstablished",retainedOverlap).put("independentQualificationEstablished",false).put("externalEffectsAuthorized",false);
+    }
     ControlRepositoryEvidence.Admission reviewedRepository(String project,String taskId,String snapshotDigest)throws Exception{
         return ControlRepositoryEvidence.open(tasks,cognition,project,taskId,snapshotDigest);
     }
@@ -1028,6 +1092,10 @@ public final class ControlCognitionRuntime {
         JSONObject request=ControlRepositoryAcquisition.objectiveRepairRequest(tasks,cognition,indexId,digest,objective);
         return submit(new JSONObject().put("objective",objective).put("request",request),false,true);
     }
+    String submitRepositoryAuthoredRepair(String probeId,String resultDigest)throws Exception{
+        JSONObject request=ControlRepositoryAcquisition.authoredRepairRequest(tasks,cognition,probeId,resultDigest);
+        return submit(new JSONObject().put("objective","Prepare an isolated correction from original repository-authored test evidence").put("request",request),false,true);
+    }
     String submitRepositoryCompilerRepair(String indexId,String digest,String objective,JSONObject observation,JSONArray signatures)throws Exception{
         JSONObject request=ControlRepositoryAcquisition.compilerRepairRequest(tasks,cognition,indexId,digest,objective,observation,signatures);
         return submit(new JSONObject().put("objective",objective).put("request",request),false,true);
@@ -1132,6 +1200,10 @@ public final class ControlCognitionRuntime {
         if(ControlCorpusAcquisition.retained(request)){
             if(!corpusAuthority||request.has("documents"))throw new SecurityException("retained_corpus_requires_owner_admission");
             ControlCorpusAcquisition.validateCurrent(cognition,request);
+        }
+        if(request.has("parallelBundleDigest")||request.has("parallelBundleOwnerAdmitted")||request.has("parallelLaneId")){
+            if(!repositoryAuthority||!ControlRepositoryAcquisition.retained(request)||!Boolean.TRUE.equals(request.opt("parallelBundleOwnerAdmitted"))||!NexusLibraryProtocol.sha(request.optString("parallelBundleDigest"))||!request.optString("parallelLaneId").matches("lane[1-9][0-9]*")||!request.optString("retainedIndexDigest").equals(request.opt("parallelSourceSnapshotDigest"))||request.optString("parallelCapability").isBlank())
+                throw new SecurityException("parallel_owner_reviewed_source_lane_required");
         }
         if(ControlRepositoryAcquisition.retained(request)){
             if(!repositoryAuthority||request.has("snapshot")||request.has("maintenance")||request.has("reviewedSourceIndex")||request.has("priorCompilerCandidate"))throw new SecurityException("retained_repository_requires_owner_admission");

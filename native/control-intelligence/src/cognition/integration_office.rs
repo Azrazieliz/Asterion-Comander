@@ -47,10 +47,13 @@ pub(super) fn estimate(objective:&str,receipts:&[Value],cancel:&AtomicBool)->Res
  let tables=table_model(receipts,cancel)?;let mut total=0u64;for parts in [ooxml::workbook(&tables)?,ooxml::presentation(objective,&tables)?]{let extent=parts.iter().map(|(p,b)|p.len()+b.len()+256).sum::<usize>() as u64;if extent>16<<20{return Err("E_RESOURCE: conventional editable package extent".into());}total=total.saturating_add(extent.saturating_mul(6));}Ok(total)
 }
 pub(super) fn artifacts(objective:&str,receipts:&[Value],budget:&mut asterion_store::owned_inference::Budget,cancel:&AtomicBool)->Result<Vec<Value>,String>{
- let tables=table_model(receipts,cancel)?;let mut results=vec![];
+ let tables=table_model(receipts,cancel)?;encode_tables(objective,&tables,budget,cancel)
+}
+pub(super) fn encode_tables(objective:&str,tables:&[Table],budget:&mut asterion_store::owned_inference::Budget,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let mut results=vec![];
  for (filename,mime,package) in [
-  ("evidence-workbook.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",ooxml::workbook(&tables)?),
-  ("evidence-brief.pptx","application/vnd.openxmlformats-officedocument.presentationml.presentation",ooxml::presentation(objective,&tables)?)]{
+  ("evidence-workbook.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",ooxml::workbook(tables)?),
+  ("evidence-brief.pptx","application/vnd.openxmlformats-officedocument.presentationml.presentation",ooxml::presentation(objective,tables)?)]{
    if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native office encoding".into());}
    let bytes=ooxml::archive(package,budget,cancel)?;results.push(json!({"filename":filename,"mime":mime,"sha256":hash(&bytes),"bytes":bytes}));
  }

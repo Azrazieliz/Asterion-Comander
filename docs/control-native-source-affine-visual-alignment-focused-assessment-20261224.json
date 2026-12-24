@@ -1,0 +1,4422 @@
+{
+  "schema": "asterion.control.native-source-affine-visual-alignment-focused-assessment/1",
+  "scope": "Exact focused native module execution and independently rerun integrated B21 host using original source raster construction; no Android device execution.",
+  "actualAssessmentSha256": "1d7b31f08a21b570e46c66465528e9699a1f863847d5473209b7b30383e1b611",
+  "actualIndependentOriginalAffine": [
+    1.0421734592233882,
+    -0.12796281057540485,
+    0.12796281057540485,
+    1.0421734592233882,
+    25.21556758661293,
+    -57.06972959774271
+  ],
+  "actualNativeResult": {
+    "actualPatchComparisonWork": 649336,
+    "allFramePairsCompared": true,
+    "answer": "I compared 2 original preview frames in their supplied order.\n\u2022 Frames 1 \u2192 2: 899 of 8213 comparable raster cells changed above the measured threshold; 64 localized change regions. A consistent image alignment was supported by 78 distinctive patches; 8 remaining localized motion candidates. These are source-pixel observations and candidate visual motion, not proof of camera motion, physical identity or real-world events.",
+    "externalEffectsAuthorized": false,
+    "externalModel": false,
+    "pairComparisons": [
+      {
+        "actualRegionRefinementComparisons": 482736,
+        "actualTimeOrSpeedEstablished": false,
+        "alignedComparableGridCells": 8213,
+        "alignmentConditionalOnObservedRasterTexture": true,
+        "ambiguousMatchedPatchCount": 60,
+        "cameraMovementEstablished": false,
+        "changeThreshold": 24.330699008809514,
+        "changedGridCells": 899,
+        "distinctiveMatchedPatchCount": 94,
+        "firstOrdinal": 0,
+        "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+        "globalAlignmentEstablished": true,
+        "globalRasterAlignment": {
+          "actualAffineHypothesisComparisons": 133480,
+          "distinctiveInlierPatches": 78,
+          "kind": "robust-affine-raster-alignment",
+          "meanInlierManhattanGridResidual": 0.6156256890052947,
+          "normalizedCoordinateOffsetCoefficients": [
+            4.603999077166037,
+            -10.544469889121023,
+            4.456778031163068,
+            14.21489435386818,
+            3.4940857420661837,
+            -9.97167216038516
+          ],
+          "physicalCameraTransformEstablished": false,
+          "sourceGridExtent": [
+            112,
+            84
+          ]
+        },
+        "globalRasterTranslationGrid": [
+          1,
+          -1
+        ],
+        "globalUniformColorChangeCandidate": false,
+        "localMotionHypotheses": [
+          {
+            "actualDistinctivePatchCount": 2,
+            "actualPatchEvidence": [
+              {
+                "afterCenter": [
+                  29,
+                  12
+                ],
+                "beforeCenter": [
+                  12,
+                  5
+                ],
+                "observedAppearanceDifference": 26.27965251577777,
+                "runnerUpMargin": 2.0094391222222256,
+                "sourceTexture": 11.762225480109734
+              },
+              {
+                "afterCenter": [
+                  36,
+                  14
+                ],
+                "beforeCenter": [
+                  19,
+                  5
+                ],
+                "observedAppearanceDifference": 22.59239086355555,
+                "runnerUpMargin": 5.983750451999995,
+                "sourceTexture": 11.830532551440328
+              }
+            ],
+            "afterCandidateBounds": [
+              0.22321428571428573,
+              0.09523809523809523,
+              0.36607142857142855,
+              0.2261904761904762
+            ],
+            "beforeCandidateBounds": [
+              0.07142857142857142,
+              0.011904761904761904,
+              0.21428571428571427,
+              0.11904761904761904
+            ],
+            "normalizedResidualMovement": [
+              0.11322054793159071,
+              0.19438101134361338
+            ],
+            "physicalObjectIdentityEstablished": false
+          },
+          {
+            "actualDistinctivePatchCount": 6,
+            "actualPatchEvidence": [
+              {
+                "afterCenter": [
+                  30,
+                  6
+                ],
+                "beforeCenter": [
+                  12,
+                  12
+                ],
+                "observedAppearanceDifference": 26.468585571555543,
+                "runnerUpMargin": 2.7642711188888924,
+                "sourceTexture": 18.677479087791493
+              },
+              {
+                "afterCenter": [
+                  27,
+                  8
+                ],
+                "beforeCenter": [
+                  10,
+                  14
+                ],
+                "observedAppearanceDifference": 28.13399071777777,
+                "runnerUpMargin": 5.799137288888886,
+                "sourceTexture": 21.39219774348423
+              },
+              {
+                "afterCenter": [
+                  30,
+                  11
+                ],
+                "beforeCenter": [
+                  13,
+                  17
+                ],
+                "observedAppearanceDifference": 27.837644589777774,
+                "runnerUpMargin": 3.546009860000005,
+                "sourceTexture": 23.90077237311386
+              },
+              {
+                "afterCenter": [
+                  33,
+                  11
+                ],
+                "beforeCenter": [
+                  16,
+                  17
+                ],
+                "observedAppearanceDifference": 22.47701161822222,
+                "runnerUpMargin": 5.565302424666662,
+                "sourceTexture": 20.74251555555557
+              },
+              {
+                "afterCenter": [
+                  33,
+                  14
+                ],
+                "beforeCenter": [
+                  16,
+                  20
+                ],
+                "observedAppearanceDifference": 31.514708343555554,
+                "runnerUpMargin": 4.974794007999989,
+                "sourceTexture": 26.001667544581622
+              },
+              {
+                "afterCenter": [
+                  43,
+                  10
+                ],
+                "beforeCenter": [
+                  25,
+                  14
+                ],
+                "observedAppearanceDifference": 22.747324366666664,
+                "runnerUpMargin": 2.4594643400000002,
+                "sourceTexture": 20.24608646090535
+              }
+            ],
+            "afterCandidateBounds": [
+              0.20535714285714285,
+              0.023809523809523808,
+              0.42857142857142855,
+              0.2261904761904762
+            ],
+            "beforeCandidateBounds": [
+              0.05357142857142857,
+              0.09523809523809523,
+              0.26785714285714285,
+              0.2976190476190476
+            ],
+            "normalizedResidualMovement": [
+              0.12754348680578415,
+              0.02297330716526803
+            ],
+            "physicalObjectIdentityEstablished": false
+          },
+          {
+            "actualDistinctivePatchCount": 5,
+            "actualPatchEvidence": [
+              {
+                "afterCenter": [
+                  71,
+                  32
+                ],
+                "beforeCenter": [
+                  68,
+                  19
+                ],
+                "observedAppearanceDifference": 20.653960003777776,
+                "runnerUpMargin": 6.966484488666659,
+                "sourceTexture": 17.57877080932784
+              },
+              {
+                "afterCenter": [
+                  77,
+                  40
+                ],
+                "beforeCenter": [
+                  75,
+                  26
+                ],
+                "observedAppearanceDifference": 21.129129816666662,
+                "runnerUpMargin": 1.8273647477777892,
+                "sourceTexture": 16.666014231824427
+              },
+              {
+                "afterCenter": [
+                  74,
+                  36
+                ],
+                "beforeCenter": [
+                  71,
+                  22
+                ],
+                "observedAppearanceDifference": 24.62485806777778,
+                "runnerUpMargin": 3.6103309231110927,
+                "sourceTexture": 19.77648583676268
+              },
+              {
+                "afterCenter": [
+                  76,
+                  38
+                ],
+                "beforeCenter": [
+                  73,
+                  24
+                ],
+                "observedAppearanceDifference": 20.826677821555556,
+                "runnerUpMargin": 3.787489513777775,
+                "sourceTexture": 19.136109122085045
+              },
+              {
+                "afterCenter": [
+                  89,
+                  34
+                ],
+                "beforeCenter": [
+                  85,
+                  18
+                ],
+                "observedAppearanceDifference": 20.413563881555554,
+                "runnerUpMargin": 2.636872620666665,
+                "sourceTexture": 17.500352743484218
+              }
+            ],
+            "afterCandidateBounds": [
+              0.5982142857142857,
+              0.3333333333333333,
+              0.8392857142857143,
+              0.5357142857142857
+            ],
+            "beforeCandidateBounds": [
+              0.5714285714285714,
+              0.16666666666666666,
+              0.8035714285714286,
+              0.36904761904761907
+            ],
+            "normalizedResidualMovement": [
+              -0.015139378607138907,
+              0.1620571427365535
+            ],
+            "physicalObjectIdentityEstablished": false
+          },
+          {
+            "actualDistinctivePatchCount": 8,
+            "actualPatchEvidence": [
+              {
+                "afterCenter": [
+                  63,
+                  39
+                ],
+                "beforeCenter": [
+                  47,
+                  40
+                ],
+                "observedAppearanceDifference": 27.59466113422222,
+                "runnerUpMargin": 2.2018697546666743,
+                "sourceTexture": 16.11870659122086
+              },
+              {
+                "afterCenter": [
+                  63,
+                  29
+                ],
+                "beforeCenter": [
+                  45,
+                  30
+                ],
+                "observedAppearanceDifference": 23.78224022644445,
+                "runnerUpMargin": 3.152798688222205,
+                "sourceTexture": 15.17005248971194
+              },
+              {
+                "afterCenter": [
+                  61,
+                  38
+                ],
+                "beforeCenter": [
+                  45,
+                  39
+                ],
+                "observedAppearanceDifference": 29.67348435844444,
+                "runnerUpMargin": 3.2491519015555568,
+                "sourceTexture": 21.547479478738
+              },
+              {
+                "afterCenter": [
+                  60,
+                  41
+                ],
+                "beforeCenter": [
+                  45,
+                  42
+                ],
+                "observedAppearanceDifference": 26.041195702444437,
+                "runnerUpMargin": 6.663198675333344,
+                "sourceTexture": 22.16496873799727
+              },
+              {
+                "afterCenter": [
+                  65,
+                  29
+                ],
+                "beforeCenter": [
+                  48,
+                  30
+                ],
+                "observedAppearanceDifference": 22.563440024888887,
+                "runnerUpMargin": 3.303934710444441,
+                "sourceTexture": 12.38022518518519
+              },
+              {
+                "afterCenter": [
+                  62,
+                  54
+                ],
+                "beforeCenter": [
+                  48,
+                  54
+                ],
+                "observedAppearanceDifference": 23.30863290688888,
+                "runnerUpMargin": 1.6472863808889002,
+                "sourceTexture": 17.2041481824417
+              },
+              {
+                "afterCenter": [
+                  68,
+                  29
+                ],
+                "beforeCenter": [
+                  51,
+                  30
+                ],
+                "observedAppearanceDifference": 24.614966635999995,
+                "runnerUpMargin": 2.7225942128889002,
+                "sourceTexture": 12.711248381344303
+              },
+              {
+                "afterCenter": [
+                  71,
+                  52
+                ],
+                "beforeCenter": [
+                  56,
+                  51
+                ],
+                "observedAppearanceDifference": 25.588092722000003,
+                "runnerUpMargin": 5.2786113504444465,
+                "sourceTexture": 23.602295596707823
+              }
+            ],
+            "afterCandidateBounds": [
+              0.5,
+              0.2976190476190476,
+              0.6785714285714286,
+              0.7023809523809523
+            ],
+            "beforeCandidateBounds": [
+              0.36607142857142855,
+              0.30952380952380953,
+              0.5446428571428571,
+              0.7023809523809523
+            ],
+            "normalizedResidualMovement": [
+              0.13063719898482387,
+              0.018592479295221093
+            ],
+            "physicalObjectIdentityEstablished": false
+          },
+          {
+            "actualDistinctivePatchCount": 5,
+            "actualPatchEvidence": [
+              {
+                "afterCenter": [
+                  15,
+                  70
+                ],
+                "beforeCenter": [
+                  19,
+                  61
+                ],
+                "observedAppearanceDifference": 28.58559328888888,
+                "runnerUpMargin": 2.5174759673333185,
+                "sourceTexture": 23.905876200274346
+              },
+              {
+                "afterCenter": [
+                  8,
+                  62
+                ],
+                "beforeCenter": [
+                  12,
+                  55
+                ],
+                "observedAppearanceDifference": 31.285367256222216,
+                "runnerUpMargin": 2.7179518404444565,
+                "sourceTexture": 25.54457731824417
+              },
+              {
+                "afterCenter": [
+                  20,
+                  67
+                ],
+                "beforeCenter": [
+                  24,
+                  58
+                ],
+                "observedAppearanceDifference": 17.282642614444445,
+                "runnerUpMargin": 6.630851666666661,
+                "sourceTexture": 18.470086049382704
+              },
+              {
+                "afterCenter": [
+                  31,
+                  61
+                ],
+                "beforeCenter": [
+                  33,
+                  51
+                ],
+                "observedAppearanceDifference": 25.779147546666664,
+                "runnerUpMargin": 6.9102848888888815,
+                "sourceTexture": 28.486990253772294
+              },
+              {
+                "afterCenter": [
+                  46,
+                  65
+                ],
+                "beforeCenter": [
+                  48,
+                  53
+                ],
+                "observedAppearanceDifference": 25.173308994888885,
+                "runnerUpMargin": 2.6139241986666732,
+                "sourceTexture": 18.54980420438958
+              }
+            ],
+            "afterCandidateBounds": [
+              0.03571428571428571,
+              0.6785714285714286,
+              0.45535714285714285,
+              0.8928571428571429
+            ],
+            "beforeCandidateBounds": [
+              0.07142857142857142,
+              0.5595238095238095,
+              0.4732142857142857,
+              0.7857142857142857
+            ],
+            "normalizedResidualMovement": [
+              -0.015307864631146076,
+              0.16182770992236936
+            ],
+            "physicalObjectIdentityEstablished": false
+          },
+          {
+            "actualDistinctivePatchCount": 3,
+            "actualPatchEvidence": [
+              {
+                "afterCenter": [
+                  81,
+                  71
+                ],
+                "beforeCenter": [
+                  68,
+                  68
+                ],
+                "observedAppearanceDifference": 21.848341338888876,
+                "runnerUpMargin": 5.151229123777785,
+                "sourceTexture": 20.653281659807952
+              },
+              {
+                "afterCenter": [
+                  69,
+                  74
+                ],
+                "beforeCenter": [
+                  57,
+                  72
+                ],
+                "observedAppearanceDifference": 24.719705328888885,
+                "runnerUpMargin": 4.142222951111112,
+                "sourceTexture": 23.436722345679016
+              },
+              {
+                "afterCenter": [
+                  77,
+                  70
+                ],
+                "beforeCenter": [
+                  64,
+                  67
+                ],
+                "observedAppearanceDifference": 22.47514750577777,
+                "runnerUpMargin": 2.0172524286666693,
+                "sourceTexture": 18.523422126200263
+              }
+            ],
+            "afterCandidateBounds": [
+              0.5803571428571429,
+              0.7857142857142857,
+              0.7678571428571429,
+              0.9404761904761905
+            ],
+            "beforeCandidateBounds": [
+              0.4732142857142857,
+              0.75,
+              0.6517857142857143,
+              0.9166666666666666
+            ],
+            "normalizedResidualMovement": [
+              0.12822854345030218,
+              0.019537115223939732
+            ],
+            "physicalObjectIdentityEstablished": false
+          },
+          {
+            "actualDistinctivePatchCount": 6,
+            "actualPatchEvidence": [
+              {
+                "afterCenter": [
+                  35,
+                  36
+                ],
+                "beforeCenter": [
+                  27,
+                  36
+                ],
+                "observedAppearanceDifference": 29.66800791177777,
+                "runnerUpMargin": 24.898031461777776,
+                "sourceTexture": 32.37811650205761
+              },
+              {
+                "afterCenter": [
+                  35,
+                  39
+                ],
+                "beforeCenter": [
+                  27,
+                  39
+                ],
+                "observedAppearanceDifference": 30.576897349777774,
+                "runnerUpMargin": 25.75342863977776,
+                "sourceTexture": 37.60199690672154
+              },
+              {
+                "afterCenter": [
+                  38,
+                  36
+                ],
+                "beforeCenter": [
+                  30,
+                  36
+                ],
+                "observedAppearanceDifference": 26.10595688888889,
+                "runnerUpMargin": 15.224576909999989,
+                "sourceTexture": 23.236144595336068
+              },
+              {
+                "afterCenter": [
+                  40,
+                  35
+                ],
+                "beforeCenter": [
+                  32,
+                  35
+                ],
+                "observedAppearanceDifference": 24.493480259555554,
+                "runnerUpMargin": 9.811288177333317,
+                "sourceTexture": 20.299485027434834
+              },
+              {
+                "afterCenter": [
+                  40,
+                  38
+                ],
+                "beforeCenter": [
+                  32,
+                  38
+                ],
+                "observedAppearanceDifference": 27.62316858533334,
+                "runnerUpMargin": 15.19912907022222,
+                "sourceTexture": 25.38822537722908
+              },
+              {
+                "afterCenter": [
+                  41,
+                  36
+                ],
+                "beforeCenter": [
+                  33,
+                  36
+                ],
+                "observedAppearanceDifference": 22.199187145555555,
+                "runnerUpMargin": 16.243016413333336,
+                "sourceTexture": 21.04563314128943
+              }
+            ],
+            "afterCandidateBounds": [
+              0.2767857142857143,
+              0.36904761904761907,
+              0.4107142857142857,
+              0.5238095238095238
+            ],
+            "beforeCandidateBounds": [
+              0.20535714285714285,
+              0.36904761904761907,
+              0.3392857142857143,
+              0.5238095238095238
+            ],
+            "normalizedResidualMovement": [
+              0.06247174387113432,
+              0.05493216372207004
+            ],
+            "physicalObjectIdentityEstablished": false
+          },
+          {
+            "actualDistinctivePatchCount": 5,
+            "actualPatchEvidence": [
+              {
+                "afterCenter": [
+                  13,
+                  59
+                ],
+                "beforeCenter": [
+                  30,
+                  51
+                ],
+                "observedAppearanceDifference": 28.55289196333333,
+                "runnerUpMargin": 4.671240347777761,
+                "sourceTexture": 26.635775617283954
+              },
+              {
+                "afterCenter": [
+                  21,
+                  68
+                ],
+                "beforeCenter": [
+                  39,
+                  59
+                ],
+                "observedAppearanceDifference": 26.170061031555544,
+                "runnerUpMargin": 2.8342416308888865,
+                "sourceTexture": 24.728590294924548
+              },
+              {
+                "afterCenter": [
+                  29,
+                  60
+                ],
+                "beforeCenter": [
+                  45,
+                  50
+                ],
+                "observedAppearanceDifference": 29.105707339555558,
+                "runnerUpMargin": 6.827315498222227,
+                "sourceTexture": 24.99760573388203
+              },
+              {
+                "afterCenter": [
+                  29,
+                  61
+                ],
+                "beforeCenter": [
+                  45,
+                  51
+                ],
+                "observedAppearanceDifference": 27.426587914666655,
+                "runnerUpMargin": 3.1607786888888967,
+                "sourceTexture": 23.81198462277092
+              },
+              {
+                "afterCenter": [
+                  32,
+                  60
+                ],
+                "beforeCenter": [
+                  48,
+                  50
+                ],
+                "observedAppearanceDifference": 25.783121929999986,
+                "runnerUpMargin": 2.884037400000004,
+                "sourceTexture": 20.662620679012342
+              }
+            ],
+            "afterCandidateBounds": [
+              0.08035714285714286,
+              0.6547619047619048,
+              0.33035714285714285,
+              0.8690476190476191
+            ],
+            "beforeCandidateBounds": [
+              0.23214285714285715,
+              0.5476190476190477,
+              0.4732142857142857,
+              0.7619047619047619
+            ],
+            "normalizedResidualMovement": [
+              -0.14371077014613778,
+              0.1426528627853241
+            ],
+            "physicalObjectIdentityEstablished": false
+          }
+        ],
+        "localizedChangeComponents": [
+          {
+            "afterAlignedBounds": [
+              0.1656527830545173,
+              0.27155232386108624,
+              0.4718432064147166,
+              0.615030911775157
+            ],
+            "beforeAlignedBounds": [
+              0.17857142857142858,
+              0.34523809523809523,
+              0.44642857142857145,
+              0.6309523809523809
+            ],
+            "changedGridCells": 431,
+            "meanOriginalRgbDifference": 94.29862989430293,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.05406591135841108,
+              0.48897024787834564,
+              0.12482976237279256,
+              0.5616716987351114
+            ],
+            "beforeAlignedBounds": [
+              0.07142857142857142,
+              0.5714285714285714,
+              0.13392857142857142,
+              0.6309523809523809
+            ],
+            "changedGridCells": 16,
+            "meanOriginalRgbDifference": 33.539808067325005,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.5979515107410894,
+              0.01150486767160556,
+              0.6501175498061198,
+              0.08115722064036868
+            ],
+            "beforeAlignedBounds": [
+              0.5446428571428571,
+              0.03571428571428571,
+              0.5892857142857143,
+              0.09523809523809523
+            ],
+            "changedGridCells": 12,
+            "meanOriginalRgbDifference": 37.048881362643506,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.30354124280208167,
+              0.857260679091919,
+              0.35570728186711215,
+              0.9269130320606822
+            ],
+            "beforeAlignedBounds": [
+              0.3392857142857143,
+              0.8809523809523809,
+              0.38392857142857145,
+              0.9404761904761905
+            ],
+            "changedGridCells": 12,
+            "meanOriginalRgbDifference": 38.053570696146245,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.12529059040703036,
+              0.09807895086230867,
+              0.16112742119937096,
+              0.1894940492425718
+            ],
+            "beforeAlignedBounds": [
+              0.10714285714285714,
+              0.19047619047619047,
+              0.13392857142857142,
+              0.27380952380952384
+            ],
+            "changedGridCells": 11,
+            "meanOriginalRgbDifference": 32.27734291652958,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.6700741548618324,
+              0.036107180873367305,
+              0.6954777778411668,
+              0.11359180865987784
+            ],
+            "beforeAlignedBounds": [
+              0.6160714285714286,
+              0.047619047619047616,
+              0.6339285714285714,
+              0.11904761904761904
+            ],
+            "changedGridCells": 10,
+            "meanOriginalRgbDifference": 40.78999518299758,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.8757725426448484,
+              0.5859127900012067,
+              0.9093407697605278,
+              0.6525160450819671
+            ],
+            "beforeAlignedBounds": [
+              0.8571428571428571,
+              0.5357142857142857,
+              0.8839285714285714,
+              0.5952380952380952
+            ],
+            "changedGridCells": 10,
+            "meanOriginalRgbDifference": 36.76139939486875,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.49111449216816044,
+              0.5482181265966557,
+              0.5165181151474949,
+              0.6257027543831661
+            ],
+            "beforeAlignedBounds": [
+              0.49107142857142855,
+              0.5595238095238095,
+              0.5089285714285714,
+              0.6309523809523809
+            ],
+            "changedGridCells": 9,
+            "meanOriginalRgbDifference": 29.069344617067145,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.06290398929884876,
+              0.7928105632483825,
+              0.09760651825285878,
+              0.8718197399788943
+            ],
+            "beforeAlignedBounds": [
+              0.10714285714285714,
+              0.8571428571428571,
+              0.13392857142857142,
+              0.9285714285714286
+            ],
+            "changedGridCells": 9,
+            "meanOriginalRgbDifference": 33.048322915623686,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.5371481940073002,
+              0.9077803243417031,
+              0.5870456293956695,
+              0.9526208340109634
+            ],
+            "beforeAlignedBounds": [
+              0.5625,
+              0.8928571428571429,
+              0.6071428571428571,
+              0.9285714285714286
+            ],
+            "changedGridCells": 8,
+            "meanOriginalRgbDifference": 40.76044332481508,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.7968559329922978,
+              0.11948047433814218,
+              0.8199909522949712,
+              0.1721532588251501
+            ],
+            "beforeAlignedBounds": [
+              0.7410714285714286,
+              0.10714285714285714,
+              0.7589285714285714,
+              0.15476190476190477
+            ],
+            "changedGridCells": 7,
+            "meanOriginalRgbDifference": 37.843206318150706,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.11757496880674727,
+              0.31050416785208235,
+              0.1418442899477512,
+              0.37558287398884155
+            ],
+            "beforeAlignedBounds": [
+              0.11607142857142858,
+              0.39285714285714285,
+              0.13392857142857142,
+              0.4523809523809524
+            ],
+            "changedGridCells": 7,
+            "meanOriginalRgbDifference": 28.307472421001524,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.617671779030595,
+              0.5184135762696674,
+              0.6512400061462744,
+              0.5850168313504278
+            ],
+            "beforeAlignedBounds": [
+              0.6071428571428571,
+              0.5119047619047619,
+              0.6339285714285714,
+              0.5714285714285714
+            ],
+            "changedGridCells": 7,
+            "meanOriginalRgbDifference": 32.02006262831705,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.3423319965733521,
+              0.5610431084418886,
+              0.3829305259870459,
+              0.6043590691671479
+            ],
+            "beforeAlignedBounds": [
+              0.3482142857142857,
+              0.5952380952380952,
+              0.38392857142857145,
+              0.6309523809523809
+            ],
+            "changedGridCells": 7,
+            "meanOriginalRgbDifference": 42.45880460641031,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.7594358178255648,
+              0.03742219971962775,
+              0.7896011394262527,
+              0.0668076898511343
+            ],
+            "beforeAlignedBounds": [
+              0.6964285714285714,
+              0.03571428571428571,
+              0.7232142857142857,
+              0.05952380952380952
+            ],
+            "changedGridCells": 6,
+            "meanOriginalRgbDifference": 30.67977347508459,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.5274121509947388,
+              0.17604047710411616,
+              0.5505471702974122,
+              0.22871326159112404
+            ],
+            "beforeAlignedBounds": [
+              0.49107142857142855,
+              0.20238095238095238,
+              0.5089285714285714,
+              0.25
+            ],
+            "changedGridCells": 6,
+            "meanOriginalRgbDifference": 41.932392105197486,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.2613712745121714,
+              0.19538271492083614,
+              0.28450629381484477,
+              0.24805549940784405
+            ],
+            "beforeAlignedBounds": [
+              0.24107142857142858,
+              0.2619047619047619,
+              0.25892857142857145,
+              0.30952380952380953
+            ],
+            "changedGridCells": 6,
+            "meanOriginalRgbDifference": 37.62376957826425,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.473426490789109,
+              0.48161487151589516,
+              0.5035918123897967,
+              0.5110003616474017
+            ],
+            "beforeAlignedBounds": [
+              0.4642857142857143,
+              0.5,
+              0.49107142857142855,
+              0.5238095238095238
+            ],
+            "changedGridCells": 6,
+            "meanOriginalRgbDifference": 29.59870233093146,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.2772396547506235,
+              0.5627771874836309,
+              0.32600278830066226,
+              0.5952117755031401
+            ],
+            "beforeAlignedBounds": [
+              0.2857142857142857,
+              0.6071428571428571,
+              0.33035714285714285,
+              0.6309523809523809
+            ],
+            "changedGridCells": 6,
+            "meanOriginalRgbDifference": 33.891376907791326,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.5655057399655645,
+              0.6100382047476713,
+              0.6049699675409278,
+              0.6409482438231793
+            ],
+            "beforeAlignedBounds": [
+              0.5625,
+              0.6071428571428571,
+              0.5982142857142857,
+              0.6309523809523809
+            ],
+            "changedGridCells": 6,
+            "meanOriginalRgbDifference": 30.767410868144882,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.8578482044995901,
+              0.8975853801889909,
+              0.8809832238022635,
+              0.9502581646759987
+            ],
+            "beforeAlignedBounds": [
+              0.8660714285714286,
+              0.8333333333333334,
+              0.8839285714285714,
+              0.8809523809523809
+            ],
+            "changedGridCells": 6,
+            "meanOriginalRgbDifference": 36.621606446682115,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.41197339124757903,
+              0.0058257320910820535,
+              0.43397410871192177,
+              0.04609259492833863
+            ],
+            "beforeAlignedBounds": [
+              0.36607142857142855,
+              0.05952380952380952,
+              0.38392857142857145,
+              0.09523809523809523
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 33.53733433122321,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.646939135559159,
+              0.13230545618337525,
+              0.6864033631345222,
+              0.1632154952588831
+            ],
+            "beforeAlignedBounds": [
+              0.5982142857142857,
+              0.14285714285714285,
+              0.6339285714285714,
+              0.16666666666666666
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 29.62528046579137,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.48318622479802237,
+              0.1560118107343583,
+              0.5144858482370406,
+              0.1978032225156162
+            ],
+            "beforeAlignedBounds": [
+              0.44642857142857145,
+              0.19047619047619047,
+              0.4732142857142857,
+              0.2261904761904762
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 33.16324543388247,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.3380311259862367,
+              0.17036134152359267,
+              0.3715993531019161,
+              0.23696459660435315
+            ],
+            "beforeAlignedBounds": [
+              0.3125,
+              0.2261904761904762,
+              0.3392857142857143,
+              0.2857142857142857
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 36.60591607314526,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.9134289945777881,
+              0.3021011410009276,
+              0.935429712042131,
+              0.34236800383818417
+            ],
+            "beforeAlignedBounds": [
+              0.8660714285714286,
+              0.2619047619047619,
+              0.8839285714285714,
+              0.2976190476190476
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 28.992501536068033,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.5206063399647554,
+              0.25047600700262407,
+              0.5437413592674287,
+              0.303148791489632
+            ],
+            "beforeAlignedBounds": [
+              0.49107142857142855,
+              0.27380952380952384,
+              0.5089285714285714,
+              0.32142857142857145
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 36.20960799808735,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.02707900400468416,
+              0.4084365222038325,
+              0.0665432315800474,
+              0.43934656127934035
+            ],
+            "beforeAlignedBounds": [
+              0.03571428571428571,
+              0.5,
+              0.07142857142857142,
+              0.5238095238095238
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 27.502992222816296,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.8360838238014542,
+              0.5410722803319461,
+              0.8662491454021419,
+              0.5704577704634527
+            ],
+            "beforeAlignedBounds": [
+              0.8125,
+              0.5,
+              0.8392857142857143,
+              0.5238095238095238
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 29.857679237866495,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.7979783893324525,
+              0.6481519283477041,
+              0.8281437109331401,
+              0.6775374184792106
+            ],
+            "beforeAlignedBounds": [
+              0.7857142857142857,
+              0.6071428571428571,
+              0.8125,
+              0.6309523809523809
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 36.667064444526225,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.8630707311551812,
+              0.6588237709557132,
+              0.8932360527558688,
+              0.6882092610872197
+            ],
+            "beforeAlignedBounds": [
+              0.8482142857142857,
+              0.6071428571428571,
+              0.875,
+              0.6309523809523809
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 33.79685280449837,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.41672324437075625,
+              0.5980513432934018,
+              0.46435207608246437,
+              0.6180800096631597
+            ],
+            "beforeAlignedBounds": [
+              0.41964285714285715,
+              0.6190476190476191,
+              0.4642857142857143,
+              0.6309523809523809
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 36.055343184606286,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.350721091977728,
+              0.6633395795279019,
+              0.3738561112804013,
+              0.7160123640149098
+            ],
+            "beforeAlignedBounds": [
+              0.36607142857142855,
+              0.6904761904761905,
+              0.38392857142857145,
+              0.7380952380952381
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 31.946133978243683,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.7253949171774716,
+              0.9010535382724753,
+              0.7485299364801451,
+              0.9537263227594831
+            ],
+            "beforeAlignedBounds": [
+              0.7410714285714286,
+              0.8571428571428571,
+              0.7589285714285714,
+              0.9047619047619048
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 30.78475211413736,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.5929416298553533,
+              0.9169276180057109,
+              0.614942347319696,
+              0.9571944808429674
+            ],
+            "beforeAlignedBounds": [
+              0.6160714285714286,
+              0.8928571428571429,
+              0.6339285714285714,
+              0.9285714285714286
+            ],
+            "changedGridCells": 5,
+            "meanOriginalRgbDifference": 39.732168911756055,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.7970804242603288,
+              0.22025239648015402,
+              0.8109165375883266,
+              0.2714006320231606
+            ],
+            "beforeAlignedBounds": [
+              0.75,
+              0.20238095238095238,
+              0.7589285714285714,
+              0.25
+            ],
+            "changedGridCells": 4,
+            "meanOriginalRgbDifference": 35.26671463397697,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.40425776964729593,
+              0.1810331841316018,
+              0.4180938829752937,
+              0.23218141967460837
+            ],
+            "beforeAlignedBounds": [
+              0.375,
+              0.2261904761904762,
+              0.38392857142857145,
+              0.27380952380952384
+            ],
+            "changedGridCells": 4,
+            "meanOriginalRgbDifference": 29.201423319295838,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.7635121971446494,
+              0.31492612284616067,
+              0.8018421228816821,
+              0.3334302402719172
+            ],
+            "beforeAlignedBounds": [
+              0.7232142857142857,
+              0.2976190476190476,
+              0.7589285714285714,
+              0.30952380952380953
+            ],
+            "changedGridCells": 4,
+            "meanOriginalRgbDifference": 38.01213634413323,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.6371794015502458,
+              0.4330966736654095,
+              0.6591801190145885,
+              0.47336353650266605
+            ],
+            "beforeAlignedBounds": [
+              0.6160714285714286,
+              0.42857142857142855,
+              0.6339285714285714,
+              0.4642857142857143
+            ],
+            "changedGridCells": 4,
+            "meanOriginalRgbDifference": 30.670380601984206,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.3117176924366026,
+              0.392143382275115,
+              0.33258410806261474,
+              0.4200043234626203
+            ],
+            "beforeAlignedBounds": [
+              0.30357142857142855,
+              0.44047619047619047,
+              0.32142857142857145,
+              0.4642857142857143
+            ],
+            "changedGridCells": 4,
+            "meanOriginalRgbDifference": 50.92888061126725,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.10850055410010266,
+              0.43456338434959557,
+              0.13050127156444544,
+              0.47483024718685213
+            ],
+            "beforeAlignedBounds": [
+              0.11607142857142858,
+              0.5119047619047619,
+              0.13392857142857142,
+              0.5476190476190477
+            ],
+            "changedGridCells": 4,
+            "meanOriginalRgbDifference": 32.01986685735815,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.13775606513049074,
+              0.5523148749733626,
+              0.17608599086752338,
+              0.5708189923991192
+            ],
+            "beforeAlignedBounds": [
+              0.15178571428571427,
+              0.6190476190476191,
+              0.1875,
+              0.6309523809523809
+            ],
+            "changedGridCells": 4,
+            "meanOriginalRgbDifference": 40.9440490650651,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.10078493249981957,
+              0.6097708363901153,
+              0.1146210458278174,
+              0.6609190719331218
+            ],
+            "beforeAlignedBounds": [
+              0.125,
+              0.6785714285714286,
+              0.13392857142857142,
+              0.7261904761904762
+            ],
+            "changedGridCells": 4,
+            "meanOriginalRgbDifference": 33.38514972921932,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.217133502817279,
+              0.6916195809108888,
+              0.2391342202816218,
+              0.7318864437481454
+            ],
+            "beforeAlignedBounds": [
+              0.24107142857142858,
+              0.7380952380952381,
+              0.25892857142857145,
+              0.7738095238095238
+            ],
+            "changedGridCells": 4,
+            "meanOriginalRgbDifference": 29.854661277076602,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.7950244663535226,
+              0.8745076159312304,
+              0.8263240897925409,
+              0.9162990277124883
+            ],
+            "beforeAlignedBounds": [
+              0.8035714285714286,
+              0.8214285714285714,
+              0.8303571428571429,
+              0.8571428571428571
+            ],
+            "changedGridCells": 4,
+            "meanOriginalRgbDifference": 27.141946432185257,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.5986131390470062,
+              0.8548980097569542,
+              0.6206138565113488,
+              0.8951648725942108
+            ],
+            "beforeAlignedBounds": [
+              0.6160714285714286,
+              0.8333333333333334,
+              0.6339285714285714,
+              0.8690476190476191
+            ],
+            "changedGridCells": 4,
+            "meanOriginalRgbDifference": 36.40950139529636,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.47545875769956325,
+              0.8474847951346886,
+              0.48929487102756114,
+              0.8986330306776952
+            ],
+            "beforeAlignedBounds": [
+              0.5,
+              0.8452380952380952,
+              0.5089285714285714,
+              0.8928571428571429
+            ],
+            "changedGridCells": 4,
+            "meanOriginalRgbDifference": 32.313048941760734,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.940876729965753,
+              0.10513094354890784,
+              0.9535785414554202,
+              0.1438732574421631
+            ],
+            "beforeAlignedBounds": [
+              0.875,
+              0.07142857142857142,
+              0.8839285714285714,
+              0.10714285714285714
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 27.847653148471807,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.270445689218816,
+              0.12094718502232826,
+              0.2913121048448282,
+              0.1488081262098335
+            ],
+            "beforeAlignedBounds": [
+              0.24107142857142858,
+              0.19047619047619047,
+              0.25892857142857145,
+              0.21428571428571427
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 29.57947238832475,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.19605444142141187,
+              0.12115671512006913,
+              0.225085461183769,
+              0.13813628360182437
+            ],
+            "beforeAlignedBounds": [
+              0.16964285714285715,
+              0.20238095238095238,
+              0.19642857142857142,
+              0.21428571428571427
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 34.00525571341097,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.6634928350998798,
+              0.24853239786314102,
+              0.6761946465895471,
+              0.28727471175639624
+            ],
+            "beforeAlignedBounds": [
+              0.625,
+              0.25,
+              0.6339285714285714,
+              0.2857142857142857
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 26.89301365817003,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.7088530631349269,
+              0.2809669858826502,
+              0.729719478760939,
+              0.30882792707015544
+            ],
+            "beforeAlignedBounds": [
+              0.6696428571428571,
+              0.27380952380952384,
+              0.6875,
+              0.2976190476190476
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 44.13539636778139,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.47524611192970834,
+              0.25525918393236885,
+              0.4961125275557205,
+              0.2831201251198741
+            ],
+            "beforeAlignedBounds": [
+              0.44642857142857145,
+              0.2857142857142857,
+              0.4642857142857143,
+              0.30952380952380953
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 34.07136389865577,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.5208308312327863,
+              0.3636538507943872,
+              0.5335326427224535,
+              0.40239616468764244
+            ],
+            "beforeAlignedBounds": [
+              0.5,
+              0.38095238095238093,
+              0.5089285714285714,
+              0.4166666666666667
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 26.957691910735676,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.6022523813282048,
+              0.4145925562396529,
+              0.623118796954217,
+              0.44245349742715817
+            ],
+            "beforeAlignedBounds": [
+              0.5803571428571429,
+              0.4166666666666667,
+              0.5982142857142857,
+              0.44047619047619047
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 42.13578566267319,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.761917067272081,
+              0.6172418892721963,
+              0.7746188787617482,
+              0.6559842031654514
+            ],
+            "beforeAlignedBounds": [
+              0.75,
+              0.5833333333333334,
+              0.7589285714285714,
+              0.6190476190476191
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 30.41150983846468,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.7235871415350484,
+              0.6483614584454449,
+              0.7526181612974056,
+              0.6653410269272002
+            ],
+            "beforeAlignedBounds": [
+              0.7142857142857143,
+              0.6190476190476191,
+              0.7410714285714286,
+              0.6309523809523809
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 30.132483321439054,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.049528704005088776,
+              0.5882176210763561,
+              0.0785597237674459,
+              0.6051971895581113
+            ],
+            "beforeAlignedBounds": [
+              0.07142857142857142,
+              0.6666666666666666,
+              0.09821428571428571,
+              0.6785714285714286
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 28.253175441803446,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.3377947892200298,
+              0.6354786383403966,
+              0.3668258089823869,
+              0.6524582068221518
+            ],
+            "beforeAlignedBounds": [
+              0.3482142857142857,
+              0.6666666666666666,
+              0.375,
+              0.6785714285714286
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 32.208749226498675,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.18220648259523808,
+              0.660709541835381,
+              0.19490829408490534,
+              0.6994518557286362
+            ],
+            "beforeAlignedBounds": [
+              0.20535714285714285,
+              0.7142857142857143,
+              0.21428571428571427,
+              0.75
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 36.05110306302314,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.4042459241491199,
+              0.722110559790915,
+              0.4344112457498076,
+              0.7514960499224215
+            ],
+            "beforeAlignedBounds": [
+              0.41964285714285715,
+              0.7380952380952381,
+              0.44642857142857145,
+              0.7619047619047619
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 37.933377604942706,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.5729850247996408,
+              0.837918441275199,
+              0.593851440425653,
+              0.8657793824627043
+            ],
+            "beforeAlignedBounds": [
+              0.5892857142857143,
+              0.8214285714285714,
+              0.6071428571428571,
+              0.8452380952380952
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 27.012942091657635,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.8161153732475658,
+              0.9659227143114936,
+              0.8369817888735779,
+              0.9937836554989988
+            ],
+            "beforeAlignedBounds": [
+              0.8303571428571429,
+              0.9047619047619048,
+              0.8482142857142857,
+              0.9285714285714286
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 44.48626836754903,
+            "relationshipExistsEstablished": false
+          },
+          {
+            "afterAlignedBounds": [
+              0.534879590330639,
+              0.944998089290957,
+              0.5650449119313267,
+              0.9743835794224635
+            ],
+            "beforeAlignedBounds": [
+              0.5625,
+              0.9285714285714286,
+              0.5892857142857143,
+              0.9523809523809523
+            ],
+            "changedGridCells": 3,
+            "meanOriginalRgbDifference": 26.193913905625422,
+            "relationshipExistsEstablished": false
+          }
+        ],
+        "medianOriginalRgbDifference": 4.055116501468253,
+        "normalizedGridExtent": [
+          112,
+          84
+        ],
+        "physicalObjectIdentityEstablished": false,
+        "regionRefinementDistinctiveMatches": 47,
+        "searchExhausted": false,
+        "secondOrdinal": 1,
+        "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23",
+        "smallChangedGridCellsOmitted": 132,
+        "translationSupportPatches": 78,
+        "uncomparedBorderGridCells": 1195
+      }
+    ],
+    "patchComparisonGrant": 2800000,
+    "schema": "asterion.control.original-temporal-visual-evidence/1",
+    "semanticWorldEventEstablished": false,
+    "sourceFrameCount": 2,
+    "sourceFrameHashes": [
+      "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+      "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+    ],
+    "state": "compared",
+    "temporalContinuity": {
+      "multiPairTrackCount": 0,
+      "physicalIdentityEstablished": false,
+      "schema": "asterion.control.temporal-visual-continuity-graph/1",
+      "semanticWorldEventEstablished": false,
+      "sourceLinks": [],
+      "trackCount": 8,
+      "tracks": [
+        {
+          "actualTimeOrSpeedEstablished": false,
+          "firstOrdinal": 0,
+          "lastOrdinal": 1,
+          "multiPairContinuitySupported": false,
+          "normalizedResidualDisplacement": [
+            0.11322054793159071,
+            0.19438101134361338
+          ],
+          "normalizedResidualPathLength": 0.22495081694649519,
+          "observedDirectionReversals": 0,
+          "physicalIdentityEstablished": false,
+          "segments": [
+            {
+              "afterBounds": [
+                0.22321428571428573,
+                0.09523809523809523,
+                0.36607142857142855,
+                0.2261904761904762
+              ],
+              "beforeBounds": [
+                0.07142857142857142,
+                0.011904761904761904,
+                0.21428571428571427,
+                0.11904761904761904
+              ],
+              "candidateIndex": 0,
+              "distinctivePatchCount": 2,
+              "firstOrdinal": 0,
+              "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+              "normalizedResidualMovement": [
+                0.11322054793159071,
+                0.19438101134361338
+              ],
+              "secondOrdinal": 1,
+              "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+            }
+          ],
+          "sourcePairCount": 1,
+          "trackIndex": 0
+        },
+        {
+          "actualTimeOrSpeedEstablished": false,
+          "firstOrdinal": 0,
+          "lastOrdinal": 1,
+          "multiPairContinuitySupported": false,
+          "normalizedResidualDisplacement": [
+            0.12754348680578415,
+            0.02297330716526803
+          ],
+          "normalizedResidualPathLength": 0.12959596393671752,
+          "observedDirectionReversals": 0,
+          "physicalIdentityEstablished": false,
+          "segments": [
+            {
+              "afterBounds": [
+                0.20535714285714285,
+                0.023809523809523808,
+                0.42857142857142855,
+                0.2261904761904762
+              ],
+              "beforeBounds": [
+                0.05357142857142857,
+                0.09523809523809523,
+                0.26785714285714285,
+                0.2976190476190476
+              ],
+              "candidateIndex": 1,
+              "distinctivePatchCount": 6,
+              "firstOrdinal": 0,
+              "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+              "normalizedResidualMovement": [
+                0.12754348680578415,
+                0.02297330716526803
+              ],
+              "secondOrdinal": 1,
+              "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+            }
+          ],
+          "sourcePairCount": 1,
+          "trackIndex": 1
+        },
+        {
+          "actualTimeOrSpeedEstablished": false,
+          "firstOrdinal": 0,
+          "lastOrdinal": 1,
+          "multiPairContinuitySupported": false,
+          "normalizedResidualDisplacement": [
+            -0.015139378607138907,
+            0.1620571427365535
+          ],
+          "normalizedResidualPathLength": 0.16276276692335373,
+          "observedDirectionReversals": 0,
+          "physicalIdentityEstablished": false,
+          "segments": [
+            {
+              "afterBounds": [
+                0.5982142857142857,
+                0.3333333333333333,
+                0.8392857142857143,
+                0.5357142857142857
+              ],
+              "beforeBounds": [
+                0.5714285714285714,
+                0.16666666666666666,
+                0.8035714285714286,
+                0.36904761904761907
+              ],
+              "candidateIndex": 2,
+              "distinctivePatchCount": 5,
+              "firstOrdinal": 0,
+              "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+              "normalizedResidualMovement": [
+                -0.015139378607138907,
+                0.1620571427365535
+              ],
+              "secondOrdinal": 1,
+              "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+            }
+          ],
+          "sourcePairCount": 1,
+          "trackIndex": 2
+        },
+        {
+          "actualTimeOrSpeedEstablished": false,
+          "firstOrdinal": 0,
+          "lastOrdinal": 1,
+          "multiPairContinuitySupported": false,
+          "normalizedResidualDisplacement": [
+            0.13063719898482387,
+            0.018592479295221093
+          ],
+          "normalizedResidualPathLength": 0.131953620810282,
+          "observedDirectionReversals": 0,
+          "physicalIdentityEstablished": false,
+          "segments": [
+            {
+              "afterBounds": [
+                0.5,
+                0.2976190476190476,
+                0.6785714285714286,
+                0.7023809523809523
+              ],
+              "beforeBounds": [
+                0.36607142857142855,
+                0.30952380952380953,
+                0.5446428571428571,
+                0.7023809523809523
+              ],
+              "candidateIndex": 3,
+              "distinctivePatchCount": 8,
+              "firstOrdinal": 0,
+              "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+              "normalizedResidualMovement": [
+                0.13063719898482387,
+                0.018592479295221093
+              ],
+              "secondOrdinal": 1,
+              "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+            }
+          ],
+          "sourcePairCount": 1,
+          "trackIndex": 3
+        },
+        {
+          "actualTimeOrSpeedEstablished": false,
+          "firstOrdinal": 0,
+          "lastOrdinal": 1,
+          "multiPairContinuitySupported": false,
+          "normalizedResidualDisplacement": [
+            -0.015307864631146076,
+            0.16182770992236936
+          ],
+          "normalizedResidualPathLength": 0.16255011048376442,
+          "observedDirectionReversals": 0,
+          "physicalIdentityEstablished": false,
+          "segments": [
+            {
+              "afterBounds": [
+                0.03571428571428571,
+                0.6785714285714286,
+                0.45535714285714285,
+                0.8928571428571429
+              ],
+              "beforeBounds": [
+                0.07142857142857142,
+                0.5595238095238095,
+                0.4732142857142857,
+                0.7857142857142857
+              ],
+              "candidateIndex": 4,
+              "distinctivePatchCount": 5,
+              "firstOrdinal": 0,
+              "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+              "normalizedResidualMovement": [
+                -0.015307864631146076,
+                0.16182770992236936
+              ],
+              "secondOrdinal": 1,
+              "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+            }
+          ],
+          "sourcePairCount": 1,
+          "trackIndex": 4
+        },
+        {
+          "actualTimeOrSpeedEstablished": false,
+          "firstOrdinal": 0,
+          "lastOrdinal": 1,
+          "multiPairContinuitySupported": false,
+          "normalizedResidualDisplacement": [
+            0.12822854345030218,
+            0.019537115223939732
+          ],
+          "normalizedResidualPathLength": 0.1297083583531128,
+          "observedDirectionReversals": 0,
+          "physicalIdentityEstablished": false,
+          "segments": [
+            {
+              "afterBounds": [
+                0.5803571428571429,
+                0.7857142857142857,
+                0.7678571428571429,
+                0.9404761904761905
+              ],
+              "beforeBounds": [
+                0.4732142857142857,
+                0.75,
+                0.6517857142857143,
+                0.9166666666666666
+              ],
+              "candidateIndex": 5,
+              "distinctivePatchCount": 3,
+              "firstOrdinal": 0,
+              "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+              "normalizedResidualMovement": [
+                0.12822854345030218,
+                0.019537115223939732
+              ],
+              "secondOrdinal": 1,
+              "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+            }
+          ],
+          "sourcePairCount": 1,
+          "trackIndex": 5
+        },
+        {
+          "actualTimeOrSpeedEstablished": false,
+          "firstOrdinal": 0,
+          "lastOrdinal": 1,
+          "multiPairContinuitySupported": false,
+          "normalizedResidualDisplacement": [
+            0.06247174387113432,
+            0.05493216372207004
+          ],
+          "normalizedResidualPathLength": 0.08318810848606258,
+          "observedDirectionReversals": 0,
+          "physicalIdentityEstablished": false,
+          "segments": [
+            {
+              "afterBounds": [
+                0.2767857142857143,
+                0.36904761904761907,
+                0.4107142857142857,
+                0.5238095238095238
+              ],
+              "beforeBounds": [
+                0.20535714285714285,
+                0.36904761904761907,
+                0.3392857142857143,
+                0.5238095238095238
+              ],
+              "candidateIndex": 6,
+              "distinctivePatchCount": 6,
+              "firstOrdinal": 0,
+              "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+              "normalizedResidualMovement": [
+                0.06247174387113432,
+                0.05493216372207004
+              ],
+              "secondOrdinal": 1,
+              "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+            }
+          ],
+          "sourcePairCount": 1,
+          "trackIndex": 6
+        },
+        {
+          "actualTimeOrSpeedEstablished": false,
+          "firstOrdinal": 0,
+          "lastOrdinal": 1,
+          "multiPairContinuitySupported": false,
+          "normalizedResidualDisplacement": [
+            -0.14371077014613778,
+            0.1426528627853241
+          ],
+          "normalizedResidualPathLength": 0.20249104848571592,
+          "observedDirectionReversals": 0,
+          "physicalIdentityEstablished": false,
+          "segments": [
+            {
+              "afterBounds": [
+                0.08035714285714286,
+                0.6547619047619048,
+                0.33035714285714285,
+                0.8690476190476191
+              ],
+              "beforeBounds": [
+                0.23214285714285715,
+                0.5476190476190477,
+                0.4732142857142857,
+                0.7619047619047619
+              ],
+              "candidateIndex": 7,
+              "distinctivePatchCount": 5,
+              "firstOrdinal": 0,
+              "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+              "normalizedResidualMovement": [
+                -0.14371077014613778,
+                0.1426528627853241
+              ],
+              "secondOrdinal": 1,
+              "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+            }
+          ],
+          "sourcePairCount": 1,
+          "trackIndex": 7
+        }
+      ],
+      "unresolvedCompetingLinks": []
+    }
+  },
+  "source": "tests/visual_affine_actual/verify.py",
+  "independentSourceCoordinateQualification": true,
+  "physicalCameraIdentityEstablished": false,
+  "externalModel": false,
+  "actualIntegratedBuild21": {
+    "nativeKernelSha256": "54a060b3788da180b30f84d57c65a6af7428912c6ca3fe5df64babe9d4a38df1",
+    "actualAssessmentSha256": "1d7b31f08a21b570e46c66465528e9699a1f863847d5473209b7b30383e1b611",
+    "actualIndependentOriginalAffine": [
+      1.0421734592233882,
+      -0.12796281057540485,
+      0.12796281057540485,
+      1.0421734592233882,
+      25.21556758661293,
+      -57.06972959774271
+    ],
+    "actualNativeResult": {
+      "actualPatchComparisonWork": 649336,
+      "allFramePairsCompared": true,
+      "answer": "I compared 2 original preview frames in their supplied order.\n\u2022 Frames 1 \u2192 2: 899 of 8213 comparable raster cells changed above the measured threshold; 64 localized change regions. A consistent image alignment was supported by 78 distinctive patches; 8 remaining localized motion candidates. These are source-pixel observations and candidate visual motion, not proof of camera motion, physical identity or real-world events.",
+      "externalEffectsAuthorized": false,
+      "externalModel": false,
+      "pairComparisons": [
+        {
+          "actualRegionRefinementComparisons": 482736,
+          "actualTimeOrSpeedEstablished": false,
+          "alignedComparableGridCells": 8213,
+          "alignmentConditionalOnObservedRasterTexture": true,
+          "ambiguousMatchedPatchCount": 60,
+          "cameraMovementEstablished": false,
+          "changeThreshold": 24.330699008809514,
+          "changedGridCells": 899,
+          "distinctiveMatchedPatchCount": 94,
+          "firstOrdinal": 0,
+          "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+          "globalAlignmentEstablished": true,
+          "globalRasterAlignment": {
+            "actualAffineHypothesisComparisons": 133480,
+            "distinctiveInlierPatches": 78,
+            "kind": "robust-affine-raster-alignment",
+            "meanInlierManhattanGridResidual": 0.6156256890052947,
+            "normalizedCoordinateOffsetCoefficients": [
+              4.603999077166037,
+              -10.544469889121023,
+              4.456778031163068,
+              14.21489435386818,
+              3.4940857420661837,
+              -9.97167216038516
+            ],
+            "physicalCameraTransformEstablished": false,
+            "sourceGridExtent": [
+              112,
+              84
+            ]
+          },
+          "globalRasterTranslationGrid": [
+            1,
+            -1
+          ],
+          "globalUniformColorChangeCandidate": false,
+          "localMotionHypotheses": [
+            {
+              "actualDistinctivePatchCount": 2,
+              "actualPatchEvidence": [
+                {
+                  "afterCenter": [
+                    29,
+                    12
+                  ],
+                  "beforeCenter": [
+                    12,
+                    5
+                  ],
+                  "observedAppearanceDifference": 26.27965251577777,
+                  "runnerUpMargin": 2.0094391222222256,
+                  "sourceTexture": 11.762225480109734
+                },
+                {
+                  "afterCenter": [
+                    36,
+                    14
+                  ],
+                  "beforeCenter": [
+                    19,
+                    5
+                  ],
+                  "observedAppearanceDifference": 22.59239086355555,
+                  "runnerUpMargin": 5.983750451999995,
+                  "sourceTexture": 11.830532551440328
+                }
+              ],
+              "afterCandidateBounds": [
+                0.22321428571428573,
+                0.09523809523809523,
+                0.36607142857142855,
+                0.2261904761904762
+              ],
+              "beforeCandidateBounds": [
+                0.07142857142857142,
+                0.011904761904761904,
+                0.21428571428571427,
+                0.11904761904761904
+              ],
+              "normalizedResidualMovement": [
+                0.11322054793159071,
+                0.19438101134361338
+              ],
+              "physicalObjectIdentityEstablished": false
+            },
+            {
+              "actualDistinctivePatchCount": 6,
+              "actualPatchEvidence": [
+                {
+                  "afterCenter": [
+                    30,
+                    6
+                  ],
+                  "beforeCenter": [
+                    12,
+                    12
+                  ],
+                  "observedAppearanceDifference": 26.468585571555543,
+                  "runnerUpMargin": 2.7642711188888924,
+                  "sourceTexture": 18.677479087791493
+                },
+                {
+                  "afterCenter": [
+                    27,
+                    8
+                  ],
+                  "beforeCenter": [
+                    10,
+                    14
+                  ],
+                  "observedAppearanceDifference": 28.13399071777777,
+                  "runnerUpMargin": 5.799137288888886,
+                  "sourceTexture": 21.39219774348423
+                },
+                {
+                  "afterCenter": [
+                    30,
+                    11
+                  ],
+                  "beforeCenter": [
+                    13,
+                    17
+                  ],
+                  "observedAppearanceDifference": 27.837644589777774,
+                  "runnerUpMargin": 3.546009860000005,
+                  "sourceTexture": 23.90077237311386
+                },
+                {
+                  "afterCenter": [
+                    33,
+                    11
+                  ],
+                  "beforeCenter": [
+                    16,
+                    17
+                  ],
+                  "observedAppearanceDifference": 22.47701161822222,
+                  "runnerUpMargin": 5.565302424666662,
+                  "sourceTexture": 20.74251555555557
+                },
+                {
+                  "afterCenter": [
+                    33,
+                    14
+                  ],
+                  "beforeCenter": [
+                    16,
+                    20
+                  ],
+                  "observedAppearanceDifference": 31.514708343555554,
+                  "runnerUpMargin": 4.974794007999989,
+                  "sourceTexture": 26.001667544581622
+                },
+                {
+                  "afterCenter": [
+                    43,
+                    10
+                  ],
+                  "beforeCenter": [
+                    25,
+                    14
+                  ],
+                  "observedAppearanceDifference": 22.747324366666664,
+                  "runnerUpMargin": 2.4594643400000002,
+                  "sourceTexture": 20.24608646090535
+                }
+              ],
+              "afterCandidateBounds": [
+                0.20535714285714285,
+                0.023809523809523808,
+                0.42857142857142855,
+                0.2261904761904762
+              ],
+              "beforeCandidateBounds": [
+                0.05357142857142857,
+                0.09523809523809523,
+                0.26785714285714285,
+                0.2976190476190476
+              ],
+              "normalizedResidualMovement": [
+                0.12754348680578415,
+                0.02297330716526803
+              ],
+              "physicalObjectIdentityEstablished": false
+            },
+            {
+              "actualDistinctivePatchCount": 5,
+              "actualPatchEvidence": [
+                {
+                  "afterCenter": [
+                    71,
+                    32
+                  ],
+                  "beforeCenter": [
+                    68,
+                    19
+                  ],
+                  "observedAppearanceDifference": 20.653960003777776,
+                  "runnerUpMargin": 6.966484488666659,
+                  "sourceTexture": 17.57877080932784
+                },
+                {
+                  "afterCenter": [
+                    77,
+                    40
+                  ],
+                  "beforeCenter": [
+                    75,
+                    26
+                  ],
+                  "observedAppearanceDifference": 21.129129816666662,
+                  "runnerUpMargin": 1.8273647477777892,
+                  "sourceTexture": 16.666014231824427
+                },
+                {
+                  "afterCenter": [
+                    74,
+                    36
+                  ],
+                  "beforeCenter": [
+                    71,
+                    22
+                  ],
+                  "observedAppearanceDifference": 24.62485806777778,
+                  "runnerUpMargin": 3.6103309231110927,
+                  "sourceTexture": 19.77648583676268
+                },
+                {
+                  "afterCenter": [
+                    76,
+                    38
+                  ],
+                  "beforeCenter": [
+                    73,
+                    24
+                  ],
+                  "observedAppearanceDifference": 20.826677821555556,
+                  "runnerUpMargin": 3.787489513777775,
+                  "sourceTexture": 19.136109122085045
+                },
+                {
+                  "afterCenter": [
+                    89,
+                    34
+                  ],
+                  "beforeCenter": [
+                    85,
+                    18
+                  ],
+                  "observedAppearanceDifference": 20.413563881555554,
+                  "runnerUpMargin": 2.636872620666665,
+                  "sourceTexture": 17.500352743484218
+                }
+              ],
+              "afterCandidateBounds": [
+                0.5982142857142857,
+                0.3333333333333333,
+                0.8392857142857143,
+                0.5357142857142857
+              ],
+              "beforeCandidateBounds": [
+                0.5714285714285714,
+                0.16666666666666666,
+                0.8035714285714286,
+                0.36904761904761907
+              ],
+              "normalizedResidualMovement": [
+                -0.015139378607138907,
+                0.1620571427365535
+              ],
+              "physicalObjectIdentityEstablished": false
+            },
+            {
+              "actualDistinctivePatchCount": 8,
+              "actualPatchEvidence": [
+                {
+                  "afterCenter": [
+                    63,
+                    39
+                  ],
+                  "beforeCenter": [
+                    47,
+                    40
+                  ],
+                  "observedAppearanceDifference": 27.59466113422222,
+                  "runnerUpMargin": 2.2018697546666743,
+                  "sourceTexture": 16.11870659122086
+                },
+                {
+                  "afterCenter": [
+                    63,
+                    29
+                  ],
+                  "beforeCenter": [
+                    45,
+                    30
+                  ],
+                  "observedAppearanceDifference": 23.78224022644445,
+                  "runnerUpMargin": 3.152798688222205,
+                  "sourceTexture": 15.17005248971194
+                },
+                {
+                  "afterCenter": [
+                    61,
+                    38
+                  ],
+                  "beforeCenter": [
+                    45,
+                    39
+                  ],
+                  "observedAppearanceDifference": 29.67348435844444,
+                  "runnerUpMargin": 3.2491519015555568,
+                  "sourceTexture": 21.547479478738
+                },
+                {
+                  "afterCenter": [
+                    60,
+                    41
+                  ],
+                  "beforeCenter": [
+                    45,
+                    42
+                  ],
+                  "observedAppearanceDifference": 26.041195702444437,
+                  "runnerUpMargin": 6.663198675333344,
+                  "sourceTexture": 22.16496873799727
+                },
+                {
+                  "afterCenter": [
+                    65,
+                    29
+                  ],
+                  "beforeCenter": [
+                    48,
+                    30
+                  ],
+                  "observedAppearanceDifference": 22.563440024888887,
+                  "runnerUpMargin": 3.303934710444441,
+                  "sourceTexture": 12.38022518518519
+                },
+                {
+                  "afterCenter": [
+                    62,
+                    54
+                  ],
+                  "beforeCenter": [
+                    48,
+                    54
+                  ],
+                  "observedAppearanceDifference": 23.30863290688888,
+                  "runnerUpMargin": 1.6472863808889002,
+                  "sourceTexture": 17.2041481824417
+                },
+                {
+                  "afterCenter": [
+                    68,
+                    29
+                  ],
+                  "beforeCenter": [
+                    51,
+                    30
+                  ],
+                  "observedAppearanceDifference": 24.614966635999995,
+                  "runnerUpMargin": 2.7225942128889002,
+                  "sourceTexture": 12.711248381344303
+                },
+                {
+                  "afterCenter": [
+                    71,
+                    52
+                  ],
+                  "beforeCenter": [
+                    56,
+                    51
+                  ],
+                  "observedAppearanceDifference": 25.588092722000003,
+                  "runnerUpMargin": 5.2786113504444465,
+                  "sourceTexture": 23.602295596707823
+                }
+              ],
+              "afterCandidateBounds": [
+                0.5,
+                0.2976190476190476,
+                0.6785714285714286,
+                0.7023809523809523
+              ],
+              "beforeCandidateBounds": [
+                0.36607142857142855,
+                0.30952380952380953,
+                0.5446428571428571,
+                0.7023809523809523
+              ],
+              "normalizedResidualMovement": [
+                0.13063719898482387,
+                0.018592479295221093
+              ],
+              "physicalObjectIdentityEstablished": false
+            },
+            {
+              "actualDistinctivePatchCount": 5,
+              "actualPatchEvidence": [
+                {
+                  "afterCenter": [
+                    15,
+                    70
+                  ],
+                  "beforeCenter": [
+                    19,
+                    61
+                  ],
+                  "observedAppearanceDifference": 28.58559328888888,
+                  "runnerUpMargin": 2.5174759673333185,
+                  "sourceTexture": 23.905876200274346
+                },
+                {
+                  "afterCenter": [
+                    8,
+                    62
+                  ],
+                  "beforeCenter": [
+                    12,
+                    55
+                  ],
+                  "observedAppearanceDifference": 31.285367256222216,
+                  "runnerUpMargin": 2.7179518404444565,
+                  "sourceTexture": 25.54457731824417
+                },
+                {
+                  "afterCenter": [
+                    20,
+                    67
+                  ],
+                  "beforeCenter": [
+                    24,
+                    58
+                  ],
+                  "observedAppearanceDifference": 17.282642614444445,
+                  "runnerUpMargin": 6.630851666666661,
+                  "sourceTexture": 18.470086049382704
+                },
+                {
+                  "afterCenter": [
+                    31,
+                    61
+                  ],
+                  "beforeCenter": [
+                    33,
+                    51
+                  ],
+                  "observedAppearanceDifference": 25.779147546666664,
+                  "runnerUpMargin": 6.9102848888888815,
+                  "sourceTexture": 28.486990253772294
+                },
+                {
+                  "afterCenter": [
+                    46,
+                    65
+                  ],
+                  "beforeCenter": [
+                    48,
+                    53
+                  ],
+                  "observedAppearanceDifference": 25.173308994888885,
+                  "runnerUpMargin": 2.6139241986666732,
+                  "sourceTexture": 18.54980420438958
+                }
+              ],
+              "afterCandidateBounds": [
+                0.03571428571428571,
+                0.6785714285714286,
+                0.45535714285714285,
+                0.8928571428571429
+              ],
+              "beforeCandidateBounds": [
+                0.07142857142857142,
+                0.5595238095238095,
+                0.4732142857142857,
+                0.7857142857142857
+              ],
+              "normalizedResidualMovement": [
+                -0.015307864631146076,
+                0.16182770992236936
+              ],
+              "physicalObjectIdentityEstablished": false
+            },
+            {
+              "actualDistinctivePatchCount": 3,
+              "actualPatchEvidence": [
+                {
+                  "afterCenter": [
+                    81,
+                    71
+                  ],
+                  "beforeCenter": [
+                    68,
+                    68
+                  ],
+                  "observedAppearanceDifference": 21.848341338888876,
+                  "runnerUpMargin": 5.151229123777785,
+                  "sourceTexture": 20.653281659807952
+                },
+                {
+                  "afterCenter": [
+                    69,
+                    74
+                  ],
+                  "beforeCenter": [
+                    57,
+                    72
+                  ],
+                  "observedAppearanceDifference": 24.719705328888885,
+                  "runnerUpMargin": 4.142222951111112,
+                  "sourceTexture": 23.436722345679016
+                },
+                {
+                  "afterCenter": [
+                    77,
+                    70
+                  ],
+                  "beforeCenter": [
+                    64,
+                    67
+                  ],
+                  "observedAppearanceDifference": 22.47514750577777,
+                  "runnerUpMargin": 2.0172524286666693,
+                  "sourceTexture": 18.523422126200263
+                }
+              ],
+              "afterCandidateBounds": [
+                0.5803571428571429,
+                0.7857142857142857,
+                0.7678571428571429,
+                0.9404761904761905
+              ],
+              "beforeCandidateBounds": [
+                0.4732142857142857,
+                0.75,
+                0.6517857142857143,
+                0.9166666666666666
+              ],
+              "normalizedResidualMovement": [
+                0.12822854345030218,
+                0.019537115223939732
+              ],
+              "physicalObjectIdentityEstablished": false
+            },
+            {
+              "actualDistinctivePatchCount": 6,
+              "actualPatchEvidence": [
+                {
+                  "afterCenter": [
+                    35,
+                    36
+                  ],
+                  "beforeCenter": [
+                    27,
+                    36
+                  ],
+                  "observedAppearanceDifference": 29.66800791177777,
+                  "runnerUpMargin": 24.898031461777776,
+                  "sourceTexture": 32.37811650205761
+                },
+                {
+                  "afterCenter": [
+                    35,
+                    39
+                  ],
+                  "beforeCenter": [
+                    27,
+                    39
+                  ],
+                  "observedAppearanceDifference": 30.576897349777774,
+                  "runnerUpMargin": 25.75342863977776,
+                  "sourceTexture": 37.60199690672154
+                },
+                {
+                  "afterCenter": [
+                    38,
+                    36
+                  ],
+                  "beforeCenter": [
+                    30,
+                    36
+                  ],
+                  "observedAppearanceDifference": 26.10595688888889,
+                  "runnerUpMargin": 15.224576909999989,
+                  "sourceTexture": 23.236144595336068
+                },
+                {
+                  "afterCenter": [
+                    40,
+                    35
+                  ],
+                  "beforeCenter": [
+                    32,
+                    35
+                  ],
+                  "observedAppearanceDifference": 24.493480259555554,
+                  "runnerUpMargin": 9.811288177333317,
+                  "sourceTexture": 20.299485027434834
+                },
+                {
+                  "afterCenter": [
+                    40,
+                    38
+                  ],
+                  "beforeCenter": [
+                    32,
+                    38
+                  ],
+                  "observedAppearanceDifference": 27.62316858533334,
+                  "runnerUpMargin": 15.19912907022222,
+                  "sourceTexture": 25.38822537722908
+                },
+                {
+                  "afterCenter": [
+                    41,
+                    36
+                  ],
+                  "beforeCenter": [
+                    33,
+                    36
+                  ],
+                  "observedAppearanceDifference": 22.199187145555555,
+                  "runnerUpMargin": 16.243016413333336,
+                  "sourceTexture": 21.04563314128943
+                }
+              ],
+              "afterCandidateBounds": [
+                0.2767857142857143,
+                0.36904761904761907,
+                0.4107142857142857,
+                0.5238095238095238
+              ],
+              "beforeCandidateBounds": [
+                0.20535714285714285,
+                0.36904761904761907,
+                0.3392857142857143,
+                0.5238095238095238
+              ],
+              "normalizedResidualMovement": [
+                0.06247174387113432,
+                0.05493216372207004
+              ],
+              "physicalObjectIdentityEstablished": false
+            },
+            {
+              "actualDistinctivePatchCount": 5,
+              "actualPatchEvidence": [
+                {
+                  "afterCenter": [
+                    13,
+                    59
+                  ],
+                  "beforeCenter": [
+                    30,
+                    51
+                  ],
+                  "observedAppearanceDifference": 28.55289196333333,
+                  "runnerUpMargin": 4.671240347777761,
+                  "sourceTexture": 26.635775617283954
+                },
+                {
+                  "afterCenter": [
+                    21,
+                    68
+                  ],
+                  "beforeCenter": [
+                    39,
+                    59
+                  ],
+                  "observedAppearanceDifference": 26.170061031555544,
+                  "runnerUpMargin": 2.8342416308888865,
+                  "sourceTexture": 24.728590294924548
+                },
+                {
+                  "afterCenter": [
+                    29,
+                    60
+                  ],
+                  "beforeCenter": [
+                    45,
+                    50
+                  ],
+                  "observedAppearanceDifference": 29.105707339555558,
+                  "runnerUpMargin": 6.827315498222227,
+                  "sourceTexture": 24.99760573388203
+                },
+                {
+                  "afterCenter": [
+                    29,
+                    61
+                  ],
+                  "beforeCenter": [
+                    45,
+                    51
+                  ],
+                  "observedAppearanceDifference": 27.426587914666655,
+                  "runnerUpMargin": 3.1607786888888967,
+                  "sourceTexture": 23.81198462277092
+                },
+                {
+                  "afterCenter": [
+                    32,
+                    60
+                  ],
+                  "beforeCenter": [
+                    48,
+                    50
+                  ],
+                  "observedAppearanceDifference": 25.783121929999986,
+                  "runnerUpMargin": 2.884037400000004,
+                  "sourceTexture": 20.662620679012342
+                }
+              ],
+              "afterCandidateBounds": [
+                0.08035714285714286,
+                0.6547619047619048,
+                0.33035714285714285,
+                0.8690476190476191
+              ],
+              "beforeCandidateBounds": [
+                0.23214285714285715,
+                0.5476190476190477,
+                0.4732142857142857,
+                0.7619047619047619
+              ],
+              "normalizedResidualMovement": [
+                -0.14371077014613778,
+                0.1426528627853241
+              ],
+              "physicalObjectIdentityEstablished": false
+            }
+          ],
+          "localizedChangeComponents": [
+            {
+              "afterAlignedBounds": [
+                0.1656527830545173,
+                0.27155232386108624,
+                0.4718432064147166,
+                0.615030911775157
+              ],
+              "beforeAlignedBounds": [
+                0.17857142857142858,
+                0.34523809523809523,
+                0.44642857142857145,
+                0.6309523809523809
+              ],
+              "changedGridCells": 431,
+              "meanOriginalRgbDifference": 94.29862989430293,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.05406591135841108,
+                0.48897024787834564,
+                0.12482976237279256,
+                0.5616716987351114
+              ],
+              "beforeAlignedBounds": [
+                0.07142857142857142,
+                0.5714285714285714,
+                0.13392857142857142,
+                0.6309523809523809
+              ],
+              "changedGridCells": 16,
+              "meanOriginalRgbDifference": 33.539808067325005,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.5979515107410894,
+                0.01150486767160556,
+                0.6501175498061198,
+                0.08115722064036868
+              ],
+              "beforeAlignedBounds": [
+                0.5446428571428571,
+                0.03571428571428571,
+                0.5892857142857143,
+                0.09523809523809523
+              ],
+              "changedGridCells": 12,
+              "meanOriginalRgbDifference": 37.048881362643506,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.30354124280208167,
+                0.857260679091919,
+                0.35570728186711215,
+                0.9269130320606822
+              ],
+              "beforeAlignedBounds": [
+                0.3392857142857143,
+                0.8809523809523809,
+                0.38392857142857145,
+                0.9404761904761905
+              ],
+              "changedGridCells": 12,
+              "meanOriginalRgbDifference": 38.053570696146245,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.12529059040703036,
+                0.09807895086230867,
+                0.16112742119937096,
+                0.1894940492425718
+              ],
+              "beforeAlignedBounds": [
+                0.10714285714285714,
+                0.19047619047619047,
+                0.13392857142857142,
+                0.27380952380952384
+              ],
+              "changedGridCells": 11,
+              "meanOriginalRgbDifference": 32.27734291652958,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.6700741548618324,
+                0.036107180873367305,
+                0.6954777778411668,
+                0.11359180865987784
+              ],
+              "beforeAlignedBounds": [
+                0.6160714285714286,
+                0.047619047619047616,
+                0.6339285714285714,
+                0.11904761904761904
+              ],
+              "changedGridCells": 10,
+              "meanOriginalRgbDifference": 40.78999518299758,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.8757725426448484,
+                0.5859127900012067,
+                0.9093407697605278,
+                0.6525160450819671
+              ],
+              "beforeAlignedBounds": [
+                0.8571428571428571,
+                0.5357142857142857,
+                0.8839285714285714,
+                0.5952380952380952
+              ],
+              "changedGridCells": 10,
+              "meanOriginalRgbDifference": 36.76139939486875,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.49111449216816044,
+                0.5482181265966557,
+                0.5165181151474949,
+                0.6257027543831661
+              ],
+              "beforeAlignedBounds": [
+                0.49107142857142855,
+                0.5595238095238095,
+                0.5089285714285714,
+                0.6309523809523809
+              ],
+              "changedGridCells": 9,
+              "meanOriginalRgbDifference": 29.069344617067145,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.06290398929884876,
+                0.7928105632483825,
+                0.09760651825285878,
+                0.8718197399788943
+              ],
+              "beforeAlignedBounds": [
+                0.10714285714285714,
+                0.8571428571428571,
+                0.13392857142857142,
+                0.9285714285714286
+              ],
+              "changedGridCells": 9,
+              "meanOriginalRgbDifference": 33.048322915623686,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.5371481940073002,
+                0.9077803243417031,
+                0.5870456293956695,
+                0.9526208340109634
+              ],
+              "beforeAlignedBounds": [
+                0.5625,
+                0.8928571428571429,
+                0.6071428571428571,
+                0.9285714285714286
+              ],
+              "changedGridCells": 8,
+              "meanOriginalRgbDifference": 40.76044332481508,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.7968559329922978,
+                0.11948047433814218,
+                0.8199909522949712,
+                0.1721532588251501
+              ],
+              "beforeAlignedBounds": [
+                0.7410714285714286,
+                0.10714285714285714,
+                0.7589285714285714,
+                0.15476190476190477
+              ],
+              "changedGridCells": 7,
+              "meanOriginalRgbDifference": 37.843206318150706,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.11757496880674727,
+                0.31050416785208235,
+                0.1418442899477512,
+                0.37558287398884155
+              ],
+              "beforeAlignedBounds": [
+                0.11607142857142858,
+                0.39285714285714285,
+                0.13392857142857142,
+                0.4523809523809524
+              ],
+              "changedGridCells": 7,
+              "meanOriginalRgbDifference": 28.307472421001524,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.617671779030595,
+                0.5184135762696674,
+                0.6512400061462744,
+                0.5850168313504278
+              ],
+              "beforeAlignedBounds": [
+                0.6071428571428571,
+                0.5119047619047619,
+                0.6339285714285714,
+                0.5714285714285714
+              ],
+              "changedGridCells": 7,
+              "meanOriginalRgbDifference": 32.02006262831705,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.3423319965733521,
+                0.5610431084418886,
+                0.3829305259870459,
+                0.6043590691671479
+              ],
+              "beforeAlignedBounds": [
+                0.3482142857142857,
+                0.5952380952380952,
+                0.38392857142857145,
+                0.6309523809523809
+              ],
+              "changedGridCells": 7,
+              "meanOriginalRgbDifference": 42.45880460641031,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.7594358178255648,
+                0.03742219971962775,
+                0.7896011394262527,
+                0.0668076898511343
+              ],
+              "beforeAlignedBounds": [
+                0.6964285714285714,
+                0.03571428571428571,
+                0.7232142857142857,
+                0.05952380952380952
+              ],
+              "changedGridCells": 6,
+              "meanOriginalRgbDifference": 30.67977347508459,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.5274121509947388,
+                0.17604047710411616,
+                0.5505471702974122,
+                0.22871326159112404
+              ],
+              "beforeAlignedBounds": [
+                0.49107142857142855,
+                0.20238095238095238,
+                0.5089285714285714,
+                0.25
+              ],
+              "changedGridCells": 6,
+              "meanOriginalRgbDifference": 41.932392105197486,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.2613712745121714,
+                0.19538271492083614,
+                0.28450629381484477,
+                0.24805549940784405
+              ],
+              "beforeAlignedBounds": [
+                0.24107142857142858,
+                0.2619047619047619,
+                0.25892857142857145,
+                0.30952380952380953
+              ],
+              "changedGridCells": 6,
+              "meanOriginalRgbDifference": 37.62376957826425,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.473426490789109,
+                0.48161487151589516,
+                0.5035918123897967,
+                0.5110003616474017
+              ],
+              "beforeAlignedBounds": [
+                0.4642857142857143,
+                0.5,
+                0.49107142857142855,
+                0.5238095238095238
+              ],
+              "changedGridCells": 6,
+              "meanOriginalRgbDifference": 29.59870233093146,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.2772396547506235,
+                0.5627771874836309,
+                0.32600278830066226,
+                0.5952117755031401
+              ],
+              "beforeAlignedBounds": [
+                0.2857142857142857,
+                0.6071428571428571,
+                0.33035714285714285,
+                0.6309523809523809
+              ],
+              "changedGridCells": 6,
+              "meanOriginalRgbDifference": 33.891376907791326,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.5655057399655645,
+                0.6100382047476713,
+                0.6049699675409278,
+                0.6409482438231793
+              ],
+              "beforeAlignedBounds": [
+                0.5625,
+                0.6071428571428571,
+                0.5982142857142857,
+                0.6309523809523809
+              ],
+              "changedGridCells": 6,
+              "meanOriginalRgbDifference": 30.767410868144882,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.8578482044995901,
+                0.8975853801889909,
+                0.8809832238022635,
+                0.9502581646759987
+              ],
+              "beforeAlignedBounds": [
+                0.8660714285714286,
+                0.8333333333333334,
+                0.8839285714285714,
+                0.8809523809523809
+              ],
+              "changedGridCells": 6,
+              "meanOriginalRgbDifference": 36.621606446682115,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.41197339124757903,
+                0.0058257320910820535,
+                0.43397410871192177,
+                0.04609259492833863
+              ],
+              "beforeAlignedBounds": [
+                0.36607142857142855,
+                0.05952380952380952,
+                0.38392857142857145,
+                0.09523809523809523
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 33.53733433122321,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.646939135559159,
+                0.13230545618337525,
+                0.6864033631345222,
+                0.1632154952588831
+              ],
+              "beforeAlignedBounds": [
+                0.5982142857142857,
+                0.14285714285714285,
+                0.6339285714285714,
+                0.16666666666666666
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 29.62528046579137,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.48318622479802237,
+                0.1560118107343583,
+                0.5144858482370406,
+                0.1978032225156162
+              ],
+              "beforeAlignedBounds": [
+                0.44642857142857145,
+                0.19047619047619047,
+                0.4732142857142857,
+                0.2261904761904762
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 33.16324543388247,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.3380311259862367,
+                0.17036134152359267,
+                0.3715993531019161,
+                0.23696459660435315
+              ],
+              "beforeAlignedBounds": [
+                0.3125,
+                0.2261904761904762,
+                0.3392857142857143,
+                0.2857142857142857
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 36.60591607314526,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.9134289945777881,
+                0.3021011410009276,
+                0.935429712042131,
+                0.34236800383818417
+              ],
+              "beforeAlignedBounds": [
+                0.8660714285714286,
+                0.2619047619047619,
+                0.8839285714285714,
+                0.2976190476190476
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 28.992501536068033,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.5206063399647554,
+                0.25047600700262407,
+                0.5437413592674287,
+                0.303148791489632
+              ],
+              "beforeAlignedBounds": [
+                0.49107142857142855,
+                0.27380952380952384,
+                0.5089285714285714,
+                0.32142857142857145
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 36.20960799808735,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.02707900400468416,
+                0.4084365222038325,
+                0.0665432315800474,
+                0.43934656127934035
+              ],
+              "beforeAlignedBounds": [
+                0.03571428571428571,
+                0.5,
+                0.07142857142857142,
+                0.5238095238095238
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 27.502992222816296,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.8360838238014542,
+                0.5410722803319461,
+                0.8662491454021419,
+                0.5704577704634527
+              ],
+              "beforeAlignedBounds": [
+                0.8125,
+                0.5,
+                0.8392857142857143,
+                0.5238095238095238
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 29.857679237866495,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.7979783893324525,
+                0.6481519283477041,
+                0.8281437109331401,
+                0.6775374184792106
+              ],
+              "beforeAlignedBounds": [
+                0.7857142857142857,
+                0.6071428571428571,
+                0.8125,
+                0.6309523809523809
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 36.667064444526225,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.8630707311551812,
+                0.6588237709557132,
+                0.8932360527558688,
+                0.6882092610872197
+              ],
+              "beforeAlignedBounds": [
+                0.8482142857142857,
+                0.6071428571428571,
+                0.875,
+                0.6309523809523809
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 33.79685280449837,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.41672324437075625,
+                0.5980513432934018,
+                0.46435207608246437,
+                0.6180800096631597
+              ],
+              "beforeAlignedBounds": [
+                0.41964285714285715,
+                0.6190476190476191,
+                0.4642857142857143,
+                0.6309523809523809
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 36.055343184606286,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.350721091977728,
+                0.6633395795279019,
+                0.3738561112804013,
+                0.7160123640149098
+              ],
+              "beforeAlignedBounds": [
+                0.36607142857142855,
+                0.6904761904761905,
+                0.38392857142857145,
+                0.7380952380952381
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 31.946133978243683,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.7253949171774716,
+                0.9010535382724753,
+                0.7485299364801451,
+                0.9537263227594831
+              ],
+              "beforeAlignedBounds": [
+                0.7410714285714286,
+                0.8571428571428571,
+                0.7589285714285714,
+                0.9047619047619048
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 30.78475211413736,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.5929416298553533,
+                0.9169276180057109,
+                0.614942347319696,
+                0.9571944808429674
+              ],
+              "beforeAlignedBounds": [
+                0.6160714285714286,
+                0.8928571428571429,
+                0.6339285714285714,
+                0.9285714285714286
+              ],
+              "changedGridCells": 5,
+              "meanOriginalRgbDifference": 39.732168911756055,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.7970804242603288,
+                0.22025239648015402,
+                0.8109165375883266,
+                0.2714006320231606
+              ],
+              "beforeAlignedBounds": [
+                0.75,
+                0.20238095238095238,
+                0.7589285714285714,
+                0.25
+              ],
+              "changedGridCells": 4,
+              "meanOriginalRgbDifference": 35.26671463397697,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.40425776964729593,
+                0.1810331841316018,
+                0.4180938829752937,
+                0.23218141967460837
+              ],
+              "beforeAlignedBounds": [
+                0.375,
+                0.2261904761904762,
+                0.38392857142857145,
+                0.27380952380952384
+              ],
+              "changedGridCells": 4,
+              "meanOriginalRgbDifference": 29.201423319295838,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.7635121971446494,
+                0.31492612284616067,
+                0.8018421228816821,
+                0.3334302402719172
+              ],
+              "beforeAlignedBounds": [
+                0.7232142857142857,
+                0.2976190476190476,
+                0.7589285714285714,
+                0.30952380952380953
+              ],
+              "changedGridCells": 4,
+              "meanOriginalRgbDifference": 38.01213634413323,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.6371794015502458,
+                0.4330966736654095,
+                0.6591801190145885,
+                0.47336353650266605
+              ],
+              "beforeAlignedBounds": [
+                0.6160714285714286,
+                0.42857142857142855,
+                0.6339285714285714,
+                0.4642857142857143
+              ],
+              "changedGridCells": 4,
+              "meanOriginalRgbDifference": 30.670380601984206,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.3117176924366026,
+                0.392143382275115,
+                0.33258410806261474,
+                0.4200043234626203
+              ],
+              "beforeAlignedBounds": [
+                0.30357142857142855,
+                0.44047619047619047,
+                0.32142857142857145,
+                0.4642857142857143
+              ],
+              "changedGridCells": 4,
+              "meanOriginalRgbDifference": 50.92888061126725,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.10850055410010266,
+                0.43456338434959557,
+                0.13050127156444544,
+                0.47483024718685213
+              ],
+              "beforeAlignedBounds": [
+                0.11607142857142858,
+                0.5119047619047619,
+                0.13392857142857142,
+                0.5476190476190477
+              ],
+              "changedGridCells": 4,
+              "meanOriginalRgbDifference": 32.01986685735815,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.13775606513049074,
+                0.5523148749733626,
+                0.17608599086752338,
+                0.5708189923991192
+              ],
+              "beforeAlignedBounds": [
+                0.15178571428571427,
+                0.6190476190476191,
+                0.1875,
+                0.6309523809523809
+              ],
+              "changedGridCells": 4,
+              "meanOriginalRgbDifference": 40.9440490650651,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.10078493249981957,
+                0.6097708363901153,
+                0.1146210458278174,
+                0.6609190719331218
+              ],
+              "beforeAlignedBounds": [
+                0.125,
+                0.6785714285714286,
+                0.13392857142857142,
+                0.7261904761904762
+              ],
+              "changedGridCells": 4,
+              "meanOriginalRgbDifference": 33.38514972921932,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.217133502817279,
+                0.6916195809108888,
+                0.2391342202816218,
+                0.7318864437481454
+              ],
+              "beforeAlignedBounds": [
+                0.24107142857142858,
+                0.7380952380952381,
+                0.25892857142857145,
+                0.7738095238095238
+              ],
+              "changedGridCells": 4,
+              "meanOriginalRgbDifference": 29.854661277076602,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.7950244663535226,
+                0.8745076159312304,
+                0.8263240897925409,
+                0.9162990277124883
+              ],
+              "beforeAlignedBounds": [
+                0.8035714285714286,
+                0.8214285714285714,
+                0.8303571428571429,
+                0.8571428571428571
+              ],
+              "changedGridCells": 4,
+              "meanOriginalRgbDifference": 27.141946432185257,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.5986131390470062,
+                0.8548980097569542,
+                0.6206138565113488,
+                0.8951648725942108
+              ],
+              "beforeAlignedBounds": [
+                0.6160714285714286,
+                0.8333333333333334,
+                0.6339285714285714,
+                0.8690476190476191
+              ],
+              "changedGridCells": 4,
+              "meanOriginalRgbDifference": 36.40950139529636,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.47545875769956325,
+                0.8474847951346886,
+                0.48929487102756114,
+                0.8986330306776952
+              ],
+              "beforeAlignedBounds": [
+                0.5,
+                0.8452380952380952,
+                0.5089285714285714,
+                0.8928571428571429
+              ],
+              "changedGridCells": 4,
+              "meanOriginalRgbDifference": 32.313048941760734,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.940876729965753,
+                0.10513094354890784,
+                0.9535785414554202,
+                0.1438732574421631
+              ],
+              "beforeAlignedBounds": [
+                0.875,
+                0.07142857142857142,
+                0.8839285714285714,
+                0.10714285714285714
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 27.847653148471807,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.270445689218816,
+                0.12094718502232826,
+                0.2913121048448282,
+                0.1488081262098335
+              ],
+              "beforeAlignedBounds": [
+                0.24107142857142858,
+                0.19047619047619047,
+                0.25892857142857145,
+                0.21428571428571427
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 29.57947238832475,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.19605444142141187,
+                0.12115671512006913,
+                0.225085461183769,
+                0.13813628360182437
+              ],
+              "beforeAlignedBounds": [
+                0.16964285714285715,
+                0.20238095238095238,
+                0.19642857142857142,
+                0.21428571428571427
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 34.00525571341097,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.6634928350998798,
+                0.24853239786314102,
+                0.6761946465895471,
+                0.28727471175639624
+              ],
+              "beforeAlignedBounds": [
+                0.625,
+                0.25,
+                0.6339285714285714,
+                0.2857142857142857
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 26.89301365817003,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.7088530631349269,
+                0.2809669858826502,
+                0.729719478760939,
+                0.30882792707015544
+              ],
+              "beforeAlignedBounds": [
+                0.6696428571428571,
+                0.27380952380952384,
+                0.6875,
+                0.2976190476190476
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 44.13539636778139,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.47524611192970834,
+                0.25525918393236885,
+                0.4961125275557205,
+                0.2831201251198741
+              ],
+              "beforeAlignedBounds": [
+                0.44642857142857145,
+                0.2857142857142857,
+                0.4642857142857143,
+                0.30952380952380953
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 34.07136389865577,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.5208308312327863,
+                0.3636538507943872,
+                0.5335326427224535,
+                0.40239616468764244
+              ],
+              "beforeAlignedBounds": [
+                0.5,
+                0.38095238095238093,
+                0.5089285714285714,
+                0.4166666666666667
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 26.957691910735676,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.6022523813282048,
+                0.4145925562396529,
+                0.623118796954217,
+                0.44245349742715817
+              ],
+              "beforeAlignedBounds": [
+                0.5803571428571429,
+                0.4166666666666667,
+                0.5982142857142857,
+                0.44047619047619047
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 42.13578566267319,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.761917067272081,
+                0.6172418892721963,
+                0.7746188787617482,
+                0.6559842031654514
+              ],
+              "beforeAlignedBounds": [
+                0.75,
+                0.5833333333333334,
+                0.7589285714285714,
+                0.6190476190476191
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 30.41150983846468,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.7235871415350484,
+                0.6483614584454449,
+                0.7526181612974056,
+                0.6653410269272002
+              ],
+              "beforeAlignedBounds": [
+                0.7142857142857143,
+                0.6190476190476191,
+                0.7410714285714286,
+                0.6309523809523809
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 30.132483321439054,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.049528704005088776,
+                0.5882176210763561,
+                0.0785597237674459,
+                0.6051971895581113
+              ],
+              "beforeAlignedBounds": [
+                0.07142857142857142,
+                0.6666666666666666,
+                0.09821428571428571,
+                0.6785714285714286
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 28.253175441803446,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.3377947892200298,
+                0.6354786383403966,
+                0.3668258089823869,
+                0.6524582068221518
+              ],
+              "beforeAlignedBounds": [
+                0.3482142857142857,
+                0.6666666666666666,
+                0.375,
+                0.6785714285714286
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 32.208749226498675,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.18220648259523808,
+                0.660709541835381,
+                0.19490829408490534,
+                0.6994518557286362
+              ],
+              "beforeAlignedBounds": [
+                0.20535714285714285,
+                0.7142857142857143,
+                0.21428571428571427,
+                0.75
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 36.05110306302314,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.4042459241491199,
+                0.722110559790915,
+                0.4344112457498076,
+                0.7514960499224215
+              ],
+              "beforeAlignedBounds": [
+                0.41964285714285715,
+                0.7380952380952381,
+                0.44642857142857145,
+                0.7619047619047619
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 37.933377604942706,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.5729850247996408,
+                0.837918441275199,
+                0.593851440425653,
+                0.8657793824627043
+              ],
+              "beforeAlignedBounds": [
+                0.5892857142857143,
+                0.8214285714285714,
+                0.6071428571428571,
+                0.8452380952380952
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 27.012942091657635,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.8161153732475658,
+                0.9659227143114936,
+                0.8369817888735779,
+                0.9937836554989988
+              ],
+              "beforeAlignedBounds": [
+                0.8303571428571429,
+                0.9047619047619048,
+                0.8482142857142857,
+                0.9285714285714286
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 44.48626836754903,
+              "relationshipExistsEstablished": false
+            },
+            {
+              "afterAlignedBounds": [
+                0.534879590330639,
+                0.944998089290957,
+                0.5650449119313267,
+                0.9743835794224635
+              ],
+              "beforeAlignedBounds": [
+                0.5625,
+                0.9285714285714286,
+                0.5892857142857143,
+                0.9523809523809523
+              ],
+              "changedGridCells": 3,
+              "meanOriginalRgbDifference": 26.193913905625422,
+              "relationshipExistsEstablished": false
+            }
+          ],
+          "medianOriginalRgbDifference": 4.055116501468253,
+          "normalizedGridExtent": [
+            112,
+            84
+          ],
+          "physicalObjectIdentityEstablished": false,
+          "regionRefinementDistinctiveMatches": 47,
+          "searchExhausted": false,
+          "secondOrdinal": 1,
+          "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23",
+          "smallChangedGridCellsOmitted": 132,
+          "translationSupportPatches": 78,
+          "uncomparedBorderGridCells": 1195
+        }
+      ],
+      "patchComparisonGrant": 2800000,
+      "schema": "asterion.control.original-temporal-visual-evidence/1",
+      "semanticWorldEventEstablished": false,
+      "sourceFrameCount": 2,
+      "sourceFrameHashes": [
+        "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+        "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+      ],
+      "state": "compared",
+      "temporalContinuity": {
+        "multiPairTrackCount": 0,
+        "physicalIdentityEstablished": false,
+        "schema": "asterion.control.temporal-visual-continuity-graph/1",
+        "semanticWorldEventEstablished": false,
+        "sourceLinks": [],
+        "trackCount": 8,
+        "tracks": [
+          {
+            "actualTimeOrSpeedEstablished": false,
+            "firstOrdinal": 0,
+            "lastOrdinal": 1,
+            "multiPairContinuitySupported": false,
+            "normalizedResidualDisplacement": [
+              0.11322054793159071,
+              0.19438101134361338
+            ],
+            "normalizedResidualPathLength": 0.22495081694649519,
+            "observedDirectionReversals": 0,
+            "physicalIdentityEstablished": false,
+            "segments": [
+              {
+                "afterBounds": [
+                  0.22321428571428573,
+                  0.09523809523809523,
+                  0.36607142857142855,
+                  0.2261904761904762
+                ],
+                "beforeBounds": [
+                  0.07142857142857142,
+                  0.011904761904761904,
+                  0.21428571428571427,
+                  0.11904761904761904
+                ],
+                "candidateIndex": 0,
+                "distinctivePatchCount": 2,
+                "firstOrdinal": 0,
+                "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+                "normalizedResidualMovement": [
+                  0.11322054793159071,
+                  0.19438101134361338
+                ],
+                "secondOrdinal": 1,
+                "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+              }
+            ],
+            "sourcePairCount": 1,
+            "trackIndex": 0
+          },
+          {
+            "actualTimeOrSpeedEstablished": false,
+            "firstOrdinal": 0,
+            "lastOrdinal": 1,
+            "multiPairContinuitySupported": false,
+            "normalizedResidualDisplacement": [
+              0.12754348680578415,
+              0.02297330716526803
+            ],
+            "normalizedResidualPathLength": 0.12959596393671752,
+            "observedDirectionReversals": 0,
+            "physicalIdentityEstablished": false,
+            "segments": [
+              {
+                "afterBounds": [
+                  0.20535714285714285,
+                  0.023809523809523808,
+                  0.42857142857142855,
+                  0.2261904761904762
+                ],
+                "beforeBounds": [
+                  0.05357142857142857,
+                  0.09523809523809523,
+                  0.26785714285714285,
+                  0.2976190476190476
+                ],
+                "candidateIndex": 1,
+                "distinctivePatchCount": 6,
+                "firstOrdinal": 0,
+                "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+                "normalizedResidualMovement": [
+                  0.12754348680578415,
+                  0.02297330716526803
+                ],
+                "secondOrdinal": 1,
+                "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+              }
+            ],
+            "sourcePairCount": 1,
+            "trackIndex": 1
+          },
+          {
+            "actualTimeOrSpeedEstablished": false,
+            "firstOrdinal": 0,
+            "lastOrdinal": 1,
+            "multiPairContinuitySupported": false,
+            "normalizedResidualDisplacement": [
+              -0.015139378607138907,
+              0.1620571427365535
+            ],
+            "normalizedResidualPathLength": 0.16276276692335373,
+            "observedDirectionReversals": 0,
+            "physicalIdentityEstablished": false,
+            "segments": [
+              {
+                "afterBounds": [
+                  0.5982142857142857,
+                  0.3333333333333333,
+                  0.8392857142857143,
+                  0.5357142857142857
+                ],
+                "beforeBounds": [
+                  0.5714285714285714,
+                  0.16666666666666666,
+                  0.8035714285714286,
+                  0.36904761904761907
+                ],
+                "candidateIndex": 2,
+                "distinctivePatchCount": 5,
+                "firstOrdinal": 0,
+                "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+                "normalizedResidualMovement": [
+                  -0.015139378607138907,
+                  0.1620571427365535
+                ],
+                "secondOrdinal": 1,
+                "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+              }
+            ],
+            "sourcePairCount": 1,
+            "trackIndex": 2
+          },
+          {
+            "actualTimeOrSpeedEstablished": false,
+            "firstOrdinal": 0,
+            "lastOrdinal": 1,
+            "multiPairContinuitySupported": false,
+            "normalizedResidualDisplacement": [
+              0.13063719898482387,
+              0.018592479295221093
+            ],
+            "normalizedResidualPathLength": 0.131953620810282,
+            "observedDirectionReversals": 0,
+            "physicalIdentityEstablished": false,
+            "segments": [
+              {
+                "afterBounds": [
+                  0.5,
+                  0.2976190476190476,
+                  0.6785714285714286,
+                  0.7023809523809523
+                ],
+                "beforeBounds": [
+                  0.36607142857142855,
+                  0.30952380952380953,
+                  0.5446428571428571,
+                  0.7023809523809523
+                ],
+                "candidateIndex": 3,
+                "distinctivePatchCount": 8,
+                "firstOrdinal": 0,
+                "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+                "normalizedResidualMovement": [
+                  0.13063719898482387,
+                  0.018592479295221093
+                ],
+                "secondOrdinal": 1,
+                "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+              }
+            ],
+            "sourcePairCount": 1,
+            "trackIndex": 3
+          },
+          {
+            "actualTimeOrSpeedEstablished": false,
+            "firstOrdinal": 0,
+            "lastOrdinal": 1,
+            "multiPairContinuitySupported": false,
+            "normalizedResidualDisplacement": [
+              -0.015307864631146076,
+              0.16182770992236936
+            ],
+            "normalizedResidualPathLength": 0.16255011048376442,
+            "observedDirectionReversals": 0,
+            "physicalIdentityEstablished": false,
+            "segments": [
+              {
+                "afterBounds": [
+                  0.03571428571428571,
+                  0.6785714285714286,
+                  0.45535714285714285,
+                  0.8928571428571429
+                ],
+                "beforeBounds": [
+                  0.07142857142857142,
+                  0.5595238095238095,
+                  0.4732142857142857,
+                  0.7857142857142857
+                ],
+                "candidateIndex": 4,
+                "distinctivePatchCount": 5,
+                "firstOrdinal": 0,
+                "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+                "normalizedResidualMovement": [
+                  -0.015307864631146076,
+                  0.16182770992236936
+                ],
+                "secondOrdinal": 1,
+                "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+              }
+            ],
+            "sourcePairCount": 1,
+            "trackIndex": 4
+          },
+          {
+            "actualTimeOrSpeedEstablished": false,
+            "firstOrdinal": 0,
+            "lastOrdinal": 1,
+            "multiPairContinuitySupported": false,
+            "normalizedResidualDisplacement": [
+              0.12822854345030218,
+              0.019537115223939732
+            ],
+            "normalizedResidualPathLength": 0.1297083583531128,
+            "observedDirectionReversals": 0,
+            "physicalIdentityEstablished": false,
+            "segments": [
+              {
+                "afterBounds": [
+                  0.5803571428571429,
+                  0.7857142857142857,
+                  0.7678571428571429,
+                  0.9404761904761905
+                ],
+                "beforeBounds": [
+                  0.4732142857142857,
+                  0.75,
+                  0.6517857142857143,
+                  0.9166666666666666
+                ],
+                "candidateIndex": 5,
+                "distinctivePatchCount": 3,
+                "firstOrdinal": 0,
+                "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+                "normalizedResidualMovement": [
+                  0.12822854345030218,
+                  0.019537115223939732
+                ],
+                "secondOrdinal": 1,
+                "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+              }
+            ],
+            "sourcePairCount": 1,
+            "trackIndex": 5
+          },
+          {
+            "actualTimeOrSpeedEstablished": false,
+            "firstOrdinal": 0,
+            "lastOrdinal": 1,
+            "multiPairContinuitySupported": false,
+            "normalizedResidualDisplacement": [
+              0.06247174387113432,
+              0.05493216372207004
+            ],
+            "normalizedResidualPathLength": 0.08318810848606258,
+            "observedDirectionReversals": 0,
+            "physicalIdentityEstablished": false,
+            "segments": [
+              {
+                "afterBounds": [
+                  0.2767857142857143,
+                  0.36904761904761907,
+                  0.4107142857142857,
+                  0.5238095238095238
+                ],
+                "beforeBounds": [
+                  0.20535714285714285,
+                  0.36904761904761907,
+                  0.3392857142857143,
+                  0.5238095238095238
+                ],
+                "candidateIndex": 6,
+                "distinctivePatchCount": 6,
+                "firstOrdinal": 0,
+                "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+                "normalizedResidualMovement": [
+                  0.06247174387113432,
+                  0.05493216372207004
+                ],
+                "secondOrdinal": 1,
+                "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+              }
+            ],
+            "sourcePairCount": 1,
+            "trackIndex": 6
+          },
+          {
+            "actualTimeOrSpeedEstablished": false,
+            "firstOrdinal": 0,
+            "lastOrdinal": 1,
+            "multiPairContinuitySupported": false,
+            "normalizedResidualDisplacement": [
+              -0.14371077014613778,
+              0.1426528627853241
+            ],
+            "normalizedResidualPathLength": 0.20249104848571592,
+            "observedDirectionReversals": 0,
+            "physicalIdentityEstablished": false,
+            "segments": [
+              {
+                "afterBounds": [
+                  0.08035714285714286,
+                  0.6547619047619048,
+                  0.33035714285714285,
+                  0.8690476190476191
+                ],
+                "beforeBounds": [
+                  0.23214285714285715,
+                  0.5476190476190477,
+                  0.4732142857142857,
+                  0.7619047619047619
+                ],
+                "candidateIndex": 7,
+                "distinctivePatchCount": 5,
+                "firstOrdinal": 0,
+                "firstRasterSha256": "3fa9f4a48157a03ef669b115bb4a2ed1e55a820a706d4053fff1364d999747f3",
+                "normalizedResidualMovement": [
+                  -0.14371077014613778,
+                  0.1426528627853241
+                ],
+                "secondOrdinal": 1,
+                "secondRasterSha256": "20708ebc8289fc5503ac4f31c87cf5c9e7acf0d174bd22c806a7a22fe405ea23"
+              }
+            ],
+            "sourcePairCount": 1,
+            "trackIndex": 7
+          }
+        ],
+        "unresolvedCompetingLinks": []
+      }
+    },
+    "passed": true
+  }
+}

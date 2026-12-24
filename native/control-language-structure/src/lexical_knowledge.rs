@@ -55,6 +55,11 @@ impl Bank{
     }
     fn lexical(&mut self,key:&str,cancel:&AtomicBool)->Result<Value>{Ok(self.shard("lexemes",key,cancel)?[key].clone())}
     fn concept(&mut self,key:&str,cancel:&AtomicBool)->Result<Value>{Ok(self.shard("synsets",key,cancel)?[key].clone())}
+    /// Exact original source concept by its current source identity. The
+    /// interlingual lexicon independently verifies its original shared ILI.
+    pub fn original_concept(&mut self,synset:&str,cancel:&AtomicBool)->Result<Option<Value>>{
+        let source=self.concept(synset,cancel)?;if source.is_null(){return Ok(None);}let file=source["sourceFile"].as_str().ok_or("E_INTEGRITY: original concept source file")?;Ok(Some(json!({"synset":synset,"originalSynset":source,"sourceRoot":SOURCE_ROOT,"originalSynsetFileSha256":manifest()?["sourceFiles"][file],"semanticMeaningEstablished":false})))
+    }
     /// Score possible senses by distinctive original definition/member
     /// words. The independently supplied examples never fit these weights.
     /// No contextual rank is represented as an established world fact.
@@ -150,6 +155,11 @@ pub fn minimum_verification_memory()->Result<u64>{
         row["decodedBytes"].as_u64().unwrap_or(u64::MAX).saturating_mul(8).saturating_add(row["bytes"].as_u64().unwrap_or(u64::MAX)).saturating_add(512<<10)).max().unwrap_or(0))
 }
 pub fn lookup(word:&str,pos:Option<&str>,context:&str,memory:u64,cancel:&AtomicBool)->Result<Value>{Bank::new(memory).lookup(word,pos,context,cancel)}
+/// Explicit host acquisition from exact original embedded source shards.
+/// Callers must reserve a source acquisition grant; ordinary lexical queries
+/// never inflate the complete English inventory.
+pub fn original_ili_inventory(memory:u64,cancel:&AtomicBool)->Result<Value>{if memory<384<<20{return Err("E_RESOURCE: original ILI source acquisition requires 384 MiB".into());}let parts=packed::PARTS.iter().map(|p|p.to_vec()).collect::<Vec<_>>();crate::interlingual_source_acquisition::english_ili_inventory(manifest()?,&parts,cancel)}
+
 
 #[cfg(test)]
 mod tests{

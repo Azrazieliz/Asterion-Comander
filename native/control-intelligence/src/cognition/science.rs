@@ -2,6 +2,9 @@
 //! Predictions never become observations. Model fit does not qualify competence.
 use super::continuation;
 #[path="science_exact_interval.rs"] mod science_exact_interval;
+#[path="science_certified_design.rs"] mod science_certified_design;
+#[path="science_table_acquisition.rs"] mod science_table_acquisition;
+#[path="science_posterior_calibration.rs"] mod science_posterior_calibration;
 #[path="science_discovery.rs"] mod science_discovery;
 #[path="science_derivative.rs"] mod science_derivative;
 #[path="science_exact_algebra.rs"] mod science_exact_algebra;
@@ -233,7 +236,7 @@ pub fn extend(q:&Value)->Result<Value,String>{
 }
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     match q["operation"].as_str().unwrap_or(""){
-        "cognition.science.exact_interval"=>science_exact_interval::prove(q,cancel),"cognition.science.inverse_design"=>science_inverse_design::construct(q,cancel),"cognition.science.retain_model"=>science_skill_candidate::retain(q,cancel),"cognition.science.discover"=>science_discovery::discover(q,cancel),"cognition.science.discover_dynamics"=>science_discovery::discover_dynamics(q,cancel),"cognition.science.differentiate"=>science_derivative::differentiate(q,cancel),"cognition.science.exact_algebra"=>science_exact_algebra::execute(q,cancel),"cognition.science.start"=>start(q),"cognition.science.resume"=>resume(q,cancel),"cognition.science.extend"=>extend(q),
+        "cognition.science.posterior_calibration"=>science_posterior_calibration::calibrate(q,cancel),"cognition.science.discover_table"=>science_table_acquisition::acquire(q,cancel),"cognition.science.certified_design"=>science_certified_design::design(q,cancel),"cognition.science.exact_interval"=>science_exact_interval::prove(q,cancel),"cognition.science.inverse_design"=>science_inverse_design::construct(q,cancel),"cognition.science.retain_model"=>science_skill_candidate::retain(q,cancel),"cognition.science.discover"=>science_discovery::discover(q,cancel),"cognition.science.discover_dynamics"=>science_discovery::discover_dynamics(q,cancel),"cognition.science.differentiate"=>science_derivative::differentiate(q,cancel),"cognition.science.exact_algebra"=>science_exact_algebra::execute(q,cancel),"cognition.science.start"=>start(q),"cognition.science.resume"=>resume(q,cancel),"cognition.science.extend"=>extend(q),
         "cognition.science.inspect"=>Ok(report(&open(&q["checkpoint"])?)),
         _=>Err("E_UNSUPPORTED: native scientific investigation".into()),
     }

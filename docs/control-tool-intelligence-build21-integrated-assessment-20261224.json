@@ -1,0 +1,42 @@
+{
+  "assessment": "Control native Build 21 integrated Office, autonomous research and durable two-source work",
+  "actualPinnedNativeKernelSha256": "54a060b3788da180b30f84d57c65a6af7428912c6ca3fe5df64babe9d4a38df1",
+  "rawReports": {
+    "office-observation-build21/office-observation-assessment.json": "2a768dab56312ce7bcc172886fc89f01b23a97ef373962098e65318a019e9642",
+    "office-original-deliverable-build21/assessment.json": "06ba9f992b338752c4ac2f667d741d4662892c349a871249a3abf9626b779cfa",
+    "native-source-discovery-build21-assessment.json": "f5ba7834163327103629c3f4b1bf955d76ff0f3f56d34c373672162058a00635",
+    "parallel-objective-durable-build21-assessment.json": "468634a56338faa2e4fb826bd92a3182a5aea605011b4c415a1fe2f2dee24645",
+    "public-research-durable-assessment.json": "cdb0893e0e82d130cc29c16ae9659974b3b928eda0fc5c3657679e0339ccb83f"
+  },
+  "actualCurrentWorkerFilesUsedWithB21": {
+    "asterion_remote/browser_crawler.py": "3dd2b9333cb03613db9c2667ceff183fbaf4df3199ae461a3bc2e9043ecc8c33",
+    "asterion_remote/intelligence_services.py": "32da89849ab9104885835917a2f45423cebedbf80b9b163595613a2341954540",
+    "asterion_remote/control_v2_routes.py": "645bbd490546dbcd02122ed20df4f85305391432b211965349378be6d324a6f6"
+  },
+  "workerScope": "Matched to this current worker by new integrated runs. Current scope marker separately qualified. No claim these are identical to the earlier focused B21 worker revision.",
+  "actualHostTestFiles": {
+    "tests/native_office_actual/verify_office_observation.py": "4abe9c5504817140ca5d7ed2adcb56d995ee8eba41d97daa03bbe5ccb138ef90",
+    "tests/native_office_actual/verify_original_office_deliverable.py": "2293b4d351cb829ab018d189ded44c5f259c0b40f08e46dcf32c622036d88856",
+    "tests/native_source_discovery_actual/verify_discovery.py": "ad590fe79b24d0c57153e2825d8c311be456f6c8043298209e287ce269ef4512",
+    "tests/native_parallel_objective_actual/verify_durable_supervisor.py": "c800db7806d7c69bd435647b04fb3be1f2b091b3d752d77b7d32c415635379c6",
+    "tests/native_parallel_objective_actual/ParallelObjectiveDurableHarness.java": "b5a7d365bb4473a9655a6e54232300de195672a58db89899e6415fb7bda7b941",
+    "tests/native_source_discovery_actual/verify_durable_research.py": "1e551d0944ffb2413d341883a286d74d26be022352e457cd8d1fd9106d8c9dde",
+    "tests/native_source_discovery_actual/PublicResearchDurableHarness.java": "9405a2cac6c253bbfb1111380c68af6e8f949d76af37e5a948290d998105cc62",
+    "tests/native_source_discovery_actual/research_worker_fixture.py": "923c6636ab0c68463de4835027715167d0f5d753b0a55c99906f8a83f3f16fc3"
+  },
+  "actualPassed": [
+    "Original sparse multi-region spreadsheets and slides read, original selected exact revision, unrelated archive parts unchanged, independently reopened.",
+    "Actual source-derived editable XLSX and PPTX, original cell and part lineage, ambiguous source withheld.",
+    "Original scoped discovery: 3 relevant same-origin pages; failed outside-origin redirect retained; cross-origin proposals not fetched; forged source anchor refused.",
+    "Pinned B21 supervisor itself derived two independent tasks from original objective; existing actual repo workers overlapped; encrypted records reopened.",
+    "Production later Java public research Work handler called actual pinned B21 kernel and paired service on controlled local transport. An encrypted pause/restart preserved committed source receipts and no original URL was reread; re-pairing revoked authority."
+  ],
+  "actualDistinctPublicSourceReads": 3,
+  "actualDurableResearchStatus": "blocked",
+  "actualParallelHandlerPeak": 2,
+  "parallelUnderlyingRepositoryObjectivesQualifiedComplete": false,
+  "publicInternetAccess": false,
+  "physicalAndroidExecution": false,
+  "independentSourceTruthEstablished": false,
+  "newAuthorityGranted": false
+}

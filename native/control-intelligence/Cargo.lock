@@ -253,6 +253,7 @@ version = "0.1.0"
 dependencies = [
  "asterion-store",
  "control-language-structure",
+ "control-source-compiler",
  "ed25519-dalek",
  "fs2",
  "getrandom 0.3.4",
@@ -278,6 +279,14 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "control-source-compiler"
+version = "0.1.0"
+dependencies = [
  "serde_json",
  "sha2",
 ]

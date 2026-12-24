@@ -937,6 +937,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::role_equivalence_teach(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::interlingual_class_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::scenario_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pattern_first(s)?{return Ok(());}
@@ -1087,7 +1088,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     "targetLanguage":s.meaning["targetLanguage"],"generalTranslationQualified":false,"worldFactsAsserted":false});
                 s.language=nonempty(&s.meaning,"targetLanguage")?;
                 s.pending=None;s.blocker=Value::Null;s.phase="done".into();
-            }else if dialogue::parallel_lexical_translation(s,grant,cancel)?{}else{reject(s,"translation-evidence",json!({"state":result["state"],"reason":result["suspension"],
+            }else if dialogue::parallel_lexical_translation(s,grant,cancel)?{}else if dialogue::interlingual_lexical_translation(s,grant,cancel)?{}else{reject(s,"translation-evidence",json!({"state":result["state"],"reason":result["suspension"],
                 "generalTranslationQualified":false}));}
         },
         "formal"=>{
@@ -1446,6 +1447,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "reason"=>{
             if !dialogue::taxonomy_prepare(s,grant,cancel)?{return Ok(());}
+            if !dialogue::interlingual_taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if matches!(s.meaning["act"].as_str(),Some("goal"|"query"|"count-query"|"alternative-query")){
                 let requested=atoms(&s.meaning)?;
                 if !evidence::project_image_relations(s,&requested,grant,cancel)?{return Ok(());}
@@ -1638,6 +1640,8 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         "answer"=>{
             if s.meaning["act"]=="goal-deliberation"{return dialogue::goal_deliberation_finish(s,grant,cancel);}
             if s.meaning["act"]=="judgment-comparison"{return dialogue::judgment_finish(s,grant,cancel);}
+            if dialogue::interlingual_source_query(s,grant,cancel)?{return Ok(());}
+            if dialogue::interlingual_class_conditional_query(s,grant,cancel)?{return Ok(());}
             if s.meaning["act"]=="concept-induction"{return dialogue::concept_induction_finish(s,grant,cancel);}
             if s.meaning["act"]=="pattern-discovery"{return dialogue::pattern_finish(s,grant,cancel);}
             if s.meaning["act"]=="topic-summary"{return dialogue::topic_finish(s,grant,cancel);}
@@ -1686,6 +1690,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     // observation for separate review, never authorize fetching.
                     finish_unanswered_context(s)?;
                 }else if dialogue::evidence_inquiry_needed(s){s.phase="investigate".into();s.blocker=Value::Null;
+                }else if let Some(reply)=dialogue::interlingual_class_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::foreign_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::role_equivalence_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=open_dialogue::scope_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
@@ -2127,7 +2132,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(candidate)=s.discourse.get("originalConstructionAcquisition"){body.entry("originalConstructionAcquisition").or_insert_with(||candidate.clone());}
         // Ordinary conversation must never erase the owned project or its
         // separately acquired source history when the immediate focus changes.
-        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning","nativeClassTaxonomy","activeSourceInvestigation","nativeConceptHypotheses","nativeCommunicationPreferences","nativeCommunicationStrategy","lastOwnerReportedState","lastOperationalSelfObservation"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
+        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning","nativeClassTaxonomy","activeSourceInvestigation","nativeConceptHypotheses","nativeCommunicationPreferences","nativeCommunicationStrategy","lastOwnerReportedState","lastOperationalSelfObservation","activeSourceGoalDeliberation"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
         if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
             body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
         }

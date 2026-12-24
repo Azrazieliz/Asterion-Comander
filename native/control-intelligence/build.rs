@@ -31,6 +31,9 @@ fn main() {
     println!("cargo:rustc-env=CONTROL_BUILD_DIRTY={dirty}");
     let mut paths=Vec::new();
     let language=root.join("native/control-language-structure");
+    let compiler=root.join("native/control-source-compiler");
+    collect_owned_inputs(&compiler.join("src"),&mut paths);
+    paths.push(compiler.join("Cargo.toml"));
     for owned in [&manifest,&language]{
         for directory in ["src","assets"]{collect_owned_inputs(&owned.join(directory),&mut paths);}
     }
@@ -50,6 +53,7 @@ fn main() {
         println!("cargo:rerun-if-changed={}",path.display());
     }
     // The directory watch detects newly added/removed modules as well.
+    println!("cargo:rerun-if-changed={}",compiler.join("src").display());
     for owned in [&manifest,&language]{for directory in ["src","assets"]{println!("cargo:rerun-if-changed={}",owned.join(directory).display());}}
     let input_hash=format!("{:x}",hasher.finalize());
     let pins=[("ASTERION_CONTROL_SOURCE_ROOT",root.to_string_lossy().to_string()),

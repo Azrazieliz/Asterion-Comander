@@ -1,0 +1,32 @@
+{
+  "androidApi": "37.2",
+  "androidExecuted": false,
+  "apkAssembled": false,
+  "compiledClasses": 994,
+  "compiledFlatMembers": 29,
+  "gitCommit": null,
+  "inputSha256": {
+    "aapt2-linux.jar": "f5bebd466ecf14d341fd465f2756a16d86052f29eb4532003d5ff7bcffd08de5",
+    "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+    "annotation.jar": "9aab326d9492800991854360ac248f493ce7f7c3183519309b78ace9e240f6f6",
+    "hev.aar": "1bbdf035cf1185bcff63a3c8396b4949cff8cf385023d3f4d16dff786902ad34",
+    "jtorctl.jar": "51bbed22de9fe0028095223ceeb4694d8731eda2fc01edee07b8c0c8a46681c3",
+    "kotlin-stdlib.jar": "9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a",
+    "tor.aar": "9ffd3a8dab490733e1b29c7966922a9078989cd4ee386201a57d6c39d1403ddc",
+    "tunnel.aar": "2b9c16db026496123e4db695d26d03d1958a201096c7c4c89b21077dc70f3119",
+    "webkit.aar": "001c836ea612e835991288a7a66877f25288e4cf5ec89729ee7ae066e3491a35"
+  },
+  "installed": false,
+  "javaCompiler": "javac 25.0.5.1",
+  "javaFiles": 264,
+  "javaRelease": 17,
+  "nativeFilesJava": 1,
+  "networkComponentCompiledClasses": 2,
+  "resourceCompiler": "Android Asset Packaging Tool (aapt) 2.20-15978811",
+  "resourceFiles": 29,
+  "schema": "asterion.control.android-source-compile/1",
+  "signed": false,
+  "sourceTreeSha256": "0d0344c4104d9877ecfa769e16b6ab40b18c814b14bd16dde174483fa036a0bb",
+  "wp09IntegrationManifestSha256": "c2a19727f16e3068c8d55a05a4f07e29b0ad29e3f9dd08e02ff93402abb81722",
+  "wp09JavaAdapters": 38
+}

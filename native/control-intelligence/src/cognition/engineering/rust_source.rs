@@ -122,6 +122,7 @@ pub(super) fn rewrite_json_macro(mac:&mut syn::Macro,visitor:&mut impl syn::visi
 }
 struct Compiler<'a>{
     imports:BTreeMap<String,BTreeSet<String>>,functions:BTreeMap<String,&'a ItemFn>,pending:BTreeSet<String>,ambiguous:BTreeSet<String>,
+    try_from_local_shadowed:bool,
     json_local_shadowed:bool,format_local_shadowed:bool,glob_imported:bool,value_local_shadowed:bool,boolean_local_shadowed:bool,numeric_local_shadowed:BTreeSet<String>,variant_local_shadowed:BTreeSet<String>,types:BTreeMap<String,Projection>,output:Option<Projection>,state_proofs:Vec<Value>,serial:u64,cancel:&'a AtomicBool,
 }
 impl<'a> Compiler<'a>{
@@ -442,6 +443,14 @@ impl<'a> Compiler<'a>{
             if result.payload()!=Some(payload)||matches!(&m.args[0],Expr::Lit(l)if matches!(l.lit,syn::Lit::Str(_))){return Err("E_UNSUPPORTED: direct Rust ok_or return requires exact payload and owned String error".into());}
             return Ok(tagged);
         }
+        if m.args.is_empty()&&m.turbofish.is_none()&&matches!(method.as_str(),"is_ok"|"is_err"){
+            if let Expr::Call(call)=m.receiver.as_ref(){if let Expr::Path(p)=call.func.as_ref(){if p.qself.is_none(){if let Some(target)=super::rust_primitive_conversion::target(&p.path){
+                let trait_shadow=self.imports.contains_key("TryFrom")&&!exact_import(&self.imports,"TryFrom","core::convert::TryFrom")&&!exact_import(&self.imports,"TryFrom","std::convert::TryFrom");
+                if self.glob_imported||self.try_from_local_shadowed||self.variant_local_shadowed.contains("TryFrom")||trait_shadow||self.numeric_local_shadowed.contains(&target)||self.imports.contains_key(&target)||call.args.len()!=1{return Err("E_SCOPE: original Rust primitive TryFrom ownership or exact arity unresolved".into());}
+                let Some(source)=self.expression_type(&call.args[0]).filter(|t|t.integer())else{return Err("E_UNSUPPORTED: original primitive TryFrom source argument requires exact declared integer projection".into());};
+                let argument=self.expr(&call.args[0],env,depth+1)?;let local=self.fresh_native()?;return super::rust_primitive_conversion::predicate(argument,&format!("{source:?}"),&target,&local,method=="is_err");
+            }}}}
+        }
         if m.args.is_empty(){if let Some(ty)=self.expression_type(&m.receiver){let kind=match method.as_str(){"is_ok" if ty.result_sum()=>Some("Ok"),"is_err" if ty.result_sum()=>Some("Err"),"is_some" if ty.option_sum()=>Some("Some"),"is_none" if ty.option_sum()=>Some("None"),_=>None};if let Some(kind)=kind{return Ok(native_equal(variant_tag(self.expr(&m.receiver,env,depth+1)?),constant(json!(kind))));}}}
         let Some(option)=self.option_expr(&m.receiver,env,depth+1)?else{return Err("E_UNSUPPORTED: Rust method outside exact native JSON/Option source profile".into());};
         if m.args.is_empty(){match method.as_str(){"is_some"=>return Ok(option_present(option.program)),"is_none"=>return Ok(json!({"op":"not","value":option_present(option.program)})),_=>{}}}
@@ -686,7 +695,7 @@ fn source_compiler<'a>(file:&'a syn::File,cancel:&'a AtomicBool)->Result<Compile
     let mut imports=BTreeMap::new();let mut functions=BTreeMap::new();let mut ambiguous=BTreeSet::new();let mut json_local_shadowed=false;let mut format_local_shadowed=false;let mut glob_imported=false;let mut value_local_shadowed=false;let mut boolean_local_shadowed=false;let mut numeric_local_shadowed=BTreeSet::new();let mut variant_local_shadowed=BTreeSet::new();
     for item in &file.items{
         let owned=match item{Item::Type(x)=>Some(&x.ident),Item::Struct(x)=>Some(&x.ident),Item::Enum(x)=>Some(&x.ident),Item::Const(x)=>Some(&x.ident),Item::Static(x)=>Some(&x.ident),Item::Mod(x)=>Some(&x.ident),Item::Fn(x)=>Some(&x.sig.ident),_=>None};
-        if let Some(id)=owned{if ["Result","Option","Ok","Err","Some","None","String","BTreeMap","BTreeSet","Vec","std","core"].contains(&id.to_string().as_str()){variant_local_shadowed.insert(id.to_string());}}
+        if let Some(id)=owned{if ["Result","Option","Ok","Err","Some","None","String","BTreeMap","BTreeSet","Vec","std","core","TryFrom"].contains(&id.to_string().as_str()){variant_local_shadowed.insert(id.to_string());}if Projection::from_suffix(&id.to_string()).is_some(){numeric_local_shadowed.insert(id.to_string());}}
         match item{
         Item::Use(u)=>{glob_imported|=use_has_glob(&u.tree);uses(&u.tree,"",&mut imports);},
         Item::Fn(f)=>{if functions.insert(f.sig.ident.to_string(),f).is_some(){ambiguous.insert(f.sig.ident.to_string());}},
@@ -701,7 +710,7 @@ fn source_compiler<'a>(file:&'a syn::File,cancel:&'a AtomicBool)->Result<Compile
         _=>{}
     }}
     if imports.contains_key("serde_json")&&!exact_import(&imports,"serde_json","serde_json"){return Err("E_SCOPE: aliased serde_json module requires independent source linkage".into());}
-    Ok(Compiler{imports,functions,pending:BTreeSet::new(),ambiguous,json_local_shadowed,format_local_shadowed,glob_imported,value_local_shadowed,boolean_local_shadowed,numeric_local_shadowed,variant_local_shadowed,types:BTreeMap::new(),output:None,state_proofs:vec![],serial:0,cancel})
+    Ok(Compiler{imports,functions,pending:BTreeSet::new(),ambiguous,try_from_local_shadowed:super::rust_primitive_conversion::locally_shadowed(file),json_local_shadowed,format_local_shadowed,glob_imported,value_local_shadowed,boolean_local_shadowed,numeric_local_shadowed,variant_local_shadowed,types:BTreeMap::new(),output:None,state_proofs:vec![],serial:0,cancel})
  }
 fn original_value_declaration(compiler:&Compiler<'_>,function:&ItemFn)->Option<Value>{
     let names=compiler.signature(function).ok()?;let typed=compiler.parameter_types(function);if names.len()!=typed.len(){return None;}

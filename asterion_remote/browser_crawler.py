@@ -145,6 +145,9 @@ class _Extract(HTMLParser):
         self.published: str | None = None
         self._title = False
         self._skip = 0
+        self._text_extent = 0
+        self._anchor: dict | None = None
+        self._anchor_start: int | None = None
 
     def handle_starttag(self, tag, attrs):
         attrs = {key: value or "" for key, value in attrs}
@@ -158,10 +161,14 @@ class _Extract(HTMLParser):
         if tag == "meta" and attrs.get("property", "").lower() in (
                 "article:published_time", "article:modified_time"):
             self.published = self.published or attrs.get("content")
+        if tag == "a":
+            self._finish_anchor()
         if tag == "a" and len(self.links) < 60 and attrs.get("href"):
             url = urljoin(self.origin, attrs["href"])
             if urlsplit(url).scheme in ("http", "https"):
-                self.links.append({"url": url, "label": (attrs.get("title") or "")[:120]})
+                self._anchor = {"url": url, "label": (attrs.get("title") or "")[:120]}
+                self._anchor_start = None
+                self.links.append(self._anchor)
         if tag in ("img", "video", "audio", "source") and len(self.media) < 50:
             raw = attrs.get("src") or attrs.get("data-src")
             if raw:
@@ -177,6 +184,15 @@ class _Extract(HTMLParser):
             return
         if tag == "title":
             self._title = False
+        if tag == "a":
+            self._finish_anchor()
+
+    def _finish_anchor(self):
+        if self._anchor is not None and self._anchor_start is not None:
+            self._anchor["anchorStart"] = self._anchor_start
+            self._anchor["anchorEnd"] = self._text_extent
+        self._anchor = None
+        self._anchor_start = None
 
     def handle_data(self, data):
         if self._skip:
@@ -187,7 +203,26 @@ class _Extract(HTMLParser):
         if self._title:
             self.title.append(val)
         else:
+            start = self._text_extent + (1 if self.words else 0)
+            if self._anchor is not None and self._anchor_start is None:
+                self._anchor_start = start
             self.words.append(val)
+            self._text_extent = start + len(val)
+
+    def observed_links(self, bounded_text: str):
+        self._finish_anchor()
+        # Offsets are Unicode scalar positions in the exact captured normalized
+        # text, not the original HTML byte offsets. Unobserved truncated text
+        # must never be treated as an original anchor witness.
+        result = []
+        for original in self.links:
+            row = dict(original)
+            a = row.pop("anchorStart", None); b = row.pop("anchorEnd", None)
+            if a is not None and b is not None and 0 <= a < b <= len(bounded_text):
+                row.update(anchorText=bounded_text[a:b], anchorStart=a, anchorEnd=b,
+                           anchorBasis="normalized-captured-text-unicode-positions")
+            result.append(row)
+        return result
 
 
 def _robots(url: str) -> str:
@@ -205,12 +240,24 @@ def _robots(url: str) -> str:
     return "allowed"
 
 
-def capture_public(url: str, text_limit: int = 20_000) -> dict:
+def canonical_origin(url: str) -> str:
+    try:
+        p = urlsplit(url)
+        if p.scheme.lower() != "https" or not p.hostname or p.username or p.password or p.port not in (None, 443):
+            raise ValueError("unsupported origin")
+        return "https://" + ("[" + p.hostname.lower() + "]" if ":" in p.hostname else p.hostname.lower())
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid exact HTTPS origin") from exc
+
+
+def capture_public(url: str, text_limit: int = 20_000, *, same_origin: str | None = None) -> dict:
     """Bounded public HTTP capture. Does NOT execute JavaScript or submit forms."""
     original = url
     visited: set[str] = set()
     redirects = 0
     for _ in range(5):
+        if same_origin is not None and canonical_origin(url) != same_origin:
+            raise HTTPException(403, "Source redirect leaves exact authorized crawler origin")
         validated_public_https(url)
         parts = urlsplit(url)
         url = urlunsplit((parts.scheme.lower(), parts.netloc, parts.path or "/", parts.query, ""))
@@ -262,11 +309,11 @@ def capture_public(url: str, text_limit: int = 20_000) -> dict:
             "javascript_required_suspected": bool("<script" in decoded.lower() and len(text) < 120),
             "title": title,
             "text": text,
-            "links": extraction.links,
+            "links": extraction.observed_links(text),
             "media": extraction.media,
             "published_claim": extraction.published,
             "content_sha256": hashlib.sha256(fetched.content).hexdigest(),
-            "extraction_method": "htmlparser_visible_text_v1",
+            "extraction_method": "htmlparser_visible_text_and_anchor_witness_v2",
             "extraction_limit": "static HTML text approximation; CSS visibility not evaluated",
             "identity_authenticated": False,
             "provenance": "observed_http_content_not_verified_truth",

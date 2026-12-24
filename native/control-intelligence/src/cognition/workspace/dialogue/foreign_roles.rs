@@ -163,6 +163,7 @@ fn render(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Opt
  candidates.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
  Ok(candidates.into_iter().next().map(|(_,text,replay)|json!({"text":text,"realizer":"native-corpus-multilingual-role-replay/1","meaning":{"act":"assert","atoms":[atom]},"sourceSurfaceEvidence":replay,"exactSemanticReplay":true,"externalModel":false})))
 }
+pub(super) fn render_original_atom(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{render(s,atom,grant,cancel)}
 pub(super) fn reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{
  if !matches!(s.language.as_str(),"fr"|"de")||s.meaning["composition"]!=SCHEMA||s.answers["closureComplete"]!=true{return Ok(None);}
  let status=s.answers["status"].as_str().unwrap_or("");let german=s.language=="de";

@@ -81,7 +81,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
 }
 fn pin(q:&Value)->Result<String,String>{
  let mut identity=json!({"snapshot":required(q,"snapshot")?,"probeObjective":required(q,"probeObjective")?});
- for key in ["diagnoseOnly","targetedObjectiveProbes","includeRepositoryAuthoredEvidence","observeSourceBehavior","sourceDerivedStructuralProbes"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}
+ for key in ["diagnoseOnly","targetedObjectiveProbes","includeRepositoryAuthoredEvidence","observeSourceBehavior","sourceDerivedStructuralProbes","repairFromOriginalAuthoredEvidence"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}
  if let Some(index)=q.get("index"){identity["indexDigest"]=json!(digest("control.source.autodiscovered-repair.reused-index",index)?);}
  digest("control.source.autodiscovered-repair.input",&identity)
 }
@@ -140,7 +140,7 @@ fn prepare_bounds(s:&mut Value,objective:&str,diagnostic:bool,broad:bool)->Resul
 fn discovery(s:&Value)->Value{json!({"sourceIndexDigest":s["indexDigest"],"indexedSourceUnits":s["indexedSourceUnits"],"sourceManifestEntries":s["sourceManifestEntries"],"unresolvedSourceUnits":s["unresolvedSourceUnits"],"retiredDeepIndexUnits":s["retiredDeepIndexUnits"],"compactDeclarationDiscovery":true,"globalCallGraphRetainedForDiscovery":s["sourceImpactInvestigation"].is_object(),"sourceImpactInvestigation":s["sourceImpactInvestigation"],"strictRoleDominancePreservesAllEqualOrBetterCandidates":true,"admittedTypedEntries":s["candidateCount"],"unadmittedFunctionDeclarations":s["unsupported"],"evaluatedEntryCandidates":s["evaluated"],"selectedEntries":s["selected"],"ambiguousSourceSpans":s["ambiguity"],"linkedReturnShapeRoleTieBreaks":s["linkedReturnShapeRoleTieBreaks"],"explicitObservationSymbolMentions":s["explicitObservationSymbolMentions"],"ownerSuppliedEntryPoints":false,"independentSourceEvaluationEstablished":false})}
 fn finish(s:&Value,reason:&str)->Result<Value,String>{Ok(json!({"schema":"asterion.control.source-autodiscovered-repair/1","state":"source-entry-discovery-unresolved","complete":true,"objectiveComplete":false,"reason":reason,"entryDiscovery":discovery(s),"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
- let broad=q["observeSourceBehavior"]==true;if broad&&q["diagnoseOnly"]!=true{return Err("E_SCOPE: broad source behavior observation is read-only".into());}let id=pin(q)?;let objective=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_SOURCE: original natural-language objective")?;
+ let read_only_broad=q["observeSourceBehavior"]==true;let authored=q["repairFromOriginalAuthoredEvidence"]==true;if read_only_broad&&q["diagnoseOnly"]!=true||authored&&(read_only_broad||q["diagnoseOnly"]==true){return Err("E_SCOPE: read-only broad source observation and authored-source repair have distinct authority".into());}let broad=read_only_broad||authored;let id=pin(q)?;let objective=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_SOURCE: original natural-language objective")?;
  if q.get("entries").is_some(){return Err("E_SCOPE: original source discovery expects no owner entry point descriptors".into());}
  let mut s=if let Some(cp)=q.get("checkpoint"){
   let st=&cp["state"];if cp["digest"]!=digest("control.source.autodiscovered-repair.cursor",st)?||st["inputDigest"]!=id||st["schema"]!="asterion.control.source-autodiscovered-repair-cursor/1"{return Err("E_REVISION: original source discovery cursor changed".into())}st.clone()
@@ -292,8 +292,8 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
      let entries=rows.iter().filter(|r|r["status"]=="source-behavior-role-candidate"&&Some(pair(&r["sourceBehaviorRoleScore"]))==best).map(|r|r["entry"].clone()).collect::<Vec<_>>();
      if entries.len()!=1{ambiguous.push(json!({"explicitSymbolMention":group,"candidateEntries":entries}));}else{selected.extend(entries);}
     }
-    if !ambiguous.is_empty()||selected.is_empty(){s["ambiguity"]=json!(ambiguous);return finish(&s,"Broad read-only observation could not uniquely bind every original source role.");}
-    s["selected"]=json!(selected);s["candidates"]=Value::Null;s["phase"]=json!("diagnose");return suspended(&s,Value::Null);
+    if !ambiguous.is_empty()||selected.is_empty(){s["ambiguity"]=json!(ambiguous);return finish(&s,"Natural source role selection could not uniquely bind every original source role.");}
+    s["selected"]=json!(selected);s["candidates"]=Value::Null;s["phase"]=json!(if authored{"repair"}else{"diagnose"});return suspended(&s,Value::Null);
    }
    let mut spans=BTreeMap::<String,Vec<(usize,(u64,u64,u64))>>::new();
    for (i,row) in s["evaluated"].as_array().unwrap().iter().enumerate(){for rule in row["contracts"].as_array().into_iter().flatten(){
@@ -363,6 +363,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
         st["phase"]=="probe"&&(st["child"].is_null()||st["child"]["state"]["phase"]=="link")||
         matches!(st["phase"].as_str(),Some("fit"|"selection"|"final"))&&st["candidateProgram"].is_null();
     let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":local_grant});
+    if authored{child["repairFromOriginalAuthoredEvidence"]=json!(true);}
     if !s["child"].is_null(){child["checkpoint"]=s["child"].clone();}
     let mut result=repository_objective_repair::run(&child,c)?;
     if result["complete"]==true{

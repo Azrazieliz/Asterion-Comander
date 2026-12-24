@@ -85,6 +85,7 @@ fn source_case(file:&Value,function:&Value,statement:&Value,entry:&Value,input:V
 }
 pub(super) fn discover(snapshot:&Value,entry:&Value,binding:&Value,memory:u64,c:&AtomicBool)->Result<(Vec<Value>,Value),String>{
  if entry["language"]=="rust"{return super::repository_rust_authored_evidence::discover(snapshot,entry,binding,memory,c);}
+ if entry["language"]=="typescript"{return super::repository_typescript_authored_evidence::discover(snapshot,entry,binding,memory,c);}
  if entry["language"]!="python"{return Ok((vec![],json!({"state":"source-authored-profile-not-supported-for-language"})));}
  let Some(module)=entry["module"].as_str()else{return Ok((vec![],json!({"state":"original-target-module-unavailable"})));};let Some(symbol)=entry["symbol"].as_str()else{return Ok((vec![],json!({"state":"original-target-symbol-unavailable"})));};
  let mut results=vec![];let signature=&binding["signature"];let mut source_files=0usize;let mut parsed_files=0usize;let mut tests_seen=0usize;let mut admitted_tests=0usize;
@@ -140,7 +141,14 @@ pub(super) fn discover(snapshot:&Value,entry:&Value,binding:&Value,memory:u64,c:
  let report=json!({"state":"original-source-literal-evidence-extracted","testSourceFilesSeen":source_files,"syntacticallyParsedTestSourceFiles":parsed_files,"sourceParseUnavailable":source_files.saturating_sub(parsed_files),"testFunctionsSeen":tests_seen,"strictStaticTargetTestProfilesAdmitted":admitted_tests,"otherTestFunctionsNotQualified":tests_seen.saturating_sub(admitted_tests),"originalLiteralAssertionRows":results.len(),"completeOriginalTestSuiteCoverageEstablished":false,"actualOriginalHostTestExecutedByNativeInference":false});
  Ok((results,report))
 }
+fn typescript_strict_equal(actual:&Value,expected:&Value,deep:bool)->Option<bool>{match(actual,expected){
+ (Value::Number(a),Value::Number(b))=>Some(a.as_f64()?.to_bits()==b.as_f64()?.to_bits()),
+ (Value::Array(a),Value::Array(b)) if deep=>{if a.len()!=b.len(){return Some(false)}for (x,y)in a.iter().zip(b){if !typescript_strict_equal(x,y,deep)?{return Some(false)}}Some(true)},
+ (Value::Object(a),Value::Object(b)) if deep=>{if a.len()!=b.len()||a.keys().ne(b.keys()){return Some(false)}for (key,x)in a{if !typescript_strict_equal(x,&b[key],deep)?{return Some(false)}}Some(true)},
+ (Value::Array(_),_)|(Value::Object(_),_)|(_,Value::Array(_))|(_,Value::Object(_)) if !deep=>None,
+ _=>Some(actual==expected),}}
 fn represented_equal(actual:&Value,expected:&Value,op:&str)->Option<bool>{
+ if matches!(op,"TypeScriptStrict"|"TypeScriptDeepStrict"){return typescript_strict_equal(actual,expected,op=="TypeScriptDeepStrict");}
  if op=="Is"||op=="RustExact"{return Some(actual==expected);}
  if actual==expected{return Some(true);}
  // Python numeric equality is broader than JSON lexical equality. Rather

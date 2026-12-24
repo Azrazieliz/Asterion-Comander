@@ -1,0 +1,59 @@
+{
+  "schema": "asterion.control.independently-observed-own-architecture-integration/1",
+  "kernelBuild": "B21",
+  "kernelSha256": "54a060b3788da180b30f84d57c65a6af7428912c6ca3fe5df64babe9d4a38df1",
+  "originalReviewedSnapshotRevision": "actual-owned-source:a9cc8bccfe4da6764baef4f795be96fd0c800d03b3a4de7f4544425340ffde80",
+  "nativeConstructionReceiptSha256": "82b56c23642f279c6ace866b928e2fa0811062877207aa75eaa992dacf7090e4",
+  "exactNativeProposedPrivateModulePath": "src/control_share_d3c77a5d43c9.rs",
+  "nativeDiscoveredOriginalPrivateRoots": [
+    {
+      "language": "rust",
+      "path": "src/cognition/engineering/transfer_behavior_regions.rs",
+      "symbol": "scalar"
+    },
+    {
+      "language": "rust",
+      "path": "src/cognition/engineering/transfer_value_regions.rs",
+      "symbol": "scalar"
+    }
+  ],
+  "callerSuppliedRootSymbols": false,
+  "callerSuppliedTargetExpression": false,
+  "actualSourceBytesRemoved": 50,
+  "actualIndependentNativeSourceReplayCases": 512,
+  "actualIndependentOriginalAndRevisedRustcCases": 912,
+  "actualRustcComparedAgainstNativeEvaluations": 512,
+  "actualNativeRustcSemanticMismatches": 0,
+  "actualCoreRefactoringAppliedToIntegrationSource": true,
+  "exactWorkingTreePreimageAndPostimagePins": [
+    {
+      "path": "src/cognition/engineering/transfer_behavior_regions.rs",
+      "beforeSha256": "b60c02abe6846a041c5480d87a9e84a78bd98842248d52602d399a68b16d2c6e",
+      "afterSha256": "fb8664ca8996fd1d8c72d367be89eb06fb10512c51076b00fe5318102c446e26"
+    },
+    {
+      "path": "src/cognition/engineering/transfer_value_regions.rs",
+      "beforeSha256": "0cd4653923c8ea2163f53176b0deb7227f0e1b15528aaf11ec607e6ce6a6fdf4",
+      "afterSha256": "2feb07033d8803d086639959e145fc6af39c965b5a19b22a33d0af94a5ac8916"
+    },
+    {
+      "path": "src/lib.rs",
+      "beforeSha256": "0703d395f67b953010ed6c4ccf8a9c9a03c9a35cb115e14fb2b9b92821afa09b",
+      "afterSha256": "31ad0d65f507201eb8981f798718282d76baaaa278565b93f8d46afe55150809"
+    },
+    {
+      "path": "src/control_share_d3c77a5d43c9.rs",
+      "beforeSha256": null,
+      "afterSha256": "e58b563e05ff82c21c53661e8ba2c95531ae5ebbdb864cdf93fd6315ddcc7a84"
+    }
+  ],
+  "reversePatch": "patches/control-native-own-source-root-build21-reverse.patch",
+  "exactReversePatchSha256": "2eb6e0e5c4b51244c822aebeaa52db90ca112bc552a43bcaea6bd99dea01dfc3",
+  "nativeWhatItDid": "Found repetition across independently entered private functions without supplied symbols, invented and named a crate-private source module, emitted the new declaration and exact edits to both actual Control input validation components and the crate root, independently re-linked and replayed each original/revised entered root.",
+  "developmentWhatItDid": "Provided the general source discovery, compiler, constructive abstraction and proof machinery, pinned the reviewed source snapshot, wrote the independent compiler comparator, and applied precisely the verified native bytes to the authorized integration tree.",
+  "provenanceLimit": "Reviewed source scope, two owned pure Rust root declarations and inspected inputs. Not arbitrary repository redesign or production deployment.",
+  "wholeSuccessorKernelCompiledWithThisCandidate": false,
+  "activationAuthorized": false,
+  "productionActivation": false,
+  "phoneInstalled": false
+}

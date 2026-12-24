@@ -11,8 +11,26 @@ use syn::{spanned::Spanned,visit::{self,Visit},visit_mut::{self,VisitMut},Item,I
 #[derive(Default)]
 struct Metadata{
     imports:BTreeMap<String,BTreeSet<String>>,functions:BTreeMap<String,usize>,ambiguous:BTreeSet<String>,external_modules:BTreeSet<String>,
-    shadow_json:bool,shadow_format:bool,glob_imported:bool,shadow_value:bool,variant_shadows:BTreeSet<String>,
+    shadow_json:bool,shadow_format:bool,glob_imported:bool,shadow_value:bool,variant_shadows:BTreeSet<String>,try_from_local_shadowed:bool,
 }
+// A source-only module linker cannot infer an active Cargo configuration.
+// Admit only explicit feature names declared by a hashed original Cargo.toml,
+// in a standard src-root crate, and only the simple cfg(feature="...") form.
+// A subsequent actual compiler still establishes the complete build context.
+fn build_features(snapshot:&Value,root:&str)->Result<(BTreeSet<String>,Value),String>{
+ let Some(context)=snapshot.get("rustBuildContext")else{return Ok((BTreeSet::new(),Value::Null));};let directory=root.rsplit_once('/').ok_or("E_SCOPE: original Rust crate root path")?.0;let prefix=if directory=="src"{""}else{directory.strip_suffix("/src").ok_or("E_UNSUPPORTED: explicit Cargo feature proof requires a standard source-root layout")?};let expected=if prefix.is_empty(){"Cargo.toml".to_owned()}else{format!("{prefix}/Cargo.toml")};if context["manifestPath"]!=expected||context["edition"]!="2021"{return Err("E_EVIDENCE: exact original Cargo feature manifest and admitted edition context required".into());}
+ let mut matches=snapshot["files"].as_array().into_iter().flatten().filter(|r|r["path"]==expected);let row=matches.next().ok_or("E_SCOPE: original Cargo feature manifest bytes absent")?;let source=row["source"].as_str().ok_or("E_SCOPE: exact Cargo feature manifest text")?;let sha=raw_digest(source);if matches.next().is_some()||context["manifestSha256"]!=sha||row.get("sha256").is_some()&&row["sha256"]!=sha{return Err("E_INTEGRITY: original Cargo feature manifest identity changed".into());}
+ if source.contains("\"\"\"")||source.contains("'''"){return Err("E_UNSUPPORTED: explicit Cargo feature proof does not admit multiline manifest strings".into());}
+ let mut declared=BTreeSet::new();let mut edition=false;let mut feature_section=false;let mut section="";for line in source.lines(){let t=line.trim();if t.starts_with('#')||t.is_empty(){continue;}if t.starts_with('[')&&t.ends_with(']'){section=t;if section=="[features]"{if feature_section{return Err("E_SCOPE: duplicate original Cargo feature section".into());}feature_section=true;}continue;}
+  let Some((raw_key,value))=t.split_once('=')else{if section=="[features]"{return Err("E_UNSUPPORTED: explicit Cargo feature proof requires inline declared feature arrays".into());}continue;};let key=raw_key.trim();let key=if key.starts_with('"')&&key.ends_with('"')&&key.len()>=2{&key[1..key.len()-1]}else if key.starts_with('\'')&&key.ends_with('\'')&&key.len()>=2{&key[1..key.len()-1]}else{key};let value=value.trim().split('#').next().unwrap_or("").trim();
+  if section=="[package]"&&key=="edition"{if edition||!matches!(value,"\"2021\""|"'2021'"){return Err("E_SCOPE: unsupported or duplicate original Cargo source edition declaration".into());}edition=true;}
+  if section=="[features]"{if key.is_empty()||!key.bytes().all(|c|c.is_ascii_alphanumeric()||matches!(c,b'-'|b'_'|b'.'))||!value.starts_with('[')||!value.ends_with(']'){return Err("E_UNSUPPORTED: exact inline Cargo feature declaration syntax".into());}let inner=&value[1..value.len()-1];for item in inner.split(','){let item=item.trim();if item.is_empty(){continue;}if item.len()<2||!((item.starts_with('"')&&item.ends_with('"'))||(item.starts_with('\'')&&item.ends_with('\'')))||!item[1..item.len()-1].bytes().all(|c|c.is_ascii_alphanumeric()||matches!(c,b'-'|b'_'|b'.'|b':'|b'/'|b'?'|b'+')){return Err("E_UNSUPPORTED: original Cargo feature array string syntax".into());}}
+   if !declared.insert(key.to_owned()){return Err("E_SCOPE: duplicate declared original Cargo feature name".into());}
+  }
+ }
+ let active=context["activeFeatures"].as_array().filter(|v|v.len()<=64).ok_or("E_SCOPE: explicit original Cargo active feature set")?;let mut names=BTreeSet::new();for name in active{let name=name.as_str().ok_or("E_SCOPE: original Cargo active feature name")?;if !declared.contains(name)||!names.insert(name.to_owned()){return Err("E_EVIDENCE: selected Rust feature is not uniquely declared in exact original manifest".into());}}if !edition{return Err("E_EVIDENCE: exact original Cargo edition declaration does not establish selected source build context".into());}Ok((names,json!({"manifestPath":expected,"manifestSha256":sha,"edition":"2021","activeFeatures":active,"explicitFeatureSelection":true,"actualCompilerConfigurationNotEstablishedBySourceLinker":true})))
+}
+fn cfg_admitted(a:&syn::Attribute,include_tests:bool,features:&BTreeSet<String>)->bool{if !a.path().is_ident("cfg"){return false;}if include_tests&&a.parse_args::<syn::Ident>().is_ok_and(|id|id=="test"){return true;}let Ok(syn::Meta::NameValue(m))=a.parse_args::<syn::Meta>()else{return false;};if !m.path.is_ident("feature"){return false;}let syn::Expr::Lit(l)=m.value else{return false;};let syn::Lit::Str(name)=l.lit else{return false;};features.contains(&name.value())}
 struct Unit<'a>{path:String,source:&'a str,file:OnceCell<Result<syn::File,String>>,meta:OnceCell<Result<Metadata,String>>}
 impl<'a> Unit<'a>{
     fn file(&self,memory:&Cell<u64>,cancel:&AtomicBool)->Result<&syn::File,String>{
@@ -21,20 +39,20 @@ impl<'a> Unit<'a>{
             memory.set(memory.get().saturating_sub(charge));syn::parse_file(self.source).map_err(|e|format!("E_SOURCE: Rust module {} syntax: {e}",self.path))
         }).as_ref().map_err(Clone::clone)
     }
-    fn meta(&self,memory:&Cell<u64>,cancel:&AtomicBool,include_tests:bool)->Result<&Metadata,String>{
+    fn meta(&self,memory:&Cell<u64>,cancel:&AtomicBool,include_tests:bool,features:&BTreeSet<String>,explicit_features:bool)->Result<&Metadata,String>{
         self.meta.get_or_init(||{let file=self.file(memory,cancel)?;let mut result=Metadata::default();
-            let mut module_declarations=BTreeMap::<String,usize>::new();
+            result.try_from_local_shadowed=super::rust_primitive_conversion::locally_shadowed(file);let mut module_declarations=BTreeMap::<String,usize>::new();
             for item in &file.items{if let Item::Mod(m)=item{*module_declarations.entry(m.ident.to_string()).or_default()+=1;}}
             for (index,item) in file.items.iter().enumerate(){
                 let id=match item{Item::Type(x)=>Some(&x.ident),Item::Struct(x)=>Some(&x.ident),Item::Enum(x)=>Some(&x.ident),Item::Const(x)=>Some(&x.ident),Item::Static(x)=>Some(&x.ident),Item::Mod(x)=>Some(&x.ident),Item::Fn(x)=>Some(&x.sig.ident),_=>None};
-                if let Some(id)=id{if ["Ok","Err","Some","None","Result","Option","String","BTreeMap","BTreeSet","std","core"].contains(&id.to_string().as_str()){result.variant_shadows.insert(id.to_string());}}
+                if let Some(id)=id{if ["Ok","Err","Some","None","Result","Option","String","BTreeMap","BTreeSet","std","core","i64","u64","i32","u32","usize","TryFrom"].contains(&id.to_string().as_str()){result.variant_shadows.insert(id.to_string());}}
                 match item{
                 Item::Use(u)=>{result.glob_imported|=rust_source::use_has_glob(&u.tree);rust_source::uses(&u.tree,"",&mut result.imports);},
-                Item::Fn(f)=>{let name=f.sig.ident.to_string();if result.functions.insert(name.clone(),index).is_some(){result.ambiguous.insert(name);}},
+                Item::Fn(f)if !explicit_features||f.attrs.iter().filter(|a|a.path().is_ident("cfg")).all(|a|cfg_admitted(a,include_tests,features))=>{let name=f.sig.ident.to_string();if result.functions.insert(name.clone(),index).is_some(){result.ambiguous.insert(name);}},
                 Item::Mod(m) if m.ident=="serde_json"=>return Err("E_SCOPE: local module shadows Rust JSON ownership".into()),
                 Item::Mod(m) if m.content.is_none()&&module_declarations.get(&m.ident.to_string())==Some(&1)&&m.attrs.iter().all(|a|
                     ["doc","allow","warn","deny","forbid"].contains(&rust_source::path(a.path()).as_str())||
-                    include_tests&&a.path().is_ident("cfg")&&a.parse_args::<syn::Ident>().is_ok_and(|id|id=="test"))=>{result.external_modules.insert(m.ident.to_string());},
+                    cfg_admitted(a,include_tests,features))=>{result.external_modules.insert(m.ident.to_string());},
                 Item::Macro(m) if m.ident.as_ref().is_some_and(|id|id=="json")=>result.shadow_json=true,
                 Item::Macro(m) if m.ident.as_ref().is_some_and(|id|id=="format")=>result.shadow_format=true,
                 Item::Type(t) if t.ident=="Value"=>result.shadow_value=true,Item::Struct(t) if t.ident=="Value"=>result.shadow_value=true,Item::Enum(t) if t.ident=="Value"=>result.shadow_value=true,
@@ -46,7 +64,7 @@ impl<'a> Unit<'a>{
     }
 }
 struct Link<'a>{units:BTreeMap<String,Unit<'a>>,memory:Cell<u64>,cancel:&'a AtomicBool,verified:RefCell<BTreeSet<String>>,
-    pending:BTreeSet<(String,String)>,routes:Vec<Value>,include_tests:bool}
+    pending:BTreeSet<(String,String)>,routes:Vec<Value>,include_tests:bool,active_features:BTreeSet<String>,feature_context:Value}
 fn qualified(module:&str,symbol:&str)->String{format!("_asterion_rust_{}_{}",&raw_digest(module)[..20],symbol.strip_prefix("r#").unwrap_or(symbol))}
 impl<'a> Link<'a>{
     fn unit(&self,module:&str)->Result<&Unit<'a>,String>{
@@ -55,12 +73,12 @@ impl<'a> Link<'a>{
         if !self.verified.borrow().contains(module){
             if module!="crate"{
                 let (parent,child)=module.rsplit_once("::").ok_or("E_SCOPE: Rust module ancestry")?;
-                let owner=self.unit(parent)?;if !owner.meta(&self.memory,self.cancel,self.include_tests)?.external_modules.contains(child){return Err(format!("E_DEPENDENCY: Rust module {module} lacks a source-proven unambiguous external mod declaration"));}
+                let owner=self.unit(parent)?;if !owner.meta(&self.memory,self.cancel,self.include_tests,&self.active_features,self.feature_context.is_object())?.external_modules.contains(child){return Err(format!("E_DEPENDENCY: Rust module {module} lacks a source-proven unambiguous external mod declaration"));}
             }
             self.verified.borrow_mut().insert(module.into());
         }Ok(unit)
     }
-    fn metadata(&self,module:&str)->Result<&Metadata,String>{self.unit(module)?.meta(&self.memory,self.cancel,self.include_tests)}
+    fn metadata(&self,module:&str)->Result<&Metadata,String>{self.unit(module)?.meta(&self.memory,self.cancel,self.include_tests,&self.active_features,self.feature_context.is_object())}
     fn function(&self,module:&str,symbol:&str)->Result<&ItemFn,String>{
         let unit=self.unit(module)?;let meta=unit.meta(&self.memory,self.cancel,self.include_tests)?;
         if meta.ambiguous.contains(symbol){return Err("E_SCOPE: Rust conditional or duplicate function definition".into());}
@@ -114,6 +132,12 @@ impl VisitMut for Rewrite<'_,'_>{
         let original=rust_source::path(&p.path);
         if rust_source::standard_variant(&p.path).is_some(){
             if let Some(exact)=self.normalize_variant(&p.path){p.path=exact;visit_mut::visit_expr_call_mut(self,node);return;}
+        }
+        if let Some(target)=super::rust_primitive_conversion::target(&p.path){
+            let exact=self.link.metadata(&self.module).is_ok_and(|m|!m.glob_imported&&!m.try_from_local_shadowed&&!m.variant_shadows.contains(&target)&&!m.variant_shadows.contains("TryFrom")&&!m.imports.contains_key(&target)&&(!m.imports.contains_key("TryFrom")||rust_source::exact_import(&m.imports,"TryFrom","std::convert::TryFrom")||rust_source::exact_import(&m.imports,"TryFrom","core::convert::TryFrom")));
+            let mut ancestor=self.module.as_str();let mut original_prelude=true;while let Some((parent,_))=ancestor.rsplit_once("::"){if !self.link.metadata(parent).is_ok_and(|m|!m.try_from_local_shadowed){original_prelude=false;break;}ancestor=parent;}
+            if !exact||!original_prelude{self.error=Some("E_SCOPE: original primitive TryFrom source ownership unresolved".into());return;}
+            p.path=syn::parse_str(&format!("::core::primitive::{target}::try_from")).unwrap();visit_mut::visit_expr_call_mut(self,node);return;
         }
         for collection in ["BTreeMap","BTreeSet"]{
             let qualified=format!("std::collections::{collection}::new");let bare=format!("{collection}::new");
@@ -212,7 +236,8 @@ fn layout<'a>(snapshot:&'a Value,path:&str,memory:u64,cancel:&'a AtomicBool,incl
         if units.insert(module,Unit{path:unit_path.into(),source,file:OnceCell::new(),meta:OnceCell::new()}).is_some(){return Err("E_SCOPE: duplicate original Rust module file paths".into());}
     }
     let module=entry_module.ok_or("E_DEPENDENCY: selected Rust source has no standard module identity")?;
-    let link=Link{units,memory:Cell::new(memory),cancel,verified:RefCell::new(BTreeSet::new()),pending:BTreeSet::new(),routes:vec![],include_tests};
+    let (active_features,feature_context)=build_features(snapshot,&root)?;
+    let link=Link{units,memory:Cell::new(memory),cancel,verified:RefCell::new(BTreeSet::new()),pending:BTreeSet::new(),routes:vec![],include_tests,active_features,feature_context};
     Ok((root,module,link))
 }
 /// Static original call ownership for test contracts. The explicit test-only
@@ -253,6 +278,6 @@ pub(super) fn import(snapshot:&Value,path:&str,symbol:&str,memory:u64,cancel:&At
     let imported=rust_source::import(&json!({"source":joined,"sourcePath":"<exact-rust-linked-closure>","entry":qualified(&module,symbol),"grant":{"memoryBytes":link.memory.get()}}),cancel)?;
     let mut binding=imported["binding"].clone();for (key,value) in original_binding.as_object().ok_or("E_INVARIANT: original Rust entry mapping")?{binding[key]=value.clone();}
     let closure=link.units.iter().filter(|(_,unit)|unit.file.get().is_some()).map(|(module,unit)|json!({"module":module,"path":unit.path,"sourceSha256":raw_digest(unit.source)})).collect::<Vec<_>>();
-    Ok(json!({"state":"linked","program":imported["program"],"binding":binding,"semantics":imported["semantics"],"sourceClosure":closure,"resolvedSymbols":symbols,"dependencyRoutes":link.routes,
-        "crateRoot":root,"parserAuthority":"native static Rust module declarations, explicit import linkage and original-source syntax; no Rust compiler or macro expansion"}))
+    let mut result=json!({"state":"linked","program":imported["program"],"binding":binding,"semantics":imported["semantics"],"sourceClosure":closure,"resolvedSymbols":symbols,"dependencyRoutes":link.routes,
+        "crateRoot":root,"parserAuthority":"native static Rust module declarations, explicit import linkage and original-source syntax; no Rust compiler or macro expansion"});if link.feature_context.is_object(){result["actualExplicitRustBuildContext"]=link.feature_context;result["parserAuthority"]=json!("native static Rust module declarations, explicit selected original Cargo feature gates, import linkage and original-source syntax; no Rust compiler or macro expansion");}Ok(result)
 }

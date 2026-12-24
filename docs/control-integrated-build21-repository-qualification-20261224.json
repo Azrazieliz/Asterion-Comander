@@ -1,0 +1,176 @@
+{
+  "schema": "asterion.control.integrated-b21-repository-qualification/1",
+  "actualNativeKernelSha256": "54a060b3788da180b30f84d57c65a6af7428912c6ca3fe5df64babe9d4a38df1",
+  "actualNativeKernelBytes": 497795480,
+  "hostOnly": true,
+  "nativeKernelCodeFrozenBeforePostB21CppTemplateSource": true,
+  "ownerSuppliedEntryInputsOutputsForSourceDiscovery": false,
+  "manuallyDeveloped": "General source/declaration import, candidate repair search, separately authored qualification fixtures and independent host drivers. Qualification fixtures are not newly found defects in a user\u2019s unfamiliar project.",
+  "actualRoles": "Native Control selects supported entries, emits or evaluates source-derived cases and, in the designated repair tasks, locates contradictions and selects/relinks isolated source repairs. GCC, G++, or Node execute original and eligible revised source separately; those independent engines are not native semantic inference.",
+  "suites": {
+    "typescript_repository_authored_actual": {
+      "testPath": "tests/typescript_repository_authored_actual/verify.py",
+      "testSourceSha256": "9a47f2b8a88d803783036e70556d707cda9318651e175b5f57694bc15c9f5157",
+      "inputOrigin": "developer-authored 3-source TypeScript original assertion evidence and repair qualification fixture",
+      "state": "executed-passed",
+      "actualAssessment": {
+        "schema": "asterion.control.actual-typescript-original-authored-assertion-evidence/1",
+        "originalSourceCount": 3,
+        "nativeNoOwnerEntryInputsOutputs": true,
+        "originalRepositoryAuthoredStaticAssertions": 4,
+        "originalAuthoredContradictions": 2,
+        "originalAuthoredPreservedMatches": 2,
+        "originalDynamicTestAbstained": true,
+        "actualIndependentNodeOriginalTestsExecuted": true,
+        "actualNativeTestSourceExecuted": false,
+        "originalAuthoredOnlyNativeRepair": true,
+        "actualCandidateOriginalHostTestsPassed": 5,
+        "nativeMandatoryAuthoredCasesPassed": 4,
+        "nativeObservedUntestedBehaviorChanges": 10,
+        "independentOriginalHostOnlyQualification": true,
+        "originalSnapshotModified": false,
+        "publicationAuthorized": false
+      }
+    },
+    "c_family_repository_actual": {
+      "testPath": "tests/c_family_repository_actual/verify.py",
+      "testSourceSha256": "287cafa97d8ab19d997526fe668c5a2167f75d50fec67930adf13375f8a87681",
+      "inputOrigin": "developer-authored C and C++ separate seven-source qualification fixtures",
+      "state": "executed-passed",
+      "actualAssessment": {
+        "schema": "asterion.control.actual-c-family-typed-repository-source/1",
+        "languageAssessments": [
+          {
+            "language": "c",
+            "originalSourceCount": 7,
+            "sourceClosure": [
+              {
+                "language": "c",
+                "path": "src/aggregate.c",
+                "sourceSha256": "8444cd974b1a769c1825255db70adc28c996a38d71218ffc5ba60e26b5ca3e33"
+              },
+              {
+                "language": "c",
+                "path": "src/model.h",
+                "sourceSha256": "c7dafed425989bb6dd43832a22716df89660a18c83520066c49826023e737003"
+              },
+              {
+                "language": "c",
+                "path": "src/policy.c",
+                "sourceSha256": "590daed028db4b93cd6218368e07a0032c5f59ff2662265dbad8da760f4d68f3"
+              },
+              {
+                "language": "c",
+                "path": "src/weight.c",
+                "sourceSha256": "ef4e13be390309265cbb82925450102955da31e08088f8b134cb487ff7977594"
+              }
+            ],
+            "nativeNoOwnerEntryDiscovery": true,
+            "nativeNoOwnerEntryBehaviorObserved": true,
+            "nativeGeneratedActualCompiledHostInputs": 39,
+            "independentActualCompiledHostInputs": 24,
+            "nativeDiscoveryTransitions": 7,
+            "nativeOriginalFiniteLoopProofs": [
+              {
+                "inductionLocal": "i",
+                "initialAndBoundComparedBeforeRange": true,
+                "loopBoundUnchangedByBody": true,
+                "originalLoopCarriesOnlyOwnedLocalState": true,
+                "originalMutableLocals": [
+                  "count",
+                  "sum"
+                ],
+                "originalStrictLessThanBound": true,
+                "originalUnitIncrement": true,
+                "sourcePath": "src/aggregate.c"
+              }
+            ],
+            "actualHostCompilerVersion": "gcc (Debian 14.2.0-19) 14.2.0",
+            "actualHostCompilerExecuted": true,
+            "nativeSourceScopeIncludesOriginalHeader": true,
+            "actualFixedArrayProjectionVerified": true,
+            "actualUnsignedWrapBoundaryCompared": true,
+            "nativeAutonomousOriginalPolicySourceCorrection": true,
+            "nativeRepairTransitions": 20,
+            "actualCandidateCompiledConnectedWorkflows": 24,
+            "generalCOrCppQualified": false
+          },
+          {
+            "language": "cpp",
+            "originalSourceCount": 7,
+            "sourceClosure": [
+              {
+                "language": "cpp",
+                "path": "src/aggregate.cpp",
+                "sourceSha256": "c7b9386ba2b09b11c93a80934f710cec3bd4f6cfc09ac02bc9e995c0344b6043"
+              },
+              {
+                "language": "cpp",
+                "path": "src/model.hpp",
+                "sourceSha256": "15b5302852fef740a5df5430fd09c7d1940686a7ce6093bff10fde488d21ead8"
+              },
+              {
+                "language": "cpp",
+                "path": "src/policy.cpp",
+                "sourceSha256": "1e155cdda11ebdf81f1911d16634b7aa2674741a24bf5c75e005a98c5144d48d"
+              },
+              {
+                "language": "cpp",
+                "path": "src/weight.cpp",
+                "sourceSha256": "aeb690c6f895114672181617aafbf859987bd9ad7487e0c5d9af4219f57f76c1"
+              }
+            ],
+            "nativeNoOwnerEntryDiscovery": true,
+            "nativeNoOwnerEntryBehaviorObserved": true,
+            "nativeGeneratedActualCompiledHostInputs": 39,
+            "independentActualCompiledHostInputs": 24,
+            "nativeDiscoveryTransitions": 7,
+            "nativeOriginalFiniteLoopProofs": [
+              {
+                "inductionLocal": "i",
+                "initialAndBoundComparedBeforeRange": true,
+                "loopBoundUnchangedByBody": true,
+                "originalLoopCarriesOnlyOwnedLocalState": true,
+                "originalMutableLocals": [
+                  "count",
+                  "sum"
+                ],
+                "originalStrictLessThanBound": true,
+                "originalUnitIncrement": true,
+                "sourcePath": "src/aggregate.cpp"
+              }
+            ],
+            "actualHostCompilerVersion": "g++ (Debian 14.2.0-19) 14.2.0",
+            "actualHostCompilerExecuted": true,
+            "nativeSourceScopeIncludesOriginalHeader": true,
+            "actualFixedArrayProjectionVerified": true,
+            "actualUnsignedWrapBoundaryCompared": true,
+            "nativeAutonomousOriginalPolicySourceCorrection": true,
+            "nativeRepairTransitions": 20,
+            "actualCandidateCompiledConnectedWorkflows": 24,
+            "generalCOrCppQualified": false
+          }
+        ],
+        "originalSnapshotModified": false,
+        "publicationAuthorized": false
+      }
+    },
+    "typescript_repository_local_state_actual": {
+      "testPath": "tests/typescript_repository_local_state_actual/verify.py",
+      "testSourceSha256": "c61a2c222f81b07b1d844f57bfc8f675204d115e76b6b4853826fa1c153b92dd",
+      "inputOrigin": "developer-authored nested local state TypeScript qualification fixture",
+      "state": "not-yet-qualified",
+      "actualAssessment": null
+    },
+    "typescript_repository_loop_control_actual": {
+      "testPath": "tests/typescript_repository_loop_control_actual/verify.py",
+      "testSourceSha256": "859de8939070aac23c327452753bce06d281d1171a68b758a404cb87a1cecc67",
+      "inputOrigin": "developer-authored nested early exit TypeScript qualification fixture",
+      "state": "not-yet-qualified",
+      "actualAssessment": null
+    }
+  },
+  "androidVerified": false,
+  "generalRepositoryEngineeringQualified": false,
+  "postB21OriginalCppContextPackEvidenceIncluded": false
+}

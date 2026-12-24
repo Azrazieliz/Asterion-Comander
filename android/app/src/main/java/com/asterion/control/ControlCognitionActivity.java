@@ -1867,12 +1867,14 @@ public final class ControlCognitionActivity extends Activity {
         JSONObject world=state.optJSONObject("world");if(world!=null&&world.length()>0){LinearLayout c=card("Observed environment","Facts, observations and inferences remain distinguishable in the persistent world representation.");gap(c,10);c.addView(button("Inspect observations",()->showResult("Observed environment",world)));card(c);}
         JSONArray evolution=state.optJSONArray("evolution");if(evolution!=null&&evolution.length()>0){LinearLayout c=card("Evolution history",evolution.length()+" recorded candidate events");gap(c,10);c.addView(button("Review candidate evidence",()->showResult("Evolution history",evolution)));card(c);}
     }
+    private ControlParallelObjectivePanel parallelObjectivePanel;
+    private void parallelObjective(){if(parallelObjectivePanel==null)parallelObjectivePanel=new ControlParallelObjectivePanel(this,reads,()->alive&&started,this::showNotice,runtime);parallelObjectivePanel.open(memoryProject);}
     private ControlArtifactLabPanel artifactLabPanel;
     private void artifactLab(){if(artifactLabPanel==null)artifactLabPanel=new ControlArtifactLabPanel(this,reads,()->alive&&started,this::showNotice,runtime);artifactLabPanel.open();}
     private void newWork(){
         if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
-        String[] choices={"Import and index repository folder","Index retained repository sources","Understand source structure","Reason from facts and rules","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Solve a system of equations","Learn from annotated language corpora","Acquire Japanese lexeme readings","Invent a mechanism from an objective","Invent an interactive interface","Inspect paired binary artifact","Advanced typed task"};
-        new AlertDialog.Builder(this).setTitle("Specialized tools").setItems(choices,(d,item)->{switch(item){case 0:pickRepositoryFolder();break;case 1:repositoryTask();break;case 2:sourceTask();break;case 3:deductionTask();break;case 4:constructMechanism();break;case 5:importSource();break;case 6:inspectImplementation(0);break;case 7:linearTask();break;case 8:corpusTask(false);break;case 9:corpusTask(true);break;case 10:inventMechanismTask();break;case 11:inventInterfaceTask();break;case 12:artifactLab();break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+        String[] choices={"Import and index repository folder","Index retained repository sources","Understand source structure","Reason from facts and rules","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Solve a system of equations","Learn from annotated language corpora","Acquire Japanese lexeme readings","Invent a mechanism from an objective","Invent an interactive interface","Inspect paired binary artifact","Parallel repository objectives","Advanced typed task"};
+        new AlertDialog.Builder(this).setTitle("Specialized tools").setItems(choices,(d,item)->{switch(item){case 0:pickRepositoryFolder();break;case 1:repositoryTask();break;case 2:sourceTask();break;case 3:deductionTask();break;case 4:constructMechanism();break;case 5:importSource();break;case 6:inspectImplementation(0);break;case 7:linearTask();break;case 8:corpusTask(false);break;case 9:corpusTask(true);break;case 10:inventMechanismTask();break;case 11:inventInterfaceTask();break;case 12:artifactLab();break;case 13:parallelObjective();break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
     }
     private record RepositoryChoice(String id,String project,String name,String sha,String revision){}
     private void trialLanguageModel(String taskId,String revision){
@@ -2894,9 +2896,12 @@ public final class ControlCognitionActivity extends Activity {
         if(sheet!=null&&value instanceof JSONObject result&&sourceDraftChanges(result)!=null){
             if("asterion.control.repository-assembly/1".equals(result.opt("schema")))addAction(row,"Index isolated draft",()->indexAssessedDraft(result,sheet));
             addAction(row,"Export source file",()->chooseDraftSource(result,sheet));
-            if("asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&"objective-derived-isolated-repair-proposed".equals(result.opt("state"))&&
+            if("asterion.control.objective-source-repair/1".equals(result.opt("schema"))&&("objective-derived-isolated-repair-proposed".equals(result.opt("state"))||ControlRepositoryAcquisition.authoredNeedsEvidenceQualification(result))&&
                 Boolean.FALSE.equals(result.opt("ownerSuppliedEntryPoints")))addAction(row,"Export qualification bundle",()->exportNativeQualification(result,sheet));
         }
+        if(sheet!=null&&value instanceof JSONObject authored&&"asterion.control.original-source-behavior-probes/1".equals(authored.opt("schema"))&&
+            "source-probes-observed".equals(authored.opt("state"))&&Boolean.FALSE.equals(authored.opt("ownerSuppliedEntryPoints"))&&authored.optInt("repositoryAuthoredEvidenceContradictions",0)>0)
+            addAction(row,"Prepare correction from original tests",()->prepareAuthoredSourceRepair(authored,sheet));
         actions.addView(row);content.addView(actions);
         gap(content,12);TextView result=text(preview,15,DesignSystem.TEXT,false);
         result.setTextIsSelectable(true);content.addView(result);
@@ -3131,6 +3136,16 @@ StringBuilder digest=new StringBuilder(64);
                 }).show();
         }catch(Exception unavailable){showNotice("The exact assessed source draft is no longer available.");}
     }
+    private void prepareAuthoredSourceRepair(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);if(selected==null)throw new SecurityException("Original source evidence withdrawn");
+            WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))throw new SecurityException("Original source evidence changed");
+            new AlertDialog.Builder(this).setTitle("Prepare isolated source correction?").setMessage("Use the original repository-authored test expectations to construct and assess an isolated candidate. Behavior not covered by those assertions remains unqualified. Original files, host execution and publication are unaffected.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Prepare correction",(d,w)->{if(!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state)){showNotice("The original source evidence changed.");return;}
+                    perform(()->new JSONObject().put("id",runtime.submitRepositoryAuthoredRepair(owner.id(),owner.exactResultDigest())),r->{select("Work");toast("Original-test source correction queued");refresh();});}).show();
+        }catch(Exception unavailable){showNotice("The exact original test evidence is no longer available.");}
+    }
     private void exportNativeQualification(JSONObject result,WorkEvidence sheet){
         if(pendingExport!=null||!alive||!started||!evidenceDialogs.containsValue(sheet))return;
         try{
@@ -3141,7 +3156,7 @@ StringBuilder digest=new StringBuilder(64);
             java.util.TreeSet<String> changed=new java.util.TreeSet<>();
             for(int i=0;i<edits.length();i++)changed.add(edits.getJSONObject(i).getString("path"));
             JSONObject row=owner.work().row(state),request=row==null?null:row.optJSONObject("request");
-            LinearLayout content=form();content.addView(text("Export all replacement files and the original source pins together for independent host testing. No execution, repository change or publication is authorized by this export.",14,DesignSystem.MUTED,false));
+            LinearLayout content=form();String explanation="Export all replacement files and the original source pins together for independent host testing. No execution, repository change or publication is authorized by this export.";if(ControlRepositoryAcquisition.authoredNeedsEvidenceQualification(result))explanation+=" All original authored assertions passed native replay; "+result.getJSONObject("detail").getInt("unresolvedDownstreamBehaviorChanges")+" other observed behavior changes remain unqualified.";content.addView(text(explanation,14,DesignSystem.MUTED,false));
             EditText baseline=editor("Exact original Git commit",false),profile=editor("Existing reviewed host qualification profile",false);
             if(request!=null&&request.optString("repositoryRevision").matches("[a-f0-9]{40}"))baseline.setText(request.getString("repositoryRevision"));
             content.addView(baseline);content.addView(profile);content.addView(text("Changed source files:\n"+String.join("\n",changed),13,DesignSystem.MUTED,false));

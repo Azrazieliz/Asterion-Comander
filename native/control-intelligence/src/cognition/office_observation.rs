@@ -4,6 +4,8 @@ use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::
 #[path="office_observation/xml.rs"]mod xml;
 #[path="office_observation/revision_objective.rs"]mod revision_objective;
 #[path="office_observation/analysis.rs"]mod analysis;
+#[path="office_observation/table_regions.rs"]mod table_regions;
+#[path="office_observation/report.rs"]mod report;
 use xml::{Tree,local};
 const SHEET:&str="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const PRESENTATION:&str="http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -56,7 +58,11 @@ fn by_id(rels:&BTreeMap<String,Relation>,id:&str,kind:&str)->Result<String,Strin
 fn rel_id<'a>(tree:&'a Tree,index:usize)->Result<&'a str,String>{
  for(name,value)in &tree.nodes[index].attrs{if let Some((prefix,local))=name.split_once(':'){if local!="id"{continue;}let k=format!("xmlns:{prefix}");let mut at=Some(index);while let Some(n)=at{if let Some(ns)=tree.attr(n,&k){if ns==OFFICE_REL{return Ok(value);}break;}at=tree.nodes[n].parent;}}}Err(fail("missing Office relationship id"))
 }
-fn string_runs(tree:&Tree,index:usize)->String{tree.desc(index,"t").iter().map(|i|tree.nodes[*i].text.as_str()).collect::<String>()}
+fn string_runs(tree:&Tree,index:usize)->String{
+ // Main string text only: phonetic reading ruby is a separate original
+ // presentation layer, not literal cell content.
+ let mut text=String::new();for i in &tree.nodes[index].children{match local(&tree.nodes[*i].name){"t"=>text.push_str(&tree.nodes[*i].text),"r"=>{if let Some(n)=tree.child(*i,"t"){text.push_str(&tree.nodes[n].text);}},_=>{}}}text
+}
 fn cell_value(tree:&Tree,index:usize,shared:&[String])->Result<Value,String>{
  let t=tree.attr(index,"t").unwrap_or("n");let raw=tree.child(index,"v").map(|i|tree.nodes[i].text.clone());let formula=tree.child(index,"f").map(|i|tree.nodes[i].text.clone());let(kind,value)=match t{
  "inlineStr"=>("text",json!(tree.child(index,"is").map(|i|string_runs(tree,i)).unwrap_or_default())),
@@ -80,8 +86,8 @@ fn presentation(p:&Package,main:&str,deep:bool)->Result<Value,String>{
  let book=part_tree(p,main,PRESENTATION,"presentation")?;let rels=relations(p,main)?;let mut slides=vec![];
  for index in book.desc(book.root,"sldId"){if book.namespace(index)!=Some(PRESENTATION){continue;}let id=book.attr(index,"id").ok_or_else(||fail("slide identity required"))?;let path=by_id(&rels,rel_id(&book,index)?,"slide")?;let t=part_tree(p,&path,PRESENTATION,"sld")?;let mut shapes=vec![];let mut ids=BTreeSet::new();
  for i in t.desc(t.root,"sp"){if t.namespace(i)!=Some(PRESENTATION){continue;}let meta=t.first(i,"cNvPr").ok_or_else(||fail("slide shape identity required"))?;let sid=t.attr(meta,"id").ok_or_else(||fail("slide shape id"))?;if !ids.insert(sid){return Err(fail("duplicate shape id on slide"));}
- let runs=t.desc(i,"t");let text=runs.iter().map(|n|t.nodes[*n].text.as_str()).collect::<Vec<_>>().join("\n");let geometry=t.first(i,"xfrm").map(|n|{let a=t.child(n,"off");let b=t.child(n,"ext");json!({"x":a.and_then(|n|t.attr(n,"x")),"y":a.and_then(|n|t.attr(n,"y")),"width":b.and_then(|n|t.attr(n,"cx")),"height":b.and_then(|n|t.attr(n,"cy"))})});
- let mut v=json!({"shapeId":sid,"name":t.attr(meta,"name"),"text":text,"textRuns":runs.len(),"geometryEmu":geometry});if deep{v["xmlTextNodes"]=json!(runs);}shapes.push(v);}
+ let runs=t.desc(i,"t");let paragraphs=t.desc(i,"p").into_iter().map(|p|{let mut text=String::new();for child in &t.nodes[p].children{match local(&t.nodes[*child].name){"r"|"fld"=>{if let Some(n)=t.child(*child,"t"){text.push_str(&t.nodes[n].text);}},"br"=>text.push('\n'),_=>{}}}text}).collect::<Vec<_>>();let text=if paragraphs.is_empty(){runs.iter().map(|n|t.nodes[*n].text.as_str()).collect::<String>()}else{paragraphs.join("\n")};let geometry=t.first(i,"xfrm").map(|n|{let a=t.child(n,"off");let b=t.child(n,"ext");json!({"x":a.and_then(|n|t.attr(n,"x")),"y":a.and_then(|n|t.attr(n,"y")),"width":b.and_then(|n|t.attr(n,"cx")),"height":b.and_then(|n|t.attr(n,"cy"))})});
+ let mut v=json!({"shapeId":sid,"name":t.attr(meta,"name"),"text":text,"paragraphs":paragraphs,"textRuns":runs.len(),"geometryEmu":geometry});if deep{v["xmlTextNodes"]=json!(runs);}shapes.push(v);}
  slides.push(json!({"slideId":id,"part":path,"partSha256":hash(p.get(&path).ok_or_else(||fail("slide missing"))?),"shapes":shapes}));}
  Ok(json!({"kind":"presentation","slides":slides,"renderedAppearanceEstablished":false,"animationOrMediaExecuted":false}))
 }
@@ -94,6 +100,7 @@ pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if q["operation"]=="cognition.integration.office.observe"{return Ok(json!({"schema":"asterion.control.conventional-office-observation/1","state":"observed","originalSource":original_source,"originalSha256":sha,"mime":mime,"actualPartCount":package.len(),"model":before,"externalRetrievalPerformed":false,"externalEffectsAuthorized":false,"fullPackageInterpretationEstablished":false}));}
  if q["operation"]=="cognition.integration.office.plan"{return revision_objective::plan(q,&before);}
  if q["operation"]=="cognition.integration.office.analyze"{return analysis::answer(q,&before,memory,cancel);}
+ if q["operation"]=="cognition.integration.office.report"{return report::build(q,&before,memory,&mut budget,cancel);}
  if q["operation"]!="cognition.integration.office.revise"{return Err(fail("unknown Office operation"));}
  if !q["reviewedPlan"].is_null(){let actual=revision_objective::plan(q,&before)?;if actual["state"]!="review-required"||actual!=q["reviewedPlan"]||actual["body"]["edits"]!=q["edits"]{return Err(fail("exact original owner-reviewed revision plan changed"));}}
  revise(q,cancel,&mut budget,&mut package,before,mime)

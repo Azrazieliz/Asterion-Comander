@@ -1356,6 +1356,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     public final class Execution{
         private final String id;private final long attempt;
         private boolean invoked,advanced,nativeQuantumSaved,nativeYield,pauseWithdrawn;
+        private volatile long handlerEnteredNanos=Long.MIN_VALUE,handlerReturnedNanos=Long.MIN_VALUE;
         private final Set<String> deletions=new HashSet<>();
         private Execution(String id,long attempt){this.id=id;this.attempt=attempt;}
         public String taskId(){return id;}public long attempt(){return attempt;}
@@ -1728,12 +1729,33 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         else if("suspend".equals(requested))task.put("status","paused").put("reason","host_suspended");
         else task.put("status","queued").put("reason",cognitive?"cognitive_checkpointed":"reasoning_checkpointed");
     }
+    /** Actual overlapping handler invocation intervals for two exact
+     * independent owner-admitted bundle lanes, retained in the existing
+     * encrypted task records. Scheduler capacity and lock decisions unchanged.
+     * CPU simultaneity or independent competence is not inferred. */
+    private void recordParallelInvocationWitnesses(JSONObject task,Execution execution,long observedAt)throws Exception{
+        JSONObject request=task.getJSONObject("request");String bundle=request.optString("parallelBundleDigest"),lane=request.optString("parallelLaneId"),scope=request.optString("parallelSourceSnapshotDigest");
+        if(!Boolean.TRUE.equals(request.opt("parallelBundleOwnerAdmitted"))||!pin(bundle)||!pin(scope)||lane.isBlank()||execution.handlerEnteredNanos==Long.MIN_VALUE||execution.handlerReturnedNanos==Long.MIN_VALUE)return;
+        for(var entry:active.entrySet()){Execution peer=entry.getValue();if(peer==execution||peer.handlerEnteredNanos==Long.MIN_VALUE)continue;JSONObject other=tasks.get(entry.getKey());if(other==null||other.optBoolean("deletionPending",false))continue;JSONObject otherRequest=other.getJSONObject("request");String otherLane=otherRequest.optString("parallelLaneId"),otherScope=otherRequest.optString("parallelSourceSnapshotDigest");
+            if(!Boolean.TRUE.equals(otherRequest.opt("parallelBundleOwnerAdmitted"))||!bundle.equals(otherRequest.opt("parallelBundleDigest"))||lane.equals(otherLane)||otherLane.isBlank()||scope.equals(otherScope)||!pin(otherScope)||!request.optString("project").equals(otherRequest.optString("project")))continue;
+            long left=Math.max(execution.handlerEnteredNanos,peer.handlerEnteredNanos),right=peer.handlerReturnedNanos==Long.MIN_VALUE?execution.handlerReturnedNanos:Math.min(execution.handlerReturnedNanos,peer.handlerReturnedNanos);if(right-left<=0)continue;
+            JSONObject witness=new JSONObject().put("bundleDigest",bundle).put("taskId",execution.id).put("laneId",lane).put("sourceSnapshotDigest",scope).put("attempt",execution.attempt)
+                .put("peerTaskId",peer.id).put("peerLaneId",otherLane).put("peerSourceSnapshotDigest",otherScope).put("peerAttempt",peer.attempt).put("actualOverlapNanos",right-left).put("observedAt",observedAt).put("basis","overlapping host handler invocation intervals").put("cpuSimultaneityEstablished",false).put("independentQualificationEstablished",false);
+            retainParallelWitness(task,witness,peer.id);retainParallelWitness(other,witness,execution.id);
+        }
+    }
+    private static void retainParallelWitness(JSONObject task,JSONObject witness,String peerId)throws Exception{
+        JSONArray rows=task.optJSONArray("actualParallelWorkerObservations");if(rows==null){rows=new JSONArray();task.put("actualParallelWorkerObservations",rows);}
+        for(int i=0;i<rows.length();i++){JSONObject prior=rows.getJSONObject(i);String taskId=task.getString("id"),other=taskId.equals(prior.opt("taskId"))?prior.optString("peerTaskId"):prior.optString("taskId");if(peerId.equals(other))return;}
+        if(rows.length()<16)rows.put(witness);
+    }
     private void run(Execution execution){
         JSONObject result=null;Throwable failure=null;
         try{
             execution.checkCancelled();JSONObject request;
             synchronized(this){JSONObject task=requireTask(execution.id);requireActive(task,execution);execution.checkCancelled();request=copy(task.getJSONObject("request"));execution.invoked=true;}
-            result=handler.execute(request,execution);
+            execution.handlerEnteredNanos=System.nanoTime();
+            try{result=handler.execute(request,execution);}finally{execution.handlerReturnedNanos=System.nanoTime();}
             if(result==null)throw new IllegalStateException("handler_returned_no_result");
             result=copy(result);if(!Boolean.TRUE.equals(result.opt("ok")))throw new ComputationFailed(result);
             // Validate before the durable transition. A malformed return is a
@@ -1754,6 +1776,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
             try{mutateLocked(()->{
                 long now=System.currentTimeMillis();String requested=task.optString("requestedControl","");
                 if(task.optBoolean("deletionPending",false)){tasks.remove(execution.id);reviewedReceiptIndexes.remove(execution.id);return;}
+                recordParallelInvocationWitnesses(task,execution,now);
                 if(missingInput){revokeInput(task,false,execution.invoked&&!task.optBoolean("replaySafe",false));return;}
                 if(continueWork)settleSlice(task,requested,now);
                 else if(error instanceof InvalidContinuation&&task.optBoolean("replaySafe",false)){

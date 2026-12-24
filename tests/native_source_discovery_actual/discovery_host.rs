@@ -1,0 +1,3 @@
+#[path="../../native/control-intelligence/src/cognition/source_discovery.rs"]mod source_discovery;
+use std::{io::{BufRead,Write},sync::atomic::AtomicBool};use serde_json::{json,Value};
+fn main(){let cancel=AtomicBool::new(false);for line in std::io::stdin().lock().lines(){let request:Value=serde_json::from_str(&line.unwrap()).unwrap();let reply=match if request["operation"]=="cognition.integration.discovery.scope"{source_discovery::scope(&request)}else{source_discovery::execute(&request,&cancel)}{Ok(v)=>json!({"ok":true,"result":v}),Err(e)=>json!({"ok":false,"error":e})};println!("{}",serde_json::to_string(&reply).unwrap());std::io::stdout().flush().unwrap();}}

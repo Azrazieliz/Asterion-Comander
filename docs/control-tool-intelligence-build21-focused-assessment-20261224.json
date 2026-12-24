@@ -1,0 +1,947 @@
+{
+  "schema": "asterion.control.tool-intelligence-build21-focused-assessment/1",
+  "actualNativeParallelObjectiveAndDurableHost": {
+    "nativeScopeAndOriginalObjectivePlan": {
+      "schema": "asterion.control.native-parallel-objective-plan/1",
+      "externalEffectsAuthorized": false,
+      "digest": "90191e0c490ae21af945b4f3063610466819e3addcce7c2a02205421b0867b4e",
+      "state": "review-required",
+      "body": {
+        "candidateFrontiers": [
+          [
+            "lane1",
+            "lane2"
+          ]
+        ],
+        "resourceIndependenceBasis": "distinct exact owner-reviewed source scopes; same scope resource lock serializes but independent failed lane does not block another; live scheduler admission still required",
+        "schema": "asterion.control.reviewed-parallel-objective-bundle/1",
+        "externalEffectsAuthorized": false,
+        "analysisSourceRevision": "0ea625a4887a9b8855ec37d744e16db44cb1f15ab4fe47e9bdbc77e21529ecde",
+        "actualConcurrentExecution": false,
+        "lanes": [
+          {
+            "publicationAuthorized": false,
+            "dependencies": [],
+            "capability": "repository.investigate",
+            "externalEffectsAuthorized": false,
+            "originalSourceSpans": [
+              [
+                0,
+                11
+              ],
+              [
+                12,
+                15
+              ],
+              [
+                16,
+                25
+              ],
+              [
+                26,
+                31
+              ],
+              [
+                32,
+                40
+              ],
+              [
+                41,
+                43
+              ],
+              [
+                44,
+                49
+              ],
+              [
+                49,
+                50
+              ]
+            ],
+            "sourceCapabilityTitle": "Investigate an original repository objective",
+            "actualHostResourceScope": "reviewed-repository:9281fe482e64929f80564ac394d5646a32ee8ff107c4ca2e650efa906a6c24e8",
+            "sourceScope": {
+              "snapshotDigest": "9281fe482e64929f80564ac394d5646a32ee8ff107c4ca2e650efa906a6c24e8",
+              "name": "Alpha @ fixture-original-r1",
+              "alias": "Alpha",
+              "project": "Parallel source fixture",
+              "taskId": "alpha-index"
+            },
+            "id": "lane1",
+            "resourcePredecessors": [],
+            "originalSubobjective": "Investigate the inventory total behavior in Alpha.",
+            "plan": {
+              "capability": "repository.investigate",
+              "inputs": {
+                "objective": "Investigate the inventory total behavior in Alpha."
+              },
+              "kind": "local-work"
+            },
+            "semanticSelection": {
+              "clause": 1,
+              "sentence": 1,
+              "parent": 0,
+              "evidence": [
+                {
+                  "score": 1,
+                  "role": "predicate",
+                  "basis": "exact-original-form",
+                  "descriptorTerm": "Investigate",
+                  "contextualConceptEvidence": null,
+                  "objectiveSpan": [
+                    0,
+                    11
+                  ]
+                },
+                {
+                  "score": 0.3378407319192212,
+                  "descriptorRole": "obj",
+                  "objectiveRole": "obj",
+                  "basis": "learned-original-context",
+                  "descriptorTerm": "repository",
+                  "contextualConceptEvidence": null,
+                  "objectiveSpan": [
+                    16,
+                    25
+                  ]
+                },
+                {
+                  "score": 0.22705146956536418,
+                  "descriptorRole": "obj",
+                  "objectiveRole": "obj",
+                  "basis": "learned-original-context",
+                  "descriptorTerm": "repository",
+                  "contextualConceptEvidence": null,
+                  "objectiveSpan": [
+                    26,
+                    31
+                  ]
+                },
+                {
+                  "score": 0.26701486149584336,
+                  "descriptorRole": "obj",
+                  "objectiveRole": "obj",
+                  "basis": "learned-original-context",
+                  "descriptorTerm": "repository",
+                  "contextualConceptEvidence": {
+                    "commonConcepts": [
+                      "n.COGNITION"
+                    ],
+                    "objectiveDecisionMargin": 1270,
+                    "descriptorDecisionMargin": 3467
+                  },
+                  "objectiveSpan": [
+                    32,
+                    40
+                  ]
+                },
+                {
+                  "score": 0.0890870401875355,
+                  "descriptorRole": "obj",
+                  "objectiveRole": "obj",
+                  "basis": "learned-original-context",
+                  "descriptorTerm": "repository",
+                  "contextualConceptEvidence": null,
+                  "objectiveSpan": [
+                    44,
+                    49
+                  ]
+                }
+              ],
+              "sourceSpans": [
+                [
+                  0,
+                  11
+                ],
+                [
+                  12,
+                  15
+                ],
+                [
+                  16,
+                  25
+                ],
+                [
+                  26,
+                  31
+                ],
+                [
+                  32,
+                  40
+                ],
+                [
+                  41,
+                  43
+                ],
+                [
+                  44,
+                  49
+                ],
+                [
+                  49,
+                  50
+                ]
+              ],
+              "predicateConceptHypothesis": {
+                "alternative": "v.consumption",
+                "decisionMargin": 1935,
+                "labels": [
+                  "v.cognition"
+                ]
+              },
+              "semanticScopeHypothesis": {
+                "construction": [],
+                "sourceRelations": []
+              },
+              "negativeDirectiveConstraint": false,
+              "relation": "root",
+              "matchScore": 0.6992987441193546,
+              "predicate": "Investigate",
+              "directiveMorphology": true,
+              "primary": true
+            },
+            "boundingOriginalByteSpan": [
+              0,
+              50
+            ]
+          },
+          {
+            "publicationAuthorized": false,
+            "retainedContainedClauseEvidence": [
+              {
+                "clause": 17,
+                "sentence": 2,
+                "parent": 9,
+                "evidence": [
+                  {
+                    "score": 0.2429148212187568,
+                    "role": "predicate",
+                    "basis": "learned-original-context",
+                    "descriptorTerm": "link",
+                    "contextualConceptEvidence": null,
+                    "objectiveSpan": [
+                      109,
+                      114
+                    ]
+                  },
+                  {
+                    "score": 0.10848253302105704,
+                    "descriptorRole": "ccomp",
+                    "objectiveRole": "obl",
+                    "basis": "learned-original-context",
+                    "descriptorTerm": "construct",
+                    "contextualConceptEvidence": null,
+                    "objectiveSpan": [
+                      118,
+                      122
+                    ]
+                  }
+                ],
+                "sourceSpans": [
+                  [
+                    105,
+                    108
+                  ],
+                  [
+                    109,
+                    114
+                  ],
+                  [
+                    115,
+                    117
+                  ],
+                  [
+                    118,
+                    122
+                  ]
+                ],
+                "predicateConceptHypothesis": {
+                  "alternative": "v.cognition",
+                  "decisionMargin": 5802,
+                  "labels": [
+                    "v.social"
+                  ]
+                },
+                "semanticScopeHypothesis": {
+                  "construction": [],
+                  "sourceRelations": [
+                    {
+                      "coding": {
+                        "alternative": "p.Source",
+                        "decisionMargin": 10889,
+                        "labels": [
+                          "p.Locus"
+                        ]
+                      },
+                      "originalSpan": [
+                        115,
+                        117
+                      ],
+                      "marker": 18,
+                      "governorCandidate": 17,
+                      "dependencyWitness": "case",
+                      "objectCandidate": 19,
+                      "semanticRelationshipEstablished": false,
+                      "scene": {
+                        "alternative": "p.Path",
+                        "decisionMargin": 10698,
+                        "labels": [
+                          "p.Locus"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "negativeDirectiveConstraint": false,
+                "relation": "conj",
+                "matchScore": 0.1636719282413009,
+                "predicate": "limit",
+                "directiveMorphology": false,
+                "primary": true
+              }
+            ],
+            "dependencies": [],
+            "capability": "repository.invent_mechanism",
+            "externalEffectsAuthorized": false,
+            "originalSourceSpans": [
+              [
+                51,
+                60
+              ],
+              [
+                61,
+                62
+              ],
+              [
+                63,
+                67
+              ],
+              [
+                68,
+                78
+              ],
+              [
+                79,
+                88
+              ],
+              [
+                89,
+                93
+              ],
+              [
+                94,
+                104
+              ],
+              [
+                105,
+                108
+              ],
+              [
+                109,
+                114
+              ],
+              [
+                115,
+                117
+              ],
+              [
+                118,
+                122
+              ],
+              [
+                122,
+                123
+              ]
+            ],
+            "sourceCapabilityTitle": "Construct a mechanism using original source",
+            "actualHostResourceScope": "reviewed-repository:f3015c9d7c5c6933ac46bfa39da9c6ab2b2901a210919895e1d8d9f448ecab3d",
+            "sourceScope": {
+              "snapshotDigest": "f3015c9d7c5c6933ac46bfa39da9c6ab2b2901a210919895e1d8d9f448ecab3d",
+              "name": "Beta @ fixture-original-r1",
+              "alias": "Beta",
+              "project": "Parallel source fixture",
+              "taskId": "beta-index"
+            },
+            "id": "lane2",
+            "resourcePredecessors": [],
+            "originalSubobjective": "Construct a task assignment mechanism with can_assign and limit in Beta.",
+            "plan": {
+              "capability": "repository.invent_mechanism",
+              "inputs": {
+                "objective": "Construct a task assignment mechanism with can_assign and limit in Beta."
+              },
+              "kind": "local-work"
+            },
+            "semanticSelection": {
+              "clause": 9,
+              "sentence": 2,
+              "parent": 0,
+              "evidence": [
+                {
+                  "score": 1,
+                  "role": "predicate",
+                  "basis": "exact-original-form",
+                  "descriptorTerm": "Construct",
+                  "contextualConceptEvidence": {
+                    "commonConcepts": [
+                      "v.change"
+                    ],
+                    "objectiveDecisionMargin": 587,
+                    "descriptorDecisionMargin": 1992
+                  },
+                  "objectiveSpan": [
+                    51,
+                    60
+                  ]
+                },
+                {
+                  "score": 0.2166355598816375,
+                  "descriptorRole": "advcl",
+                  "objectiveRole": "obj",
+                  "basis": "learned-original-context",
+                  "descriptorTerm": "source",
+                  "contextualConceptEvidence": null,
+                  "objectiveSpan": [
+                    63,
+                    67
+                  ]
+                },
+                {
+                  "score": 0.15505469796145663,
+                  "descriptorRole": "advcl",
+                  "objectiveRole": "obj",
+                  "basis": "learned-original-context",
+                  "descriptorTerm": "source",
+                  "contextualConceptEvidence": null,
+                  "objectiveSpan": [
+                    68,
+                    78
+                  ]
+                },
+                {
+                  "score": 1,
+                  "descriptorRole": "obj",
+                  "objectiveRole": "obj",
+                  "basis": "exact-original-form",
+                  "descriptorTerm": "mechanism",
+                  "contextualConceptEvidence": {
+                    "commonConcepts": [
+                      "n.PERSON"
+                    ],
+                    "objectiveDecisionMargin": 1348,
+                    "descriptorDecisionMargin": 2299
+                  },
+                  "objectiveSpan": [
+                    79,
+                    88
+                  ]
+                },
+                {
+                  "score": 0.2766273527199611,
+                  "descriptorRole": "advcl",
+                  "objectiveRole": "obl",
+                  "basis": "learned-original-context",
+                  "descriptorTerm": "using",
+                  "contextualConceptEvidence": null,
+                  "objectiveSpan": [
+                    94,
+                    104
+                  ]
+                },
+                {
+                  "score": 0.20216610711993205,
+                  "descriptorRole": "advcl",
+                  "objectiveRole": "conj",
+                  "basis": "learned-original-context",
+                  "descriptorTerm": "using",
+                  "contextualConceptEvidence": {
+                    "commonConcepts": [
+                      "v.social"
+                    ],
+                    "objectiveDecisionMargin": 5802,
+                    "descriptorDecisionMargin": 426
+                  },
+                  "objectiveSpan": [
+                    109,
+                    114
+                  ]
+                },
+                {
+                  "score": 0.03987750779177028,
+                  "descriptorRole": "advcl",
+                  "objectiveRole": "conj",
+                  "basis": "learned-original-context",
+                  "descriptorTerm": "using",
+                  "contextualConceptEvidence": null,
+                  "objectiveSpan": [
+                    118,
+                    122
+                  ]
+                }
+              ],
+              "sourceSpans": [
+                [
+                  51,
+                  60
+                ],
+                [
+                  61,
+                  62
+                ],
+                [
+                  63,
+                  67
+                ],
+                [
+                  68,
+                  78
+                ],
+                [
+                  79,
+                  88
+                ],
+                [
+                  89,
+                  93
+                ],
+                [
+                  94,
+                  104
+                ],
+                [
+                  105,
+                  108
+                ],
+                [
+                  109,
+                  114
+                ],
+                [
+                  115,
+                  117
+                ],
+                [
+                  118,
+                  122
+                ],
+                [
+                  122,
+                  123
+                ]
+              ],
+              "predicateConceptHypothesis": {
+                "alternative": "v.cognition",
+                "decisionMargin": 587,
+                "labels": [
+                  "v.change"
+                ]
+              },
+              "semanticScopeHypothesis": {
+                "construction": [],
+                "sourceRelations": [
+                  {
+                    "coding": {
+                      "alternative": "p.Ancillary",
+                      "decisionMargin": 651,
+                      "labels": [
+                        "p.Characteristic"
+                      ]
+                    },
+                    "originalSpan": [
+                      89,
+                      93
+                    ],
+                    "marker": 14,
+                    "governorCandidate": 9,
+                    "dependencyWitness": "case",
+                    "objectCandidate": 15,
+                    "semanticRelationshipEstablished": false,
+                    "scene": {
+                      "alternative": "p.Topic",
+                      "decisionMargin": 157,
+                      "labels": [
+                        "p.Characteristic"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "negativeDirectiveConstraint": false,
+              "relation": "root",
+              "matchScore": 0.8760664263298832,
+              "predicate": "Construct",
+              "directiveMorphology": true,
+              "primary": true
+            },
+            "boundingOriginalByteSpan": [
+              51,
+              123
+            ]
+          }
+        ],
+        "originalObjectiveSha256": "687ea150dadaf78d1d294cb33f99a91a767c3b48757093d72e025f042102d595",
+        "ownerReviewRequired": true,
+        "originalObjective": "Investigate the inventory total behavior in Alpha. Construct a task assignment mechanism with can_assign and limit in Beta.",
+        "originalSource": "owner-reviewed-parallel:actual-fixture",
+        "sourcePublicationAuthorized": false
+      }
+    },
+    "actualPeakConcurrentHandlerInvocations": 2,
+    "encryptedCursorReopened": true,
+    "actualWorkerResults": [
+      {
+        "taskId": "lane1",
+        "status": "blocked",
+        "actualResultState": "maintenance-assessment-completed",
+        "objectiveCompletionEstablished": false,
+        "actualResultHash": "0fd256afd523983c10e303e1cd40cde6e6be86a6e0cfeab1bbb441a38e30575c",
+        "actualHandlerOverlap": [
+          {
+            "bundleDigest": "90191e0c490ae21af945b4f3063610466819e3addcce7c2a02205421b0867b4e",
+            "peerTaskId": "lane1",
+            "observedAt": 1798146197364,
+            "independentQualificationEstablished": false,
+            "peerAttempt": 1,
+            "actualOverlapNanos": 313089019,
+            "basis": "overlapping host handler invocation intervals",
+            "attempt": 1,
+            "sourceSnapshotDigest": "f3015c9d7c5c6933ac46bfa39da9c6ab2b2901a210919895e1d8d9f448ecab3d",
+            "peerLaneId": "lane1",
+            "laneId": "lane2",
+            "cpuSimultaneityEstablished": false,
+            "peerSourceSnapshotDigest": "9281fe482e64929f80564ac394d5646a32ee8ff107c4ca2e650efa906a6c24e8",
+            "taskId": "lane2"
+          }
+        ]
+      },
+      {
+        "taskId": "lane2",
+        "status": "completed",
+        "actualResultState": "mechanism-contract-unresolved",
+        "objectiveCompletionEstablished": false,
+        "actualResultHash": "6f80a00e752e6f8de8c360addfc9070009699019ce3426f6bc6fe9d6420643e9",
+        "actualHandlerOverlap": [
+          {
+            "bundleDigest": "90191e0c490ae21af945b4f3063610466819e3addcce7c2a02205421b0867b4e",
+            "peerTaskId": "lane1",
+            "observedAt": 1798146197364,
+            "independentQualificationEstablished": false,
+            "peerAttempt": 1,
+            "actualOverlapNanos": 313089019,
+            "basis": "overlapping host handler invocation intervals",
+            "attempt": 1,
+            "sourceSnapshotDigest": "f3015c9d7c5c6933ac46bfa39da9c6ab2b2901a210919895e1d8d9f448ecab3d",
+            "peerLaneId": "lane1",
+            "laneId": "lane2",
+            "cpuSimultaneityEstablished": false,
+            "peerSourceSnapshotDigest": "9281fe482e64929f80564ac394d5646a32ee8ff107c4ca2e650efa906a6c24e8",
+            "taskId": "lane2"
+          }
+        ]
+      }
+    ],
+    "cpuSimultaneityEstablished": false,
+    "bothEngineeringObjectivesComplete": false
+  },
+  "actualIndependentSparseMultiRegionWorkbook": {
+    "collectionPath": "/Complex table row 3 column 1",
+    "filters": [],
+    "groupBy": "/Zone",
+    "matchedRows": 3,
+    "measure": "/Unit Count",
+    "operation": "sum",
+    "originalCollectionCount": 3,
+    "results": [
+      {
+        "extremaRows": [],
+        "group": "East",
+        "rowCount": 2,
+        "value": 12
+      },
+      {
+        "extremaRows": [],
+        "group": "West",
+        "rowCount": 1,
+        "value": 6
+      }
+    ]
+  },
+  "actualWorkbookOriginalTargetRevisionAndPreservation": true,
+  "actualNativeOriginalAnalyticalOfficeDeliverables": {
+    "actualValues": {
+      "North": 6.0,
+      "South": 13
+    },
+    "originalSha256": "f20dcfbe4a1a2432355578650075a2790e1dfb301a9b17c1a346af51ace46eaf",
+    "artifactIdentities": [
+      {
+        "filename": "evidence-workbook.xlsx",
+        "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "sha256": "0ad1e230de9d8d55fafe3aaa7f33f3460c4b96046f6e01d551d40ced5044f754"
+      },
+      {
+        "filename": "evidence-brief.pptx",
+        "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "sha256": "de01815459c6f746cfb5c780860bff15644784f0556e5dc7fcaa6021b0a22661"
+      }
+    ],
+    "independentReadersReopened": true,
+    "formulaNotEvaluated": true,
+    "sourceUnchanged": true,
+    "noPublication": true,
+    "serviceReceiptsInvented": false
+  },
+  "actualOriginalAnalyticalWitnessCount": 9,
+  "actualNativeResearchDiscoveryFocused": {
+    "reviewedScope": {
+      "externalEffectsAuthorized": false,
+      "maxDepth": 2,
+      "maxPages": 5,
+      "origin": "https://research.example",
+      "originalObjective": "Research measured yeast yield and calibration",
+      "sameOriginOnly": true,
+      "schema": "asterion.control.reviewed-public-discovery-scope/1",
+      "seedUrls": [
+        "https://research.example/seed"
+      ]
+    },
+    "actualReadReceipts": [
+      {
+        "requestId": "discovery-fixture-0",
+        "payloadSha256": "c840fd637174d17fb29d283b0f924178c1910c9655070ce0b27db8f18871ed8d",
+        "actualUrl": "https://research.example/seed",
+        "success": true
+      },
+      {
+        "requestId": "discovery-fixture-1",
+        "payloadSha256": "83f5710a34348f6c564b82ecad9afa9a4cce11263656f8cb6a877148f1d45f30",
+        "actualUrl": "https://research.example/measure-yeast",
+        "success": true
+      },
+      {
+        "requestId": "discovery-fixture-2",
+        "payloadSha256": "abb3bdee4cbac156d79ca3ce33eb45a10d6da1dfb0639a6137d77a65c014c0b3",
+        "actualUrl": "https://research.example/method",
+        "success": true
+      },
+      {
+        "requestId": "discovery-fixture-3",
+        "payloadSha256": "32d7d2922297668d133b7f7581a866112ff345f70e7cc79ade67add85f986d72",
+        "actualUrl": "https://research.example/redirect-yeast",
+        "success": false
+      }
+    ],
+    "actualSourceFrontier": {
+      "actualCompletedObservations": [
+        {
+          "actualContentSha256": "c27f082d9961e0973ab49481782d2f30cd3f09c4f0c557fa67d37ce88556531c",
+          "actualReceiptSha256": "c840fd637174d17fb29d283b0f924178c1910c9655070ce0b27db8f18871ed8d",
+          "depth": 0,
+          "derivation": {
+            "depth": 0,
+            "directSignal": 0,
+            "explicitOwnerSeed": true,
+            "origin": "https://research.example",
+            "relevanceScore": 0,
+            "url": "https://research.example/seed"
+          },
+          "duplicateFinalDocument": false,
+          "finalUrl": "https://research.example/seed",
+          "requestedUrl": "https://research.example/seed"
+        },
+        {
+          "actualContentSha256": "33295ddf7bff1b45de7aa8648ff6290082024e225875f7b9dc38db7a85124a9b",
+          "actualReceiptSha256": "83f5710a34348f6c564b82ecad9afa9a4cce11263656f8cb6a877148f1d45f30",
+          "depth": 1,
+          "derivation": {
+            "anchorTerms": [
+              "measured",
+              "yeast",
+              "yield"
+            ],
+            "contextTerms": [
+              "measured",
+              "yeast",
+              "yield"
+            ],
+            "depth": 1,
+            "directSignal": 18,
+            "externalPageContentVerified": false,
+            "origin": "https://research.example",
+            "originalAnchor": "measured yeast yield",
+            "originalAnchorTextSpan": [
+              21,
+              41
+            ],
+            "originalLinkUrl": "https://research.example/measure-yeast",
+            "originalNearbyText": "The original indexes measured yeast yield Terms and privacy independent yeast yield external yeast yield",
+            "relevanceScore": 21,
+            "sourceContentSha256": "c27f082d9961e0973ab49481782d2f30cd3f09c4f0c557fa67d37ce88556531c",
+            "sourceReceiptSha256": "c840fd637174d17fb29d283b0f924178c1910c9655070ce0b27db8f18871ed8d",
+            "sourceUrl": "https://research.example/seed",
+            "textSha256": "b71d80aa18586687beaf8b0d1807b98f2d1548e01a884b3bc90c5461275b5eb2",
+            "titleTerms": [],
+            "url": "https://research.example/measure-yeast",
+            "urlTerms": [
+              "yeast"
+            ]
+          },
+          "duplicateFinalDocument": false,
+          "finalUrl": "https://research.example/measure-yeast",
+          "requestedUrl": "https://research.example/measure-yeast"
+        },
+        {
+          "actualContentSha256": "ba9b73823662fd80a4c2062e7acd694cd310e85b5d723b96f803d41609c9d9bf",
+          "actualReceiptSha256": "abb3bdee4cbac156d79ca3ce33eb45a10d6da1dfb0639a6137d77a65c014c0b3",
+          "depth": 2,
+          "derivation": {
+            "anchorTerms": [
+              "calibration",
+              "yeast",
+              "yield"
+            ],
+            "contextTerms": [
+              "calibration",
+              "yeast",
+              "yield"
+            ],
+            "depth": 2,
+            "directSignal": 15,
+            "externalPageContentVerified": false,
+            "origin": "https://research.example",
+            "originalAnchor": "yeast yield measurement and calibration",
+            "originalAnchorTextSpan": [
+              20,
+              59
+            ],
+            "originalLinkUrl": "https://research.example/method",
+            "originalNearbyText": "Yeast raises yield. yeast yield measurement and calibration yeast yield index yeast yield self duplicate",
+            "relevanceScore": 18,
+            "sourceContentSha256": "33295ddf7bff1b45de7aa8648ff6290082024e225875f7b9dc38db7a85124a9b",
+            "sourceReceiptSha256": "83f5710a34348f6c564b82ecad9afa9a4cce11263656f8cb6a877148f1d45f30",
+            "sourceUrl": "https://research.example/measure-yeast",
+            "textSha256": "1377bab7fca9b870b30a66712d2a4b8bbd2faac92d1b764321ef54670d7f52e0",
+            "titleTerms": [],
+            "url": "https://research.example/method",
+            "urlTerms": []
+          },
+          "duplicateFinalDocument": false,
+          "finalUrl": "https://research.example/method",
+          "requestedUrl": "https://research.example/method"
+        },
+        {
+          "actualErrorCode": 403,
+          "actualFailure": "Source redirect leaves exact authorized crawler origin",
+          "actualReceiptSha256": "32d7d2922297668d133b7f7581a866112ff345f70e7cc79ade67add85f986d72",
+          "depth": 1,
+          "derivation": {
+            "anchorTerms": [
+              "yeast",
+              "yield"
+            ],
+            "contextTerms": [
+              "measured",
+              "yeast",
+              "yield"
+            ],
+            "depth": 1,
+            "directSignal": 13,
+            "externalPageContentVerified": false,
+            "origin": "https://research.example",
+            "originalAnchor": "external yeast yield",
+            "originalAnchorTextSpan": [
+              84,
+              104
+            ],
+            "originalLinkUrl": "https://research.example/redirect-yeast",
+            "originalNearbyText": "The original indexes measured yeast yield Terms and privacy independent yeast yield external yeast yield",
+            "relevanceScore": 16,
+            "sourceContentSha256": "c27f082d9961e0973ab49481782d2f30cd3f09c4f0c557fa67d37ce88556531c",
+            "sourceReceiptSha256": "c840fd637174d17fb29d283b0f924178c1910c9655070ce0b27db8f18871ed8d",
+            "sourceUrl": "https://research.example/seed",
+            "textSha256": "b71d80aa18586687beaf8b0d1807b98f2d1548e01a884b3bc90c5461275b5eb2",
+            "titleTerms": [],
+            "url": "https://research.example/redirect-yeast",
+            "urlTerms": [
+              "yeast"
+            ]
+          },
+          "requestedUrl": "https://research.example/redirect-yeast"
+        }
+      ],
+      "actualOwnerOrigin": "https://research.example",
+      "crossOriginProposals": [
+        {
+          "anchorTerms": [
+            "yeast",
+            "yield"
+          ],
+          "contextTerms": [
+            "measured",
+            "yeast",
+            "yield"
+          ],
+          "depth": 1,
+          "directSignal": 13,
+          "externalPageContentVerified": false,
+          "origin": "https://outside.example",
+          "originalAnchor": "independent yeast yield",
+          "originalAnchorTextSpan": [
+            60,
+            83
+          ],
+          "originalLinkUrl": "https://outside.example/yeast",
+          "originalNearbyText": "The original indexes measured yeast yield Terms and privacy independent yeast yield external yeast yield",
+          "relevanceScore": 16,
+          "sourceContentSha256": "c27f082d9961e0973ab49481782d2f30cd3f09c4f0c557fa67d37ce88556531c",
+          "sourceReceiptSha256": "c840fd637174d17fb29d283b0f924178c1910c9655070ce0b27db8f18871ed8d",
+          "sourceUrl": "https://research.example/seed",
+          "textSha256": "b71d80aa18586687beaf8b0d1807b98f2d1548e01a884b3bc90c5461275b5eb2",
+          "titleTerms": [],
+          "url": "https://outside.example/yeast",
+          "urlTerms": [
+            "yeast"
+          ]
+        }
+      ],
+      "crossOriginRelevantCount": 1,
+      "externalEffectsAuthorized": false,
+      "nativePlannerFetchedNothing": true,
+      "newAuthorityGranted": false,
+      "nextCandidates": [],
+      "objectiveTerms": [
+        "calibration",
+        "measured",
+        "yeast",
+        "yield"
+      ],
+      "originalObjective": "Research measured yeast yield and calibration",
+      "remainingReviewedPages": 1,
+      "reviewedScopeSha256": "438c900d0390d96cdcbf8b15aa53d883b67ee46bee45d2bd9adb67733b31d00f",
+      "schema": "asterion.control.native-evidence-directed-public-discovery/1",
+      "sourceTruthIndependentlyEstablished": false,
+      "state": "frontier-exhausted"
+    },
+    "actualTransportCalls": [
+      "https://research.example/robots.txt",
+      "https://research.example/seed",
+      "https://research.example/robots.txt",
+      "https://research.example/measure-yeast",
+      "https://research.example/robots.txt",
+      "https://research.example/method",
+      "https://research.example/robots.txt",
+      "https://research.example/redirect-yeast"
+    ],
+    "outsideOriginNotFetched": true,
+    "scopeModificationRejected": true,
+    "forgedAnchorRejected": true,
+    "actualPublicInternetAccess": false
+  },
+  "qualificationScope": "B21 focused native source modules and B20 exact native host worker kernels; Java encrypted scheduler actual. B21 shared integrated snapshot and scoped durable research Work not yet qualified. Physical Android not executed. No external model or external effects.",
+  "rawEvidenceHashes": {
+    "parallel-objective-durable-assessment.json": "e284b3b7c0c6bd931f496dd0829afebef54a3f2658852c77df7430ab423c2e35",
+    "office-observation-b21-focused/office-observation-assessment.json": "df1239f06dc624a2d4125eb2ef333945c09854dddd56ff371e5e6c981abdd1ef",
+    "office-original-deliverable-b21-focused/assessment.json": "e81e98b0eb37e1b571085806a0e8744a99b939ead0d79e36724d924572a52293",
+    "native-source-discovery-focused-assessment.json": "05c6532e25a794a713345d4d42cb03c9eaeaed5215ebdcbdf44b96dd08b753cd"
+  }
+}

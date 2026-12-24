@@ -360,3 +360,6 @@ pub mod narrative_story;
 
 pub mod discourse_surface_acquisition;
 pub mod relational_surface_synthesis;
+
+pub mod interlingual_source_acquisition;
+pub mod interlingual_bank;

@@ -41,7 +41,7 @@ fn short(s:&str,max:usize)->String{s.chars().take(max).collect()}
 fn text(v:&Value)->String{v.as_str().map(str::to_owned).unwrap_or_else(||if v.is_null(){String::new()}else{v.to_string()})}
 fn table_slide(table:&Table)->String{
  let mut shapes=shape(2,"Editable title",350000,220000,11300000,650000,"",&short(&table.title,110),3000,"192D4A");
- shapes.push_str(&shape(3,"Exact receipt provenance",350000,970000,11300000,450000,"",&format!("Source receipt SHA-256: {} · {} rows · {} fields",table.provenance,table.rows.len(),table.columns.len()),1100,"536782"));
+ shapes.push_str(&shape(3,"Exact evidence provenance",350000,970000,11300000,450000,"",&format!("Source identity: {} · {} rows · {} fields",table.provenance,table.rows.len(),table.columns.len()),1100,"536782"));
  // Select columns with actually populated content, excluding the redundant
  // receipt column. Numeric data is kept exact in the editable workbook.
  let cols=table.columns.iter().enumerate().filter(|(_,name)|name.as_str()!="sourceReceiptSha256").take(5).collect::<Vec<_>>();let widths=if cols.is_empty(){1}else{(11400000/cols.len())as i64};let mut id=4;
@@ -55,7 +55,7 @@ fn chart_slide(table:&Table)->Option<String>{
  if table.rows.len()<2||table.rows.len()>8192{return None;}let label=table.columns.iter().enumerate().find(|(i,k)|!k.to_ascii_lowercase().contains("sha")&&table.rows.iter().take(8).all(|row|row.get(*i).and_then(Value::as_str).is_some_and(|s|s.len()<=80)))?.0;
  let numeric=table.columns.iter().enumerate().filter(|(i,k)|!k.to_ascii_lowercase().contains("sha")&&!k.ends_with("_ms")&&!k.ends_with("At")&&table.rows.iter().take(8).all(|row|row.get(*i).and_then(Value::as_f64).is_some_and(|n|n>=0.&&n.is_finite()))&&table.rows.iter().take(8).any(|r|r[*i].as_f64().unwrap_or(0.)>0.)).max_by_key(|(i,_)|table.rows.iter().take(8).map(|r|r[*i].to_string()).collect::<BTreeSet<_>>().len())?.0;
  let data=table.rows.iter().take(8).map(|r|(text(&r[label]),r[numeric].as_f64().unwrap_or(0.),text(&r[numeric]))).collect::<Vec<_>>();let max=data.iter().map(|r|r.1).fold(0.,f64::max);if max<=0.{return None;}
- let mut shapes=shape(2,"Chart title",350000,200000,11300000,620000,"",&short(&format!("{} · {}",table.title,table.columns[numeric]),100),2700,"192D4A");shapes.push_str(&shape(3,"Source attribution",350000,850000,11300000,420000,"",&format!("Observed numeric values, first {} of {} rows · receipt {}",data.len(),table.rows.len(),table.provenance),1100,"536782"));
+ let mut shapes=shape(2,"Chart title",350000,200000,11300000,620000,"",&short(&format!("{} · {}",table.title,table.columns[numeric]),100),2700,"192D4A");shapes.push_str(&shape(3,"Source attribution",350000,850000,11300000,420000,"",&format!("Evidence-grounded numeric values, first {} of {} rows · source {}",data.len(),table.rows.len(),table.provenance),1100,"536782"));
  for(i,(label,num,value))in data.iter().enumerate(){let y=1480000+i as i64*594000;let w=((num/max)*6300000.).round() as i64;shapes.push_str(&shape(4+i*3,"Editable row label",350000,y,2900000,500000,"",&short(label,40),1200,"192D4A"));shapes.push_str(&shape(5+i*3,"Editable data bar",3300000,y,w.max(1),450000,"3478AB","",1000,"FFFFFF"));shapes.push_str(&shape(6+i*3,"Exact observed value",9800000,y,1750000,500000,"",&short(value,30),1200,"192D4A"));}
  Some(slide(&shapes))
 }

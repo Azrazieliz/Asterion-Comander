@@ -27,6 +27,8 @@ mod repository_input_structure;
 mod repository_probe_objective;
 mod repository_authored_evidence;
 mod repository_rust_authored_evidence;
+mod repository_typescript_authored_evidence;
+mod repository_authored_repair;
 mod repository_objective_repair;
 mod repository_autodiscovery;
 mod repository_investigation;
@@ -81,6 +83,9 @@ mod transfer_behavior_regions;
 mod self_source_diagnosis;
 mod self_source_abstraction;
 mod abstraction_beta;
+mod self_source_module;
+mod self_source_root_abstraction;
+mod rust_primitive_conversion;
 mod self_abstraction_qualification;
 mod source_successor;
 mod source_portable_component;
@@ -350,6 +355,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.self.source_abstraction.qualify" => self_abstraction_qualification::qualify(request,cancel),
         "cognition.engineering.self.source_abstraction" => self_source_abstraction::propose(request,cancel),
         "cognition.engineering.self.source_abstraction.generalize" => self_source_abstraction::generalize(request,cancel),
+        "cognition.engineering.self.source_abstraction.cross_module" => self_source_abstraction::cross_module(request,cancel),
+        "cognition.engineering.self.source_abstraction.independent_roots" => self_source_root_abstraction::propose(request,cancel),
         "cognition.engineering.source_successor.portable" => source_portable_component::construct(request,cancel),
         "cognition.engineering.source_successor.qualify" => source_successor::qualify(request,cancel),
         "cognition.engineering.source_successor.invoke"|"cognition.engineering.source_successor.verify" => source_successor::execute(request,cancel),

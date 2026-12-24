@@ -41,6 +41,8 @@ mod integration_office;
 mod relational_observation;
 mod office_observation;
 mod artifact_evidence;
+mod parallel_objective_supervisor;
+mod source_discovery;
 mod operational_self;
 mod native_skill;
 mod native_skill_observation;
@@ -75,8 +77,11 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.supervised_rank"{return vision_metric::supervised_rank_query(request,cancel);}
     if op=="cognition.vision.supervised_scene_hypotheses"{return vision::supervised_scene_query(request,cancel);}
     if op=="cognition.vision.metric_rank"{return vision_metric::rank_query(request,cancel);}
+    if op=="cognition.integration.discovery.scope"{return source_discovery::scope(request);}
+    if op=="cognition.integration.discovery.plan"{return source_discovery::execute(request,cancel);}
+    if op=="cognition.integration.parallel_objective.plan"{return parallel_objective_supervisor::execute(request,cancel);}
     if matches!(op,"cognition.integration.artifact.plan"|"cognition.integration.artifact.observe"){return artifact_evidence::execute(request,cancel);}
-    if matches!(op,"cognition.integration.office.observe"|"cognition.integration.office.revise"|"cognition.integration.office.plan"|"cognition.integration.office.analyze"){return office_observation::execute(request,cancel);}
+    if matches!(op,"cognition.integration.office.observe"|"cognition.integration.office.revise"|"cognition.integration.office.plan"|"cognition.integration.office.analyze"|"cognition.integration.office.report"){return office_observation::execute(request,cancel);}
     if op=="cognition.vision.temporal.compare"{return vision_temporal::query(request,cancel);}
     if op=="cognition.vision.temporal.sequence"{return vision_temporal::stream(request,cancel);}
     if op=="cognition.vision.temporal.sequence_compact"{return vision_temporal::stream_compact(request,cancel);}

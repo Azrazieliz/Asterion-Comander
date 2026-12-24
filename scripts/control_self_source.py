@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def build(output: Path, native_files: bool = False):
     files = sorted(set(list((ROOT / 'native/control-intelligence/src').rglob('*.rs')) +
+                       list((ROOT / 'native/control-source-compiler/src').rglob('*.rs')) +
+                       [ROOT / 'native/control-source-compiler/Cargo.toml'] +
                        list((ROOT / 'android/app/src/main/java').rglob('*.java')) +
                        (list((ROOT / 'android/app/src/nativeFiles/java').rglob('*.java')) if native_files else []) +
                        list((ROOT / 'shared/asterion-files/native/src').rglob('*.rs')) +

@@ -33,6 +33,16 @@ class Capture(Args):
     url:str=Field(min_length=8,max_length=2048)
     text_limit:int=Field(default=20000,ge=1000,le=50000)
 
+class ScopedCapture(Capture):
+    same_origin:str=Field(min_length=8,max_length=512)
+
+def scoped_capture(a:ScopedCapture):
+    if browser_crawler.canonical_origin(a.same_origin)!=a.same_origin or browser_crawler.canonical_origin(a.url)!=a.same_origin:
+        raise ValueError("exact owner-reviewed crawler origin changed")
+    try:result=browser_crawler.capture_public(a.url,a.text_limit,same_origin=a.same_origin)
+    except HTTPException as error:result={"ok":False,"original_url":a.url,"errorCode":error.status_code,"reason":str(error.detail),"sourceContentObserved":False}
+    return {**result,"scopedOrigin":a.same_origin,"crossOriginRedirectsFollowed":False}
+
 class DeviceHealth(Args):
     """No arbitrary device address or command: the existing paired worker."""
 
@@ -68,6 +78,7 @@ class Service:
                "description":self.description,"access":self.access,"inputSchema":self.args.model_json_schema(),
                "argumentRoles":self.roles,"availableMechanism":True,"externalEffectsAuthorized":False,
                "independentlyQualified":False}
+        if self.ident=="crawler.scoped_capture":value["ownerScopeReviewRequired"]=True
         return {**value,"revision":pin(value)}
 
 SERVICES=(
@@ -77,6 +88,7 @@ SERVICES=(
     Service("laboratory.inventory","Inspect laboratory model inventory","Discover locally registered model records, installed and upstream revision metadata, without choosing, downloading or executing any model.","laboratory","local-read",LabScope,lambda a:model_lab.list_models(a.app),{"app":"optional-application-identity"}),
     Service("laboratory.experiments","Inspect laboratory experiment evidence","Review actual registered candidate experiments, measured probes and adaptation lineage, compare observed performance and identify missing measurements.","laboratory","local-read",LabScope,lambda a:model_lab.candidate_matrix(a.app),{"app":"optional-application-identity"}),
     Service("crawler.capture","Capture an original public webpage","Retrieve a supplied public HTTPS source and extract original text, exact URL, content hash and provenance for native understanding.","research","public-source-read",Capture,lambda a:browser_crawler.capture_public(a.url,a.text_limit),{"url":"original-public-url"}),
+    Service("crawler.scoped_capture","Observe an explicitly authorized same-origin research frontier","Retrieve one exact selected public HTTPS document, refusing every redirect outside the explicit authorized origin and retaining original link text witnesses.","research","public-source-read",ScopedCapture,scoped_capture,{"url":"original-public-url","same_origin":"previously-reviewed-exact-https-origin"}),
     Service("crawler.research","Research and compare public sources","Fetch explicitly supplied public HTTPS sources, compare passages and citations, preserve failures and evidence for independent reasoning.","research","public-source-read",Research,lambda a:browser_crawler.research_sources(a.urls,a.terms,a.text_limit),{"urls":"original-public-urls","terms":"comparison-terms"}),
 )
 BY_ID={s.ident:s for s in SERVICES}
