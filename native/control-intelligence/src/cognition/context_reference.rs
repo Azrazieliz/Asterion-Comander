@@ -8,22 +8,29 @@ const FREQUENCY:&str=include_str!("../../assets/language/original-context-refere
 const ASSESSMENT:&str=include_str!("../../assets/language/original-context-reference-assessment.json");
 struct Model{weights:Vec<f32>,frequency:BTreeMap<String,u64>,fit_count:u64,threshold:f32,assessment:Value}
 static LOADED:OnceLock<Result<Model,String>>=OnceLock::new();
+const ORDINARY_WEIGHTS:&[u8]=include_bytes!("../../assets/language/original-ordinary-reference-weights.f32");
+const ORDINARY_FREQUENCY:&str=include_str!("../../assets/language/original-ordinary-reference-frequency.json");
+const ORDINARY_ASSESSMENT:&str=include_str!("../../assets/language/original-ordinary-reference-assessment.json");
+static ORDINARY_LOADED:OnceLock<Result<Model,String>>=OnceLock::new();
 fn sha(v:&[u8])->String{format!("{:x}",Sha256::digest(v))}
 fn check(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native contextual antecedent retrieval".into())}else{Ok(())}}
-fn model(memory:u64)->Result<&'static Model,String>{
- let need=(WEIGHTS.len()as u64).saturating_mul(2).saturating_add((FREQUENCY.len()as u64).saturating_mul(8)).saturating_add(1<<20);
+fn load_profile(memory:u64,ordinary:bool)->Result<&'static Model,String>{
+ let (packed,frequency_source,assessment_source,slot)=if ordinary{(ORDINARY_WEIGHTS,ORDINARY_FREQUENCY,ORDINARY_ASSESSMENT,&ORDINARY_LOADED)}else{(WEIGHTS,FREQUENCY,ASSESSMENT,&LOADED)};
+ let need=(packed.len()as u64).saturating_mul(2).saturating_add((frequency_source.len()as u64).saturating_mul(8)).saturating_add(1<<20);
  if memory<need{return Err(format!("E_RESOURCE: native contextual reference source model requires {need} bytes"));}
- LOADED.get_or_init(||{
-  let a:Value=serde_json::from_str(ASSESSMENT).map_err(|e|e.to_string())?;
-  if a["schema"]!="asterion.control.owned-conversation-context-reference/1"||a["weightsSha256"]!=sha(WEIGHTS)||a["fitFrequencySha256"]!=sha(FREQUENCY.as_bytes())||a["dimensions"]!=DIM||WEIGHTS.len()!=DIM*4||a["externalModel"]!=false||
-    a["heldOpenedAfterSelectionFrozen"]!=true||a["heldParametersUpdated"]!=false||a["qualifiedSourceContextTermRecovery"]!=true{return Err("E_INTEGRITY: original conversation reference qualification and source pins".into());}
-  let weights=WEIGHTS.chunks_exact(4).map(|p|f32::from_le_bytes(p.try_into().unwrap())).collect::<Vec<_>>();if weights.iter().any(|v|!v.is_finite()){return Err("E_INTEGRITY: nonfinite context reference coefficients".into());}
-  let frequency:BTreeMap<String,u64>=serde_json::from_str(FREQUENCY).map_err(|e|e.to_string())?;
+ slot.get_or_init(||{
+  let a:Value=serde_json::from_str(assessment_source).map_err(|e|e.to_string())?;
+  if a["schema"]!="asterion.control.owned-conversation-context-reference/1"||a["weightsSha256"]!=sha(packed)||a["fitFrequencySha256"]!=sha(frequency_source.as_bytes())||a["dimensions"]!=DIM||packed.len()!=DIM*4||a["externalModel"]!=false||
+    a["heldOpenedAfterSelectionFrozen"]!=true||a["heldParametersUpdated"]!=false||a["qualifiedSourceContextTermRecovery"]!=true||(ordinary&&a["ordinaryConversationProfile"]!=true){return Err("E_INTEGRITY: original conversation reference qualification and source pins".into());}
+  let weights=packed.chunks_exact(4).map(|p|f32::from_le_bytes(p.try_into().unwrap())).collect::<Vec<_>>();if weights.iter().any(|v|!v.is_finite()){return Err("E_INTEGRITY: nonfinite context reference coefficients".into());}
+  let frequency:BTreeMap<String,u64>=serde_json::from_str(frequency_source).map_err(|e|e.to_string())?;
   let fit_count=a["fitQuestions"].as_u64().filter(|x|*x>0).ok_or("E_INTEGRITY: original reference fit questions")?;
   let threshold=a["threshold"].as_f64().filter(|x|x.is_finite()).ok_or("E_INTEGRITY: context retrieval threshold")?as f32;
   Ok(Model{weights,frequency,fit_count,threshold,assessment:a})
  }).as_ref().map_err(Clone::clone)
 }
+fn model(memory:u64)->Result<&'static Model,String>{load_profile(memory,false)}
+fn profile(history:&[String],memory:u64)->Result<&'static Model,String>{load_profile(memory,history.get(0).is_some_and(|s|s.trim().is_empty())&&history.get(1).is_some_and(|s|s.trim().is_empty()))}
 #[derive(Clone,Debug)]
 struct Token{term:String,raw:String}
 fn tokens(text:&str)->Vec<Token>{
@@ -48,7 +55,7 @@ fn flag(b:bool)->&'static str{if b{"true"}else{"false"}}
 #[derive(Debug)]
 pub struct Candidate{pub term:String,pub score:f32,pub occurrences:Vec<Value>}
 pub fn rank(history:&[String],question:&str,memory:u64,c:&AtomicBool)->Result<Vec<Candidate>,String>{
- let m=model(memory)?;check(c)?;
+ let m=profile(history,memory)?;check(c)?;
  let extent=history.iter().map(|x|x.len()as u64).sum::<u64>().saturating_add(question.len()as u64);
  if extent.saturating_mul(32).saturating_add(2<<20)>memory{return Err("E_RESOURCE: exact native contextual history exceeds current physical grant".into());}
  let q=tokens(question);let qset=q.iter().map(|t|t.term.as_str()).collect::<BTreeSet<_>>();
@@ -84,11 +91,12 @@ pub fn rank(history:&[String],question:&str,memory:u64,c:&AtomicBool)->Result<Ve
  output.sort_by(|a,b|b.score.total_cmp(&a.score).then(a.term.cmp(&b.term)));Ok(output)
 }
 pub fn threshold(memory:u64)->Result<f32,String>{Ok(model(memory)?.threshold)}
+pub fn threshold_for(history:&[String],memory:u64)->Result<f32,String>{Ok(profile(history,memory)?.threshold)}
 pub fn execute_cancelable(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let history:Vec<String>=serde_json::from_value(q["history"].clone()).map_err(|_|"E_TYPE: exact contextual history text")?;
  if history.len()<2{return Err("E_TYPE: contextual history requires two optional title slots and exact prior utterances".into());}
  let question=q["question"].as_str().filter(|s|!s.trim().is_empty()).ok_or("E_TYPE: original context-dependent question")?;
- let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let m=model(memory)?;let candidates=rank(&history,question,memory,c)?;
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let m=profile(&history,memory)?;let candidates=rank(&history,question,memory,c)?;
  let admitted=candidates.iter().filter(|x|x.score>=m.threshold).map(|row|json!({"term":row.term,"score":row.score,"occurrences":row.occurrences})).collect::<Vec<_>>();
- Ok(json!({"schema":"asterion.control.learned-contextual-reference-hypotheses/1","state":"ranked","allCandidateTermCount":candidates.len(),"candidateAntecedentTerms":admitted,"threshold":m.threshold,"modelSha256":m.assessment["weightsSha256"],"originalSource":m.assessment["originalSource"],"heldMetrics":m.assessment["heldMetrics"],"originalSourceTermsOnly":true,"externalModel":false,"exactQuestionRewriteEstablished":false,"generalComprehensionQualified":false,"sourceTruthEstablished":false}))
+ Ok(json!({"schema":"asterion.control.learned-contextual-reference-hypotheses/1","state":"ranked","allCandidateTermCount":candidates.len(),"candidateAntecedentTerms":admitted,"threshold":m.threshold,"modelSha256":m.assessment["weightsSha256"],"originalSource":m.assessment["originalSource"],"heldMetrics":m.assessment["heldMetrics"],"ordinaryConversationProfile":m.assessment["ordinaryConversationProfile"]==true,"originalSourceTermsOnly":true,"externalModel":false,"exactQuestionRewriteEstablished":false,"generalComprehensionQualified":false,"sourceTruthEstablished":false}))
 }

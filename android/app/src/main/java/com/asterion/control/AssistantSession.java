@@ -457,6 +457,7 @@ final class AssistantSession {
         response.captureComparison=captures!=null&&!reviewedTurn;
         response.reviewedEvidence=reviewedTurn;
         boolean conversationTurn=source.sourceId.isEmpty()&&image==null&&captures==null&&!reviewedTurn;
+        final java.util.List<String> antecedentHistory=conversationTurn?ControlConversationAntecedents.history(target.messages,source.id):java.util.List.of();
         java.util.List<AssistantActionRecord> liveReceipts=new java.util.ArrayList<>();
         if(!retain)for(AssistantConversation.Message m:target.messages)if(m.actionRecord!=null)liveReceipts.add(m.actionRecord);
         if(conversationTurn&&retain)response.nativeTaskId="conversation-work:"+UUID.randomUUID();
@@ -865,11 +866,18 @@ final class AssistantSession {
                     runtime.converseTransient(computation,previousContext,request::isCancelled,liveReceipts);
                 JSONObject nextContext=retain?null:result.optJSONObject("context");
                 ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
+                String antecedents="";
+                if("unresolved".equals(reply.state())&&!request.isCancelled()){
+                    try{antecedents=ControlConversationAntecedents.possibleReferences(antecedentHistory,exact,responseLocale.isEmpty()?"auto":responseLocale,request::isCancelled);}
+                    catch(InterruptedException stopped){throw stopped;}catch(OutOfMemoryError|Exception|LinkageError unavailable){/* Preserve original unresolved reply. */}
+                }
+                final String priorReferenceNote=antecedents;
                 request.recordFinishReason("end_of_generation");
                 main.post(()->{
                     if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
                     ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
                     boolean delivered=target.update(generation,shown.text()+
+                        (!request.isCancelled()?priorReferenceNote:"")+
                         (incompleteRetrieval&&!request.isCancelled()?"\n\nProject memory retrieval was incomplete this turn.":"")+
                         (incompleteWorkRecall&&!request.isCancelled()?"\n\nWork recall was incomplete this turn.":""),shown.state());
                     // Stop can win after native return but before this callback. Do not remember

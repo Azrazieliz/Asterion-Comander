@@ -24,5 +24,7 @@ original preceding dialogue, not generating a complete exact question
 rewrite, resolving every ambiguity, or proving the current user's meaning.
 The native source model returns these as hypotheses only. The title-free
 diagnostic exposed substantially weaker transfer to ordinary conversations,
-so this title-aware profile is not automatically used for ordinary chat.
-The original conversation remains authoritative.
+so a separate original-dialogue profile was trained with title slots absent.
+The native runtime selects that assessed profile for ordinary conversations;
+its terms are only presented as contextual hypotheses on unresolved replies,
+not automatic interpretations. The original conversation remains authoritative.
