@@ -165,7 +165,7 @@ fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,
  // Use this richer representation for truly multi-role utterances, or
  // questions targeting a previously structured event. Binary predicates
  // remain ordinary open-dialogue facts and queries.
- if !has("subject")||!has("object")||roles.len()<3||ask&&variable_count!=1||!ask&&variable_count!=0{return Ok(vec![]);}
+ if !has("subject")||ask&&variable_count!=1||!ask&&variable_count!=0{return Ok(vec![]);}
  let Some(surface)=verb["surface"].as_str()else{return Ok(vec![]);};let mut out=vec![];
  for lexical in lexical_verbs(model,surface,memory,cancel)?{
   let lemma=lexical["lemma"].as_str().unwrap_or("");
@@ -173,12 +173,18 @@ fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,
   // lexical source supplies tense when the dependency model omits it.
   let surface_lower=surface.to_lowercase();
   let tense=tense.or_else(||(tag.contains("VerbForm=Fin")&&surface_lower!=lemma&&surface_lower.ends_with("ed")&&lexical["morphology"]["basis"]!="original surface").then_some("past"));
-  let known=s.knowledge.bases.iter().any(|f|f.atom.predicate=="event_relation"&&f.atom.arguments.get(1).and_then(Value::as_str)==Some(lemma)&&f.valid.contains(s.time));
+  // An abstract event question requests a reported occurrence rather
+  // than the literal lexical predicate 'happen' or generic action 'do'.
+  let abstract_role=if ask&&lemma=="happen"{Some("subject")}else if ask&&lemma=="do"{Some("object")}else{None};
+  let narrative=abstract_role.is_some_and(|role|roles.iter().any(|r|r["role"]==role&&r["value"]["var"]=="answer"))&&roles.iter().any(|r|r["value"].is_string());
+  if !narrative&&(!has("object")||roles.len()<3){continue;}
+  let known=s.knowledge.bases.iter().any(|f|f.atom.predicate=="event_relation"&&(narrative||f.atom.arguments.get(1).and_then(Value::as_str)==Some(lemma))&&f.valid.contains(s.time));
   let event=if ask{json!({"var":"event"})}else{json!(format!("event:{}",digest("control.source-described-event",&json!({"source":s.source,"predicateSpan":verb["byteSpan"],"lemma":lemma}))?))};
-  let mut atoms=vec![Atom{predicate:"event_relation".into(),arguments:vec![event.clone(),json!(lemma)],negative:false}];
+  let mut atoms=vec![Atom{predicate:"event_relation".into(),arguments:vec![event.clone(),if narrative{json!({"var":"reportedPredicate"})}else{json!(lemma)}],negative:false}];
+  if narrative{atoms.push(Atom{predicate:"event_source_statement".into(),arguments:vec![event.clone(),json!({"var":"answer"})],negative:false});}
   if let Some(tense)=tense{atoms.push(Atom{predicate:"event_grammatical_tense".into(),arguments:vec![event.clone(),json!(tense)],negative:false});}
   for row in &roles{
-   let role=row["role"].as_str().unwrap();atoms.push(Atom{predicate:"event_argument".into(),arguments:vec![event.clone(),json!(role),row["value"].clone()],negative:false});
+   let role=row["role"].as_str().unwrap();if narrative&&abstract_role==Some(role){continue;}atoms.push(Atom{predicate:"event_argument".into(),arguments:vec![event.clone(),json!(role),row["value"].clone()],negative:false});
    // The original locative construction supports a generic where-query
    // witness without asserting external geography or temporal facts.
    if !ask&&row["grammaticalRelation"]=="obl:loc"{
@@ -186,12 +192,15 @@ fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,
    }
   }
   if !ask{
+   // Preserve the actual attributed utterance, not reconstructed external
+   // knowledge. A later question can retrieve a complete reported event.
+   atoms.push(Atom{predicate:"event_source_statement".into(),arguments:vec![event.clone(),json!(s.text)],negative:false});
    let subject=roles.iter().find(|r|r["role"]=="subject").unwrap();let object=roles.iter().find(|r|r["role"]=="object").unwrap();
    atoms.push(Atom{predicate:lemma.into(),arguments:vec![subject["value"].clone(),object["value"].clone()],negative:false});
   }
   if atoms.iter().any(|a|a.validate(!ask).is_err()){continue;}
-  let spans=|role:&str|roles.iter().find(|r|r["role"]==role).unwrap()["sourceSpan"].clone();
-  out.push(json!({"meaning":{"act":if ask{"query"}else{"assert"},"atoms":atoms,"composition":SCHEMA,"openEventFrame":{"predicate":lemma,"roles":roles,"event":event,"grammaticalTense":tense}},
+  let spans=|role:&str|roles.iter().find(|r|r["role"]==role).map(|r|r["sourceSpan"].clone()).unwrap_or(Value::Null);
+  out.push(json!({"meaning":{"act":if ask{"query"}else{"assert"},"atoms":atoms,"composition":SCHEMA,"openEventFrame":{"predicate":lemma,"roles":roles,"event":event,"grammaticalTense":tense,"retrieveAttributedEvent":narrative}},
      "completeSourceCoverage":true,"sourceTokensCovered":covered,"sourceRoles":{"subjectSpan":spans("subject"),"objectSpan":spans("object"),"predicateSpan":verb["byteSpan"]},
      "lexicalEvidence":lexical,"structureRank":rank,"knownPredicateInConversation":known,"originalEventRoleCount":roles.len()}));
  }
@@ -400,8 +409,11 @@ fn structurally_admitted(p:&Value)->bool{
  // dependency graph with complete source-token coverage is a stronger
  // independent witness. No arbitrary rank cutoff or task vocabulary.
  let spans=&p["sourceRoles"];
- p["sourceTokensCovered"].as_array().is_some_and(|v|!v.is_empty())&&p["lexicalEvidence"]["sourceAttestedVerb"]==true&&
- ["subjectSpan","predicateSpan","objectSpan"].iter().all(|k|spans[*k].as_array().is_some_and(|v|v.len()==2&&v[0].is_u64()&&v[1].is_u64()))
+ let exact_span=|span:&Value|span.as_array().is_some_and(|v|v.len()==2&&v[0].is_u64()&&v[1].is_u64());
+ let roles=if p["meaning"]["openEventFrame"]["retrieveAttributedEvent"]==true{
+  exact_span(&spans["predicateSpan"])&&p["meaning"]["openEventFrame"]["roles"].as_array().is_some_and(|rows|rows.len()>=2&&rows.iter().all(|r|exact_span(&r["sourceSpan"])))
+ }else{["subjectSpan","predicateSpan","objectSpan"].iter().all(|k|exact_span(&spans[*k]))};
+ p["sourceTokensCovered"].as_array().is_some_and(|v|!v.is_empty())&&p["lexicalEvidence"]["sourceAttestedVerb"]==true&&roles
 }
 pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||s.meaning.is_object(){return Ok(false);}
@@ -484,6 +496,13 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
  if s.meaning["act"]=="assert"&&status=="supported"{return s.meaning["openOriginalText"].as_str().map(|text|format!("Understood. {text}"));}
  if s.meaning["act"]!="query"{return None;}
  if status=="refuted"{return Some("No, that conflicts with the information I have.".into());}
+ if s.meaning["openEventFrame"]["retrieveAttributedEvent"]==true{
+  if status=="unknown"{return Some("I don't have a matching reported event in our conversation.".into());}
+  if status!="supported"{return None;}
+  let mut statements=BTreeSet::new();for row in s.answers["solutions"].as_array()?{if let Some(source)=row["bindings"]["answer"].as_str(){statements.insert(source.to_owned());}}
+  if statements.is_empty(){return None;}
+  return Some(format!("You told me: {}",statements.into_iter().collect::<Vec<_>>().join(" ")));
+ }
  if status!="supported"{return None;}
  let mut values=BTreeSet::new();for row in s.answers["solutions"].as_array()?{if let Some(v)=row["bindings"]["answer"].as_str(){values.insert(v.to_owned());}}
  if values.is_empty(){return Some("Yes, based on the information you gave me.".into());}

@@ -59,7 +59,7 @@ fn pronoun(s:&Interaction,slot:usize,site:Mention)->Result<Value,Value>{
     // In the relational subset, a copular complement is a description.
     let entities=mentions.into_iter().flat_map(|atom|{
         atom["arguments"].as_array().into_iter().flatten().enumerate()
-            .filter(move |(i,_)|match atom["predicate"].as_str(){Some("event_argument")=>*i==2,Some("event_relation"|"event_grammatical_tense")=>false,_=>*i==0||atom["predicate"]!="be"})
+            .filter(move |(i,_)|match atom["predicate"].as_str(){Some("event_argument")=>*i==2,Some("event_relation"|"event_grammatical_tense"|"event_source_statement")=>false,_=>*i==0||atom["predicate"]!="be"})
             .filter_map(|(_,argument)|argument.as_str())
             .filter(|value|!matches!(*value,"i"|"me"|"we"|"us"|"you"))
     });
