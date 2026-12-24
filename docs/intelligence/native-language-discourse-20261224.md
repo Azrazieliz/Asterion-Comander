@@ -73,3 +73,42 @@ Historical typed references were extended to explicit owner statements and corre
 5. "Who owns Lyra?" → Ada, showing unrelated knowledge survived.
 
 The entire correction/retraction harness passed. It demonstrates source-aware identity correction across an intervening topic, not arbitrary autonomous fact mutation or unrestricted language understanding.
+
+## Build 7 — evidence-driven topic synthesis and sustained hypothetical reasoning, full PASS
+
+### Open topic conversation
+
+Actual broad question "What do you know about Atlas?" was answered with four independently verified direct propositions and four source-grounded one-hop context propositions. The native topic engine chose the relevant predicates and related entities from the actual source graph instead of requiring a predicate from the owner. It checked the native proof closure, scanned all relevant belief entries, deduplicated witnesses and tracked omitted candidate rows.
+
+After the independent contrary statement "Mira does not own Atlas.", the follow-up "Tell me about Atlas." yielded:
+
+> About Atlas, I have the following grounded information:
+>
+> Atlas is a device.
+> Atlas serves Paris.
+> Conflicting evidence concerns the claim: Mira owns Atlas.
+> Vera uses Atlas.
+>
+> Related context:
+> Paris is a city.
+> Paris hosts Orion.
+> Vera uses Lyra.
+> Lyra serves Paris.
+
+The answer retained exact opposing ownership source witnesses and did not collapse their contradiction into a fact. The final coverage receipt recorded 48 native belief entries scanned across three bounded search passes, five selected direct propositions (four displayed after contradictory-pair grouping), four related propositions and zero omitted candidate rows. Unrelated ownership facts were not included. An unfamiliar topic, Zorven, returned an honest unknown rather than invented details. The full topic synthesis host harness passed.
+
+### Provisional worlds in conversation
+
+Control independently parsed an original hypothetical, identified the exact factual argument to replace from source witnesses, and re-used the previously learned native rule semantics in a separate alternative proof closure.
+
+| Original inquiry | Actual factual branch | Actual hypothetical branch |
+|---|---|---|
+| Suppose Atlas serves Lyon instead of Paris. Who trusts Atlas? | Paris | Lyon |
+| Under that assumption, who supports Orion? | Atlas | No matching relationship established |
+| Who trusts Atlas? | Paris | Ordinary factual query, no hypothetical change |
+| What if Atlas serves Lyon instead? | Paris | Lyon, using prior query graph and uniquely grounded trailing contrast |
+| If Lyra is a device, who trusts Lyra? | Unknown | Paris |
+
+The scenario scope, exact original source spans, replacement argument role, active original source witnesses and previous scenario identity were retained. All factual base and rule arrays remained unchanged through every alternative evaluation; native baseModified was false. Natural responses expressly distinguished hypothetical conclusions from observed outcomes. The full scenario host harness passed.
+
+This demonstrates transferable hypothetical reasoning and open evidence synthesis within the native relational architecture. It does not establish unrestricted causal inference, broad all-domain conversational competence, or Android device qualification.

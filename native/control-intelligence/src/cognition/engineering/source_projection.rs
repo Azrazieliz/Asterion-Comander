@@ -20,7 +20,14 @@ fn schema(shape:&Value,depth:usize)->Result<(),String>{
         },
         "record"=>{
             let fields=shape["fields"].as_object().ok_or("E_TYPE: named source projection fields")?;
-            if !shape["additional"].is_boolean()||shape.as_object().unwrap().keys().any(|k|!matches!(k.as_str(),"kind"|"fields"|"additional")){return Err("E_TYPE: explicit source record extent".into());}
+            if !shape["additional"].is_boolean()||shape.as_object().unwrap().keys().any(|k|!matches!(k.as_str(),"kind"|"fields"|"additional"|"optionalFields")){return Err("E_TYPE: explicit source record extent".into());}
+            if let Some(optional)=shape.get("optionalFields"){
+                let mut seen=std::collections::BTreeSet::new();
+                for name in optional.as_array().ok_or("E_TYPE: record optional source fields")?{
+                    let name=name.as_str().ok_or("E_TYPE: optional source field identifier")?;
+                    if !fields.contains_key(name)||!seen.insert(name){return Err("E_TYPE: unknown or duplicate optional source field".into());}
+                }
+            }
             for (name,field) in fields{if name.is_empty(){return Err("E_TYPE: nonempty source argument identity".into());}schema(field,depth+1)?;}
         },
         "array"=>{
@@ -32,6 +39,9 @@ fn schema(shape:&Value,depth:usize)->Result<(),String>{
         },_=>return Err("E_UNSUPPORTED: source input projection kind".into()),
     }Ok(())
 }
+pub(super) fn record_field_optional(shape:&Value,name:&str)->bool{
+    shape["optionalFields"].as_array().is_some_and(|v|v.iter().any(|n|n.as_str()==Some(name)))
+}
 fn matches_shape(shape:&Value,value:&Value,depth:usize)->Result<bool,String>{
     if depth>256{return Err("E_RESOURCE: source value projection stack admission".into());}
     Ok(match shape["kind"].as_str().unwrap_or(""){
@@ -39,7 +49,8 @@ fn matches_shape(shape:&Value,value:&Value,depth:usize)->Result<bool,String>{
         "integer"=>value.as_i64().is_some_and(|n|shape["minimum"].as_i64().is_none_or(|m|n>=m)&&shape["maximum"].as_i64().is_none_or(|m|n<=m)),
         "unsignedInteger"=>value.as_u64().is_some_and(|n|shape["minimum"].as_u64().is_none_or(|m|n>=m)&&shape["maximum"].as_u64().is_none_or(|m|n<=m)),
         "record"=>{let Some(args)=value.as_object()else{return Ok(false);};let fields=shape["fields"].as_object().unwrap();
-            if shape["additional"]==false&&args.len()!=fields.len(){return Ok(false);}for(name,field)in fields{let Some(value)=args.get(name)else{return Ok(false);};if !matches_shape(field,value,depth+1)?{return Ok(false);}}true},
+            if shape["additional"]==false&&args.keys().any(|key|!fields.contains_key(key)){return Ok(false);}
+            for(name,field)in fields{let Some(value)=args.get(name)else{if record_field_optional(shape,name){continue;}return Ok(false);};if !matches_shape(field,value,depth+1)?{return Ok(false);}}true},
         "array"=>{let Some(items)=value.as_array()else{return Ok(false);};for item in items{if !matches_shape(&shape["items"],item,depth+1)?{return Ok(false);}}true},
         "union"=>{for option in shape["options"].as_array().unwrap(){if matches_shape(option,value,depth+1)?{return Ok(true);}}false},_=>false,
     })
@@ -103,11 +114,14 @@ fn map_access_path(node:&Value,aliases:&std::collections::BTreeMap<String,Vec<St
     }else{return None;};
     if key.is_empty(){return None;}let mut path=map_access_path(parent,aliases)?;path.push(key.into());Some(path)
 }
-fn map_accesses(node:&Value,aliases:&std::collections::BTreeMap<String,Vec<String>>,paths:&mut std::collections::BTreeSet<Vec<String>>,depth:usize){
+fn map_accesses(node:&Value,aliases:&std::collections::BTreeMap<String,Vec<String>>,subscripts:&mut std::collections::BTreeSet<Vec<String>>,lookups:&mut std::collections::BTreeSet<Vec<String>>,depth:usize){
     if depth>64{return;}
     if matches!(node["_type"].as_str(),Some("FunctionDef"|"AsyncFunctionDef"|"Lambda"|"ClassDef")){return;}
-    if let Some(path)=map_access_path(node,aliases){if path.len()>1{paths.insert(path);}}
-    match node{Value::Array(v)=>for n in v{map_accesses(n,aliases,paths,depth+1)},Value::Object(v)=>for n in v.values(){map_accesses(n,aliases,paths,depth+1)},_=>{}}
+    if let Some(path)=map_access_path(node,aliases){if path.len()>1{
+        if node["_type"]=="Subscript"{subscripts.insert(path);}
+        else if node["_type"]=="Call"{lookups.insert(path);}
+    }}
+    match node{Value::Array(v)=>for n in v{map_accesses(n,aliases,subscripts,lookups,depth+1)},Value::Object(v)=>for n in v.values(){map_accesses(n,aliases,subscripts,lookups,depth+1)},_=>{}}
 }
 fn add_map_witness(shape:&mut Value,path:&[String]){
     if path.is_empty(){return;}
@@ -117,12 +131,20 @@ fn add_map_witness(shape:&mut Value,path:&[String]){
     if path.len()==1{fields.entry(path[0].clone()).or_insert_with(||json!({"kind":"any"}));}
     else{let child=fields.entry(path[0].clone()).or_insert_with(||json!({"kind":"record","fields":{},"additional":true}));add_map_witness(child,&path[1..]);}
 }
-fn map_witness_projection(definition:&Value,projection:&Value)->Option<(Value,Value)>{
-    let fields=projection["shape"]["fields"].as_object()?;let mut aliases=std::collections::BTreeMap::new();let mut paths=std::collections::BTreeSet::new();
+fn mark_map_witness_optional(shape:&mut Value,path:&[String]){
+    if shape["kind"]!="record"||path.is_empty(){return;}
+    if path.len()==1{
+        if !shape["fields"].as_object().is_some_and(|f|f.contains_key(&path[0])){return;}
+        if shape["optionalFields"].is_null(){shape["optionalFields"]=json!([]);}
+        if let Some(fields)=shape["optionalFields"].as_array_mut(){if !fields.iter().any(|v|v.as_str()==Some(path[0].as_str())){fields.push(json!(path[0]));}}
+    }else if let Some(child)=shape["fields"].as_object_mut().and_then(|f|f.get_mut(&path[0])){mark_map_witness_optional(child,&path[1..]);}
+}
+fn map_witness_projection(definition:&Value,projection:&Value)->Option<(Value,Value,Value,Value)>{
+    let fields=projection["shape"]["fields"].as_object()?;let mut aliases=std::collections::BTreeMap::new();let mut subscripts=std::collections::BTreeSet::new();let mut lookups=std::collections::BTreeSet::new();
     for(name,shape)in fields{if shape["kind"]=="record"&&shape["additional"]==true{aliases.insert(name.clone(),vec![name.clone()]);}}
     if aliases.is_empty(){return None;}
     for statement in definition["body"].as_array()?{
-        map_accesses(statement,&aliases,&mut paths,0);
+        map_accesses(statement,&aliases,&mut subscripts,&mut lookups,0);
         // Only direct sequential single-name aliases are propagated; we
         // never guess bindings across branch, loop or nested lexical scope.
         if statement["_type"]=="Assign"&&statement["targets"].as_array().is_some_and(|v|v.len()==1)&&statement["targets"][0]["_type"]=="Name"{
@@ -132,9 +154,12 @@ fn map_witness_projection(definition:&Value,projection:&Value)->Option<(Value,Va
             }
         }
     }
+    let paths=subscripts.union(&lookups).cloned().collect::<std::collections::BTreeSet<_>>();
     if paths.is_empty(){return None;}let mut witness=projection.clone();
     for path in &paths{add_map_witness(&mut witness["shape"],path);}
-    validate(&witness).ok()?;Some((witness,json!(paths)))
+    let optional=lookups.difference(&subscripts).cloned().collect::<std::collections::BTreeSet<_>>();
+    for path in &optional{mark_map_witness_optional(&mut witness["shape"],path);}
+    validate(&witness).ok()?;Some((witness,json!(paths),json!(subscripts),json!(optional)))
 }
 /// Prefer the original source-access witness shape only where available.
 /// The nominal declared value shape remains the general runtime boundary.
@@ -164,9 +189,10 @@ pub(crate) fn python_declared_signature(definition:&Value)->Option<Value>{
     validate(&projection).ok()?;
     let returns=python_annotation(&definition["returns"],0).map(|shape|json!({"shape":shape,"annotation":definition["returns"]}));
     let mut signature=json!({"schema":"asterion.control.python-declared-value-signature/1","parameters":parameters,"inputProjection":projection,"returnProjection":returns,"annotationAuthority":"original source declaration, not runtime type enforcement or a proof of behavior"});
-    if let Some((witness,paths))=map_witness_projection(definition,&signature["inputProjection"]){
+    if let Some((witness,paths,subscripts,optional))=map_witness_projection(definition,&signature["inputProjection"]){
         signature["sourceAccessWitnessProjection"]=witness;signature["sourceObservedStringKeyAccessPaths"]=paths;
-        signature["sourceAccessWitnessAuthority"]=json!("original static string-key reads; prospective structural samples only, no guaranteed original data field or inferred runtime contract");
+        signature["sourceObservedSubscriptKeyPaths"]=subscripts;signature["sourceObservedOptionalLookupKeyPaths"]=optional;
+        signature["sourceAccessWitnessAuthority"]=json!("original static string-key reads distinguish direct subscripts from optional dictionary lookups; prospective samples only, no guaranteed original data field or inferred runtime contract");
     }
     Some(signature)
 }

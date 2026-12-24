@@ -1,0 +1,987 @@
+{
+  "originalObjective": "Build an integrated networked Android application.\nComponent analytics: Build a relational reporting system. Workers have kind string, seats integer. Workers key is kind. Schedule have id string, resource string, demand integer, end integer. Schedule key is id. Schedule resource references Workers kind. Report Schedule. Group by Workers kind. Sum Schedule demand as assigned. Maximum Schedule end as latest. Count Schedule as entries.\nComponent dispatch: Build a constrained scheduler. Activities use name for identity, effort for duration, needs for prerequisites, available for release, weight for priority, category for resource, units for demand. Workers use kind for identity, seats for capacity. Schedule prerequisites before dependents. Honor release times. Respect resource capacities. Prefer higher priority.",
+  "ordinaryChatConstructedNativeIntegratedProduct": true,
+  "noPriorProjectSupplied": true,
+  "nativeInferredArchitecture": {
+    "components": [
+      {
+        "mechanismDigest": "1416c0b6288f9fa37c745fbc035e862b543a6459b836df6a8234df15d46d1b8a",
+        "name": "analytics",
+        "schema": "asterion.control.native-relational-report/1",
+        "sourceRoot": "component:43eea935100c638c50db3ca1d4deeeecd45506517b27e291668ff2625ade44de"
+      },
+      {
+        "mechanismDigest": "7a6911353d058bc3bf5397af182cb0f69fd8ce929ced772360ae71b1a21bf556",
+        "name": "dispatch",
+        "schema": "asterion.control.native-constrained-scheduler/1",
+        "sourceRoot": "component:f7837ff97eff53290d1d5b4bc52f67792617f4101f9bbe5d65f0665c3f8ef349"
+      }
+    ],
+    "externalInputs": {
+      "activities": [
+        "dispatch.activities"
+      ],
+      "workers": [
+        "dispatch.workers",
+        "analytics.workers"
+      ]
+    },
+    "inferredEdges": [
+      {
+        "basis": "exact source-observed semantic port name and structurally compatible shape",
+        "destinationShape": {
+          "item": {
+            "fields": {
+              "demand": {
+                "kind": "integer",
+                "nullable": false,
+                "optional": false
+              },
+              "end": {
+                "kind": "integer",
+                "nullable": false,
+                "optional": false
+              },
+              "id": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              },
+              "resource": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "kind": "array",
+          "nullable": false,
+          "optional": false
+        },
+        "from": "dispatch",
+        "input": "schedule",
+        "originalSourceShape": {
+          "item": {
+            "fields": {
+              "demand": {
+                "kind": "integer",
+                "nullable": false,
+                "optional": false
+              },
+              "end": {
+                "kind": "integer",
+                "nullable": false,
+                "optional": false
+              },
+              "id": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              },
+              "resource": {
+                "kind": "string",
+                "nullable": false,
+                "optional": false
+              },
+              "start": {
+                "kind": "integer",
+                "nullable": false,
+                "optional": false
+              }
+            },
+            "kind": "record",
+            "nullable": false,
+            "optional": false
+          },
+          "kind": "array",
+          "nullable": false,
+          "optional": false
+        },
+        "output": "schedule",
+        "to": "analytics"
+      }
+    ],
+    "topologicalOrder": [
+      "dispatch",
+      "analytics"
+    ]
+  },
+  "actualIndependentIntegratedCases": [
+    {
+      "originalExternalInput": {
+        "activities": [
+          {
+            "name": "scan",
+            "effort": 6,
+            "needs": [],
+            "available": 1,
+            "weight": 12,
+            "category": "CPU",
+            "units": 2
+          },
+          {
+            "name": "extract",
+            "effort": 8,
+            "needs": [
+              "scan"
+            ],
+            "available": 0,
+            "weight": 15,
+            "category": "CPU",
+            "units": 2
+          },
+          {
+            "name": "index",
+            "effort": 4,
+            "needs": [
+              "scan"
+            ],
+            "available": 2,
+            "weight": 8,
+            "category": "GPU",
+            "units": 1
+          },
+          {
+            "name": "merge",
+            "effort": 5,
+            "needs": [
+              "extract",
+              "index"
+            ],
+            "available": 0,
+            "weight": 20,
+            "category": "CPU",
+            "units": 3
+          },
+          {
+            "name": "preview",
+            "effort": 7,
+            "needs": [],
+            "available": 0,
+            "weight": 10,
+            "category": "GPU",
+            "units": 2
+          },
+          {
+            "name": "archive",
+            "effort": 3,
+            "needs": [
+              "merge"
+            ],
+            "available": 0,
+            "weight": 5,
+            "category": "GPU",
+            "units": 2
+          },
+          {
+            "name": "validate",
+            "effort": 3,
+            "needs": [],
+            "available": 5,
+            "weight": 7,
+            "category": "CPU",
+            "units": 2
+          }
+        ],
+        "workers": [
+          {
+            "kind": "CPU",
+            "seats": 4
+          },
+          {
+            "kind": "GPU",
+            "seats": 3
+          }
+        ]
+      },
+      "independentTimeSlotAndSQLExpected": {
+        "dispatch": {
+          "state": "scheduled",
+          "schedule": [
+            {
+              "id": "scan",
+              "resource": "CPU",
+              "demand": 2,
+              "start": 1,
+              "end": 7
+            },
+            {
+              "id": "extract",
+              "resource": "CPU",
+              "demand": 2,
+              "start": 7,
+              "end": 15
+            },
+            {
+              "id": "preview",
+              "resource": "GPU",
+              "demand": 2,
+              "start": 0,
+              "end": 7
+            },
+            {
+              "id": "index",
+              "resource": "GPU",
+              "demand": 1,
+              "start": 7,
+              "end": 11
+            },
+            {
+              "id": "merge",
+              "resource": "CPU",
+              "demand": 3,
+              "start": 15,
+              "end": 20
+            },
+            {
+              "id": "validate",
+              "resource": "CPU",
+              "demand": 2,
+              "start": 5,
+              "end": 8
+            },
+            {
+              "id": "archive",
+              "resource": "GPU",
+              "demand": 2,
+              "start": 20,
+              "end": 23
+            }
+          ],
+          "unscheduled": []
+        },
+        "analytics": {
+          "groups": [
+            {
+              "key": {
+                "workers_kind": "CPU"
+              },
+              "metrics": {
+                "assigned": 9,
+                "latest": 20,
+                "entries": 4
+              }
+            },
+            {
+              "key": {
+                "workers_kind": "GPU"
+              },
+              "metrics": {
+                "assigned": 5,
+                "latest": 23,
+                "entries": 3
+              }
+            }
+          ],
+          "errors": [],
+          "matchedRows": 7,
+          "filteredRows": 0
+        }
+      },
+      "actualJavaClientSourceServiceReceipt": {
+        "inputSha256": "2c7df20c38a30a786aff687e1a4ee5ac5039095c33d322a268c9d35f776858b5",
+        "programDigest": "c1ec62ee168dac3f056745089f1b5aa272b73818dcc072931c4542a52e86cc3d",
+        "result": {
+          "analytics": {
+            "filteredRows": 0,
+            "groups": [
+              {
+                "metrics": {
+                  "entries": 4,
+                  "assigned": 9,
+                  "latest": 20
+                },
+                "key": {
+                  "workers_kind": "CPU"
+                }
+              },
+              {
+                "metrics": {
+                  "entries": 3,
+                  "assigned": 5,
+                  "latest": 23
+                },
+                "key": {
+                  "workers_kind": "GPU"
+                }
+              }
+            ],
+            "matchedRows": 7,
+            "errors": []
+          },
+          "dispatch": {
+            "schedule": [
+              {
+                "resource": "CPU",
+                "start": 1,
+                "end": 7,
+                "id": "scan",
+                "demand": 2
+              },
+              {
+                "resource": "CPU",
+                "start": 7,
+                "end": 15,
+                "id": "extract",
+                "demand": 2
+              },
+              {
+                "resource": "GPU",
+                "start": 0,
+                "end": 7,
+                "id": "preview",
+                "demand": 2
+              },
+              {
+                "resource": "GPU",
+                "start": 7,
+                "end": 11,
+                "id": "index",
+                "demand": 1
+              },
+              {
+                "resource": "CPU",
+                "start": 15,
+                "end": 20,
+                "id": "merge",
+                "demand": 3
+              },
+              {
+                "resource": "CPU",
+                "start": 5,
+                "end": 8,
+                "id": "validate",
+                "demand": 2
+              },
+              {
+                "resource": "GPU",
+                "start": 20,
+                "end": 23,
+                "id": "archive",
+                "demand": 2
+              }
+            ],
+            "unscheduled": [],
+            "state": "scheduled"
+          }
+        },
+        "requestId": "product-job-1",
+        "state": "completed"
+      }
+    },
+    {
+      "originalExternalInput": {
+        "activities": [
+          {
+            "name": "validate",
+            "effort": 3,
+            "needs": [],
+            "available": 5,
+            "weight": 7,
+            "category": "CPU",
+            "units": 2
+          },
+          {
+            "name": "archive",
+            "effort": 3,
+            "needs": [
+              "merge"
+            ],
+            "available": 0,
+            "weight": 5,
+            "category": "GPU",
+            "units": 2
+          },
+          {
+            "name": "preview",
+            "effort": 7,
+            "needs": [],
+            "available": 0,
+            "weight": 10,
+            "category": "GPU",
+            "units": 2
+          },
+          {
+            "name": "merge",
+            "effort": 5,
+            "needs": [
+              "extract",
+              "index"
+            ],
+            "available": 0,
+            "weight": 20,
+            "category": "CPU",
+            "units": 3
+          },
+          {
+            "name": "index",
+            "effort": 4,
+            "needs": [
+              "scan"
+            ],
+            "available": 2,
+            "weight": 8,
+            "category": "GPU",
+            "units": 1
+          },
+          {
+            "name": "extract",
+            "effort": 8,
+            "needs": [
+              "scan"
+            ],
+            "available": 0,
+            "weight": 15,
+            "category": "CPU",
+            "units": 2
+          },
+          {
+            "name": "scan",
+            "effort": 6,
+            "needs": [],
+            "available": 1,
+            "weight": 12,
+            "category": "CPU",
+            "units": 2
+          }
+        ],
+        "workers": [
+          {
+            "kind": "CPU",
+            "seats": 4
+          },
+          {
+            "kind": "GPU",
+            "seats": 3
+          }
+        ]
+      },
+      "independentTimeSlotAndSQLExpected": {
+        "dispatch": {
+          "state": "scheduled",
+          "schedule": [
+            {
+              "id": "scan",
+              "resource": "CPU",
+              "demand": 2,
+              "start": 1,
+              "end": 7
+            },
+            {
+              "id": "extract",
+              "resource": "CPU",
+              "demand": 2,
+              "start": 7,
+              "end": 15
+            },
+            {
+              "id": "preview",
+              "resource": "GPU",
+              "demand": 2,
+              "start": 0,
+              "end": 7
+            },
+            {
+              "id": "index",
+              "resource": "GPU",
+              "demand": 1,
+              "start": 7,
+              "end": 11
+            },
+            {
+              "id": "merge",
+              "resource": "CPU",
+              "demand": 3,
+              "start": 15,
+              "end": 20
+            },
+            {
+              "id": "validate",
+              "resource": "CPU",
+              "demand": 2,
+              "start": 5,
+              "end": 8
+            },
+            {
+              "id": "archive",
+              "resource": "GPU",
+              "demand": 2,
+              "start": 20,
+              "end": 23
+            }
+          ],
+          "unscheduled": []
+        },
+        "analytics": {
+          "groups": [
+            {
+              "key": {
+                "workers_kind": "CPU"
+              },
+              "metrics": {
+                "assigned": 9,
+                "latest": 20,
+                "entries": 4
+              }
+            },
+            {
+              "key": {
+                "workers_kind": "GPU"
+              },
+              "metrics": {
+                "assigned": 5,
+                "latest": 23,
+                "entries": 3
+              }
+            }
+          ],
+          "errors": [],
+          "matchedRows": 7,
+          "filteredRows": 0
+        }
+      },
+      "actualJavaClientSourceServiceReceipt": {
+        "inputSha256": "e326afae85cc6b1c8953623480ba49208546201740c327d09183cbfa7bcb4f95",
+        "programDigest": "c1ec62ee168dac3f056745089f1b5aa272b73818dcc072931c4542a52e86cc3d",
+        "result": {
+          "analytics": {
+            "filteredRows": 0,
+            "groups": [
+              {
+                "metrics": {
+                  "entries": 4,
+                  "assigned": 9,
+                  "latest": 20
+                },
+                "key": {
+                  "workers_kind": "CPU"
+                }
+              },
+              {
+                "metrics": {
+                  "entries": 3,
+                  "assigned": 5,
+                  "latest": 23
+                },
+                "key": {
+                  "workers_kind": "GPU"
+                }
+              }
+            ],
+            "matchedRows": 7,
+            "errors": []
+          },
+          "dispatch": {
+            "schedule": [
+              {
+                "resource": "CPU",
+                "start": 1,
+                "end": 7,
+                "id": "scan",
+                "demand": 2
+              },
+              {
+                "resource": "CPU",
+                "start": 7,
+                "end": 15,
+                "id": "extract",
+                "demand": 2
+              },
+              {
+                "resource": "GPU",
+                "start": 0,
+                "end": 7,
+                "id": "preview",
+                "demand": 2
+              },
+              {
+                "resource": "GPU",
+                "start": 7,
+                "end": 11,
+                "id": "index",
+                "demand": 1
+              },
+              {
+                "resource": "CPU",
+                "start": 15,
+                "end": 20,
+                "id": "merge",
+                "demand": 3
+              },
+              {
+                "resource": "CPU",
+                "start": 5,
+                "end": 8,
+                "id": "validate",
+                "demand": 2
+              },
+              {
+                "resource": "GPU",
+                "start": 20,
+                "end": 23,
+                "id": "archive",
+                "demand": 2
+              }
+            ],
+            "unscheduled": [],
+            "state": "scheduled"
+          }
+        },
+        "requestId": "product-job-2",
+        "state": "completed"
+      }
+    },
+    {
+      "originalExternalInput": {
+        "activities": [
+          {
+            "name": "scan",
+            "effort": 6,
+            "needs": [
+              "archive"
+            ],
+            "available": 1,
+            "weight": 12,
+            "category": "CPU",
+            "units": 2
+          },
+          {
+            "name": "extract",
+            "effort": 8,
+            "needs": [
+              "scan"
+            ],
+            "available": 0,
+            "weight": 15,
+            "category": "CPU",
+            "units": 2
+          },
+          {
+            "name": "index",
+            "effort": 4,
+            "needs": [
+              "scan"
+            ],
+            "available": 2,
+            "weight": 8,
+            "category": "GPU",
+            "units": 1
+          },
+          {
+            "name": "merge",
+            "effort": 5,
+            "needs": [
+              "extract",
+              "index"
+            ],
+            "available": 0,
+            "weight": 20,
+            "category": "CPU",
+            "units": 3
+          },
+          {
+            "name": "preview",
+            "effort": 7,
+            "needs": [],
+            "available": 0,
+            "weight": 10,
+            "category": "GPU",
+            "units": 2
+          },
+          {
+            "name": "archive",
+            "effort": 3,
+            "needs": [
+              "merge"
+            ],
+            "available": 0,
+            "weight": 5,
+            "category": "GPU",
+            "units": 2
+          },
+          {
+            "name": "validate",
+            "effort": 3,
+            "needs": [],
+            "available": 5,
+            "weight": 7,
+            "category": "CPU",
+            "units": 2
+          }
+        ],
+        "workers": [
+          {
+            "kind": "CPU",
+            "seats": 4
+          },
+          {
+            "kind": "GPU",
+            "seats": 3
+          }
+        ]
+      },
+      "independentTimeSlotAndSQLExpected": {
+        "dispatch": {
+          "state": "cycle",
+          "schedule": [
+            {
+              "id": "preview",
+              "resource": "GPU",
+              "demand": 2,
+              "start": 0,
+              "end": 7
+            },
+            {
+              "id": "validate",
+              "resource": "CPU",
+              "demand": 2,
+              "start": 5,
+              "end": 8
+            }
+          ],
+          "unscheduled": [
+            "scan",
+            "extract",
+            "index",
+            "merge",
+            "archive"
+          ]
+        },
+        "analytics": {
+          "groups": [
+            {
+              "key": {
+                "workers_kind": "GPU"
+              },
+              "metrics": {
+                "assigned": 2,
+                "latest": 7,
+                "entries": 1
+              }
+            },
+            {
+              "key": {
+                "workers_kind": "CPU"
+              },
+              "metrics": {
+                "assigned": 2,
+                "latest": 8,
+                "entries": 1
+              }
+            }
+          ],
+          "errors": [],
+          "matchedRows": 2,
+          "filteredRows": 0
+        }
+      },
+      "actualJavaClientSourceServiceReceipt": {
+        "inputSha256": "b5797bacb79385023a5985b7d7d238fe4b379579feff9903302e70b2c2030a90",
+        "programDigest": "c1ec62ee168dac3f056745089f1b5aa272b73818dcc072931c4542a52e86cc3d",
+        "result": {
+          "analytics": {
+            "filteredRows": 0,
+            "groups": [
+              {
+                "metrics": {
+                  "entries": 1,
+                  "assigned": 2,
+                  "latest": 7
+                },
+                "key": {
+                  "workers_kind": "GPU"
+                }
+              },
+              {
+                "metrics": {
+                  "entries": 1,
+                  "assigned": 2,
+                  "latest": 8
+                },
+                "key": {
+                  "workers_kind": "CPU"
+                }
+              }
+            ],
+            "matchedRows": 2,
+            "errors": []
+          },
+          "dispatch": {
+            "schedule": [
+              {
+                "resource": "GPU",
+                "start": 0,
+                "end": 7,
+                "id": "preview",
+                "demand": 2
+              },
+              {
+                "resource": "CPU",
+                "start": 5,
+                "end": 8,
+                "id": "validate",
+                "demand": 2
+              }
+            ],
+            "unscheduled": [
+              "scan",
+              "extract",
+              "index",
+              "merge",
+              "archive"
+            ],
+            "state": "cycle"
+          }
+        },
+        "requestId": "product-job-3",
+        "state": "completed"
+      }
+    },
+    {
+      "originalExternalInput": {
+        "activities": [
+          {
+            "name": "scan",
+            "effort": 6,
+            "needs": [],
+            "available": 1,
+            "weight": 12,
+            "category": "CPU",
+            "units": 2
+          },
+          {
+            "name": "extract",
+            "effort": 8,
+            "needs": [
+              "scan"
+            ],
+            "available": 0,
+            "weight": 15,
+            "category": "CPU",
+            "units": 2
+          },
+          {
+            "name": "index",
+            "effort": 4,
+            "needs": [
+              "scan"
+            ],
+            "available": 2,
+            "weight": 8,
+            "category": "GPU",
+            "units": 1
+          },
+          {
+            "name": "merge",
+            "effort": 5,
+            "needs": [
+              "extract",
+              "index"
+            ],
+            "available": 0,
+            "weight": 20,
+            "category": "CPU",
+            "units": 99
+          },
+          {
+            "name": "preview",
+            "effort": 7,
+            "needs": [],
+            "available": 0,
+            "weight": 10,
+            "category": "GPU",
+            "units": 2
+          },
+          {
+            "name": "archive",
+            "effort": 3,
+            "needs": [
+              "merge"
+            ],
+            "available": 0,
+            "weight": 5,
+            "category": "GPU",
+            "units": 2
+          },
+          {
+            "name": "validate",
+            "effort": 3,
+            "needs": [],
+            "available": 5,
+            "weight": 7,
+            "category": "CPU",
+            "units": 2
+          }
+        ],
+        "workers": [
+          {
+            "kind": "CPU",
+            "seats": 4
+          },
+          {
+            "kind": "GPU",
+            "seats": 3
+          }
+        ]
+      },
+      "independentTimeSlotAndSQLExpected": {
+        "dispatch": {
+          "state": "invalid",
+          "schedule": [],
+          "unscheduled": [
+            "scan",
+            "extract",
+            "index",
+            "merge",
+            "preview",
+            "archive",
+            "validate"
+          ]
+        },
+        "analytics": {
+          "groups": [],
+          "errors": [],
+          "matchedRows": 0,
+          "filteredRows": 0
+        }
+      },
+      "actualJavaClientSourceServiceReceipt": {
+        "inputSha256": "84e71000fb1e0d34387289a914e00f84e3d67df7adb7a8005bab09ff7c1ced1f",
+        "programDigest": "c1ec62ee168dac3f056745089f1b5aa272b73818dcc072931c4542a52e86cc3d",
+        "result": {
+          "analytics": {
+            "filteredRows": 0,
+            "groups": [],
+            "matchedRows": 0,
+            "errors": []
+          },
+          "dispatch": {
+            "schedule": [],
+            "unscheduled": [
+              "scan",
+              "extract",
+              "index",
+              "merge",
+              "preview",
+              "archive",
+              "validate"
+            ],
+            "state": "invalid"
+          }
+        },
+        "requestId": "product-job-4",
+        "state": "completed"
+      }
+    }
+  ],
+  "actualPythonAndJavaClientServerExecution": true,
+  "actualAndroidJavaDexAndResourcesCompiled": true,
+  "actualUnsignedApk": true,
+  "apkBytes": 21332,
+  "apkSha256": "776812529a672cb330e65cc386d8f1caf0f2f1fe95024f71d4ca207c4fc3c991",
+  "androidDeviceExecuted": false,
+  "externalEffectsAuthorized": false
+}

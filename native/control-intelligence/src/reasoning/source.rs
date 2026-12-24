@@ -724,7 +724,7 @@ pub(super) fn analyze(request: &Value, cancel: &AtomicBool) -> Result<Value, Str
             calls.append(&mut parsed_calls);dependencies.append(&mut parsed_imports);
             file_results.push(json!({"path":path,"language":language,"source_sha256":asterion_store::persistence::hash(source.as_bytes()),
                 "revision_claim":file.get("revision"),"lines":source.lines().count(),"symbols":symbols,
-                "parser":"native RustPython syntax","pythonValueProfile":2,"lexicalOnly":false,"semanticQualification":false}));
+                "parser":"native RustPython syntax","pythonValueProfile":3,"lexicalOnly":false,"semanticQualification":false}));
             continue;
         }
         if language=="rust"{

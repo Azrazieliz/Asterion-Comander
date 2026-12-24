@@ -421,8 +421,9 @@ fn relink_candidate(snapshot:&Value,entry:&Value,original:&Value,program:&Value,
   let linked=first?;let intended=digest("control.engineering.source",program)?;let exact=linked["programDigest"]==intended;
   let alpha=if exact{Some((linked["program"].clone(),0))}else{alpha_relinked_program(original,&linked)?};
   let Some((relinked,relocations))=alpha else{return Err("E_EVIDENCE: changed helper did not preserve the exact public linkage".into());};
-  if digest("control.engineering.source",&relinked)?!=intended{return Err("E_EVIDENCE: original helper source repair did not reproduce intended caller semantics".into());}
-  proposal["actualCallerRelinkExactProgramDigest"]=json!(exact);proposal["actualCallerRelinkAlphaEquivalent"]=json!(true);proposal["actualCallerIdentityRelocations"]=json!(relocations);proposal["actualCallerRelinkedProgramDigest"]=linked["programDigest"].clone();
+  let equal=digest("control.engineering.source",&relinked)?==intended;
+  if !equal{let proof=super::source_alias_proof::prove(program,&relinked,memory,c)?;if proof["state"]!="lexical-source-equivalent"{return Err("E_EVIDENCE: original helper source repair did not reproduce intended caller semantics".into());}proposal["actualCallerRelinkLexicalAliasProof"]=proof;}
+  proposal["actualCallerRelinkExactProgramDigest"]=json!(exact);proposal["actualCallerRelinkAlphaEquivalent"]=json!(equal);proposal["actualCallerRelinkLexicalAliasEquivalent"]=json!(!equal);proposal["actualCallerIdentityRelocations"]=json!(relocations);proposal["actualCallerRelinkedProgramDigest"]=linked["programDigest"].clone();
   return Ok((revised,proposal,linked));
  }
  if proposal["minimalSourceTokenEdits"]==true{
@@ -466,8 +467,9 @@ pub(super) fn materialize_verified_transfer(snapshot:&Value,entry:&Value,origina
  let (_,proposal,linked)=relink_candidate(snapshot,entry,original,program,revised,proposal,memory,c)?;
  let exact=linked["programDigest"]==intended;let alpha=if exact{Some((linked["program"].clone(),0))}else{alpha_relinked_program(original,&linked)?};
  let Some((relinked,relocations))=alpha else{return Err("E_EVIDENCE: transferred source did not preserve original callable correspondence".into());};
- if digest("control.engineering.source",&relinked)?!=intended{return Err("E_EVIDENCE: transferred original source does not reproduce the frozen candidate program".into());}
- Ok(json!({"exactCandidateRelinked":true,"exactDigestMatch":exact,"callableIdentityRelocations":relocations,"actualRelinkedProgramDigest":linked["programDigest"],"relinkedProgram":linked["program"],"sourceProposal":proposal,"originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
+ let equal=digest("control.engineering.source",&relinked)?==intended;
+ let proof=if equal{Value::Null}else{let proof=super::source_alias_proof::prove(program,&relinked,memory,c)?;if proof["state"]!="lexical-source-equivalent"{return Err("E_EVIDENCE: transferred original source does not reproduce the frozen candidate program".into());}proof};
+ Ok(json!({"exactCandidateRelinked":equal,"lexicalAliasEquivalent":!equal,"lexicalAliasProof":proof,"exactDigestMatch":exact,"callableIdentityRelocations":relocations,"actualRelinkedProgramDigest":linked["programDigest"],"relinkedProgram":linked["program"],"sourceProposal":proposal,"originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
 }
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let identity=pin(q)?;let mut state=if let Some(cursor)=q.get("checkpoint"){

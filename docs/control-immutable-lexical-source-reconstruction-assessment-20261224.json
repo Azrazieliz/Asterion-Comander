@@ -1,0 +1,261 @@
+{
+  "capability": "Sound immutable lexical alias equivalence extends native learned source reconstruction beyond minimal operator tokens",
+  "verification": "Actual build6 baseline rejected full source reconstruction; actual build7 native control-kernel accepted strictly proved lexical equivalence; independently compiled original Java/candidate/reference",
+  "build6Baseline": "E_EVIDENCE: original helper source repair did not reproduce intended caller semantics",
+  "actualAcquiredRuleDigest": "c08bcad36b606b4e9c3b34dd3915d8e4dcff13d152175d99999f662da97603a7",
+  "actualTargetTransferState": "learned-repository-transfer-source-proposed",
+  "actualSourceStructuralEquality": false,
+  "actualSourceLexicalEquivalence": true,
+  "actualImmutableLexicalProof": {
+    "activationAuthorized": false,
+    "canonicalEquality": true,
+    "executionResourceReceiptsEquivalent": false,
+    "left": {
+      "canonicalLexicalVariables": 6,
+      "removedBoundVariableAliases": 0,
+      "retainedEvaluatedBindings": 0
+    },
+    "leftCanonicalDigest": "045afcd61240c06372da9662a7e143b68b8719f2db30593d1129756a280af846",
+    "leftOriginalDigest": "0df2e3ce2f38e6074150b7dcbb0b720461b32d29c94d9b874055587466595ef3",
+    "proofScope": "immutable lexical alpha-renaming and removal of already-bound variable aliases only, preserving every non-alias initializer, all calls and exact operation/control structure",
+    "publicationAuthorized": false,
+    "right": {
+      "canonicalLexicalVariables": 10,
+      "removedBoundVariableAliases": 4,
+      "retainedEvaluatedBindings": 0
+    },
+    "rightCanonicalDigest": "045afcd61240c06372da9662a7e143b68b8719f2db30593d1129756a280af846",
+    "rightOriginalDigest": "3e9a5eb86e41f9307e206e39bf3e8613f311d554bd979c5b6ea32a21ef06e0a1",
+    "schema": "asterion.control.immutable-lexical-source-equivalence/1",
+    "state": "lexical-source-equivalent"
+  },
+  "actualOriginalSourcePatch": {
+    "actualCallerIdentityRelocations": 0,
+    "actualCallerRelinkAlphaEquivalent": false,
+    "actualCallerRelinkExactProgramDigest": false,
+    "actualCallerRelinkLexicalAliasEquivalent": true,
+    "actualCallerRelinkLexicalAliasProof": {
+      "activationAuthorized": false,
+      "canonicalEquality": true,
+      "executionResourceReceiptsEquivalent": false,
+      "left": {
+        "canonicalLexicalVariables": 6,
+        "removedBoundVariableAliases": 0,
+        "retainedEvaluatedBindings": 0
+      },
+      "leftCanonicalDigest": "045afcd61240c06372da9662a7e143b68b8719f2db30593d1129756a280af846",
+      "leftOriginalDigest": "0df2e3ce2f38e6074150b7dcbb0b720461b32d29c94d9b874055587466595ef3",
+      "proofScope": "immutable lexical alpha-renaming and removal of already-bound variable aliases only, preserving every non-alias initializer, all calls and exact operation/control structure",
+      "publicationAuthorized": false,
+      "right": {
+        "canonicalLexicalVariables": 10,
+        "removedBoundVariableAliases": 4,
+        "retainedEvaluatedBindings": 0
+      },
+      "rightCanonicalDigest": "045afcd61240c06372da9662a7e143b68b8719f2db30593d1129756a280af846",
+      "rightOriginalDigest": "3e9a5eb86e41f9307e206e39bf3e8613f311d554bd979c5b6ea32a21ef06e0a1",
+      "schema": "asterion.control.immutable-lexical-source-equivalence/1",
+      "state": "lexical-source-equivalent"
+    },
+    "actualCallerRelinkedProgramDigest": "3e9a5eb86e41f9307e206e39bf3e8613f311d554bd979c5b6ea32a21ef06e0a1",
+    "afterSha256": "42ffef6f3fbf6e7d7f3b0d247a50cd20a287541b0c4532a6b650ca6209d5942d",
+    "beforeSha256": "65360622f8878599c988a90595aea45bdd820ede6c6b65ecc33d731ef00f158a",
+    "callerSourceReconstructionUsed": false,
+    "currentCallableIdentity": "java_6717052ba1d10bc8ee489e1c187f2063b6da1d7d70ced97bea223809d9b27ffc",
+    "entry": "reject",
+    "generalJavaEngineeringQualified": false,
+    "helperInsertion": null,
+    "importsAdded": false,
+    "interproceduralExactHelperEdit": true,
+    "language": "java",
+    "nativeAuthoredSource": true,
+    "originalCallableIdentity": "java_6717052ba1d10bc8ee489e1c187f2063b6da1d7d70ced97bea223809d9b27ffc",
+    "originalPublicEntry": {
+      "language": "java",
+      "parameterTypes": [
+        "boolean",
+        "boolean",
+        "boolean",
+        "boolean"
+      ],
+      "path": "lexicalmedia/Workflow.java",
+      "symbol": "canProceed",
+      "type": "lexicalmedia.Workflow"
+    },
+    "originalReachedHelper": {
+      "definitionStartByte": 65,
+      "parameterTypes": [
+        "boolean",
+        "boolean",
+        "boolean",
+        "boolean"
+      ],
+      "path": "lexicalmedia/Policy.java",
+      "qualifiedSymbol": "java_6717052ba1d10bc8ee489e1c187f2063b6da1d7d70ced97bea223809d9b27ffc",
+      "returnType": "boolean",
+      "sourceSha256": "65360622f8878599c988a90595aea45bdd820ede6c6b65ecc33d731ef00f158a",
+      "sourceSymbol": "f41a6647e5e3b54fd2034ad73b44c42b93083359f122aed76d9d22fc59fa4082",
+      "symbol": "reject",
+      "type": "lexicalmedia.Policy"
+    },
+    "patch": {
+      "after": "{\n    final boolean aaaaaaaaaaaaaaaaasterionValue1 = trace;\n    final boolean aaaaaaaaaaaaaaaaasterionValue2 = watermark;\n    final boolean aaaaaaaaaaaaaaaaasterionValue3 = licenseVerified;\n    final boolean aaaaaaaaaaaaaaaaasterionValue4 = sourceVerified;\n    return !((aaaaaaaaaaaaaaaaasterionValue3 && aaaaaaaaaaaaaaaaasterionValue4));\n}",
+      "before": "{return licenseVerified || sourceVerified;}",
+      "endByte": 198,
+      "startByte": 155
+    },
+    "programDigest": "522b6cee1a2c9634fa74d2acd5851b15a7a55fc2241311d687cb40fd8548518a",
+    "publicationAuthorized": false,
+    "replacementSource": "package lexicalmedia; public class Policy {public static boolean reject(boolean trace, boolean watermark, boolean licenseVerified, boolean sourceVerified) {\n    final boolean aaaaaaaaaaaaaaaaasterionValue1 = trace;\n    final boolean aaaaaaaaaaaaaaaaasterionValue2 = watermark;\n    final boolean aaaaaaaaaaaaaaaaasterionValue3 = licenseVerified;\n    final boolean aaaaaaaaaaaaaaaaasterionValue4 = sourceVerified;\n    return !((aaaaaaaaaaaaaaaaasterionValue3 && aaaaaaaaaaaaaaaaasterionValue4));\n} }\n",
+    "retainedSignature": {
+      "parameters": [
+        {
+          "name": "trace",
+          "type": "boolean"
+        },
+        {
+          "name": "watermark",
+          "type": "boolean"
+        },
+        {
+          "name": "licenseVerified",
+          "type": "boolean"
+        },
+        {
+          "name": "sourceVerified",
+          "type": "boolean"
+        }
+      ],
+      "returnType": "boolean",
+      "symbol": "reject",
+      "type": "lexicalmedia.Policy"
+    },
+    "sourcePath": "lexicalmedia/Policy.java",
+    "state": "source-proposed",
+    "verificationRequired": [
+      "relink exact revised source with the original Java pure value frontend",
+      "independent behavioral replay",
+      "original downstream source retention"
+    ],
+    "written": false
+  },
+  "actualTargetComparatorReceipt": {
+    "actuallyCompared": 16,
+    "blockedInputs": [],
+    "generatedUniqueInputs": 16,
+    "nativePrimitiveWork": 640,
+    "nativeSteps": 592,
+    "notEvaluatedDueToProbeGrant": 0
+  },
+  "actualSourceReproductionPassed": true,
+  "actualIndependentJvmComparison": {
+    "baseline": [
+      "true:false",
+      "true:false",
+      "false:true",
+      "false:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "true:false",
+      "true:false",
+      "false:true",
+      "false:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false"
+    ],
+    "repaired": [
+      "false:false",
+      "false:false",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false",
+      "true:true",
+      "true:true",
+      "false:false",
+      "false:false",
+      "false:false",
+      "false:false"
+    ]
+  },
+  "actualCaptureAvoidancePositive": {
+    "activationAuthorized": false,
+    "canonicalEquality": true,
+    "executionResourceReceiptsEquivalent": false,
+    "left": {
+      "canonicalLexicalVariables": 2,
+      "removedBoundVariableAliases": 1,
+      "retainedEvaluatedBindings": 2
+    },
+    "leftCanonicalDigest": "283047b645df3c96e6a7368f861f583c728d95d4adac6c3dfde86d0cc72e6427",
+    "leftOriginalDigest": "9a76821e35f58f416ddd5a9148de9000f4df88a5c2026c29fe599eb5cf87b796",
+    "proofScope": "immutable lexical alpha-renaming and removal of already-bound variable aliases only, preserving every non-alias initializer, all calls and exact operation/control structure",
+    "publicationAuthorized": false,
+    "right": {
+      "canonicalLexicalVariables": 1,
+      "removedBoundVariableAliases": 0,
+      "retainedEvaluatedBindings": 2
+    },
+    "rightCanonicalDigest": "283047b645df3c96e6a7368f861f583c728d95d4adac6c3dfde86d0cc72e6427",
+    "rightOriginalDigest": "86a1c6c4f2f66b57b93e7a4bc5c003f0fa643b74360215d8d8c91cd53416a83c",
+    "schema": "asterion.control.immutable-lexical-source-equivalence/1",
+    "state": "lexical-source-equivalent"
+  },
+  "actualCaptureMutationRejected": {
+    "activationAuthorized": false,
+    "canonicalEquality": false,
+    "executionResourceReceiptsEquivalent": false,
+    "left": {
+      "canonicalLexicalVariables": 2,
+      "removedBoundVariableAliases": 1,
+      "retainedEvaluatedBindings": 2
+    },
+    "leftCanonicalDigest": "283047b645df3c96e6a7368f861f583c728d95d4adac6c3dfde86d0cc72e6427",
+    "leftOriginalDigest": "9a76821e35f58f416ddd5a9148de9000f4df88a5c2026c29fe599eb5cf87b796",
+    "proofScope": "immutable lexical alpha-renaming and removal of already-bound variable aliases only, preserving every non-alias initializer, all calls and exact operation/control structure",
+    "publicationAuthorized": false,
+    "right": {
+      "canonicalLexicalVariables": 1,
+      "removedBoundVariableAliases": 0,
+      "retainedEvaluatedBindings": 2
+    },
+    "rightCanonicalDigest": "51566f1ee0398ccc417531f5fba24be0746da1438fb84df51da60032f3e448db",
+    "rightOriginalDigest": "055bdca61cebcd2d640f18eabc31d855c0e05717622db6c5a6320d592e8e2d4b",
+    "schema": "asterion.control.immutable-lexical-source-equivalence/1",
+    "state": "lexical-source-not-equivalent"
+  },
+  "actualEagerInitializerRemovalRejected": {
+    "activationAuthorized": false,
+    "canonicalEquality": false,
+    "executionResourceReceiptsEquivalent": false,
+    "left": {
+      "canonicalLexicalVariables": 0,
+      "removedBoundVariableAliases": 0,
+      "retainedEvaluatedBindings": 1
+    },
+    "leftCanonicalDigest": "e13523ed03ddac2a9e07ec76ab50dc7c9766ec0f09e1e8565852d7ee72bb9f7f",
+    "leftOriginalDigest": "d4d5ce6e81acff9c6ee3cd8f2dad856862402d0c9798854e844b78ad67d7881b",
+    "proofScope": "immutable lexical alpha-renaming and removal of already-bound variable aliases only, preserving every non-alias initializer, all calls and exact operation/control structure",
+    "publicationAuthorized": false,
+    "right": {
+      "canonicalLexicalVariables": 0,
+      "removedBoundVariableAliases": 0,
+      "retainedEvaluatedBindings": 0
+    },
+    "rightCanonicalDigest": "64c60dc89bd674b62901457007b5b574565a8251d91f3284b174b1ae1ff21f2e",
+    "rightOriginalDigest": "64c60dc89bd674b62901457007b5b574565a8251d91f3284b174b1ae1ff21f2e",
+    "schema": "asterion.control.immutable-lexical-source-equivalence/1",
+    "state": "lexical-source-not-equivalent"
+  },
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "limitations": "Strict proof only immutable lexical alpha normalization and already-bound variable aliases in explicitly supported pure AST operations; no algebraic equivalence, arbitrary new calls, effects, general proof of equivalence or resource receipt equality. Independent reference supplied."
+}

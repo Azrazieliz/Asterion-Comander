@@ -30,6 +30,12 @@ fn samples(shape:&Value,literals:&[Value],memory:u64,depth:usize,c:&AtomicBool)-
    let fields=shape["fields"].as_object().ok_or("E_TYPE: original record projection")?;let mut values=BTreeMap::new();let mut base=serde_json::Map::new();
    for (name,shape)in fields{let v=samples(shape,literals,memory,depth+1,c)?;let first=v.first().ok_or("E_TYPE: empty original record field domain")?;base.insert(name.clone(),first.clone());values.insert(name.clone(),v);}
    distinct(&mut out,&mut seen,Value::Object(base.clone()));
+   // Exact source optional lookup fields warrant omission probes separately
+   // from their present null and non-null values. Always preserve nominal
+   // declared record admission; do not omit required source witness keys.
+   if let Some(optional)=shape["optionalFields"].as_array(){
+    let mut all=base.clone();for name in optional.iter().filter_map(Value::as_str){let mut row=base.clone();row.remove(name);distinct(&mut out,&mut seen,Value::Object(row));all.remove(name);}distinct(&mut out,&mut seen,Value::Object(all));
+   }
    // Vary every field boundary independently, then cover each pair of
    // fields at every generated value combination, not a single toy input.
    for (name,v) in &values{for x in v{let mut row=base.clone();row.insert(name.clone(),x.clone());distinct(&mut out,&mut seen,Value::Object(row));}
@@ -95,7 +101,12 @@ fn field_shape<'a>(shape:&'a Value,path:&[Value])->Option<&'a Value>{
  let mut node=shape;for key in path{node=node["fields"].get(key.as_str()?)?;}Some(node)
 }
 fn assign_field(input:&mut Value,path:&[Value],value:Value)->Option<()>{
- let mut node=input;for key in path{node=node.get_mut(key.as_str()?)?;}*node=value;Some(())
+ let (last,parents)=path.split_last()?;let mut node=input;for key in parents{node=node.get_mut(key.as_str()?)?;}
+ node.as_object_mut()?.insert(last.as_str()?.to_owned(),value);Some(())
+}
+fn remove_field(input:&mut Value,path:&[Value])->Option<()>{
+ let (last,parents)=path.split_last()?;let mut node=input;for key in parents{let Some(next)=node.get_mut(key.as_str()?)else{return Some(());};node=next;}
+ node.as_object_mut()?.remove(last.as_str()?);Some(())
 }
 fn condition_value_matches(condition:&Value,value:&Value)->bool{
  super::repository_probe_objective::condition(value,condition["operator"].as_str().unwrap_or(""),&condition["value"])
@@ -131,6 +142,15 @@ fn allocate_witness(rows:&mut Vec<Value>,identity:&Value,input:Value,contract:&V
 // selecting each field's first value is not a satisfying witness. Search the
 // finite representative typed domains with incremental constraint checks.
 fn relational_witness(default:&Value,projection:&Value,conditions:&[Value],literals:&[Value],fixed:Option<(&Value,Value)>,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{
+ let mut initial=default.clone();
+ // Missing keys are structural facts, not synthetic null scalar values.
+ // Reject a relational group that simultaneously needs a missing key's value.
+ for absent in conditions.iter().filter(|v|v["operator"]=="absent"){
+  let path=&absent["path"];
+  if conditions.iter().any(|other|other["operator"]!="absent"&&(&other["path"]==path||other["valueExpression"]["path"]==*path)){return Ok(None);}
+  let Some(keys)=path.as_array()else{return Ok(None);};if remove_field(&mut initial,keys).is_none(){return Ok(None);}
+ }
+ let active=conditions.iter().filter(|v|v["operator"]!="absent").cloned().collect::<Vec<_>>();let conditions=&active;
  let mut paths=BTreeMap::<String,Value>::new();let mut degree=BTreeMap::<String,usize>::new();
  for cond in conditions{
   for path in std::iter::once(&cond["path"]).chain(cond.get("valueExpression").map(|v|&v["path"])){
@@ -150,7 +170,7 @@ fn relational_witness(default:&Value,projection:&Value,conditions:&[Value],liter
  }
  domains.sort_by(|a,b|a.2.len().cmp(&b.2.len()).then_with(||degree[&b.0].cmp(&degree[&a.0])).then_with(||a.0.cmp(&b.0)));
  let size=resident_bytes(&json!(domains))?.saturating_mul(2);if size>memory{return Err(format!("E_RESOURCE: relational objective witness domains require {size} bytes"));}
- let mut input=default.clone();let mut assigned=BTreeSet::<String>::new();let mut positions=vec![0usize;domains.len()];let mut at=0usize;
+ let mut input=initial;let mut assigned=BTreeSet::<String>::new();let mut positions=vec![0usize;domains.len()];let mut at=0usize;
  loop{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: relational objective witness construction".into());}
   if at==domains.len(){return Ok(Some(input));}
@@ -201,6 +221,10 @@ fn objective_witnesses(rows:&mut Vec<Value>,projection:&Value,identity:&Value,co
   for (key,group) in &by_field{
    let path=key.iter().cloned().map(Value::String).collect::<Vec<_>>();
    let Some(shape)=field_shape(&projection["shape"],&path)else{feasible=false;break;};
+   if group.iter().any(|cond|cond["operator"]=="absent"){
+    if group.iter().any(|cond|cond["operator"]!="absent")||remove_field(&mut baseline,&path).is_none(){feasible=false;break;}
+    continue;
+   }
    let available=samples(shape,literals,memory,0,c)?;
    let Some(value)=available.into_iter().find(|value|group.iter().all(|cond|condition_value_matches(cond,value)))else{feasible=false;break;};
    if assign_field(&mut baseline,&path,value).is_none(){feasible=false;break;}

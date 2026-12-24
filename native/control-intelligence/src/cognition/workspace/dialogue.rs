@@ -1065,3 +1065,26 @@ pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     experience(s,"semantic.explain",used,None,Value::Null);
     Ok(())
 }
+
+mod topic_synthesis;
+pub(super) fn topic_first(s:&mut Interaction)->Result<bool,String>{topic_synthesis::begin(s)}
+pub(super) fn topic_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{topic_synthesis::finish(s,grant,cancel)}
+
+/// An independently evaluated unknown/conflict is still a conversational
+/// answer even when a further investigation or evidence acquisition is
+/// blocked. Preserve the continuation and the blocker; do not pretend
+/// absent evidence is a negative observation or silently return no text.
+pub(super) fn conversational_gap(s:&mut Interaction){
+ if s.phase!="blocked"||!s.responses.is_empty()||s.meaning["act"]!="query"||s.answers["closureComplete"]!=true{return;}
+ let text=match s.answers["status"].as_str(){
+  Some("unknown")=>"I don't have enough evidence to establish that relationship.",
+  Some("inconsistent")=>"The information I have conflicts, so I cannot establish a single answer.",
+  Some("conditional")=>"The available information supports this only conditionally; I cannot independently establish it.",
+  _=>return,
+ };
+ s.responses.push(json!({"text":text,"state":"unresolved","verifiedEpistemicStatus":s.answers["status"],"furtherInvestigationPreserved":true}));
+}
+
+mod scenario_reasoning;
+pub(super) fn scenario_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{scenario_reasoning::begin(s,grant,cancel)}
+pub(super) fn scenario_complete(s:&mut Interaction,result:&Value)->Option<String>{scenario_reasoning::complete(s,result)}

@@ -60,7 +60,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
   let impact=super::repository_investigation::impact(index,q["probeObjective"].as_str().unwrap_or(""),c)?;
   let priorities=impact["rankedSourceSlice"].as_array().into_iter().flatten().filter_map(|r|Some((r["path"].as_str()?.to_owned(),r["priority"].as_u64()?))).collect::<BTreeMap<_,_>>();
   let indexed_units=index["units"].as_array().ok_or("E_REVISION: completed source units")?;
-  if indexed_units.iter().any(|u|u["status"]=="indexed"&&u["language"]=="python"&&u["file"]["pythonValueProfile"]!=2){
+  if indexed_units.iter().any(|u|u["status"]=="indexed"&&u["language"]=="python"&&u["file"]["pythonValueProfile"]!=3){
    // Earlier completed indexes predate declaration projections. Exact source
    // identity and call-impact ranking remain usable, but rescan original bytes
    // rather than claim Python declarations from an old structural profile.
@@ -72,7 +72,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
   if child["digest"]!=digest("control.engineering.repository-index-checkpoint",st)?||st["snapshotDigest"]!=s["indexDigest"]||st["manifest"]!=json!(manifest){return Err("E_REVISION: original full index migration identity changed".into())}
   let units=st["units"].as_array().ok_or("E_REVISION: original indexed units")?;
   if units.len()>manifest.len()||st["cursor"].as_u64()!=Some(units.len() as u64){return Err("E_REVISION: original index migration position".into());}
-  if units.iter().any(|u|u["status"]=="indexed"&&u["language"]=="python"&&u["file"]["pythonValueProfile"]!=2){s["declarationProfileMigrationRequired"]=json!(true);}else{for (unit,pin) in units.iter().zip(&manifest){retain_unit(s,unit,pin)?;scanned+=1;}}
+  if units.iter().any(|u|u["status"]=="indexed"&&u["language"]=="python"&&u["file"]["pythonValueProfile"]!=3){s["declarationProfileMigrationRequired"]=json!(true);}else{for (unit,pin) in units.iter().zip(&manifest){retain_unit(s,unit,pin)?;scanned+=1;}}
  }
  s["retiredDeepIndexUnits"]=json!(scanned);s["fileAt"]=json!(scanned);s["phase"]=json!("compact-index");Ok(())
 }

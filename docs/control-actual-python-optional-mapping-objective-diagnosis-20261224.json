@@ -1,0 +1,137 @@
+{
+  "schema": "asterion.control.actual-python-optional-mapping-objective-diagnosis/1",
+  "originalSourcePath": "asterion_remote/diagnostic_analysis.py",
+  "originalSourceSha256": "197fb920d4e190c9e3805cbd3f21866bf2374719247c6463e985b8a7aa250908",
+  "actualSourceFileCount": 71,
+  "originalNaturalObjective": "When event.kind is \"http_failure\" and event.attributes.status_code is absent, the observed category must return \"http_failure_reported\". When event.kind is \"http_failure\" and event.attributes.status_code is null, the observed category must return \"http_failure_reported\". When event.kind is \"http_failure\" and event.attributes.status_code is present and event.attributes.status_code is 403, the observed category must return \"http_403_observed_not_root_cause\". When event.kind is \"http_failure\" and event.attributes.status_code is present and event.attributes.status_code is 401, the observed category must return \"http_failure_reported\".",
+  "ownerSuppliedEntryPoints": false,
+  "nativeSourceWitnessShape": {
+    "additional": false,
+    "fields": {
+      "event": {
+        "additional": true,
+        "fields": {
+          "attributes": {
+            "additional": true,
+            "fields": {
+              "status_code": {
+                "kind": "any"
+              }
+            },
+            "kind": "record",
+            "optionalFields": [
+              "status_code"
+            ]
+          },
+          "kind": {
+            "kind": "any"
+          },
+          "state": {
+            "kind": "any"
+          }
+        },
+        "kind": "record"
+      }
+    },
+    "kind": "record"
+  },
+  "nativeGeneratedActualHostEvaluatedCases": [
+    {
+      "nativeGeneratedInput": {
+        "event": {
+          "attributes": {},
+          "kind": "http_failure",
+          "state": null
+        }
+      },
+      "fieldPresent": false,
+      "fieldValue": null,
+      "nativeAndIndependentHostOutcome": "http_failure_reported",
+      "nativeObjectiveAssessment": [
+        {
+          "contractId": "07cdc641803fcd5e6bbe656e4b27f55772a8b14ded80187b967e70c7a1917539",
+          "expected": "http_failure_reported",
+          "inputDependentExpectedValue": false,
+          "matched": true,
+          "observed": "http_failure_reported",
+          "sourceRequirementDerived": true
+        }
+      ]
+    },
+    {
+      "nativeGeneratedInput": {
+        "event": {
+          "attributes": {
+            "status_code": null
+          },
+          "kind": "http_failure",
+          "state": null
+        }
+      },
+      "fieldPresent": true,
+      "fieldValue": null,
+      "nativeAndIndependentHostOutcome": "http_failure_reported",
+      "nativeObjectiveAssessment": [
+        {
+          "contractId": "792f6c02fc2836a36e78f810c79f709b6fc4b70b169cceacb109cdf217b44310",
+          "expected": "http_failure_reported",
+          "inputDependentExpectedValue": false,
+          "matched": true,
+          "observed": "http_failure_reported",
+          "sourceRequirementDerived": true
+        }
+      ]
+    },
+    {
+      "nativeGeneratedInput": {
+        "event": {
+          "attributes": {
+            "status_code": 403
+          },
+          "kind": "http_failure",
+          "state": null
+        }
+      },
+      "fieldPresent": true,
+      "fieldValue": 403,
+      "nativeAndIndependentHostOutcome": "http_403_observed_not_root_cause",
+      "nativeObjectiveAssessment": [
+        {
+          "contractId": "cc881cca9f2e14cb9b92756a8f081a52b14b6c821b6d24f688f051e762eddbee",
+          "expected": "http_403_observed_not_root_cause",
+          "inputDependentExpectedValue": false,
+          "matched": true,
+          "observed": "http_403_observed_not_root_cause",
+          "sourceRequirementDerived": true
+        }
+      ]
+    },
+    {
+      "nativeGeneratedInput": {
+        "event": {
+          "attributes": {
+            "status_code": 401
+          },
+          "kind": "http_failure",
+          "state": null
+        }
+      },
+      "fieldPresent": true,
+      "fieldValue": 401,
+      "nativeAndIndependentHostOutcome": "http_failure_reported",
+      "nativeObjectiveAssessment": [
+        {
+          "contractId": "1a14153f627ef66eac62626ddb326a50480e9b3b7cc0701ef6a346139ef76367",
+          "expected": "http_failure_reported",
+          "inputDependentExpectedValue": false,
+          "matched": true,
+          "observed": "http_failure_reported",
+          "sourceRequirementDerived": true
+        }
+      ]
+    }
+  ],
+  "objectiveCoveredCases": 4,
+  "objectiveContradictions": 0,
+  "scope": "Native source-derived optional key absence/presence/null distinction on the actual original Asterion diagnostic classification function; independent actual host comparison of native-generated cases; no claim complete intended behavior."
+}

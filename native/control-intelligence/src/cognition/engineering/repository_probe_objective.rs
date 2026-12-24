@@ -25,7 +25,7 @@ fn tokens(text:&str)->Vec<Token>{
 }
 fn literal(t:&Token)->Option<Value>{if let Some(value)=&t.quoted{return Some(json!(value));}match t.word.as_str(){"true"=>Some(json!(true)),"false"=>Some(json!(false)),"null"=>Some(Value::Null),"zero"=>Some(json!(0)),"one"=>Some(json!(1)),_=>t.word.parse::<i64>().ok().map(|n|json!(n))}}
 fn paths(shape:&Value,prefix:&mut Vec<String>,out:&mut Vec<(Vec<String>,Value)>){
- if shape["kind"]=="record"{if let Some(fields)=shape["fields"].as_object(){for(name,ty)in fields{prefix.push(name.clone());paths(ty,prefix,out);prefix.pop();}}}
+ if shape["kind"]=="record"{if let Some(fields)=shape["fields"].as_object(){for(name,ty)in fields{prefix.push(name.clone());if ty["kind"]=="record"&&source_projection::record_field_optional(shape,name){out.push((prefix.clone(),ty.clone()));}paths(ty,prefix,out);prefix.pop();}}}
  else{out.push((prefix.clone(),shape.clone()));}
 }
 fn match_field(words:&[Token],start:usize,end:usize,projection:&Value)->Option<(Vec<String>,Value)>{
@@ -45,12 +45,27 @@ fn at_path<'a>(input:&'a Value,path:&Value)->Option<&'a Value>{
  let mut value=input;for key in path.as_array()?{value=value.get(key.as_str()?)?;}Some(value)
 }
 pub(super) fn condition(actual:&Value,operator:&str,wanted:&Value)->bool{
- match operator{"eq"=>actual==wanted,"ne"=>actual!=wanted,"gt"|"ge"|"lt"|"le"=>{
+ match operator{"present"=>true,"absent"=>false,"eq"=>actual==wanted,"ne"=>actual!=wanted,"gt"|"ge"|"lt"|"le"=>{
   let Some((a,b))=actual.as_i64().zip(wanted.as_i64())else{return false;};
   match operator{"gt"=>a>b,"ge"=>a>=b,"lt"=>a<b,"le"=>a<=b,_=>false}
  },_=>false}
 }
+fn source_path_optional(projection:&Value,path:&[String])->bool{
+ let mut shape=&projection["shape"];for (i,key) in path.iter().enumerate(){
+  if i+1==path.len(){return source_projection::record_field_optional(shape,key);}
+  let Some(child)=shape["fields"].get(key.as_str())else{return false;};shape=child;
+ }false
+}
 fn parse_condition(words:&[Token],a:usize,b:usize,projection:&Value)->Option<Value>{
+ // Presence is independent of value identity: a present JSON null is not
+ // an absent dictionary key. Only an observed optional source lookup can
+ // authorize an absent-field witness, not a guessed missing formal.
+ if b>=a+3&&words[b-2].word=="is"&&matches!(words[b-1].word.as_str(),"absent"|"missing"|"present"){
+  let (path,_)=match_field(words,a,b-2,projection)?;
+  let operator=if words[b-1].word=="present"{"present"}else{"absent"};
+  if operator=="absent"&&!source_path_optional(projection,&path){return None;}
+  return Some(json!({"path":path,"operator":operator,"sourceSpan":[words[a].start,words[b-1].end],"explicitFieldPresenceCondition":true}));
+ }
  let options:[(&[&str],&str);12]=[(&["is","not","equal","to"],"ne"),(&["is","not"],"ne"),(&["is","equal","to"],"eq"),(&["equals"],"eq"),(&["is","greater","than"],"gt"),(&["is","less","than"],"lt"),(&["is","at","least"],"ge"),(&["is","at","most"],"le"),(&["greater","than"],"gt"),(&["less","than"],"lt"),(&["is"],"eq"),(&["equals","to"],"eq")];
  let mut found=vec![];
  for i in a+1..b{for (op,kind)in options{
@@ -234,7 +249,7 @@ fn derive_one(clause:&str,offset:usize,symbol:&str,entry:&Value,projection:&Valu
  if let Some(value)=contrary{
   for condition in &conditions{
    let mut negated=condition.clone();
-   let op=match condition["operator"].as_str(){Some("eq")=>"ne",Some("ne")=>"eq",Some("gt")=>"le",Some("ge")=>"lt",Some("lt")=>"ge",Some("le")=>"gt",_=>return Err("E_INVARIANT: original typed condition has no exact logical complement".into())};
+   let op=match condition["operator"].as_str(){Some("eq")=>"ne",Some("ne")=>"eq",Some("gt")=>"le",Some("ge")=>"lt",Some("lt")=>"ge",Some("le")=>"gt",Some("absent")=>"present",Some("present")=>"absent",_=>return Err("E_INVARIANT: original typed condition has no exact logical complement".into())};
    negated["operator"]=json!(op);negated["derivedLogicalPolarity"]=json!(true);
    forms.push((vec![negated],value.clone(),"logical consequence of original condition scope"));
   }
@@ -281,7 +296,10 @@ fn expected_for_input(rule:&Value,input:&Value)->Option<Value>{
  }else{body.get("expectedOutput").cloned()}
 }
 pub(super) fn condition_covers(row:&Value,input:&Value)->bool{
- let Some(actual)=at_path(input,&row["path"])else{return false;};
+ let actual=at_path(input,&row["path"]);
+ if row["operator"]=="absent"{return actual.is_none();}
+ if row["operator"]=="present"{return actual.is_some();}
+ let Some(actual)=actual else{return false;};
  let wanted=if let Some(expression)=row.get("valueExpression"){if expression["op"]!="input-field"{return false;}at_path(input,&expression["path"])}else{row.get("value")};
  wanted.is_some_and(|value|condition(actual,row["operator"].as_str().unwrap_or(""),value))
 }

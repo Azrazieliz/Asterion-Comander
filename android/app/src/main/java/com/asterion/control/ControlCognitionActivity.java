@@ -2926,6 +2926,7 @@ public final class ControlCognitionActivity extends Activity {
             "asterion.control.portable-native-skill-source/1".equals(result.opt("schema"))&&"native-skill-capsule-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-event-workspace/1".equals(result.opt("schema"))&&"native-event-workspace-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-network-application/1".equals(result.opt("schema"))&&"native-network-application-source-proposed".equals(result.opt("state"))||
+            "asterion.control.native-integrated-product/1".equals(result.opt("schema"))&&"native-integrated-product-source-proposed".equals(result.opt("state"))||
             "asterion.control.native-constrained-scheduler/1".equals(result.opt("schema"))&&"native-constrained-scheduler-source-proposed".equals(result.opt("state"))){
             if(!Boolean.TRUE.equals(result.opt("complete"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return null;
             return result.optJSONArray("generatedFiles");

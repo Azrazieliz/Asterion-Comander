@@ -64,6 +64,8 @@ mod transfer_repair_learning;
 mod event_workspace;
 mod network_application;
 mod constrained_scheduler;
+mod integrated_product;
+mod source_alias_proof;
 mod transfer_composition;
 mod transfer_causal_learning;
 mod relational_report;
@@ -130,6 +132,7 @@ pub(crate) fn probe_event_project(original:&str,root:&str,projects:&Value)->Resu
 pub(crate) fn probe_project_dataflow(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{project_dataflow::probe(original,root,projects)}
 pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,grammar:&Value)->Result<Option<Value>,String>{conditional_project::probe(original,root,projects,grammar)}
 pub(crate) fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if let Some(contract)=integrated_product::probe(original,root,memory,cancel)?{return Ok(Some(json!({"operation":"cognition.engineering.project.integrated-product","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=constrained_scheduler::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.constrained-scheduler","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=relational_report::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.relational-report","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=mechanism_graph::probe(original,root)?{
@@ -301,6 +304,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.transfer.learn_repository_repairs" => transfer_repair_learning::learn(request,cancel),
         "cognition.engineering.project.event-workspace" => event_workspace::construct(request,cancel),
         "cognition.engineering.project.network-application" => network_application::construct(request,cancel),
+        "cognition.engineering.project.integrated-product" => integrated_product::construct(request,cancel),
+        "cognition.engineering.source.lexical_equivalence" => source_alias_proof::run(request,cancel),
         "cognition.engineering.project.constrained-scheduler" => constrained_scheduler::construct(request,cancel),
         "cognition.engineering.transfer.compose" => transfer_composition::propose(request,cancel),
         "cognition.engineering.transfer.learn_causal" => transfer_causal_learning::learn(request,cancel),
