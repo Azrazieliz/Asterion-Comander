@@ -38,14 +38,18 @@ pub fn contract()->Value{json!({
 /// Legacy candidates omit this field and retain their exact /2 contract.
 #[derive(Clone,Copy,Debug,Default,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="kebab-case")]
-pub enum EncoderProfile{#[default] StaticLeakV1,InputConditionedLeakV1}
+pub enum EncoderProfile{#[default] StaticLeakV1,InputConditionedLeakV1,AlignmentBalancedLeakV2}
 impl EncoderProfile{fn is_static(&self)->bool{*self==Self::StaticLeakV1}}
 pub fn contract_for(spec:&Spec)->Value{
     let mut value=contract();
-    if spec.encoder_profile==EncoderProfile::InputConditionedLeakV1{
-        value["encoderProfile"]=json!("input-conditioned-leak-v1");
+    if !spec.encoder_profile.is_static(){
+        value["encoderProfile"]=json!(spec.encoder_profile);
         value["encoder"]=json!("dense recurrent tanh proposal; learned bounded per-unit input-conditioned persistence; output from persistent state");
         value["gateParameterization"]=json!("min .05 + .90 sigmoid(static bias + per-unit dot(current observed acoustic features)); zero initialized conditional weights; exact gradient through current feature and previous-state mixture");
+    }
+    if spec.encoder_profile==EncoderProfile::AlignmentBalancedLeakV2{
+        value["objective"]=json!("exact native monotonic CTC plus a generalized EM class-balanced emission objective using the same actual forward-backward posterior");
+        value["alignmentAuxiliary"]=json!({"weight":0.5,"posterior":"native exact transcript-constrained forward-backward; held fixed for auxiliary gradient","blankAndNonblankMass":"equal total class weights when both observed posterior classes are present","labelTimingInvented":false,"independentCalibrationStillRequired":true});
     }
     value
 }
@@ -113,7 +117,7 @@ impl Frontend{
 struct Layout{h:usize,c:usize,rec:usize,bias:usize,gate:usize,gate_input:Option<usize>,out:usize,out_bias:usize,n:usize}
 impl Layout{
     fn new(s:&Spec)->Self{let h=s.hidden;let c=s.vocabulary.len();let rec=h*DIM;let bias=rec+h*h;let gate=bias+h;
-        let gate_input=if s.encoder_profile==EncoderProfile::InputConditionedLeakV1{Some(gate+h)}else{None};
+        let gate_input=if !s.encoder_profile.is_static(){Some(gate+h)}else{None};
         let out=gate+h+if gate_input.is_some(){h*DIM}else{0};
         let out_bias=out+c*h;let n=out_bias+c;Self{h,c,rec,bias,gate,gate_input,out,out_bias,n}}
 }
@@ -173,11 +177,23 @@ impl Model{
         let l=Layout::new(&self.spec);let mut prev=vec![0.0;l.h];let mut steps=Vec::with_capacity(xs.len());
         for x in xs{let step=self.step(x,prev);prev=step.state.clone();steps.push(step);}
         let logits:Vec<_>=steps.iter().map(|s|s.logits.clone()).collect();
-        let(loss,dlogits,alignment)=sequence::ctc_loss_gradient(&logits,target)?;
+        let(loss,mut dlogits,alignment)=sequence::ctc_loss_gradient(&logits,target)?;
         let mut gradient=vec![0.0;l.n];let mut carry=vec![0.0;l.h];let normal=steps.len()as f64;
+        for row in &mut dlogits{for d in row{*d/=normal;}}
+        let mut auxiliary_loss=0.0;let mut auxiliary_stats=Value::Null;
+        if self.spec.encoder_profile==EncoderProfile::AlignmentBalancedLeakV2{
+            // The exact monotonic alignment posterior is p minus the exact
+            // CTC derivative. Recover it without assigning artificial frame
+            // timestamps. Freeze this posterior only for the additional EM
+            // emission objective. Standard sequence likelihood remains active.
+            let (aux,aux_gradient,stats)=alignment_balanced_emission(&logits,&dlogits,normal)?;
+            auxiliary_loss=0.5*aux;
+            for(t,row)in dlogits.iter_mut().enumerate(){for(k,value)in row.iter_mut().enumerate(){*value+=0.5*aux_gradient[t][k];}}
+            auxiliary_stats=stats;
+        }
         for t in (0..steps.len()).rev(){
             let s=&steps[t];
-            for k in 0..l.c{let d=dlogits[t][k]/normal;gradient[l.out_bias+k]+=d;
+            for k in 0..l.c{let d=dlogits[t][k];gradient[l.out_bias+k]+=d;
                 for j in 0..l.h{gradient[l.out+k*l.h+j]+=d*s.state[j];carry[j]+=d*self.weights[l.out+k*l.h+j];}}
             let mut backward=vec![0.0;l.h];
             for j in 0..l.h{
@@ -200,11 +216,41 @@ impl Model{
             let best=lp.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1).then_with(||b.0.cmp(&a.0))).unwrap();
             maximum+=best.1.exp();if best.0!=0{nonblank+=1;}}
         let saturated=steps.iter().flat_map(|s|&s.proposal).filter(|x|x.abs()>0.98).count();
-        Ok((loss/normal,gradient,json!({"ctcNegativeLogLikelihood":loss,"normalizedLoss":loss/normal,"frames":steps.len(),
+        let mut evidence=json!({"ctcNegativeLogLikelihood":loss,"normalizedLoss":loss/normal+auxiliary_loss,"frames":steps.len(),
             "targetSymbols":target.len(),"meanBlankPosterior":blank/normal,"meanPosteriorEntropy":entropy/normal,
             "meanMaximumPosterior":maximum/normal,"greedyNonblankFrames":nonblank,
-            "saturatedProposalFraction":saturated as f64/(steps.len()*l.h)as f64,"alignment":alignment})))
+            "saturatedProposalFraction":saturated as f64/(steps.len()*l.h)as f64,"alignment":alignment});
+        if self.spec.encoder_profile==EncoderProfile::AlignmentBalancedLeakV2{
+            evidence["normalizedCtcLoss"]=json!(loss/normal);evidence["alignmentAuxiliaryLoss"]=json!(auxiliary_loss);evidence["alignmentAuxiliaryEvidence"]=auxiliary_stats;
+        }
+        Ok((loss/normal+auxiliary_loss,gradient,evidence))
     }
+}
+/// Frozen-posterior generalized EM objective. Every nonblank symbol weight
+/// comes from the original transcript's legal CTC lattice; none is assigned
+/// to an independently invented acoustic label or timing. Preserve standard
+/// likelihood while countering domination by abundant blank posterior mass.
+fn alignment_balanced_emission(logits:&[Vec<f64>],scaled_ctc:&[Vec<f64>],normal:f64)->Result<(f64,Vec<Vec<f64>>,Value),String>{
+    let mut frames=Vec::with_capacity(logits.len());let mut blank=0.;let mut label=0.;
+    for(row,derivative)in logits.iter().zip(scaled_ctc){
+        let logp=super::prefix_beam::log_probabilities(row)?;
+        let probabilities=logp.iter().map(|x|x.exp()).collect::<Vec<_>>();
+        let mut q=Vec::with_capacity(row.len());
+        for(k,p)in probabilities.iter().enumerate(){let v=p-normal*derivative[k];if !v.is_finite()||v< -1e-6{return Err("E_CTC_NUMERICS: exact alignment posterior reconciliation".into());}q.push(v.max(0.));}
+        let mass=q.iter().sum::<f64>();if (mass-1.).abs()>1e-5{return Err("E_CTC_NUMERICS: exact alignment posterior mass".into());}
+        for v in &mut q{*v/=mass;}
+        blank+=q[0];label+=q.iter().skip(1).sum::<f64>();frames.push((logp,probabilities,q));
+    }
+    if label<=0.||!label.is_finite()||!blank.is_finite(){return Err("E_CTC_ALIGNMENT: missing exact nonblank posterior support".into());}
+    let blank_weight=if blank>1e-8{0.5/blank}else{0.};let label_weight=if blank>1e-8{0.5/label}else{1./label};
+    let mut loss=0.;let mut gradients=Vec::with_capacity(frames.len());
+    for(logp,p,q)in frames{
+        let weighted=q.iter().enumerate().map(|(k,v)|v*if k==0{blank_weight}else{label_weight}).collect::<Vec<_>>();
+        let total=weighted.iter().sum::<f64>();let row=p.iter().zip(&weighted).map(|(p,q)|p*total-q).collect::<Vec<_>>();
+        loss-=weighted.iter().zip(&logp).map(|(v,l)|v*l).sum::<f64>();gradients.push(row);
+    }
+    if !loss.is_finite()||gradients.iter().flatten().any(|v|!v.is_finite()){return Err("E_CTC_NUMERICS: balanced emission gradient".into());}
+    Ok((loss,gradients,json!({"blankPosteriorMass":blank,"nonblankPosteriorMass":label,"blankClassWeight":blank_weight,"nonblankClassWeight":label_weight,"exactPosteriorHeldFixed":true,"goldTimingAvailable":false,"uniformFrameLabelsUsed":false})))
 }
 fn features(pcm:&[i16])->Result<Vec<Vec<f64>>,String>{
     if pcm.is_empty()||pcm.len()>MAX_SAMPLES{return Err("E_CTC_INPUT: bounded nonempty utterance required".into());}
@@ -479,6 +525,24 @@ fn infer_analysis(model:&Model,pcm:&[i16],chunk:usize,truncated:bool)->Result<Va
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn balanced_emission_uses_exact_frozen_alignment_and_gradient(){
+      let logits=vec![vec![3.1,-0.5,-0.1],vec![2.8,-0.2,0.2],vec![3.0,0.4,-0.3],vec![2.4,-0.1,0.5],vec![3.2,0.,0.]];
+      let(_,mut g,_)=sequence::ctc_loss_gradient(&logits,&[1,2]).unwrap();let normal=logits.len()as f64;
+      for row in &mut g{for d in row{*d/=normal;}}
+      let(loss,gradient,stats)=alignment_balanced_emission(&logits,&g,normal).unwrap();
+      assert!(loss>0.0&&loss.is_finite()&&stats["exactPosteriorHeldFixed"]==true);
+      assert!(gradient.iter().all(|row|row.iter().sum::<f64>().abs()<1e-8));
+      // Independently reconstruct the fixed E-step weighted distribution and
+      // verify every analytic emission derivative with a held-posterior
+      // central finite difference (the posterior is not re-inferred here).
+      let bw=stats["blankClassWeight"].as_f64().unwrap();let nw=stats["nonblankClassWeight"].as_f64().unwrap();
+      let q:Vec<Vec<f64>>=logits.iter().zip(&g).map(|(row,d)|{
+        let lp=super::super::prefix_beam::log_probabilities(row).unwrap();let raw=lp.iter().zip(d).map(|(p,d)|(p.exp()-normal*d).max(0.)).collect::<Vec<_>>();let sum=raw.iter().sum::<f64>();
+        raw.iter().enumerate().map(|(k,v)|v/sum*if k==0{bw}else{nw}).collect()
+      }).collect();
+      let objective=|x:&[Vec<f64>]|-x.iter().zip(&q).map(|(row,w)|{let lp=super::super::prefix_beam::log_probabilities(row).unwrap();lp.iter().zip(w).map(|(l,w)|l*w).sum::<f64>()}).sum::<f64>();
+      for t in 0..logits.len(){for k in 0..logits[t].len(){let mut x=logits.clone();x[t][k]+=1e-5;let a=objective(&x);x[t][k]-=2e-5;let b=objective(&x);assert!(((a-b)/2e-5-gradient[t][k]).abs()<1e-6);}}
+    }
     fn spec()->Spec{Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:123,beam_width:8,maximum_tokens:64,minimum_sequence_margin:0.1,encoder_profile:EncoderProfile::StaticLeakV1,audio_profile:Profile::Original16k,confidence_gate:None}}
     #[test]fn historical_libri_aliases_cannot_hide_work_or_speaker(){
         let mut e=Evidence{id:"other-recording".into(),source_root:"openslr:12:original".into(),
