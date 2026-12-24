@@ -283,25 +283,6 @@ if (maintenance != null) {
 
 // Official audited WireGuard GoBackend. VPN remains OFF until owner approval
 // and a valid peer configuration; no third-party commercial service.
-// Account-free network transport, pinned official MIT-licensed release.
-// Fetch only at build time and refuse any mismatch with the published digest.
-def torTransportAar = layout.buildDirectory.file('verified-third-party/hev-socks5-tunnel-2.21.0.aar')
-def prepareTorTransport = tasks.register('prepareTorTransport') {
-  outputs.file(torTransportAar)
-  doLast {
-    def target = torTransportAar.get().asFile
-    def sha = { f -> java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
-    def expected = '1bbdf035cf1185bcff63a3c8396b4949cff8cf385023d3f4d16dff786902ad34'
-    if (!target.isFile() || sha(target) != expected) {
-      target.parentFile.mkdirs()
-      def tmp = new File(target.parentFile, target.name + '.part')
-      new URL('https://github.com/heiher/hev-socks5-tunnel/releases/download/2.21.0/hev-socks5-tunnel.aar').withInputStream { input -> tmp.withOutputStream { out -> out << input } }
-      if (sha(tmp) != expected) { tmp.delete(); throw new GradleException('Account-free tunnel dependency digest mismatch') }
-      java.nio.file.Files.move(tmp.toPath(),target.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-    }
-  }
-}
-def torTransportFiles = files(torTransportAar).builtBy(prepareTorTransport)
 // A distinct signed UID is required so only the Tor daemon's own relay
 // sockets bypass the Android route. Ship the component inside Control's
 // installation asset; Android still requires the owner's install consent.
@@ -326,7 +307,6 @@ if (System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) {
 
 dependencies {
   // Guardian Project native TorService, Maven Central, BSD-3-Clause wrapper.
-  implementation torTransportFiles
   implementation 'info.guardianproject:tor-android:0.4.9.17'
   // Existing Android WebView engine: isolated browsing profiles and profile-local data cleanup.
   implementation 'androidx.webkit:webkit:1.13.0'

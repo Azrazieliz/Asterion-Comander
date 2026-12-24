@@ -71,7 +71,7 @@ public final class AccountFreeRouteProbe extends Instrumentation {
             // or package permission is granted by the instrumentation code.
             boolean accepted=press("OK",15000)||press("Allow",3000);result.put("actualAndroidSystemPermissionClicked",accepted);
             long deadline=SystemClock.elapsedRealtime()+210000;ControlTorRouteService.State status=ControlTorRouteService.status();
-            while(SystemClock.elapsedRealtime()<deadline&&!status.ipReplaced()&&!"interrupted".equals(status.phase())){SystemClock.sleep(1500);status=ControlTorRouteService.status();}
+            while(SystemClock.elapsedRealtime()<deadline&&!"ip_verified".equals(status.phase())&&!"interrupted".equals(status.phase())){SystemClock.sleep(1500);status=ControlTorRouteService.status();}
             result.put("actualRouteState",status.phase()).put("actualDetail",status.detail()).put("actualTun",status.tunnel()).put("actualNativeIpReplaced",status.ipReplaced()).put("actualForeignExit",status.foreign());
             if(!status.tunnel()||!status.ipReplaced())throw new AssertionError(status.detail());
             String[] after=readyTrace();JSONObject proof=torProof();

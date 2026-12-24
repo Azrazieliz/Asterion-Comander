@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
   namespace 'com.asterion.control.egress'
   compileSdk { version = release(37) { minorApiLevel = 2 } }
-  defaultConfig { applicationId 'com.asterion.control.egress'; minSdk 29; targetSdk 35; versionCode 1; versionName '1.0' }
+  defaultConfig { applicationId 'com.asterion.control.egress'; minSdk 29; targetSdk 35; versionCode 2; versionName '2.0' }
   signingConfigs {
     ownerRelease {
       def ownerKey = System.getenv('ASTERION_OWNER_KEYSTORE_PATH')
@@ -14,4 +14,24 @@ android {
   buildTypes { release { if (System.getenv('ASTERION_OWNER_KEYSTORE_PATH')) signingConfig signingConfigs.ownerRelease } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
-dependencies { implementation 'info.guardianproject:tor-android:0.4.9.17' }
+// Account-free network transport, pinned official MIT-licensed release.
+// Fetch only at build time and refuse any mismatch with the published digest.
+def torTransportAar = layout.buildDirectory.file('verified-third-party/hev-socks5-tunnel-2.21.0.aar')
+def prepareTorTransport = tasks.register('prepareTorTransport') {
+  outputs.file(torTransportAar)
+  doLast {
+    def target = torTransportAar.get().asFile
+    def sha = { f -> java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
+    def expected = '1bbdf035cf1185bcff63a3c8396b4949cff8cf385023d3f4d16dff786902ad34'
+    if (!target.isFile() || sha(target) != expected) {
+      target.parentFile.mkdirs()
+      def tmp = new File(target.parentFile, target.name + '.part')
+      new URL('https://github.com/heiher/hev-socks5-tunnel/releases/download/2.21.0/hev-socks5-tunnel.aar').withInputStream { input -> tmp.withOutputStream { out -> out << input } }
+      if (sha(tmp) != expected) { tmp.delete(); throw new GradleException('Account-free tunnel dependency digest mismatch') }
+      java.nio.file.Files.move(tmp.toPath(),target.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+  }
+}
+def torTransportFiles = files(torTransportAar).builtBy(prepareTorTransport)
+
+dependencies { implementation torTransportFiles; implementation 'info.guardianproject:tor-android:0.4.9.17' }

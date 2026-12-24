@@ -15,6 +15,10 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
+import android.os.ParcelFileDescriptor;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import hev.htproxy.TProxyService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.torproject.jni.TorService;
@@ -23,11 +27,12 @@ import org.torproject.jni.TorService;
  * not a second user-facing app, account or manual connection profile. Access
  * is restricted to the same signing identity; no exposed Tor control port. */
 public final class EgressService extends Service {
-    public static final int STATUS=1,ROTATE=2,STOP=3;
+    public static final int STATUS=1,ROTATE=2,STOP=3,START_TUN=4;
+    private ParcelFileDescriptor protectedTun;
     private static final String CHANNEL="asterion_egress";
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private volatile TorService tor;
-    private boolean bound,closed;
+    private boolean bound;private volatile boolean closed;
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName name,IBinder binder){if(binder instanceof TorService.LocalBinder b)tor=b.getService();}
         @Override public void onServiceDisconnected(ComponentName name){tor=null;}
@@ -49,8 +54,27 @@ public final class EgressService extends Service {
         if(msg.what==STOP){stopSelf();return true;}
         if(msg.replyTo==null)return true;
         final Messenger reply=msg.replyTo;final int what=msg.what;
+        final ParcelFileDescriptor proposed=what==START_TUN?msg.getData().getParcelable("tun"):null;
         io.execute(()->{
             Bundle result=new Bundle();TorService service=tor;int port=service==null?-1:service.getSocksPort();
+            if(what==START_TUN){
+                try{
+                    if(closed||proposed==null||port<=0||protectedTun!=null)throw new IllegalStateException("invalid system route handoff");
+                    // The TUN engine and Tor daemon run in the same explicitly
+                    // excluded, signature-bound UID. No routed app's sockets
+                    // are used to reach the relay. The descriptor grants access
+                    // to the already owner-authorized system tunnel only.
+                    String config="misc:\n  log-level: warn\n  connect-timeout: 15000\ntunnel:\n  name: tun0\n  ipv4: 198.18.0.1\n  ipv6: 'fd71:6173:7465:7269::1'\n  mtu: 1500\nsocks5:\n  address: 127.0.0.1\n  port: "+port+"\n  udp: 'udp'\nmapdns:\n  address: 198.18.0.2\n  port: 53\n  network: 240.0.0.0\n  netmask: 240.0.0.0\n  cache-size: 10000\n";
+                    java.io.File file=new java.io.File(getFilesDir(),"account-free-route.yml");
+                    try(FileOutputStream stream=new FileOutputStream(file)){stream.write(config.getBytes(StandardCharsets.UTF_8));stream.getFD().sync();}
+                    if(!TProxyService.TProxyStartService(file.getAbsolutePath(),proposed.getFd()))throw new IllegalStateException("native route did not start");
+                    protectedTun=proposed;result.putBoolean("tunnel_running",TProxyService.TProxyIsRunning());
+                }catch(Exception|LinkageError failure){
+                    android.util.Log.w("AsterionEgress","Native path start failed",failure);
+                    if(proposed!=null&&proposed!=protectedTun)try{proposed.close();}catch(Exception ignored){}
+                    result.putBoolean("tunnel_running",false);
+                }
+            }
             result.putInt("socks_port",port);result.putInt("http_port",service==null?-1:service.getHttpTunnelPort());result.putBoolean("daemon_bound",service!=null);
             if(what==ROTATE&&service!=null&&service.getTorControlConnection()!=null){
                 try{service.getTorControlConnection().signal("NEWNYM");result.putBoolean("rotation_requested",true);}
@@ -62,5 +86,7 @@ public final class EgressService extends Service {
     }
     @Override public IBinder onBind(Intent intent){return inbound.getBinder();}
     @Override public int onStartCommand(Intent intent,int flags,int startId){return START_NOT_STICKY;}
-    @Override public void onDestroy(){closed=true;tor=null;if(bound){try{unbindService(connection);}catch(Exception ignored){}}io.shutdownNow();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+    @Override public void onDestroy(){closed=true;tor=null;
+        if(protectedTun!=null){try{if(TProxyService.TProxyIsRunning())TProxyService.TProxyStopService();}catch(Exception|LinkageError ignored){}try{protectedTun.close();}catch(Exception ignored){}protectedTun=null;}
+        if(bound){try{unbindService(connection);}catch(Exception ignored){}}io.shutdownNow();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
 }

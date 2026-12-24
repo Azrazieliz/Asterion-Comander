@@ -27,11 +27,9 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.io.FileOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import hev.htproxy.TProxyService;
 
 /** Account-free system routing through a signed, separate-UID Tor relay.
  * Only that daemon is excluded from the Android route; Control and ordinary
@@ -46,15 +44,17 @@ public final class ControlTorRouteService extends VpnService {
     record State(String phase,String detail,boolean tunnel,boolean ipReplaced,String country,String ip,boolean foreign){}
     static State status(){return current;}
     static boolean available(Context c){try{
-        PackageManager pm=c.getPackageManager();pm.getPackageInfo(COMPANION,0);
+        PackageManager pm=c.getPackageManager();if(pm.getPackageInfo(COMPANION,0).getLongVersionCode()<2)return false;
         return pm.checkSignatures(c.getPackageName(),COMPANION)==PackageManager.SIGNATURE_MATCH&&pm.getServiceInfo(new ComponentName(COMPANION,COMPONENT),0).permission.equals("com.asterion.control.permission.TOR_EGRESS");
     }catch(Exception invalid){return false;}}
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService io=Executors.newSingleThreadExecutor();
-    private volatile boolean closing,establishing;
+    private volatile boolean closing,establishing,routeRunning;
     private ParcelFileDescriptor tun;
     private Messenger relay;
     private boolean bound,rotating;
+    private int automaticExitAttempts;
+    private static final int MAX_AUTOMATIC_EXIT_ATTEMPTS=3;
     private String directIp="",directCountry="";
     private long deadline;
     private static final String CHANNEL="asterion_ip_protection";
@@ -76,7 +76,7 @@ public final class ControlTorRouteService extends VpnService {
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         String action=intent==null?"":intent.getAction();
         if(ACTION_DISABLE.equals(action)){closeRoute();return START_NOT_STICKY;}
-        if(ACTION_ROTATE.equals(action)){if(tun!=null&&relay!=null){String previous=current.ip();rotating=true;state("checking","Changing Tor circuit; traffic remains routed.",true,false,"","",false);send(2);ui.postDelayed(()->verifyRoutedExit(previous),12000);}return START_NOT_STICKY;}
+        if(ACTION_ROTATE.equals(action)){if(tun!=null&&relay!=null&&"ip_verified".equals(current.phase())){String previous=current.ip();rotating=true;automaticExitAttempts=0;state("checking","Changing Tor circuit; traffic remains routed.",true,false,"","",false);send(2);ui.postDelayed(()->verifyRoutedExit(previous),12000);}return START_NOT_STICKY;}
         if(!ACTION_ENABLE.equals(action)||closing||bound||tun!=null)return START_NOT_STICKY;
         if(!available(this)){fail("The signed account-free network component is unavailable.");closeRoute();return START_NOT_STICKY;}
         if(VpnService.prepare(this)!=null){fail("Android has not authorized system routing.");closeRoute();return START_NOT_STICKY;}
@@ -98,7 +98,20 @@ public final class ControlTorRouteService extends VpnService {
         if(android.os.SystemClock.elapsedRealtime()>deadline){fail("Tor connection timed out. No unverified route is marked protected.");return;}
         send(1);ui.postDelayed(pollTask,1000);
     }
-    private boolean receive(Message message){if(closing||!available(this))return true;if(message.what==1&&!establishing&&tun==null){int port=message.getData().getInt("socks_port",-1);int http=message.getData().getInt("http_port",-1);if(port>0&&port<=65535&&http>0&&http<=65535){establishing=true;io.execute(()->bootstrap(port,http));}}return true;}
+    private boolean receive(Message message){
+        if(closing||!available(this))return true;
+        try{if(message.sendingUid!=getPackageManager().getPackageUid(COMPANION,0))return true;}catch(Exception invalid){return true;}
+        if(message.what==1&&!establishing&&tun==null){
+            int port=message.getData().getInt("socks_port",-1),http=message.getData().getInt("http_port",-1);
+            if(port>0&&port<=65535&&http>0&&http<=65535){establishing=true;io.execute(()->bootstrap(port,http));}
+        }else if(message.what==4&&tun!=null){
+            routeRunning=message.getData().getBoolean("tunnel_running",false);
+            if(!routeRunning){fail("Signed network component could not start the protected traffic path.");return true;}
+            state("checking","Android routing established; checking the public exit.",true,false,"","",false);
+            ui.postDelayed(()->verifyRoutedExit(null),1800);
+        }
+        return true;
+    }
     private void bootstrap(int port,int http){
         try{
             Proxy proxy=new Proxy(Proxy.Type.HTTP,new InetSocketAddress("127.0.0.1",http));JSONObject proof=torCheck(proxy);String exit=proof.optString("IP","");
@@ -112,26 +125,42 @@ public final class ControlTorRouteService extends VpnService {
             // Exactly one required daemon UID can reach the underlay. No
             // allowBypass, direct DNS fallback, IPv4/IPv6 family exclusion,
             // or exclusion of the Control app itself is permitted.
-            tun=new Builder().setSession("Asterion IP protection").setMtu(1500).addAddress("198.18.0.1",30)
-                .addAddress("fd71:6173:7465:7269::1",64).addRoute("0.0.0.0",0).addRoute("::",0)
+            tun=new Builder().setSession("Asterion IP protection").setMtu(1500).addAddress("198.18.0.1",32)
+                .addAddress("fd71:6173:7465:7269::1",128).addRoute("0.0.0.0",0).addRoute("::",0)
                 .addDnsServer("198.18.0.2").addDisallowedApplication(COMPANION).setBlocking(false).establish();
             if(tun==null)throw new IllegalStateException("Android route unavailable");
-            String cfg="tunnel:\n  name: tun0\n  mtu: 1500\n  ipv4: 198.18.0.1\n  ipv6: 'fd71:6173:7465:7269::1'\nsocks5:\n  address: 127.0.0.1\n  port: "+port+"\n  udp: 'udp'\nmapdns:\n  address: 198.18.0.2\n  port: 53\n  network: 100.64.0.0\n  netmask: 255.192.0.0\n  cache-size: 10000\nmisc:\n  log-level: error\n  connect-timeout: 15000\n";
-            java.io.File file=new java.io.File(getFilesDir(),"account-free-route.yml");try(FileOutputStream stream=new FileOutputStream(file)){stream.write(cfg.getBytes(StandardCharsets.UTF_8));stream.getFD().sync();}
-            if(!TProxyService.TProxyStartService(file.getAbsolutePath(),tun.getFd()))throw new IllegalStateException("native route did not start");
-            state("checking","Android routing established; checking the public exit.",true,false,"","",false);ui.postDelayed(()->verifyRoutedExit(null),1500);
+            // Transfer a duplicated owner-authorized system descriptor to
+            // the same excluded UID that owns the actual Tor relay.
+            try(ParcelFileDescriptor duplicate=ParcelFileDescriptor.dup(tun.getFileDescriptor())){
+                Message message=Message.obtain(null,4);Bundle data=new Bundle();data.putParcelable("tun",duplicate);message.setData(data);message.replyTo=inbound;
+                relay.send(message);
+            }
+            state("connecting","Starting the signed account-free traffic path…",true,false,"","",false);
+            ui.postDelayed(()->{if(!closing&&tun!=null&&!routeRunning)fail("Signed network component did not acknowledge the traffic path.");},15000);
         }catch(Exception|LinkageError failure){android.util.Log.w("ControlTorRoute","Native route failed",failure);fail("Account-free route could not start; no unverified connection is marked protected.");}
     }
     private void verifyRoutedExit(String previous){
         if(closing||tun==null)return;io.execute(()->{
             try{
-                if(!TProxyService.TProxyIsRunning())throw new IllegalStateException("native transport stopped");
+                if(!routeRunning)throw new IllegalStateException("native transport stopped");
                 Network routed=awaitVpnNetwork();
                 JSONObject proof=new JSONObject(body(TorProofPolicy.CHECK_URL,Proxy.NO_PROXY,routed));String[] independent=VpnEvidencePolicy.traceObservation(body("https://www.cloudflare.com/cdn-cgi/trace",Proxy.NO_PROXY,routed));String ip=proof.optString("IP","");
                 android.util.Log.i("ControlTorRoute","VPN-bound proof: tor="+proof.optBoolean("IsTor",false)+"; torExit differs="+!directIp.equals(ip)+"; independent exit differs="+!directIp.equals(independent[0])+"; independent address observed="+!independent[0].isBlank());
                 if(!TorProofPolicy.isTor(proof.optBoolean("IsTor",false),ip)||ip.equals(directIp)||independent[0].isBlank()||independent[0].equals(directIp))throw new IllegalStateException("public exit not replaced");
                 boolean foreign=!directCountry.isBlank()&&!independent[1].isBlank()&&!directCountry.equals(independent[1]);
-                ui.post(()->{if(closing)return;rotating=false;String note=previous!=null&&previous.equals(ip)?"Tor circuit requested; a changed exit has not been verified. Public IP remains hidden.":foreign?"Public IP and foreign exit verified; full leakage qualification pending.":"Public IP replaced; a different country is not yet verified.";state("ip_verified",note,true,true,independent[1],ip,foreign);});
+                ui.post(()->{
+                    if(closing)return;rotating=false;
+                    // Do not request a particular country or encode the
+                    // user's location. Compare independently observed exit
+                    // geography with the actual direct baseline.
+                    if(!foreign&&!directCountry.isBlank()&&!independent[1].isBlank()&&automaticExitAttempts<MAX_AUTOMATIC_EXIT_ATTEMPTS&&relay!=null){
+                        automaticExitAttempts++;
+                        state("geographic_check","Public IP replaced. Seeking a different observed exit country ("+automaticExitAttempts+"/"+MAX_AUTOMATIC_EXIT_ATTEMPTS+").",true,true,independent[1],ip,false);
+                        send(2);ui.postDelayed(()->verifyRoutedExit(ip),14000);return;
+                    }
+                    String note=foreign?"Public IP and foreign exit verified; full leakage qualification pending.":previous!=null&&previous.equals(ip)?"Public IP replaced; Tor has not verified a changed exit or different country.":"Public IP replaced; a different country is not yet verified.";
+                    state("ip_verified",note,true,true,independent[1],ip,foreign);
+                });
             }catch(Exception|LinkageError unavailable){android.util.Log.w("ControlTorRoute","Public exit verification unavailable",unavailable);ui.post(()->{if(!closing)fail("Public exit not verified. The route remains enabled without direct fallback; disable to return to the direct connection.");});}
         });
     }
@@ -154,7 +183,7 @@ public final class ControlTorRouteService extends VpnService {
     private static JSONObject torCheck(Proxy proxy)throws Exception{return new JSONObject(body(TorProofPolicy.CHECK_URL,proxy));}
     private static String[] trace(Proxy proxy)throws Exception{return VpnEvidencePolicy.traceObservation(body("https://www.cloudflare.com/cdn-cgi/trace",proxy));}
     private void closeRoute(){if(closing)return;closing=true;ui.removeCallbacksAndMessages(null);
-        try{if(TProxyService.TProxyIsRunning())TProxyService.TProxyStopService();}catch(Exception|LinkageError ignored){}
+        routeRunning=false;
         if(tun!=null){try{tun.close();}catch(Exception ignored){}tun=null;}
         if(relay!=null){try{relay.send(Message.obtain(null,3));}catch(Exception ignored){}}
         relay=null;if(bound){try{unbindService(connection);}catch(Exception ignored){}bound=false;}
