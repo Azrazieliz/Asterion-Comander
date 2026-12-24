@@ -420,6 +420,141 @@ fn segment_coordination(s:&mut Interaction,model:&control_language_structure::St
  let output=result.into_iter().map(|(atoms,provenance,known,rank)|json!({"meaning":{"act":if ask{"query"}else{"assert"},"atoms":atoms,"composition":SCHEMA,"coordination":"conjunction"},"sourceClauseEvidence":provenance,"connectorSourceSpans":boundaries,"originalClauseSpans":spans,"sourceSegmentation":"exact original coordinating tokens; all segments independently source-covered","structureRank":rank,"knownPredicateInConversation":known,"completeSourceCoverage":true})).collect::<Vec<_>>();
  if crate::cognition::engineering::resident_bytes(&json!(output))?.saturating_mul(2)>memory{return Ok(vec![]);}Ok(output)
 }
+/// A restrictive relative clause is an additional relation over the same
+/// entity as its nominal antecedent. Preserve this identity as a logical
+/// variable across clauses, rather than flattening the descriptor into a
+/// literal name, or guessing an answer from whichever predicate matches.
+/// The query engine then joins the full conjunction using actual evidence.
+#[derive(Clone)]
+struct RelativeTerm{value:Value,span:Value,tokens:BTreeSet<u64>}
+#[derive(Clone)]
+struct RelativeClause{subject:RelativeTerm,object:RelativeTerm,predicate_span:Value,predicate_surface:String,negative:bool,tokens:BTreeSet<u64>}
+struct RelativeComposer<'a>{s:&'a Interaction,nodes:&'a [Value],covered:BTreeSet<u64>,active:BTreeSet<u64>,clauses:Vec<RelativeClause>,classes:Vec<Atom>,class_evidence:Vec<Value>,links:Vec<Value>,answer_count:usize,definite_descriptors:Vec<Value>}
+fn class_surface(phrase:&str)->String{
+ let lower=phrase.to_lowercase();let mut words=lower.split_whitespace().collect::<Vec<_>>();
+ if words.first().is_some_and(|w|matches!(*w,"a"|"an"|"the"|"some"|"which")){words.remove(0);}words.join(" ")
+}
+impl<'a> RelativeComposer<'a>{
+ fn node(&self,id:u64)->Option<Value>{self.nodes.iter().find(|n|n["id"].as_u64()==Some(id)).cloned()}
+ fn children(&self,id:u64)->Vec<Value>{self.nodes.iter().filter(|n|n["head"].as_u64()==Some(id)).cloned().collect()}
+ fn span(&self,node:&Value)->Option<Value>{let a=node["byteSpan"][0].as_u64()?;let b=node["byteSpan"][1].as_u64()?;let exact=self.s.text.get(a as usize..b as usize)?;if a>=b||!exact.eq_ignore_ascii_case(node["surface"].as_str()?) {return None;}Some(json!([a,b]))}
+ fn admit(&mut self,ids:&BTreeSet<u64>)->bool{ids.iter().all(|id|self.covered.insert(*id))}
+ fn is_relative_marker(&self,node:&Value)->bool{
+  node["partOfSpeech"]=="PRON"&&node["surface"].as_str().is_some_and(|v|matches!(v.to_ascii_lowercase().as_str(),"who"|"whom"|"which"|"that"))
+ }
+ fn class_constraint(&mut self,value:&Value,original:&str,span:&Value)->Option<()> {
+  let normalized=class_surface(original);if normalized.is_empty(){return None;}
+  // The lexical spelling of the class label may vary by article in the
+  // retained propositions. Match only exact nominal text after removal of
+  // an overt grammatical determiner; no synonym, type, or world fact is
+  // invented. Multiple retained spellings remain ambiguous rather than
+  // silently merging distinct ontology labels.
+  let labels=self.s.knowledge.bases.iter().filter(|f|f.atom.predicate=="be"&&f.atom.arguments.len()==2&&f.valid.contains(self.s.time)).filter_map(|f|f.atom.arguments[1].as_str()).filter(|v|class_surface(v)==normalized).map(str::to_owned).collect::<BTreeSet<_>>();
+  if labels.len()>1{return None;}
+  let label=labels.into_iter().next().unwrap_or(normalized);
+  let atom=Atom{predicate:"be".into(),arguments:vec![value.clone(),json!(label)],negative:false};if atom.validate(false).is_err(){return None;}
+  if !self.classes.contains(&atom){self.class_evidence.push(json!({"atom":atom,"nominalSourceSpan":span,"originalNominal":original,"sourceClassConstraintPreserved":true}));self.classes.push(atom);}
+  Some(())
+ }
+ fn nominal(&mut self,id:u64,slot:usize,d:usize,main:bool)->Option<RelativeTerm>{
+  if d>8{return None;}let node=self.node(id)?;let children=self.children(id);
+  let relative=children.iter().filter(|c|c["relation"]=="acl:relcl").filter_map(|c|c["id"].as_u64()).collect::<BTreeSet<_>>();
+  let filtered=self.nodes.iter().filter(|n|n["id"].as_u64().is_some_and(|v|!relative.contains(&v))).cloned().collect::<Vec<_>>();
+  let (original,ids,span)=phrase(&filtered,id,&self.s.text)?;
+  if !self.admit(&ids){return None;}
+  let wh=main&&(interrogative_role(&node,&original,true)||children.iter().any(|c|c["relation"]=="det"&&c["surface"].as_str().is_some_and(|v|v.eq_ignore_ascii_case("which"))&&c["tag"].as_str().is_some_and(|v|v.contains("PronType=Int")||v.contains("PronType=Rel"))));
+  if !main&&interrogative_role(&node,&original,true){return None;}
+  let nominal_class=node["partOfSpeech"]=="NOUN"&&(wh||!relative.is_empty());
+  if !relative.is_empty()&&!matches!(node["partOfSpeech"].as_str(),Some("NOUN"|"PROPN")){return None;}
+  // Do not reinterpret a proper name or arbitrary pronoun as a type.
+  // Restrictive common nouns create a variable with a separate class
+  // proposition; proper names keep their independently matched identity.
+  let value=if wh{self.answer_count+=1;json!({"var":"answer"})}else if nominal_class{json!({"var":format!("relative_{}",span[0].as_u64()?)})}else{dialogue::open_frame_term(self.s,&original,slot,true).ok()?};
+  if nominal_class{self.class_constraint(&value,&original,&span)?;if original.split_whitespace().next().is_some_and(|w|w.eq_ignore_ascii_case("the")){self.definite_descriptors.push(json!({"value":value,"sourceSpan":span,"originalNominal":original}));}}
+  let term=RelativeTerm{value,span,tokens:ids};
+  for child in relative{self.clause(child,Some(&term),d+1)?;}
+  Some(term)
+ }
+ fn clause(&mut self,id:u64,antecedent:Option<&RelativeTerm>,d:usize)->Option<()>{
+  if d>8||!self.active.insert(id)||self.clauses.len()>=8{return None;}
+  let verb=self.node(id)?;if verb["partOfSpeech"]!="VERB"||antecedent.is_some()&&verb["relation"]!="acl:relcl"{return None;}
+  let tag=verb["tag"].as_str().unwrap_or("");if tag.contains("Mood=Imp")||tag.contains("VerbForm=Ger")||tag.contains("VerbForm=Part"){return None;}
+  let mut own=BTreeSet::from([id]);let mut left=None;let mut right=None;let mut negative=false;
+  for child in self.children(id){let cid=child["id"].as_u64()?;let word=child["surface"].as_str()?.to_lowercase();match child["relation"].as_str()?{
+   "nsubj" if left.is_none()=>left=Some(cid),"obj" if right.is_none()=>right=Some(cid),
+   "aux" if matches!(word.as_str(),"do"|"does"|"did")=>{own.insert(cid);},
+   "advmod"|"neg" if matches!(word.as_str(),"not"|"n't")&&!negative=>{negative=true;own.insert(cid);},
+   "punct" if matches!(word.as_str(),"?"|"."|"!")=>{own.insert(cid);},
+   _=>return None,
+  }}
+  if !self.admit(&own){return None;}
+  let mut gaps=0usize;
+  let mut resolve=|this:&mut Self,role:Option<u64>,slot:usize|->Option<RelativeTerm>{
+   if let Some(cid)=role{let token=this.node(cid)?;if antecedent.is_some()&&this.is_relative_marker(&token){
+    if !this.children(cid).is_empty(){return None;}let ids=BTreeSet::from([cid]);if !this.admit(&ids){return None;}
+    let gap_span=this.span(&token)?;let anchor=antecedent?;gaps+=1;this.links.push(json!({"antecedentSourceSpan":anchor.span,"gapSourceSpan":gap_span,"relativePredicateSourceSpan":verb["byteSpan"],"gapGrammaticalRole":if slot==0{"subject"}else{"object"},"sharedTerm":anchor.value,"gapBasis":"overt grammatical relative pronoun"}));
+    return Some(RelativeTerm{value:anchor.value.clone(),span:gap_span,tokens:ids});
+   }return this.nominal(cid,slot,d+1,antecedent.is_none());}
+   // A zero relative can omit its object pronoun, but only when the
+   // dependency graph independently establishes a restrictive relative
+   // clause and an overt subject. Missing subjects are never supplied.
+   if slot==1&&left.is_some()&&antecedent.is_some(){let anchor=antecedent?;gaps+=1;this.links.push(json!({"antecedentSourceSpan":anchor.span,"relativePredicateSourceSpan":verb["byteSpan"],"gapGrammaticalRole":"object","sharedTerm":anchor.value,"gapBasis":"independently parsed object-gap restrictive clause"}));return Some(RelativeTerm{value:anchor.value.clone(),span:anchor.span.clone(),tokens:BTreeSet::new()});}None
+  };
+  let subject=resolve(self,left,0)?;let object=resolve(self,right,1)?;
+  if antecedent.is_some()&&gaps!=1||antecedent.is_none()&&gaps!=0{return None;}
+  own.extend(subject.tokens.iter());own.extend(object.tokens.iter());
+  self.clauses.push(RelativeClause{subject,object,predicate_span:self.span(&verb)?,predicate_surface:verb["surface"].as_str()?.into(),negative,tokens:own});self.active.remove(&id);Some(())
+ }
+}
+fn relative_conjunction(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
+ if correction_requested(s)||!s.text.trim_end().ends_with('?'){return Ok(vec![]);}
+ let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
+ if !nodes.iter().any(|n|n["relation"]=="acl:relcl"){return Ok(vec![]);}
+ let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
+ let mut composer=RelativeComposer{s,nodes,covered:BTreeSet::new(),active:BTreeSet::new(),clauses:vec![],classes:vec![],class_evidence:vec![],links:vec![],answer_count:0,definite_descriptors:vec![]};
+ if composer.clause(root,None,0).is_none()||composer.clauses.len()<2||composer.links.is_empty()||composer.answer_count>1||nodes.iter().any(|n|n["id"].as_u64().is_none_or(|id|!composer.covered.contains(&id))){return Ok(vec![]);}
+ // The recursive construction appends child relations before their outer
+ // clause. Conjunctive evaluation can use those selective constraints
+ // first and propagate exact shared-variable bindings to the main query.
+ let mut alternatives=vec![(composer.classes.clone(),vec![])];
+ for clause in &composer.clauses{if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: restrictive relative clause composition".into());}
+  let lexical=lex.verbs(model,&clause.predicate_surface,memory,cancel)?;if lexical.is_empty(){return Ok(vec![]);}let mut next=vec![];
+  for (atoms,provenance) in alternatives{for witness in &lexical{
+   let Some(lemma)=witness["lemma"].as_str()else{continue;};let atom=Atom{predicate:lemma.into(),arguments:vec![clause.subject.value.clone(),clause.object.value.clone()],negative:clause.negative};if atom.validate(false).is_err(){continue;}
+   let mut a=atoms.clone();a.push(atom);let mut p=provenance.clone();p.push(json!({"completeSourceCoverage":true,"sourceTokensCovered":clause.tokens,"sourceRoles":{"subjectSpan":clause.subject.span,"objectSpan":clause.object.span,"predicateSpan":clause.predicate_span},"lexicalEvidence":witness}));next.push((a,p));if next.len()>64{return Ok(vec![]);}
+  }}alternatives=next;
+ }
+ let result=alternatives.into_iter().map(|(atoms,provenance)|{let known=atoms.iter().all(|a|s.knowledge.bases.iter().any(|f|f.atom.predicate==a.predicate&&f.atom.arguments.len()==a.arguments.len()&&f.valid.contains(s.time)));json!({"meaning":{"act":"query","atoms":atoms,"composition":SCHEMA,"relativeConjunction":true,"questionProjection":if composer.answer_count==1{"answer"}else{"existential"},"definiteDescriptors":composer.definite_descriptors},"grammaticalRelativeBindings":composer.links,"nominalClassEvidence":composer.class_evidence,"sourceClauseEvidence":provenance,"sourceTokensCovered":composer.covered,"structureRank":rank,"knownPredicateInConversation":known,"completeSourceCoverage":true})}).collect::<Vec<_>>();
+ if crate::cognition::engineering::resident_bytes(&json!(result))?.saturating_mul(2)>memory{return Ok(vec![]);}Ok(result)
+}
+
+/// Admit a source-covered restrictive reading before the legacy flat
+/// nominal grammar can turn an embedded clause into an invented literal
+/// entity label. Marker tokens merely trigger grammatical analysis; they
+/// never authorize a reading or supply a predicate. Ordinary demonstrative
+/// noun phrases still follow their original path when no relative exists.
+pub(super) fn relative_query_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto")||!s.text.trim_end().ends_with('?'){return Ok(false);}
+ let potential=s.text.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).skip(1).any(|w|matches!(w.to_ascii_lowercase().as_str(),"that"|"who"|"whom"|"which"));
+ if !potential{return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);use control_language_structure::embedded;
+ let newly_loaded=if embedded::loaded(){0}else{embedded::RESIDENT_BYTES};
+ let model=match embedded::model(memory){Ok(model)=>model,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
+ let available=memory.saturating_sub(newly_loaded);let baseline=control_language_structure::analyze(model,&s.text,available,cancel)?;
+ let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,available/4,cancel)?;
+ let mut lex=LexicalRecovery::new(available);let mut proposals=relative_conjunction(s,model,&baseline,0,available,cancel,&mut lex)?;
+ for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){proposals.extend(relative_conjunction(s,model,&row["graph"],i+1,available,cancel,&mut lex)?);}
+ if proposals.is_empty(){return Ok(false);}
+ proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));let mut seen=BTreeSet::new();proposals.retain(|p|seen.insert(p["meaning"].to_string()));
+ if let [candidate]=proposals.as_slice(){if structurally_admitted(candidate){
+  s.meaning=candidate["meaning"].clone();s.meaning["openSourceAdmission"]=json!({"originalUtteranceSource":s.source,"completeSourceCoverage":true,"independentStructuralWitness":true,"uniqueInterpretableProposition":true,"relativeClausePrecedence":true,"externalEffectsAuthorized":false});
+  s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":candidate,"ownerClarificationRequired":false,"externalEffectsAuthorized":false}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();experience(s,"language.restrictive-clause-composition",1,Some(true),Value::Null);return Ok(true);
+ }}
+ // The ordinary recovery and clarification path already preserves all
+ // distinct compatible source interpretations. Reuse it for ambiguity.
+ recover(s,model,&baseline,&lattice,available,cancel)
+}
+
 /// Reuse the exact relation and interrogative role of an independently
 /// grounded prior question. The new mention must be a known conversation
 /// entity; a new arbitrary topic is not silently treated as a referent.
@@ -469,7 +604,9 @@ fn structurally_admitted(p:&Value)->bool{
 pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||s.meaning.is_object(){return Ok(false);}
  let mut lex=LexicalRecovery::new(memory);let mut proposals=derive(s,model,baseline,0,memory,cancel,&mut lex)?;proposals.extend(event_frame(s,model,baseline,0,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,baseline,0,memory,cancel,&mut lex)?);
- for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: open predicate recovery".into());}proposals.extend(derive(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);proposals.extend(event_frame(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);}
+ let mut relatives=relative_conjunction(s,model,baseline,0,memory,cancel,&mut lex)?;
+ for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: open predicate recovery".into());}proposals.extend(derive(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);proposals.extend(event_frame(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);relatives.extend(relative_conjunction(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);}
+ if !relatives.is_empty(){proposals=relatives;}
  if proposals.is_empty(){proposals.extend(contextual_event_attachment(s,model,baseline,0,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(segment_coordination(s,model,baseline,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(lexical_role_search(s,model,baseline,s.text.trim_end().ends_with('?'),memory,cancel,&mut lex)?);}
@@ -523,7 +660,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  // Read-only conjunctions assembled from uniquely covered source clauses
  // need not ask a redundant confirmation once all predicates are already
  // present in the conversation. Distinct interpretations remain reviewable.
- let unique_coordinated=proposals.len()==1&&proposals[0]["meaning"]["coordination"]=="conjunction"&&proposals[0]["completeSourceCoverage"]==true;
+ let unique_coordinated=proposals.len()==1&&(proposals[0]["meaning"]["coordination"]=="conjunction"||proposals[0]["meaning"]["relativeConjunction"]==true)&&proposals[0]["completeSourceCoverage"]==true;
  let known=proposals.iter().filter(|p|p["knownPredicateInConversation"]==true&&(p["structureRank"]==0||unique_coordinated||p["sourceQuestionRoleVerified"]==true)).cloned().collect::<Vec<_>>();
  if known.len()==1&&proposals.iter().filter(|p|p["knownPredicateInConversation"]==true).count()==1&&known[0]["meaning"]["act"]=="query"{
   s.meaning=known[0]["meaning"].clone();s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":known[0],"ownerReviewedPriorPredicate":true,"externalEffectsAuthorized":false}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;return Ok(true);
@@ -553,6 +690,14 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
  let status=s.answers["status"].as_str()?;
  if s.meaning["act"]=="assert"&&status=="supported"{return s.meaning["openOriginalText"].as_str().map(|text|format!("Understood. {text}"));}
  if s.meaning["act"]!="query"{return None;}
+ if s.meaning["relativeConjunction"]==true{
+  if status=="unknown"{return Some("I could not establish a matching chain of relationships from the information available.".into());}
+  if status!="supported"{return None;}
+  let mut values=BTreeSet::new();for row in s.answers["solutions"].as_array()?{if let Some(v)=row["bindings"]["answer"].as_str(){values.insert(v.to_owned());}}
+  let definite=s.meaning["definiteDescriptors"].as_array().is_some_and(|v|!v.is_empty());
+  let qualifier=if definite{" These are supported matches; the definite reference has not been independently proven unique."}else{" This follows from the reported relationships."};
+  return if s.meaning["questionProjection"]=="answer"{if values.is_empty(){None}else{let text=values.into_iter().collect::<Vec<_>>().join(", ");let mut letters=text.chars();Some(format!("{}{}.{}",letters.next()?.to_uppercase(),letters.as_str(),qualifier))}}else{Some(format!("The reported relationships support a matching chain.{qualifier}"))};
+ }
  if status=="refuted"{return Some("No, that conflicts with the information I have.".into());}
  if s.meaning["openEventFrame"]["retrieveAttributedEvent"]==true{
   if status=="unknown"{return Some("I don't have a matching reported event in our conversation.".into());}
@@ -565,4 +710,9 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
  let mut values=BTreeSet::new();for row in s.answers["solutions"].as_array()?{if let Some(v)=row["bindings"]["answer"].as_str(){values.insert(v.to_owned());}}
  if values.is_empty(){return Some("Yes, based on the information you gave me.".into());}
  let text=values.into_iter().collect::<Vec<_>>().join(", ");let mut letters=text.chars();Some(format!("{}{}.",letters.next()?.to_uppercase(),letters.as_str()))
+}
+
+mod conditional_learning;
+pub(super) fn rule_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ conditional_learning::begin(s,grant,cancel)
 }

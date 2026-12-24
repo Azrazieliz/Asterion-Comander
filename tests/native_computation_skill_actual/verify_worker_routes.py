@@ -1,0 +1,18 @@
+import json,pathlib,sys,tempfile,os
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+capsule=json.loads(pathlib.Path(sys.argv[1]).read_text());o=pathlib.Path(sys.argv[2]).resolve();o.mkdir(parents=True,exist_ok=True)
+with tempfile.TemporaryDirectory() as isolated:
+ os.environ['ASTERION_SKILL_STUDIO_ROOT']=isolated;os.environ['ASTERION_API_TOKEN']='local-fixture-credential-not-real-user-token-123456';os.environ['ASTERION_OWNER_APPROVAL_SECRET']='local-fixture-owner-approval-not-real-secret-123456'
+ from asterion_remote import control_v2_routes,skill_studio
+ app=FastAPI();app.include_router(control_v2_routes.router);client=TestClient(app);headers={'Authorization':'Bearer '+os.environ['ASTERION_API_TOKEN']};prefix='/api/v1/v2/intelligence/native-skills'
+ body={'skill_id':'native:solver-route','description':'Native computation solver portable capsule','capsule':capsule,'expected_version':0};assert client.post(prefix+'/draft',json=body).status_code==401
+ draft=client.post(prefix+'/draft',headers=headers,json=body);assert draft.status_code==200,draft.text;draft=draft.json();identity={'skill_id':body['skill_id'],'version':draft['version'],'revision':draft['sha256']}
+ assert client.post(prefix+'/load-approved',headers=headers,json={**identity,'approval_ms':1}).status_code==403
+ assert client.post(prefix+'/load',headers=headers,json=identity).json()['capsule']==capsule
+ # Isolated fixture invokes the already existing exact owner approval
+ # function, not an actual approved production operation.
+ owner_headers={**headers,'X-Owner-Approval':os.environ['ASTERION_OWNER_APPROVAL_SECRET']};approval_route='/api/v1/v2/skills/'+identity['skill_id']+'/approve';assert client.post(approval_route,headers=headers,json={'sha256':identity['revision']}).status_code==403;assert client.post(approval_route,headers=owner_headers,json={'sha256':identity['revision']}).status_code==200;entry=skill_studio.details(identity['skill_id']);loaded=client.post(prefix+'/load-approved',headers=headers,json={**identity,'approval_ms':entry['approved_ms']});assert loaded.status_code==200 and loaded.json()['capsule']==capsule;assert loaded.json()['nativeProgramExecutedByWorker']==False
+ assert client.post(prefix+'/load-approved',headers=headers,json={**identity,'approval_ms':entry['approved_ms']+1}).status_code==403
+ nextdraft=client.post(prefix+'/draft',headers=headers,json={**body,'description':'Changed portable skill draft','expected_version':1}).json();assert nextdraft['version']==2;rollback_route='/api/v1/v2/skills/'+identity['skill_id']+'/rollback';rollback=client.post(rollback_route,headers=owner_headers,json={'version':1,'current_sha256':nextdraft['sha256']});assert rollback.status_code==200,rollback.text;rollback=rollback.json();assert rollback['version']==3 and rollback['state']=='draft';assert client.post(prefix+'/load',headers=headers,json={'skill_id':identity['skill_id'],'version':3,'revision':rollback['sha256']}).json()['capsule']==capsule
+ report={'actualAuthenticatedRouterRequests':True,'actualExistingOwnerApprovalRoute':True,'actualVersionedRollbackRoute':True,'rollbackCreatesNewUnapprovedDraft':True,'unauthenticatedDraftRejected':True,'unapprovedLoadForExecutionRejected':True,'draft':draft,'exactFixtureApprovedCapsuleBytesMatched':True,'wrongApprovalIdentityRejected':True,'nativeWorkerExecutionEstablished':False,'fixtureApprovalOnly':True,'existingSkillStudioDatabaseUsed':True};(o/'worker-routes-assessment.json').write_text(json.dumps(report,indent=2));print('verified genuine paired bearer authenticated native capsule draft/load/approved-load routes',flush=True)

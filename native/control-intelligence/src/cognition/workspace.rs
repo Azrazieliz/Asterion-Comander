@@ -219,7 +219,8 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // values. Retain only independently surviving source-backed knowledge.
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
-    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
+    let retained_project_records=["nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
+    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
     original_construction::retract(s,&removed);
     native_skill_dialogue::retract(s,&removed);
     if s.discourse["lastOriginalConstruction"]["sourceRoot"].as_str().is_some_and(|root|removed.contains(root)){
@@ -906,6 +907,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
+            if s.pending.is_none()&&open_dialogue::relative_query_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&open_dialogue::rule_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::elliptical_query(s)?{return Ok(());}
             // A source-derived open predicate must not enter the older
             // ellipsis correction grammar, which can misread a whole new
@@ -1842,6 +1845,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     return Ok(());
                 }
             }
+            if s.pending.is_none(){if let Some(clause)=dialogue::render_open(s,grant,cancel)?{s.responses.push(clause);s.response_index+=1;s.blocker=Value::Null;experience(s,"language.open-source-realization",1,Some(true),Value::Null);return Ok(());}}
             // The canonical language model remains unchanged. A source
             // lexical projection can contribute to the existing native
             // generator without replacing its independently verified grammar.

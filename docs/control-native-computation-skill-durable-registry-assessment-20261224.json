@@ -1,0 +1,339 @@
+{
+  "schema": "asterion.control.native-computation-skill-durable-registry-assessment/1",
+  "scope": "Actual isolated existing Skill Studio SQLite and exact approval fixture, immutable content-addressed native capsule larger than old 32KB definition limit, versioned draft/approval/read, actual independent native execution from retrieved bytes, and authenticated paired bearer route fixture. No worker program execution, no real owner approval, no physical handset qualification.",
+  "actualVersionedRegistry": {
+    "schema": "asterion.control.native-skill-registry-assessment/1",
+    "isolatedWorkerStoreOnly": true,
+    "existingSkillStudioStorageUsed": true,
+    "originalArtifactBytes": 35648,
+    "firstDraft": {
+      "ok": true,
+      "id": "native:portable-solver",
+      "version": 1,
+      "sha256": "f4b0c31c7ad0e389993f7b33df899ce0a6516b823064baea4f867c0ebbac4e0f",
+      "state": "draft",
+      "owner_approval_required": true,
+      "artifactSha256": "be8bb4f62d57233c5f330b4562a88a839e753ae0d6fc71e97ac90bfac77be39b",
+      "nativeCapsuleDigest": "5fced239106761ad55674c844e3c0a6cfa706f2c760bd45806910b15303ffc8e",
+      "nativeSemanticValidationEstablishedByWorker": false,
+      "nativeProgramExecutedByWorker": false,
+      "externalEffectsAuthorized": false
+    },
+    "actualLoadedApprovalIdentity": {
+      "skillId": "native:portable-solver",
+      "version": 1,
+      "revision": "f4b0c31c7ad0e389993f7b33df899ce0a6516b823064baea4f867c0ebbac4e0f",
+      "approvalMs": 1798134487483,
+      "artifactSha256": "be8bb4f62d57233c5f330b4562a88a839e753ae0d6fc71e97ac90bfac77be39b",
+      "exactApprovedPortableDefinitionObserved": true,
+      "nativeProgramExecutedByWorker": false
+    },
+    "actualFreshNativeExecution": {
+      "executionEstablished": true,
+      "externalEffectsAuthorized": false,
+      "externalInputDigest": "4fc4752626ea1e1f48a5b3a6dbae81d1498f45b6b60fef30b171aabdb7c32517",
+      "independentQualificationEstablished": false,
+      "publicationAuthorized": false,
+      "requestId": "registry-fresh-native-run",
+      "results": {
+        "step1": {
+          "assignment": [
+            {
+              "id": "beam",
+              "value": 5
+            },
+            {
+              "id": "lens",
+              "value": 5
+            },
+            {
+              "id": "cell",
+              "value": 4
+            }
+          ],
+          "ok": true
+        }
+      },
+      "schema": "asterion.control.native-computation-skill-execution/1",
+      "skillDigest": "5fced239106761ad55674c844e3c0a6cfa706f2c760bd45806910b15303ffc8e",
+      "stageReceipts": [
+        {
+          "actualNativeExecutionReceipt": {
+            "independentProof": false,
+            "inputDigest": "edb7757e4796b5088a4dc3735f285dd205ac295e7661af957d56c18a453af3ae",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 15220,
+            "remainingFrames": 0,
+            "revision": 12,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "56d0944caa47f28752dd45e89aa87fbbfa41ce574de383acfe82883bf794731d",
+            "stepsThisGrant": 803,
+            "totalNativeWork": 231823,
+            "totalSteps": 11803,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "inputDigest": "90a0de1eebb511af9b693fa32ea71544bd57d6d0563687f830d133af16233e4e",
+          "outputDigest": "3ca455aac4943ed26817470f2f288f8d11a29fe86239b1ea3276ff8614d2873b",
+          "programDigest": "02dd5fbaeff527323cb36ce38ffec8e902539d9d70a2a4c8e81cda785fbba8d5",
+          "sourceRoot": "utterance:d4f3872c39b7dc6e59e8015921623f6832c2b2beb2a280c4cc978caa22d3841e",
+          "stageId": "step1"
+        }
+      ],
+      "state": "completed",
+      "stepsThisGrant": 803,
+      "totalSteps": 11803
+    },
+    "nextDraft": {
+      "ok": true,
+      "id": "native:portable-solver",
+      "version": 2,
+      "sha256": "2e88ea532fa196e7b86327bcdf3ead93fae6132fb132cfa0544d7f9e828ad936",
+      "state": "draft",
+      "owner_approval_required": true,
+      "artifactSha256": "f6aa5749015c29830b74420c1af263ab8a7c1ea3337500682912c81d3b5fb8c0",
+      "nativeCapsuleDigest": "45817bb79c3151271e9dce4b3bb2ca23b211b4c53a279b51c39ba1e8c0c3fbae",
+      "nativeSemanticValidationEstablishedByWorker": false,
+      "nativeProgramExecutedByWorker": false,
+      "externalEffectsAuthorized": false
+    },
+    "historicalVersions": [
+      {
+        "version": 2,
+        "sha256": "2e88ea532fa196e7b86327bcdf3ead93fae6132fb132cfa0544d7f9e828ad936",
+        "created_ms": 1798134490813
+      },
+      {
+        "version": 1,
+        "sha256": "f4b0c31c7ad0e389993f7b33df899ce0a6516b823064baea4f867c0ebbac4e0f",
+        "created_ms": 1798134487468
+      }
+    ],
+    "changedVersionDidNotInheritApproval": true,
+    "staleVersionRejected": true,
+    "tamperedArtifactRejected": true,
+    "noRealUserApprovalGranted": true,
+    "workerExecutesNativePrograms": false,
+    "externalEffectsAuthorized": false
+  },
+  "actualAuthenticatedRouteChecks": {
+    "actualAuthenticatedRouterRequests": true,
+    "actualExistingOwnerApprovalRoute": true,
+    "actualVersionedRollbackRoute": true,
+    "rollbackCreatesNewUnapprovedDraft": true,
+    "unauthenticatedDraftRejected": true,
+    "unapprovedLoadForExecutionRejected": true,
+    "draft": {
+      "ok": true,
+      "id": "native:solver-route",
+      "version": 1,
+      "sha256": "98dfa7dd0979b7a03983faaca19e4beb92a20be54e4cdae7390588cf8273283e",
+      "state": "draft",
+      "owner_approval_required": true,
+      "artifactSha256": "be8bb4f62d57233c5f330b4562a88a839e753ae0d6fc71e97ac90bfac77be39b",
+      "nativeCapsuleDigest": "5fced239106761ad55674c844e3c0a6cfa706f2c760bd45806910b15303ffc8e",
+      "nativeSemanticValidationEstablishedByWorker": false,
+      "nativeProgramExecutedByWorker": false,
+      "externalEffectsAuthorized": false
+    },
+    "exactFixtureApprovedCapsuleBytesMatched": true,
+    "wrongApprovalIdentityRejected": true,
+    "nativeWorkerExecutionEstablished": false,
+    "fixtureApprovalOnly": true,
+    "existingSkillStudioDatabaseUsed": true
+  },
+  "registryAssessmentSha256": "fa6b3a1e8ccb2aae90aaa69ff53a001ccfd63111674249b7c743dade3507f3dc",
+  "routerAssessmentSha256": "94911794d932be50f7c6dfe9da13eebd0980804a7abbd02b4e805d5f40ef9712",
+  "limits": [
+    "Native capsule body is stored as exact bytes under separate artifact SHA; worker does not claim semantic validation of native programs. Native kernel independently validates capsule digest/closed pure execution.",
+    "Fixture actual approvals only in isolated store. Production authority remains existing Skill Studio owner approval.",
+    "Android registration/exact approved load/local execution source compiled; actual native dialogue, paired worker authorization fixture and independently replayed kernel execution qualify separately. Physical handset and full production path not tested."
+  ],
+  "externalEffectsAuthorized": false,
+  "actualNativeDialogueRegistryExecution": {
+    "actualNativeRegistrationPlan": {
+      "description": "Register native skill portable-chain in Skill Studio",
+      "expected_version": 0,
+      "kind": "native-computation-skill-registry-draft",
+      "originalSource": "utterance:360c17c03825a062401a321afc989f8e0fb3e9293758d1cd42a1754c9230ff30",
+      "skill_id": "native:skill-9a533019cda937d2"
+    },
+    "actualNativeFreshConversationPlan": {
+      "inputs": {
+        "step1": {
+          "problem": {
+            "stage1": {
+              "dependencyValues": [
+                209,
+                4
+              ],
+              "local": 218
+            },
+            "stage2": {
+              "dependencyValues": [
+                217,
+                -1
+              ],
+              "local": 0
+            },
+            "stage3": {
+              "dependencyValues": [
+                1,
+                208
+              ],
+              "local": 0
+            }
+          }
+        },
+        "step2": {
+          "problem": {
+            "stage1": {
+              "dependencyValues": [
+                422,
+                -211
+              ]
+            },
+            "stage2": {
+              "dependencyValues": [
+                4,
+                -2
+              ],
+              "local": 0
+            },
+            "stage3": {
+              "dependencyValues": [
+                211,
+                5
+              ],
+              "local": 0
+            }
+          }
+        }
+      },
+      "kind": "native-computation-skill-registry-run",
+      "originalSource": "utterance:9a3bffe727f19b4638e7a9a78449a181d3ffe08a1b1c1806815cc40ab0b7bb9d",
+      "request_id": "native-bde2ac5c890e22095e363de8dd22ea57",
+      "skill_id": "native:skill-9a533019cda937d2"
+    },
+    "actualWorkerDraft": {
+      "ok": true,
+      "id": "native:skill-9a533019cda937d2",
+      "version": 1,
+      "sha256": "12c2adf49b9a3abd58eb6d45013d94efee873a42dd200bcfe9ff270a479a0706",
+      "state": "draft",
+      "owner_approval_required": true,
+      "artifactSha256": "0e77b298e61a0a99612927e099a033dd0a2556332c86da805d121338799d6204",
+      "nativeCapsuleDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1",
+      "nativeSemanticValidationEstablishedByWorker": false,
+      "nativeProgramExecutedByWorker": false,
+      "externalEffectsAuthorized": false
+    },
+    "actualWorkerApprovalReceipt": {
+      "schema": "asterion.control.registered-native-computation-skill/1",
+      "skillId": "native:skill-9a533019cda937d2",
+      "version": 1,
+      "revision": "12c2adf49b9a3abd58eb6d45013d94efee873a42dd200bcfe9ff270a479a0706",
+      "state": "approved",
+      "approvalMs": 1798134994386,
+      "artifactSha256": "0e77b298e61a0a99612927e099a033dd0a2556332c86da805d121338799d6204",
+      "nativeSemanticValidationRequired": true,
+      "nativeProgramExecutedByWorker": false,
+      "externalEffectsAuthorized": false,
+      "exactApprovedPortableDefinitionObserved": true
+    },
+    "actualFreshNativeProcessExecution": {
+      "executionEstablished": true,
+      "externalEffectsAuthorized": false,
+      "externalInputDigest": "82b9d538d627e8eb0df7e2a753f03e2acc57ef08692c155d84678bfaae3b8045",
+      "independentQualificationEstablished": false,
+      "publicationAuthorized": false,
+      "requestId": "native-bde2ac5c890e22095e363de8dd22ea57",
+      "results": {
+        "step1": {
+          "stage1": 431,
+          "stage2": 648,
+          "stage3": 439
+        },
+        "step2": {
+          "stage1": 861,
+          "stage2": 863,
+          "stage3": 1079
+        }
+      },
+      "schema": "asterion.control.native-computation-skill-execution/1",
+      "skillDigest": "9a533019cda937d24c82712e9eee1ec655976e37ee88e87356c769fa1bcc11d1",
+      "stageReceipts": [
+        {
+          "actualNativeExecutionReceipt": {
+            "independentProof": false,
+            "inputDigest": "3f911bc2f2b51641c655604a91e2c2ce0b3908b9e1af4cf74f26465fad575014",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 4020,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "a79e58b6f9e1f256fd5bb38be687fb99695d05a8224277b079a5010f35661471",
+            "stepsThisGrant": 170,
+            "totalNativeWork": 4020,
+            "totalSteps": 170,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "inputDigest": "16b53d95d4b7d8fa74f5c49eaed3f7e5f9f3c7eb5d188c6ed45051b479e9341e",
+          "outputDigest": "3ba8a867ad4ddc4a898569df299538f442c82fd780fc2807382f0c0f25afc01c",
+          "programDigest": "cd498065191cc930b1fc6ebffa7526d6b4cc438c759020b125f694cb878ea8d2",
+          "sourceRoot": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+          "stageId": "step1"
+        },
+        {
+          "actualNativeExecutionReceipt": {
+            "independentProof": false,
+            "inputDigest": "e95d47392f494ee69aee32d7c1a77df77d68e117aceb36463ab9b845caf3c179",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 4020,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "a1118f5773ebe307f64e6d25e3cb02ff8ba2905b3fcfd20c39ca8a2db5545a86",
+            "stepsThisGrant": 170,
+            "totalNativeWork": 4020,
+            "totalSteps": 170,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "inputDigest": "bc00ca1f98f74f04cbbc20f85953ecd271f07486b7dca5d9bbd1e8666886b1db",
+          "outputDigest": "fa5a1fdc76ba9f9aa5fff153e337fe1b3d4aea10dc5eab1f1be3fdd034294eb3",
+          "programDigest": "2ba8f6eb7d0ea4face52253f9bc12f44d69ee1050331daa55e6c6969a6deda56",
+          "sourceRoot": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+          "stageId": "step2"
+        }
+      ],
+      "state": "completed",
+      "stepsThisGrant": 340,
+      "totalSteps": 340
+    },
+    "independentExpected": {
+      "step1": {
+        "stage1": 431,
+        "stage2": 648,
+        "stage3": 439
+      },
+      "step2": {
+        "stage1": 861,
+        "stage2": 863,
+        "stage3": 1079
+      }
+    },
+    "unapprovedRunDenied": true,
+    "pairedTransportAllowlistChecked": true,
+    "isolatedApprovalOnly": true,
+    "physicalAndroidExecution": false
+  },
+  "actualNativeDialogueRegistryExecutionSha256": "7d354c9a049a8677551bfbc2e139e23e0c11f2c1a6b2af7976edbb98afc2b887",
+  "androidJavaSourceCompilation": {
+    "sourceCompiled": true,
+    "sourceCount": 241,
+    "exitCode": 0,
+    "compiler": "javac 25.0.5.1"
+  }
+}

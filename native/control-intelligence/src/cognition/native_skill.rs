@@ -150,6 +150,32 @@ pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let cap=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});bound_size(&cap,memory)?;
     Ok(json!({"state":"native-computation-skill-created","capsule":cap,"skillDigest":cap["digest"],"executionEstablished":false,"actualCreationReplaySteps":initial_remaining-remaining,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
 }
+/// Reuse existing portable competencies without needing their original
+/// conversation or reconstructing the programs. Internal edges are remapped
+/// by their immutable local stage identities. New cross-capsule edges are
+/// subject to exactly the same shape and source-read checks as fresh skills.
+pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    cancelled(cancel)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);bound_size(q,memory)?;
+    let name=str_field(q,"name")?;if !key_name(name){return Err("E_INPUT: native skill name must be an identifier".into());}
+    let objective=str_field(q,"objective")?;let source=str_field(q,"sourceRoot")?;
+    let capsules=q["capsules"].as_array().filter(|v|v.len()>=2&&v.len()<=16).ok_or("E_INPUT: at least two existing native skill capsules required")?;
+    let mut stages=Vec::<Value>::new();let mut original_links=Vec::<Value>::new();let mut aliases=BTreeMap::<String,String>::new();let mut lineage=Vec::new();let mut sources=BTreeSet::<String>::new();
+    for (i,cap) in capsules.iter().enumerate(){cancelled(cancel)?;validate_capsule(cap)?;let body=&cap["body"];let source_root=str_field(body,"creationSource")?.to_owned();sources.insert(source_root.clone());sources.extend(body["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+        let mut local=BTreeMap::new();let mut remapped=Vec::new();for stage in body["stages"].as_array().unwrap(){let prior=str_field(stage,"id")?;let next=format!("step{}",stages.len()+1);local.insert(prior.to_owned(),next.clone());aliases.insert(format!("skill{}:{prior}",i+1),next.clone());let mut cloned=stage.clone();cloned["id"]=json!(next);remapped.push(json!({"originalStage":prior,"composedStage":next,"originalProgramDigest":stage["programDigest"]}));stages.push(cloned);}
+        for link in body["links"].as_array().unwrap(){let mut row=link.clone();row["fromStage"]=json!(local.get(str_field(link,"fromStage")?).ok_or("E_INVARIANT: original capsule producer missing")?);row["toStage"]=json!(local.get(str_field(link,"toStage")?).ok_or("E_INVARIANT: original capsule consumer missing")?);original_links.push(row);}
+        lineage.push(json!({"sourceSkillDigest":cap["digest"],"sourceSkillName":body["name"],"sourceSkillCreationRoot":source_root,"stageCorrespondence":remapped}));
+    }
+    if stages.len()>32{return Err("E_RESOURCE: composed native skill graph exceeds source capsule stage bound".into());}
+    for s in &stages{let id=str_field(s,"id")?;aliases.insert(id.to_owned(),id.to_owned());}
+    validate_links(&stages,&original_links)?;let mut links=original_links.clone();
+    for row in q["links"].as_array().into_iter().flatten(){let mut resolved=row.clone();let from=str_field(row,"fromStage")?;let to=str_field(row,"toStage")?;resolved["fromStage"]=json!(aliases.get(from).ok_or("E_INPUT: unknown composed producer stage")?);resolved["toStage"]=json!(aliases.get(to).ok_or("E_INPUT: unknown composed consumer stage")?);links.push(link_record(&stages,&resolved,"explicit-owner-link")?);}
+    validate_links(&stages,&links)?;let (links,ambiguity)=if q["inferMatchingPorts"]==true{infer_links(&stages,&links)?}else{(links,vec![])};
+    if !ambiguity.is_empty(){return Ok(json!({"state":"skill-binding-ambiguous","candidateBindings":links,"unresolvedPorts":ambiguity,"externalEffectsAuthorized":false,"publicationAuthorized":false}));}
+    validate_links(&stages,&links)?;let input_contract=derived_inputs(&stages,&links)?;let output_contract=json!({"kind":"record","fields":stages.iter().map(|s|(s["id"].as_str().unwrap().to_owned(),s["outputShape"].clone())).collect::<BTreeMap<_,_>>()});
+    let body=json!({"schema":CAPSULE,"name":name,"originalObjective":objective,"creationSource":source,"stages":stages,"links":links,"externalInputShape":input_contract,"outputShape":output_contract,"derivedSkillSources":sources,"sourceSkillCapsules":lineage,"retainedOriginalInternalLinkCount":original_links.len(),"portableStandaloneExecution":true,"ambientCapabilitiesAllowed":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"independentQualificationEstablished":false});
+    let capsule=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&capsule)?;bound_size(&capsule,memory)?;
+    Ok(json!({"state":"native-computation-skill-created","capsule":capsule,"skillDigest":capsule["digest"],"portableCompositionEstablished":true,"executionEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
+}
 pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
     let b=&cap["body"];if b["schema"]!=CAPSULE||cap["digest"]!=pin("control.native-skill.capsule",b)?||b["ambientCapabilitiesAllowed"]!=false||b["externalEffectsAuthorized"]!=false||b["publicationAuthorized"]!=false||b["independentQualificationEstablished"]!=false{return Err("E_INTEGRITY: native skill capsule identity or authority".into());}
     if !key_name(str_field(b,"name")?){return Err("E_TYPE: native skill name".into());}str_field(b,"creationSource")?;str_field(b,"originalObjective")?;
@@ -222,6 +248,7 @@ pub(crate) fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 
 pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q["operation"].as_str(){
     Some("cognition.integration.native_skill.create")=>create(q,cancel),
+    Some("cognition.integration.native_skill.compose")=>compose(q,cancel),
     Some("cognition.integration.native_skill.inspect")=>{validate_capsule(&q["capsule"])?;Ok(json!({"state":"valid-portable-native-computation-skill","skillDigest":q["capsule"]["digest"],"definition":q["capsule"]["body"],"externalEffectsAuthorized":false,"independentQualificationEstablished":false}))},
     Some("cognition.integration.native_skill.start")=>start(q,cancel),
     Some("cognition.integration.native_skill.resume")=>resume(q,cancel),

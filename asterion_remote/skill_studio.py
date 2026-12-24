@@ -175,6 +175,9 @@ def rollback(skill_id:str,target_version:int,expected_current_sha256:str)->dict:
             if doc.get("schema_version")==2 and doc.get("kind")=="service-workflow":
                 from .service_skills import _validate_workflow
                 _validate_workflow(doc["workflow"])
+            elif doc.get("schema_version")==3 and doc.get("kind")=="native-computation-capsule":
+                from .native_computation_skills import _validate_definition
+                _validate_definition(doc,db)
             else:
                 SessionRequest(device=doc["device"],steps=doc["steps"],timeout_s=doc["timeout_s"],
                                stop_on_error=doc.get("stop_on_error",True))

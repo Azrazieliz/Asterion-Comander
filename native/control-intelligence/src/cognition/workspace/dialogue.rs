@@ -2,6 +2,8 @@
 //! Expressions outside this grammar remain unresolved. No effects are granted.
 use super::*;
 
+mod open_realization;
+
 pub(super) fn relation(word:&str)->Option<&'static str>{
     match word{
         "is"|"am"|"are"|"be"|"isn't"|"aren't"=>Some("be"),
@@ -76,6 +78,10 @@ fn term(s:&Interaction,words:&[&str],slot:usize,site:Mention)->Result<Value,Valu
             if v.is_string(){Ok(v.clone())}else{Err(Value::Null)}
         },
         _=>{
+            // Embedded relative markers in a would-be literal nominal
+            // require structural clause interpretation; retaining the whole
+            // descriptor as an entity label would erase its constraints.
+            if words.iter().skip(1).any(|w|matches!(*w,"that"|"who"|"whom"|"which")){return Err(Value::Null);}
             if words.iter().any(|w|matches!(*w,"and"|"then"|"not"|"or"|"nor"|"except"|"unless"|"if"|"without"|"but"|"never"|"?"|"do"|"does"|"can"|"could"|"may"|"would"|"should"|"must"|"will"|"might"|"don't"|"doesn't"|"can't"|"it's"|"only"|"either")
                 || w.contains([',',';','!','?','"'])||w.ends_with("n't")){return Err(Value::Null);}
             let label=words.join(" ");
@@ -930,6 +936,12 @@ pub(super) fn render(s:&Interaction)->Option<Value>{
     let text=sentence(s,&meaning["atoms"][0])?;
     Some(json!({"state":"realized","text":text,"meaning":meaning,"realizer":if reviewed{"reviewed-conditional-relational-clause/1"}else{"verified-relational-clause/1"}}))
 }
+pub(super) fn render_open(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+    let reviewed=s.answers["status"]=="conditional"&&s.answers["reviewedSourceQuery"].is_object();
+    if s.language!="en"||(!reviewed&&!matches!(s.answers["status"].as_str(),Some("supported"|"refuted")))||s.answers["closureComplete"]!=true||!s.answers["conflicts"].as_array().is_some_and(Vec::is_empty){return Ok(None);}
+    let meaning=&s.response_meanings[s.response_index];if meaning["act"]!="assert"||meaning["atoms"].as_array().is_none_or(|rows|rows.len()!=1){return Ok(None);}
+    open_realization::realize(s,&meaning["atoms"][0],grant,cancel)
+}
 fn sentence(s:&Interaction,a:&Value)->Option<String>{
     let subject=a["arguments"][0].as_str()?;
     let object=a["arguments"][1].as_str()?;
@@ -1003,12 +1015,18 @@ pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         used+=1;
         let b=s.knowledge.beliefs.get(index).and_then(Option::as_ref).ok_or("E_PROOF: missing support")?;
         let conditional=s.answers["status"]=="conditional"&&s.answers["reviewedSourceQuery"].is_object();
-        let sentence=if let Some(text)=sentence(s,&json!(b.atom)){text}else if conditional{
-            // The proof is structured. Unacquired realization must not erase
-            // exact source evidence or suggest natural-language fluency.
-            format!("{}{}({})",if b.atom.negative{"not "}else{""},b.atom.predicate,
-                b.atom.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", "))
-        }else{return Err("E_REALIZATION: unsupported premise".into());};
+        let mut realization=Value::Null;
+        let sentence=if let Some(text)=sentence(s,&json!(b.atom)){text}else{
+            if let Some(generated)=open_realization::realize(s,&json!(b.atom),grant,cancel)?{
+                let text=generated["text"].as_str().ok_or("E_REALIZATION: missing generated proof clause")?.to_owned();realization=generated;text
+            }else{
+                // The proof is always recoverable as exact structured
+                // evidence. A lexical gap does not invalidate every other
+                // independently verified step or masquerade as fluency.
+                realization=json!({"realizer":"exact-symbolic-fallback","independentSurfaceGenerationEstablished":false});
+                format!("{}{}({})",if b.atom.negative{"not "}else{""},b.atom.predicate,b.atom.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", "))
+            }
+        };
         let n=state.steps.len()+1;
         let parents=b.parents.iter().map(|p|state.numbered.get(&p.to_string()).copied().ok_or("E_PROOF: missing parent")).collect::<Result<Vec<usize>,_>>()?;
         let origin=if b.rule.is_some(){
@@ -1020,7 +1038,7 @@ pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
             "Your earlier statement".into()
         }else{"Recorded premise".into()};
         state.steps.push(json!({"text":format!("{n}. {origin} — {sentence}"),"belief":b.id,
-            "parents":parents,"rule":b.rule,"sources":b.sources,"epistemic":b.epistemic,"meaning":{"act":"assert","atoms":[b.atom]}}));
+            "parents":parents,"rule":b.rule,"sources":b.sources,"epistemic":b.epistemic,"meaning":{"act":"assert","atoms":[b.atom]},"surfaceRealization":realization}));
         state.numbered.insert(index.to_string(),n);
     }
     s.pending=Some(encode(&state)?);

@@ -1,0 +1,648 @@
+{
+  "originalObjective": "Turn the first project into a browser workspace.",
+  "originalNativeProgramDigest": "cec4a3d560e72ad5732bfa8b38191cdbdf4a301f9922af0b2cc3b184ea63d111",
+  "nativeInterfacePlan": {
+    "derivedPortTreatment": "read-only source value with original default retained in input adapter; no manual re-entry",
+    "layout": "workflow navigation, contextual input stage, result and history; responsive stacked on narrow screens",
+    "localOnly": true,
+    "navigation": "source dependency graph and per-event forms, with current transaction revision and committed history",
+    "originalProgramSource": "utterance:9894a9c529773f7df0ab45150f95ab9499b70a517a5e9d19d74f212c9dc0e32a",
+    "programDigest": "cec4a3d560e72ad5732bfa8b38191cdbdf4a301f9922af0b2cc3b184ea63d111",
+    "schema": "asterion.control.event-workspace-interface-plan/1",
+    "stages": [
+      {
+        "defaultSourceInput": {
+          "problem": {
+            "stage1": {
+              "dependencyValues": [
+                2
+              ],
+              "local": 5
+            },
+            "stage2": {
+              "dependencyValues": [
+                2
+              ],
+              "local": 5
+            },
+            "stage3": {
+              "dependencyValues": [
+                2
+              ],
+              "local": 5
+            }
+          }
+        },
+        "graphLevel": 0,
+        "inputObservationCount": 3,
+        "inputShape": {
+          "fields": {
+            "problem": {
+              "fields": {
+                "stage1": {
+                  "fields": {
+                    "dependencyValues": {
+                      "item": {
+                        "kind": "integer"
+                      },
+                      "kind": "array",
+                      "optional": false,
+                      "sourceObservedItems": 1
+                    },
+                    "local": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                },
+                "stage2": {
+                  "fields": {
+                    "dependencyValues": {
+                      "item": {
+                        "kind": "integer"
+                      },
+                      "kind": "array",
+                      "optional": false,
+                      "sourceObservedItems": 1
+                    },
+                    "local": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                },
+                "stage3": {
+                  "fields": {
+                    "dependencyValues": {
+                      "item": {
+                        "kind": "integer"
+                      },
+                      "kind": "array",
+                      "optional": false,
+                      "sourceObservedItems": 1
+                    },
+                    "local": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                }
+              },
+              "kind": "record",
+              "optional": false
+            }
+          },
+          "kind": "record"
+        },
+        "kind": "quotation",
+        "label": "Quotation",
+        "originalBindings": [],
+        "originalProjectSource": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+        "outputObservationCount": 3,
+        "outputShape": {
+          "fields": {
+            "stage1": {
+              "kind": "integer",
+              "optional": false
+            },
+            "stage2": {
+              "kind": "integer",
+              "optional": false
+            },
+            "stage3": {
+              "kind": "integer",
+              "optional": false
+            }
+          },
+          "kind": "record"
+        },
+        "prerequisites": [],
+        "primaryAction": "Commit quotation"
+      },
+      {
+        "defaultSourceInput": {
+          "problem": {
+            "stage1": {
+              "dependencyValues": [
+                -9,
+                -2,
+                -12
+              ],
+              "local": -3
+            },
+            "stage2": {
+              "dependencyValues": [
+                -9,
+                -2,
+                -12
+              ],
+              "local": -3
+            },
+            "stage3": {
+              "dependencyValues": [
+                -9,
+                -2,
+                -12
+              ],
+              "local": -3
+            }
+          }
+        },
+        "graphLevel": 1,
+        "inputObservationCount": 4,
+        "inputShape": {
+          "fields": {
+            "problem": {
+              "fields": {
+                "stage1": {
+                  "fields": {
+                    "dependencyValues": {
+                      "item": {
+                        "kind": "integer"
+                      },
+                      "kind": "array",
+                      "optional": false,
+                      "sourceObservedItems": 4
+                    },
+                    "local": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                },
+                "stage2": {
+                  "fields": {
+                    "dependencyValues": {
+                      "item": {
+                        "kind": "integer"
+                      },
+                      "kind": "array",
+                      "optional": false,
+                      "sourceObservedItems": 4
+                    },
+                    "local": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                },
+                "stage3": {
+                  "fields": {
+                    "dependencyValues": {
+                      "item": {
+                        "kind": "integer"
+                      },
+                      "kind": "array",
+                      "optional": false,
+                      "sourceObservedItems": 4
+                    },
+                    "local": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                }
+              },
+              "kind": "record",
+              "optional": false
+            }
+          },
+          "kind": "record"
+        },
+        "kind": "adjustment",
+        "label": "Adjustment",
+        "originalBindings": [
+          {
+            "fromEvent": "quotation",
+            "fromPath": "/stage3",
+            "observedCompatibleValueShape": "\"integer\"",
+            "sourceClause": "111614feeeaf9d9c38fe9a28612ca77e954cbaef66dcfa78dc28018315429bd9",
+            "toPath": "/problem/stage1/local"
+          }
+        ],
+        "originalProjectSource": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+        "outputObservationCount": 3,
+        "outputShape": {
+          "fields": {
+            "stage1": {
+              "kind": "integer",
+              "optional": false
+            },
+            "stage2": {
+              "kind": "integer",
+              "optional": false
+            },
+            "stage3": {
+              "kind": "integer",
+              "optional": false
+            }
+          },
+          "kind": "record"
+        },
+        "prerequisites": [
+          "quotation"
+        ],
+        "primaryAction": "Commit adjustment"
+      },
+      {
+        "defaultSourceInput": {
+          "problem": {
+            "stage1": {
+              "dependencyValues": [
+                -9,
+                -2,
+                -12
+              ],
+              "local": -3
+            },
+            "stage2": {
+              "dependencyValues": [
+                -9,
+                -2,
+                -12
+              ],
+              "local": -3
+            },
+            "stage3": {
+              "dependencyValues": [
+                -9,
+                -2,
+                -12
+              ],
+              "local": -3
+            }
+          }
+        },
+        "graphLevel": 1,
+        "inputObservationCount": 3,
+        "inputShape": {
+          "fields": {
+            "problem": {
+              "fields": {
+                "stage1": {
+                  "fields": {
+                    "dependencyValues": {
+                      "item": {
+                        "kind": "integer"
+                      },
+                      "kind": "array",
+                      "optional": false,
+                      "sourceObservedItems": 8
+                    },
+                    "local": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                },
+                "stage2": {
+                  "fields": {
+                    "dependencyValues": {
+                      "item": {
+                        "kind": "integer"
+                      },
+                      "kind": "array",
+                      "optional": false,
+                      "sourceObservedItems": 8
+                    },
+                    "local": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                },
+                "stage3": {
+                  "fields": {
+                    "dependencyValues": {
+                      "item": {
+                        "kind": "integer"
+                      },
+                      "kind": "array",
+                      "optional": false,
+                      "sourceObservedItems": 8
+                    },
+                    "local": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                }
+              },
+              "kind": "record",
+              "optional": false
+            }
+          },
+          "kind": "record"
+        },
+        "kind": "review",
+        "label": "Review",
+        "originalBindings": [
+          {
+            "fromEvent": "quotation",
+            "fromPath": "/stage1",
+            "observedCompatibleValueShape": "\"integer\"",
+            "sourceClause": "7c5a356e53c498c265b2f285b584048ed2287e2d3225d36518d0331205232f40",
+            "toPath": "/problem/stage1/local"
+          }
+        ],
+        "originalProjectSource": "utterance:84ce4c83f45d7e0f2394f08982fbc18d8492df41f128a276223997f260e708eb",
+        "outputObservationCount": 3,
+        "outputShape": {
+          "fields": {
+            "stage1": {
+              "kind": "integer",
+              "optional": false
+            },
+            "stage2": {
+              "kind": "integer",
+              "optional": false
+            },
+            "stage3": {
+              "kind": "integer",
+              "optional": false
+            }
+          },
+          "kind": "record"
+        },
+        "prerequisites": [
+          "quotation"
+        ],
+        "primaryAction": "Commit review"
+      },
+      {
+        "defaultSourceInput": {
+          "problem": {
+            "stage1": {
+              "dependencyValues": [
+                -9,
+                -2,
+                -12
+              ],
+              "local": -3
+            },
+            "stage2": {
+              "dependencyValues": [
+                -9,
+                -2,
+                -12
+              ],
+              "local": -3
+            },
+            "stage3": {
+              "dependencyValues": [
+                -9,
+                -2,
+                -12
+              ],
+              "local": -3
+            }
+          }
+        },
+        "graphLevel": 2,
+        "inputObservationCount": 3,
+        "inputShape": {
+          "fields": {
+            "problem": {
+              "fields": {
+                "stage1": {
+                  "fields": {
+                    "dependencyValues": {
+                      "item": {
+                        "kind": "integer"
+                      },
+                      "kind": "array",
+                      "optional": false,
+                      "sourceObservedItems": 9
+                    },
+                    "local": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                },
+                "stage2": {
+                  "fields": {
+                    "dependencyValues": {
+                      "item": {
+                        "kind": "integer"
+                      },
+                      "kind": "array",
+                      "optional": false,
+                      "sourceObservedItems": 9
+                    },
+                    "local": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                },
+                "stage3": {
+                  "fields": {
+                    "dependencyValues": {
+                      "item": {
+                        "kind": "integer"
+                      },
+                      "kind": "array",
+                      "optional": false,
+                      "sourceObservedItems": 9
+                    },
+                    "local": {
+                      "kind": "integer",
+                      "optional": false
+                    }
+                  },
+                  "kind": "record",
+                  "optional": false
+                }
+              },
+              "kind": "record",
+              "optional": false
+            }
+          },
+          "kind": "record"
+        },
+        "kind": "settlement",
+        "label": "Settlement",
+        "originalBindings": [
+          {
+            "fromEvent": "adjustment",
+            "fromPath": "/stage2",
+            "observedCompatibleValueShape": "\"integer\"",
+            "sourceClause": "e3ebab6f7d56f6fb0bb3c60cd1bdeafffcc39223704fa15dd0fa16ff1319d4f5",
+            "toPath": "/problem/stage1/local"
+          }
+        ],
+        "originalProjectSource": "utterance:f34cdb0a23df13d3c52f876454ea57beb86bbda7a2b099a4730490091380b5da",
+        "outputObservationCount": 3,
+        "outputShape": {
+          "fields": {
+            "stage1": {
+              "kind": "integer",
+              "optional": false
+            },
+            "stage2": {
+              "kind": "integer",
+              "optional": false
+            },
+            "stage3": {
+              "kind": "integer",
+              "optional": false
+            }
+          },
+          "kind": "record"
+        },
+        "prerequisites": [
+          "adjustment"
+        ],
+        "primaryAction": "Commit settlement"
+      }
+    ],
+    "title": "Event workflow",
+    "userInterfaceQualityIndependentlyEstablished": false
+  },
+  "actualChromiumRendered": true,
+  "actualBrowserSubmittedEvents": [
+    {
+      "kind": "quotation",
+      "actual": {
+        "stage1": 62,
+        "stage2": 64,
+        "stage3": 62
+      },
+      "expectedIndependent": {
+        "stage1": 62,
+        "stage2": 64,
+        "stage3": 62
+      }
+    },
+    {
+      "kind": "review",
+      "actual": {
+        "stage1": 60,
+        "stage2": 37,
+        "stage3": 14
+      },
+      "expectedIndependent": {
+        "stage1": 60,
+        "stage2": 37,
+        "stage3": 14
+      }
+    },
+    {
+      "kind": "adjustment",
+      "actual": {
+        "stage1": 60,
+        "stage2": 37,
+        "stage3": 14
+      },
+      "expectedIndependent": {
+        "stage1": 60,
+        "stage2": 37,
+        "stage3": 14
+      }
+    },
+    {
+      "kind": "settlement",
+      "actual": {
+        "stage1": 14,
+        "stage2": 12,
+        "stage3": 35
+      },
+      "expectedIndependent": {
+        "stage1": 14,
+        "stage2": 12,
+        "stage3": 35
+      }
+    }
+  ],
+  "actualBoundPortReadOnly": true,
+  "actualPrerequisiteNavigationDisabled": true,
+  "actualArrayElementEdited": true,
+  "actualSecondTabStaleRevisionRejected": true,
+  "actualPersistentStateAcrossServerRestart": true,
+  "actualDesktopGeometry": {
+    "viewport": 1366,
+    "scrollWidth": 1366,
+    "stageButtons": 4
+  },
+  "actualMobileGeometry": {
+    "viewport": 430,
+    "scrollWidth": 430,
+    "stageButtons": 4
+  },
+  "actualPageErrors": [],
+  "actualDesktopScreenshotSha256": "4e315bc41a6e90da86182eb3fa29158a024421103f258df2cb05b14d81fdcd02",
+  "actualMobileScreenshotSha256": "38510bed224317eb95ff3248b7efc6da5ff72e427a4545848bb4c5466209387d",
+  "genericInterfaceRendererReused": true,
+  "sourceDerivedNavigationAndForms": true,
+  "actualGeneratedFiles": [
+    {
+      "path": "source_program.py",
+      "sha256": "66194e42a50a84823bfe200d441b1cc1a3f75271fe11c73788bd003776618405",
+      "language": "python"
+    },
+    {
+      "path": "event-contract.json",
+      "sha256": "2d1dfd1fcd4826239ef6d222cb996466dc68f1120eb168bf30cc521a98622419",
+      "language": "json"
+    },
+    {
+      "path": "workspace-plan.json",
+      "sha256": "033ccc12637631d3e2ac71f21e24cd822ebf0f08d0c5e8ae5c93cfabeade6389",
+      "language": "json"
+    },
+    {
+      "path": "event_store.py",
+      "sha256": "956d4670c87d4be4f1819ad36ecc2388fd30ea40c41d6be4fa9eabb4e8b178e3",
+      "language": "python"
+    },
+    {
+      "path": "workspace_server.py",
+      "sha256": "1e6a819a5a56d9112acd712c9c28beedbd15b9f55477cb60afaf9aec59b7ea99",
+      "language": "python"
+    },
+    {
+      "path": "web/index.html",
+      "sha256": "96893dd3795abe7d371818f066c1b5134fa2df4a0482938f23cb2ce269110807",
+      "language": "html"
+    },
+    {
+      "path": "web/style.css",
+      "sha256": "e82ecef939e885a15645252046d4b929839e04d5f1ae028507806054ad7a31e3",
+      "language": "css"
+    },
+    {
+      "path": "web/workspace.js",
+      "sha256": "3cb4ea2bed43b26b4309aa56950bed48c0503cde20d6fe2d0816a36e01de1bfb",
+      "language": "javascript"
+    },
+    {
+      "path": "README.md",
+      "sha256": "84fde47b23e66f431d61ed3aa035fc558451e07af12ef004cb8dc83fdf8638a7",
+      "language": "markdown"
+    }
+  ],
+  "externalEffectsAuthorized": false
+}

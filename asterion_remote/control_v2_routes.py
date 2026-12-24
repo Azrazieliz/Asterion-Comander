@@ -21,6 +21,11 @@ from .security import configured_token
 
 router=APIRouter(prefix="/api/v1/v2",dependencies=[Depends(require_token)])
 
+# Portable native computation capsules use the existing paired worker and
+# Skill Studio owner approval; the worker never evaluates their program.
+from . import native_computation_skill_routes
+router.include_router(native_computation_skill_routes.router)
+
 
 # Intelligence discovery reuses exactly the original authenticated worker.
 from . import intelligence_services
