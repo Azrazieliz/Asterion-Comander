@@ -95,17 +95,19 @@ public final class BrowserPublicBenchmarkProbe extends Instrumentation {
       })()
       """.formatted(JSONObject.quote(URL));
 
-    private boolean optIn,extended;
+    private boolean optIn,extended,ipPrivacy;
     @Override public void onCreate(Bundle args){
         super.onCreate(args);
         optIn=args!=null&&"true".equals(args.getString("isolated_public_benchmark"));
         extended=args!=null&&"true".equals(args.getString("extended_sites"));
+        ipPrivacy=args!=null&&"true".equals(args.getString("ip_privacy"));
         start();
     }
     @Override public void onStart(){
         Bundle result=new Bundle();
         if(!optIn){result.putString("browser_public_benchmark","explicit_opt_in_required");finish(Activity.RESULT_CANCELED,result);return;}
         Context context=getTargetContext();
+        if(ipPrivacy){measureIpPrivacy(context,result);return;}
         JSONObject receipt=new JSONObject();
         BrowserActivity browser=null;
         BrowserProtection shield=null;
@@ -171,6 +173,93 @@ public final class BrowserPublicBenchmarkProbe extends Instrumentation {
             catch(Exception unavailable){state="receipt_write_failed";}
             result.putString("browser_public_benchmark",state);
             finish("runner_failure".equals(state)||"receipt_write_failed".equals(state)?Activity.RESULT_CANCELED:Activity.RESULT_OK,result);
+        }
+    }
+
+    private static final String IP_TRACE="https://www.cloudflare.com/cdn-cgi/trace";
+    private static JSONObject traceReceipt(String body)throws Exception{
+        if(body==null)return null;
+        java.util.regex.Matcher ip=java.util.regex.Pattern.compile("(?:^|\\n)ip=([a-fA-F0-9:.]+)(?:\\s|$)").matcher(body);
+        java.util.regex.Matcher country=java.util.regex.Pattern.compile("(?:^|\\n)loc=([A-Z]{2})(?:\\s|$)").matcher(body);
+        if(!ip.find()||!country.find())return null;
+        String address=ip.group(1);
+        if(!TorProofPolicy.isTor(true,address)||!VpnEvidencePolicy.validExitCountry(country.group(1)))return null;
+        return new JSONObject().put("ip",address).put("country",country.group(1));
+    }
+    private String readDirectTrace(WebView web)throws Exception{
+        CountDownLatch observed=new CountDownLatch(1);
+        AtomicReference<String> raw=new AtomicReference<>();
+        main(()->{if(IP_TRACE.equals(web.getUrl()))web.evaluateJavascript("document.body ? document.body.innerText : ''",v->{raw.set(v);observed.countDown();});else observed.countDown();return null;});
+        if(!observed.await(4,TimeUnit.SECONDS))return "";
+        Object value=new JSONTokener(raw.get()==null?"null":raw.get()).nextValue();
+        return value instanceof String?(String)value:"";
+    }
+    private static void collectVisible(android.view.accessibility.AccessibilityNodeInfo node,StringBuilder out,int[] count){
+        if(node==null||count[0]++>1000)return;
+        if(node.isVisibleToUser()&&node.getText()!=null)out.append(node.getText()).append('\n');
+        for(int i=0;i<node.getChildCount()&&count[0]<1000;i++){
+            android.view.accessibility.AccessibilityNodeInfo child=node.getChild(i);
+            if(child!=null)try{collectVisible(child,out,count);}finally{child.recycle();}
+        }
+    }
+    /** Real isolated ordinary browser vs real isolated Tor Activity.
+     * Launch the exact production Activity rather than depending on changing
+     * dashboard accessibility labels. No provider account, private profile
+     * import, fake exit, external WebViewClient or test-only route. */
+    private void measureIpPrivacy(Context context,Bundle result){
+        JSONObject receipt=new JSONObject();BrowserActivity browser=null;
+        String state="ip_privacy_unverified";
+        try{
+            require((context.getPackageName()+":asterion_browser").equals(Application.getProcessName()),"browser_process_not_targeted");
+            receipt.put("schema",1).put("trace_url",IP_TRACE).put("owner_phone_verified",false);
+            browser=(BrowserActivity)startActivitySync(new Intent(context,BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final BrowserActivity real=browser;
+            WebView web=main(()->{enter(real,IP_TRACE);return (WebView)read(tab(real),"web");});
+            JSONObject direct=null;
+            long deadline=SystemClock.uptimeMillis()+60000;
+            while(SystemClock.uptimeMillis()<deadline){
+                direct=traceReceipt(readDirectTrace(web));
+                if(direct!=null)break;
+                Thread.sleep(800);
+            }
+            require(direct!=null,"direct_public_ip_not_observed");
+            receipt.put("direct_exit",direct);
+            Intent tor=new Intent(context,TorActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("tor_url",IP_TRACE);
+            main(()->{context.startActivity(tor);return null;});
+            boolean verified=false;
+            JSONObject exit=null;
+            deadline=SystemClock.uptimeMillis()+220000;
+            while(SystemClock.uptimeMillis()<deadline){
+                StringBuilder observed=new StringBuilder();android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+                if(root!=null)try{if(root.getPackageName()!=null&&context.getPackageName().contentEquals(root.getPackageName()))collectVisible(root,observed,new int[]{0});}finally{root.recycle();}
+                String body=observed.toString();
+                if(body.contains("No direct fallback")){
+                    receipt.put("route_state","fail_closed");state="tor_unavailable_fail_closed";break;
+                }
+                if(body.contains("Tor WebView exit verified · Restricted browser mode"))verified=true;
+                if(verified){
+                    exit=traceReceipt(body);
+                    if(exit!=null)break;
+                }
+                Thread.sleep(1200);
+            }
+            receipt.put("official_tor_webview_verified",verified);
+            if(exit!=null&&verified){
+                receipt.put("tor_exit",exit);
+                boolean changed=!direct.getString("ip").equals(exit.getString("ip"));
+                receipt.put("public_ip_replaced",changed).put("public_country_changed",
+                    !direct.getString("country").equals(exit.getString("country")));
+                state=changed?"public_ip_replaced":"public_ip_unchanged";
+            }else if(!"tor_unavailable_fail_closed".equals(state))state=verified?"independent_exit_not_observed":"tor_route_unverified";
+        }catch(Exception|AssertionError failure){
+            try{receipt.put("error",failure.getClass().getSimpleName()+": "+failure.getMessage());}catch(Exception ignored){}
+        }finally{
+            try{
+                receipt.put("status",state);
+                java.nio.file.Files.writeString(new File(context.getFilesDir(),"control-ip-privacy.json").toPath(),receipt.toString(2));
+            }catch(Exception unavailable){state="receipt_write_failed";}
+            result.putString("ip_privacy",state);
+            finish("public_ip_replaced".equals(state)?Activity.RESULT_OK:Activity.RESULT_CANCELED,result);
         }
     }
 
