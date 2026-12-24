@@ -39,7 +39,7 @@ jobs:
           fi
           test -s "$SDK/platforms/android-37.2/android.jar"
           cd android
-          gradle --no-daemon --console=plain -PcontrolPublicBrowserBenchmark=true :app:assembleDebug :app:assembleDebugAndroidTest
+          gradle --no-daemon --console=plain :app:assembleDebug
       - name: Test actual public IP in normal and no-profile Tor browser
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -51,13 +51,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb install android/app/build/outputs/apk/debug/app-debug.apk
-            adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            mkdir -p control-android-runtime-evidence
-            timeout 340 adb shell am instrument -w -r -e isolated_public_benchmark true -e ip_privacy true com.asterion.control.test/com.asterion.control.BrowserPublicBenchmarkProbe > control-android-runtime-evidence/ip-instrumentation.txt 2>&1 || true
-            cat control-android-runtime-evidence/ip-instrumentation.txt
-            adb shell -T run-as com.asterion.control cat files/control-ip-privacy.json > control-android-runtime-evidence/control-ip-privacy.json
-            cat control-android-runtime-evidence/control-ip-privacy.json
-            grep -Fx 'INSTRUMENTATION_CODE: -1' control-android-runtime-evidence/ip-instrumentation.txt
+            python scripts/accept_control_embedded_tor.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
