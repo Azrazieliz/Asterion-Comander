@@ -620,7 +620,8 @@ public final class ElysiumOverlayService extends Service {
                         public JSONObject observe()throws Exception{
                             return runtime.execute(new JSONObject().put("operation","perception.screen.sample"));
                         }
-                        public boolean advance(ControlScreenSearch.Scope owner,ControlScreenSearch.Sample before,
+                        public JSONObject temporal(JSONObject request,java.util.function.BooleanSupplier stopped)throws Exception{return runtime.screenTemporalJob(request,stopped);}
+                    public boolean advance(ControlScreenSearch.Scope owner,ControlScreenSearch.Sample before,
                                                java.util.function.BooleanSupplier stopped){
                             return scope.equals(owner)&&authority.advance(before,stopped);
                         }

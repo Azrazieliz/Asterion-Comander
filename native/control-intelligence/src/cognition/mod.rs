@@ -17,6 +17,7 @@ mod compositional_entailment;
 pub mod planning;
 pub mod workspace;
 pub mod vision;
+mod visual_temporal;
 pub mod vision_narrative;
 mod vision_proposals;
 mod vision_hierarchy;
@@ -62,6 +63,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.supervised_scene_hypotheses"{return vision::supervised_scene_query(request,cancel);}
     if op=="cognition.vision.metric_rank"{return vision_metric::rank_query(request,cancel);}
     if op=="cognition.vision.automatic_scene_hypotheses"{return vision::automatic_scene_query(request,cancel);}
+    if op.starts_with("cognition.vision.temporal."){return visual_temporal::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.vision."){return vision::execute_cancelable(request,cancel);}
     if op=="cognition.language.expert_arbitration.rank"{return expert_arbitration_query::query(request,cancel);}
     if op=="cognition.language.neural_pair.rank"{return neural_pair_query::query(request,cancel);}

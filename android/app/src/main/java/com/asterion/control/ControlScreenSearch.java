@@ -25,6 +25,7 @@ final class ControlScreenSearch {
         void pause(long ms)throws InterruptedException;
         JSONObject observe()throws Exception;
         boolean advance(Scope scope,Sample before,BooleanSupplier cancelled)throws Exception;
+        default JSONObject temporal(JSONObject request,BooleanSupplier stopped)throws Exception{return null;}
     }
     enum Status { FOUND, AMBIGUOUS, INCOMPLETE, BLOCKED, UNKNOWN, REPEATED, EXPIRED }
     record Outcome(Status status,int attempts,int transitions,String evidence){
@@ -79,14 +80,17 @@ final class ControlScreenSearch {
         Sample before=null,previous=null;
         int attempts=0,transitions=0;
         long settleBy=after+3500;
+        var temporal=new ControlScreenTemporal();
+        try{
         while(host.now()<deadline){
             if(stop.getAsBoolean())throw new InterruptedException("screen_search_retired");
             if(host.now()>=settleBy)return new Outcome(before==null?Status.EXPIRED:Status.UNKNOWN,attempts,transitions,"");
             host.pause(previous==null?110:170);
             if(stop.getAsBoolean())throw new InterruptedException("screen_search_retired");
-            Sample current=sample(host.observe(),scope,pin);
+            JSONObject receipt=host.observe(); Sample current=sample(receipt,scope,pin);
             if(current==null)return new Outcome(Status.INCOMPLETE,attempts,transitions,"");
             if(current.elapsed()<=after||previous!=null&&current.elapsed()<=previous.elapsed())continue;
+            temporal.accept(receipt,label,host::temporal,stop); if(host.now()>=deadline)break;
             boolean whole=previous!=null&&previous.signature().equals(current.signature());
             boolean targetStable=!whole&&previous!=null&&stableTargets(previous,current,label);
             if(!whole&&!targetStable){previous=current;continue;}
@@ -114,7 +118,7 @@ final class ControlScreenSearch {
             if(verified!=matches.length())throw new SecurityException();
             if(stop.getAsBoolean())throw new InterruptedException("screen_search_retired");
             if(verified>0)return new Outcome(verified==1?Status.FOUND:Status.AMBIGUOUS,attempts,transitions,
-                ControlCognitivePresentation.interaction(result).text());
+                ControlCognitivePresentation.interaction(result).text()+(verified==1?temporal.motionText():""));
             if(!whole)throw new SecurityException("stable_target_receipt_mismatch");
             if(host.now()>=deadline)break;
             attempts++;
@@ -122,8 +126,9 @@ final class ControlScreenSearch {
             try{accepted=host.advance(scope,current,()->stop.getAsBoolean()||host.now()>=deadline);}
             catch(IllegalStateException uncertain){return new Outcome(Status.UNKNOWN,attempts,transitions,"");}
             if(!accepted)return new Outcome(Status.BLOCKED,attempts,transitions,"");
-            before=current;previous=null;after=host.now();settleBy=after+3500;
+            before=current;previous=null;after=host.now();settleBy=after+3500;temporal.restart();
         }
         return new Outcome(Status.EXPIRED,attempts,transitions,"");
+        }finally{temporal.retire();}
     }
 }
