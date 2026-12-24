@@ -171,7 +171,21 @@ pub(super) fn revise(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let f=files.iter_mut().find(|f|f["path"]=="web/style.css").ok_or("E_UI: original replica style source")?;
   let previous=f["sha256"].clone();let source=format!("{}{}",f["source"].as_str().unwrap(),suffix);*f=file("web/style.css",source,"css");changed.push(json!({"path":"web/style.css","beforeSha256":previous,"afterSha256":f["sha256"]}));
  }
- let mut result=prior.clone();result["state"]=json!("native-replica-interface-revision-proposed");result["generatedFiles"]=json!(files);result["renderRevision"]=json!({"actualOriginalGeometry":evidence,"candidateLayouts":candidates.iter().map(|(name,bottom)|json!({"name":name,"estimatedLastConflictActionBottom":bottom})).collect::<Vec<_>>(),"selectedLayout":selected.0,"changedFiles":changed,"actualRevisedRenderObserved":false,"actualUserFacingQualityEstablished":false,"backendAndAndroidSourceUnchanged":true});
+ if selected.0=="promote-conflict-decision"{
+  // The chosen information ordering changes the meaning of relative
+  // guidance and the next editing step. Rebind both exact source anchors
+  // instead of moving a visual panel while leaving stale directions.
+  for(path,before,after,language)in [
+   ("web/index.html","edit the content above","edit the content below","html"),
+   ("web/app.js","else el(\"content\").value=v.value;","else{el(\"content\").value=v.value;el(\"content\").focus();el(\"content\").scrollIntoView({block:\"center\"});status(\"Alternative selected · Save locally to resolve\");}","javascript")
+  ]{
+   let f=files.iter_mut().find(|f|f["path"]==path).ok_or("E_UI: original replica workflow source")?;
+   let original=f["source"].as_str().ok_or("E_UI: original workflow source text")?;
+   if original.matches(before).count()!=1{return Err("E_REVISION: relative workflow source anchor unavailable or ambiguous".into());}
+   let previous=f["sha256"].clone();let source=original.replacen(before,after,1);*f=file(path,source,language);changed.push(json!({"path":path,"beforeSha256":previous,"afterSha256":f["sha256"]}));
+  }
+ }
+ let mut result=prior.clone();result["state"]=json!("native-replica-interface-revision-proposed");result["generatedFiles"]=json!(files);result["renderRevision"]=json!({"actualOriginalGeometry":evidence,"candidateLayouts":candidates.iter().map(|(name,bottom)|json!({"name":name,"estimatedLastConflictActionBottom":bottom})).collect::<Vec<_>>(),"selectedLayout":selected.0,"changedFiles":changed,"actualRevisedRenderObserved":false,"actualUserFacingQualityEstablished":false,"backendAndAndroidSourceUnchanged":true,"relativeGuidanceAndNextEditingActionRebound":selected.0=="promote-conflict-decision"});
  Ok(result)
 }
 

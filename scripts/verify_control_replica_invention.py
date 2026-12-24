@@ -103,11 +103,14 @@ def network(root,out,browser,kernel,native_plan):
    assert revision["state"]=="native-replica-interface-revision-proposed";write(out/"native-interface-revision.json",revision)
    assert revision["androidCandidate"]==native_plan["androidCandidate"]
    for f in revision["generatedFiles"]:
-    changed=f["sha256"]!=source_pins[f["path"]];assert not changed or f["path"]=="web/style.css"
+    changed=f["sha256"]!=source_pins[f["path"]];assert not changed or f["path"]in ("web/style.css","web/index.html","web/app.js")
     (root/f["path"]).write_text(f["source"]);assert sha((root/f["path"]).read_bytes())==f["sha256"]
    page.reload();page.get_by_role("button",name="project 2 conflicting changes").click();after=geometry(page)
    ck("native measured conflict revision exposes all decisions",after["lastConflictActionBottom"]<=after["viewportHeight"] and after["lastConflictActionBottom"]<before["lastConflictActionBottom"])
    page.screenshot(path=str(out/"desktop-conflict.png"))
+   ck("native revision repairs relative workflow guidance",page.get_by_text("Choose an alternative or edit the content below.",exact=False).is_visible())
+   page.get_by_role("button",name="Use this text").first.click()
+   ck("native revision guides chosen alternative to resolution editor",page.locator("#content").evaluate("e => document.activeElement===e") and page.get_by_text("Alternative selected · Save locally to resolve",exact=True).is_visible() and page.get_by_role("button",name="Save locally").evaluate("e => {let b=e.getBoundingClientRect();return b.top>=0&&b.bottom<=innerHeight;}"))
    mobile_conflict=b.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True);mobile_conflict.goto(ua);mobile_conflict.get_by_role("button",name="project 2 conflicting changes").click();mobile_conflict.screenshot(path=str(out/"mobile-conflict.png"));ck("mobile conflict no horizontal overflow",mobile_conflict.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
    page.locator("#content").fill("resolved by user");page.get_by_role("button",name="Save locally").click();page.get_by_text("Saved locally",exact=True).last.wait_for()
    ck("browser resolution persisted",values(ua,"project")==Counter(["resolved by user"]))
