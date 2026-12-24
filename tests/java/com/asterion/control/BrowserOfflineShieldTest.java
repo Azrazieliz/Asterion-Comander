@@ -322,11 +322,15 @@ public final class BrowserOfflineShieldTest {
         check(refresh(b,true)&&!b.usingBundle()&&b.subscriptionRules()==205273,"valid update rejected");
         check(blocked(b,AD)&&blocked(b,"https://network-1-unit-15.example.test/"),"new generation not selected");
         check(b.updateError().isEmpty()&&b.lastUpdated()>0,"successful refresh display");
+        // The real publishers independently release updates; a newer
+        // EasyPrivacy minute and unchanged EasyList must be admitted atomically.
+        mode=Mode.MIXED;
+        check(refresh(b,true)&&b.subscriptionRules()==205273,"independent official publication versions rejected");
         String newer=b.sourceDigest();
         Path pointer=folder.toPath().resolve("active-generation.txt");
         String id=Files.readString(pointer);
         for(Mode bad:List.of(Mode.SWAPPED,Mode.SHORT,Mode.OLDER,Mode.MALFORMED,Mode.MISSING_RULES,
-                Mode.MIXED,Mode.SHRUNK,Mode.OVERFLOW)){
+                Mode.GOOD,Mode.SHRUNK,Mode.OVERFLOW)){
             mode=bad;
             check(!refresh(b,true),"bad generation accepted: "+bad);
             check(b.sourceDigest().equals(newer)&&Files.readString(pointer).equals(id),"failed update altered pair: "+bad);
