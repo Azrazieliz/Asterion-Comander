@@ -159,7 +159,95 @@ fn joint_region_relationships(request:&Value,cancel:&AtomicBool)->Result<Value,S
   "relationshipExistsEstablished":false,"verifiedSceneTruthEstablished":false,"causalMeaningEstablished":false,
   "externalModel":false,"generalVisualQualified":false}))
 }
+#[derive(Clone)]
+struct GraphRegion{id:String,box_: [f64;4],labels:Vec<(String,String,f64)>,evidence:Value}
+struct GraphEdge{from:usize,to:usize,relations:Vec<(String,f64,u64)>,independent_pair:(usize,usize)}
+fn graph_triple(regions:&[GraphRegion],edge:&GraphEdge,a:usize,b:usize)->Value{
+ let from=&regions[edge.from];let to=&regions[edge.to];let (rel,score,count)=&edge.relations[a*to.labels.len()+b];
+ json!({"subjectRegion":from.id,"objectRegion":to.id,"subjectSourceClass":from.labels[a].0,"subjectLabel":from.labels[a].1,
+  "objectSourceClass":to.labels[b].0,"objectLabel":to.labels[b].1,"relation":rel,"conditionalRelativeLogScore":score,"fitPairCount":count})
+}
+fn joint_region_graph(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: joint visual region graph".into());}
+ let source=request["regions"].as_array().filter(|v|!v.is_empty()).ok_or("E_VISUAL_INPUT: supplied original image regions")?;
+ let pairs=request["candidatePairs"].as_array().ok_or("E_VISUAL_INPUT: supplied candidate relation pairs")?;
+ let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+ let profile=request["regionProfile"].as_str().unwrap_or("original");
+ let region_memory=super::vision_narrative::joint_region_memory(profile)?;
+ let relation_memory=((MODEL.len()+ASSESSMENT.len()+SOURCE.len()+MANIFEST.len())as u64).saturating_mul(8).saturating_add(1<<20);
+ let input_bytes=super::engineering::resident_bytes(&request["regions"])?.saturating_add(super::engineering::resident_bytes(&request["candidatePairs"])?);
+ let reserved=region_memory.saturating_add(relation_memory).saturating_add(input_bytes.saturating_mul(2)).saturating_add(1<<20);
+ if reserved>memory{return Ok(json!({"state":"suspended","blocker":{"kind":"memory","minimumMemoryBytes":reserved},"relationshipExistsEstablished":false,"generalVisualQualified":false}));}
+ let bank=embedded(relation_memory)?;
+ let mut regions=vec![];let mut identities=BTreeMap::new();let mut factors=vec![];let mut domains=vec![];
+ for row in source{
+  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: joint visual region graph".into());}
+  let id=row["regionId"].as_str().filter(|s|!s.is_empty()).ok_or("E_VISUAL_INPUT: original region identity")?;
+  if identities.insert(id.to_owned(),regions.len()).is_some(){return Err("E_VISUAL_INPUT: duplicate original region identity".into());}
+  let b:[f64;4]=serde_json::from_value(row["box"].clone()).map_err(|_|"E_VISUAL_INPUT: original normalized region box")?;
+  if !valid_box(&b){return Err("E_VISUAL_INPUT: original normalized region box".into());}
+  let rgb:Vec<u8>=serde_json::from_value(row["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: original supplied region RGB")?;
+  let (labels,evidence)=super::vision_narrative::region_evidence(&rgb,region_memory,cancel,profile)?;
+  if labels.is_empty()||labels.iter().any(|(id,_,_)|label(&bank.source,id).is_none()){return Err("E_INTEGRITY: graph source class vocabulary".into());}
+  domains.push(labels.len());factors.push(super::factor_graph::Factor{variables:vec![regions.len()],log_scores:labels.iter().map(|x|x.2).collect()});
+  regions.push(GraphRegion{id:id.to_owned(),box_:b,labels,evidence});
+ }
+ let mut edges=Vec::new();let mut seen=BTreeSet::new();let mut scored=0u64;
+ let mut retained=reserved.saturating_add(regions.iter().map(|r|(r.labels.len()as u64).saturating_mul(512)).sum::<u64>());
+ for row in pairs{
+  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: joint visual graph pair".into());}
+  let from=*identities.get(row["subject"].as_str().ok_or("E_VISUAL_INPUT: candidate subject identity")?).ok_or("E_VISUAL_INPUT: unknown graph subject")?;
+  let to=*identities.get(row["object"].as_str().ok_or("E_VISUAL_INPUT: candidate object identity")?).ok_or("E_VISUAL_INPUT: unknown graph object")?;
+  if from==to||!seen.insert((from,to)){return Err("E_VISUAL_INPUT: repeated/self candidate relation pair".into());}
+  let a=&regions[from];let b=&regions[to];let count=a.labels.len().checked_mul(b.labels.len()).ok_or("E_RESOURCE: visual graph pair table extent")?;
+  retained=retained.saturating_add((count as u64).saturating_mul(192));
+  if retained>memory{return Ok(json!({"state":"suspended","blocker":{"kind":"memory","minimumMemoryBytes":retained},"relationshipExistsEstablished":false,"generalVisualQualified":false}));}
+  let mut relation_table=Vec::with_capacity(count);let mut matrix=vec![0.0;count];
+  let mut local_best=(f64::NEG_INFINITY,0,0);
+  for (i,(id1,_,unary1)) in a.labels.iter().enumerate(){for (j,(id2,_,unary2)) in b.labels.iter().enumerate(){
+   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: joint visual graph pair scoring".into());}
+   let candidates=predict_raw(&bank.model,&Example{label1:id1.clone(),label2:id2.clone(),box1:a.box_,box2:b.box_},bank.params);
+   let top=candidates.first().ok_or("E_INTEGRITY: empty graph relation source scores")?;
+   let log_normalizer=candidates.iter().map(|r|(r.score-top.score).exp()).sum::<f64>().ln()+top.score;
+   let relative=top.score-log_normalizer;
+   let combined=unary1+unary2+relative;if combined>local_best.0{local_best=(combined,i,j);}
+   relation_table.push((top.relation.to_owned(),relative,top.fit_pair_count));
+   let at=if from<to{i*b.labels.len()+j}else{j*a.labels.len()+i};matrix[at]=relative;
+   scored=scored.saturating_add(candidates.len()as u64);
+  }}
+  factors.push(super::factor_graph::Factor{variables:vec![from.min(to),from.max(to)],log_scores:matrix});
+  edges.push(GraphEdge{from,to,relations:relation_table,independent_pair:(local_best.1,local_best.2)});
+ }
+ let independent=regions.iter().map(|r|r.labels.iter().enumerate().max_by(|a,b|a.1.2.total_cmp(&b.1.2).then_with(||b.0.cmp(&a.0))).unwrap().0).collect::<Vec<_>>();
+ let mut local_labels:BTreeMap<usize,BTreeSet<usize>>=BTreeMap::new();
+ for e in &edges{local_labels.entry(e.from).or_default().insert(e.independent_pair.0);local_labels.entry(e.to).or_default().insert(e.independent_pair.1);}
+ let conflicts=local_labels.iter().filter(|(_,r)|r.len()>1).map(|(&i,_)|regions[i].id.clone()).collect::<Vec<_>>();
+ // The solver additionally admits every factor/backpointer and its actual
+ // induced context tables; no fixed graph-node or pair-count ceiling.
+ let solver_memory=memory.saturating_sub(retained);
+ let maximum=match super::factor_graph::maximize(&domains,factors,solver_memory,cancel){
+  Ok(Some(x))=>x,Ok(None)=>return Ok(json!({"state":"inconsistent","relationshipExistsEstablished":false,"generalVisualQualified":false})),
+  Err(e) if e.starts_with("E_RESOURCE:")=>return Ok(json!({"state":"suspended","blocker":{"kind":"memory","detail":e,"reservedVisualBytes":retained,"requestedMemoryBytes":memory.saturating_add(memory/2)},"relationshipExistsEstablished":false,"generalVisualQualified":false})),
+  Err(e)=>return Err(e)
+ };
+ let baseline_score=regions.iter().enumerate().map(|(i,r)|r.labels[independent[i]].2).sum::<f64>()+
+    edges.iter().map(|e|e.relations[independent[e.from]*regions[e.to].labels.len()+independent[e.to]].1).sum::<f64>();
+ if maximum.log_score+1e-8<baseline_score{return Err("E_INVARIANT: global visual assignment below feasible separate baseline".into());}
+ let chosen=maximum.assignment;
+ let nodes=regions.iter().enumerate().map(|(i,r)|json!({"regionId":r.id,"sourceClassId":r.labels[chosen[i]].0,"label":r.labels[chosen[i]].1,"independentTopSourceClass":r.labels[independent[i]].0,"suppliedNormalizedBox":r.box_,"regionEvidence":r.evidence})).collect::<Vec<_>>();
+ let links=edges.iter().map(|e|json!({"globallyConsistentHypothesis":graph_triple(&regions,e,chosen[e.from],chosen[e.to]),
+  "separateTopClassThenRelationBaseline":graph_triple(&regions,e,independent[e.from],independent[e.to]),
+  "independentPairJointBaseline":graph_triple(&regions,e,e.independent_pair.0,e.independent_pair.1)})).collect::<Vec<_>>();
+ Ok(json!({"schema":"asterion.control.owned-joint-region-graph-hypotheses/1","state":"ranked","regionProfile":profile,"regions":nodes,"candidateRelationEdges":links,
+  "regionsScored":regions.len(),"candidatePairsScored":edges.len(),"conditionalRelationTriplesScored":scored,
+  "exactGlobalDiscreteAssignment":true,"globalRelativeLogScore":maximum.log_score,"independentConsistentBaselineLogScore":baseline_score,"eliminationOrder":maximum.elimination_order.iter().map(|&i|&regions[i].id).collect::<Vec<_>>(),
+  "largestInducedFactorEntries":maximum.largest_factor_entries,"independentPairLabelConflictRegions":conflicts,
+  "rankingScope":"maximum relative enrolled region and conditional relation score over supplied graph; no calibrated scene probability",
+  "regionRasterSuppliedNotDetected":true,"candidateRelationPairsSuppliedNotDetected":true,"conditionalOnCandidateRelationshipExistence":true,
+  "relationshipExistsEstablished":false,"objectDetectionEstablished":false,"verifiedSceneTruthEstablished":false,"causalMeaningEstablished":false,"externalModel":false,"generalVisualQualified":false}))
+}
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ if request["operation"]=="cognition.vision.joint_region_graph"{return joint_region_graph(request,cancel);}
  if request["operation"]=="cognition.vision.joint_region_relationships"{return joint_region_relationships(request,cancel);}
  if request["operation"]!="cognition.vision.relationships"{return Err("E_UNSUPPORTED: native visual cognition operation".into());}
  let text=|k:&str|request[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_VISUAL_INPUT: {k}"));
@@ -170,6 +258,20 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
 #[cfg(test)]
 mod joint_tests{
  use super::*;
+ #[test]fn exact_visual_region_graph_keeps_consistent_labels_across_cycle(){
+  let c=AtomicBool::new(false);let rgb=vec![127u8;96*96*3];
+  let regions=vec![json!({"regionId":"a","box":[0.05,0.1,0.4,0.75],"rgb96":rgb}),
+   json!({"regionId":"b","box":[0.45,0.2,0.9,0.85],"rgb96":rgb}),json!({"regionId":"c","box":[0.2,0.6,0.8,0.95],"rgb96":rgb})];
+  let q=json!({"operation":"cognition.vision.joint_region_graph","regions":regions,"candidatePairs":[{"subject":"a","object":"b"},{"subject":"b","object":"c"},{"subject":"c","object":"a"}],"grant":{"memoryBytes":128<<20}});
+  let r=execute_cancelable(&q,&c).unwrap();
+  assert_eq!(r["state"],"ranked");assert_eq!(r["regionsScored"],3);assert_eq!(r["conditionalRelationTriplesScored"],3*5850);
+  assert_eq!(r["exactGlobalDiscreteAssignment"],true);assert_eq!(r["relationshipExistsEstablished"],false);
+  let labels=r["regions"].as_array().unwrap().iter().map(|n|(n["regionId"].as_str().unwrap(),n["sourceClassId"].as_str().unwrap())).collect::<BTreeMap<_,_>>();
+  for edge in r["candidateRelationEdges"].as_array().unwrap(){
+   let h=&edge["globallyConsistentHypothesis"];
+   assert_eq!(h["subjectSourceClass"],labels[h["subjectRegion"].as_str().unwrap()]);assert_eq!(h["objectSourceClass"],labels[h["objectRegion"].as_str().unwrap()]);
+  }
+ }
  #[test]fn expanded_original_profiles_score_all_forty_enrolled_categories(){
   let c=AtomicBool::new(false);let rgb=vec![127u8;96*96*3];
   for profile in ["expanded-relation-pooled","expanded-relation-native"]{
