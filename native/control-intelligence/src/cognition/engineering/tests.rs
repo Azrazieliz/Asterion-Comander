@@ -2147,3 +2147,33 @@ fn derives_original_dependency_optimization_from_inequalities_without_supplied_a
  let result=execute_cancelable(&json!({"operation":"cognition.engineering.mechanism.invent","objective":inconsistent,"sourceRoot":"unestablished-original-optimal-bound","grant":{"memoryBytes":128<<20,"steps":16384}}),&stop()).unwrap();
  assert_eq!(result["state"],"graph-original-recurrence-unresolved");assert!(result["contract"]["reason"].as_str().unwrap().contains("optimal"));
 }
+
+#[test]
+fn learns_closed_composite_subplans_from_own_generated_programs_without_domain_templates(){
+    let generate=|objective:&str,root:&str|{
+        let mut request=json!({"operation":"cognition.engineering.mechanism.invent","objective":objective,"sourceRoot":root,"grant":{"memoryBytes":128<<20,"steps":16384}});
+        loop{let r=execute_cancelable(&request,&stop()).unwrap();if r["state"]!="suspended"{assert_eq!(r["state"],"native-incremental-graph-source-proposed");break r;}request["checkpoint"]=r["checkpoint"].clone();}
+    };
+    let relay=generate("Create a dependency graph. Each relay has input and parents. Derive output as (input times 3) plus maximum of output over parents minus (minimum of output over parents times 2) with empty zero. Reject unknown references and cycles. Recompute affected relays after updates. Preserve state between sessions.","original-invented-relay-for-acquisition");
+    let package=generate("Build a dependency graph. Every package has a price and inputs. A package's total equals its price plus (sum of total among its inputs times 2). If there are no inputs, use zero for the aggregate. Reject missing references and cyclic dependencies. Only recalculate affected packages after updates, and retain state across restarts.","original-invented-package-for-acquisition");
+    let corpus=json!([{"sourceRoot":"native-generated-original-relay","sourceLineage":[relay["sourceRoot"]],"program":relay["program"],"inputTypes":{"/problem/local":"integer","/problem/dependencyValues":"array"}},
+        {"sourceRoot":"native-generated-original-package","sourceLineage":[package["sourceRoot"]],"program":package["program"],"inputTypes":{"/problem/local":"integer","/problem/dependencyValues":"array"}}]);
+    let ordinary=acquire_grammar(&json!({"corpus":corpus,"start":"integer","grant":{"steps":16384,"memoryBytes":128<<20}}),&stop()).unwrap();
+    let learned=acquire_grammar(&json!({"corpus":corpus,"start":"integer","retainClosedSubplans":true,"grant":{"steps":16384,"memoryBytes":128<<20}}),&stop()).unwrap();
+    assert_eq!(ordinary["state"],"acquired");assert_eq!(learned["state"],"acquired");
+    let ids=learned["receipt"]["closedCompositeSubplanIds"].as_array().unwrap();assert!(ids.len()>=2,"{learned}");
+    let grammar=Grammar::read(&learned["grammar"]).unwrap();
+    for production in grammar.productions.iter().filter(|p|ids.iter().any(|id|id.as_str()==Some(p.id.as_str()))){
+        assert!(production.requires.is_empty()&&production.source_roots.iter().any(|r|r=="original-invented-relay-for-acquisition"||r=="original-invented-package-for-acquisition"));
+        let original=program(production.template.clone(),&grammar.functions);
+        assert!(analysis::pure_closed(&original).is_ok());
+    }
+    assert!(learned["grammar"]["productions"].as_array().unwrap().len()>ordinary["grammar"]["productions"].as_array().unwrap().len());
+    assert_eq!(learned["independentQualification"],false);
+    if let Some(path)=std::env::var_os("CONTROL_NATIVE_SUBPLAN_ACQUISITION_OUT"){
+        let target=generate("Create a dependency graph. Each station has fee and inputs. Derive price as fee plus sum of price over inputs minus maximum of price over inputs with empty zero. Reject missing references and cyclic dependencies. Recompute affected stations after changes. Retain state across restarts.","new-original-station-behavior-target");
+        // The later construction receives behavior generated from the new
+        // original objective, not its directly lowered source program.
+        std::fs::write(path,serde_json::to_vec(&json!({"originalCorpus":corpus,"baselineGrammar":ordinary["grammar"],"learnedGrammar":learned["grammar"],"learnedReceipt":learned["receipt"],"targetOriginalObjective":target["originalObjective"],"targetSourceRoot":target["sourceRoot"],"targetProspectiveBehavior":target["prospectiveEvaluation"]})).unwrap()).unwrap();
+    }
+}

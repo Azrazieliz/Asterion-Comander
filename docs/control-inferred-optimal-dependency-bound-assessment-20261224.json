@@ -1,0 +1,1923 @@
+{
+  "actualOrdinaryChatJni": {
+    "nativeLibrarySha256": "0774f8b79197ace40b6aa150736c77a216a7d9dd1227222cfcba6e08b2906687",
+    "result": {
+      "actualNativeKernel": true,
+      "androidDeviceExecuted": false,
+      "checks": 9,
+      "ok": true,
+      "scope": "ordinary retained Chat native original software construction"
+    },
+    "sourcesUnchangedDuringExecution": true
+  },
+  "actualPrecedingFullNativeSuite": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 202,
+    "testedSourceCommit": "80fdd8f84d5e3a57b86140182666fcced84868c2"
+  },
+  "actualRetainedWorkJni": {
+    "nativeLibrarySha256": "0774f8b79197ace40b6aa150736c77a216a7d9dd1227222cfcba6e08b2906687",
+    "result": {
+      "actualNativeKernel": true,
+      "androidDeviceExecuted": false,
+      "checks": 7,
+      "ok": true,
+      "scope": "native original dependency-recursion synthesis and isolated graph source"
+    },
+    "sourcesUnchangedDuringExecution": true
+  },
+  "independentActualRenderAndApkAssessment": {
+    "actualNativeEmittedSources": true,
+    "actualRetainedWorkSource": true,
+    "androidDeviceExecuted": false,
+    "developmentTemplateSmokeOnly": false,
+    "fixtureSha256": "e9e5004649dd9f6c0889d7509871cf8ea4bb2298f46bd99e5e67086bd1091f0a",
+    "generalInterfaceInventionQualified": false,
+    "reports": [
+      {
+        "actualAsyncWorkerEvaluation": true,
+        "actualBrowserRendered": true,
+        "affectedNodesVerified": 4,
+        "androidApkAssessment": {
+          "actualUnsignedApkAssembled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 11635,
+          "apkSha256": "a4f295bdfe81ff457630122913f1efa5cc94957d8863e1ebfe0e506ea4c9f346",
+          "assetPinsVerified": true,
+          "badging": "package: name='com.asterion.generated.graph.g1b6e6a023c5a' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nminSdkVersion:'26'\ntargetSdkVersion:'35'\napplication: label='work graph' icon=''\nlaunchable-activity: name='com.asterion.generated.graph.g1b6e6a023c5a.GraphActivity'  label='' icon=''\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+          "exactSourcePins": {
+            "AndroidManifest.xml": "db1640963116693dd83ba9c64f63df488c012e42fe300088a820b3505dd27bc6",
+            "assets/graph_contract.js": "ca3c1ac79522110a4d57f8b5031f065edd180837bfa594406e140bad3a162408",
+            "assets/graph_workspace.css": "d88bd4b47a5620782c0ed307aad318e9947aa4f774d1f9b1b319f2b040367e3e",
+            "assets/graph_workspace.html": "ca085c5002879fd5ad1eaa5d7e2d6ad14ab0ca0fdcf375c33315966d25d62e14",
+            "assets/graph_workspace.js": "6c24d628c4b388576697d57ac282fc26d7b653e8767389172af4f9adc98dcd9e",
+            "assets/graph_workspace_worker.js": "09045def13a127e9edd9c1ff6b5f87059fac23c0bcc70eabcd862a7d46514469",
+            "src/com/asterion/generated/graph/g1b6e6a023c5a/GraphActivity.java": "b024d6ababb8b3b3d303361f375df37d8cebea596cd06f6d2662696dc0889f6a"
+          },
+          "permissions": [],
+          "toolSha256": {
+            "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+            "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+            "java": "a9671e22d7a1e033d7018d0259ba3853ca5a83f0292e0e6805bcf39cac9abf47",
+            "javac": "3d0e0460be0bbb1729c85977ddd442e40215da49b5811055ff2d9c5860c2331d",
+            "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+          }
+        },
+        "androidDeviceExecuted": false,
+        "config": {
+          "aggregate": "maximum",
+          "arithmetic": "add",
+          "dependencyField": "prerequisites",
+          "digest": "1b6e6a023c5aef09fee4198a758d664a3ebaf9dbb95ce05252cea0e03f3ddf95",
+          "emptyAggregate": "0",
+          "entity": "work",
+          "localField": "duration",
+          "resultField": "finish"
+        },
+        "derivedOverflowRejected": true,
+        "desktop": {
+          "documentWidth": 1280,
+          "graphScrollable": true,
+          "nodeLabelContrast": 12.036100100243,
+          "visibleButtons": [
+            {
+              "height": 44,
+              "label": "+ Add node",
+              "width": 120.78125
+            },
+            {
+              "height": 95,
+              "label": "aFinish6",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "eFinish10",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "bFinish11",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "cFinish8",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "dFinish15",
+              "width": 166
+            },
+            {
+              "height": 44,
+              "label": "Save node",
+              "width": 278
+            },
+            {
+              "height": 44,
+              "label": "Delete node",
+              "width": 278
+            }
+          ],
+          "width": 1280
+        },
+        "exactGeneratedSourcePins": {
+          "graph_contract.js": "ca3c1ac79522110a4d57f8b5031f065edd180837bfa594406e140bad3a162408",
+          "graph_workspace.css": "d88bd4b47a5620782c0ed307aad318e9947aa4f774d1f9b1b319f2b040367e3e",
+          "graph_workspace.html": "ca085c5002879fd5ad1eaa5d7e2d6ad14ab0ca0fdcf375c33315966d25d62e14",
+          "graph_workspace.js": "6c24d628c4b388576697d57ac282fc26d7b653e8767389172af4f9adc98dcd9e",
+          "graph_workspace_worker.js": "09045def13a127e9edd9c1ff6b5f87059fac23c0bcc70eabcd862a7d46514469"
+        },
+        "exactSignedBoundariesVerified": true,
+        "independentValuesVerified": true,
+        "invalidCandidateRollbackChecks": 4,
+        "mobile": {
+          "documentWidth": 390,
+          "graphScrollable": true,
+          "nodeLabelContrast": 12.036100100243,
+          "visibleButtons": [
+            {
+              "height": 44,
+              "label": "+ Add node",
+              "width": 120.78125
+            },
+            {
+              "height": 95,
+              "label": "aFinish6",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "eFinish10",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "bFinish11",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "cFinish8",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "dFinish15",
+              "width": 166
+            },
+            {
+              "height": 44,
+              "label": "Save node",
+              "width": 336
+            },
+            {
+              "height": 44,
+              "label": "Delete node",
+              "width": 336
+            }
+          ],
+          "width": 390
+        },
+        "reloadPersistenceVerified": true,
+        "screenshots": {
+          "desktop": "ee1c5ce6a02e169b8a26061a1ca999c96cedce9cd5de067aa408369342fc16a0",
+          "mobile": "9a2c8b145f46675b1223e10de1eb9493568f8ff02b82e93b369538ca7253ecea"
+        }
+      },
+      {
+        "actualAsyncWorkerEvaluation": true,
+        "actualBrowserRendered": true,
+        "affectedNodesVerified": 4,
+        "androidApkAssessment": {
+          "actualUnsignedApkAssembled": true,
+          "androidDeviceExecuted": false,
+          "apkBytes": 11669,
+          "apkSha256": "9e662354e5231ee3a3b3934441846cbdbdeda99138656be1d8253059fbe20e48",
+          "assetPinsVerified": true,
+          "badging": "package: name='com.asterion.generated.graph.gc851b281b926' versionCode='1' versionName='1.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nminSdkVersion:'26'\ntargetSdkVersion:'35'\napplication: label='node graph' icon=''\nlaunchable-activity: name='com.asterion.generated.graph.gc851b281b926.GraphActivity'  label='' icon=''\nfeature-group: label=''\n  uses-feature: name='android.hardware.faketouch'\n  uses-implied-feature: name='android.hardware.faketouch' reason='default feature for all apps'\nmain\nsupports-screens: 'small' 'normal' 'large' 'xlarge'\nsupports-any-density: 'true'\nlocales:\ndensities:\n",
+          "exactSourcePins": {
+            "AndroidManifest.xml": "8407db505ae828c6410b9ab7b7d96f2393a6c59663393bdb61e8f2e6e2e86ef5",
+            "assets/graph_contract.js": "063c9ca56f54fa1feaeda1a9d1ceaea856316f47b972f0050170c9ff69c68e46",
+            "assets/graph_workspace.css": "d88bd4b47a5620782c0ed307aad318e9947aa4f774d1f9b1b319f2b040367e3e",
+            "assets/graph_workspace.html": "ca085c5002879fd5ad1eaa5d7e2d6ad14ab0ca0fdcf375c33315966d25d62e14",
+            "assets/graph_workspace.js": "6c24d628c4b388576697d57ac282fc26d7b653e8767389172af4f9adc98dcd9e",
+            "assets/graph_workspace_worker.js": "09045def13a127e9edd9c1ff6b5f87059fac23c0bcc70eabcd862a7d46514469",
+            "src/com/asterion/generated/graph/gc851b281b926/GraphActivity.java": "433df669c7857e3ab88c1050e69ea55d148cea77863a7ed3aa50f401b80192b6"
+          },
+          "permissions": [],
+          "toolSha256": {
+            "aapt2": "7f0587c898f8401986b9c32385fb25d1ecea1e9007907376215f30f99c4894a9",
+            "android.jar": "79259855e98230acbc9490ff9e74ee0d26fd8c1f78aa9c92912de5dabdeb3253",
+            "java": "a9671e22d7a1e033d7018d0259ba3853ca5a83f0292e0e6805bcf39cac9abf47",
+            "javac": "3d0e0460be0bbb1729c85977ddd442e40215da49b5811055ff2d9c5860c2331d",
+            "r8.jar": "8a66c15e50565c853fb5e975aba7e1ed4158ea7cfcdbffb99e7011bf2026c7b8"
+          }
+        },
+        "androidDeviceExecuted": false,
+        "config": {
+          "aggregate": "composed",
+          "arithmetic": "sub",
+          "dependencyField": "links",
+          "digest": "c851b281b9264cd585fb7fe841293c5b96d7dc7ae24ad247bacbeddb8a8fa195",
+          "emptyAggregate": "0",
+          "entity": "node",
+          "localField": "base",
+          "resultField": "value"
+        },
+        "derivedOverflowRejected": true,
+        "desktop": {
+          "documentWidth": 1280,
+          "graphScrollable": true,
+          "nodeLabelContrast": 12.036100100243,
+          "visibleButtons": [
+            {
+              "height": 44,
+              "label": "+ Add node",
+              "width": 120.78125
+            },
+            {
+              "height": 95,
+              "label": "aValue4",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "eValue8",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "bValue1",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "cValue-2",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "dValue9",
+              "width": 166
+            },
+            {
+              "height": 44,
+              "label": "Save node",
+              "width": 278
+            },
+            {
+              "height": 44,
+              "label": "Delete node",
+              "width": 278
+            }
+          ],
+          "width": 1280
+        },
+        "exactGeneratedSourcePins": {
+          "graph_contract.js": "063c9ca56f54fa1feaeda1a9d1ceaea856316f47b972f0050170c9ff69c68e46",
+          "graph_workspace.css": "d88bd4b47a5620782c0ed307aad318e9947aa4f774d1f9b1b319f2b040367e3e",
+          "graph_workspace.html": "ca085c5002879fd5ad1eaa5d7e2d6ad14ab0ca0fdcf375c33315966d25d62e14",
+          "graph_workspace.js": "6c24d628c4b388576697d57ac282fc26d7b653e8767389172af4f9adc98dcd9e",
+          "graph_workspace_worker.js": "09045def13a127e9edd9c1ff6b5f87059fac23c0bcc70eabcd862a7d46514469"
+        },
+        "exactSignedBoundariesVerified": true,
+        "independentValuesVerified": true,
+        "invalidCandidateRollbackChecks": 4,
+        "mobile": {
+          "documentWidth": 390,
+          "graphScrollable": true,
+          "nodeLabelContrast": 12.036100100243,
+          "visibleButtons": [
+            {
+              "height": 44,
+              "label": "+ Add node",
+              "width": 120.78125
+            },
+            {
+              "height": 95,
+              "label": "aValue4",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "eValue8",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "bValue1",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "cValue-2",
+              "width": 166
+            },
+            {
+              "height": 95,
+              "label": "dValue9",
+              "width": 166
+            },
+            {
+              "height": 44,
+              "label": "Save node",
+              "width": 336
+            },
+            {
+              "height": 44,
+              "label": "Delete node",
+              "width": 336
+            }
+          ],
+          "width": 390
+        },
+        "reloadPersistenceVerified": true,
+        "screenshots": {
+          "desktop": "b2cf1da29af7020cbc78974130a971d21a8ff38d0c9ee75ad8e9e11dc7f27e25",
+          "mobile": "85432e323fd5dc2ff6300d63313399000e3020ced8ee0a0b0cef59709849b605"
+        }
+      }
+    ],
+    "schema": "asterion.control.independent-graph-workspace-render/1",
+    "sourceWorkSha256": "7a419daf08ffe6ec7056d0ef05179194565266fef1ee70e23c42fd8a9c223f4e"
+  },
+  "independentCrossLanguageHostAssessment": {
+    "actualHostExecution": true,
+    "androidDeviceExecuted": false,
+    "generalEngineeringQualified": false,
+    "independentFixtureSha256": "e9e5004649dd9f6c0889d7509871cf8ea4bb2298f46bd99e5e67086bd1091f0a",
+    "originalNativeWorkSha256": "7a419daf08ffe6ec7056d0ef05179194565266fef1ee70e23c42fd8a9c223f4e",
+    "reports": [
+      {
+        "actualGeneratedSourcePins": {
+          "GraphSession1b6e6a023c5a.java": "afe34f2cfd93ef56c26b4eaaf9bfa2e9b66f6fee6b959e3b764b5ee7f034928a",
+          "Recurrence1b6e6a023c5a.java": "6f2ee883a843fffc65251385f21b6ffea4e2813d3bb96a545ed81dce655c6046",
+          "graph_session.py": "14bbaaf7cd2b42a238b404b2a7516b45c039f98e54e78f2d296d38b55392473b",
+          "recurrence.py": "627cfd8016fe02e16e1319457ff843dbf78e0467f80c4cc37147d8ca87ea8a53"
+        },
+        "actualPythonAndJavaExecuted": true,
+        "crossLanguageDurableRestart": true,
+        "exactIndependentBranchValues": true,
+        "invalidTransactionPreservedGraphChecks": 8,
+        "largeGraphNodes": 4096,
+        "largeGraphTailRecomputationCount": 1,
+        "mechanismDigest": "1b6e6a023c5aef09fee4198a758d664a3ebaf9dbb95ce05252cea0e03f3ddf95",
+        "nativeGeneratedProspectiveGraphCasesExecuted": 6,
+        "originalObjective": "Create an incremental dependency graph. Each work has duration and prerequisites. The start must be at least every finish among prerequisites. Choose the smallest valid start. If there are no prerequisites use zero for the start. The finish equals start plus duration. Reject missing references and cyclic dependencies. Recompute affected work after changes. Retain state across restarts.",
+        "transitiveInvalidationOnly": true
+      },
+      {
+        "actualGeneratedSourcePins": {
+          "GraphSessionc851b281b926.java": "009ecbd1368e9a34114ccf1ff218b59c01d8f5fb030f140cca31aad1faab7f1a",
+          "Recurrencec851b281b926.java": "87c84cedea27606735eaa736eca0d63b7488fc222a479a5f733cd2e38c25cded",
+          "graph_session.py": "ad018840fc082039f25e9cb12ffd7575086b50ff5c0bf34a9068e333683a22d6",
+          "recurrence.py": "0fb00f0e2bd77abf087fa1267e6716bfdb774899e38940a6abce6b7cc46035c1"
+        },
+        "actualPythonAndJavaExecuted": true,
+        "crossLanguageDurableRestart": true,
+        "exactIndependentBranchValues": true,
+        "invalidTransactionPreservedGraphChecks": 8,
+        "largeGraphNodes": 4096,
+        "largeGraphTailRecomputationCount": 1,
+        "mechanismDigest": "c851b281b9264cd585fb7fe841293c5b96d7dc7ae24ad247bacbeddb8a8fa195",
+        "nativeGeneratedProspectiveGraphCasesExecuted": 6,
+        "originalObjective": "Build a dependency graph. Every node has base and links. The ceiling must be at least every value among links. Choose the smallest valid ceiling. If there are no links use zero for the ceiling. The floor must be at most every value among links. Choose the largest valid floor. If there are no links use one for the floor. The value equals base plus ceiling minus (floor times 2). Reject missing references and cyclic dependencies. Recompute affected nodes after updates. Retain state across restarts.",
+        "transitiveInvalidationOnly": true
+      }
+    ],
+    "schema": "asterion.control.independent-incremental-graph-host-assessment/1"
+  },
+  "nativeFocusedTestsPassed": 2,
+  "nativeSourceDerivedBoundFeasibilityProofs": 24,
+  "originalDerivedContracts": [
+    {
+      "contract": {
+        "aggregate": "maximum",
+        "aggregateKinds": [
+          "maximum"
+        ],
+        "algorithmDerived": "topological dependency evaluation with reverse descendant invalidation and original compositional recurrence",
+        "arithmetic": "add",
+        "complete": true,
+        "dependencyField": "prerequisites",
+        "durableRequested": true,
+        "emptyAggregate": 0,
+        "entity": "work",
+        "fullOriginalObjectiveInterpreted": false,
+        "incrementalRequested": true,
+        "inferredOptimalDependencyBounds": {
+          "start": {
+            "dependencyField": "prerequisites",
+            "derivedOperator": "maximum",
+            "empty": 0,
+            "inequality": "lower",
+            "optimization": "minimum",
+            "recursiveResult": "finish",
+            "sourceClauseIds": [
+              "554cee126595bf13167d781e98ff2ada3397e7ae777aeb5c5b3d2452a231e8a2",
+              "77ddffdbbd3b4b7dde4403bdcdbc5f69ba38effee69e74a6848a4b09641d7284",
+              "3caa3d73b229f6429b99c6be8c24413c95b1cde3375b45d76522cf49cdae96ca"
+            ],
+            "symbol": "start"
+          }
+        },
+        "localField": "duration",
+        "originalGraphValidationRequested": true,
+        "recurrenceExpression": {
+          "kind": "binary",
+          "left": {
+            "empty": 0,
+            "kind": "aggregate",
+            "operator": "maximum"
+          },
+          "operator": "add",
+          "right": {
+            "kind": "local"
+          }
+        },
+        "resultField": "finish",
+        "schema": "asterion.control.original-dependency-recurrence/1",
+        "scopeAssumptions": [
+          "distinct string identities, exact signed integers, dependencies are a set",
+          "unknown references and cycles reject entire candidate transaction"
+        ],
+        "sourceClauses": [
+          {
+            "id": "936ed85aac3f08ae939250c1d46d217f72b08e65223710aa2fa390d4a1ca257f",
+            "source": {
+              "sourceRoot": "owner-original-objective:5b04cb8f32392c22169c6cecf95aff155bf0719c6ece241442301abc9468e511",
+              "span": [
+                0,
+                38
+              ],
+              "text": "Create an incremental dependency graph"
+            }
+          },
+          {
+            "id": "a56aad52ba6239c9090218ed02dbdc0f2a2e6ffdc420fffa547bff385f20fa86",
+            "source": {
+              "sourceRoot": "owner-original-objective:5b04cb8f32392c22169c6cecf95aff155bf0719c6ece241442301abc9468e511",
+              "span": [
+                39,
+                80
+              ],
+              "text": " Each work has duration and prerequisites"
+            }
+          },
+          {
+            "id": "554cee126595bf13167d781e98ff2ada3397e7ae777aeb5c5b3d2452a231e8a2",
+            "source": {
+              "sourceRoot": "owner-original-objective:5b04cb8f32392c22169c6cecf95aff155bf0719c6ece241442301abc9468e511",
+              "span": [
+                81,
+                141
+              ],
+              "text": " The start must be at least every finish among prerequisites"
+            }
+          },
+          {
+            "id": "77ddffdbbd3b4b7dde4403bdcdbc5f69ba38effee69e74a6848a4b09641d7284",
+            "source": {
+              "sourceRoot": "owner-original-objective:5b04cb8f32392c22169c6cecf95aff155bf0719c6ece241442301abc9468e511",
+              "span": [
+                142,
+                174
+              ],
+              "text": " Choose the smallest valid start"
+            }
+          },
+          {
+            "id": "3caa3d73b229f6429b99c6be8c24413c95b1cde3375b45d76522cf49cdae96ca",
+            "source": {
+              "sourceRoot": "owner-original-objective:5b04cb8f32392c22169c6cecf95aff155bf0719c6ece241442301abc9468e511",
+              "span": [
+                175,
+                228
+              ],
+              "text": " If there are no prerequisites use zero for the start"
+            }
+          },
+          {
+            "id": "a360ed355bb89572f051f25dfd5ebcf0bdf19e374026f99c694cb76a5fd11219",
+            "source": {
+              "sourceRoot": "owner-original-objective:5b04cb8f32392c22169c6cecf95aff155bf0719c6ece241442301abc9468e511",
+              "span": [
+                229,
+                267
+              ],
+              "text": " The finish equals start plus duration"
+            }
+          },
+          {
+            "id": "88bd3ef829921d197eea71c14eb2455f717a353c7db60aa5381550af5eb06b52",
+            "source": {
+              "sourceRoot": "owner-original-objective:5b04cb8f32392c22169c6cecf95aff155bf0719c6ece241442301abc9468e511",
+              "span": [
+                268,
+                318
+              ],
+              "text": " Reject missing references and cyclic dependencies"
+            }
+          },
+          {
+            "id": "4ab55d1addadbca581c403cfff80a57daedb8b895ba96393a57ed0e53bd3af8f",
+            "source": {
+              "sourceRoot": "owner-original-objective:5b04cb8f32392c22169c6cecf95aff155bf0719c6ece241442301abc9468e511",
+              "span": [
+                319,
+                357
+              ],
+              "text": " Recompute affected work after changes"
+            }
+          },
+          {
+            "id": "16f45b9c23f7d5291b357acadd40d5e16177a37314ad11e9ef5953fb9e806568",
+            "source": {
+              "sourceRoot": "owner-original-objective:5b04cb8f32392c22169c6cecf95aff155bf0719c6ece241442301abc9468e511",
+              "span": [
+                358,
+                387
+              ],
+              "text": " Retain state across restarts"
+            }
+          }
+        ],
+        "unresolvedOriginalClauses": []
+      },
+      "nativeProspectiveAssessment": [
+        {
+          "id": "ff6bcb640efb48cb0794ee0303e18abf3b058f46c8032c674a0a8709e341b0b4",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "ae6fad1a8a7a5a597ba000f65768624ad3a49ec581083bbd5d2e206a08092541",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 198,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "1dc120492272892b2c399a68622a770e76814c40ecc0877a03bb4884a297cd31",
+            "stepsThisGrant": 14,
+            "totalNativeWork": 198,
+            "totalSteps": 14,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "fit"
+        },
+        {
+          "id": "27f582c6bcbe79a310662eeea97412af77da1073005c0a1e1ce682821a28d746",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "6dc35baacbb0939ed34bf6e6553d88f5f74305aa46d5edba7ff286ee70c07688",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 198,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "1dc120492272892b2c399a68622a770e76814c40ecc0877a03bb4884a297cd31",
+            "stepsThisGrant": 14,
+            "totalNativeWork": 198,
+            "totalSteps": 14,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "candidate-selection"
+        },
+        {
+          "id": "94ca217d303959474757cc9093c228910b1851555520017334f27e54b510770e",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "0c6edb01b22a00150679e786ff99aa848fe8017249316659b44979fee127a948",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 313,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "1dc120492272892b2c399a68622a770e76814c40ecc0877a03bb4884a297cd31",
+            "stepsThisGrant": 29,
+            "totalNativeWork": 313,
+            "totalSteps": 29,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "final-evaluation"
+        },
+        {
+          "id": "0014c322dc857744e95adf3ebcf85304fa854a4f01ea92b8481592425bfe0ae0",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "d63d7de4deef4a6ffde75817e2c4510d75bdb901861d2ec98375f910d3580434",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 943,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "1dc120492272892b2c399a68622a770e76814c40ecc0877a03bb4884a297cd31",
+            "stepsThisGrant": 63,
+            "totalNativeWork": 943,
+            "totalSteps": 63,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "fit"
+        },
+        {
+          "id": "3d71f49f86fe28178196b29fc2648504179c04d85807e8fa9a6e9b6a0d6cfc5f",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "6cfad537f4e1e488ccd6d7d1dc1104c46b1a9334f01e590d568e3e36dcabacb7",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 1258,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "1dc120492272892b2c399a68622a770e76814c40ecc0877a03bb4884a297cd31",
+            "stepsThisGrant": 80,
+            "totalNativeWork": 1258,
+            "totalSteps": 80,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "candidate-selection"
+        },
+        {
+          "id": "edfd2feac56b4bfc990d01a3ae350498ec11de8d8193a00e323dbe24da66c28a",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "8af346f4c994260c6b4342f7da6ea9fee9cdd601986a913b747ab73f4936e639",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 628,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "1dc120492272892b2c399a68622a770e76814c40ecc0877a03bb4884a297cd31",
+            "stepsThisGrant": 46,
+            "totalNativeWork": 628,
+            "totalSteps": 46,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "final-evaluation"
+        },
+        {
+          "id": "9b8f22f1709d817959ec8d2d65dd183866ac0588bcf00796afbbf684825a7867",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "88d76953e7f185de3cd77e4b753a9945bad2b4a8c7e1c91ca1e036cf7e4e304a",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 943,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "1dc120492272892b2c399a68622a770e76814c40ecc0877a03bb4884a297cd31",
+            "stepsThisGrant": 63,
+            "totalNativeWork": 943,
+            "totalSteps": 63,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "fit"
+        },
+        {
+          "id": "e27105396818fd1d3b9fc3d2471baef41fea079cc7e02e8416e7889edaa1371d",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "32907acb6046c22a125c40b432fb6679384b168d90576fd8dc5f68c70f043e5f",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 1573,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "1dc120492272892b2c399a68622a770e76814c40ecc0877a03bb4884a297cd31",
+            "stepsThisGrant": 97,
+            "totalNativeWork": 1573,
+            "totalSteps": 97,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "candidate-selection"
+        }
+      ],
+      "objective": "Create an incremental dependency graph. Each work has duration and prerequisites. The start must be at least every finish among prerequisites. Choose the smallest valid start. If there are no prerequisites use zero for the start. The finish equals start plus duration. Reject missing references and cyclic dependencies. Recompute affected work after changes. Retain state across restarts.",
+      "program": {
+        "body": {
+          "args": [
+            {
+              "condition": {
+                "args": [
+                  {
+                    "op": "length",
+                    "value": {
+                      "op": "input",
+                      "path": "/problem/dependencyValues"
+                    }
+                  },
+                  {
+                    "op": "const",
+                    "value": 0
+                  }
+                ],
+                "op": "compare",
+                "operator": "eq"
+              },
+              "else": {
+                "accumulatorName": "acc",
+                "body": {
+                  "condition": {
+                    "args": [
+                      {
+                        "name": "acc",
+                        "op": "var"
+                      },
+                      {
+                        "op": "const",
+                        "value": null
+                      }
+                    ],
+                    "op": "compare",
+                    "operator": "eq"
+                  },
+                  "else": {
+                    "condition": {
+                      "args": [
+                        {
+                          "name": "dependency",
+                          "op": "var"
+                        },
+                        {
+                          "name": "acc",
+                          "op": "var"
+                        }
+                      ],
+                      "op": "compare",
+                      "operator": "gt"
+                    },
+                    "else": {
+                      "name": "acc",
+                      "op": "var"
+                    },
+                    "op": "if",
+                    "then": {
+                      "name": "dependency",
+                      "op": "var"
+                    }
+                  },
+                  "op": "if",
+                  "then": {
+                    "name": "dependency",
+                    "op": "var"
+                  }
+                },
+                "indexName": "ordinal",
+                "initial": {
+                  "op": "const",
+                  "value": null
+                },
+                "itemName": "dependency",
+                "op": "fold",
+                "value": {
+                  "op": "input",
+                  "path": "/problem/dependencyValues"
+                }
+              },
+              "op": "if",
+              "then": {
+                "op": "const",
+                "value": 0
+              }
+            },
+            {
+              "op": "input",
+              "path": "/problem/local"
+            }
+          ],
+          "op": "integer",
+          "operator": "add"
+        },
+        "functions": {},
+        "numericPolicy": "strict-reference-v1",
+        "schema": "asterion.program/1"
+      },
+      "prospectiveEvaluation": [
+        {
+          "expected": 0,
+          "id": "ff6bcb640efb48cb0794ee0303e18abf3b058f46c8032c674a0a8709e341b0b4",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [],
+            "local": 0
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "chosen": 0,
+              "emptyOriginalRequirement": true,
+              "proved": true,
+              "symbol": "start"
+            }
+          ],
+          "partition": "fit"
+        },
+        {
+          "expected": -7,
+          "id": "27f582c6bcbe79a310662eeea97412af77da1073005c0a1e1ce682821a28d746",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [],
+            "local": -7
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "chosen": 0,
+              "emptyOriginalRequirement": true,
+              "proved": true,
+              "symbol": "start"
+            }
+          ],
+          "partition": "candidate-selection"
+        },
+        {
+          "expected": 7,
+          "id": "94ca217d303959474757cc9093c228910b1851555520017334f27e54b510770e",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [
+              2
+            ],
+            "local": 5
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 2,
+              "proved": true,
+              "sourceClauseIds": [
+                "554cee126595bf13167d781e98ff2ada3397e7ae777aeb5c5b3d2452a231e8a2",
+                "77ddffdbbd3b4b7dde4403bdcdbc5f69ba38effee69e74a6848a4b09641d7284",
+                "3caa3d73b229f6429b99c6be8c24413c95b1cde3375b45d76522cf49cdae96ca"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "start"
+            }
+          ],
+          "partition": "final-evaluation"
+        },
+        {
+          "expected": -5,
+          "id": "0014c322dc857744e95adf3ebcf85304fa854a4f01ea92b8481592425bfe0ae0",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [
+              -9,
+              -2,
+              -12
+            ],
+            "local": -3
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": -2,
+              "proved": true,
+              "sourceClauseIds": [
+                "554cee126595bf13167d781e98ff2ada3397e7ae777aeb5c5b3d2452a231e8a2",
+                "77ddffdbbd3b4b7dde4403bdcdbc5f69ba38effee69e74a6848a4b09641d7284",
+                "3caa3d73b229f6429b99c6be8c24413c95b1cde3375b45d76522cf49cdae96ca"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "start"
+            }
+          ],
+          "partition": "fit"
+        },
+        {
+          "expected": 13,
+          "id": "3d71f49f86fe28178196b29fc2648504179c04d85807e8fa9a6e9b6a0d6cfc5f",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [
+              4,
+              1,
+              7,
+              4
+            ],
+            "local": 6
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 7,
+              "proved": true,
+              "sourceClauseIds": [
+                "554cee126595bf13167d781e98ff2ada3397e7ae777aeb5c5b3d2452a231e8a2",
+                "77ddffdbbd3b4b7dde4403bdcdbc5f69ba38effee69e74a6848a4b09641d7284",
+                "3caa3d73b229f6429b99c6be8c24413c95b1cde3375b45d76522cf49cdae96ca"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "start"
+            }
+          ],
+          "partition": "candidate-selection"
+        },
+        {
+          "expected": 0,
+          "id": "edfd2feac56b4bfc990d01a3ae350498ec11de8d8193a00e323dbe24da66c28a",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [
+              0,
+              0
+            ],
+            "local": 0
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 0,
+              "proved": true,
+              "sourceClauseIds": [
+                "554cee126595bf13167d781e98ff2ada3397e7ae777aeb5c5b3d2452a231e8a2",
+                "77ddffdbbd3b4b7dde4403bdcdbc5f69ba38effee69e74a6848a4b09641d7284",
+                "3caa3d73b229f6429b99c6be8c24413c95b1cde3375b45d76522cf49cdae96ca"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "start"
+            }
+          ],
+          "partition": "final-evaluation"
+        },
+        {
+          "expected": 13,
+          "id": "9b8f22f1709d817959ec8d2d65dd183866ac0588bcf00796afbbf684825a7867",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [
+              10,
+              -4,
+              6
+            ],
+            "local": 3
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 10,
+              "proved": true,
+              "sourceClauseIds": [
+                "554cee126595bf13167d781e98ff2ada3397e7ae777aeb5c5b3d2452a231e8a2",
+                "77ddffdbbd3b4b7dde4403bdcdbc5f69ba38effee69e74a6848a4b09641d7284",
+                "3caa3d73b229f6429b99c6be8c24413c95b1cde3375b45d76522cf49cdae96ca"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "start"
+            }
+          ],
+          "partition": "fit"
+        },
+        {
+          "expected": 17,
+          "id": "e27105396818fd1d3b9fc3d2471baef41fea079cc7e02e8416e7889edaa1371d",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [
+              1,
+              5,
+              2,
+              9,
+              3
+            ],
+            "local": 8
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 9,
+              "proved": true,
+              "sourceClauseIds": [
+                "554cee126595bf13167d781e98ff2ada3397e7ae777aeb5c5b3d2452a231e8a2",
+                "77ddffdbbd3b4b7dde4403bdcdbc5f69ba38effee69e74a6848a4b09641d7284",
+                "3caa3d73b229f6429b99c6be8c24413c95b1cde3375b45d76522cf49cdae96ca"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "start"
+            }
+          ],
+          "partition": "candidate-selection"
+        }
+      ]
+    },
+    {
+      "contract": {
+        "aggregate": "composed",
+        "aggregateKinds": [
+          "maximum",
+          "minimum"
+        ],
+        "algorithmDerived": "topological dependency evaluation with reverse descendant invalidation and original compositional recurrence",
+        "arithmetic": "sub",
+        "complete": true,
+        "dependencyField": "links",
+        "durableRequested": true,
+        "emptyAggregate": 0,
+        "entity": "node",
+        "fullOriginalObjectiveInterpreted": false,
+        "incrementalRequested": true,
+        "inferredOptimalDependencyBounds": {
+          "ceiling": {
+            "dependencyField": "links",
+            "derivedOperator": "maximum",
+            "empty": 0,
+            "inequality": "lower",
+            "optimization": "minimum",
+            "recursiveResult": "value",
+            "sourceClauseIds": [
+              "02a1a47c208a0166acc07024dd29c57160da9bec1df16d2fef0c1a8a37f57f76",
+              "852354ab4429fb20cc2124adbf286c907873c296ff7ff6b9bd78ab61cb848a41",
+              "d94017ef45dc9018ececc752deefad07541c700f4e49737b7cf2717b7f1a1343"
+            ],
+            "symbol": "ceiling"
+          },
+          "floor": {
+            "dependencyField": "links",
+            "derivedOperator": "minimum",
+            "empty": 1,
+            "inequality": "upper",
+            "optimization": "maximum",
+            "recursiveResult": "value",
+            "sourceClauseIds": [
+              "fa4f6ec571e8a18f84dad1d693104434d6cb17a15258328dd4cfa527bc0cda4c",
+              "127417e145e0a79dccaf8aefaf8bbb42210fc7dffaf8883837e272e0b96a07b0",
+              "b3e25be24b15575d90f9216199d734c1e7a6eb0df3316384cea8ce5dbea2bc41"
+            ],
+            "symbol": "floor"
+          }
+        },
+        "localField": "base",
+        "originalGraphValidationRequested": true,
+        "recurrenceExpression": {
+          "kind": "binary",
+          "left": {
+            "kind": "binary",
+            "left": {
+              "kind": "local"
+            },
+            "operator": "add",
+            "right": {
+              "empty": 0,
+              "kind": "aggregate",
+              "operator": "maximum"
+            }
+          },
+          "operator": "sub",
+          "right": {
+            "kind": "binary",
+            "left": {
+              "empty": 1,
+              "kind": "aggregate",
+              "operator": "minimum"
+            },
+            "operator": "mul",
+            "right": {
+              "kind": "literal",
+              "value": 2
+            }
+          }
+        },
+        "resultField": "value",
+        "schema": "asterion.control.original-dependency-recurrence/1",
+        "scopeAssumptions": [
+          "distinct string identities, exact signed integers, dependencies are a set",
+          "unknown references and cycles reject entire candidate transaction"
+        ],
+        "sourceClauses": [
+          {
+            "id": "5f7bcfce02b8ec29e002ea41503d1a72929985bb3f92a8966e38915bb3d1a730",
+            "source": {
+              "sourceRoot": "owner-original-objective:8531ec16dfe37bfce1279fb9ee3a11be63ac71e5aa1a7d1fa4b6830cadabcac1",
+              "span": [
+                0,
+                24
+              ],
+              "text": "Build a dependency graph"
+            }
+          },
+          {
+            "id": "a8a93241d6ebec29f770658898a0235d37552e8415ff968d8498b726406d48a3",
+            "source": {
+              "sourceRoot": "owner-original-objective:8531ec16dfe37bfce1279fb9ee3a11be63ac71e5aa1a7d1fa4b6830cadabcac1",
+              "span": [
+                25,
+                55
+              ],
+              "text": " Every node has base and links"
+            }
+          },
+          {
+            "id": "02a1a47c208a0166acc07024dd29c57160da9bec1df16d2fef0c1a8a37f57f76",
+            "source": {
+              "sourceRoot": "owner-original-objective:8531ec16dfe37bfce1279fb9ee3a11be63ac71e5aa1a7d1fa4b6830cadabcac1",
+              "span": [
+                56,
+                109
+              ],
+              "text": " The ceiling must be at least every value among links"
+            }
+          },
+          {
+            "id": "852354ab4429fb20cc2124adbf286c907873c296ff7ff6b9bd78ab61cb848a41",
+            "source": {
+              "sourceRoot": "owner-original-objective:8531ec16dfe37bfce1279fb9ee3a11be63ac71e5aa1a7d1fa4b6830cadabcac1",
+              "span": [
+                110,
+                144
+              ],
+              "text": " Choose the smallest valid ceiling"
+            }
+          },
+          {
+            "id": "d94017ef45dc9018ececc752deefad07541c700f4e49737b7cf2717b7f1a1343",
+            "source": {
+              "sourceRoot": "owner-original-objective:8531ec16dfe37bfce1279fb9ee3a11be63ac71e5aa1a7d1fa4b6830cadabcac1",
+              "span": [
+                145,
+                192
+              ],
+              "text": " If there are no links use zero for the ceiling"
+            }
+          },
+          {
+            "id": "fa4f6ec571e8a18f84dad1d693104434d6cb17a15258328dd4cfa527bc0cda4c",
+            "source": {
+              "sourceRoot": "owner-original-objective:8531ec16dfe37bfce1279fb9ee3a11be63ac71e5aa1a7d1fa4b6830cadabcac1",
+              "span": [
+                193,
+                243
+              ],
+              "text": " The floor must be at most every value among links"
+            }
+          },
+          {
+            "id": "127417e145e0a79dccaf8aefaf8bbb42210fc7dffaf8883837e272e0b96a07b0",
+            "source": {
+              "sourceRoot": "owner-original-objective:8531ec16dfe37bfce1279fb9ee3a11be63ac71e5aa1a7d1fa4b6830cadabcac1",
+              "span": [
+                244,
+                275
+              ],
+              "text": " Choose the largest valid floor"
+            }
+          },
+          {
+            "id": "b3e25be24b15575d90f9216199d734c1e7a6eb0df3316384cea8ce5dbea2bc41",
+            "source": {
+              "sourceRoot": "owner-original-objective:8531ec16dfe37bfce1279fb9ee3a11be63ac71e5aa1a7d1fa4b6830cadabcac1",
+              "span": [
+                276,
+                320
+              ],
+              "text": " If there are no links use one for the floor"
+            }
+          },
+          {
+            "id": "5a68954f2a36b04a960f9a3b114baae353bfa2051efd250f50a2ab49dcf65f6a",
+            "source": {
+              "sourceRoot": "owner-original-objective:8531ec16dfe37bfce1279fb9ee3a11be63ac71e5aa1a7d1fa4b6830cadabcac1",
+              "span": [
+                321,
+                378
+              ],
+              "text": " The value equals base plus ceiling minus (floor times 2)"
+            }
+          },
+          {
+            "id": "57ded247b033697ac4d413379b488c03a96332c3a38dcf9c227637e77973b4a2",
+            "source": {
+              "sourceRoot": "owner-original-objective:8531ec16dfe37bfce1279fb9ee3a11be63ac71e5aa1a7d1fa4b6830cadabcac1",
+              "span": [
+                379,
+                429
+              ],
+              "text": " Reject missing references and cyclic dependencies"
+            }
+          },
+          {
+            "id": "1acacdf333dd3e00b34221246c41fb16c9adad1486486b7dafc4167ddf8bb793",
+            "source": {
+              "sourceRoot": "owner-original-objective:8531ec16dfe37bfce1279fb9ee3a11be63ac71e5aa1a7d1fa4b6830cadabcac1",
+              "span": [
+                430,
+                469
+              ],
+              "text": " Recompute affected nodes after updates"
+            }
+          },
+          {
+            "id": "f9025f6f2a4fa56166e8fad3a56e8218f0c20f9343b27c1bcb50325535efe506",
+            "source": {
+              "sourceRoot": "owner-original-objective:8531ec16dfe37bfce1279fb9ee3a11be63ac71e5aa1a7d1fa4b6830cadabcac1",
+              "span": [
+                470,
+                499
+              ],
+              "text": " Retain state across restarts"
+            }
+          }
+        ],
+        "unresolvedOriginalClauses": []
+      },
+      "nativeProspectiveAssessment": [
+        {
+          "id": "ff6bcb640efb48cb0794ee0303e18abf3b058f46c8032c674a0a8709e341b0b4",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "ae6fad1a8a7a5a597ba000f65768624ad3a49ec581083bbd5d2e206a08092541",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 441,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "2b83e99447d2df3e1ba30f886a39a56029f94fa74368a080a1827ab4456c350e",
+            "stepsThisGrant": 31,
+            "totalNativeWork": 441,
+            "totalSteps": 31,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "fit"
+        },
+        {
+          "id": "27f582c6bcbe79a310662eeea97412af77da1073005c0a1e1ce682821a28d746",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "6dc35baacbb0939ed34bf6e6553d88f5f74305aa46d5edba7ff286ee70c07688",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 441,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "2b83e99447d2df3e1ba30f886a39a56029f94fa74368a080a1827ab4456c350e",
+            "stepsThisGrant": 31,
+            "totalNativeWork": 441,
+            "totalSteps": 31,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "candidate-selection"
+        },
+        {
+          "id": "94ca217d303959474757cc9093c228910b1851555520017334f27e54b510770e",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "0c6edb01b22a00150679e786ff99aa848fe8017249316659b44979fee127a948",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 671,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "2b83e99447d2df3e1ba30f886a39a56029f94fa74368a080a1827ab4456c350e",
+            "stepsThisGrant": 61,
+            "totalNativeWork": 671,
+            "totalSteps": 61,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "final-evaluation"
+        },
+        {
+          "id": "0014c322dc857744e95adf3ebcf85304fa854a4f01ea92b8481592425bfe0ae0",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "d63d7de4deef4a6ffde75817e2c4510d75bdb901861d2ec98375f910d3580434",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 1931,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "2b83e99447d2df3e1ba30f886a39a56029f94fa74368a080a1827ab4456c350e",
+            "stepsThisGrant": 129,
+            "totalNativeWork": 1931,
+            "totalSteps": 129,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "fit"
+        },
+        {
+          "id": "3d71f49f86fe28178196b29fc2648504179c04d85807e8fa9a6e9b6a0d6cfc5f",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "6cfad537f4e1e488ccd6d7d1dc1104c46b1a9334f01e590d568e3e36dcabacb7",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 2561,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "2b83e99447d2df3e1ba30f886a39a56029f94fa74368a080a1827ab4456c350e",
+            "stepsThisGrant": 163,
+            "totalNativeWork": 2561,
+            "totalSteps": 163,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "candidate-selection"
+        },
+        {
+          "id": "edfd2feac56b4bfc990d01a3ae350498ec11de8d8193a00e323dbe24da66c28a",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "8af346f4c994260c6b4342f7da6ea9fee9cdd601986a913b747ab73f4936e639",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 1301,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "2b83e99447d2df3e1ba30f886a39a56029f94fa74368a080a1827ab4456c350e",
+            "stepsThisGrant": 95,
+            "totalNativeWork": 1301,
+            "totalSteps": 95,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "final-evaluation"
+        },
+        {
+          "id": "9b8f22f1709d817959ec8d2d65dd183866ac0588bcf00796afbbf684825a7867",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "88d76953e7f185de3cd77e4b753a9945bad2b4a8c7e1c91ca1e036cf7e4e304a",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 1931,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "2b83e99447d2df3e1ba30f886a39a56029f94fa74368a080a1827ab4456c350e",
+            "stepsThisGrant": 129,
+            "totalNativeWork": 1931,
+            "totalSteps": 129,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "fit"
+        },
+        {
+          "id": "e27105396818fd1d3b9fc3d2471baef41fea079cc7e02e8416e7889edaa1371d",
+          "independentlyAuthored": false,
+          "matched": true,
+          "nativeExecution": {
+            "independentProof": false,
+            "inputDigest": "32907acb6046c22a125c40b432fb6679384b168d90576fd8dc5f68c70f043e5f",
+            "lifetimeAllowance": null,
+            "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+            "nativeWorkThisGrant": 3191,
+            "remainingFrames": 0,
+            "revision": 1,
+            "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+            "sourceProgramDigest": "2b83e99447d2df3e1ba30f886a39a56029f94fa74368a080a1827ab4456c350e",
+            "stepsThisGrant": 197,
+            "totalNativeWork": 3191,
+            "totalSteps": 197,
+            "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+          },
+          "partition": "candidate-selection"
+        }
+      ],
+      "objective": "Build a dependency graph. Every node has base and links. The ceiling must be at least every value among links. Choose the smallest valid ceiling. If there are no links use zero for the ceiling. The floor must be at most every value among links. Choose the largest valid floor. If there are no links use one for the floor. The value equals base plus ceiling minus (floor times 2). Reject missing references and cyclic dependencies. Recompute affected nodes after updates. Retain state across restarts.",
+      "program": {
+        "body": {
+          "args": [
+            {
+              "args": [
+                {
+                  "op": "input",
+                  "path": "/problem/local"
+                },
+                {
+                  "condition": {
+                    "args": [
+                      {
+                        "op": "length",
+                        "value": {
+                          "op": "input",
+                          "path": "/problem/dependencyValues"
+                        }
+                      },
+                      {
+                        "op": "const",
+                        "value": 0
+                      }
+                    ],
+                    "op": "compare",
+                    "operator": "eq"
+                  },
+                  "else": {
+                    "accumulatorName": "acc",
+                    "body": {
+                      "condition": {
+                        "args": [
+                          {
+                            "name": "acc",
+                            "op": "var"
+                          },
+                          {
+                            "op": "const",
+                            "value": null
+                          }
+                        ],
+                        "op": "compare",
+                        "operator": "eq"
+                      },
+                      "else": {
+                        "condition": {
+                          "args": [
+                            {
+                              "name": "dependency",
+                              "op": "var"
+                            },
+                            {
+                              "name": "acc",
+                              "op": "var"
+                            }
+                          ],
+                          "op": "compare",
+                          "operator": "gt"
+                        },
+                        "else": {
+                          "name": "acc",
+                          "op": "var"
+                        },
+                        "op": "if",
+                        "then": {
+                          "name": "dependency",
+                          "op": "var"
+                        }
+                      },
+                      "op": "if",
+                      "then": {
+                        "name": "dependency",
+                        "op": "var"
+                      }
+                    },
+                    "indexName": "ordinal",
+                    "initial": {
+                      "op": "const",
+                      "value": null
+                    },
+                    "itemName": "dependency",
+                    "op": "fold",
+                    "value": {
+                      "op": "input",
+                      "path": "/problem/dependencyValues"
+                    }
+                  },
+                  "op": "if",
+                  "then": {
+                    "op": "const",
+                    "value": 0
+                  }
+                }
+              ],
+              "op": "integer",
+              "operator": "add"
+            },
+            {
+              "args": [
+                {
+                  "condition": {
+                    "args": [
+                      {
+                        "op": "length",
+                        "value": {
+                          "op": "input",
+                          "path": "/problem/dependencyValues"
+                        }
+                      },
+                      {
+                        "op": "const",
+                        "value": 0
+                      }
+                    ],
+                    "op": "compare",
+                    "operator": "eq"
+                  },
+                  "else": {
+                    "accumulatorName": "acc",
+                    "body": {
+                      "condition": {
+                        "args": [
+                          {
+                            "name": "acc",
+                            "op": "var"
+                          },
+                          {
+                            "op": "const",
+                            "value": null
+                          }
+                        ],
+                        "op": "compare",
+                        "operator": "eq"
+                      },
+                      "else": {
+                        "condition": {
+                          "args": [
+                            {
+                              "name": "dependency",
+                              "op": "var"
+                            },
+                            {
+                              "name": "acc",
+                              "op": "var"
+                            }
+                          ],
+                          "op": "compare",
+                          "operator": "lt"
+                        },
+                        "else": {
+                          "name": "acc",
+                          "op": "var"
+                        },
+                        "op": "if",
+                        "then": {
+                          "name": "dependency",
+                          "op": "var"
+                        }
+                      },
+                      "op": "if",
+                      "then": {
+                        "name": "dependency",
+                        "op": "var"
+                      }
+                    },
+                    "indexName": "ordinal",
+                    "initial": {
+                      "op": "const",
+                      "value": null
+                    },
+                    "itemName": "dependency",
+                    "op": "fold",
+                    "value": {
+                      "op": "input",
+                      "path": "/problem/dependencyValues"
+                    }
+                  },
+                  "op": "if",
+                  "then": {
+                    "op": "const",
+                    "value": 1
+                  }
+                },
+                {
+                  "op": "const",
+                  "value": 2
+                }
+              ],
+              "op": "integer",
+              "operator": "mul"
+            }
+          ],
+          "op": "integer",
+          "operator": "sub"
+        },
+        "functions": {},
+        "numericPolicy": "strict-reference-v1",
+        "schema": "asterion.program/1"
+      },
+      "prospectiveEvaluation": [
+        {
+          "expected": -2,
+          "id": "ff6bcb640efb48cb0794ee0303e18abf3b058f46c8032c674a0a8709e341b0b4",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [],
+            "local": 0
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "chosen": 0,
+              "emptyOriginalRequirement": true,
+              "proved": true,
+              "symbol": "ceiling"
+            },
+            {
+              "chosen": 1,
+              "emptyOriginalRequirement": true,
+              "proved": true,
+              "symbol": "floor"
+            }
+          ],
+          "partition": "fit"
+        },
+        {
+          "expected": -9,
+          "id": "27f582c6bcbe79a310662eeea97412af77da1073005c0a1e1ce682821a28d746",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [],
+            "local": -7
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "chosen": 0,
+              "emptyOriginalRequirement": true,
+              "proved": true,
+              "symbol": "ceiling"
+            },
+            {
+              "chosen": 1,
+              "emptyOriginalRequirement": true,
+              "proved": true,
+              "symbol": "floor"
+            }
+          ],
+          "partition": "candidate-selection"
+        },
+        {
+          "expected": 3,
+          "id": "94ca217d303959474757cc9093c228910b1851555520017334f27e54b510770e",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [
+              2
+            ],
+            "local": 5
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 2,
+              "proved": true,
+              "sourceClauseIds": [
+                "02a1a47c208a0166acc07024dd29c57160da9bec1df16d2fef0c1a8a37f57f76",
+                "852354ab4429fb20cc2124adbf286c907873c296ff7ff6b9bd78ab61cb848a41",
+                "d94017ef45dc9018ececc752deefad07541c700f4e49737b7cf2717b7f1a1343"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "ceiling"
+            },
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 2,
+              "proved": true,
+              "sourceClauseIds": [
+                "fa4f6ec571e8a18f84dad1d693104434d6cb17a15258328dd4cfa527bc0cda4c",
+                "127417e145e0a79dccaf8aefaf8bbb42210fc7dffaf8883837e272e0b96a07b0",
+                "b3e25be24b15575d90f9216199d734c1e7a6eb0df3316384cea8ce5dbea2bc41"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "floor"
+            }
+          ],
+          "partition": "final-evaluation"
+        },
+        {
+          "expected": 19,
+          "id": "0014c322dc857744e95adf3ebcf85304fa854a4f01ea92b8481592425bfe0ae0",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [
+              -9,
+              -2,
+              -12
+            ],
+            "local": -3
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": -2,
+              "proved": true,
+              "sourceClauseIds": [
+                "02a1a47c208a0166acc07024dd29c57160da9bec1df16d2fef0c1a8a37f57f76",
+                "852354ab4429fb20cc2124adbf286c907873c296ff7ff6b9bd78ab61cb848a41",
+                "d94017ef45dc9018ececc752deefad07541c700f4e49737b7cf2717b7f1a1343"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "ceiling"
+            },
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": -12,
+              "proved": true,
+              "sourceClauseIds": [
+                "fa4f6ec571e8a18f84dad1d693104434d6cb17a15258328dd4cfa527bc0cda4c",
+                "127417e145e0a79dccaf8aefaf8bbb42210fc7dffaf8883837e272e0b96a07b0",
+                "b3e25be24b15575d90f9216199d734c1e7a6eb0df3316384cea8ce5dbea2bc41"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "floor"
+            }
+          ],
+          "partition": "fit"
+        },
+        {
+          "expected": 11,
+          "id": "3d71f49f86fe28178196b29fc2648504179c04d85807e8fa9a6e9b6a0d6cfc5f",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [
+              4,
+              1,
+              7,
+              4
+            ],
+            "local": 6
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 7,
+              "proved": true,
+              "sourceClauseIds": [
+                "02a1a47c208a0166acc07024dd29c57160da9bec1df16d2fef0c1a8a37f57f76",
+                "852354ab4429fb20cc2124adbf286c907873c296ff7ff6b9bd78ab61cb848a41",
+                "d94017ef45dc9018ececc752deefad07541c700f4e49737b7cf2717b7f1a1343"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "ceiling"
+            },
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 1,
+              "proved": true,
+              "sourceClauseIds": [
+                "fa4f6ec571e8a18f84dad1d693104434d6cb17a15258328dd4cfa527bc0cda4c",
+                "127417e145e0a79dccaf8aefaf8bbb42210fc7dffaf8883837e272e0b96a07b0",
+                "b3e25be24b15575d90f9216199d734c1e7a6eb0df3316384cea8ce5dbea2bc41"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "floor"
+            }
+          ],
+          "partition": "candidate-selection"
+        },
+        {
+          "expected": 0,
+          "id": "edfd2feac56b4bfc990d01a3ae350498ec11de8d8193a00e323dbe24da66c28a",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [
+              0,
+              0
+            ],
+            "local": 0
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 0,
+              "proved": true,
+              "sourceClauseIds": [
+                "02a1a47c208a0166acc07024dd29c57160da9bec1df16d2fef0c1a8a37f57f76",
+                "852354ab4429fb20cc2124adbf286c907873c296ff7ff6b9bd78ab61cb848a41",
+                "d94017ef45dc9018ececc752deefad07541c700f4e49737b7cf2717b7f1a1343"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "ceiling"
+            },
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 0,
+              "proved": true,
+              "sourceClauseIds": [
+                "fa4f6ec571e8a18f84dad1d693104434d6cb17a15258328dd4cfa527bc0cda4c",
+                "127417e145e0a79dccaf8aefaf8bbb42210fc7dffaf8883837e272e0b96a07b0",
+                "b3e25be24b15575d90f9216199d734c1e7a6eb0df3316384cea8ce5dbea2bc41"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "floor"
+            }
+          ],
+          "partition": "final-evaluation"
+        },
+        {
+          "expected": 21,
+          "id": "9b8f22f1709d817959ec8d2d65dd183866ac0588bcf00796afbbf684825a7867",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [
+              10,
+              -4,
+              6
+            ],
+            "local": 3
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 10,
+              "proved": true,
+              "sourceClauseIds": [
+                "02a1a47c208a0166acc07024dd29c57160da9bec1df16d2fef0c1a8a37f57f76",
+                "852354ab4429fb20cc2124adbf286c907873c296ff7ff6b9bd78ab61cb848a41",
+                "d94017ef45dc9018ececc752deefad07541c700f4e49737b7cf2717b7f1a1343"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "ceiling"
+            },
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": -4,
+              "proved": true,
+              "sourceClauseIds": [
+                "fa4f6ec571e8a18f84dad1d693104434d6cb17a15258328dd4cfa527bc0cda4c",
+                "127417e145e0a79dccaf8aefaf8bbb42210fc7dffaf8883837e272e0b96a07b0",
+                "b3e25be24b15575d90f9216199d734c1e7a6eb0df3316384cea8ce5dbea2bc41"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "floor"
+            }
+          ],
+          "partition": "fit"
+        },
+        {
+          "expected": 15,
+          "id": "e27105396818fd1d3b9fc3d2471baef41fea079cc7e02e8416e7889edaa1371d",
+          "independentlyAuthored": false,
+          "input": {
+            "dependencyValues": [
+              1,
+              5,
+              2,
+              9,
+              3
+            ],
+            "local": 8
+          },
+          "originalBoundFeasibilityProofs": [
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 9,
+              "proved": true,
+              "sourceClauseIds": [
+                "02a1a47c208a0166acc07024dd29c57160da9bec1df16d2fef0c1a8a37f57f76",
+                "852354ab4429fb20cc2124adbf286c907873c296ff7ff6b9bd78ab61cb848a41",
+                "d94017ef45dc9018ececc752deefad07541c700f4e49737b7cf2717b7f1a1343"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "ceiling"
+            },
+            {
+              "allOriginalInequalitiesSatisfied": true,
+              "chosen": 1,
+              "proved": true,
+              "sourceClauseIds": [
+                "fa4f6ec571e8a18f84dad1d693104434d6cb17a15258328dd4cfa527bc0cda4c",
+                "127417e145e0a79dccaf8aefaf8bbb42210fc7dffaf8883837e272e0b96a07b0",
+                "b3e25be24b15575d90f9216199d734c1e7a6eb0df3316384cea8ce5dbea2bc41"
+              ],
+              "strictlyBetterIntegerRejectedOrOutsideSignedDomain": true,
+              "symbol": "floor"
+            }
+          ],
+          "partition": "candidate-selection"
+        }
+      ]
+    }
+  ],
+  "provenance": {
+    "actualAndroidDeviceExecuted": false,
+    "finalProductRequirementsQualified": 0,
+    "generalEngineeringQualified": false,
+    "genericBoundInferenceManuallyImplemented": true,
+    "independentOriginalObjectivesAndEvaluationCasesDeveloperAuthored": true,
+    "nativeDerivedFeasibilityProofsNotIndependentExternalCases": true,
+    "nativeEliminationOfOriginalExtremalInequalityConstraints": true,
+    "originalBoundSymbolBindingsAndProgramsDerivedByControl": true,
+    "originalObjectiveDidNotProvideAggregateOperator": true
+  },
+  "schema": "asterion.control.inferred-optimal-dependency-bound-assessment/1",
+  "testedSourceCommit": "bcb2149a0814fa46e3f5f706c636fd0de8bd0200",
+  "testedSourceTree": "932364ceee6fcace09bbf93e62554f62581b02cf"
+}

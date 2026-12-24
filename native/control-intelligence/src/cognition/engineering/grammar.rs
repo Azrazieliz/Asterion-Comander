@@ -37,6 +37,8 @@ struct Acquisition {
     signatures: BTreeMap<String, usize>,
     total_nodes: u64,
     #[serde(default)] retain_whole_programs: bool,
+    #[serde(default)] retain_closed_subplans: bool,
+    #[serde(default)] acquired_closed_subplans:BTreeSet<String>,
 }
 
 pub(crate) fn hole(value: &Value) -> Option<(&str, &str)> {
@@ -142,7 +144,8 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
             Ok((digest("control.engineering.production", &json!({"type":p.result_type,"template":p.template,"requires":p.requires}))?, i))
         }).collect::<Result<_, String>>()?;
         Acquisition { schema: "asterion.control.program-acquisition/1".into(), corpus, source_index: 0, node_index: 0, nodes: Vec::new(), grammar, signatures, total_nodes: 0,
-            retain_whole_programs:request["retainWholePrograms"]==true }
+            retain_whole_programs:request["retainWholePrograms"]==true,
+            retain_closed_subplans:request["retainClosedSubplans"]==true,acquired_closed_subplans:BTreeSet::new() }
     };
     if state.schema != "asterion.control.program-acquisition/1" || state.source_index > state.corpus.len() || state.node_index > state.nodes.len() {
         return Err("E_CHECKPOINT: invalid program acquisition cursor".into());
@@ -205,18 +208,25 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
             if projected > memory { reason = "memory-grant"; minimum_memory=Some(projected); break; }
             state.signatures.insert(signature, state.grammar.productions.len()); state.grammar.productions.push(production);
         }
-        if state.retain_whole_programs&&node.path=="/body"{
+        // Preserve complete, lexically closed composite fragments as
+        // reusable source-acquired productions, not manually selected
+        // domain algorithms. Each fragment keeps its actual source lineage.
+        // A later search is responsible for behavioral and independent fit.
+        let closed_subplan=state.retain_closed_subplans&&node.path!="/body"&&semantics["lexicallyClosed"]==true&&semantics["pure"]==true&&
+            semantics["nodes"].as_array().is_some_and(|rows|rows.len()>1);
+        if state.retain_whole_programs&&node.path=="/body"||closed_subplan{
             let original_shape=json!({"type":node.result_type,"template":source,"requires":{}});
             let whole_id=digest("control.engineering.production",&original_shape)?;
             if !state.signatures.contains_key(&whole_id){
                 let whole=Production{id:whole_id.clone(),result_type:node.result_type.clone(),template:source.clone(),requires:BTreeMap::new(),source_roots:lineage.clone()};
                 let projected=resident_bytes(&encode(&state)?)?.saturating_mul(2).saturating_add(resident_bytes(&encode(&whole)?)?.saturating_mul(2));
                 if projected>memory{reason="memory-grant";minimum_memory=Some(projected);break;}
-                state.signatures.insert(whole_id,state.grammar.productions.len());state.grammar.productions.push(whole);
+                state.signatures.insert(whole_id.clone(),state.grammar.productions.len());state.grammar.productions.push(whole);
             }else if let Some(index)=state.signatures.get(&whole_id){
                 let roots=&mut state.grammar.productions[*index].source_roots;
                 for root in &lineage{if !roots.contains(root){roots.push(root.clone());}}
             }
+            if closed_subplan{state.acquired_closed_subplans.insert(whole_id);}
         }
         state.node_index += 1; state.total_nodes = state.total_nodes.checked_add(1).ok_or("E_RESOURCE: acquisition progress counter")?; used += 1;
     }
@@ -227,6 +237,6 @@ pub fn acquire_grammar(request: &Value, cancel: &AtomicBool) -> Result<Value, St
         "blocker":if complete{Value::Null}else if let Some(bytes)=minimum_memory{json!({"kind":"memory","minimumMemoryBytes":bytes})}
             else{json!({"kind":if reason=="cancelled"{"interrupted"}else{"renewable-work-grant"}})},
         "grammar":state.grammar,"checkpoint":{"state":checkpoint,"digest":digest("control.engineering.acquisition-checkpoint",&checkpoint)?},"receipt":{"nodesThisGrant":used,"totalNodes":state.total_nodes,
-        "originalSourcesRead":state.source_index},"generalizationStatus":"productions inferred from original program syntax; behavioral qualification required",
+        "originalSourcesRead":state.source_index,"closedCompositeSubplansAcquired":state.acquired_closed_subplans.len(),"closedCompositeSubplanIds":state.acquired_closed_subplans},"generalizationStatus":"productions inferred from original program syntax; behavioral qualification required",
         "canonicalWrite":false,"independentQualification":false}))
 }
