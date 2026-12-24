@@ -271,7 +271,7 @@ fn resize_scene_region_to(rgb:&[u8],width:usize,height:usize,b:[f64;4],out_width
   }
  }Ok(out)
 }
-fn resize_scene_region(rgb:&[u8],width:usize,height:usize,b:[f64;4],c:&AtomicBool)->Result<Vec<u8>,String>{resize_scene_region_to(rgb,width,height,b,96,96,c)}
+pub(super) fn resize_scene_region(rgb:&[u8],width:usize,height:usize,b:[f64;4],c:&AtomicBool)->Result<Vec<u8>,String>{resize_scene_region_to(rgb,width,height,b,96,96,c)}
 // Source training crops were aspect-preserving, with a neutral 128 margin.
 // Proposing on a square raster is separate from recognizing a source crop.
 // Do not distort tall/narrow source evidence on entry to the learned model.
@@ -321,16 +321,25 @@ impl PartialEq for SceneTriple{fn eq(&self,o:&Self)->bool{self.cmp(o)==std::cmp:
 fn retain_scene(heap:&mut std::collections::BinaryHeap<SceneTriple>,v:SceneTriple,limit:usize){
  if heap.len()<limit{heap.push(v);}else if heap.peek().is_some_and(|worst|v.cmp(worst)==std::cmp::Ordering::Less){heap.pop();heap.push(v);}
 }
-pub fn automatic_scene_rgb(ranker:&super::vision_metric::MetricRanker,rgb:&[u8],width:usize,height:usize,proposal_weight:f64,region_limit:usize,class_choices:usize,edge_limit:usize,memory:u64,c:&AtomicBool)->Result<Value,String>{
+pub fn automatic_scene_rgb(ranker:&dyn super::vision_metric::RegionRanker,rgb:&[u8],width:usize,height:usize,proposal_weight:f64,region_limit:usize,class_choices:usize,edge_limit:usize,memory:u64,c:&AtomicBool)->Result<Value,String>{
+ automatic_scene_rgb_internal(ranker,rgb,width,height,proposal_weight,region_limit,class_choices,edge_limit,None,memory,c)
+}
+pub fn automatic_scene_rgb_hierarchical(ranker:&dyn super::vision_metric::RegionRanker,rgb:&[u8],width:usize,height:usize,proposal_weight:f64,region_limit:usize,class_choices:usize,edge_limit:usize,profile:&Value,memory:u64,c:&AtomicBool)->Result<Value,String>{
+ automatic_scene_rgb_internal(ranker,rgb,width,height,proposal_weight,region_limit,class_choices,edge_limit,Some(profile),memory,c)
+}
+fn automatic_scene_rgb_internal(ranker:&dyn super::vision_metric::RegionRanker,rgb:&[u8],width:usize,height:usize,proposal_weight:f64,region_limit:usize,class_choices:usize,edge_limit:usize,hierarchical:Option<&Value>,memory:u64,c:&AtomicBool)->Result<Value,String>{
  if region_limit==0||class_choices==0||edge_limit==0||!proposal_weight.is_finite()||!(0.0..=1.0).contains(&proposal_weight){return Err("E_VISUAL_INPUT: original scene ranking presentation extent".into());}
  let relation_memory=((MODEL.len()+ASSESSMENT.len()+SOURCE.len()+MANIFEST.len())as u64).saturating_mul(8).saturating_add(1<<20);
  let resident=(rgb.len()as u64).saturating_mul(2).saturating_add((region_limit as u64).saturating_mul(40*512)).saturating_add((edge_limit as u64).saturating_mul(3*1024)).saturating_add(relation_memory).saturating_add(16<<20);
  let available=memory.checked_sub(resident).filter(|v|*v>0).ok_or_else(||format!("E_RESOURCE: native complete raster scene requires {resident} bytes before region descriptor access"))?;
- let proposal_raster=resize_scene_region(rgb,width,height,[0.,0.,1.,1.],c)?;
- let proposals=super::vision_proposals::query(&json!({"rgb96":proposal_raster,"weights":[proposal_weight],"limit":region_limit,"grant":{"memoryBytes":available}}),c)?;
+ let proposal_rows=if let Some(profile)=hierarchical{super::vision_hierarchy::selected(rgb,width,height,region_limit,proposal_weight,profile,available,c)?}else{
+  let proposal_raster=resize_scene_region(rgb,width,height,[0.,0.,1.,1.],c)?;
+  let proposals=super::vision_proposals::query(&json!({"rgb96":proposal_raster,"weights":[proposal_weight],"limit":region_limit,"grant":{"memoryBytes":available}}),c)?;
+  proposals["profiles"][0]["regions"].as_array().ok_or("E_INTEGRITY: native proposed region set")?.clone()
+ };
  let bank=embedded(relation_memory)?;let cache_bytes=scene_cache_bytes(bank);let region_memory=available.checked_sub(cache_bytes).filter(|v|*v>0).ok_or_else(||format!("E_RESOURCE: scene relation contribution table requires {cache_bytes} bytes"))?;let cached=scene_relation_cache(bank);if cached.bytes!=cache_bytes{return Err("E_INTEGRITY: cached scene relation physical extent changed".into());}
  let mut regions=vec![];let mut boxes=vec![];let mut source_classes=vec![];let mut baseline_classes=vec![];let mut class_scores=0u64;let mut metric_digest=Value::Null;
- for proposal in proposals["profiles"][0]["regions"].as_array().ok_or("E_INTEGRITY: native proposed region set")?{
+ for proposal in &proposal_rows{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: complete photograph scene hypotheses".into());}
   let b:[f64;4]=serde_json::from_value(proposal["box"].clone()).map_err(|_|"E_VISUAL_INPUT: native proposed box")?;
   let crop=letterbox_scene_crop(rgb,width,height,b,c)?;let rank=ranker.rank_rgb(&crop,region_memory,c)?;
@@ -359,7 +368,19 @@ pub fn automatic_scene_rgb(ranker:&super::vision_metric::MetricRanker,rgb:&[u8],
    }
   }}
  }}
- Ok(json!({"schema":"asterion.control.automatic-original-scene-hypotheses/1","state":"ranked","originalRasterSha256":hash(rgb),"originalRasterExtent":[width,height],"nativeRasterResampling":"area-weighted reduction and bilinear expansion; learned crop input preserves aspect with neutral 128 letterbox matching original source training","proposalRastersSuppliedByHost":false,"candidatePairIdentitiesSupplied":false,"modelDigest":metric_digest,"relationModelSha256":bank.manifest["modelSha256"],"proposalWeight":proposal_weight,"regionPresentationBudget":region_limit,"objectClassPresentationChoices":class_choices,"relationPresentationBudget":edge_limit,"nativeClassScores":class_scores,"nativeDirectedRegionPairs":pairs,"nearIdenticalRegionPairsExcluded":skipped,"nativeConditionalTripleScores":triple_scores,"nativeBaselineRelationScores":baseline_scores,"exactSourceRelationLogContributionsReused":true,"regions":regions,"rankedJointTripleHypotheses":joint.into_sorted_vec(),"rankedSeparateMetricTripleHypotheses":independent.into_sorted_vec(),"rankedSeparateBaselineTripleHypotheses":baseline.into_sorted_vec(),"rankingScope":"ordinal region and class ranks plus normalized conditional relation score; no calibrated scene probability or confirmed relation existence","objectDetectionEstablished":false,"relationshipExistsEstablished":false,"verifiedSceneTruthEstablished":false,"causalMeaningEstablished":false,"candidateActivated":false,"generalVisualQualified":false,"externalModel":false}))
+ let mut result=json!({"schema":"asterion.control.automatic-original-scene-hypotheses/1","state":"ranked","originalRasterSha256":hash(rgb),"originalRasterExtent":[width,height],"nativeRasterResampling":"area-weighted reduction and bilinear expansion; learned crop input preserves aspect with neutral 128 letterbox matching original source training","proposalRastersSuppliedByHost":false,"candidatePairIdentitiesSupplied":false,"modelDigest":metric_digest,"relationModelSha256":bank.manifest["modelSha256"],"proposalWeight":proposal_weight,"regionPresentationBudget":region_limit,"objectClassPresentationChoices":class_choices,"relationPresentationBudget":edge_limit,"nativeClassScores":class_scores,"nativeDirectedRegionPairs":pairs,"nearIdenticalRegionPairsExcluded":skipped,"nativeConditionalTripleScores":triple_scores,"nativeBaselineRelationScores":baseline_scores,"exactSourceRelationLogContributionsReused":true,"regions":regions,"rankedJointTripleHypotheses":joint.into_sorted_vec(),"rankedSeparateMetricTripleHypotheses":independent.into_sorted_vec(),"rankedSeparateBaselineTripleHypotheses":baseline.into_sorted_vec(),"rankingScope":"ordinal region and class ranks plus normalized conditional relation score; no calibrated scene probability or confirmed relation existence","objectDetectionEstablished":false,"relationshipExistsEstablished":false,"verifiedSceneTruthEstablished":false,"causalMeaningEstablished":false,"candidateActivated":false,"generalVisualQualified":false,"externalModel":false});
+ if let Some(profile)=hierarchical{result["nativeHierarchicalProposalProfile"]=profile.clone();}
+ Ok(result)
+}
+pub(super) fn supervised_scene_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+ let held=super::engineering::resident_bytes(q)?.saturating_mul(2);let available=memory.checked_sub(held).filter(|v|*v>0).ok_or("E_RESOURCE: original supervised scene and model input physical admission")?;
+ let pin=super::vision_metric::SupervisedRanker::identity(&q["model"])?;
+ if q.get("modelDigest").is_some_and(|v|v!=&json!(pin)){return Err("E_REVISION: original supervised source model pin changed".into());}
+ let ranker=super::vision_metric::SupervisedRanker::new(&q["model"],&pin)?;
+ let rgb:Vec<u8>=serde_json::from_value(q["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: original complete photograph pixels")?;
+ let number=|key:&str|q[key].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or(format!("E_VISUAL_INPUT: {key}"));
+ automatic_scene_rgb_internal(&ranker,&rgb,number("width")?,number("height")?,q["proposalWeight"].as_f64().ok_or("E_VISUAL_INPUT: original proposal profile")?,number("regionLimit")?,number("classChoices")?,number("edgeLimit")?,q.get("hierarchicalProfile").filter(|v|v.is_object()),available,c)
 }
 pub(super) fn automatic_scene_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);

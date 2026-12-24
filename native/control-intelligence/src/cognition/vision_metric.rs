@@ -162,6 +162,9 @@ pub(super) fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
 /// A reusable immutable candidate scorer. Loading once allows genuine
 /// sequential or concurrent crop analysis without retransmitting an entire
 /// fitted source bank for each region. It is not automatically activated.
+pub trait RegionRanker {
+ fn rank_rgb(&self,rgb:&[u8],memory:u64,c:&AtomicBool)->Result<Value,String>;
+}
 pub struct MetricRanker{bank:Bank,profile:Profile,pin:String}
 impl MetricRanker{
  pub fn new(value:&Value,pin:&str,profile:&Value)->Result<Self,String>{
@@ -187,6 +190,53 @@ impl MetricRanker{
   let mut old=(0..baseline.len()).collect::<Vec<_>>();old.sort_by(|&a,&b|baseline[b].total_cmp(&baseline[a]).then(a.cmp(&b)));
   Ok(json!({"schema":"asterion.control.owned-original-photo-metric-ranking/1","state":"ranked","rasterSha256":asterion_store::persistence::hash(rgb),"modelDigest":self.pin,"prototypes":self.profile.count,"localWeight":self.profile.weight,"allEnrolledClassesScored":ids.len(),"rankedRegionHypotheses":order.iter().map(|&i|json!({"sourceClassId":ids[i],"relativeSimilarity":scores[i]})).collect::<Vec<_>>(),"baselineRankedSourceClasses":old.iter().map(|&i|ids[i].clone()).collect::<Vec<_>>(),"baselineHeadSha256":head,"candidateActivated":false,"objectDetectionEstablished":false,"verifiedSceneTruthEstablished":false,"generalVisualQualified":false,"externalModel":false}))
  }
+}
+impl RegionRanker for MetricRanker{fn rank_rgb(&self,rgb:&[u8],memory:u64,c:&AtomicBool)->Result<Value,String>{MetricRanker::rank_rgb(self,rgb,memory,c)}}
+/// Exact runtime representation for the independently trained supervised
+/// source candidate. No automatic activation or external model.
+pub struct SupervisedRanker{class_ids:Vec<String>,width:usize,hidden:usize,means:Vec<f32>,inv:Vec<f32>,weights:Vec<f32>,pin:String}
+impl SupervisedRanker{
+ pub fn identity(model:&Value)->Result<String,String>{digest("control.visual.supervised.bank",model)}
+ pub fn new(model:&Value,pin:&str)->Result<Self,String>{
+  if model["schema"]!="asterion.control.native-supervised-visual-model/1"||Self::identity(model)?!=pin{return Err("E_REVISION: original supervised visual model identity".into());}
+  let class_ids:Vec<String>=serde_json::from_value(model["classIds"].clone()).map_err(|_|"E_INPUT: original supervised classes")?;
+  let width=model["width"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|matches!(*v,740|780)).ok_or("E_INPUT: supervised descriptor extent")?;
+  let hidden=model["hidden"].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v==64).ok_or("E_INPUT: source-trained projection extent")?;
+  if class_ids.len()!=40||class_ids.iter().collect::<BTreeSet<_>>().len()!=40{return Err("E_INPUT: original distinct supervised classes".into());}
+  let decode=|field:&str,len:usize|->Result<Vec<f32>,String>{let bits:Vec<u32>=serde_json::from_value(model[field].clone()).map_err(|_|"E_INPUT: original supervised parameter bits")?;if bits.len()!=len{return Err("E_INTEGRITY: original supervised shape".into());}let values=bits.into_iter().map(f32::from_bits).collect::<Vec<_>>();if values.iter().any(|v|!v.is_finite()){return Err("E_INTEGRITY: supervised numeric parameter".into());}Ok(values)};
+  let means=decode("meanBits",width)?;let inv=decode("inverseStdBits",width)?;if inv.iter().any(|v|*v<=0.){return Err("E_INTEGRITY: supervised source normalization".into());}
+  let weights=decode("weightBits",width*hidden+hidden+hidden*class_ids.len()+class_ids.len())?;
+  Ok(Self{class_ids,width,hidden,means,inv,weights,pin:pin.into()})
+ }
+ fn score(&self,raw:&[f32])->Result<Vec<f32>,String>{
+  if raw.len()!=POOL+LOCAL+40||raw.iter().any(|v|!v.is_finite()){return Err("E_INPUT: exact original supervised descriptor extent".into());}
+  // Preserve the original native training arithmetic and operation order.
+  let x=raw[..self.width].iter().enumerate().map(|(i,&v)|(v-self.means[i])*self.inv[i]).collect::<Vec<_>>();
+  let mut h=vec![0.;self.hidden];let b1=self.width*self.hidden;let w2=b1+self.hidden;let b2=w2+self.hidden*40;
+  for j in 0..self.hidden{let base=j*self.width;let mut s=self.weights[b1+j];s+=self.weights[base..base+self.width].iter().zip(&x).map(|(a,b)|a*b).sum::<f32>();h[j]=s.max(0.);}
+  let mut p=vec![0.;40];for j in 0..40{let base=w2+j*self.hidden;let mut s=self.weights[b2+j];s+=self.weights[base..base+self.hidden].iter().zip(&h).map(|(a,b)|a*b).sum::<f32>();p[j]=s;}
+  let max=p.iter().copied().fold(f32::NEG_INFINITY,f32::max);let z=p.iter().map(|v|(*v-max).exp()).sum::<f32>();for v in &mut p{*v=(*v-max).exp()/z;}
+  if p.iter().any(|v|!v.is_finite()){return Err("E_INTEGRITY: supervised source score became nonfinite".into());}Ok(p)
+ }
+ pub fn rank_descriptor(&self,pooled:&[f32],local:&[f32],baseline:&[f32],ids:&[String],raster_sha:&str,head:&str)->Result<Value,String>{
+  if ids!=self.class_ids||pooled.len()!=POOL||local.len()!=LOCAL||baseline.len()!=40{return Err("E_REVISION: exact original supervised visual vocabulary or descriptor shape changed".into());}
+  let all=pooled.iter().chain(local).chain(baseline).copied().collect::<Vec<_>>();let scores=self.score(&all)?;
+  let mut order=(0..scores.len()).collect::<Vec<_>>();order.sort_by(|&a,&b|scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
+  let mut old=(0..baseline.len()).collect::<Vec<_>>();old.sort_by(|&a,&b|baseline[b].total_cmp(&baseline[a]).then(a.cmp(&b)));
+  Ok(json!({"schema":"asterion.control.owned-supervised-photo-ranking/1","state":"ranked","rasterSha256":raster_sha,"modelDigest":self.pin,"allEnrolledClassesScored":ids.len(),"rankedRegionHypotheses":order.iter().map(|&i|json!({"sourceClassId":ids[i],"relativeSimilarity":scores[i]})).collect::<Vec<_>>(),"sourceOrderScoreBits":scores.iter().map(|v|v.to_bits()).collect::<Vec<_>>(),"baselineRankedSourceClasses":old.iter().map(|&i|ids[i].clone()).collect::<Vec<_>>(),"baselineHeadSha256":head,"candidateActivated":false,"objectDetectionEstablished":false,"generalVisualQualified":false,"externalModel":false}))
+ }
+}
+impl RegionRanker for SupervisedRanker{
+ fn rank_rgb(&self,rgb:&[u8],memory:u64,c:&AtomicBool)->Result<Value,String>{
+  check(c)?;let (mut pooled,baseline,ids,head)=vision_narrative::metric_region_source(rgb,memory,c)?;normalize(&mut pooled);let local=local_features(rgb,c)?;
+  self.rank_descriptor(&pooled,&local,&baseline,&ids,&asterion_store::persistence::hash(rgb),head.as_str().ok_or("E_INTEGRITY: original baseline head digest")?)
+ }
+}
+pub(super) fn supervised_rank_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+ memory(q)?;let pin=SupervisedRanker::identity(&q["model"])?;if q.get("modelDigest").is_some_and(|v|v!=&json!(pin)){return Err("E_REVISION: supplied supervised model digest changed".into());}
+ let ranker=SupervisedRanker::new(&q["model"],&pin)?;if q["rgb96"].is_array(){let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: original supplied region RGB")?;return ranker.rank_rgb(&rgb,q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20),c);}
+ let pool:Vec<f32>=serde_json::from_value(q["pooled"].clone()).map_err(|_|"E_INPUT: original pooled descriptor")?;let local:Vec<f32>=serde_json::from_value(q["local"].clone()).map_err(|_|"E_INPUT: original local descriptor")?;let baseline:Vec<f32>=serde_json::from_value(q["baselineLogits"].clone()).map_err(|_|"E_INPUT: original source head logits")?;let ids:Vec<String>=serde_json::from_value(q["classIds"].clone()).map_err(|_|"E_INPUT: original class vocabulary")?;
+ ranker.rank_descriptor(&pool,&local,&baseline,&ids,q["rasterSha256"].as_str().ok_or("E_SOURCE: original crop digest")?,q["baselineHeadSha256"].as_str().ok_or("E_SOURCE: original source head digest")?)
 }
 pub(super) fn rank_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  memory(q)?;let ranker=MetricRanker::new(&q["model"],q["modelDigest"].as_str().ok_or("E_INPUT: original visual metric bank digest")?,&q["profile"])?;
