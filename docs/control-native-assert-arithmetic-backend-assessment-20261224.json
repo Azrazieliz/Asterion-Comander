@@ -1,0 +1,219 @@
+{
+  "actualCanonicalNativeAssertionTrueFalseLazyParity": true,
+  "actualExactSignedDivRemParity": true,
+  "actualUnsignedPositiveCorePythonResultOutsideSignedJavaJsAbi": true,
+  "actualPythonJavaJavaScriptExecution": true,
+  "typescriptSourceEmitted": true,
+  "actualIndependentCases": [
+    {
+      "input": {
+        "ok": true,
+        "inner": true,
+        "a": -7,
+        "b": 3
+      },
+      "expected": {
+        "division": -2,
+        "remainder": 2
+      },
+      "native": {
+        "division": -2,
+        "remainder": 2
+      },
+      "python": {
+        "division": -2,
+        "remainder": 2
+      },
+      "java": {
+        "division": -2,
+        "remainder": 2
+      },
+      "javascript": {
+        "division": -2,
+        "remainder": 2
+      }
+    },
+    {
+      "input": {
+        "ok": true,
+        "inner": true,
+        "a": -7,
+        "b": -3
+      },
+      "expected": {
+        "division": 2,
+        "remainder": 2
+      },
+      "native": {
+        "division": 2,
+        "remainder": 2
+      },
+      "python": {
+        "division": 2,
+        "remainder": 2
+      },
+      "java": {
+        "division": 2,
+        "remainder": 2
+      },
+      "javascript": {
+        "division": 2,
+        "remainder": 2
+      }
+    },
+    {
+      "input": {
+        "ok": true,
+        "inner": true,
+        "a": 7,
+        "b": -3
+      },
+      "expected": {
+        "division": -2,
+        "remainder": 1
+      },
+      "native": {
+        "division": -2,
+        "remainder": 1
+      },
+      "python": {
+        "division": -2,
+        "remainder": 1
+      },
+      "java": {
+        "division": -2,
+        "remainder": 1
+      },
+      "javascript": {
+        "division": -2,
+        "remainder": 1
+      }
+    },
+    {
+      "input": {
+        "ok": true,
+        "inner": true,
+        "a": -9223372036854775808,
+        "b": 1
+      },
+      "expected": {
+        "division": -9223372036854775808,
+        "remainder": 0
+      },
+      "native": {
+        "division": -9223372036854775808,
+        "remainder": 0
+      },
+      "python": {
+        "division": -9223372036854775808,
+        "remainder": 0
+      },
+      "java": {
+        "division": -9223372036854775808,
+        "remainder": 0
+      },
+      "javascript": {
+        "division": -9223372036854775808,
+        "remainder": 0
+      }
+    },
+    {
+      "input": {
+        "ok": true,
+        "inner": true,
+        "a": -9223372036854775808,
+        "b": -9223372036854775808
+      },
+      "expected": {
+        "division": 1,
+        "remainder": 0
+      },
+      "native": {
+        "division": 1,
+        "remainder": 0
+      },
+      "python": {
+        "division": 1,
+        "remainder": 0
+      },
+      "java": {
+        "division": 1,
+        "remainder": 0
+      },
+      "javascript": {
+        "division": 1,
+        "remainder": 0
+      }
+    },
+    {
+      "input": {
+        "ok": true,
+        "inner": true,
+        "a": 7,
+        "b": 0
+      },
+      "expected": {
+        "error": "arithmetic"
+      },
+      "native": {
+        "error": "arithmetic"
+      },
+      "python": {
+        "error": "arithmetic"
+      },
+      "java": {
+        "error": "arithmetic"
+      },
+      "javascript": {
+        "error": "arithmetic"
+      }
+    },
+    {
+      "input": {
+        "ok": false,
+        "inner": false,
+        "a": 7,
+        "b": 0
+      },
+      "expected": {
+        "error": "OUTER"
+      },
+      "native": {
+        "error": "OUTER"
+      },
+      "python": {
+        "error": "OUTER"
+      },
+      "java": {
+        "error": "OUTER"
+      },
+      "javascript": {
+        "error": "OUTER"
+      }
+    },
+    {
+      "input": {
+        "ok": true,
+        "inner": false,
+        "a": 7,
+        "b": 0
+      },
+      "expected": {
+        "error": "required owned constraint"
+      },
+      "native": {
+        "error": "required owned constraint"
+      },
+      "python": {
+        "error": "required owned constraint"
+      },
+      "java": {
+        "error": "required owned constraint"
+      },
+      "javascript": {
+        "error": "required owned constraint"
+      }
+    }
+  ],
+  "externalEffectsAuthorized": false
+}

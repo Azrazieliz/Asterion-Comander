@@ -1,0 +1,749 @@
+{
+  "capability": "Learn\u2192invent\u2192validate\u2192learn\u2192invent cycle from actual own native new source declarations retained across fresh native processes",
+  "verification": "Actual shared build12 native control-kernel; independently compiled prior invented source implementations and fresh new original target; source-proof and retained state actual",
+  "actualPriorOwnInventedSourceHostValidation": [
+    {
+      "repository": "inventpublication",
+      "nativeInventedName": "controlLearned_e0093551a1db4e6c",
+      "actualIndependentJvmComparison": {
+        "baseline": [
+          "rush:blocked:rush:blocked",
+          "standard:blocked:standard:blocked",
+          "standard:review:standard:review",
+          "rush:review:rush:review",
+          "rush:rush:rush:blocked",
+          "rush:rush:rush:review",
+          "rush:rush:rush:review",
+          "rush:rush:rush:rush",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "standard:standard:standard:standard",
+          "standard:standard:standard:blocked",
+          "standard:standard:standard:blocked",
+          "standard:standard:standard:review",
+          "rush:blocked:rush:blocked",
+          "standard:blocked:standard:blocked",
+          "standard:review:standard:review",
+          "rush:review:rush:review",
+          "rush:rush:rush:rush",
+          "rush:rush:rush:blocked",
+          "rush:rush:rush:rush",
+          "rush:rush:rush:rush",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "standard:standard:standard:standard",
+          "standard:standard:standard:review",
+          "standard:standard:standard:standard",
+          "standard:standard:standard:standard"
+        ],
+        "repaired": [
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "review:review:review:review",
+          "review:review:review:review",
+          "rush:rush:blocked:blocked",
+          "rush:rush:review:review",
+          "rush:rush:review:review",
+          "rush:rush:rush:rush",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "standard:standard:standard:standard",
+          "standard:standard:blocked:blocked",
+          "standard:standard:blocked:blocked",
+          "standard:standard:review:review",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "review:review:review:review",
+          "review:review:review:review",
+          "rush:rush:rush:rush",
+          "rush:rush:blocked:blocked",
+          "rush:rush:rush:rush",
+          "rush:rush:rush:rush",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "standard:standard:standard:standard",
+          "standard:standard:review:review",
+          "standard:standard:standard:standard",
+          "standard:standard:standard:standard"
+        ]
+      }
+    },
+    {
+      "repository": "owninventiondelivery",
+      "nativeInventedName": "controlLearned_3ea6d5313e5205ca",
+      "actualIndependentJvmComparison": {
+        "baseline": [
+          "rush:blocked:rush:blocked",
+          "standard:review:standard:review",
+          "rush:rush:rush:blocked",
+          "rush:rush:rush:rush",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "standard:standard:standard:standard",
+          "standard:standard:standard:standard",
+          "standard:blocked:standard:blocked",
+          "rush:review:rush:review",
+          "rush:rush:rush:review",
+          "rush:rush:rush:rush",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "standard:standard:standard:review",
+          "standard:standard:standard:blocked"
+        ],
+        "repaired": [
+          "blocked:blocked:blocked:blocked",
+          "review:review:review:review",
+          "rush:rush:blocked:blocked",
+          "rush:rush:rush:rush",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "standard:standard:standard:standard",
+          "standard:standard:standard:standard",
+          "blocked:blocked:blocked:blocked",
+          "review:review:review:review",
+          "rush:rush:review:review",
+          "rush:rush:rush:rush",
+          "blocked:blocked:blocked:blocked",
+          "blocked:blocked:blocked:blocked",
+          "standard:standard:review:review",
+          "standard:standard:blocked:blocked"
+        ]
+      }
+    }
+  ],
+  "actualSourceNormalizationObservations": [
+    {
+      "repository": "inventpublication",
+      "actualSourceNormalizationProof": {
+        "actualInventedCallableAbstraction": {
+          "activationAuthorized": false,
+          "actualCallSites": [
+            {
+              "callPath": "/functions/java_99dbdac229eacb95c202592ebab72540cc6307bca929fb43d891b143ad8885a9/body/body/body/body/body",
+              "immutableVariableCaptures": [
+                {
+                  "actualLexicalDefinition": "/functions/java_99dbdac229eacb95c202592ebab72540cc6307bca929fb43d891b143ad8885a9/body/body/bindings/0/value",
+                  "inventedParameter": "arg0",
+                  "originalCallerVariable": "local2"
+                },
+                {
+                  "actualLexicalDefinition": "/functions/java_99dbdac229eacb95c202592ebab72540cc6307bca929fb43d891b143ad8885a9/body/body/body/bindings/0/value",
+                  "inventedParameter": "arg1",
+                  "originalCallerVariable": "local3"
+                },
+                {
+                  "actualLexicalDefinition": "/functions/java_99dbdac229eacb95c202592ebab72540cc6307bca929fb43d891b143ad8885a9/body/body/body/body/bindings/0/value",
+                  "inventedParameter": "arg2",
+                  "originalCallerVariable": "local4"
+                }
+              ]
+            }
+          ],
+          "captureAvoidingSubstitution": true,
+          "immutableArgumentsOnly": true,
+          "originalProgramDigest": "b20112c0bf8a30a5f972aa93d0ae2ffc1702ce78843a8650330c2735285ec4c7",
+          "removedInventedDeclaration": "controlLearnedNative_e0093551a1db4e6cfecf0c60",
+          "resourceReceiptsEquivalent": false,
+          "schema": "asterion.control.invented-callable-abstraction-proof/1",
+          "state": "invented-callable-immutable-beta-equivalent",
+          "underlyingExpressionProgramDigest": "15b869628feedd1694590f4fb722a9973a66e2bc2b5804876068122a4b60c813"
+        },
+        "actualNewSourceDeclarationProof": {
+          "activationAuthorized": false,
+          "canonicalEquality": true,
+          "executionResourceReceiptsEquivalent": false,
+          "left": {
+            "canonicalLexicalVariables": 18,
+            "removedBoundVariableAliases": 0,
+            "retainedEvaluatedBindings": 0
+          },
+          "leftCanonicalDigest": "54e62ecde1dd3a53a9fe4b048abbf688b2a4d440913304e0072f58abdcefb652",
+          "leftOriginalDigest": "ce5ecce05041626aa0f55b5bcd2e7cb832848c079af365c91effe15ec1be47be",
+          "proofScope": "immutable lexical alpha-renaming and removal of already-bound variable aliases only, preserving every non-alias initializer, all calls and exact operation/control structure",
+          "publicationAuthorized": false,
+          "right": {
+            "canonicalLexicalVariables": 22,
+            "removedBoundVariableAliases": 4,
+            "retainedEvaluatedBindings": 0
+          },
+          "rightCanonicalDigest": "54e62ecde1dd3a53a9fe4b048abbf688b2a4d440913304e0072f58abdcefb652",
+          "rightOriginalDigest": "b20112c0bf8a30a5f972aa93d0ae2ffc1702ce78843a8650330c2735285ec4c7",
+          "schema": "asterion.control.immutable-lexical-source-equivalence/1",
+          "state": "lexical-source-equivalent"
+        },
+        "intendedInventedCallableAbstraction": {
+          "activationAuthorized": false,
+          "actualCallSites": [
+            {
+              "callPath": "/functions/java_99dbdac229eacb95c202592ebab72540cc6307bca929fb43d891b143ad8885a9/body",
+              "immutableVariableCaptures": [
+                {
+                  "actualLexicalDefinition": "/functions/java_99dbdac229eacb95c202592ebab72540cc6307bca929fb43d891b143ad8885a9/parameters/1",
+                  "inventedParameter": "controlCapture_e0093551_0",
+                  "originalCallerVariable": "arg1"
+                },
+                {
+                  "actualLexicalDefinition": "/functions/java_99dbdac229eacb95c202592ebab72540cc6307bca929fb43d891b143ad8885a9/parameters/2",
+                  "inventedParameter": "controlCapture_e0093551_1",
+                  "originalCallerVariable": "arg2"
+                },
+                {
+                  "actualLexicalDefinition": "/functions/java_99dbdac229eacb95c202592ebab72540cc6307bca929fb43d891b143ad8885a9/parameters/3",
+                  "inventedParameter": "controlCapture_e0093551_2",
+                  "originalCallerVariable": "arg3"
+                }
+              ]
+            }
+          ],
+          "captureAvoidingSubstitution": true,
+          "immutableArgumentsOnly": true,
+          "originalProgramDigest": "ce5ecce05041626aa0f55b5bcd2e7cb832848c079af365c91effe15ec1be47be",
+          "removedInventedDeclaration": "controlLearnedNative_e0093551a1db4e6cfecf0c60",
+          "resourceReceiptsEquivalent": false,
+          "schema": "asterion.control.invented-callable-abstraction-proof/1",
+          "state": "invented-callable-immutable-beta-equivalent",
+          "underlyingExpressionProgramDigest": "d18f460d8d6a11dcac2db1c50ec76102e0438ab0ae317ce95e6ec69695b985f2"
+        },
+        "restoredOriginalLexicalVocabularyProof": {
+          "activationAuthorized": false,
+          "canonicalEquality": true,
+          "executionResourceReceiptsEquivalent": false,
+          "left": {
+            "canonicalLexicalVariables": 19,
+            "removedBoundVariableAliases": 4,
+            "retainedEvaluatedBindings": 0
+          },
+          "leftCanonicalDigest": "426ddea7226c5530f92700d92dc38474cdfe587fbb932ef1f4cdfca1d7eb764d",
+          "leftOriginalDigest": "15b869628feedd1694590f4fb722a9973a66e2bc2b5804876068122a4b60c813",
+          "proofScope": "immutable lexical alpha-renaming and removal of already-bound variable aliases only, preserving every non-alias initializer, all calls and exact operation/control structure",
+          "publicationAuthorized": false,
+          "right": {
+            "canonicalLexicalVariables": 15,
+            "removedBoundVariableAliases": 0,
+            "retainedEvaluatedBindings": 0
+          },
+          "rightCanonicalDigest": "426ddea7226c5530f92700d92dc38474cdfe587fbb932ef1f4cdfca1d7eb764d",
+          "rightOriginalDigest": "d18f460d8d6a11dcac2db1c50ec76102e0438ab0ae317ce95e6ec69695b985f2",
+          "schema": "asterion.control.immutable-lexical-source-equivalence/1",
+          "state": "lexical-source-equivalent"
+        },
+        "underlyingExpressionLexicalProof": {
+          "activationAuthorized": false,
+          "canonicalEquality": true,
+          "executionResourceReceiptsEquivalent": false,
+          "left": {
+            "canonicalLexicalVariables": 15,
+            "removedBoundVariableAliases": 0,
+            "retainedEvaluatedBindings": 0
+          },
+          "leftCanonicalDigest": "426ddea7226c5530f92700d92dc38474cdfe587fbb932ef1f4cdfca1d7eb764d",
+          "leftOriginalDigest": "d18f460d8d6a11dcac2db1c50ec76102e0438ab0ae317ce95e6ec69695b985f2",
+          "proofScope": "immutable lexical alpha-renaming and removal of already-bound variable aliases only, preserving every non-alias initializer, all calls and exact operation/control structure",
+          "publicationAuthorized": false,
+          "right": {
+            "canonicalLexicalVariables": 19,
+            "removedBoundVariableAliases": 4,
+            "retainedEvaluatedBindings": 0
+          },
+          "rightCanonicalDigest": "426ddea7226c5530f92700d92dc38474cdfe587fbb932ef1f4cdfca1d7eb764d",
+          "rightOriginalDigest": "15b869628feedd1694590f4fb722a9973a66e2bc2b5804876068122a4b60c813",
+          "schema": "asterion.control.immutable-lexical-source-equivalence/1",
+          "state": "lexical-source-equivalent"
+        }
+      },
+      "observationCount": 1,
+      "newMechanismCount": 0,
+      "receipt": {
+        "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+        "nativePrimitiveWork": 960,
+        "nativeSteps": 2064
+      }
+    },
+    {
+      "repository": "owninventiondelivery",
+      "actualSourceNormalizationProof": {
+        "actualInventedCallableAbstraction": {
+          "activationAuthorized": false,
+          "actualCallSites": [
+            {
+              "callPath": "/functions/java_f8a9fa2ada8d167e09467b10b373b75aa710627fa31eff880d15392e108a1dab/body/body/body/body",
+              "immutableVariableCaptures": [
+                {
+                  "actualLexicalDefinition": "/functions/java_f8a9fa2ada8d167e09467b10b373b75aa710627fa31eff880d15392e108a1dab/body/bindings/0/value",
+                  "inventedParameter": "arg0",
+                  "originalCallerVariable": "local1"
+                },
+                {
+                  "actualLexicalDefinition": "/functions/java_f8a9fa2ada8d167e09467b10b373b75aa710627fa31eff880d15392e108a1dab/body/body/bindings/0/value",
+                  "inventedParameter": "arg1",
+                  "originalCallerVariable": "local2"
+                },
+                {
+                  "actualLexicalDefinition": "/functions/java_f8a9fa2ada8d167e09467b10b373b75aa710627fa31eff880d15392e108a1dab/body/body/body/bindings/0/value",
+                  "inventedParameter": "arg2",
+                  "originalCallerVariable": "local3"
+                }
+              ]
+            }
+          ],
+          "captureAvoidingSubstitution": true,
+          "immutableArgumentsOnly": true,
+          "originalProgramDigest": "fca49b0a87c748511b060a043f1a28587a31113477b9ad1091ceea0ee87842c2",
+          "removedInventedDeclaration": "controlLearnedNative_3ea6d5313e5205ca380fd83f",
+          "resourceReceiptsEquivalent": false,
+          "schema": "asterion.control.invented-callable-abstraction-proof/1",
+          "state": "invented-callable-immutable-beta-equivalent",
+          "underlyingExpressionProgramDigest": "a87ea97cecd5df26fd48899fb079cce3844d06d5d3fa88d67494e59c3097b5ae"
+        },
+        "actualNewSourceDeclarationProof": {
+          "activationAuthorized": false,
+          "canonicalEquality": true,
+          "executionResourceReceiptsEquivalent": false,
+          "left": {
+            "canonicalLexicalVariables": 16,
+            "removedBoundVariableAliases": 0,
+            "retainedEvaluatedBindings": 0
+          },
+          "leftCanonicalDigest": "307650f078ecc6671283ce05d747443caee023df4bffae885005eabada4388d3",
+          "leftOriginalDigest": "e844f4ae554db8317cef53485cd69918c1a3f87ff72c3722db94a8c039fa52a2",
+          "proofScope": "immutable lexical alpha-renaming and removal of already-bound variable aliases only, preserving every non-alias initializer, all calls and exact operation/control structure",
+          "publicationAuthorized": false,
+          "right": {
+            "canonicalLexicalVariables": 19,
+            "removedBoundVariableAliases": 3,
+            "retainedEvaluatedBindings": 0
+          },
+          "rightCanonicalDigest": "307650f078ecc6671283ce05d747443caee023df4bffae885005eabada4388d3",
+          "rightOriginalDigest": "fca49b0a87c748511b060a043f1a28587a31113477b9ad1091ceea0ee87842c2",
+          "schema": "asterion.control.immutable-lexical-source-equivalence/1",
+          "state": "lexical-source-equivalent"
+        },
+        "intendedInventedCallableAbstraction": {
+          "activationAuthorized": false,
+          "actualCallSites": [
+            {
+              "callPath": "/functions/java_f8a9fa2ada8d167e09467b10b373b75aa710627fa31eff880d15392e108a1dab/body",
+              "immutableVariableCaptures": [
+                {
+                  "actualLexicalDefinition": "/functions/java_f8a9fa2ada8d167e09467b10b373b75aa710627fa31eff880d15392e108a1dab/parameters/0",
+                  "inventedParameter": "controlCapture_3ea6d531_0",
+                  "originalCallerVariable": "arg0"
+                },
+                {
+                  "actualLexicalDefinition": "/functions/java_f8a9fa2ada8d167e09467b10b373b75aa710627fa31eff880d15392e108a1dab/parameters/1",
+                  "inventedParameter": "controlCapture_3ea6d531_1",
+                  "originalCallerVariable": "arg1"
+                },
+                {
+                  "actualLexicalDefinition": "/functions/java_f8a9fa2ada8d167e09467b10b373b75aa710627fa31eff880d15392e108a1dab/parameters/2",
+                  "inventedParameter": "controlCapture_3ea6d531_2",
+                  "originalCallerVariable": "arg2"
+                }
+              ]
+            }
+          ],
+          "captureAvoidingSubstitution": true,
+          "immutableArgumentsOnly": true,
+          "originalProgramDigest": "e844f4ae554db8317cef53485cd69918c1a3f87ff72c3722db94a8c039fa52a2",
+          "removedInventedDeclaration": "controlLearnedNative_3ea6d5313e5205ca380fd83f",
+          "resourceReceiptsEquivalent": false,
+          "schema": "asterion.control.invented-callable-abstraction-proof/1",
+          "state": "invented-callable-immutable-beta-equivalent",
+          "underlyingExpressionProgramDigest": "2ef4640b90aa452d97cf872bd23fedab9dfe395828c74b5f2db2988602719622"
+        },
+        "restoredOriginalLexicalVocabularyProof": {
+          "activationAuthorized": false,
+          "canonicalEquality": true,
+          "executionResourceReceiptsEquivalent": false,
+          "left": {
+            "canonicalLexicalVariables": 16,
+            "removedBoundVariableAliases": 3,
+            "retainedEvaluatedBindings": 0
+          },
+          "leftCanonicalDigest": "d7071a185c46443249307f57e1301c48f1326df73e2acce3b1b74eeeff47dd77",
+          "leftOriginalDigest": "a87ea97cecd5df26fd48899fb079cce3844d06d5d3fa88d67494e59c3097b5ae",
+          "proofScope": "immutable lexical alpha-renaming and removal of already-bound variable aliases only, preserving every non-alias initializer, all calls and exact operation/control structure",
+          "publicationAuthorized": false,
+          "right": {
+            "canonicalLexicalVariables": 13,
+            "removedBoundVariableAliases": 0,
+            "retainedEvaluatedBindings": 0
+          },
+          "rightCanonicalDigest": "d7071a185c46443249307f57e1301c48f1326df73e2acce3b1b74eeeff47dd77",
+          "rightOriginalDigest": "2ef4640b90aa452d97cf872bd23fedab9dfe395828c74b5f2db2988602719622",
+          "schema": "asterion.control.immutable-lexical-source-equivalence/1",
+          "state": "lexical-source-equivalent"
+        },
+        "underlyingExpressionLexicalProof": {
+          "activationAuthorized": false,
+          "canonicalEquality": true,
+          "executionResourceReceiptsEquivalent": false,
+          "left": {
+            "canonicalLexicalVariables": 13,
+            "removedBoundVariableAliases": 0,
+            "retainedEvaluatedBindings": 0
+          },
+          "leftCanonicalDigest": "d7071a185c46443249307f57e1301c48f1326df73e2acce3b1b74eeeff47dd77",
+          "leftOriginalDigest": "2ef4640b90aa452d97cf872bd23fedab9dfe395828c74b5f2db2988602719622",
+          "proofScope": "immutable lexical alpha-renaming and removal of already-bound variable aliases only, preserving every non-alias initializer, all calls and exact operation/control structure",
+          "publicationAuthorized": false,
+          "right": {
+            "canonicalLexicalVariables": 16,
+            "removedBoundVariableAliases": 3,
+            "retainedEvaluatedBindings": 0
+          },
+          "rightCanonicalDigest": "d7071a185c46443249307f57e1301c48f1326df73e2acce3b1b74eeeff47dd77",
+          "rightOriginalDigest": "a87ea97cecd5df26fd48899fb079cce3844d06d5d3fa88d67494e59c3097b5ae",
+          "schema": "asterion.control.immutable-lexical-source-equivalence/1",
+          "state": "lexical-source-equivalent"
+        }
+      },
+      "observationCount": 2,
+      "newMechanismCount": 1,
+      "receipt": {
+        "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+        "nativePrimitiveWork": 1920,
+        "nativeSteps": 3872
+      }
+    }
+  ],
+  "actualNewRetainedSourceState": "retained-source-competence-proposed",
+  "actualRetainedMechanismSelection": [
+    "416f33b11c50f8914d4e95cd44f27072efc512fa29e8fbe5f4fdbc5e3f8fc8a8"
+  ],
+  "candidateCount": 3,
+  "candidateSetFrozenBeforeSelection": true,
+  "uniqueCandidateFrozenBeforeHeldout": true,
+  "actualTargetComparatorReceipt": {
+    "actuallyCompared": 32,
+    "blockedInputs": [],
+    "generatedUniqueInputs": 32,
+    "nativePrimitiveWork": 0,
+    "nativeSteps": 1728,
+    "notEvaluatedDueToProbeGrant": 0
+  },
+  "actualInventedDeclaration": {
+    "acquiredRuleDigest": "416f33b11c50f8914d4e95cd44f27072efc512fa29e8fbe5f4fdbc5e3f8fc8a8",
+    "nativeName": "controlLearnedNative_3df4772af8a7ca85c62a3c35",
+    "newDeclarationPreviouslyAbsent": true,
+    "newFunction": {
+      "body": {
+        "condition": {
+          "op": "not",
+          "value": {
+            "name": "controlCapture_3df4772a_0",
+            "op": "var"
+          }
+        },
+        "else": {
+          "condition": {
+            "op": "not",
+            "value": {
+              "name": "controlCapture_3df4772a_1",
+              "op": "var"
+            }
+          },
+          "else": {
+            "condition": {
+              "name": "controlCapture_3df4772a_2",
+              "op": "var"
+            },
+            "else": {
+              "op": "const",
+              "value": "standard"
+            },
+            "op": "if",
+            "then": {
+              "op": "const",
+              "value": "rush"
+            }
+          },
+          "op": "if",
+          "then": {
+            "op": "const",
+            "value": "review"
+          }
+        },
+        "op": "if",
+        "then": {
+          "op": "const",
+          "value": "blocked"
+        }
+      },
+      "parameters": [
+        "controlCapture_3df4772a_0",
+        "controlCapture_3df4772a_1",
+        "controlCapture_3df4772a_2"
+      ]
+    },
+    "ownerCallableIdentity": "java_3b32a2fdaef4a5c3c3da53e40e83ca086b1d9369091f31e862fa84d0aef2e82d",
+    "parameters": [
+      {
+        "name": "controlCapture_3df4772a_0",
+        "originalParameter": "arg1",
+        "originalParameterIndex": 1,
+        "type": "boolean"
+      },
+      {
+        "name": "controlCapture_3df4772a_1",
+        "originalParameter": "arg2",
+        "originalParameterIndex": 2,
+        "type": "boolean"
+      },
+      {
+        "name": "controlCapture_3df4772a_2",
+        "originalParameter": "arg3",
+        "originalParameterIndex": 3,
+        "type": "boolean"
+      }
+    ],
+    "selectedExpressionPath": "/functions/java_3b32a2fdaef4a5c3c3da53e40e83ca086b1d9369091f31e862fa84d0aef2e82d/body",
+    "sourceLexicalCaptureDerived": true,
+    "sourceName": "controlLearned_3df4772af8a7ca85",
+    "sourceOwner": {
+      "definitionStartByte": 73,
+      "parameterTypes": [
+        "boolean",
+        "boolean",
+        "boolean",
+        "boolean"
+      ],
+      "path": "owninventiondocuments/Policy.java",
+      "qualifiedSymbol": "java_3b32a2fdaef4a5c3c3da53e40e83ca086b1d9369091f31e862fa84d0aef2e82d",
+      "returnType": "String",
+      "sourceSha256": "23977922edd7a18163053052a3e1f78f15a33ec5b02ee16d655826d4c9ed14d6",
+      "sourceSymbol": "1a47bbb46d6ae5bdb54eae86b7e17a4b68eb26eb32ea761f84860775d4dbdc94",
+      "symbol": "decide",
+      "type": "owninventiondocuments.Policy"
+    }
+  },
+  "actualSourcePatch": {
+    "afterSha256": "8e1ef2dd71bcbd42328cd0363367c3b5c771e5b8c91abebb358439b9473023af",
+    "beforeSha256": "23977922edd7a18163053052a3e1f78f15a33ec5b02ee16d655826d4c9ed14d6",
+    "entry": "decide",
+    "helperInsertion": {
+      "insertedSource": "\n    private static String controlLearned_3df4772af8a7ca85(boolean controlCapture_3df4772a_0, boolean controlCapture_3df4772a_1, boolean controlCapture_3df4772a_2) {\n        return (!(controlCapture_3df4772a_0) ? \"blocked\" : (!(controlCapture_3df4772a_1) ? \"review\" : (controlCapture_3df4772a_2 ? \"rush\" : \"standard\")));\n    }\n",
+      "newDeclaration": {
+        "nativeName": "controlLearnedNative_3df4772af8a7ca85c62a3c35",
+        "parameterTypes": [
+          "boolean",
+          "boolean",
+          "boolean"
+        ],
+        "path": "owninventiondocuments/Policy.java",
+        "returnType": "String",
+        "symbol": "controlLearned_3df4772af8a7ca85",
+        "type": "owninventiondocuments.Policy",
+        "visibility": "private static"
+      },
+      "originalInsertionByte": 276
+    },
+    "language": "java",
+    "nativeAuthoredSource": true,
+    "nativeInventedCallable": true,
+    "patch": {
+      "after": "{\n    final boolean aaaaaaaaaaaaaaaaasterionValue1 = trace;\n    final boolean aaaaaaaaaaaaaaaaasterionValue2 = metadataReady;\n    final boolean aaaaaaaaaaaaaaaaasterionValue3 = licenseVerified;\n    final boolean aaaaaaaaaaaaaaaaasterionValue4 = expedite;\n    return owninventiondocuments.Policy.controlLearned_3df4772af8a7ca85(aaaaaaaaaaaaaaaaasterionValue2, aaaaaaaaaaaaaaaaasterionValue3, aaaaaaaaaaaaaaaaasterionValue4);\n}\n    private static String controlLearned_3df4772af8a7ca85(boolean controlCapture_3df4772a_0, boolean controlCapture_3df4772a_1, boolean controlCapture_3df4772a_2) {\n        return (!(controlCapture_3df4772a_0) ? \"blocked\" : (!(controlCapture_3df4772a_1) ? \"review\" : (controlCapture_3df4772a_2 ? \"rush\" : \"standard\")));\n    }\n",
+      "before": "{if(metadataReady || licenseVerified){if(expedite){return \"rush\";}else{return \"standard\";}}else{return \"blocked\";}}",
+      "endByte": 276,
+      "startByte": 161
+    },
+    "publicationAuthorized": false,
+    "renderingRegistryWasSynthetic": true,
+    "replacementSource": "package owninventiondocuments; public class Policy {public static String decide(boolean trace, boolean metadataReady, boolean licenseVerified, boolean expedite) {\n    final boolean aaaaaaaaaaaaaaaaasterionValue1 = trace;\n    final boolean aaaaaaaaaaaaaaaaasterionValue2 = metadataReady;\n    final boolean aaaaaaaaaaaaaaaaasterionValue3 = licenseVerified;\n    final boolean aaaaaaaaaaaaaaaaasterionValue4 = expedite;\n    return owninventiondocuments.Policy.controlLearned_3df4772af8a7ca85(aaaaaaaaaaaaaaaaasterionValue2, aaaaaaaaaaaaaaaaasterionValue3, aaaaaaaaaaaaaaaaasterionValue4);\n}\n    private static String controlLearned_3df4772af8a7ca85(boolean controlCapture_3df4772a_0, boolean controlCapture_3df4772a_1, boolean controlCapture_3df4772a_2) {\n        return (!(controlCapture_3df4772a_0) ? \"blocked\" : (!(controlCapture_3df4772a_1) ? \"review\" : (controlCapture_3df4772a_2 ? \"rush\" : \"standard\")));\n    }\n}\n",
+    "retainedSignature": {
+      "parameters": [
+        {
+          "name": "trace",
+          "type": "boolean"
+        },
+        {
+          "name": "metadataReady",
+          "type": "boolean"
+        },
+        {
+          "name": "licenseVerified",
+          "type": "boolean"
+        },
+        {
+          "name": "expedite",
+          "type": "boolean"
+        }
+      ],
+      "returnType": "String",
+      "symbol": "decide",
+      "type": "owninventiondocuments.Policy"
+    },
+    "schema": "asterion.control.invented-java-source-callable/1",
+    "sourcePath": "owninventiondocuments/Policy.java",
+    "state": "source-proposed",
+    "verificationRequired": [
+      "independently link all original and exactly the new source declaration",
+      "prove intended native callable structure after actual source relinking",
+      "independent behavioral replay"
+    ],
+    "written": false
+  },
+  "originalDeclarationCount": 3,
+  "actualDeclarationCount": 4,
+  "allOriginalPlusExactlyOneNewSignatureIndependentlyLinked": true,
+  "actualSourceReproductionPassed": true,
+  "actualIndependentJvmComparison": {
+    "baseline": [
+      "rush:blocked:rush:blocked",
+      "standard:blocked:standard:blocked",
+      "standard:review:standard:review",
+      "rush:review:rush:review",
+      "rush:rush:rush:rush",
+      "rush:rush:rush:rush",
+      "rush:rush:rush:review",
+      "rush:rush:rush:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "standard:standard:standard:review",
+      "standard:standard:standard:blocked",
+      "standard:standard:standard:standard",
+      "standard:standard:standard:standard",
+      "rush:blocked:rush:blocked",
+      "standard:blocked:standard:blocked",
+      "standard:review:standard:review",
+      "rush:review:rush:review",
+      "rush:rush:rush:review",
+      "rush:rush:rush:rush",
+      "rush:rush:rush:rush",
+      "rush:rush:rush:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "standard:standard:standard:standard",
+      "standard:standard:standard:standard",
+      "standard:standard:standard:blocked",
+      "standard:standard:standard:review"
+    ],
+    "repaired": [
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "review:review:review:review",
+      "review:review:review:review",
+      "rush:rush:rush:rush",
+      "rush:rush:rush:rush",
+      "rush:rush:review:review",
+      "rush:rush:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "standard:standard:review:review",
+      "standard:standard:blocked:blocked",
+      "standard:standard:standard:standard",
+      "standard:standard:standard:standard",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "review:review:review:review",
+      "review:review:review:review",
+      "rush:rush:review:review",
+      "rush:rush:rush:rush",
+      "rush:rush:rush:rush",
+      "rush:rush:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "blocked:blocked:blocked:blocked",
+      "standard:standard:standard:standard",
+      "standard:standard:standard:standard",
+      "standard:standard:blocked:blocked",
+      "standard:standard:review:review"
+    ]
+  },
+  "actualFinalRepertoireInspection": {
+    "activationAuthorized": false,
+    "activeCandidateMechanisms": [
+      {
+        "activationAuthorized": false,
+        "actualTrainingObservationCount": 2,
+        "id": "416f33b11c50f8914d4e95cd44f27072efc512fa29e8fbe5f4fdbc5e3f8fc8a8",
+        "kind": "single"
+      }
+    ],
+    "experimentCount": 1,
+    "hostDurableStorageRequired": true,
+    "mechanismCount": 1,
+    "observationCount": 2,
+    "observedExperiments": [
+      {
+        "actualEvidenceDigest": "408d6eb0768cb13b4b39b92b91ecd986086cea1e27591f98f8fa684a0928f7d1",
+        "actualReceipt": {
+          "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+          "nativePrimitiveWork": 2960,
+          "nativeSteps": 4988
+        },
+        "evidenceSourceRoots": [
+          "reference-observation:452fb6dba143dfc06b4c1bef67d8dd97193d36924806d7b4aae42bffc3031155",
+          "reference-observation:5b8d5cf326e125ba921d7fe282ce5908058aa7a9e333dbc82b66419675db9ee3",
+          "reference-observation:9830141045c4b2ae5f52e516db4e43f9c0f9f4ce241d9f8dfe52c21013722738",
+          "reference-observation:c9cb1d92db051db6eb414d05ee02996fd48dddfc4b4fad665812f443da7630d7",
+          "reference-observation:d466ba80e44e3485b128d65060112b399745148c97106933a523ae331de6cfaf",
+          "reference-observation:1cc09df5cf2b22e5e144d64a57b2c79a01a1dd527226beb1518d05b09c38578e",
+          "reference-observation:763da53a57afe6901e6f40545edc0ea5226dd5806664bfd43f4ab9cc8296fa7f",
+          "reference-observation:7189302bb27edfad5f8a7b0b433bf413f1fad445102dc4a72ee35f60699e7908",
+          "reference-observation:ed0ca5d2f879551aef032a3a5cef86895081efbada8a7236cbb189b241bcac7c",
+          "reference-observation:b924c5583a48ec1427d9f53e697ba050a0bcc1465f960c2c9b36c9d5410b4af1",
+          "reference-observation:f5b1894b7a8c3f2a1e8b17b80e36500b94a77256752c1a60d8e9ec31307c1c05",
+          "reference-observation:de7f7d626bf270d9fbb58551fa747b44955a955612c35cde71cd43326ea5bdce",
+          "reference-observation:d1dc1f86672f0e242df34a7fb26d43f068f563d2741297a7767788cc46f11fc7",
+          "reference-observation:3bf37c64e393171897b34eea8685ca9acef1481df1035c1a63c3cef1a894bc33",
+          "reference-observation:cce4f77aad1db323bafcee19f67f70819716cb039d661baf329599f658c7b863",
+          "reference-observation:d1aff12a3c3f0c86c7aed54aa9ff4063cbafe0914563dc5df52196a4b28f77f7",
+          "reference-observation:40f0b38c18e5b72a2796ac4b4b37a5484ccf6b8df19b4de248403ba6dfe6224d",
+          "reference-observation:7e6a0b1b30a6d51f2eed39f8a368d4cb458d0bea7c0a31f3f822b83701ccf83f",
+          "reference-observation:0a11ab8ed7e4fac371430b110547c235bf0d16312b3eecc6661fc7b095ec7bdb",
+          "reference-observation:f231464fabc9a1afaa1002e86962e8a8c9a77f5aa036c3e6286ee258074094c0",
+          "reference-observation:3627cfa67e10d507c6708c326c26e3a419e033eb156d980d9efa29bfc0c3012a",
+          "reference-observation:afe68f1a852ee7b515285817888035549e029e740ca99bf4362997daf233f3a8",
+          "reference-observation:bd6d017671cd0bf0c781d928f56ee014545656e434c5ef2bfe7fe1f16bb1b2ef",
+          "reference-observation:75ddd7d0126b238df4b72a33a6567a07dc256f467bb4d305eb14c85beff1c823",
+          "reference-observation:a5eae2534d838a4add87aef5873b93a15a94cbcc6cb4c252d62a267c596f7864",
+          "reference-observation:13ec58b50ab33fb5f4f976a3ccfbbec1b166949f121564b148cd3c2568833003",
+          "reference-observation:38f462a11a8fa395bce8c4c224d24bd631a5a225a078b5b6de0b44be1a9ae965",
+          "reference-observation:a8f634b7bc689c684d1122061b15a68cca46e5df5ceba4009429df2b4318dea8",
+          "reference-observation:8fad70c774eae0d9b8e8fa2f77644dd506ca9b768618456b4e8f509f75794ebc",
+          "reference-observation:51ce6fa1bace24a57860c0d6ee7683978eeddb546bbb87799f0495f65dd87100",
+          "reference-observation:e9892390ad659950717a03e4c8b1fca2b3e75c8a1239c0d33a86c02167a176ce",
+          "reference-observation:91de9f465efa1841cc71adededd7195ce03f61a3f0ced985264b823621eb5e0c"
+        ],
+        "hostCompilationNotEstablished": true,
+        "nativeOnlyOutcome": true,
+        "originalObjective": "Invent a reusable helper for verified source decision and review workflow, preserving the original preview behavior.",
+        "originalProgramDigest": "d9a51a0a78970433495424c04fb33e51bb9523b49a9c5edeff1b7420b274b4be",
+        "outcome": "retained-source-competence-proposed",
+        "referencePartitionDigest": "373b1bf36940c4bb2d906508b36e154ee25299c70ef7c48a4791c900eaf29828",
+        "selectedMechanisms": [
+          "416f33b11c50f8914d4e95cd44f27072efc512fa29e8fbe5f4fdbc5e3f8fc8a8"
+        ],
+        "sourceSolutionDigest": "e414f93783fe81586971ea80446958109b72df29edd90b8debb4fdb5638bedaf",
+        "targetSourceRoot": "own-invented-original:owninventiondocuments"
+      }
+    ],
+    "publicationAuthorized": false,
+    "repertoireDigest": "77306ffd33d1a20e135c9974bae873fcbcdf5716747485906789a3ef8cb0a08f",
+    "state": "valid-retained-source-competence-checkpoint"
+  },
+  "nativeSolveReceipt": {
+    "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+    "nativePrimitiveWork": 2960,
+    "nativeSteps": 4988
+  },
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "limitations": "Actual two earlier native-invented source implementations consolidated into one higher-level structural algorithm; source-independent comparators externally supplied, bounded Java pure value frontend, no arbitrary repository or frontier general-intelligence qualification."
+}

@@ -22,7 +22,6 @@ mod repository_workflow;
 mod repository_execution;
 mod repository_contracts;
 mod repository_probes;
-mod repository_input_structure;
 mod repository_probe_objective;
 mod repository_authored_evidence;
 mod repository_objective_repair;
@@ -71,6 +70,8 @@ mod integrated_product;
 mod product_decomposition;
 mod semantic_port_projection;
 mod product_workspace;
+mod active_automaton_invention;
+mod symbolic_transducer_invention;
 mod transfer_repertoire;
 mod transfer_callable;
 mod output_visual_plan;
@@ -318,6 +319,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.source.lexical_equivalence" => source_alias_proof::run(request,cancel),
         "cognition.engineering.project.constrained-scheduler" => constrained_scheduler::construct(request,cancel),
         "cognition.engineering.transfer.compose" => transfer_composition::propose(request,cancel),
+        "cognition.engineering.mechanism.symbolic-transducer" => symbolic_transducer_invention::construct(request,cancel),
+        "cognition.engineering.mechanism.active-automaton" => active_automaton_invention::construct(request,cancel),
         "cognition.engineering.transfer.repertoire.observe" => transfer_repertoire::observe(request,cancel),
         "cognition.engineering.transfer.repertoire.solve" => transfer_repertoire::solve(request,cancel),
         "cognition.engineering.transfer.repertoire.inspect" => transfer_repertoire::inspect(request,cancel),

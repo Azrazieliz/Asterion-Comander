@@ -60,6 +60,10 @@ fn ancestry(before:&Value,after:&Value)->Result<Vec<String>,String>{
  if paths.is_empty(){return Err("E_UNSUPPORTED: change spans more than one owned expression declaration".into());}
  Ok(paths)
 }
+/// A complex correction may span multiple changed leaf expressions but still
+/// be one coherent original expression declaration. Distinct independently
+/// reached function declarations cannot be falsely collapsed to one rule.
+pub(super) fn coherent_expression_change(before:&Value,after:&Value)->Result<bool,String>{match ancestry(before,after){Ok(v)=>Ok(!v.is_empty()),Err(e)if e.starts_with("E_UNSUPPORTED:")=>Ok(false),Err(e)=>Err(e)}}
 fn pattern(values:&[&Value],holes:&mut Vec<Vec<Value>>,right:bool,key:Option<&str>)->Result<Pattern,String>{
  if values.is_empty(){return Err("E_INVARIANT: empty anti-unification support".into());}
  if values.iter().all(|x|*x==values[0]){return Ok(Pattern::Literal(values[0].clone()));}

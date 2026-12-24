@@ -1,0 +1,836 @@
+{
+  "originalObjective": "Infer and implement the executable interaction protocol of this unfamiliar original synchronization source from its observable behavior.",
+  "originalPythonSourceSha256": "c84e18dccd711fd4b5edb7ded0380b714117015e05cd7812f703e82051c2a4b0",
+  "originalSourceImportedByNativeCompiler": true,
+  "actualNativeSourceProgramDigest": "1610b2f79acf31266e02ef233b7ae614f19ae77a2a020c36e2429970beeb250e",
+  "learnedProgramDigest": "845fa54f4a60e26617e08cd767dc76d85b68deac45593d81d4fe2fb220b85aca",
+  "actualLearnedStates": 11,
+  "actualLearnedTransitions": 110,
+  "actualSourceMembershipQueries": 1495,
+  "actualCounterexampleRefinements": 1,
+  "actualGeneratedSourceHoldouts": 64,
+  "actualIndependentExternalBehaviorCases": 125,
+  "actualGeneratedPythonAndJavaCompiledAndExecuted": true,
+  "actualUnobservedActionRejected": true,
+  "actualNoncausalSourceRejected": true,
+  "learnedTopology": {
+    "alphabet": [
+      "close",
+      "connect",
+      "disconnect",
+      "edit",
+      "failure",
+      "remote_change",
+      "resolve_local",
+      "resolve_remote",
+      "success",
+      "sync"
+    ],
+    "discriminatingSuffixes": [
+      [
+        "close"
+      ],
+      [
+        "connect"
+      ],
+      [
+        "disconnect"
+      ],
+      [
+        "edit"
+      ],
+      [
+        "failure"
+      ],
+      [
+        "remote_change"
+      ],
+      [
+        "resolve_local"
+      ],
+      [
+        "resolve_remote"
+      ],
+      [
+        "success"
+      ],
+      [
+        "sync"
+      ],
+      [
+        "connect",
+        "close"
+      ],
+      [
+        "disconnect",
+        "connect",
+        "close"
+      ]
+    ],
+    "states": [
+      {
+        "accessActions": [],
+        "id": 0
+      },
+      {
+        "accessActions": [
+          "close"
+        ],
+        "id": 1
+      },
+      {
+        "accessActions": [
+          "connect"
+        ],
+        "id": 2
+      },
+      {
+        "accessActions": [
+          "disconnect"
+        ],
+        "id": 3
+      },
+      {
+        "accessActions": [
+          "connect",
+          "edit"
+        ],
+        "id": 4
+      },
+      {
+        "accessActions": [
+          "connect",
+          "remote_change"
+        ],
+        "id": 5
+      },
+      {
+        "accessActions": [
+          "connect",
+          "edit",
+          "remote_change"
+        ],
+        "id": 6
+      },
+      {
+        "accessActions": [
+          "connect",
+          "remote_change",
+          "failure"
+        ],
+        "id": 7
+      },
+      {
+        "accessActions": [
+          "edit"
+        ],
+        "id": 8
+      },
+      {
+        "accessActions": [
+          "edit",
+          "connect",
+          "sync"
+        ],
+        "id": 9
+      },
+      {
+        "accessActions": [
+          "edit",
+          "connect",
+          "sync",
+          "failure"
+        ],
+        "id": 10
+      }
+    ],
+    "transitions": [
+      {
+        "action": "close",
+        "from": 0,
+        "output": "closed",
+        "to": 1
+      },
+      {
+        "action": "connect",
+        "from": 0,
+        "output": "connected",
+        "to": 2
+      },
+      {
+        "action": "disconnect",
+        "from": 0,
+        "output": "offline",
+        "to": 3
+      },
+      {
+        "action": "edit",
+        "from": 0,
+        "output": "edited",
+        "to": 8
+      },
+      {
+        "action": "failure",
+        "from": 0,
+        "output": "ignored",
+        "to": 0
+      },
+      {
+        "action": "remote_change",
+        "from": 0,
+        "output": "ignored",
+        "to": 0
+      },
+      {
+        "action": "resolve_local",
+        "from": 0,
+        "output": "ignored",
+        "to": 0
+      },
+      {
+        "action": "resolve_remote",
+        "from": 0,
+        "output": "ignored",
+        "to": 0
+      },
+      {
+        "action": "success",
+        "from": 0,
+        "output": "ignored",
+        "to": 0
+      },
+      {
+        "action": "sync",
+        "from": 0,
+        "output": "ignored",
+        "to": 0
+      },
+      {
+        "action": "close",
+        "from": 1,
+        "output": "ignored",
+        "to": 1
+      },
+      {
+        "action": "connect",
+        "from": 1,
+        "output": "connected",
+        "to": 2
+      },
+      {
+        "action": "disconnect",
+        "from": 1,
+        "output": "ignored",
+        "to": 1
+      },
+      {
+        "action": "edit",
+        "from": 1,
+        "output": "ignored",
+        "to": 1
+      },
+      {
+        "action": "failure",
+        "from": 1,
+        "output": "ignored",
+        "to": 1
+      },
+      {
+        "action": "remote_change",
+        "from": 1,
+        "output": "ignored",
+        "to": 1
+      },
+      {
+        "action": "resolve_local",
+        "from": 1,
+        "output": "ignored",
+        "to": 1
+      },
+      {
+        "action": "resolve_remote",
+        "from": 1,
+        "output": "ignored",
+        "to": 1
+      },
+      {
+        "action": "success",
+        "from": 1,
+        "output": "ignored",
+        "to": 1
+      },
+      {
+        "action": "sync",
+        "from": 1,
+        "output": "ignored",
+        "to": 1
+      },
+      {
+        "action": "close",
+        "from": 2,
+        "output": "closed",
+        "to": 1
+      },
+      {
+        "action": "connect",
+        "from": 2,
+        "output": "ignored",
+        "to": 2
+      },
+      {
+        "action": "disconnect",
+        "from": 2,
+        "output": "offline",
+        "to": 3
+      },
+      {
+        "action": "edit",
+        "from": 2,
+        "output": "edited",
+        "to": 4
+      },
+      {
+        "action": "failure",
+        "from": 2,
+        "output": "ignored",
+        "to": 2
+      },
+      {
+        "action": "remote_change",
+        "from": 2,
+        "output": "remote",
+        "to": 5
+      },
+      {
+        "action": "resolve_local",
+        "from": 2,
+        "output": "ignored",
+        "to": 2
+      },
+      {
+        "action": "resolve_remote",
+        "from": 2,
+        "output": "ignored",
+        "to": 2
+      },
+      {
+        "action": "success",
+        "from": 2,
+        "output": "ignored",
+        "to": 2
+      },
+      {
+        "action": "sync",
+        "from": 2,
+        "output": "nothing",
+        "to": 2
+      },
+      {
+        "action": "close",
+        "from": 3,
+        "output": "closed",
+        "to": 1
+      },
+      {
+        "action": "connect",
+        "from": 3,
+        "output": "connected",
+        "to": 2
+      },
+      {
+        "action": "disconnect",
+        "from": 3,
+        "output": "offline",
+        "to": 3
+      },
+      {
+        "action": "edit",
+        "from": 3,
+        "output": "edited",
+        "to": 8
+      },
+      {
+        "action": "failure",
+        "from": 3,
+        "output": "ignored",
+        "to": 3
+      },
+      {
+        "action": "remote_change",
+        "from": 3,
+        "output": "deferred",
+        "to": 3
+      },
+      {
+        "action": "resolve_local",
+        "from": 3,
+        "output": "ignored",
+        "to": 3
+      },
+      {
+        "action": "resolve_remote",
+        "from": 3,
+        "output": "ignored",
+        "to": 3
+      },
+      {
+        "action": "success",
+        "from": 3,
+        "output": "ignored",
+        "to": 3
+      },
+      {
+        "action": "sync",
+        "from": 3,
+        "output": "deferred",
+        "to": 3
+      },
+      {
+        "action": "close",
+        "from": 4,
+        "output": "pending",
+        "to": 8
+      },
+      {
+        "action": "connect",
+        "from": 4,
+        "output": "ignored",
+        "to": 4
+      },
+      {
+        "action": "disconnect",
+        "from": 4,
+        "output": "offline",
+        "to": 8
+      },
+      {
+        "action": "edit",
+        "from": 4,
+        "output": "edited",
+        "to": 4
+      },
+      {
+        "action": "failure",
+        "from": 4,
+        "output": "ignored",
+        "to": 4
+      },
+      {
+        "action": "remote_change",
+        "from": 4,
+        "output": "conflict",
+        "to": 6
+      },
+      {
+        "action": "resolve_local",
+        "from": 4,
+        "output": "ignored",
+        "to": 4
+      },
+      {
+        "action": "resolve_remote",
+        "from": 4,
+        "output": "ignored",
+        "to": 4
+      },
+      {
+        "action": "success",
+        "from": 4,
+        "output": "ignored",
+        "to": 4
+      },
+      {
+        "action": "sync",
+        "from": 4,
+        "output": "uploading",
+        "to": 9
+      },
+      {
+        "action": "close",
+        "from": 5,
+        "output": "closed",
+        "to": 1
+      },
+      {
+        "action": "connect",
+        "from": 5,
+        "output": "ignored",
+        "to": 5
+      },
+      {
+        "action": "disconnect",
+        "from": 5,
+        "output": "offline",
+        "to": 3
+      },
+      {
+        "action": "edit",
+        "from": 5,
+        "output": "edited",
+        "to": 6
+      },
+      {
+        "action": "failure",
+        "from": 5,
+        "output": "retry",
+        "to": 7
+      },
+      {
+        "action": "remote_change",
+        "from": 5,
+        "output": "conflict",
+        "to": 6
+      },
+      {
+        "action": "resolve_local",
+        "from": 5,
+        "output": "ignored",
+        "to": 5
+      },
+      {
+        "action": "resolve_remote",
+        "from": 5,
+        "output": "ignored",
+        "to": 5
+      },
+      {
+        "action": "success",
+        "from": 5,
+        "output": "completed",
+        "to": 2
+      },
+      {
+        "action": "sync",
+        "from": 5,
+        "output": "ignored",
+        "to": 5
+      },
+      {
+        "action": "close",
+        "from": 6,
+        "output": "closed",
+        "to": 1
+      },
+      {
+        "action": "connect",
+        "from": 6,
+        "output": "ignored",
+        "to": 6
+      },
+      {
+        "action": "disconnect",
+        "from": 6,
+        "output": "offline",
+        "to": 8
+      },
+      {
+        "action": "edit",
+        "from": 6,
+        "output": "ignored",
+        "to": 6
+      },
+      {
+        "action": "failure",
+        "from": 6,
+        "output": "ignored",
+        "to": 6
+      },
+      {
+        "action": "remote_change",
+        "from": 6,
+        "output": "ignored",
+        "to": 6
+      },
+      {
+        "action": "resolve_local",
+        "from": 6,
+        "output": "resolved",
+        "to": 4
+      },
+      {
+        "action": "resolve_remote",
+        "from": 6,
+        "output": "resolved",
+        "to": 5
+      },
+      {
+        "action": "success",
+        "from": 6,
+        "output": "ignored",
+        "to": 6
+      },
+      {
+        "action": "sync",
+        "from": 6,
+        "output": "ignored",
+        "to": 6
+      },
+      {
+        "action": "close",
+        "from": 7,
+        "output": "closed",
+        "to": 1
+      },
+      {
+        "action": "connect",
+        "from": 7,
+        "output": "connected",
+        "to": 2
+      },
+      {
+        "action": "disconnect",
+        "from": 7,
+        "output": "offline",
+        "to": 3
+      },
+      {
+        "action": "edit",
+        "from": 7,
+        "output": "ignored",
+        "to": 7
+      },
+      {
+        "action": "failure",
+        "from": 7,
+        "output": "ignored",
+        "to": 7
+      },
+      {
+        "action": "remote_change",
+        "from": 7,
+        "output": "ignored",
+        "to": 7
+      },
+      {
+        "action": "resolve_local",
+        "from": 7,
+        "output": "ignored",
+        "to": 7
+      },
+      {
+        "action": "resolve_remote",
+        "from": 7,
+        "output": "ignored",
+        "to": 7
+      },
+      {
+        "action": "success",
+        "from": 7,
+        "output": "ignored",
+        "to": 7
+      },
+      {
+        "action": "sync",
+        "from": 7,
+        "output": "retrying",
+        "to": 5
+      },
+      {
+        "action": "close",
+        "from": 8,
+        "output": "closed",
+        "to": 1
+      },
+      {
+        "action": "connect",
+        "from": 8,
+        "output": "connected",
+        "to": 4
+      },
+      {
+        "action": "disconnect",
+        "from": 8,
+        "output": "offline",
+        "to": 8
+      },
+      {
+        "action": "edit",
+        "from": 8,
+        "output": "edited",
+        "to": 8
+      },
+      {
+        "action": "failure",
+        "from": 8,
+        "output": "ignored",
+        "to": 8
+      },
+      {
+        "action": "remote_change",
+        "from": 8,
+        "output": "deferred",
+        "to": 8
+      },
+      {
+        "action": "resolve_local",
+        "from": 8,
+        "output": "ignored",
+        "to": 8
+      },
+      {
+        "action": "resolve_remote",
+        "from": 8,
+        "output": "ignored",
+        "to": 8
+      },
+      {
+        "action": "success",
+        "from": 8,
+        "output": "ignored",
+        "to": 8
+      },
+      {
+        "action": "sync",
+        "from": 8,
+        "output": "deferred",
+        "to": 8
+      },
+      {
+        "action": "close",
+        "from": 9,
+        "output": "closed",
+        "to": 1
+      },
+      {
+        "action": "connect",
+        "from": 9,
+        "output": "ignored",
+        "to": 9
+      },
+      {
+        "action": "disconnect",
+        "from": 9,
+        "output": "offline",
+        "to": 8
+      },
+      {
+        "action": "edit",
+        "from": 9,
+        "output": "edited",
+        "to": 4
+      },
+      {
+        "action": "failure",
+        "from": 9,
+        "output": "retry",
+        "to": 10
+      },
+      {
+        "action": "remote_change",
+        "from": 9,
+        "output": "conflict",
+        "to": 6
+      },
+      {
+        "action": "resolve_local",
+        "from": 9,
+        "output": "ignored",
+        "to": 9
+      },
+      {
+        "action": "resolve_remote",
+        "from": 9,
+        "output": "ignored",
+        "to": 9
+      },
+      {
+        "action": "success",
+        "from": 9,
+        "output": "completed",
+        "to": 2
+      },
+      {
+        "action": "sync",
+        "from": 9,
+        "output": "ignored",
+        "to": 9
+      },
+      {
+        "action": "close",
+        "from": 10,
+        "output": "closed",
+        "to": 1
+      },
+      {
+        "action": "connect",
+        "from": 10,
+        "output": "connected",
+        "to": 4
+      },
+      {
+        "action": "disconnect",
+        "from": 10,
+        "output": "offline",
+        "to": 8
+      },
+      {
+        "action": "edit",
+        "from": 10,
+        "output": "ignored",
+        "to": 10
+      },
+      {
+        "action": "failure",
+        "from": 10,
+        "output": "ignored",
+        "to": 10
+      },
+      {
+        "action": "remote_change",
+        "from": 10,
+        "output": "ignored",
+        "to": 10
+      },
+      {
+        "action": "resolve_local",
+        "from": 10,
+        "output": "ignored",
+        "to": 10
+      },
+      {
+        "action": "resolve_remote",
+        "from": 10,
+        "output": "ignored",
+        "to": 10
+      },
+      {
+        "action": "success",
+        "from": 10,
+        "output": "ignored",
+        "to": 10
+      },
+      {
+        "action": "sync",
+        "from": 10,
+        "output": "retrying",
+        "to": 9
+      }
+    ]
+  },
+  "counterexamples": [
+    {
+      "actions": [
+        "edit",
+        "connect",
+        "sync"
+      ],
+      "candidate": [
+        "edited",
+        "connected",
+        "nothing"
+      ],
+      "source": [
+        "edited",
+        "connected",
+        "uploading"
+      ]
+    }
+  ],
+  "originalTopologySuppliedToLearner": false,
+  "unboundedEquivalenceProven": false,
+  "externalEffectsAuthorized": false,
+  "independentCasesCount": 125,
+  "independentCasesCanonicalSha256": "1c2c22855f0e17b93f667069457a1a75659c527ac5a438240395d0dd16531b61",
+  "completeActualAssessmentSha256": "ec4e86aadbf3d9108ead04020e0a2b77f9a42b44c12a26c9d9e70d8315369e56",
+  "reproduceIndependentCases": "tests/active_automaton_actual/verify.py"
+}

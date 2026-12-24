@@ -4,26 +4,39 @@
 use super::{digest,source_projection};
 use serde_json::{json,Value};use std::collections::BTreeSet;
 #[derive(Clone,Debug)]
-struct Token{word:String,start:usize,end:usize,quoted:Option<String>}
+struct Token{word:String,start:usize,end:usize,quoted:Option<String>,structured_literal:Option<Value>}
 fn tokens(text:&str)->Vec<Token>{
  let mut out=vec![];let mut iter=text.char_indices().peekable();
- let word_char=|c:char|c.is_alphanumeric()||matches!(c,'_'|'.'|'-');
+ let word_char=|c:char|c.is_alphanumeric()||matches!(c,'_'|'.'|'-'|'$');
  while let Some((i,c))=iter.next(){
+  // Explicit JSON examples are one typed objective atom. Parse exact
+  // balanced original literal bytes, including nested objects/arrays and
+  // escaped string content, rather than flattening them into unrelated
+  // words or inventing object fields from the user prose.
+  if matches!(c,'{'|'['){
+   let mut stack=vec![if c=='{'{'}'}else{']'}];let mut end=i+c.len_utf8();let mut quoted=false;let mut escaped=false;let mut valid=true;
+   while let Some((j,x))=iter.next(){end=j+x.len_utf8();
+    if quoted{if escaped{escaped=false;}else if x=='\\'{escaped=true;}else if x=='"'{quoted=false;}continue;}
+    match x{'"'=>quoted=true,'{' => stack.push('}'),'['=>stack.push(']'),'}'|']'=>{if stack.pop()!=Some(x){valid=false;break;}if stack.is_empty(){break;}},_=>{}}
+   }
+   let structured_literal=if valid&&stack.is_empty()&&!quoted{serde_json::from_str::<Value>(&text[i..end]).ok().filter(|v|v.is_object()||v.is_array())}else{None};
+   out.push(Token{word:if structured_literal.is_some(){"$structured-literal".into()}else{"$unqualified-structured-literal".into()},start:i,end,quoted:None,structured_literal});continue;
+  }
   if c=='"'||c=='\''&&!text[..i].chars().next_back().is_some_and(char::is_alphanumeric){
    let mut end=i+c.len_utf8();let mut escaped=false;let mut closed=false;
    while let Some((j,x))=iter.next(){end=j+x.len_utf8();if escaped{escaped=false;continue;}if x=='\\'{escaped=true;continue;}if x==c{closed=true;break;}}
    let value=if closed&&c=='"'{serde_json::from_str::<String>(&text[i..end]).ok()}else if closed{Some(text[i+1..end-1].replace("\\'","'").replace("\\\\","\\"))}else{None};
-   out.push(Token{word:"$quoted-literal".into(),start:i,end,quoted:value});continue;
+   out.push(Token{word:"$quoted-literal".into(),start:i,end,quoted:value,structured_literal:None});continue;
   }
   if !word_char(c){continue;}
   let mut end=i+c.len_utf8();
   while let Some(&(j,x))=iter.peek(){if !word_char(x){break;}iter.next();end=j+x.len_utf8();}
   end=text[i..end].trim_end_matches('.').len()+i;
-  if end>i{out.push(Token{word:text[i..end].to_lowercase(),start:i,end,quoted:None});}
+  if end>i{out.push(Token{word:text[i..end].to_lowercase(),start:i,end,quoted:None,structured_literal:None});}
  }
  out
 }
-fn literal(t:&Token)->Option<Value>{if let Some(value)=&t.quoted{return Some(json!(value));}match t.word.as_str(){"true"=>Some(json!(true)),"false"=>Some(json!(false)),"null"=>Some(Value::Null),"zero"=>Some(json!(0)),"one"=>Some(json!(1)),_=>t.word.parse::<i64>().ok().map(|n|json!(n))}}
+fn literal(t:&Token)->Option<Value>{if let Some(value)=&t.structured_literal{return Some(value.clone());}if let Some(value)=&t.quoted{return Some(json!(value));}match t.word.as_str(){"true"=>Some(json!(true)),"false"=>Some(json!(false)),"null"=>Some(Value::Null),"zero"=>Some(json!(0)),"one"=>Some(json!(1)),_=>t.word.parse::<i64>().ok().map(|n|json!(n))}}
 fn paths(shape:&Value,prefix:&mut Vec<String>,out:&mut Vec<(Vec<String>,Value)>){
  if shape["kind"]=="record"{if let Some(fields)=shape["fields"].as_object(){for(name,ty)in fields{prefix.push(name.clone());if ty["kind"]=="record"&&source_projection::record_field_optional(shape,name){out.push((prefix.clone(),ty.clone()));}paths(ty,prefix,out);prefix.pop();}}}
  else{out.push((prefix.clone(),shape.clone()));}
@@ -89,12 +102,13 @@ fn parse_condition(words:&[Token],a:usize,b:usize,projection:&Value)->Option<Val
  if found.len()==1{found.pop()}else{None}
 }
 fn clause_spans(objective:&str)->Vec<(usize,usize)>{
- let mut spans=vec![];let mut start=0;let mut quote=None;let mut escaped=false;
+ let mut spans=vec![];let mut start=0;let mut quote=None;let mut escaped=false;let mut brackets=0usize;
  for(i,c)in objective.char_indices(){
   let end=i+c.len_utf8();
   if let Some(q)=quote{if escaped{escaped=false;continue;}if c=='\\'{escaped=true;continue;}if c==q{quote=None;}continue;}
   if c=='"'||c=='\''&&!objective[..i].chars().next_back().is_some_and(char::is_alphanumeric){quote=Some(c);continue;}
-  if matches!(c,';'|'\n')||c=='.'&&objective[end..].chars().next().is_none_or(char::is_whitespace){
+  if matches!(c,'{'|'['){brackets=brackets.saturating_add(1);continue;}if matches!(c,'}'|']'){brackets=brackets.saturating_sub(1);continue;}
+  if brackets==0&&(matches!(c,';'|'\n')||c=='.'&&objective[end..].chars().next().is_none_or(char::is_whitespace)){
    if start<i{spans.push((start,i));}start=end;
   }
  }
@@ -136,7 +150,12 @@ fn inferred_role(role:&[Token],entry:&Value)->Option<Value>{
  Some(json!({"sourceRoleTokens":tokens,"objectiveRoleTokens":words,"matchedTokens":overlap,"roleTokenCount":words.len(),"confirmedMeaningEstablished":false}))
 }
 fn source_scope(w:&[Token],symbol:&str,entry:&Value,original:&str)->Option<SourceScope>{
- let direct=w.iter().position(|t|t.word==symbol);
+ // A spelling inside a condition or descriptive role phrase is not
+ // automatically an explicit entry selector. Only its role-boundary
+ // occurrence immediately preceding the modal/result verb qualifies.
+ let direct=w.iter().enumerate().find_map(|(i,t)|{
+  (t.word==symbol&&w.get(i+1).is_some_and(|next|matches!(next.word.as_str(),"must"|"should"|"shall"|"return"|"returns"|"reject"|"rejects"|"raise"|"raises"|"behave"))).then_some(i)
+ });
  let Some(condition_word)=w.iter().position(|t|matches!(t.word.as_str(),"when"|"if"|"unless"))else{
   let (at,native_role)=if let Some(at)=direct{
    if at!=0&&!w[..at].iter().all(|t|matches!(t.word.as_str(),"the"|"function"|"method")){return None;}

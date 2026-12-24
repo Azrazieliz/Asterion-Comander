@@ -2911,6 +2911,15 @@ public final class ControlCognitionActivity extends Activity {
         JSONArray protocol=ControlCognitivePresentation.protocolProjectFiles(result);if(protocol!=null)return protocol;
         if("asterion.control.interaction-result/1".equals(result.opt("schema"))&&"answered".equals(result.opt("state"))){
             JSONObject answers=result.optJSONObject("answers"),meaning=result.optJSONObject("meaning");
+            if(answers!=null&&meaning!=null&&"hybrid-workflow-executed".equals(answers.opt("status"))&&"owner-source-hybrid-workflow/1".equals(meaning.opt("composition"))&&"invoke".equals(meaning.opt("act"))&&Boolean.FALSE.equals(answers.opt("publicationAuthorized"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))){
+                JSONObject plan=result.optJSONObject("plan"),execution=answers.optJSONObject("execution"),candidate=answers.optJSONObject("candidate");
+                if(plan==null||execution==null||candidate==null||!"completed".equals(execution.opt("state"))||!plan.optString("request_id").equals(execution.optString("requestId"))||!answers.optString("workflowDigest").equals(execution.optString("workflowDigest"))||!meaning.optString("utteranceSource").equals(candidate.optString("sourceRoot")))return null;
+                try{
+                    JSONObject outputs=execution.getJSONObject("outputs"),copy=new JSONObject(candidate.toString());copy.remove("sourceRoot");String exact=ControlCognitiveTasks.requestSha256(copy);boolean matched=false;
+                    for(java.util.Iterator<String> it=outputs.keys();it.hasNext();){JSONObject actual=outputs.optJSONObject(it.next());if(actual!=null&&"asterion.control.source-evidence-document/1".equals(actual.opt("schema"))&&exact.equals(ControlCognitiveTasks.requestSha256(actual))){if(matched)return null;matched=true;}}
+                    return matched?generatedSystemFiles(candidate):null;
+                }catch(Exception invalid){return null;}
+            }
             if(answers==null||meaning==null||!java.util.Set.of("original-native-source-constructed","original-native-document-created").contains(answers.optString("status"))||
                 !java.util.Set.of("construct-original-native-mechanism","construct-original-native-document").contains(meaning.optString("act"))||!Boolean.FALSE.equals(answers.opt("publicationAuthorized"))||
                 !Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized")))return null;

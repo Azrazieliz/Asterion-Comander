@@ -1,0 +1,72 @@
+{
+  "schema": "asterion.control.actual-native-rust-own-source-diagnosis/1",
+  "originalSourcePath": "native/control-intelligence/src/cognition/induction.rs",
+  "originalSourceSha256": "6c8306b09ddccce4b2e89e8409e987073d5453de42285ebf42e615e01da22b57",
+  "actualOriginalRustSourceSubsetFileCount": 57,
+  "originalNaturalObjective": "When wanted is \"any\", the induction compatible decision must return true. When actual is \"any\", the induction compatible decision must return true. When wanted is \"number\" and actual is \"integer\", the induction compatible decision must return true. When wanted is \"integer\" and actual is \"number\", the induction compatible decision must return false. When wanted is \"string\" and actual is \"boolean\", the induction compatible decision must return false. When wanted is equal to actual, the induction compatible decision must return true.",
+  "nativeNoSuppliedEntryPoints": true,
+  "nativeDiscoveredActualOriginalFunction": {
+    "diagnosticExceptionalContracts": true,
+    "discoveredSourceRoleTokens": [
+      "cognition",
+      "compatible",
+      "control",
+      "induction",
+      "intelligence",
+      "native",
+      "rs",
+      "src"
+    ],
+    "language": "rust",
+    "path": "native/control-intelligence/src/cognition/induction.rs",
+    "symbol": "compatible"
+  },
+  "objectiveCoveredCases": 6,
+  "objectiveContradictions": 0,
+  "actualOriginalSourceFunctionCompiledByIndependentRustc": true,
+  "nativeGeneratedActualCompiledHostComparedCases": [
+    {
+      "nativeGeneratedInput": {
+        "actual": "",
+        "wanted": ""
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "actual": "",
+        "wanted": "any"
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "actual": "any",
+        "wanted": ""
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "actual": "integer",
+        "wanted": "number"
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "actual": "number",
+        "wanted": "integer"
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "actual": "boolean",
+        "wanted": "string"
+      },
+      "independentCompiledOriginalHostOutcome": false
+    }
+  ],
+  "scope": "Actual original Control induction compatibility function, not a surrogate; native no-entry diagnosis of typed Rust source subset; independent exact original source rustc execution. No entire repository proof."
+}

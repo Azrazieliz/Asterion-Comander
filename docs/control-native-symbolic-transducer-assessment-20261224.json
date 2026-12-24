@@ -1,0 +1,1435 @@
+{
+  "originalObjective": "Infer the original executable transaction-register update algorithm from actual observable dynamic source traces, then independently implement it.",
+  "originalPythonSourceSha256": "847146cd41809f955b13782f2102974f8741398ea1192e46686fa6a7a933fe4e",
+  "actualOriginalSourceImportedByNativeCompiler": true,
+  "actualInferredDynamicRegisterUpdates": 40,
+  "actualDistinctActionBranches": 5,
+  "actualSourceBehaviorQueries": 30,
+  "actualNativeGeneratedHoldoutTraces": 16,
+  "actualCounterexampleRefinements": 0,
+  "actualExternallyGeneratedIndependentLongTraces": 100,
+  "actualTotalIndependentTransitionSteps": 4952,
+  "actualGeneratedPythonAndJavaCompiledAndExecuted": true,
+  "actualUnobservedActionRejected": true,
+  "inferredRegisterUpdates": [
+    {
+      "action": "credit",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4262,
+      "expression": {
+        "op": "const",
+        "value": true
+      },
+      "expressionCost": 1,
+      "observedTransitions": 32,
+      "register": "last_ok"
+    },
+    {
+      "action": "credit",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4262,
+      "expression": {
+        "args": [
+          {
+            "op": "get",
+            "path": "/accepted",
+            "value": {
+              "name": "prior",
+              "op": "var"
+            }
+          },
+          {
+            "op": "const",
+            "value": -1
+          }
+        ],
+        "op": "integer",
+        "operator": "sub"
+      },
+      "expressionCost": 3,
+      "observedTransitions": 32,
+      "register": "accepted"
+    },
+    {
+      "action": "credit",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4262,
+      "expression": {
+        "args": [
+          {
+            "op": "get",
+            "path": "/balance",
+            "value": {
+              "name": "prior",
+              "op": "var"
+            }
+          },
+          {
+            "op": "get",
+            "path": "/amount",
+            "value": {
+              "name": "event",
+              "op": "var"
+            }
+          }
+        ],
+        "op": "integer",
+        "operator": "add"
+      },
+      "expressionCost": 3,
+      "observedTransitions": 32,
+      "register": "balance"
+    },
+    {
+      "action": "credit",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4262,
+      "expression": {
+        "op": "get",
+        "path": "/floor",
+        "value": {
+          "name": "prior",
+          "op": "var"
+        }
+      },
+      "expressionCost": 1,
+      "observedTransitions": 32,
+      "register": "floor"
+    },
+    {
+      "action": "credit",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4262,
+      "expression": {
+        "condition": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/peak",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/balance",
+                  "value": {
+                    "name": "prior",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                }
+              ],
+              "op": "integer",
+              "operator": "add"
+            }
+          ],
+          "op": "compare",
+          "operator": "gt"
+        },
+        "else": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/balance",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "op": "get",
+              "path": "/amount",
+              "value": {
+                "name": "event",
+                "op": "var"
+              }
+            }
+          ],
+          "op": "integer",
+          "operator": "add"
+        },
+        "op": "if",
+        "then": {
+          "op": "get",
+          "path": "/peak",
+          "value": {
+            "name": "prior",
+            "op": "var"
+          }
+        }
+      },
+      "expressionCost": 10,
+      "observedTransitions": 32,
+      "register": "peak"
+    },
+    {
+      "action": "credit",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4262,
+      "expression": {
+        "op": "get",
+        "path": "/rejected",
+        "value": {
+          "name": "prior",
+          "op": "var"
+        }
+      },
+      "expressionCost": 1,
+      "observedTransitions": 32,
+      "register": "rejected"
+    },
+    {
+      "action": "credit",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4262,
+      "expression": {
+        "args": [
+          {
+            "op": "get",
+            "path": "/streak",
+            "value": {
+              "name": "prior",
+              "op": "var"
+            }
+          },
+          {
+            "op": "const",
+            "value": -1
+          }
+        ],
+        "op": "integer",
+        "operator": "sub"
+      },
+      "expressionCost": 3,
+      "observedTransitions": 32,
+      "register": "streak"
+    },
+    {
+      "action": "credit",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4262,
+      "expression": {
+        "args": [
+          {
+            "op": "get",
+            "path": "/version",
+            "value": {
+              "name": "prior",
+              "op": "var"
+            }
+          },
+          {
+            "op": "const",
+            "value": -1
+          }
+        ],
+        "op": "integer",
+        "operator": "sub"
+      },
+      "expressionCost": 3,
+      "observedTransitions": 32,
+      "register": "version"
+    },
+    {
+      "action": "debit",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4139,
+      "expression": {
+        "items": [
+          {
+            "args": [
+              {
+                "op": "get",
+                "path": "/balance",
+                "value": {
+                  "name": "prior",
+                  "op": "var"
+                }
+              },
+              {
+                "op": "get",
+                "path": "/amount",
+                "value": {
+                  "name": "event",
+                  "op": "var"
+                }
+              }
+            ],
+            "op": "compare",
+            "operator": "ge"
+          },
+          {
+            "args": [
+              {
+                "op": "get",
+                "path": "/amount",
+                "value": {
+                  "name": "event",
+                  "op": "var"
+                }
+              },
+              {
+                "op": "const",
+                "value": -1
+              }
+            ],
+            "op": "compare",
+            "operator": "gt"
+          }
+        ],
+        "op": "and"
+      },
+      "expressionCost": 7,
+      "observedTransitions": 43,
+      "register": "last_ok"
+    },
+    {
+      "action": "debit",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4139,
+      "expression": {
+        "condition": {
+          "items": [
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/balance",
+                  "value": {
+                    "name": "prior",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                }
+              ],
+              "op": "compare",
+              "operator": "ge"
+            },
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "const",
+                  "value": -1
+                }
+              ],
+              "op": "compare",
+              "operator": "gt"
+            }
+          ],
+          "op": "and"
+        },
+        "else": {
+          "op": "get",
+          "path": "/accepted",
+          "value": {
+            "name": "prior",
+            "op": "var"
+          }
+        },
+        "op": "if",
+        "then": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/accepted",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "op": "const",
+              "value": -1
+            }
+          ],
+          "op": "integer",
+          "operator": "sub"
+        }
+      },
+      "expressionCost": 12,
+      "observedTransitions": 43,
+      "register": "accepted"
+    },
+    {
+      "action": "debit",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4139,
+      "expression": {
+        "condition": {
+          "items": [
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/balance",
+                  "value": {
+                    "name": "prior",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                }
+              ],
+              "op": "compare",
+              "operator": "ge"
+            },
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "const",
+                  "value": -1
+                }
+              ],
+              "op": "compare",
+              "operator": "gt"
+            }
+          ],
+          "op": "and"
+        },
+        "else": {
+          "op": "get",
+          "path": "/balance",
+          "value": {
+            "name": "prior",
+            "op": "var"
+          }
+        },
+        "op": "if",
+        "then": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/balance",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "op": "get",
+              "path": "/amount",
+              "value": {
+                "name": "event",
+                "op": "var"
+              }
+            }
+          ],
+          "op": "integer",
+          "operator": "sub"
+        }
+      },
+      "expressionCost": 12,
+      "observedTransitions": 43,
+      "register": "balance"
+    },
+    {
+      "action": "debit",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4139,
+      "expression": {
+        "op": "get",
+        "path": "/floor",
+        "value": {
+          "name": "prior",
+          "op": "var"
+        }
+      },
+      "expressionCost": 1,
+      "observedTransitions": 43,
+      "register": "floor"
+    },
+    {
+      "action": "debit",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4139,
+      "expression": {
+        "op": "get",
+        "path": "/peak",
+        "value": {
+          "name": "prior",
+          "op": "var"
+        }
+      },
+      "expressionCost": 1,
+      "observedTransitions": 43,
+      "register": "peak"
+    },
+    {
+      "action": "debit",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4139,
+      "expression": {
+        "condition": {
+          "items": [
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/balance",
+                  "value": {
+                    "name": "prior",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                }
+              ],
+              "op": "compare",
+              "operator": "ge"
+            },
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "const",
+                  "value": -1
+                }
+              ],
+              "op": "compare",
+              "operator": "gt"
+            }
+          ],
+          "op": "and"
+        },
+        "else": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/rejected",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "op": "const",
+              "value": -1
+            }
+          ],
+          "op": "integer",
+          "operator": "sub"
+        },
+        "op": "if",
+        "then": {
+          "op": "get",
+          "path": "/rejected",
+          "value": {
+            "name": "prior",
+            "op": "var"
+          }
+        }
+      },
+      "expressionCost": 12,
+      "observedTransitions": 43,
+      "register": "rejected"
+    },
+    {
+      "action": "debit",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4139,
+      "expression": {
+        "condition": {
+          "items": [
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/balance",
+                  "value": {
+                    "name": "prior",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                }
+              ],
+              "op": "compare",
+              "operator": "ge"
+            },
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "const",
+                  "value": -1
+                }
+              ],
+              "op": "compare",
+              "operator": "gt"
+            }
+          ],
+          "op": "and"
+        },
+        "else": {
+          "op": "const",
+          "value": 0
+        },
+        "op": "if",
+        "then": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/streak",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "op": "const",
+              "value": -1
+            }
+          ],
+          "op": "integer",
+          "operator": "sub"
+        }
+      },
+      "expressionCost": 12,
+      "observedTransitions": 43,
+      "register": "streak"
+    },
+    {
+      "action": "debit",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4139,
+      "expression": {
+        "args": [
+          {
+            "op": "get",
+            "path": "/version",
+            "value": {
+              "name": "prior",
+              "op": "var"
+            }
+          },
+          {
+            "op": "const",
+            "value": -1
+          }
+        ],
+        "op": "integer",
+        "operator": "sub"
+      },
+      "expressionCost": 3,
+      "observedTransitions": 43,
+      "register": "version"
+    },
+    {
+      "action": "fee",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4204,
+      "expression": {
+        "op": "const",
+        "value": true
+      },
+      "expressionCost": 1,
+      "observedTransitions": 36,
+      "register": "last_ok"
+    },
+    {
+      "action": "fee",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4204,
+      "expression": {
+        "args": [
+          {
+            "op": "get",
+            "path": "/accepted",
+            "value": {
+              "name": "prior",
+              "op": "var"
+            }
+          },
+          {
+            "op": "const",
+            "value": -1
+          }
+        ],
+        "op": "integer",
+        "operator": "sub"
+      },
+      "expressionCost": 3,
+      "observedTransitions": 36,
+      "register": "accepted"
+    },
+    {
+      "action": "fee",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4204,
+      "expression": {
+        "args": [
+          {
+            "op": "get",
+            "path": "/balance",
+            "value": {
+              "name": "prior",
+              "op": "var"
+            }
+          },
+          {
+            "op": "get",
+            "path": "/amount",
+            "value": {
+              "name": "event",
+              "op": "var"
+            }
+          }
+        ],
+        "op": "integer",
+        "operator": "sub"
+      },
+      "expressionCost": 3,
+      "observedTransitions": 36,
+      "register": "balance"
+    },
+    {
+      "action": "fee",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4204,
+      "expression": {
+        "condition": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/floor",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/balance",
+                  "value": {
+                    "name": "prior",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                }
+              ],
+              "op": "integer",
+              "operator": "sub"
+            }
+          ],
+          "op": "compare",
+          "operator": "lt"
+        },
+        "else": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/balance",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "op": "get",
+              "path": "/amount",
+              "value": {
+                "name": "event",
+                "op": "var"
+              }
+            }
+          ],
+          "op": "integer",
+          "operator": "sub"
+        },
+        "op": "if",
+        "then": {
+          "op": "get",
+          "path": "/floor",
+          "value": {
+            "name": "prior",
+            "op": "var"
+          }
+        }
+      },
+      "expressionCost": 10,
+      "observedTransitions": 36,
+      "register": "floor"
+    },
+    {
+      "action": "fee",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4204,
+      "expression": {
+        "op": "get",
+        "path": "/peak",
+        "value": {
+          "name": "prior",
+          "op": "var"
+        }
+      },
+      "expressionCost": 1,
+      "observedTransitions": 36,
+      "register": "peak"
+    },
+    {
+      "action": "fee",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4204,
+      "expression": {
+        "op": "get",
+        "path": "/rejected",
+        "value": {
+          "name": "prior",
+          "op": "var"
+        }
+      },
+      "expressionCost": 1,
+      "observedTransitions": 36,
+      "register": "rejected"
+    },
+    {
+      "action": "fee",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4204,
+      "expression": {
+        "args": [
+          {
+            "op": "get",
+            "path": "/streak",
+            "value": {
+              "name": "prior",
+              "op": "var"
+            }
+          },
+          {
+            "op": "const",
+            "value": -1
+          }
+        ],
+        "op": "integer",
+        "operator": "sub"
+      },
+      "expressionCost": 3,
+      "observedTransitions": 36,
+      "register": "streak"
+    },
+    {
+      "action": "fee",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4204,
+      "expression": {
+        "args": [
+          {
+            "op": "get",
+            "path": "/version",
+            "value": {
+              "name": "prior",
+              "op": "var"
+            }
+          },
+          {
+            "op": "const",
+            "value": -1
+          }
+        ],
+        "op": "integer",
+        "operator": "sub"
+      },
+      "expressionCost": 3,
+      "observedTransitions": 36,
+      "register": "version"
+    },
+    {
+      "action": "limited",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4214,
+      "expression": {
+        "args": [
+          {
+            "op": "get",
+            "path": "/balance",
+            "value": {
+              "name": "prior",
+              "op": "var"
+            }
+          },
+          {
+            "args": [
+              {
+                "op": "get",
+                "path": "/limit",
+                "value": {
+                  "name": "event",
+                  "op": "var"
+                }
+              },
+              {
+                "op": "get",
+                "path": "/amount",
+                "value": {
+                  "name": "event",
+                  "op": "var"
+                }
+              }
+            ],
+            "op": "integer",
+            "operator": "sub"
+          }
+        ],
+        "op": "compare",
+        "operator": "le"
+      },
+      "expressionCost": 5,
+      "observedTransitions": 35,
+      "register": "last_ok"
+    },
+    {
+      "action": "limited",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4214,
+      "expression": {
+        "condition": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/balance",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/limit",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                }
+              ],
+              "op": "integer",
+              "operator": "sub"
+            }
+          ],
+          "op": "compare",
+          "operator": "le"
+        },
+        "else": {
+          "op": "get",
+          "path": "/accepted",
+          "value": {
+            "name": "prior",
+            "op": "var"
+          }
+        },
+        "op": "if",
+        "then": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/accepted",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "op": "const",
+              "value": -1
+            }
+          ],
+          "op": "integer",
+          "operator": "sub"
+        }
+      },
+      "expressionCost": 10,
+      "observedTransitions": 35,
+      "register": "accepted"
+    },
+    {
+      "action": "limited",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4214,
+      "expression": {
+        "condition": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/balance",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/limit",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                }
+              ],
+              "op": "integer",
+              "operator": "sub"
+            }
+          ],
+          "op": "compare",
+          "operator": "le"
+        },
+        "else": {
+          "op": "get",
+          "path": "/balance",
+          "value": {
+            "name": "prior",
+            "op": "var"
+          }
+        },
+        "op": "if",
+        "then": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/balance",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "op": "get",
+              "path": "/amount",
+              "value": {
+                "name": "event",
+                "op": "var"
+              }
+            }
+          ],
+          "op": "integer",
+          "operator": "add"
+        }
+      },
+      "expressionCost": 10,
+      "observedTransitions": 35,
+      "register": "balance"
+    },
+    {
+      "action": "limited",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4214,
+      "expression": {
+        "op": "get",
+        "path": "/floor",
+        "value": {
+          "name": "prior",
+          "op": "var"
+        }
+      },
+      "expressionCost": 1,
+      "observedTransitions": 35,
+      "register": "floor"
+    },
+    {
+      "action": "limited",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4214,
+      "expression": {
+        "op": "get",
+        "path": "/peak",
+        "value": {
+          "name": "prior",
+          "op": "var"
+        }
+      },
+      "expressionCost": 1,
+      "observedTransitions": 35,
+      "register": "peak"
+    },
+    {
+      "action": "limited",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4214,
+      "expression": {
+        "condition": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/balance",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/limit",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                }
+              ],
+              "op": "integer",
+              "operator": "sub"
+            }
+          ],
+          "op": "compare",
+          "operator": "le"
+        },
+        "else": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/rejected",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "op": "const",
+              "value": -1
+            }
+          ],
+          "op": "integer",
+          "operator": "sub"
+        },
+        "op": "if",
+        "then": {
+          "op": "get",
+          "path": "/rejected",
+          "value": {
+            "name": "prior",
+            "op": "var"
+          }
+        }
+      },
+      "expressionCost": 10,
+      "observedTransitions": 35,
+      "register": "rejected"
+    },
+    {
+      "action": "limited",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4214,
+      "expression": {
+        "condition": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/balance",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "args": [
+                {
+                  "op": "get",
+                  "path": "/limit",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                },
+                {
+                  "op": "get",
+                  "path": "/amount",
+                  "value": {
+                    "name": "event",
+                    "op": "var"
+                  }
+                }
+              ],
+              "op": "integer",
+              "operator": "sub"
+            }
+          ],
+          "op": "compare",
+          "operator": "le"
+        },
+        "else": {
+          "op": "const",
+          "value": 0
+        },
+        "op": "if",
+        "then": {
+          "args": [
+            {
+              "op": "get",
+              "path": "/streak",
+              "value": {
+                "name": "prior",
+                "op": "var"
+              }
+            },
+            {
+              "op": "const",
+              "value": -1
+            }
+          ],
+          "op": "integer",
+          "operator": "sub"
+        }
+      },
+      "expressionCost": 10,
+      "observedTransitions": 35,
+      "register": "streak"
+    },
+    {
+      "action": "limited",
+      "enumeratedPredicates": 2201,
+      "enumeratedTerms": 4214,
+      "expression": {
+        "args": [
+          {
+            "op": "get",
+            "path": "/version",
+            "value": {
+              "name": "prior",
+              "op": "var"
+            }
+          },
+          {
+            "op": "const",
+            "value": -1
+          }
+        ],
+        "op": "integer",
+        "operator": "sub"
+      },
+      "expressionCost": 3,
+      "observedTransitions": 35,
+      "register": "version"
+    },
+    {
+      "action": "reset",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4225,
+      "expression": {
+        "op": "const",
+        "value": true
+      },
+      "expressionCost": 1,
+      "observedTransitions": 36,
+      "register": "last_ok"
+    },
+    {
+      "action": "reset",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4225,
+      "expression": {
+        "op": "const",
+        "value": 0
+      },
+      "expressionCost": 1,
+      "observedTransitions": 36,
+      "register": "accepted"
+    },
+    {
+      "action": "reset",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4225,
+      "expression": {
+        "op": "get",
+        "path": "/amount",
+        "value": {
+          "name": "event",
+          "op": "var"
+        }
+      },
+      "expressionCost": 1,
+      "observedTransitions": 36,
+      "register": "balance"
+    },
+    {
+      "action": "reset",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4225,
+      "expression": {
+        "op": "get",
+        "path": "/amount",
+        "value": {
+          "name": "event",
+          "op": "var"
+        }
+      },
+      "expressionCost": 1,
+      "observedTransitions": 36,
+      "register": "floor"
+    },
+    {
+      "action": "reset",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4225,
+      "expression": {
+        "op": "get",
+        "path": "/amount",
+        "value": {
+          "name": "event",
+          "op": "var"
+        }
+      },
+      "expressionCost": 1,
+      "observedTransitions": 36,
+      "register": "peak"
+    },
+    {
+      "action": "reset",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4225,
+      "expression": {
+        "op": "const",
+        "value": 0
+      },
+      "expressionCost": 1,
+      "observedTransitions": 36,
+      "register": "rejected"
+    },
+    {
+      "action": "reset",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4225,
+      "expression": {
+        "op": "const",
+        "value": 0
+      },
+      "expressionCost": 1,
+      "observedTransitions": 36,
+      "register": "streak"
+    },
+    {
+      "action": "reset",
+      "enumeratedPredicates": 2200,
+      "enumeratedTerms": 4225,
+      "expression": {
+        "args": [
+          {
+            "op": "get",
+            "path": "/version",
+            "value": {
+              "name": "prior",
+              "op": "var"
+            }
+          },
+          {
+            "op": "const",
+            "value": -1
+          }
+        ],
+        "op": "integer",
+        "operator": "sub"
+      },
+      "expressionCost": 3,
+      "observedTransitions": 36,
+      "register": "version"
+    }
+  ],
+  "unboundedEquivalenceProven": false,
+  "externalEffectsAuthorized": false,
+  "independentCasesCount": 100,
+  "independentCasesCanonicalSha256": "1e10c99ded668e7476c7398dcfa8dd9497f7b6d0f706c8c9ecd506766e97ff09",
+  "completeActualAssessmentSha256": "56c52f64d3a5c75585650e9761392b5a5c3179185553bd9cf179ddaaff391eb1",
+  "reproduceIndependentCases": "tests/symbolic_transducer_actual/verify.py"
+}

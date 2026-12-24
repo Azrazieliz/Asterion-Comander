@@ -1,0 +1,427 @@
+{
+  "schema": "asterion.control.actual-native-rust-recursive-acquisition-source-diagnosis/1",
+  "originalSourcePath": "native/control-intelligence/src/cognition/acquisition.rs",
+  "originalSourceSha256": "680437c88361b2f29faba0d4e394d4bd0c3b9c63db6f214e59bae7d9f8b23bc3",
+  "actualOriginalRustSourceSubsetFileCount": 58,
+  "originalNaturalObjective": "When value is {\"op\":\"const\",\"nested\":{\"$hole\":\"x\",\"bind\":{\"local\":\"integer\"}}}, the acquisition binds scope decision must return false. When value is {\"$hole\":\"x\",\"bind\":{\"local\":\"integer\"}}, the acquisition binds scope decision must return true. When value is {\"$hole\":\"x\",\"bind\":{}}, the acquisition binds scope decision must return false. When value is {\"a\":[{\"$hole\":\"x\",\"bind\":{\"local\":\"integer\"}}]}, the acquisition binds scope decision must return true. When value is {\"op\":\"match\",\"pattern\":{\"$hole\":\"x\",\"bind\":{\"local\":\"integer\"}}}, the acquisition binds scope decision must return false. When value is {\"op\":\"match\",\"body\":{\"$hole\":\"x\",\"bind\":{\"local\":\"integer\"}}}, the acquisition binds scope decision must return true. When value is [{\"op\":\"const\",\"body\":{\"$hole\":\"x\",\"bind\":{\"local\":\"integer\"}}},{\"other\":null}], the acquisition binds scope decision must return false. When value is \"plain\", the acquisition binds scope decision must return false.",
+  "nativeNoSuppliedEntryPoints": true,
+  "nativeDiscoveredActualOriginalFunction": {
+    "diagnosticExceptionalContracts": true,
+    "discoveredSourceRoleTokens": [
+      "acquisition",
+      "binds",
+      "cognition",
+      "control",
+      "intelligence",
+      "native",
+      "rs",
+      "scope",
+      "src"
+    ],
+    "language": "rust",
+    "path": "native/control-intelligence/src/cognition/acquisition.rs",
+    "symbol": "binds_scope"
+  },
+  "objectiveCoveredCases": 8,
+  "objectiveContradictions": 0,
+  "nativeGeneratedActualCompiledHostComparedCases": [
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "nested": {
+            "$hole": "x",
+            "bind": {
+              "local": "integer"
+            }
+          },
+          "op": "const"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "x",
+          "bind": {
+            "local": "integer"
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "$hole": "x",
+          "bind": {}
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "a": [
+            {
+              "$hole": "x",
+              "bind": {
+                "local": "integer"
+              }
+            }
+          ]
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "op": "match",
+          "pattern": {
+            "$hole": "x",
+            "bind": {
+              "local": "integer"
+            }
+          }
+        }
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": {
+          "body": {
+            "$hole": "x",
+            "bind": {
+              "local": "integer"
+            }
+          },
+          "op": "match"
+        }
+      },
+      "independentCompiledOriginalHostOutcome": true
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": [
+          {
+            "body": {
+              "$hole": "x",
+              "bind": {
+                "local": "integer"
+              }
+            },
+            "op": "const"
+          },
+          {
+            "other": null
+          }
+        ]
+      },
+      "independentCompiledOriginalHostOutcome": false
+    },
+    {
+      "nativeGeneratedInput": {
+        "value": "plain"
+      },
+      "independentCompiledOriginalHostOutcome": false
+    }
+  ],
+  "actualIndependentOriginalRustcHostCases": [
+    {
+      "independentlyAuthoredInput": null,
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": false,
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": true,
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": 0,
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": "x",
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": [],
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {},
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "$hole": null,
+        "bind": {
+          "x": false
+        }
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "$hole": "x",
+        "bind": []
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "$hole": "x",
+        "bind": null
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "$hole": "x",
+        "bind": {
+          "x": null
+        }
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "$hole": "x",
+        "other": {
+          "$hole": "x",
+          "bind": {
+            "local": "integer"
+          }
+        }
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "const",
+        "$hole": "x",
+        "bind": {
+          "x": "int"
+        }
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "match",
+        "pattern": {
+          "$hole": "x",
+          "bind": {
+            "local": "integer"
+          }
+        },
+        "body": false
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "match",
+        "pattern": {
+          "$hole": "x",
+          "bind": {
+            "local": "integer"
+          }
+        },
+        "other": {
+          "z": {
+            "$hole": "x",
+            "bind": {
+              "local": "integer"
+            }
+          }
+        }
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "nested": [
+          {
+            "one": {
+              "two": [
+                {
+                  "three": {
+                    "$hole": "x",
+                    "bind": {
+                      "local": "integer"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": [
+        null,
+        false,
+        {
+          "$hole": "x",
+          "bind": {
+            "local": "integer"
+          }
+        }
+      ],
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "k": [
+          {
+            "op": "const",
+            "child": {
+              "$hole": "x",
+              "bind": {
+                "local": "integer"
+              }
+            }
+          },
+          {
+            "nest": [
+              null,
+              {
+                "$hole": "x",
+                "bind": {
+                  "local": "integer"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "match",
+        "pattern": [
+          {
+            "$hole": "x",
+            "bind": {
+              "local": "integer"
+            }
+          }
+        ],
+        "ignored": []
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "ordinary",
+        "pattern": {
+          "$hole": "x",
+          "bind": {
+            "local": "integer"
+          }
+        }
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "const",
+        "body": [
+          {
+            "$hole": "x",
+            "bind": {
+              "local": "integer"
+            }
+          }
+        ]
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "not_a_hole": {
+          "binding": {}
+        }
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "$hole": "x"
+      },
+      "compiledOriginalHostOutcome": false,
+      "nativeOriginalOutcome": false
+    },
+    {
+      "independentlyAuthoredInput": {
+        "$hole": "x",
+        "bind": {
+          "nested": {}
+        }
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    },
+    {
+      "independentlyAuthoredInput": {
+        "op": "match",
+        "pattern": {
+          "$hole": "x",
+          "bind": {
+            "local": "integer"
+          }
+        },
+        "body": {
+          "op": "match",
+          "pattern": {
+            "$hole": "x",
+            "bind": {
+              "local": "integer"
+            }
+          },
+          "body": {
+            "$hole": "x",
+            "bind": {
+              "local": "integer"
+            }
+          }
+        }
+      },
+      "compiledOriginalHostOutcome": true,
+      "nativeOriginalOutcome": true
+    }
+  ],
+  "actualOriginalRustFunctionCompiledWithSerdeJson": true,
+  "scope": "Actual original Control recursive binding-scope analysis across nested JSON arrays/maps, explicit source early returns and finite iterator predicates. Independent compiled original source, not a complete native repository proof."
+}

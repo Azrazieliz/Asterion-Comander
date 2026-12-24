@@ -58,10 +58,15 @@ final class ControlHybridWorkflow {
         if(suspended)cursors.put(name,new JSONObject().put("workflowDigest",digest).put("requestId",requestId).put("sourceRoot",sourceRoot).put("checkpoint",state.getJSONObject("checkpoint")));else cursors.remove(name);
         JSONObject answers=new JSONObject().put("status",complete?"hybrid-workflow-executed":suspended?"hybrid-workflow-suspended":"hybrid-workflow-blocked").put("execution",state).put("workflowDigest",digest).put("externalEffectsAuthorized",false);
         if(complete){
-            JSONArray receipts=state.getJSONArray("receipts");String display=state.getJSONObject("outputs").toString();
-            if(display.length()>12000)display=display.substring(0,12000)+" … (complete receipt retained)";
+            JSONArray receipts=state.getJSONArray("receipts");JSONObject outputs=state.getJSONObject("outputs");String display;
+            JSONObject report=null;
+            for(java.util.Iterator<String> it=outputs.keys();it.hasNext();){JSONObject value=outputs.optJSONObject(it.next());if(value!=null&&"asterion.control.source-evidence-document/1".equals(value.opt("schema"))&&"native-document-created".equals(value.opt("state"))&&Boolean.TRUE.equals(value.opt("actualConventionalDocumentEncoded"))&&Boolean.FALSE.equals(value.opt("publicationAuthorized"))&&Boolean.FALSE.equals(value.opt("externalEffectsAuthorized"))){if(report!=null)throw new SecurityException("ambiguous_hybrid_document_candidate");report=value;}}
+            if(report!=null){
+                JSONObject candidate=new JSONObject(report.toString()).put("sourceRoot",plan.getString("originalSource"));answers.put("candidate",candidate).put("publicationAuthorized",false);
+                display="Created an editable Word document, Markdown report and visual evidence map from "+report.getJSONArray("sourceReceiptDigests").length()+" actual source observations. The exact artifacts are retained for review/export; nothing was published.";
+            }else{display=outputs.toString();if(display.length()>12000)display=display.substring(0,12000)+" … (complete receipt retained)";}
             return result.put("state","answered").put("phase","done").put("blocked",false).put("blockKind",JSONObject.NULL).put("blocker",JSONObject.NULL).put("objectiveComplete",true)
-                .put("answers",answers).put("answer","Executed hybrid workflow "+name+" through "+receipts.length()+" actual read/native nodes. Results: "+display);
+                .put("answers",answers).put("answer","Executed hybrid workflow "+name+" through "+receipts.length()+(report==null?" actual read/native nodes. Results: ":" actual read/document nodes. Results: ")+display);
         }
         String detail=suspended?"The workflow retained its exact cursor. Resume hybrid workflow "+name+" to continue.":"The workflow stopped before completion; actual partial receipts are retained.";
         return result.put("state","unresolved").put("phase","blocked").put("blocked",true).put("objectiveComplete",false).put("blockKind","hybrid-workflow-execution").put("blocker",new JSONObject().put("kind","hybrid-workflow-execution").put("detail",detail)).put("answers",answers).put("answer",detail);

@@ -401,10 +401,11 @@ impl Backend {
             "assert" => {
                 let condition = self.expr(&node["condition"], scope, depth + 1)?;
                 let value = self.expr(&node["value"], scope, depth + 1)?;
+                let code=match node.get("code"){None=>"required owned constraint",Some(v)=>v.as_str().ok_or("E_TYPE: Python owned predicate identifier")?};
                 format!(
                     "{}require({condition}, lambda: {value}, {})",
                     self.prefix,
-                    literal(&node["code"])?
+                    literal(&json!(code))?
                 )
             }
             "text.chars" => format!("list({})", self.expr(&node["value"], scope, depth + 1)?),

@@ -15,10 +15,15 @@ fn verified(receipt:&Value)->Result<Value,String>{
  serde_json::from_str(raw).map_err(|e|e.to_string())
 }
 fn visible_fields(record:&Value)->Vec<(String,String)>{
- let mut out=vec![];if let Some(row)=record.as_object(){for(k,v)in row{
-  if k.contains("token")||k.contains("secret")||k.contains("credential")||k=="definition"||k=="text"||k=="payloadJson"{continue;}
-  if let Some(s)=v.as_str(){if s.len()<=250{out.push((k.replace('_'," "),s.into()));}}else if v.is_number()||v.is_boolean(){out.push((k.replace('_'," "),v.to_string()));}
- }}out
+ fn visit(record:&Value,path:&str,depth:usize,out:&mut Vec<(String,String)>){
+  if depth>5||out.len()>=128{return;}if let Some(row)=record.as_object(){for(k,v)in row{
+   if out.len()>=128{break;}if k.contains("token")||k.contains("secret")||k.contains("credential")||k=="definition"||k=="text"||k=="payloadJson"{continue;}
+   let label=if path.is_empty(){k.replace('_'," ")}else{format!("{path}.{}",k.replace('_'," "))};
+   if let Some(s)=v.as_str(){if s.len()<=250{out.push((label,s.into()));}}else if v.is_number()||v.is_boolean(){out.push((label,v.to_string()));}
+   else if v.is_object(){visit(v,&label,depth+1,out);}
+  }}
+ }
+ let mut out=vec![];visit(record,"",0,&mut out);out
 }
 fn passages(row:&Value,objective:&BTreeSet<String>)->Vec<String>{
  let Some(text)=row["text"].as_str()else{return vec![];};

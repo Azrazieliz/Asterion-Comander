@@ -85,6 +85,18 @@ fn pin(q:&Value)->Result<String,String>{
 }
 fn suspended(s:&Value,b:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.source-autodiscovered-repair/1","state":"suspended","complete":false,"objectiveComplete":false,"checkpoint":{"state":s,"digest":digest("control.source.autodiscovered-repair.cursor",s)?},"progress":{"phase":s["phase"],"sourceCandidatesScanned":s["at"],"sourceCandidateCount":s["candidateCount"],"originalSourceUnitsScanned":s["fileAt"],"originalSourceUnitsTotal":s["sourceManifestEntries"]},"blocker":b,"ownerSuppliedEntryPoints":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn pair(value:&Value)->(u64,u64){(value[0].as_u64().unwrap_or(0),value[1].as_u64().unwrap_or(0))}
+/// A broad JSON declaration is not the same as its actual linked source
+/// result. When otherwise indistinguishable lexical/typed role candidates
+/// remain, prefer the one whose native original root result shape matches
+/// the explicit expected output shape. Do not prune an only/better lexical
+/// candidate merely because its current behavior may be the defect.
+fn linked_return_evidence(rule:&Value,actual:&str)->u64{
+ let body=&rule["contract"];let expected=if let Some(value)=body.get("expectedOutput"){super::analysis::scalar_type(value)}
+ else if let Some(expression)=body.get("expectedOutputExpression"){match expression["shape"]["kind"].as_str(){Some("record")=>"object".into(),Some("unsignedInteger")=>"integer".into(),Some(v)=>v.into(),None=>"any".into()}}
+ else{"any".into()};
+ if expected=="any"||expected=="union"||actual=="any"||actual=="unknown"{1}
+ else if super::analysis::compatible(&expected,actual){2}else{0}
+}
 fn best_contract_scores(s:&Value)->BTreeMap<String,(u64,u64)>{
  let mut best=BTreeMap::<String,(u64,u64)>::new();
  for record in s["evaluated"].as_array().into_iter().flatten(){for rule in record["contracts"].as_array().into_iter().flatten(){
@@ -102,7 +114,7 @@ fn prepare_bounds(s:&mut Value,objective:&str,diagnostic:bool)->Result<(),String
     priorities[row["entry"]["path"].as_str().unwrap_or("")].as_u64().unwrap_or(0))));
  Ok(())
 }
-fn discovery(s:&Value)->Value{json!({"sourceIndexDigest":s["indexDigest"],"indexedSourceUnits":s["indexedSourceUnits"],"sourceManifestEntries":s["sourceManifestEntries"],"unresolvedSourceUnits":s["unresolvedSourceUnits"],"retiredDeepIndexUnits":s["retiredDeepIndexUnits"],"compactDeclarationDiscovery":true,"globalCallGraphRetainedForDiscovery":s["sourceImpactInvestigation"].is_object(),"sourceImpactInvestigation":s["sourceImpactInvestigation"],"strictRoleDominancePreservesAllEqualOrBetterCandidates":true,"admittedTypedEntries":s["candidateCount"],"unadmittedFunctionDeclarations":s["unsupported"],"evaluatedEntryCandidates":s["evaluated"],"selectedEntries":s["selected"],"ambiguousSourceSpans":s["ambiguity"],"ownerSuppliedEntryPoints":false,"independentSourceEvaluationEstablished":false})}
+fn discovery(s:&Value)->Value{json!({"sourceIndexDigest":s["indexDigest"],"indexedSourceUnits":s["indexedSourceUnits"],"sourceManifestEntries":s["sourceManifestEntries"],"unresolvedSourceUnits":s["unresolvedSourceUnits"],"retiredDeepIndexUnits":s["retiredDeepIndexUnits"],"compactDeclarationDiscovery":true,"globalCallGraphRetainedForDiscovery":s["sourceImpactInvestigation"].is_object(),"sourceImpactInvestigation":s["sourceImpactInvestigation"],"strictRoleDominancePreservesAllEqualOrBetterCandidates":true,"admittedTypedEntries":s["candidateCount"],"unadmittedFunctionDeclarations":s["unsupported"],"evaluatedEntryCandidates":s["evaluated"],"selectedEntries":s["selected"],"ambiguousSourceSpans":s["ambiguity"],"linkedReturnShapeRoleTieBreaks":s["linkedReturnShapeRoleTieBreaks"],"ownerSuppliedEntryPoints":false,"independentSourceEvaluationEstablished":false})}
 fn finish(s:&Value,reason:&str)->Result<Value,String>{Ok(json!({"schema":"asterion.control.source-autodiscovered-repair/1","state":"source-entry-discovery-unresolved","complete":true,"objectiveComplete":false,"reason":reason,"entryDiscovery":discovery(s),"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let id=pin(q)?;let objective=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_SOURCE: original natural-language objective")?;
@@ -225,6 +237,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
 
           assessed["status"]=json!(if contracts.is_empty(){"no-explicit-typed-objective-binding"}else{"source-role-candidate"});
           assessed["contracts"]=json!(contracts);assessed["sourceClosureDigest"]=linked["closureDigest"].clone();
+          assessed["nativeLinkedRootResultType"]=json!(linked["semantics"]["nodes"].as_array().into_iter().flatten().find(|node|node["path"]=="/body").and_then(|node|node["resultType"].as_str()).unwrap_or("any"));
          }
          _=>assessed["status"]=json!("original-typed-projection-unavailable")
         }
@@ -240,22 +253,26 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
     if linked_this_quantum{return suspended(&s,Value::Null);}
     continue;
    }
-   let mut spans=BTreeMap::<String,Vec<(usize,(u64,u64))>>::new();
+   let mut spans=BTreeMap::<String,Vec<(usize,(u64,u64,u64))>>::new();
    for (i,row) in s["evaluated"].as_array().unwrap().iter().enumerate(){for rule in row["contracts"].as_array().into_iter().flatten(){
     let r=&rule["contract"];let span=r["sourceSpan"].to_string();
-    let score=repository_probe_objective::role_score(&r["inferredSourceRole"]);
-    spans.entry(span).or_default().push((i,score));
+    let lexical=repository_probe_objective::role_score(&r["inferredSourceRole"]);
+    let result_evidence=linked_return_evidence(rule,row["nativeLinkedRootResultType"].as_str().unwrap_or("any"));
+    spans.entry(span).or_default().push((i,(lexical.0,lexical.1,result_evidence)));
    }}
    if spans.is_empty(){
     let evidence=discovery(&s);
     if q["diagnoseOnly"]!=true{if let Some(mut plan)=super::repository_behavioral_compiler::propose(q,&evidence,c)?{plan["entryDiscovery"]=evidence;return Ok(plan);}}
     return finish(&s,"No original source role and typed condition established a covered objective.")
    }
-   let mut chosen=BTreeSet::new();let mut ambiguity=vec![];
+   let mut chosen=BTreeSet::new();let mut ambiguity=vec![];let mut return_ties=vec![];
    for (span,mut matches) in spans{matches.sort_by_key(|r|std::cmp::Reverse(r.1));let best=matches[0].1;let tied=matches.iter().take_while(|r|r.1==best).map(|r|r.0).collect::<BTreeSet<_>>();
-    if tied.len()==1{chosen.insert(*tied.iter().next().unwrap());}else{ambiguity.push(json!({"sourceSpan":span,"candidateEntries":tied.iter().map(|&i|s["evaluated"][i]["entry"].clone()).collect::<Vec<_>>(),"reason":"indistinguishable source-role and typed condition binding"}));}
+    if tied.len()==1{let index=*tied.iter().next().unwrap();chosen.insert(index);
+     let lexical_ties=matches.iter().filter(|r|r.1.0==best.0&&r.1.1==best.1).map(|r|json!({"entry":s["evaluated"][r.0]["entry"],"nativeLinkedRootResultType":s["evaluated"][r.0]["nativeLinkedRootResultType"],"linkedReturnShapeEvidence":r.1.2})).collect::<Vec<_>>();
+     if lexical_ties.len()>1{return_ties.push(json!({"sourceSpan":span,"selectedEntry":s["evaluated"][index]["entry"],"candidates":lexical_ties,"sourceResultShapeUsedOnlyForOriginalRoleTieBreak":true,"independentIntendedMeaningEstablished":false}));}
+    }else{ambiguity.push(json!({"sourceSpan":span,"candidateEntries":tied.iter().map(|&i|s["evaluated"][i]["entry"].clone()).collect::<Vec<_>>(),"reason":"indistinguishable source-role, typed condition and linked return shape evidence"}));}
    }
-   s["ambiguity"]=json!(ambiguity);
+   s["ambiguity"]=json!(ambiguity);s["linkedReturnShapeRoleTieBreaks"]=json!(return_ties);
    if !s["ambiguity"].as_array().unwrap().is_empty(){return finish(&s,"Multiple original source entries have equally supported objective role bindings.")}
    let entries=chosen.iter().map(|&i|s["evaluated"][i]["entry"].clone()).collect::<Vec<_>>();
    s["selected"]=json!(entries);s["candidates"]=Value::Null;s["phase"]=json!(if q["diagnoseOnly"]==true{"diagnose"}else{"repair"});return suspended(&s,Value::Null)

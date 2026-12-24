@@ -102,12 +102,35 @@ fn implicit_target(source_path:&str,producer:&Value,consumer:&Value,inputs:&Valu
  }else{missing};
  if compatible.len()==1{Ok(compatible[0].clone())}else{Err(format!("E_INPUT: returned result has {} compatible unfilled target ports; exact consumer intent is unresolved",compatible.len()))}
 }
+fn report_intent(text:&str)->bool{let lower=text.to_ascii_lowercase();["create a report","write a report","generate a report","make a report","create a document","generate a document","produce a report","prepare a report"].iter().any(|v|lower.starts_with(v))}
+/// A high-level report goal itself establishes independent source acquisition
+/// tasks and a terminal artifact objective. The owner need not enumerate
+/// either a graph or a sequence of service calls.
+fn formulate_report_goal(q:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let objective=field(q,"objective")?;if !report_intent(objective)||clauses(objective).len()!=1{return Ok(None);}
+ let lower=objective.to_ascii_lowercase();let subjects=[" comparing "," about "," on "," covering "].iter().filter_map(|needle|lower.find(needle).map(|i|&objective[i+needle.len()..])).next();
+ let Some(subjects)=subjects else{return Ok(None);};let subjects=subjects.split(" and ").map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>();if subjects.is_empty()||subjects.len()>8{return Ok(None);}
+ let mut nodes=Vec::new();let mut witnesses=Vec::new();let mut missing=Vec::new();let mut unresolved=Vec::new();let mut identities=BTreeSet::new();
+ for (i,subject) in subjects.iter().enumerate(){stop(cancel)?;let clause=format!("Observe {subject}");let Some((d,inputs,witness))=read_for_clause(&clause,&q["catalog"],&q["grant"],cancel)?else{unresolved.push(json!({"clause":subject,"reason":"no unique current evidence source for report subject"}));continue;};
+  let cap=field(&d,"id")?;if !identities.insert(cap.to_owned()){unresolved.push(json!({"clause":subject,"reason":"multiple report subjects select the same ambiguous source"}));continue;}
+  let node=format!("evidence{}",i+1);for required in d["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str){if inputs.get(required).is_none(){missing.push(json!({"node":node,"inputPath":format!("/{}",esc(required)),"originalSourceContract":d["revision"]}));}}
+  nodes.push(json!({"id":node,"kind":"read","capability":cap,"descriptor":d,"objective":subject,"inputs":inputs,"after":[]}));witnesses.push(json!({"originalReportSubject":subject,"sourceCapabilitySelection":witness,"selection":"native-semantic-live-catalog"}));
+ }
+ if !nodes.is_empty(){let deps=nodes.iter().map(|n|n["id"].clone()).collect::<Vec<_>>();nodes.push(json!({"id":"report","kind":"report","objective":objective,"sourceNodes":deps,"after":deps,"inputs":{}}));}
+ let graph=json!({"nodes":nodes,"links":[]});if !unresolved.is_empty()||!missing.is_empty(){return Ok(Some(json!({"state":"workflow-objective-inputs-unresolved","originalObjective":objective,"partialGraph":graph,"unresolvedClauses":unresolved,"missingInputs":missing,"selectionWitnesses":witnesses,"bindingWitnesses":[],"noValuesInvented":true,"externalEffectsAuthorized":false})));}
+ let result=compile(&json!({"objective":objective,"catalog":q["catalog"],"nodes":nodes,"links":[],"grant":q["grant"]}),cancel)?;
+ Ok(Some(json!({"state":result["state"],"definition":result["definition"],"nativeObjectivePlan":{"originalObjective":objective,"goalDecomposition":"independent actual evidence acquisition plus terminal native document production","selectionWitnesses":witnesses,"bindingWitnesses":[],"graphNodeCount":nodes.len(),"graphLinkCount":0,"sourceContractsUsed":true,"userSuppliedGraph":false,"noValuesInvented":true},"noConnectorExecuted":true,"externalEffectsAuthorized":false})))
+}
 pub(super) fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let objective=field(q,"objective")?;let catalog=&q["catalog"];let skills=&q["skills"];
+ if let Some(report)=formulate_report_goal(q,cancel)?{return Ok(report);}
  let clauses=clauses(objective);
  if clauses.len()<2||clauses.len()>16{return Ok(json!({"state":"workflow-objective-needs-sequenced-clauses","originalObjective":objective,"externalEffectsAuthorized":false}));}
  let mut nodes=Vec::<Value>::new();let mut links=Vec::new();let mut witnesses=Vec::new();let mut assignments=Vec::new();let mut missing=Vec::new();let mut unresolved=Vec::new();
  for (i,clause) in clauses.iter().enumerate(){stop(cancel)?;let (base,static_values,dependent)=spec_clause(clause);let id=format!("step{}",i+1);
+ if report_intent(base){let sources=nodes.iter().filter(|n|n["kind"]=="read").map(|n|n["id"].clone()).collect::<Vec<_>>();if sources.is_empty(){unresolved.push(json!({"clause":clause,"reason":"document objective has no actual read source dependency"}));continue;}
+  let deps=nodes.iter().map(|n|n["id"].clone()).collect::<Vec<_>>();nodes.push(json!({"id":id,"kind":"report","objective":base,"sourceNodes":sources,"after":deps,"inputs":{}}));witnesses.push(json!({"clause":clause,"selection":"native document objective from actual preceding sources"}));continue;
+ }
  let (mut n,mut inputs,witness)=if let Some((name,cap,selection))=skill_for_clause(base,skills)?{
   native_skill::validate_capsule(cap)?;(json!({"id":id,"kind":"native","capsule":cap,"after":if i>0{vec![format!("step{i}")]}else{vec![]}}),json!({}),json!({"clause":clause,"nativeSkillName":name,"capsuleDigest":cap["digest"],"selection":selection}))
  }else{
@@ -127,7 +150,7 @@ pub(super) fn formulate(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  }
  n["inputs"]=inputs;witnesses.push(witness);nodes.push(n);
  }
- for n in &nodes{let required=if n["kind"]=="read"{n["descriptor"]["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p|format!("/{}",esc(p))).collect::<BTreeSet<_>>()}else{ports(n,false).into_iter().filter(|p|p.shape["optional"]!=true).map(|p|p.path).collect::<BTreeSet<_>>()};
+ for n in &nodes{let required=if n["kind"]=="report"{BTreeSet::new()}else if n["kind"]=="read"{n["descriptor"]["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p|format!("/{}",esc(p))).collect::<BTreeSet<_>>()}else{ports(n,false).into_iter().filter(|p|p.shape["optional"]!=true).map(|p|p.path).collect::<BTreeSet<_>>()};
  for p in required{if n["inputs"].pointer(&p).is_none()&&!links.iter().any(|e|e["toNode"]==n["id"]&&e["toPath"]==p){missing.push(json!({"node":n["id"],"inputPath":p,"originalSourceContract":if n["kind"]=="native"{n["capsule"]["digest"].clone()}else{n["descriptor"]["revision"].clone()}}));}}
  }
  let graph=json!({"nodes":nodes,"links":links});if !unresolved.is_empty()||!missing.is_empty(){return Ok(json!({"state":"workflow-objective-inputs-unresolved","originalObjective":objective,"partialGraph":graph,"unresolvedClauses":unresolved,"missingInputs":missing,"selectionWitnesses":witnesses,"bindingWitnesses":assignments,"noValuesInvented":true,"externalEffectsAuthorized":false}));}

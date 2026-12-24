@@ -37,6 +37,10 @@ fn native_option(condition:Value,value:Value)->Value{native_choice(condition,opt
 /// presence separate from a JSON null. It never becomes an arbitrary
 /// user-visible array merely because JSON has no native Rust Option type.
 struct OptionProjection{program:Value,element_types:Vec<Projection>}
+/// Exact nonescaping finite iterator projection. It retains original
+/// element/tuple binding types; no ambient Rust iterator or callback runs.
+struct IteratorProjection{program:Value,element_types:Vec<Projection>}
+
 
 enum JsonTree{Null,Record(Vec<(String,JsonTree)>),Array(Vec<JsonTree>),Expression(Expr)}
 impl Parse for JsonTree{
@@ -155,7 +159,7 @@ impl<'a> Compiler<'a>{
             Expr::Binary(b) if matches!(b.op,syn::BinOp::Eq(_)|syn::BinOp::Ne(_)|syn::BinOp::And(_)|syn::BinOp::Or(_)|syn::BinOp::Lt(_)|syn::BinOp::Le(_)|syn::BinOp::Gt(_)|syn::BinOp::Ge(_))=>Some(Projection::Bool),
             Expr::Call(call)=>{let Expr::Path(callee)=call.func.as_ref()else{return None;};let f=self.functions.get(&path(&callee.path))?;match self.return_projection(f).ok()?{"boolean"=>Some(Projection::Bool),"json"=>Some(Projection::Value),_=>None}},
             Expr::Index(index) if matches!(self.expression_type(&index.expr),Some(Projection::Value|Projection::BorrowedValue))=>Some(Projection::BorrowedValue),
-            Expr::MethodCall(m) if ["is_some","is_none","is_some_and","is_null","is_string","is_boolean","is_number","is_i64","is_u64","is_array","is_object"].contains(&m.method.to_string().as_str())=>Some(Projection::Bool),
+            Expr::MethodCall(m) if ["is_some","is_none","is_some_and","is_null","is_string","is_boolean","is_number","is_i64","is_u64","is_array","is_object","is_empty","any","all"].contains(&m.method.to_string().as_str())=>Some(Projection::Bool),
             Expr::MethodCall(m) if m.method=="clone"&&m.args.is_empty()=>self.expression_type(&m.receiver),
             Expr::MethodCall(m) if m.method=="unwrap_or"&&m.args.len()==1=>self.expression_type(&m.args[0]),
             Expr::Match(m)=>{let mut kinds=m.arms.iter().map(|arm|self.expression_type(&arm.body));let first=kinds.next()??;kinds.all(|v|v==Some(first)).then_some(first)},
@@ -175,6 +179,7 @@ impl<'a> Compiler<'a>{
         let original=self.expr(receiver,env,depth+1)?;let name=self.fresh_native()?;let value=variable(&name);
         let condition=match projection{
             Projection::Str=>native_type(value.clone(),"string"),Projection::Bool=>native_type(value.clone(),"boolean"),
+            Projection::JsonArray=>native_type(value.clone(),"array"),Projection::JsonObject=>native_type(value.clone(),"object"),
             Projection::I64=>native_choice(native_type(value.clone(),"integer"),json!({"op":"and","items":[native_numeric("ge",value.clone(),constant(json!(i64::MIN))),native_numeric("le",value.clone(),constant(json!(i64::MAX)))]}),constant(json!(false))),
             Projection::U64=>native_choice(native_type(value.clone(),"integer"),json!({"op":"and","items":[native_numeric("ge",value.clone(),constant(json!(0))),native_numeric("le",value.clone(),constant(json!(u64::MAX)))]}),constant(json!(false))),
             _=>return Err("E_UNSUPPORTED: original Rust JSON scalar option profile".into()),
@@ -197,7 +202,7 @@ impl<'a> Compiler<'a>{
         if depth>256{return Err("E_RESOURCE: original Rust option projection nesting".into());}
         let Expr::MethodCall(m)=node else{return Ok(None);};if m.turbofish.is_some(){return Ok(None);}
         let method=m.method.to_string();if self.json_value_receiver(&m.receiver){
-            if m.args.is_empty(){let ty=match method.as_str(){"as_str"=>Some(Projection::Str),"as_bool"=>Some(Projection::Bool),"as_i64"=>Some(Projection::I64),"as_u64"=>Some(Projection::U64),_=>None};if let Some(ty)=ty{return self.option_scalar(&m.receiver,env,depth,ty).map(Some);}}
+            if m.args.is_empty(){let ty=match method.as_str(){"as_str"=>Some(Projection::Str),"as_bool"=>Some(Projection::Bool),"as_i64"=>Some(Projection::I64),"as_u64"=>Some(Projection::U64),"as_array"=>Some(Projection::JsonArray),"as_object"=>Some(Projection::JsonObject),_=>None};if let Some(ty)=ty{return self.option_scalar(&m.receiver,env,depth,ty).map(Some);}}
             if method=="get"&&m.args.len()==1{return self.json_lookup_option(&m.receiver,&m.args[0],env,depth).map(Some);}
         }
         if method=="zip"&&m.args.len()==1{
@@ -210,9 +215,59 @@ impl<'a> Compiler<'a>{
         }
         Ok(None)
     }
+    fn lexical_predicate(&mut self,predicate:&Expr,types:&[Projection],item:Value,env:&BTreeMap<String,Value>,depth:usize)->Result<Value,String>{
+        if let Expr::Path(callee)=predicate{
+            let target=path(&callee.path);
+            if callee.qself.is_some()||callee.path.segments.len()!=1||!callee.path.segments[0].arguments.is_empty()||env.contains_key(&target)||self.ambiguous.contains(&target)||types.len()!=1{return Err("E_UNSUPPORTED: original owned Rust iterator predicate route".into());}
+            let function=*self.functions.get(&target).ok_or("E_DEPENDENCY: unresolved original Rust iterator predicate callable")?;
+            let names=self.signature(function)?;let signature=self.parameter_types(function);
+            if names.len()!=1||signature.get(&names[0])!=types.first()||self.return_projection(function)?!="boolean"{return Err("E_UNSUPPORTED: original Rust iterator predicate signature projection mismatch".into());}
+            self.pending.insert(target.clone());return Ok(json!({"op":"call","name":target,"args":[item]}));
+        }
+        let Expr::Closure(closure)=predicate else{return Err("E_UNSUPPORTED: original Rust finite predicate requires a lexical closure or exact owned source callable".into());};
+        if closure.asyncness.is_some()||closure.capture.is_some()||closure.inputs.len()!=1||!matches!(closure.output,ReturnType::Default){return Err("E_UNSUPPORTED: Rust finite predicate closure shape".into());}
+        let pattern=closure.inputs.first().unwrap();let params=match pattern{
+            Pat::Ident(id) if types.len()==1=>vec![id],
+            Pat::Tuple(tuple) if tuple.elems.len()==types.len()&&types.len()>1=>tuple.elems.iter().map(|p|if let Pat::Ident(id)=p{Ok(id)}else{Err("E_UNSUPPORTED: Rust tuple predicate binding".to_owned())}).collect::<Result<Vec<_>,_>>()?,
+            _=>return Err("E_UNSUPPORTED: exact Rust predicate binding profile".into()),
+        };
+        let saved=self.types.clone();let mut closure_env=env.clone();let mut locals=vec![];
+        for(i,(id,ty))in params.iter().zip(types).enumerate(){
+            if id.mutability.is_some()||id.by_ref.is_some()||id.subpat.is_some(){return Err("E_UNSUPPORTED: mutable or borrowed Rust predicate binding".into());}
+            let name=id.ident.to_string();let native=self.fresh_native()?;closure_env.insert(name.clone(),variable(&native));self.types.insert(name,*ty);
+            let bound=if params.len()==1{item.clone()}else{native_at(item.clone(),constant(json!(i)))};locals.push((native,bound));
+        }
+        if self.expression_type(&closure.body)!=Some(Projection::Bool){return Err("E_UNSUPPORTED: Rust lexical predicate does not establish exact boolean result".into());}
+        let mut body=self.expr(&closure.body,&closure_env,depth+1)?;self.types=saved;
+        for(name,bound)in locals.into_iter().rev(){body=native_let(&name,bound,body);}Ok(body)
+    }
+    fn iterator_expr(&mut self,node:&Expr,env:&BTreeMap<String,Value>,depth:usize)->Result<Option<IteratorProjection>,String>{
+        if depth>256{return Err("E_RESOURCE: native Rust finite iterator source nesting".into());}
+        let Expr::MethodCall(m)=node else{return Ok(None);};if m.turbofish.is_some()||!m.args.is_empty(){return Ok(None);}
+        let method=m.method.to_string();let Some(ty)=self.expression_type(&m.receiver)else{return Ok(None);};
+        if method=="iter"&&ty==Projection::JsonArray{return Ok(Some(IteratorProjection{program:self.expr(&m.receiver,env,depth+1)?,element_types:vec![Projection::BorrowedValue]}));}
+        if (method=="iter"||method=="values")&&ty==Projection::JsonObject{
+            let source=self.expr(&m.receiver,env,depth+1)?;let entries=json!({"op":"entries","value":source});
+            if method=="iter"{return Ok(Some(IteratorProjection{program:entries,element_types:vec![Projection::Str,Projection::BorrowedValue]}));}
+            let item=self.fresh_native()?;let body=native_at(variable(&item),constant(json!(1)));
+            return Ok(Some(IteratorProjection{program:json!({"op":"map","value":entries,"itemName":item,"indexName":self.fresh_native()?,"body":body}),element_types:vec![Projection::BorrowedValue]}));
+        }
+        Ok(None)
+    }
     fn method_value(&mut self,m:&syn::ExprMethodCall,env:&BTreeMap<String,Value>,depth:usize)->Result<Value,String>{
         if m.turbofish.is_some(){return Err("E_UNSUPPORTED: original Rust generic method source projection".into());}
         let method=m.method.to_string();
+        if method=="is_empty"&&m.args.is_empty()&&matches!(self.expression_type(&m.receiver),Some(Projection::JsonArray|Projection::JsonObject|Projection::Str|Projection::String)){
+            let source=self.expr(&m.receiver,env,depth+1)?;return Ok(native_numeric("eq",json!({"op":"length","value":source}),constant(json!(0))));
+        }
+        if matches!(method.as_str(),"any"|"all")&&m.args.len()==1{
+            if let Some(iterator)=self.iterator_expr(&m.receiver,env,depth+1)?{
+                let item=self.fresh_native()?;let index=self.fresh_native()?;let acc=self.fresh_native()?;
+                let predicate=self.lexical_predicate(&m.args[0],&iterator.element_types,variable(&item),env,depth+1)?;
+                let want_any=method=="any";let body=if want_any{native_choice(variable(&acc),constant(json!(true)),predicate)}else{native_choice(variable(&acc),predicate,constant(json!(false)))};
+                return Ok(json!({"op":"fold","value":iterator.program,"initial":constant(json!(!want_any)),"itemName":item,"indexName":index,"accumulatorName":acc,"body":body}));
+            }
+        }
         if self.json_value_receiver(&m.receiver)&&m.args.is_empty(){
             let ty=match method.as_str(){"is_null"=>Some("null"),"is_string"=>Some("string"),"is_boolean"=>Some("boolean"),"is_number"=>Some("number"),"is_array"=>Some("array"),"is_object"=>Some("object"),_=>None};
             if let Some(ty)=ty{return Ok(native_type(self.expr(&m.receiver,env,depth+1)?,ty));}
@@ -228,22 +283,7 @@ impl<'a> Compiler<'a>{
             return Ok(native_let(&pair,option.program,native_let(&fallback_name,default,native_choice(option_present(value.clone()),option_value(value),variable(&fallback_name)))));
         }
         if method=="is_some_and"&&m.args.len()==1{
-            let Expr::Closure(closure)=&m.args[0]else{return Err("E_UNSUPPORTED: Rust Option predicate requires an original lexical closure".into());};
-            if closure.asyncness.is_some()||closure.capture.is_some()||closure.inputs.len()!=1||!matches!(closure.output,ReturnType::Default){return Err("E_UNSUPPORTED: Rust Option predicate closure shape".into());}
-            let pattern=closure.inputs.first().unwrap();let params=match pattern{
-                Pat::Ident(id) if option.element_types.len()==1=>vec![id],
-                Pat::Tuple(tuple) if tuple.elems.len()==option.element_types.len()&&option.element_types.len()>1=>tuple.elems.iter().map(|p|if let Pat::Ident(id)=p{Ok(id)}else{Err("E_UNSUPPORTED: Rust Option tuple predicate binding".to_owned())}).collect::<Result<Vec<_>,_>>()?,
-                _=>return Err("E_UNSUPPORTED: exact Rust Option predicate binding profile".into()),
-            };
-            let saved=self.types.clone();let mut closure_env=env.clone();let mut locals=vec![];let item=option_value(value.clone());
-            for(i,(id,ty))in params.iter().zip(&option.element_types).enumerate(){
-                if id.mutability.is_some()||id.by_ref.is_some()||id.subpat.is_some(){return Err("E_UNSUPPORTED: mutable or borrowed Rust Option predicate binding".into());}
-                let name=id.ident.to_string();let native=self.fresh_native()?;closure_env.insert(name.clone(),variable(&native));self.types.insert(name,*ty);
-                let bound=if params.len()==1{item.clone()}else{native_at(item.clone(),constant(json!(i)))};locals.push((native,bound));
-            }
-            if self.expression_type(&closure.body)!=Some(Projection::Bool){return Err("E_UNSUPPORTED: Rust Option predicate does not establish exact boolean result".into());}
-            let mut body=self.expr(&closure.body,&closure_env,depth+1)?;self.types=saved;
-            for(name,bound)in locals.into_iter().rev(){body=native_let(&name,bound,body);}
+            let body=self.lexical_predicate(&m.args[0],&option.element_types,option_value(value.clone()),env,depth+1)?;
             return Ok(native_let(&pair,option.program,native_choice(option_present(value),body,constant(json!(false)))));
         }
         Err("E_UNSUPPORTED: original Rust Option value cannot escape its qualified native consumer".into())
@@ -264,8 +304,36 @@ impl<'a> Compiler<'a>{
             _=>Err("E_UNSUPPORTED: original Rust match pattern requires additional binding semantics".into()),
         }
     }
+    fn json_variant(&self,p:&syn::Path)->Option<(&'static str,Option<Projection>)>{
+        let id=path(p);let(owner,variant)=id.rsplit_once("::")?;
+        if owner!="serde_json::Value"&&(self.value_local_shadowed||!exact_import(&self.imports,owner,"serde_json::Value")){return None;}
+        Some(match variant{"Array"=>("array",Some(Projection::JsonArray)),"Object"=>("object",Some(Projection::JsonObject)),"Bool"=>("boolean",Some(Projection::Bool)),"String"=>("string",Some(Projection::String)),"Null"=>("null",None),_=>return None})
+    }
+    fn match_json_value(&mut self,m:&syn::ExprMatch,env:&BTreeMap<String,Value>,depth:usize)->Result<Value,String>{
+        if m.arms.is_empty()||!matches!(m.arms.last().unwrap().pat,Pat::Wild(_))||m.arms.iter().any(|a|a.guard.is_some()){return Err("E_UNSUPPORTED: Rust JSON match requires explicit unguarded exhaustive fallback".into());}
+        let original=self.expr(&m.expr,env,depth+1)?;let name=self.fresh_native()?;let subject=variable(&name);
+        let mut body=self.expr(&m.arms.last().unwrap().body,env,depth+1)?;
+        for arm in m.arms[..m.arms.len()-1].iter().rev(){
+            let (kind,branch)=match &arm.pat{
+                Pat::TupleStruct(tuple) if tuple.elems.len()==1=>{
+                    let (kind,ty)=self.json_variant(&tuple.path).ok_or("E_UNSUPPORTED: Rust JSON variant is not an exact original serde_json declaration")?;
+                    let ty=ty.ok_or("E_UNSUPPORTED: original Rust JSON unit variant binding")?;
+                    let Pat::Ident(id)=tuple.elems.first().unwrap()else{return Err("E_UNSUPPORTED: Rust JSON variant needs simple lexical binding".into());};
+                    if id.mutability.is_some()||id.by_ref.is_some()||id.subpat.is_some(){return Err("E_UNSUPPORTED: mutable or explicitly borrowed Rust JSON variant binding".into());}
+                    let local=self.fresh_native()?;let variable_name=id.ident.to_string();let mut branch_env=env.clone();branch_env.insert(variable_name.clone(),variable(&local));
+                    let saved=self.types.clone();self.types.insert(variable_name,ty);let branch=self.expr(&arm.body,&branch_env,depth+1)?;self.types=saved;
+                    (kind,native_let(&local,subject.clone(),branch))
+                },
+                Pat::Path(p)=>{let (kind,ty)=self.json_variant(&p.path).ok_or("E_UNSUPPORTED: original Rust JSON unit variant")?;if ty.is_some(){return Err("E_UNSUPPORTED: original Rust JSON variant missing binding".into());}(kind,self.expr(&arm.body,env,depth+1)?)},
+                _=>return Err("E_UNSUPPORTED: Rust JSON match pattern outside admitted exact variant binding".into()),
+            };
+            body=native_choice(native_type(subject.clone(),kind),branch,body);
+        }
+        Ok(native_let(&name,original,body))
+    }
     fn match_value(&mut self,m:&syn::ExprMatch,env:&BTreeMap<String,Value>,depth:usize)->Result<Value,String>{
-        let ty=self.expression_type(&m.expr).ok_or("E_UNSUPPORTED: Rust match requires an exact original scalar subject")?;
+        let ty=self.expression_type(&m.expr).ok_or("E_UNSUPPORTED: Rust match requires an exact original source subject")?;
+        if matches!(ty,Projection::Value|Projection::BorrowedValue){return self.match_json_value(m,env,depth);}
         if !matches!(ty,Projection::Str|Projection::Bool)&&!ty.integer(){return Err("E_UNSUPPORTED: original Rust match subject projection".into());}
         if m.arms.is_empty()||!matches!(m.arms.last().unwrap().pat,Pat::Wild(_))||m.arms.iter().any(|a|a.guard.is_some()){return Err("E_UNSUPPORTED: Rust match needs explicit unguarded exhaustive fallback".into());}
         let source=self.expr(&m.expr,env,depth+1)?;let name=self.fresh_native()?;let subject=variable(&name);
@@ -344,10 +412,11 @@ impl<'a> Compiler<'a>{
             _=>return Err("E_UNSUPPORTED: Rust source expression outside admitted pure JSON value constructors".into()),
         })
     }
-    fn block(&mut self,block:&syn::Block,incoming:&BTreeMap<String,Value>,depth:usize)->Result<Value,String>{
+    fn block(&mut self,block:&syn::Block,incoming:&BTreeMap<String,Value>,depth:usize)->Result<Value,String>{self.block_statements(&block.stmts,incoming,depth)}
+    fn block_statements(&mut self,statements:&[Stmt],incoming:&BTreeMap<String,Value>,depth:usize)->Result<Value,String>{
         if depth>256{return Err("E_RESOURCE: native Rust block stack admission".into());}self.check()?;
         let original_types=self.types.clone();let mut env=incoming.clone();let mut bindings=Vec::new();let mut result=None;
-        for (index,statement) in block.stmts.iter().enumerate(){self.check()?;
+        for (index,statement) in statements.iter().enumerate(){self.check()?;
             match statement{
                 Stmt::Local(local)=>{
                     let (id,explicit)=match &local.pat{Pat::Ident(id)=>(id,None),Pat::Type(typed)=>{let Pat::Ident(id)=typed.pat.as_ref()else{return Err("E_UNSUPPORTED: Rust typed local binding pattern".into());};(id,Some(self.known_projection(&typed.ty).ok_or("E_UNSUPPORTED: original Rust local type projection")?))},_=>return Err("E_UNSUPPORTED: Rust local binding pattern".into())};
@@ -360,8 +429,18 @@ impl<'a> Compiler<'a>{
                     let name=id.ident.to_string();self.types.remove(&name);if let Some(ty)=explicit.or(inferred){self.types.insert(name.clone(),ty);}
                     env.insert(name,variable(&native));bindings.push(json!({"name":native,"value":value}));
                 },
-                Stmt::Expr(Expr::Return(r),_) if index+1==block.stmts.len()=>result=Some(self.expr(r.expr.as_deref().ok_or("E_TYPE: Rust JSON return missing value")?,&env,depth+1)?),
-                Stmt::Expr(value,None) if index+1==block.stmts.len()=>result=Some(self.expr(value,&env,depth+1)?),
+                Stmt::Expr(Expr::If(branch),_) if index+1<statements.len()&&branch.else_branch.is_none()&&branch.then_branch.stmts.last().is_some_and(|s|matches!(s,Stmt::Expr(Expr::Return(_),_)))=>{
+                    // Only an explicitly terminating branch may bypass the
+                    // remaining original statements. Fallthrough gets an
+                    // independent lexical continuation; no implicit control
+                    // flow or side effect is guessed.
+                    let condition=self.expr(&branch.cond,&env,depth+1)?;
+                    let returned=self.block(&branch.then_branch,&env,depth+1)?;
+                    let continuation=self.block_statements(&statements[index+1..],&env,depth+1)?;
+                    result=Some(native_choice(condition,returned,continuation));break;
+                },
+                Stmt::Expr(Expr::Return(r),_) if index+1==statements.len()=>result=Some(self.expr(r.expr.as_deref().ok_or("E_TYPE: Rust JSON return missing value")?,&env,depth+1)?),
+                Stmt::Expr(value,None) if index+1==statements.len()=>result=Some(self.expr(value,&env,depth+1)?),
                 _=>return Err("E_UNSUPPORTED: Rust statement requires mutation, effects, or additional control flow semantics".into()),
             }
         }
@@ -438,7 +517,7 @@ pub(crate) fn import(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 }
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-enum Projection{Value,BorrowedValue,Str,String,Bool,I64,U64,I32,U32,Usize}
+enum Projection{Value,BorrowedValue,Str,String,Bool,I64,U64,I32,U32,Usize,JsonArray,JsonObject}
 impl Projection{
     fn integer(self)->bool{matches!(self,Self::I64|Self::U64|Self::I32|Self::U32|Self::Usize)}
     fn from_suffix(name:&str)->Option<Self>{Some(match name{"i64"=>Self::I64,"u64"=>Self::U64,"i32"=>Self::I32,"u32"=>Self::U32,"usize"=>Self::Usize,_=>return None})}
@@ -657,6 +736,7 @@ pub(super) fn validate_inputs<'a>(source:&str,symbol:&str,inputs:impl IntoIterat
                 Projection::I32=>value.as_i64().is_some_and(|v|i32::try_from(v).is_ok()),
                 Projection::U32=>value.as_u64().is_some_and(|v|u32::try_from(v).is_ok()),
                 Projection::Usize=>value.as_u64().is_some_and(|v|usize::try_from(v).is_ok()),
+                Projection::JsonArray|Projection::JsonObject=>false,
             };
             if !valid{return Err(format!("E_TYPE: original Rust parameter {name} is not representable as {ty:?}"));}
         }
