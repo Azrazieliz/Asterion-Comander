@@ -1,0 +1,1017 @@
+{
+  "schema": "asterion.control.automatic-multiseries-trajectory-assessment/1",
+  "originalImageSha256": "69ba8f5f7d68d461f97babedae2ea03dea0636cbf514205359052c7531b73e43",
+  "actualEvidenceSha256": "f71fd81ebe9d8ff0921b6e426f9a91c62455072c32ddcfe736f930a9cdd9b5dc",
+  "scope": "Independent authored three-trajectory chart, actual original raster detection. Learned panel initially unresolved and diagram fallback misclassified; generic measured overlapping thin original-color trajectories established chart hypothesis automatically. Three native visual reasoning queries and actual production Chat presentation.",
+  "explicitPanelSupplied": false,
+  "detectedTrajectories": 3,
+  "actualOrderReversals": 3,
+  "cases": [
+    {
+      "question": "Where do the line series cross?",
+      "actualNativeAnswer": "The detected trajectories have 3 relative order reversals: series 1 and 2 around image x 330\u2013629; series 1 and 3 around image x 330\u2013480; series 2 and 3 around image x 480\u2013628. These locate possible crossings between sampled windows, not exact intersection points.",
+      "actualNativeState": "answered",
+      "actualProductionJavaPresentation": true,
+      "actualNativeEvidence": {
+        "exactIntersectionsEstablished": false,
+        "externalEffectsAuthorized": false,
+        "numericAxisEstablished": false,
+        "operation": "crossing",
+        "orderReversals": [
+          {
+            "conditionalOnDetectedTraces": true,
+            "exactIntersectionEstablished": false,
+            "firstSeries": 1,
+            "sampleDifferenceAfter": -131.43338023239292,
+            "sampleDifferenceBefore": 133.97393089291822,
+            "secondSeries": 2,
+            "xInterval": [
+              330.5,
+              629.0
+            ]
+          },
+          {
+            "conditionalOnDetectedTraces": true,
+            "exactIntersectionEstablished": false,
+            "firstSeries": 1,
+            "sampleDifferenceAfter": -52.472247738835506,
+            "sampleDifferenceBefore": 65.19055267676691,
+            "secondSeries": 3,
+            "xInterval": [
+              330.5,
+              479.75
+            ]
+          },
+          {
+            "conditionalOnDetectedTraces": true,
+            "exactIntersectionEstablished": false,
+            "firstSeries": 2,
+            "sampleDifferenceAfter": 113.0950406271983,
+            "sampleDifferenceBefore": -52.995125466725256,
+            "secondSeries": 3,
+            "xInterval": [
+              479.5,
+              628.5
+            ]
+          }
+        ],
+        "pairComparisons": [
+          {
+            "firstSeries": 1,
+            "orderReversals": [
+              {
+                "conditionalOnDetectedTraces": true,
+                "exactIntersectionEstablished": false,
+                "firstSeries": 1,
+                "sampleDifferenceAfter": -131.43338023239292,
+                "sampleDifferenceBefore": 133.97393089291822,
+                "secondSeries": 2,
+                "xInterval": [
+                  330.5,
+                  629.0
+                ]
+              }
+            ],
+            "overlappingSamples": [
+              {
+                "approximateX": 181.5,
+                "firstMinusSecondPixelY": 265.6121093410984,
+                "firstSample": 0,
+                "secondSample": 0
+              },
+              {
+                "approximateX": 330.5,
+                "firstMinusSecondPixelY": 133.97393089291822,
+                "firstSample": 1,
+                "secondSample": 1
+              },
+              {
+                "approximateX": 479.75,
+                "firstMinusSecondPixelY": 0.5228777278897496,
+                "firstSample": 2,
+                "secondSample": 2
+              },
+              {
+                "approximateX": 629.0,
+                "firstMinusSecondPixelY": -131.43338023239292,
+                "firstSample": 3,
+                "secondSample": 3
+              },
+              {
+                "approximateX": 778.5,
+                "firstMinusSecondPixelY": -266.0206860823384,
+                "firstSample": 4,
+                "secondSample": 4
+              }
+            ],
+            "secondSeries": 2
+          },
+          {
+            "firstSeries": 1,
+            "orderReversals": [
+              {
+                "conditionalOnDetectedTraces": true,
+                "exactIntersectionEstablished": false,
+                "firstSeries": 1,
+                "sampleDifferenceAfter": -52.472247738835506,
+                "sampleDifferenceBefore": 65.19055267676691,
+                "secondSeries": 3,
+                "xInterval": [
+                  330.5,
+                  479.75
+                ]
+              }
+            ],
+            "overlappingSamples": [
+              {
+                "approximateX": 181.5,
+                "firstMinusSecondPixelY": 114.08985160831435,
+                "firstSample": 0,
+                "secondSample": 0
+              },
+              {
+                "approximateX": 330.5,
+                "firstMinusSecondPixelY": 65.19055267676691,
+                "firstSample": 1,
+                "secondSample": 1
+              },
+              {
+                "approximateX": 479.75,
+                "firstMinusSecondPixelY": -52.472247738835506,
+                "firstSample": 2,
+                "secondSample": 2
+              },
+              {
+                "approximateX": 629.0,
+                "firstMinusSecondPixelY": -18.33833960519462,
+                "firstSample": 3,
+                "secondSample": 3
+              },
+              {
+                "approximateX": 778.5,
+                "firstMinusSecondPixelY": -102.013923013923,
+                "firstSample": 4,
+                "secondSample": 4
+              }
+            ],
+            "secondSeries": 3
+          },
+          {
+            "firstSeries": 2,
+            "orderReversals": [
+              {
+                "conditionalOnDetectedTraces": true,
+                "exactIntersectionEstablished": false,
+                "firstSeries": 2,
+                "sampleDifferenceAfter": 113.0950406271983,
+                "sampleDifferenceBefore": -52.995125466725256,
+                "secondSeries": 3,
+                "xInterval": [
+                  479.5,
+                  628.5
+                ]
+              }
+            ],
+            "overlappingSamples": [
+              {
+                "approximateX": 181.5,
+                "firstMinusSecondPixelY": -151.52225773278406,
+                "firstSample": 0,
+                "secondSample": 0
+              },
+              {
+                "approximateX": 330.5,
+                "firstMinusSecondPixelY": -68.7833782161513,
+                "firstSample": 1,
+                "secondSample": 1
+              },
+              {
+                "approximateX": 479.5,
+                "firstMinusSecondPixelY": -52.995125466725256,
+                "firstSample": 2,
+                "secondSample": 2
+              },
+              {
+                "approximateX": 628.5,
+                "firstMinusSecondPixelY": 113.0950406271983,
+                "firstSample": 3,
+                "secondSample": 3
+              },
+              {
+                "approximateX": 778.0,
+                "firstMinusSecondPixelY": 164.00676306841538,
+                "firstSample": 4,
+                "secondSample": 4
+              }
+            ],
+            "secondSeries": 3
+          }
+        ],
+        "panel": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:visual-layout:1",
+        "schema": "asterion.control.visual-trajectory-comparison/1",
+        "series": [
+          {
+            "fallingIntervals": 0,
+            "firstSampleY": 406.5347137637028,
+            "lastSampleY": 132.5921375921376,
+            "observedSeries": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:visual-layout:1:chart-series:1",
+            "risingIntervals": 4,
+            "samples": [
+              {
+                "left": 107.0,
+                "meanY": 406.5347137637028,
+                "right": 256.0,
+                "sampledPixels": 821
+              },
+              {
+                "left": 256.0,
+                "meanY": 339.3658227848101,
+                "right": 405.0,
+                "sampledPixels": 790
+              },
+              {
+                "left": 405.0,
+                "meanY": 269.44262295081967,
+                "right": 555.0,
+                "sampledPixels": 793
+              },
+              {
+                "left": 555.0,
+                "meanY": 202.83074753173483,
+                "right": 704.0,
+                "sampledPixels": 709
+              },
+              {
+                "left": 704.0,
+                "meanY": 132.5921375921376,
+                "right": 854.0,
+                "sampledPixels": 814
+              }
+            ],
+            "series": 1,
+            "sourceGeometryFact": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:image_chart_candidate_sample_geometry:3a8061b1e1423a13c87a3e362de60a8fcf863827813a09dd956471b192f2a4a2"
+          },
+          {
+            "fallingIntervals": 4,
+            "firstSampleY": 140.92260442260442,
+            "lastSampleY": 398.612823674476,
+            "observedSeries": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:visual-layout:1:chart-series:2",
+            "risingIntervals": 0,
+            "samples": [
+              {
+                "left": 107.0,
+                "meanY": 140.92260442260442,
+                "right": 256.0,
+                "sampledPixels": 814
+              },
+              {
+                "left": 256.0,
+                "meanY": 205.3918918918919,
+                "right": 405.0,
+                "sampledPixels": 814
+              },
+              {
+                "left": 405.0,
+                "meanY": 268.9197452229299,
+                "right": 554.0,
+                "sampledPixels": 785
+              },
+              {
+                "left": 554.0,
+                "meanY": 334.26412776412775,
+                "right": 703.0,
+                "sampledPixels": 814
+              },
+              {
+                "left": 703.0,
+                "meanY": 398.612823674476,
+                "right": 853.0,
+                "sampledPixels": 811
+              }
+            ],
+            "series": 2,
+            "sourceGeometryFact": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:image_chart_candidate_sample_geometry:0f1eea6ae7dc51eb663d8d9173ff30d679a86a61b78d491d3e74c3d83bc36a3b"
+          },
+          {
+            "fallingIntervals": 2,
+            "firstSampleY": 292.4448621553885,
+            "lastSampleY": 234.6060606060606,
+            "observedSeries": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:visual-layout:1:chart-series:3",
+            "risingIntervals": 2,
+            "samples": [
+              {
+                "left": 107.0,
+                "meanY": 292.4448621553885,
+                "right": 256.0,
+                "sampledPixels": 798
+              },
+              {
+                "left": 256.0,
+                "meanY": 274.1752701080432,
+                "right": 405.0,
+                "sampledPixels": 833
+              },
+              {
+                "left": 405.0,
+                "meanY": 321.9148706896552,
+                "right": 554.0,
+                "sampledPixels": 928
+              },
+              {
+                "left": 554.0,
+                "meanY": 221.16908713692945,
+                "right": 703.0,
+                "sampledPixels": 964
+              },
+              {
+                "left": 703.0,
+                "meanY": 234.6060606060606,
+                "right": 853.0,
+                "sampledPixels": 825
+              }
+            ],
+            "series": 3,
+            "sourceGeometryFact": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:image_chart_candidate_sample_geometry:2f557343c100ca9372dc58f1fbc543d6dac1d99619311e88e1985a0823b54227"
+          }
+        ],
+        "sourceRoot": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4",
+        "status": "visual-trajectory-comparison",
+        "worldTruthEstablished": false
+      },
+      "receiptSha256": "30bd44dee1e36b05eaebed77481d77c2df8234d92f15c1029867b2f19a0a3795"
+    },
+    {
+      "question": "Compare the trends of the line series.",
+      "actualNativeAnswer": "3 detected trajectories: series 1 rises in 4 and falls in 0 sampled intervals; series 2 rises in 0 and falls in 4 sampled intervals; series 3 rises in 2 and falls in 2 sampled intervals. 3 relative order reversals are supported by overlapping measurement windows; the legend, units and exact intersections remain unresolved.",
+      "actualNativeState": "answered",
+      "actualProductionJavaPresentation": true,
+      "actualNativeEvidence": {
+        "exactIntersectionsEstablished": false,
+        "externalEffectsAuthorized": false,
+        "numericAxisEstablished": false,
+        "operation": "compare",
+        "orderReversals": [
+          {
+            "conditionalOnDetectedTraces": true,
+            "exactIntersectionEstablished": false,
+            "firstSeries": 1,
+            "sampleDifferenceAfter": -131.43338023239292,
+            "sampleDifferenceBefore": 133.97393089291822,
+            "secondSeries": 2,
+            "xInterval": [
+              330.5,
+              629.0
+            ]
+          },
+          {
+            "conditionalOnDetectedTraces": true,
+            "exactIntersectionEstablished": false,
+            "firstSeries": 1,
+            "sampleDifferenceAfter": -52.472247738835506,
+            "sampleDifferenceBefore": 65.19055267676691,
+            "secondSeries": 3,
+            "xInterval": [
+              330.5,
+              479.75
+            ]
+          },
+          {
+            "conditionalOnDetectedTraces": true,
+            "exactIntersectionEstablished": false,
+            "firstSeries": 2,
+            "sampleDifferenceAfter": 113.0950406271983,
+            "sampleDifferenceBefore": -52.995125466725256,
+            "secondSeries": 3,
+            "xInterval": [
+              479.5,
+              628.5
+            ]
+          }
+        ],
+        "pairComparisons": [
+          {
+            "firstSeries": 1,
+            "orderReversals": [
+              {
+                "conditionalOnDetectedTraces": true,
+                "exactIntersectionEstablished": false,
+                "firstSeries": 1,
+                "sampleDifferenceAfter": -131.43338023239292,
+                "sampleDifferenceBefore": 133.97393089291822,
+                "secondSeries": 2,
+                "xInterval": [
+                  330.5,
+                  629.0
+                ]
+              }
+            ],
+            "overlappingSamples": [
+              {
+                "approximateX": 181.5,
+                "firstMinusSecondPixelY": 265.6121093410984,
+                "firstSample": 0,
+                "secondSample": 0
+              },
+              {
+                "approximateX": 330.5,
+                "firstMinusSecondPixelY": 133.97393089291822,
+                "firstSample": 1,
+                "secondSample": 1
+              },
+              {
+                "approximateX": 479.75,
+                "firstMinusSecondPixelY": 0.5228777278897496,
+                "firstSample": 2,
+                "secondSample": 2
+              },
+              {
+                "approximateX": 629.0,
+                "firstMinusSecondPixelY": -131.43338023239292,
+                "firstSample": 3,
+                "secondSample": 3
+              },
+              {
+                "approximateX": 778.5,
+                "firstMinusSecondPixelY": -266.0206860823384,
+                "firstSample": 4,
+                "secondSample": 4
+              }
+            ],
+            "secondSeries": 2
+          },
+          {
+            "firstSeries": 1,
+            "orderReversals": [
+              {
+                "conditionalOnDetectedTraces": true,
+                "exactIntersectionEstablished": false,
+                "firstSeries": 1,
+                "sampleDifferenceAfter": -52.472247738835506,
+                "sampleDifferenceBefore": 65.19055267676691,
+                "secondSeries": 3,
+                "xInterval": [
+                  330.5,
+                  479.75
+                ]
+              }
+            ],
+            "overlappingSamples": [
+              {
+                "approximateX": 181.5,
+                "firstMinusSecondPixelY": 114.08985160831435,
+                "firstSample": 0,
+                "secondSample": 0
+              },
+              {
+                "approximateX": 330.5,
+                "firstMinusSecondPixelY": 65.19055267676691,
+                "firstSample": 1,
+                "secondSample": 1
+              },
+              {
+                "approximateX": 479.75,
+                "firstMinusSecondPixelY": -52.472247738835506,
+                "firstSample": 2,
+                "secondSample": 2
+              },
+              {
+                "approximateX": 629.0,
+                "firstMinusSecondPixelY": -18.33833960519462,
+                "firstSample": 3,
+                "secondSample": 3
+              },
+              {
+                "approximateX": 778.5,
+                "firstMinusSecondPixelY": -102.013923013923,
+                "firstSample": 4,
+                "secondSample": 4
+              }
+            ],
+            "secondSeries": 3
+          },
+          {
+            "firstSeries": 2,
+            "orderReversals": [
+              {
+                "conditionalOnDetectedTraces": true,
+                "exactIntersectionEstablished": false,
+                "firstSeries": 2,
+                "sampleDifferenceAfter": 113.0950406271983,
+                "sampleDifferenceBefore": -52.995125466725256,
+                "secondSeries": 3,
+                "xInterval": [
+                  479.5,
+                  628.5
+                ]
+              }
+            ],
+            "overlappingSamples": [
+              {
+                "approximateX": 181.5,
+                "firstMinusSecondPixelY": -151.52225773278406,
+                "firstSample": 0,
+                "secondSample": 0
+              },
+              {
+                "approximateX": 330.5,
+                "firstMinusSecondPixelY": -68.7833782161513,
+                "firstSample": 1,
+                "secondSample": 1
+              },
+              {
+                "approximateX": 479.5,
+                "firstMinusSecondPixelY": -52.995125466725256,
+                "firstSample": 2,
+                "secondSample": 2
+              },
+              {
+                "approximateX": 628.5,
+                "firstMinusSecondPixelY": 113.0950406271983,
+                "firstSample": 3,
+                "secondSample": 3
+              },
+              {
+                "approximateX": 778.0,
+                "firstMinusSecondPixelY": 164.00676306841538,
+                "firstSample": 4,
+                "secondSample": 4
+              }
+            ],
+            "secondSeries": 3
+          }
+        ],
+        "panel": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:visual-layout:1",
+        "schema": "asterion.control.visual-trajectory-comparison/1",
+        "series": [
+          {
+            "fallingIntervals": 0,
+            "firstSampleY": 406.5347137637028,
+            "lastSampleY": 132.5921375921376,
+            "observedSeries": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:visual-layout:1:chart-series:1",
+            "risingIntervals": 4,
+            "samples": [
+              {
+                "left": 107.0,
+                "meanY": 406.5347137637028,
+                "right": 256.0,
+                "sampledPixels": 821
+              },
+              {
+                "left": 256.0,
+                "meanY": 339.3658227848101,
+                "right": 405.0,
+                "sampledPixels": 790
+              },
+              {
+                "left": 405.0,
+                "meanY": 269.44262295081967,
+                "right": 555.0,
+                "sampledPixels": 793
+              },
+              {
+                "left": 555.0,
+                "meanY": 202.83074753173483,
+                "right": 704.0,
+                "sampledPixels": 709
+              },
+              {
+                "left": 704.0,
+                "meanY": 132.5921375921376,
+                "right": 854.0,
+                "sampledPixels": 814
+              }
+            ],
+            "series": 1,
+            "sourceGeometryFact": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:image_chart_candidate_sample_geometry:3a8061b1e1423a13c87a3e362de60a8fcf863827813a09dd956471b192f2a4a2"
+          },
+          {
+            "fallingIntervals": 4,
+            "firstSampleY": 140.92260442260442,
+            "lastSampleY": 398.612823674476,
+            "observedSeries": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:visual-layout:1:chart-series:2",
+            "risingIntervals": 0,
+            "samples": [
+              {
+                "left": 107.0,
+                "meanY": 140.92260442260442,
+                "right": 256.0,
+                "sampledPixels": 814
+              },
+              {
+                "left": 256.0,
+                "meanY": 205.3918918918919,
+                "right": 405.0,
+                "sampledPixels": 814
+              },
+              {
+                "left": 405.0,
+                "meanY": 268.9197452229299,
+                "right": 554.0,
+                "sampledPixels": 785
+              },
+              {
+                "left": 554.0,
+                "meanY": 334.26412776412775,
+                "right": 703.0,
+                "sampledPixels": 814
+              },
+              {
+                "left": 703.0,
+                "meanY": 398.612823674476,
+                "right": 853.0,
+                "sampledPixels": 811
+              }
+            ],
+            "series": 2,
+            "sourceGeometryFact": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:image_chart_candidate_sample_geometry:0f1eea6ae7dc51eb663d8d9173ff30d679a86a61b78d491d3e74c3d83bc36a3b"
+          },
+          {
+            "fallingIntervals": 2,
+            "firstSampleY": 292.4448621553885,
+            "lastSampleY": 234.6060606060606,
+            "observedSeries": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:visual-layout:1:chart-series:3",
+            "risingIntervals": 2,
+            "samples": [
+              {
+                "left": 107.0,
+                "meanY": 292.4448621553885,
+                "right": 256.0,
+                "sampledPixels": 798
+              },
+              {
+                "left": 256.0,
+                "meanY": 274.1752701080432,
+                "right": 405.0,
+                "sampledPixels": 833
+              },
+              {
+                "left": 405.0,
+                "meanY": 321.9148706896552,
+                "right": 554.0,
+                "sampledPixels": 928
+              },
+              {
+                "left": 554.0,
+                "meanY": 221.16908713692945,
+                "right": 703.0,
+                "sampledPixels": 964
+              },
+              {
+                "left": 703.0,
+                "meanY": 234.6060606060606,
+                "right": 853.0,
+                "sampledPixels": 825
+              }
+            ],
+            "series": 3,
+            "sourceGeometryFact": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:image_chart_candidate_sample_geometry:2f557343c100ca9372dc58f1fbc543d6dac1d99619311e88e1985a0823b54227"
+          }
+        ],
+        "sourceRoot": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4",
+        "status": "visual-trajectory-comparison",
+        "worldTruthEstablished": false
+      },
+      "receiptSha256": "b69d6f1ffc284e2751ca140f90767e1b7a1ab39da355e23f6353b50b7a2aad31"
+    },
+    {
+      "question": "Which line series finishes highest?",
+      "actualNativeAnswer": "From the last measured windows, the visible order is series 1, then series 3, then series 2. This is a relative pixel-height comparison; the numeric axis and exact endpoints are not established.",
+      "actualNativeState": "answered",
+      "actualProductionJavaPresentation": true,
+      "actualNativeEvidence": {
+        "exactIntersectionsEstablished": false,
+        "externalEffectsAuthorized": false,
+        "numericAxisEstablished": false,
+        "operation": "last-rank",
+        "orderReversals": [
+          {
+            "conditionalOnDetectedTraces": true,
+            "exactIntersectionEstablished": false,
+            "firstSeries": 1,
+            "sampleDifferenceAfter": -131.43338023239292,
+            "sampleDifferenceBefore": 133.97393089291822,
+            "secondSeries": 2,
+            "xInterval": [
+              330.5,
+              629.0
+            ]
+          },
+          {
+            "conditionalOnDetectedTraces": true,
+            "exactIntersectionEstablished": false,
+            "firstSeries": 1,
+            "sampleDifferenceAfter": -52.472247738835506,
+            "sampleDifferenceBefore": 65.19055267676691,
+            "secondSeries": 3,
+            "xInterval": [
+              330.5,
+              479.75
+            ]
+          },
+          {
+            "conditionalOnDetectedTraces": true,
+            "exactIntersectionEstablished": false,
+            "firstSeries": 2,
+            "sampleDifferenceAfter": 113.0950406271983,
+            "sampleDifferenceBefore": -52.995125466725256,
+            "secondSeries": 3,
+            "xInterval": [
+              479.5,
+              628.5
+            ]
+          }
+        ],
+        "pairComparisons": [
+          {
+            "firstSeries": 1,
+            "orderReversals": [
+              {
+                "conditionalOnDetectedTraces": true,
+                "exactIntersectionEstablished": false,
+                "firstSeries": 1,
+                "sampleDifferenceAfter": -131.43338023239292,
+                "sampleDifferenceBefore": 133.97393089291822,
+                "secondSeries": 2,
+                "xInterval": [
+                  330.5,
+                  629.0
+                ]
+              }
+            ],
+            "overlappingSamples": [
+              {
+                "approximateX": 181.5,
+                "firstMinusSecondPixelY": 265.6121093410984,
+                "firstSample": 0,
+                "secondSample": 0
+              },
+              {
+                "approximateX": 330.5,
+                "firstMinusSecondPixelY": 133.97393089291822,
+                "firstSample": 1,
+                "secondSample": 1
+              },
+              {
+                "approximateX": 479.75,
+                "firstMinusSecondPixelY": 0.5228777278897496,
+                "firstSample": 2,
+                "secondSample": 2
+              },
+              {
+                "approximateX": 629.0,
+                "firstMinusSecondPixelY": -131.43338023239292,
+                "firstSample": 3,
+                "secondSample": 3
+              },
+              {
+                "approximateX": 778.5,
+                "firstMinusSecondPixelY": -266.0206860823384,
+                "firstSample": 4,
+                "secondSample": 4
+              }
+            ],
+            "secondSeries": 2
+          },
+          {
+            "firstSeries": 1,
+            "orderReversals": [
+              {
+                "conditionalOnDetectedTraces": true,
+                "exactIntersectionEstablished": false,
+                "firstSeries": 1,
+                "sampleDifferenceAfter": -52.472247738835506,
+                "sampleDifferenceBefore": 65.19055267676691,
+                "secondSeries": 3,
+                "xInterval": [
+                  330.5,
+                  479.75
+                ]
+              }
+            ],
+            "overlappingSamples": [
+              {
+                "approximateX": 181.5,
+                "firstMinusSecondPixelY": 114.08985160831435,
+                "firstSample": 0,
+                "secondSample": 0
+              },
+              {
+                "approximateX": 330.5,
+                "firstMinusSecondPixelY": 65.19055267676691,
+                "firstSample": 1,
+                "secondSample": 1
+              },
+              {
+                "approximateX": 479.75,
+                "firstMinusSecondPixelY": -52.472247738835506,
+                "firstSample": 2,
+                "secondSample": 2
+              },
+              {
+                "approximateX": 629.0,
+                "firstMinusSecondPixelY": -18.33833960519462,
+                "firstSample": 3,
+                "secondSample": 3
+              },
+              {
+                "approximateX": 778.5,
+                "firstMinusSecondPixelY": -102.013923013923,
+                "firstSample": 4,
+                "secondSample": 4
+              }
+            ],
+            "secondSeries": 3
+          },
+          {
+            "firstSeries": 2,
+            "orderReversals": [
+              {
+                "conditionalOnDetectedTraces": true,
+                "exactIntersectionEstablished": false,
+                "firstSeries": 2,
+                "sampleDifferenceAfter": 113.0950406271983,
+                "sampleDifferenceBefore": -52.995125466725256,
+                "secondSeries": 3,
+                "xInterval": [
+                  479.5,
+                  628.5
+                ]
+              }
+            ],
+            "overlappingSamples": [
+              {
+                "approximateX": 181.5,
+                "firstMinusSecondPixelY": -151.52225773278406,
+                "firstSample": 0,
+                "secondSample": 0
+              },
+              {
+                "approximateX": 330.5,
+                "firstMinusSecondPixelY": -68.7833782161513,
+                "firstSample": 1,
+                "secondSample": 1
+              },
+              {
+                "approximateX": 479.5,
+                "firstMinusSecondPixelY": -52.995125466725256,
+                "firstSample": 2,
+                "secondSample": 2
+              },
+              {
+                "approximateX": 628.5,
+                "firstMinusSecondPixelY": 113.0950406271983,
+                "firstSample": 3,
+                "secondSample": 3
+              },
+              {
+                "approximateX": 778.0,
+                "firstMinusSecondPixelY": 164.00676306841538,
+                "firstSample": 4,
+                "secondSample": 4
+              }
+            ],
+            "secondSeries": 3
+          }
+        ],
+        "panel": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:visual-layout:1",
+        "schema": "asterion.control.visual-trajectory-comparison/1",
+        "series": [
+          {
+            "fallingIntervals": 0,
+            "firstSampleY": 406.5347137637028,
+            "lastSampleY": 132.5921375921376,
+            "observedSeries": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:visual-layout:1:chart-series:1",
+            "risingIntervals": 4,
+            "samples": [
+              {
+                "left": 107.0,
+                "meanY": 406.5347137637028,
+                "right": 256.0,
+                "sampledPixels": 821
+              },
+              {
+                "left": 256.0,
+                "meanY": 339.3658227848101,
+                "right": 405.0,
+                "sampledPixels": 790
+              },
+              {
+                "left": 405.0,
+                "meanY": 269.44262295081967,
+                "right": 555.0,
+                "sampledPixels": 793
+              },
+              {
+                "left": 555.0,
+                "meanY": 202.83074753173483,
+                "right": 704.0,
+                "sampledPixels": 709
+              },
+              {
+                "left": 704.0,
+                "meanY": 132.5921375921376,
+                "right": 854.0,
+                "sampledPixels": 814
+              }
+            ],
+            "series": 1,
+            "sourceGeometryFact": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:image_chart_candidate_sample_geometry:3a8061b1e1423a13c87a3e362de60a8fcf863827813a09dd956471b192f2a4a2"
+          },
+          {
+            "fallingIntervals": 4,
+            "firstSampleY": 140.92260442260442,
+            "lastSampleY": 398.612823674476,
+            "observedSeries": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:visual-layout:1:chart-series:2",
+            "risingIntervals": 0,
+            "samples": [
+              {
+                "left": 107.0,
+                "meanY": 140.92260442260442,
+                "right": 256.0,
+                "sampledPixels": 814
+              },
+              {
+                "left": 256.0,
+                "meanY": 205.3918918918919,
+                "right": 405.0,
+                "sampledPixels": 814
+              },
+              {
+                "left": 405.0,
+                "meanY": 268.9197452229299,
+                "right": 554.0,
+                "sampledPixels": 785
+              },
+              {
+                "left": 554.0,
+                "meanY": 334.26412776412775,
+                "right": 703.0,
+                "sampledPixels": 814
+              },
+              {
+                "left": 703.0,
+                "meanY": 398.612823674476,
+                "right": 853.0,
+                "sampledPixels": 811
+              }
+            ],
+            "series": 2,
+            "sourceGeometryFact": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:image_chart_candidate_sample_geometry:0f1eea6ae7dc51eb663d8d9173ff30d679a86a61b78d491d3e74c3d83bc36a3b"
+          },
+          {
+            "fallingIntervals": 2,
+            "firstSampleY": 292.4448621553885,
+            "lastSampleY": 234.6060606060606,
+            "observedSeries": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:visual-layout:1:chart-series:3",
+            "risingIntervals": 2,
+            "samples": [
+              {
+                "left": 107.0,
+                "meanY": 292.4448621553885,
+                "right": 256.0,
+                "sampledPixels": 798
+              },
+              {
+                "left": 256.0,
+                "meanY": 274.1752701080432,
+                "right": 405.0,
+                "sampledPixels": 833
+              },
+              {
+                "left": 405.0,
+                "meanY": 321.9148706896552,
+                "right": 554.0,
+                "sampledPixels": 928
+              },
+              {
+                "left": 554.0,
+                "meanY": 221.16908713692945,
+                "right": 703.0,
+                "sampledPixels": 964
+              },
+              {
+                "left": 703.0,
+                "meanY": 234.6060606060606,
+                "right": 853.0,
+                "sampledPixels": 825
+              }
+            ],
+            "series": 3,
+            "sourceGeometryFact": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4:image_chart_candidate_sample_geometry:2f557343c100ca9372dc58f1fbc543d6dac1d99619311e88e1985a0823b54227"
+          }
+        ],
+        "sourceRoot": "reviewed-image:aabc8a1e025bd59747e66dedfeec39ec434faf14605a1c744b2d3dfb93c2b9a4",
+        "status": "visual-trajectory-comparison",
+        "worldTruthEstablished": false
+      },
+      "receiptSha256": "d3fb3aeda39f2a41c6d2cf6c8f523c35fc8ac4797995e49ee131e76a52aab57e"
+    }
+  ],
+  "androidJavaSourcesCompiled": 240,
+  "limitations": [
+    "Relative sampled trajectories, not exact numerical axis or intersections.",
+    "Original chart fixture, broad photo scene interpretation remains unqualified.",
+    "No physical handset execution."
+  ],
+  "externalEffectsAuthorized": false
+}

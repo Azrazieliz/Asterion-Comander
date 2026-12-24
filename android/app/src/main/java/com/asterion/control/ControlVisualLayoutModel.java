@@ -133,6 +133,19 @@ final class ControlVisualLayoutModel {
         for(Box box:unresolved){
             ControlVisualRaster.check(cancelled);
             if(result.stream().anyMatch(c->box.intersection(c.bounds)*5>=Math.min(box.area(),c.bounds.area())*4))continue;
+            // A learned panel can also miss a genuine multi-trajectory chart.
+            // Propose its category from independent, overlapping measured
+            // long and thin traces rather than letting an accidental diagram
+            // closure mask the chart's actual quantitative structure.
+            Candidate linePanel=new Candidate("line_chart",0,0,box,"measured-overlapping-color-trajectories");
+            var lineTraces=ControlVisualChartAnalysis.inspect(w,h,rgb,measured,List.of(linePanel),cancelled);
+            boolean coherent=false;
+            for(int i=0;i<lineTraces.size();i++)for(int j=i+1;j<lineTraces.size();j++){
+                var a=lineTraces.get(i).trace();var b=lineTraces.get(j).trace();if(a.size()<5||b.size()<5)continue;
+                int al=a.get(0).left(),ar=a.get(a.size()-1).right(),bl=b.get(0).left(),br=b.get(b.size()-1).right();
+                int overlap=Math.min(ar,br)-Math.max(al,bl);if(overlap>0&&overlap*4L>=3L*Math.min(ar-al,br-bl)){coherent=true;break;}
+            }
+            if(coherent){result.add(linePanel);continue;}
             Candidate structural=new Candidate("flow_diagram",0,0,box,"measured-outline-and-connector-topology");
             var diagrams=ControlVisualDiagramAnalysis.inspect(w,h,rgb,measured,List.of(structural),cancelled);
             for(var d:diagrams){var connected=new java.util.HashSet<Integer>();for(var e:d.edges()){connected.add(e.firstNode());connected.add(e.secondNode());}

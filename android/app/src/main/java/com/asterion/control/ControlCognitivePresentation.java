@@ -408,7 +408,7 @@ public final class ControlCognitivePresentation {
                 message+=" Progress is saved in Native work.";
             if(established!=null)message+="\n"+established;
         }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&"done".equals(result.opt("phase"))&&
-                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis","source-chart-estimate","attributed-event-comparison").contains(status)){
+                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis","source-chart-estimate","attributed-event-comparison","visual-trajectory-comparison").contains(status)){
             JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding");
             boolean noEffects=meaning!=null&&grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));
             boolean verified=false;
@@ -432,6 +432,12 @@ public final class ControlCognitivePresentation {
                 if(events!=null&&operands!=null)for(int i=0;i<events.length();i++){JSONObject event=events.optJSONObject(i);boolean matched=false;
                     if(event!=null)for(int j=0;j<operands.length();j++)matched|=event.optString("source").equals(operands.optString(j));
                     verified&=event!=null&&matched&&!event.optString("statement").isBlank()&&event.optJSONArray("factIds")!=null;}
+            }else if(noEffects&&"visual-trajectory-comparison".equals(status)){
+                JSONArray operands=meaning.optJSONArray("operandSources"),series=answers.optJSONArray("series");String source=answers.optString("sourceRoot");boolean matched=false;
+                if(operands!=null)for(int i=0;i<operands.length();i++)matched|=source.equals(operands.optString(i));
+                verified="visual-trajectory-comparison".equals(meaning.opt("act"))&&"original-image-multiseries-traces/1".equals(meaning.opt("composition"))&&"asterion.control.visual-trajectory-comparison/1".equals(answers.opt("schema"))&&
+                    matched&&source.startsWith("reviewed-image:")&&series!=null&&series.length()>=1&&answers.optJSONArray("orderReversals")!=null&&Boolean.FALSE.equals(answers.opt("worldTruthEstablished"))&&Boolean.FALSE.equals(answers.opt("exactIntersectionsEstablished"));
+                if(series!=null)for(int i=0;i<series.length();i++){JSONObject row=series.optJSONObject(i);verified&=row!=null&&row.optString("observedSeries").startsWith(source+":")&&row.optJSONArray("samples")!=null;}
             }else if(noEffects&&"source-chart-estimate".equals(status)){
                 JSONArray operands=meaning.optJSONArray("operandSources"),marks=answers.optJSONArray("marks");JSONObject axis=answers.optJSONObject("axisCalibration");
                 String source=answers.optString("sourceRoot");boolean sourceMatched=false;
