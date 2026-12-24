@@ -1,0 +1,215 @@
+{
+  "actualCliAndJniIdentityVerified": true,
+  "actualHostExecution": true,
+  "actualJavaScriptHeldTransitions": 8056,
+  "actualNativeHeldTransitions": 56,
+  "actualNativeLibraryTests": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 209
+  },
+  "actualObservedPriorCounterexamples": 215,
+  "actualPythonHeldTransitions": 8056,
+  "androidDeviceQualified": false,
+  "evaluatorSourceRevision": "62fd1427dace200d85d40d4f60f112f5077d42d6",
+  "evidenceOrigin": "Externally authored original requirement oracles execute only the Native-generated event questions. Initial event alphabet observations, eight independently authored fixed scenarios, two deterministic long held sequences. No held cases enter native inference. Actual network, platform background scheduling, persistence of real job effects and full application architecture are not demonstrated.",
+  "generalEngineeringQualified": false,
+  "heldCasesUsedDuringInference": false,
+  "manualImplementation": "generic prefix tree and deterministic congruence merging; generic standalone Python and JavaScript transition interpreter",
+  "nativeGeneratedDistinctNewObservedSequences": 630,
+  "nativeIdentityReceiptSha256": "6fc99e392c18f1983d8a6243f66b20024921d2f5c0738510916a7f7dde000e34",
+  "nativeInvention": "new deterministic state partitions and transition tables, plus behavioral questions derived from inferred states; original source oracle only answers generated questions, no explicit source states or target transition table",
+  "networkOrBackgroundEffectExecution": false,
+  "previousHarnessAttempt": "Native correctly refused caller-supplied continuation on ordinary host CLI. Evaluator was corrected to use the existing authenticated host continuation harness, without weakening authorization.",
+  "reports": [
+    {
+      "acceptedMerges": 21,
+      "actualJavaScript": {
+        "allPassed": true,
+        "correctSteps": 4024,
+        "perfectTraces": 5,
+        "totalSteps": 4024,
+        "totalTraces": 5
+      },
+      "actualNativeFixedScenarios": {
+        "allPassed": true,
+        "correctSteps": 24,
+        "totalSteps": 24
+      },
+      "actualPython": {
+        "allPassed": true,
+        "correctSteps": 4024,
+        "perfectTraces": 5,
+        "totalSteps": 4024,
+        "totalTraces": 5
+      },
+      "actualRefinementCounterexampleCount": 72,
+      "crossLanguageAgreement": true,
+      "deterministicallySampledLongTraceCount": 1,
+      "domain": "document-sync",
+      "fitSteps": 438,
+      "fitTraces": 150,
+      "generatedSourceSha256": {
+        "protocol.mjs": "50106ab91adc9de49d2e1dd608f134a8888195c7c99bf2443d90b179432a5da9",
+        "protocol.py": "bd869ed0a53268722629e0cfb730c4faed65da1b476bbf6d67737ac6a19e8800"
+      },
+      "independentHeldSha256": "558b6a69837cf690905dfb92bbfb1b8b51b60d951969418970389b31a9da8555",
+      "independentlyAuthoredScenarioCount": 4,
+      "inferredStates": 4,
+      "initialInferredStates": 1,
+      "initialModelDigest": "bea74769e4d905e021128ca482df043e7af1be194e1bc5c963c946ca97eeb300",
+      "initialSparseTraceSha256": "7b2b00643ddba9cb3340626ef04f5738643a0756dd097fa736c7ee1d47b228c3",
+      "mergeAttempts": 57,
+      "modelDigest": "a73c01dc8ed649f17ccb6ac7f8f1a7683ec0ff6bd9f4521bf5b8af5811bd2706",
+      "nativeGeneratedProbeEvidenceSha256": "d309b90a5ce85af04057901219f89008340942ce5ac2b46076923167ec1e0e32",
+      "nativeGeneratedProbeRounds": [
+        {
+          "heldOverlapExcluded": 0,
+          "nativeGeneratedProbes": 36,
+          "nativeProbeSlices": 1,
+          "newInferredStates": 3,
+          "newModelDigest": "80b41c613f28b57d108f4b554edc1b34e79f7708a48f3bd4d4ba9c5560c5c5da",
+          "newOriginalObservations": 36,
+          "observedCounterexamples": 6,
+          "priorModelDigest": "bea74769e4d905e021128ca482df043e7af1be194e1bc5c963c946ca97eeb300"
+        },
+        {
+          "heldOverlapExcluded": 0,
+          "nativeGeneratedProbes": 108,
+          "nativeProbeSlices": 2,
+          "newInferredStates": 4,
+          "newModelDigest": "d1866ab39a60b0788193f4f4e3f5edc55708643ebc8353121129ba73399612e8",
+          "newOriginalObservations": 72,
+          "observedCounterexamples": 36,
+          "priorModelDigest": "80b41c613f28b57d108f4b554edc1b34e79f7708a48f3bd4d4ba9c5560c5c5da"
+        },
+        {
+          "heldOverlapExcluded": 0,
+          "nativeGeneratedProbes": 144,
+          "nativeProbeSlices": 3,
+          "newInferredStates": 4,
+          "newModelDigest": "a73c01dc8ed649f17ccb6ac7f8f1a7683ec0ff6bd9f4521bf5b8af5811bd2706",
+          "newOriginalObservations": 36,
+          "observedCounterexamples": 30,
+          "priorModelDigest": "d1866ab39a60b0788193f4f4e3f5edc55708643ebc8353121129ba73399612e8"
+        },
+        {
+          "converged": true,
+          "heldOverlapExcluded": 0,
+          "nativeGeneratedProbes": 144,
+          "nativeProbeSlices": 3,
+          "newOriginalObservations": 0
+        }
+      ],
+      "originalObjective": "Track local and remote changes, reconcile clean/dirty copies, resolve conflicts explicitly and preserve state when invalid operations are attempted.",
+      "originalPrefixStates": 151,
+      "originalPriorTracesReplayed": true,
+      "originalStateIdentifiersNotSupplied": true,
+      "rejectedConflicts": 36,
+      "resumedSlices": 2,
+      "sourceTraceSha256": "422071fb1c7c6edd66bf179e80d2166b181764bc4d83b576537297f361c1a7e0",
+      "unknownEventPreservedState": true
+    },
+    {
+      "acceptedMerges": 49,
+      "actualJavaScript": {
+        "allPassed": true,
+        "correctSteps": 4032,
+        "perfectTraces": 5,
+        "totalSteps": 4032,
+        "totalTraces": 5
+      },
+      "actualNativeFixedScenarios": {
+        "allPassed": true,
+        "correctSteps": 32,
+        "totalSteps": 32
+      },
+      "actualPython": {
+        "allPassed": true,
+        "correctSteps": 4032,
+        "perfectTraces": 5,
+        "totalSteps": 4032,
+        "totalTraces": 5
+      },
+      "actualRefinementCounterexampleCount": 143,
+      "crossLanguageAgreement": true,
+      "deterministicallySampledLongTraceCount": 1,
+      "domain": "background-job",
+      "fitSteps": 1953,
+      "fitTraces": 495,
+      "generatedSourceSha256": {
+        "protocol.mjs": "b9ea3e1a59f9016c2bef1809679d558af0cbc8d29c66ce532a802b1e87284f2f",
+        "protocol.py": "67c480d2196dae57d5b07227b4a5305348125213745a6f9a8dca809937b84dfd"
+      },
+      "independentHeldSha256": "472914ac4b07cc08bb8811b35d96219f6ca9eb25cb60e0c15962ecdbdc082a86",
+      "independentlyAuthoredScenarioCount": 4,
+      "inferredStates": 6,
+      "initialInferredStates": 1,
+      "initialModelDigest": "4e221be9f0048a0f59170d4da96cc8f0ecf19d7b9311410a0c55279e6e511bb6",
+      "initialSparseTraceSha256": "e3e4dd62ff3c9e2250994e7698f3c383dee157f6a45635c88f8badc5dffe3a25",
+      "mergeAttempts": 174,
+      "modelDigest": "c9195df2cb4e2a67e17d32eb7816219b68b4cd8e0799d4630b03ce1cdb5f90ca",
+      "nativeGeneratedProbeEvidenceSha256": "e23343a09cf633b14376ac37d908c5be44d6377caf7dbd58eca83d618bd90b96",
+      "nativeGeneratedProbeRounds": [
+        {
+          "heldOverlapExcluded": 0,
+          "nativeGeneratedProbes": 81,
+          "nativeProbeSlices": 2,
+          "newInferredStates": 2,
+          "newModelDigest": "554540448428ae7cba1518dcec1eb7a79502ceaaa2c89033c68fea7d56094e4f",
+          "newOriginalObservations": 81,
+          "observedCounterexamples": 4,
+          "priorModelDigest": "4e221be9f0048a0f59170d4da96cc8f0ecf19d7b9311410a0c55279e6e511bb6"
+        },
+        {
+          "heldOverlapExcluded": 0,
+          "nativeGeneratedProbes": 162,
+          "nativeProbeSlices": 3,
+          "newInferredStates": 3,
+          "newModelDigest": "2a9ba34c28d02224c6ad7ac25e65367cc0973e254edb7d5a48e492bdc22d2eb7",
+          "newOriginalObservations": 81,
+          "observedCounterexamples": 34,
+          "priorModelDigest": "554540448428ae7cba1518dcec1eb7a79502ceaaa2c89033c68fea7d56094e4f"
+        },
+        {
+          "heldOverlapExcluded": 0,
+          "nativeGeneratedProbes": 243,
+          "nativeProbeSlices": 4,
+          "newInferredStates": 6,
+          "newModelDigest": "4e22ce53c1df3336f072eaadc2dda8c3f7f7b5035b5ab2ac28dbe3b9d138b9c9",
+          "newOriginalObservations": 81,
+          "observedCounterexamples": 37,
+          "priorModelDigest": "2a9ba34c28d02224c6ad7ac25e65367cc0973e254edb7d5a48e492bdc22d2eb7"
+        },
+        {
+          "heldOverlapExcluded": 0,
+          "nativeGeneratedProbes": 486,
+          "nativeProbeSlices": 8,
+          "newInferredStates": 6,
+          "newModelDigest": "c9195df2cb4e2a67e17d32eb7816219b68b4cd8e0799d4630b03ce1cdb5f90ca",
+          "newOriginalObservations": 243,
+          "observedCounterexamples": 68,
+          "priorModelDigest": "4e22ce53c1df3336f072eaadc2dda8c3f7f7b5035b5ab2ac28dbe3b9d138b9c9"
+        },
+        {
+          "converged": true,
+          "heldOverlapExcluded": 0,
+          "nativeGeneratedProbes": 486,
+          "nativeProbeSlices": 8,
+          "newOriginalObservations": 0
+        }
+      ],
+      "originalObjective": "Persist a background job lifecycle with queueing, launch, pause/resume, retries, successful publication, cancellation and invalid-transition rejection.",
+      "originalPrefixStates": 496,
+      "originalPriorTracesReplayed": true,
+      "originalStateIdentifiersNotSupplied": true,
+      "rejectedConflicts": 125,
+      "resumedSlices": 8,
+      "sourceTraceSha256": "c440a1d334f03db5b403e78aa046ef4a712c90e9944ee7a9a7dc277e97c432fb",
+      "unknownEventPreservedState": true
+    }
+  ],
+  "schema": "asterion.control.independent-observed-protocol-transfer/1",
+  "sourceRevision": "81715b2b6f079cccc722efee73f516a13b7a450c",
+  "sourceTree": "994237bd3d45168cf41c08646b8a2f563d59e22a"
+}
