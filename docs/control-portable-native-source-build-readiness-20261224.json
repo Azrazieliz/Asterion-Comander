@@ -1,0 +1,38 @@
+{
+  "actualNativeOwnedInputIdentity": {
+    "actualCliAndJniMatched": true,
+    "cliMismatchCount": 0,
+    "files": 370,
+    "jniMismatchCount": 0,
+    "schema": "asterion.control.native-inputs/2",
+    "sha256": "2739492353d08085a35b369c5a7944284f525ff1800fd0afc5cd00d72afb2d7c",
+    "sourceAndArtifactsUnchanged": true
+  },
+  "actualPcReadiness": {
+    "actualPcNativeBuildCompleted": false,
+    "actualWindowsByteMismatchDiagnosed": "CRLF materialization: 98 extra carriage returns in the original LF conformance source, despite clean Git status.",
+    "arm64AndroidRustTargetInstalled": true,
+    "globalPathModified": false,
+    "immutableUpstreamReferenceFetched": true,
+    "isolatedOfficialRustCompilerInstalled": "1.100.1",
+    "noSigningOrDeviceAccess": true,
+    "sourceCloneInitiallyClean": true,
+    "sourceMaterializationAndModePortabilityTestsPassed": 7,
+    "verifiedNineRequiredQairtFiles": true
+  },
+  "actualStandaloneWp09Aarch64AndroidTargetCargoCheck": {
+    "actualCompilerUsed": true,
+    "api": 29,
+    "clangVersion": "18.0.3",
+    "completed": true,
+    "fullControlAndroidNativeLinked": false,
+    "lockedManifest": true,
+    "ndkVersion": "27.2.12479018",
+    "target": "aarch64-linux-android"
+  },
+  "finalProductRequirementsQualified": 0,
+  "generalIntelligenceQualified": false,
+  "schema": "asterion.control.portable-native-source-build-readiness-assessment/1",
+  "testedPortableIdentitySourceCommit": "936aa57edba68cff945ac496f37c70e2e90968d0",
+  "testedPortableIdentitySourceTree": "43ee6e9d695765c8f26effe030a8a4e2a67032d0"
+}
