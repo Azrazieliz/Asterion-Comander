@@ -578,6 +578,42 @@ public final class ControlRepositoryAcquisitionJniTest {
         }
         String out=System.getenv("CONTROL_JNI_INTERFACE_REVISION_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("interface revision source output required");Files.writeString(java.nio.file.Path.of(out),outputs.toString());
     }
+    private static void retainedInventedLifecycle(ControlCognitionRuntime runtime)throws Exception{
+        String[] objectives={
+            "Create a persistent background transfer lifecycle. When a new transfer is submitted it begins queued. When a queued transfer starts it becomes running. When a running transfer succeeds it becomes completed. When a running transfer fails it becomes retryable. When a retryable transfer retries it becomes queued. When a queued transfer cancels it becomes cancelled. When a running transfer cancels it becomes cancelled. Preserve state between sessions. Return current state and event history.",
+            "Create a persistent background manuscript lifecycle. When a new manuscript is received it begins draft. When a draft manuscript is submitted it becomes review. When a review manuscript is accepted it becomes accepted. When a review manuscript is returned it becomes revision. When a revision manuscript is resubmitted it becomes review. When an accepted manuscript is archived it becomes archived. When a draft manuscript is withdrawn it becomes discarded. Preserve state between sessions. Return current state and event history."
+        };
+        JSONArray generated=new JSONArray();java.util.Set<String> graphs=new java.util.HashSet<>();
+        for(String goal:objectives){
+            JSONObject task=await(tasks(runtime),runtime.submitInventedMechanism(goal)),result=task.getJSONObject("result");
+            check("native-lifecycle-source-proposed".equals(result.opt("state")),"Actual original objective did not invent an event lifecycle: "+result.opt("contract"));
+            JSONObject contract=result.getJSONObject("contract"),provenance=result.getJSONObject("provenance");
+            check(graphs.add(contract.getJSONArray("states").toString())&&provenance.getBoolean("workerArchitectureDerivedFromOriginalObjective")&&!provenance.getBoolean("predefinedApplicationFrameworkUsed")&&result.getJSONArray("generatedFiles").length()==3,"Distinct original lifecycle graph or background architecture not established");
+            check(!result.getBoolean("publicationAuthorized")&&!result.getBoolean("originalSnapshotModified")&&!provenance.getBoolean("hostExecutionObserved"),"Generated lifecycle candidate exceeded current authority or misrepresented host execution");
+            JSONObject visible=new JSONObject().put("tasks",new JSONArray().put(task));ElysiumInitiative.Proposal initiative=ElysiumInitiative.select(visible,null,false);
+            check(initiative!=null&&initiative.current(visible)&&initiative.title().contains("durable event-lifecycle"),"Elysium did not surface actual native lifecycle construction");
+            generated.put(result);
+        }
+        // Independent source-authored event trace evaluation begins after both
+        // new mechanisms and their worker source are generated.
+        JSONObject held=new JSONObject(Files.readString(java.nio.file.Path.of("tests/native_control/fixtures/control-lifecycle-independent-cases.json")));
+        JSONArray groups=held.getJSONArray("groups");JSONObject all=new JSONObject();
+        JSONObject grant=new JSONObject().put("steps",65536).put("memoryBytes",128L<<20).put("primitiveWork",5000000);
+        for(int m=0;m<generated.length();m++){
+            JSONObject mechanism=generated.getJSONObject(m),group=null;
+            for(int j=0;j<groups.length();j++)if(mechanism.getString("originalObjective").equals(groups.getJSONObject(j).opt("objective")))group=groups.getJSONObject(j);
+            check(group!=null,"Independent original lifecycle trace evidence absent");JSONArray cases=group.getJSONArray("cases");JSONObject nativeResults=new JSONObject();
+            for(int i=0;i<cases.length();i++){
+                JSONObject test=cases.getJSONObject(i),problem=new JSONObject().put("prior",JSONObject.NULL).put("events",test.getJSONArray("events"));
+                JSONObject r=NativeControlKernel.call(new JSONObject().put("operation","cognition.program.run").put("requestId","original-lifecycle-held-"+m+"-"+i).put("program",mechanism.getJSONObject("program")).put("input",new JSONObject().put("problem",problem)).put("grant",grant));
+                while("suspended".equals(r.opt("state")))r=NativeControlKernel.callAuthenticatedContinuation(new JSONObject().put("operation","cognition.program.resume").put("requestId","original-lifecycle-held-"+m+"-"+i).put("checkpoint",r.getJSONObject("checkpoint")).put("grant",grant));
+                check("completed".equals(r.opt("state")),"Native generated lifecycle did not execute independent trace "+test.opt("id"));
+                nativeResults.put(test.getString("id"),r.get("result"));
+            }
+            all.put(mechanism.getString("mechanismDigest"),nativeResults);
+        }
+        String out=System.getenv("CONTROL_JNI_LIFECYCLE_OUTPUT");if(out==null||out.isBlank())throw new IllegalArgumentException("lifecycle source output required");Files.writeString(java.nio.file.Path.of(out),new JSONObject().put("lifecycles",generated).put("nativeHeld",all).toString());
+    }
     private static void retainedSemanticExpressionMechanism(ControlCognitionRuntime runtime)throws Exception{
         String[] objectives={
             "Assign every order an allowed quantity. Each assignment is valid when assigned value times price plus fee is at most budget and assigned value is at least minimum. Return a valid assignment or report that none exists.",
@@ -1433,6 +1469,7 @@ public final class ControlRepositoryAcquisitionJniTest {
         if("1".equals(System.getenv("CONTROL_JNI_SYSTEM_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY"))){completeSystemSourceWorkshop(runtime,"1".equals(System.getenv("CONTROL_JNI_SYSTEM_WORKFLOW_SOURCE_ONLY"))||"1".equals(System.getenv("CONTROL_JNI_SYSTEM_ANALYTICS_ONLY")),"1".equals(System.getenv("CONTROL_JNI_SYSTEM_INFERRED_SOURCE_ONLY")));System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural-language interconnected system contract and isolated Android source construction"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_OWNED_MECHANISM_ONLY"))){retainedOwnedMechanism(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","objective-driven acquisition and composition of original Control source mechanism"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INTERFACE_REVISION_ONLY"))){reviseActualRenderedInterfaces();System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native source revision from actual measured browser render evidence"));return;}
+        if("1".equals(System.getenv("CONTROL_JNI_LIFECYCLE_ONLY"))){retainedInventedLifecycle(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native original event lifecycle derivation, background durable worker source and independent event traces"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_SEMANTIC_EXPRESSION_ONLY"))){retainedSemanticExpressionMechanism(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native source-free semantic operator invention and typed interface composition"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_INTERFACES_ONLY"))){retainedInventedInterfaces(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","native objective-specific interface composition and worker source Work"));return;}
         if("1".equals(System.getenv("CONTROL_JNI_INVENTED_MECHANISMS_ONLY"))){retainedInventedMechanisms(runtime);System.out.println(new JSONObject().put("ok",true).put("checks",checks).put("actualNativeKernel",true).put("androidDeviceExecuted",false).put("scope","natural objective to original non-framework native programs and cross-language source Work"));return;}

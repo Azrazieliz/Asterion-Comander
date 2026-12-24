@@ -1,0 +1,1035 @@
+{
+  "actualIndependentCrossLanguageLifecycle": {
+    "actualHostExecution": true,
+    "androidDeviceExecuted": false,
+    "externalServiceContacted": false,
+    "generalEngineeringQualified": false,
+    "independentTraceSha256": "19ef375875ca809833ddb46da8c580debef582c2bd2aff1c0a43cda1407d6090",
+    "originalWorkSha256": "cc42d93a9e6d893bf022e91f1fd5c56eb5ae9f5329b8a4ff3a2242315a3373cc",
+    "reports": [
+      {
+        "actualOriginalObjective": "Create a persistent background transfer lifecycle. When a new transfer is submitted it begins queued. When a queued transfer starts it becomes running. When a running transfer succeeds it becomes completed. When a running transfer fails it becomes retryable. When a retryable transfer retries it becomes queued. When a queued transfer cancels it becomes cancelled. When a running transfer cancels it becomes cancelled. Preserve state between sessions. Return current state and event history.",
+        "checks": [
+          {
+            "backgroundWorkersActuallyExecuted": true,
+            "caseId": "failure-retry-and-independent-cancellation",
+            "crossLanguageDirection": "Python-to-Java-to-Python",
+            "durableRestartContinuity": true,
+            "eventCount": 10,
+            "independentlyAuthored": true,
+            "snapshotCorruptionRejectedByBoth": true
+          },
+          {
+            "backgroundWorkersActuallyExecuted": true,
+            "caseId": "failure-retry-and-independent-cancellation",
+            "crossLanguageDirection": "Java-to-Python-to-Java",
+            "durableRestartContinuity": true,
+            "eventCount": 10,
+            "independentlyAuthored": true,
+            "snapshotCorruptionRejectedByBoth": true
+          },
+          {
+            "backgroundWorkersActuallyExecuted": true,
+            "caseId": "invalid-creation-and-duplicate-submission",
+            "crossLanguageDirection": "Python-to-Java-to-Python",
+            "durableRestartContinuity": true,
+            "eventCount": 7,
+            "independentlyAuthored": true,
+            "snapshotCorruptionRejectedByBoth": true
+          },
+          {
+            "backgroundWorkersActuallyExecuted": true,
+            "caseId": "invalid-creation-and-duplicate-submission",
+            "crossLanguageDirection": "Java-to-Python-to-Java",
+            "durableRestartContinuity": true,
+            "eventCount": 7,
+            "independentlyAuthored": true,
+            "snapshotCorruptionRejectedByBoth": true
+          }
+        ],
+        "generatedSourcePins": {
+          "Lifecycle17e51e809e90.java": "346aa87ddde15085da44b3a16b3037c8cd919974e0c801e34b46158d895b972e",
+          "LifecycleWorker17e51e809e90.java": "b3abe16a6f4849e4154d1ac350c5f1577630be5c7cc11c21a3b92ac80e52ff3c",
+          "lifecycle.py": "ae7dbe5f6de86bb1aaa335a3f702f3c3d8438546ee30dd7c74d9bd7dbc3f2a47"
+        },
+        "javaCompiled": true,
+        "mechanismDigest": "17e51e809e90cbef22908bb7160d5ad64558afbd9f6d4d3c2ddd0d5b2866a181",
+        "pythonLoadedAndExecuted": true
+      },
+      {
+        "actualOriginalObjective": "Create a persistent background manuscript lifecycle. When a new manuscript is received it begins draft. When a draft manuscript is submitted it becomes review. When a review manuscript is accepted it becomes accepted. When a review manuscript is returned it becomes revision. When a revision manuscript is resubmitted it becomes review. When an accepted manuscript is archived it becomes archived. When a draft manuscript is withdrawn it becomes discarded. Preserve state between sessions. Return current state and event history.",
+        "checks": [
+          {
+            "backgroundWorkersActuallyExecuted": true,
+            "caseId": "revision-review-and-independent-withdrawal",
+            "crossLanguageDirection": "Python-to-Java-to-Python",
+            "durableRestartContinuity": true,
+            "eventCount": 10,
+            "independentlyAuthored": true,
+            "snapshotCorruptionRejectedByBoth": true
+          },
+          {
+            "backgroundWorkersActuallyExecuted": true,
+            "caseId": "revision-review-and-independent-withdrawal",
+            "crossLanguageDirection": "Java-to-Python-to-Java",
+            "durableRestartContinuity": true,
+            "eventCount": 10,
+            "independentlyAuthored": true,
+            "snapshotCorruptionRejectedByBoth": true
+          },
+          {
+            "backgroundWorkersActuallyExecuted": true,
+            "caseId": "unfamiliar-identity-and-out-of-order-event",
+            "crossLanguageDirection": "Python-to-Java-to-Python",
+            "durableRestartContinuity": true,
+            "eventCount": 7,
+            "independentlyAuthored": true,
+            "snapshotCorruptionRejectedByBoth": true
+          },
+          {
+            "backgroundWorkersActuallyExecuted": true,
+            "caseId": "unfamiliar-identity-and-out-of-order-event",
+            "crossLanguageDirection": "Java-to-Python-to-Java",
+            "durableRestartContinuity": true,
+            "eventCount": 7,
+            "independentlyAuthored": true,
+            "snapshotCorruptionRejectedByBoth": true
+          }
+        ],
+        "generatedSourcePins": {
+          "Lifecycle631e6f0e7a62.java": "a6b8353f8931b60880a5503c4bf5350a22d8a4245193bb79dcf95df9a754fdff",
+          "LifecycleWorker631e6f0e7a62.java": "1d353b06a2508fd3515ccdf4dbfb5a0cd88ecd11137902b75a1bb89f9500fac6",
+          "lifecycle.py": "a6462b0496a42c16a4e2e25a13b6e47a0e767a40ce49aece5f286eb9da02590b"
+        },
+        "javaCompiled": true,
+        "mechanismDigest": "631e6f0e7a6292df41d7afca1c1011711a8fbf1f661fd28ea305ddc2ac5c267b",
+        "pythonLoadedAndExecuted": true
+      }
+    ],
+    "schema": "asterion.control.cross-language-lifecycle-host-assessment/1"
+  },
+  "androidSourceCompilation": {
+    "compiledSource": true,
+    "installed": false,
+    "javaFiles": 236,
+    "resourceFiles": 29,
+    "signed": false,
+    "sourceTreeSha256": "d76b75d9dcd35e62fd20c650152a7407542d5249e855e45065bade282799256b"
+  },
+  "contextNativeJavaJni": {
+    "actualNativeKernel": true,
+    "androidDeviceExecuted": false,
+    "checks": 18,
+    "exactOriginalHeldQuestions": 6,
+    "ok": true
+  },
+  "contextNativeParity": {
+    "actualNativeScoreParity": true,
+    "actualNativeSelectionParity": true,
+    "exactSelectedTermSets": 5571,
+    "externalModel": false,
+    "generalComprehensionQualified": false,
+    "maxAbsoluteScoreDifference": 0.0,
+    "originalCandidateTerms": 246926,
+    "originalHeldQuestions": 5571,
+    "schema": "asterion.control.original-context-reference-native-parity/1"
+  },
+  "contextSourceAssessment": {
+    "baselineThreshold": 1.5999999999999999,
+    "baselineWeights": [
+      0.5,
+      2,
+      0.1,
+      1,
+      0.2
+    ],
+    "checkpointSha256": "d3fe0d6aefb9c651a804304842080a1c98e6426c786d16717a84ca7dfb854599",
+    "devSha256": "fafd9f53be0684fd33f85f6bf12a63e61b835ecb9e987c9bd2186149366ce2e5",
+    "dimensions": 65536,
+    "exactQuestionRewriteEstablished": false,
+    "exactSavedCoefficientsReused": true,
+    "externalModel": false,
+    "fitDialogues": 4383,
+    "fitFrequencySha256": "2ea6b97c35d9e8202418c656bcccb64f09c5247688e1113e655832a490593ac5",
+    "fitQuestions": 31526,
+    "generalComprehensionQualified": false,
+    "heldBaseline": {
+      "allGoldAddedTerms": 22069,
+      "exactRecoveredTermSets": 1530,
+      "f1Recoverable": 0.4589716264819501,
+      "falseNegative": 11557,
+      "falsePositive": 4689,
+      "precision": 0.5950777202072539,
+      "questions": 5571,
+      "recallAllRewriteAdditions": 0.31224794961257873,
+      "recallRecoverable": 0.3735364267129228,
+      "recoverableGoldTerms": 18448,
+      "truePositive": 6891
+    },
+    "heldDialogues": 771,
+    "heldMetrics": {
+      "allGoldAddedTerms": 22069,
+      "exactRecoveredTermSets": 1361,
+      "f1Recoverable": 0.528453716206906,
+      "falseNegative": 8860,
+      "falsePositive": 8251,
+      "precision": 0.5374740736588374,
+      "questions": 5571,
+      "recallAllRewriteAdditions": 0.4344555711631701,
+      "recallRecoverable": 0.5197311361665221,
+      "recoverableGoldTerms": 18448,
+      "truePositive": 9588
+    },
+    "heldOpenedAfterSelectionFrozen": true,
+    "heldParametersUpdated": false,
+    "heldQuestions": 5571,
+    "originalSource": "https://doi.org/10.13016/zcop-ns5d",
+    "originalSourceTermsOnly": true,
+    "positiveWeight": 3,
+    "qualifiedSourceContextTermRecovery": true,
+    "regularizationAlpha": 0.0001,
+    "schema": "asterion.control.owned-conversation-context-reference/1",
+    "selectedEpoch": 1,
+    "selectionBaseline": {
+      "allGoldAddedTerms": 14253,
+      "exactRecoveredTermSets": 1299,
+      "f1Recoverable": 0.5403141361256545,
+      "falseNegative": 6943,
+      "falsePositive": 1837,
+      "precision": 0.7374589109618408,
+      "questions": 3430,
+      "recallAllRewriteAdditions": 0.36202904651652285,
+      "recallRecoverable": 0.42634057671651654,
+      "recoverableGoldTerms": 12103,
+      "truePositive": 5160
+    },
+    "selectionDialogues": 490,
+    "selectionMetrics": {
+      "allGoldAddedTerms": 14253,
+      "exactRecoveredTermSets": 1146,
+      "f1Recoverable": 0.5890915468256752,
+      "falseNegative": 5385,
+      "falsePositive": 3987,
+      "precision": 0.6275572162540869,
+      "questions": 3430,
+      "recallAllRewriteAdditions": 0.4713393671507753,
+      "recallRecoverable": 0.5550689911592167,
+      "recoverableGoldTerms": 12103,
+      "truePositive": 6718
+    },
+    "selectionQuestions": 3430,
+    "testSha256": "7b01df7301734d7e76a14970965f0bf71b68f91d2ffd90eed16fef83bbd6a11f",
+    "threshold": 0.40000000000000036,
+    "trainSha256": "5877563d4258cf40d660cf2ff65935bf1d15573c7cd98e717ca86a0a6d457ed5",
+    "trainingInterruptedAfterCheckpoint": true,
+    "weightsSha256": "1e3ad36d837159d91d1613d8d7f4430e4b5beb804ac49981b963161794a9f408"
+  },
+  "contextTitleFreeDiagnostic": {
+    "allGoldAddedTerms": 22069,
+    "exactRecoveredTermSets": 1460,
+    "f1Recoverable": 0.22960694744239749,
+    "falseNegative": 12635,
+    "falsePositive": 2712,
+    "precision": 0.4574914982996599,
+    "questions": 5571,
+    "recallAllRewriteAdditions": 0.10362952557886629,
+    "recallRecoverable": 0.15326363758209355,
+    "recoverableGoldTerms": 14922,
+    "truePositive": 2287
+  },
+  "lifecycleNativeWork": {
+    "checks": 15,
+    "originalObjectives": [
+      {
+        "actualNativeProspectiveAssessment": [
+          {
+            "id": "8e738f08d1050ae1a02ba85df0d37d8793d4ae3a09245411c13058981c93c357",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "f61d27c014b75101346e3c3c3143f562ca4b185b9392e2b7f7da85015087204c",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 12552,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "1d04967288ae6e7e1343c786f73eec83ec02686a61a5458f9513f7d6895f5e4a",
+              "stepsThisGrant": 380,
+              "totalNativeWork": 12552,
+              "totalSteps": 380,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "fit"
+          },
+          {
+            "id": "ed1268d3bc77e08d662bd949fe9b5802b92eb570a4926ca4743b260dba27a064",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "d8011c1ef6a6e7011923a8d7ee2c6ed79ff954e32fb8bec4bbcf5bb298f331fa",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 20920,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "1d04967288ae6e7e1343c786f73eec83ec02686a61a5458f9513f7d6895f5e4a",
+              "stepsThisGrant": 593,
+              "totalNativeWork": 20920,
+              "totalSteps": 593,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "candidate-selection"
+          },
+          {
+            "id": "3eb01136263572a54c2b26852ec61b95ae6c7bedc7c42f155422e44ff384a05b",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "736825050e8b86a373f39fd21d3264fed9485af829a83b4596a1f5c90de84046",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 21152,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "1d04967288ae6e7e1343c786f73eec83ec02686a61a5458f9513f7d6895f5e4a",
+              "stepsThisGrant": 608,
+              "totalNativeWork": 21152,
+              "totalSteps": 608,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "final-evaluation"
+          },
+          {
+            "id": "d6008fd077c7fda387b26502485fee421e7ca0f8d176a1b878ea914d002ee13f",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "ee5adbb5d3a8773fddcd67d0695e4f9775006f819146e0a283d1eaa21e7a4c68",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 30910,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "1d04967288ae6e7e1343c786f73eec83ec02686a61a5458f9513f7d6895f5e4a",
+              "stepsThisGrant": 839,
+              "totalNativeWork": 30910,
+              "totalSteps": 839,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "fit"
+          },
+          {
+            "id": "0f432b4f6392f1a53fb5625332a4ec5300ed0fef43bb80f30a036d92b346646b",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "601a5ffa566d69151826a9c2d70021b75c76484e8463bcd533a3246de4d64c66",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 13161,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "1d04967288ae6e7e1343c786f73eec83ec02686a61a5458f9513f7d6895f5e4a",
+              "stepsThisGrant": 422,
+              "totalNativeWork": 13161,
+              "totalSteps": 422,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "candidate-selection"
+          },
+          {
+            "id": "700c187c528e1471b126d020c218420fd29b1b20f6048c108da463a5d7e15c55",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "dc7df88bfe88864b8ec48489b18a3a21be32f22fbc8a91acf1e72a5c20cb8edf",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 21645,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "1d04967288ae6e7e1343c786f73eec83ec02686a61a5458f9513f7d6895f5e4a",
+              "stepsThisGrant": 641,
+              "totalNativeWork": 21645,
+              "totalSteps": 641,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "final-evaluation"
+          },
+          {
+            "id": "cb2f0e8747d1a5891142c8b218ccf38a66128cbe73de12bf49bd046635e8bc47",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "1245ba7098b9a7b47689107cfb6dafdce93ca970abf3300ac8ebd4d1bba7b52b",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 29221,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "1d04967288ae6e7e1343c786f73eec83ec02686a61a5458f9513f7d6895f5e4a",
+              "stepsThisGrant": 787,
+              "totalNativeWork": 29221,
+              "totalSteps": 787,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "fit"
+          },
+          {
+            "id": "d8bb1264ca58421295b034cb0226899bdeb20770d923133fec5390422d253f0b",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "4871465066a97db17326b2a91541ed6b6652859de4ee34455edc0cf20063760c",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 161986,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "1d04967288ae6e7e1343c786f73eec83ec02686a61a5458f9513f7d6895f5e4a",
+              "stepsThisGrant": 2013,
+              "totalNativeWork": 161986,
+              "totalSteps": 2013,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "final-evaluation"
+          },
+          {
+            "id": "92149c18e86c9703336631e39db4c2e6c443e3ff7fb70844c0489696f9e77721",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "137fe64d7b7ab7acc208b83e11a3f3c18133acb2810b8567682c088227ccf951",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 193,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "1d04967288ae6e7e1343c786f73eec83ec02686a61a5458f9513f7d6895f5e4a",
+              "stepsThisGrant": 20,
+              "totalNativeWork": 193,
+              "totalSteps": 20,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "candidate-selection"
+          }
+        ],
+        "contract": {
+          "complete": true,
+          "createEvent": "submitted",
+          "executionArchitecture": {
+            "assumption": "isolated entity IDs and atomic local lifecycle event application; one serial journal owner preserves event order, not an external effect executor",
+            "externalEffectsAuthorized": false,
+            "historyRequested": true,
+            "mode": "durable-serial-event-worker",
+            "persistent": true
+          },
+          "fullOriginalObjectiveInterpreted": false,
+          "initialState": "queued",
+          "originalEntity": "transfer",
+          "schema": "asterion.control.original-event-lifecycle-contract/1",
+          "sourceClauses": [
+            {
+              "id": "ee0143220bb467637793cf14a4cf45bfb42ba6991d16434cf1e9872f8115255b",
+              "source": {
+                "sourceRoot": "owner-original-objective:8159ea0ef5a46a32b9453f2e961c2af4a79be4d5a631b55b4fea5c5d2294e5c9",
+                "span": [
+                  0,
+                  49
+                ],
+                "text": "Create a persistent background transfer lifecycle"
+              }
+            },
+            {
+              "id": "2f5318f5132aaea3c41d5da9c44c2887124a8ac4a71ac67e595bab9e99b3c39c",
+              "source": {
+                "sourceRoot": "owner-original-objective:8159ea0ef5a46a32b9453f2e961c2af4a79be4d5a631b55b4fea5c5d2294e5c9",
+                "span": [
+                  50,
+                  100
+                ],
+                "text": " When a new transfer is submitted it begins queued"
+              }
+            },
+            {
+              "id": "cd35514f24c8a88654e40990bdb411485a710033a52d3d8b9f9b4129bd22f2d8",
+              "source": {
+                "sourceRoot": "owner-original-objective:8159ea0ef5a46a32b9453f2e961c2af4a79be4d5a631b55b4fea5c5d2294e5c9",
+                "span": [
+                  101,
+                  150
+                ],
+                "text": " When a queued transfer starts it becomes running"
+              }
+            },
+            {
+              "id": "e82b998d6f87d0c4bbb68e64e4cd2b24a3606f0eeb0cf921f291149bbf630df0",
+              "source": {
+                "sourceRoot": "owner-original-objective:8159ea0ef5a46a32b9453f2e961c2af4a79be4d5a631b55b4fea5c5d2294e5c9",
+                "span": [
+                  151,
+                  205
+                ],
+                "text": " When a running transfer succeeds it becomes completed"
+              }
+            },
+            {
+              "id": "a4ffbfc95d55ae3e54c2377cc2a20c9c536b01bb42da592ba35339f28052aa8b",
+              "source": {
+                "sourceRoot": "owner-original-objective:8159ea0ef5a46a32b9453f2e961c2af4a79be4d5a631b55b4fea5c5d2294e5c9",
+                "span": [
+                  206,
+                  257
+                ],
+                "text": " When a running transfer fails it becomes retryable"
+              }
+            },
+            {
+              "id": "7e6415029cce8512b54a4d77ad7c346d26efa2a4c390df8cfef09dded898b03e",
+              "source": {
+                "sourceRoot": "owner-original-objective:8159ea0ef5a46a32b9453f2e961c2af4a79be4d5a631b55b4fea5c5d2294e5c9",
+                "span": [
+                  258,
+                  310
+                ],
+                "text": " When a retryable transfer retries it becomes queued"
+              }
+            },
+            {
+              "id": "39be0453840b5e2f991dac490b096befd4d385a22058bd5ed33d0ae01ba99185",
+              "source": {
+                "sourceRoot": "owner-original-objective:8159ea0ef5a46a32b9453f2e961c2af4a79be4d5a631b55b4fea5c5d2294e5c9",
+                "span": [
+                  311,
+                  363
+                ],
+                "text": " When a queued transfer cancels it becomes cancelled"
+              }
+            },
+            {
+              "id": "7c7ba89126443af1a448ec3808a73c19928f155af8c6763de22c4b87b96b6600",
+              "source": {
+                "sourceRoot": "owner-original-objective:8159ea0ef5a46a32b9453f2e961c2af4a79be4d5a631b55b4fea5c5d2294e5c9",
+                "span": [
+                  364,
+                  417
+                ],
+                "text": " When a running transfer cancels it becomes cancelled"
+              }
+            },
+            {
+              "id": "0f8710618605f54af11814bf6566817515367241c566635531d1fa93e78a3791",
+              "source": {
+                "sourceRoot": "owner-original-objective:8159ea0ef5a46a32b9453f2e961c2af4a79be4d5a631b55b4fea5c5d2294e5c9",
+                "span": [
+                  418,
+                  450
+                ],
+                "text": " Preserve state between sessions"
+              }
+            },
+            {
+              "id": "f0f7ab49f42bdace9263ebb3cd34de749cee48c723e01b498d3029b44a7e1c32",
+              "source": {
+                "sourceRoot": "owner-original-objective:8159ea0ef5a46a32b9453f2e961c2af4a79be4d5a631b55b4fea5c5d2294e5c9",
+                "span": [
+                  451,
+                  490
+                ],
+                "text": " Return current state and event history"
+              }
+            }
+          ],
+          "states": [
+            "cancelled",
+            "completed",
+            "queued",
+            "retryable",
+            "running"
+          ],
+          "terminalStatesInferredFromOriginalGraph": [
+            "cancelled",
+            "completed"
+          ],
+          "transitions": [
+            {
+              "event": "starts",
+              "from": "queued",
+              "sourceRequirement": "cd35514f24c8a88654e40990bdb411485a710033a52d3d8b9f9b4129bd22f2d8",
+              "to": "running"
+            },
+            {
+              "event": "succeeds",
+              "from": "running",
+              "sourceRequirement": "e82b998d6f87d0c4bbb68e64e4cd2b24a3606f0eeb0cf921f291149bbf630df0",
+              "to": "completed"
+            },
+            {
+              "event": "fails",
+              "from": "running",
+              "sourceRequirement": "a4ffbfc95d55ae3e54c2377cc2a20c9c536b01bb42da592ba35339f28052aa8b",
+              "to": "retryable"
+            },
+            {
+              "event": "retries",
+              "from": "retryable",
+              "sourceRequirement": "7e6415029cce8512b54a4d77ad7c346d26efa2a4c390df8cfef09dded898b03e",
+              "to": "queued"
+            },
+            {
+              "event": "cancels",
+              "from": "queued",
+              "sourceRequirement": "39be0453840b5e2f991dac490b096befd4d385a22058bd5ed33d0ae01ba99185",
+              "to": "cancelled"
+            },
+            {
+              "event": "cancels",
+              "from": "running",
+              "sourceRequirement": "7c7ba89126443af1a448ec3808a73c19928f155af8c6763de22c4b87b96b6600",
+              "to": "cancelled"
+            }
+          ],
+          "unreachableTransitions": [],
+          "unresolvedOriginalClauses": []
+        },
+        "generatedProgramDigest": "17e51e809e90cbef22908bb7160d5ad64558afbd9f6d4d3c2ddd0d5b2866a181",
+        "objective": "Create a persistent background transfer lifecycle. When a new transfer is submitted it begins queued. When a queued transfer starts it becomes running. When a running transfer succeeds it becomes completed. When a running transfer fails it becomes retryable. When a retryable transfer retries it becomes queued. When a queued transfer cancels it becomes cancelled. When a running transfer cancels it becomes cancelled. Preserve state between sessions. Return current state and event history.",
+        "provenance": {
+          "androidDeviceExecuted": false,
+          "generatedStateMachineNewSource": true,
+          "genericAsyncDurableWorkerLoweringManuallyImplemented": true,
+          "genericStateGraphCompilerManuallyImplemented": true,
+          "hostExecutionObserved": false,
+          "originalGraphDerivedFromExplicitOwnerClauses": true,
+          "predefinedApplicationFrameworkUsed": false,
+          "workerArchitectureDerivedFromOriginalObjective": true
+        }
+      },
+      {
+        "actualNativeProspectiveAssessment": [
+          {
+            "id": "727c1df941f547cc9e1d9cc55c70011b0985a851b20db12e8b7740fe42c10b22",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "75ce2bf84d5084956db5b3adfad56d25321fba1ce8ed998bddd39d3e6a388c13",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 12551,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "7e36c2299be20c7ab3bceba7990d2a1a224fb93469b10c1326b218354189c942",
+              "stepsThisGrant": 380,
+              "totalNativeWork": 12551,
+              "totalSteps": 380,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "fit"
+          },
+          {
+            "id": "48fdf83a3a12e9e51e4308dd862bef2844b1540beb55eea8d3562fb8f97df315",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "f65403eee2fb18627dedbe844acb5cd60cae1140bbd5b03a939923aef6427937",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 20912,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "7e36c2299be20c7ab3bceba7990d2a1a224fb93469b10c1326b218354189c942",
+              "stepsThisGrant": 593,
+              "totalNativeWork": 20912,
+              "totalSteps": 593,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "candidate-selection"
+          },
+          {
+            "id": "6c72a71b07f21a056bb2bc7b0c67edd30d5609036440e4bb7eead8ef87ea0e8f",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "5b8ee52c53950a65fd10b155279d608efc35f0547754ac23f36835be7e0ae8a2",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 21154,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "7e36c2299be20c7ab3bceba7990d2a1a224fb93469b10c1326b218354189c942",
+              "stepsThisGrant": 608,
+              "totalNativeWork": 21154,
+              "totalSteps": 608,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "final-evaluation"
+          },
+          {
+            "id": "01e2f1208c498c6939b6a395ab3d5fcb7a894cd315cf282d152a725c5e007222",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "fc3f50e16eb9f165d7c8d64cc7dc019593ae12edd03cd30f963e33d36f4504f1",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 30926,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "7e36c2299be20c7ab3bceba7990d2a1a224fb93469b10c1326b218354189c942",
+              "stepsThisGrant": 839,
+              "totalNativeWork": 30926,
+              "totalSteps": 839,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "fit"
+          },
+          {
+            "id": "1a1535f4496c0b3e90b513dab304345abf3f31c29d076370ceef0750c465d418",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "4440020e0dd8e9332713ef7710606b7d8d92d2c80c7901bc7a35730e32794e82",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 30799,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "7e36c2299be20c7ab3bceba7990d2a1a224fb93469b10c1326b218354189c942",
+              "stepsThisGrant": 833,
+              "totalNativeWork": 30799,
+              "totalSteps": 833,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "candidate-selection"
+          },
+          {
+            "id": "94dbdd459eb769cd23fe941c927c51dc91210662f9e628af8ca5f18919ceaac7",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "b92887cd1fae6f4d7b3dfd26ecdb846cf65fb6b5c88d805347b0399a47172661",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 13287,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "7e36c2299be20c7ab3bceba7990d2a1a224fb93469b10c1326b218354189c942",
+              "stepsThisGrant": 431,
+              "totalNativeWork": 13287,
+              "totalSteps": 431,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "final-evaluation"
+          },
+          {
+            "id": "ba39986fee9980638cddfa68b52bb56ffcb89741587f6e155fc8650afd2d1629",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "5d834c1e33fdc688e498a7287632025d95ce1a0641d39b272e301328b82d2d43",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 29200,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "7e36c2299be20c7ab3bceba7990d2a1a224fb93469b10c1326b218354189c942",
+              "stepsThisGrant": 787,
+              "totalNativeWork": 29200,
+              "totalSteps": 787,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "fit"
+          },
+          {
+            "id": "de8e4dd1634342b9fb1044892e4cefe9c02bc2af5abca18324217015052e3fb1",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "f65a05b7e69730d6a45f259e674a8c3ca5812a57c48871a61835f3649b652549",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 245557,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "7e36c2299be20c7ab3bceba7990d2a1a224fb93469b10c1326b218354189c942",
+              "stepsThisGrant": 2743,
+              "totalNativeWork": 245557,
+              "totalSteps": 2743,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "final-evaluation"
+          },
+          {
+            "id": "92149c18e86c9703336631e39db4c2e6c443e3ff7fb70844c0489696f9e77721",
+            "independentlyAuthored": false,
+            "matched": true,
+            "nativeExecution": {
+              "independentProof": false,
+              "inputDigest": "137fe64d7b7ab7acc208b83e11a3f3c18133acb2810b8567682c088227ccf951",
+              "lifetimeAllowance": null,
+              "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+              "nativeWorkThisGrant": 193,
+              "remainingFrames": 0,
+              "revision": 1,
+              "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+              "sourceProgramDigest": "7e36c2299be20c7ab3bceba7990d2a1a224fb93469b10c1326b218354189c942",
+              "stepsThisGrant": 20,
+              "totalNativeWork": 193,
+              "totalSteps": 20,
+              "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+            },
+            "partition": "candidate-selection"
+          }
+        ],
+        "contract": {
+          "complete": true,
+          "createEvent": "received",
+          "executionArchitecture": {
+            "assumption": "isolated entity IDs and atomic local lifecycle event application; one serial journal owner preserves event order, not an external effect executor",
+            "externalEffectsAuthorized": false,
+            "historyRequested": true,
+            "mode": "durable-serial-event-worker",
+            "persistent": true
+          },
+          "fullOriginalObjectiveInterpreted": false,
+          "initialState": "draft",
+          "originalEntity": "manuscript",
+          "schema": "asterion.control.original-event-lifecycle-contract/1",
+          "sourceClauses": [
+            {
+              "id": "998578074f76f32baafbadbeeb2e6ebceeb8a6190cc49ff10d15bfbd2a332a54",
+              "source": {
+                "sourceRoot": "owner-original-objective:8552ad1ae81bf36066c6457eccff8f628aaf656a376cfff0c7f839301ddc4711",
+                "span": [
+                  0,
+                  51
+                ],
+                "text": "Create a persistent background manuscript lifecycle"
+              }
+            },
+            {
+              "id": "673a116c76b3317a86e8c7acb67d2c5147ec8fddf3235bc48cf877be0a4cf4f8",
+              "source": {
+                "sourceRoot": "owner-original-objective:8552ad1ae81bf36066c6457eccff8f628aaf656a376cfff0c7f839301ddc4711",
+                "span": [
+                  52,
+                  102
+                ],
+                "text": " When a new manuscript is received it begins draft"
+              }
+            },
+            {
+              "id": "31e744fca9f26d2da2089cedbcbcabce36706525656fe90d185eb7c527269af3",
+              "source": {
+                "sourceRoot": "owner-original-objective:8552ad1ae81bf36066c6457eccff8f628aaf656a376cfff0c7f839301ddc4711",
+                "span": [
+                  103,
+                  158
+                ],
+                "text": " When a draft manuscript is submitted it becomes review"
+              }
+            },
+            {
+              "id": "ce462cbec939bcb2b28dff6d3e11e06790a9ab4c128cd9d5e61e1ec3add32491",
+              "source": {
+                "sourceRoot": "owner-original-objective:8552ad1ae81bf36066c6457eccff8f628aaf656a376cfff0c7f839301ddc4711",
+                "span": [
+                  159,
+                  216
+                ],
+                "text": " When a review manuscript is accepted it becomes accepted"
+              }
+            },
+            {
+              "id": "946d496c86b2e1538012c7635531b1716fc03ac06130e8a48b7a6c5980bb50a3",
+              "source": {
+                "sourceRoot": "owner-original-objective:8552ad1ae81bf36066c6457eccff8f628aaf656a376cfff0c7f839301ddc4711",
+                "span": [
+                  217,
+                  274
+                ],
+                "text": " When a review manuscript is returned it becomes revision"
+              }
+            },
+            {
+              "id": "2024d8f484d19bb4a50f2b14aff8f5e3da6c2a4c3f198ae9c4ed5cc2a3e1b905",
+              "source": {
+                "sourceRoot": "owner-original-objective:8552ad1ae81bf36066c6457eccff8f628aaf656a376cfff0c7f839301ddc4711",
+                "span": [
+                  275,
+                  335
+                ],
+                "text": " When a revision manuscript is resubmitted it becomes review"
+              }
+            },
+            {
+              "id": "5d91afcb73a067e1fce9508ef6845019c5b4ad6a5d385680158c6912cda95d26",
+              "source": {
+                "sourceRoot": "owner-original-objective:8552ad1ae81bf36066c6457eccff8f628aaf656a376cfff0c7f839301ddc4711",
+                "span": [
+                  336,
+                  396
+                ],
+                "text": " When an accepted manuscript is archived it becomes archived"
+              }
+            },
+            {
+              "id": "4b7121d6530b90a3c58132a10eb1cf2bed0f43d270e5077915cb146db6e6081c",
+              "source": {
+                "sourceRoot": "owner-original-objective:8552ad1ae81bf36066c6457eccff8f628aaf656a376cfff0c7f839301ddc4711",
+                "span": [
+                  397,
+                  455
+                ],
+                "text": " When a draft manuscript is withdrawn it becomes discarded"
+              }
+            },
+            {
+              "id": "f31fe7ab3ab75a6c6a9d142b25503874cb010db3afeb51b102bd9489c22faf9a",
+              "source": {
+                "sourceRoot": "owner-original-objective:8552ad1ae81bf36066c6457eccff8f628aaf656a376cfff0c7f839301ddc4711",
+                "span": [
+                  456,
+                  488
+                ],
+                "text": " Preserve state between sessions"
+              }
+            },
+            {
+              "id": "73161f84c1fd6163274b0d64d03022b23b1d5380598a1b802ac918528ac76b22",
+              "source": {
+                "sourceRoot": "owner-original-objective:8552ad1ae81bf36066c6457eccff8f628aaf656a376cfff0c7f839301ddc4711",
+                "span": [
+                  489,
+                  528
+                ],
+                "text": " Return current state and event history"
+              }
+            }
+          ],
+          "states": [
+            "accepted",
+            "archived",
+            "discarded",
+            "draft",
+            "review",
+            "revision"
+          ],
+          "terminalStatesInferredFromOriginalGraph": [
+            "archived",
+            "discarded"
+          ],
+          "transitions": [
+            {
+              "event": "submitted",
+              "from": "draft",
+              "sourceRequirement": "31e744fca9f26d2da2089cedbcbcabce36706525656fe90d185eb7c527269af3",
+              "to": "review"
+            },
+            {
+              "event": "accepted",
+              "from": "review",
+              "sourceRequirement": "ce462cbec939bcb2b28dff6d3e11e06790a9ab4c128cd9d5e61e1ec3add32491",
+              "to": "accepted"
+            },
+            {
+              "event": "returned",
+              "from": "review",
+              "sourceRequirement": "946d496c86b2e1538012c7635531b1716fc03ac06130e8a48b7a6c5980bb50a3",
+              "to": "revision"
+            },
+            {
+              "event": "resubmitted",
+              "from": "revision",
+              "sourceRequirement": "2024d8f484d19bb4a50f2b14aff8f5e3da6c2a4c3f198ae9c4ed5cc2a3e1b905",
+              "to": "review"
+            },
+            {
+              "event": "archived",
+              "from": "accepted",
+              "sourceRequirement": "5d91afcb73a067e1fce9508ef6845019c5b4ad6a5d385680158c6912cda95d26",
+              "to": "archived"
+            },
+            {
+              "event": "withdrawn",
+              "from": "draft",
+              "sourceRequirement": "4b7121d6530b90a3c58132a10eb1cf2bed0f43d270e5077915cb146db6e6081c",
+              "to": "discarded"
+            }
+          ],
+          "unreachableTransitions": [],
+          "unresolvedOriginalClauses": []
+        },
+        "generatedProgramDigest": "631e6f0e7a6292df41d7afca1c1011711a8fbf1f661fd28ea305ddc2ac5c267b",
+        "objective": "Create a persistent background manuscript lifecycle. When a new manuscript is received it begins draft. When a draft manuscript is submitted it becomes review. When a review manuscript is accepted it becomes accepted. When a review manuscript is returned it becomes revision. When a revision manuscript is resubmitted it becomes review. When an accepted manuscript is archived it becomes archived. When a draft manuscript is withdrawn it becomes discarded. Preserve state between sessions. Return current state and event history.",
+        "provenance": {
+          "androidDeviceExecuted": false,
+          "generatedStateMachineNewSource": true,
+          "genericAsyncDurableWorkerLoweringManuallyImplemented": true,
+          "genericStateGraphCompilerManuallyImplemented": true,
+          "hostExecutionObserved": false,
+          "originalGraphDerivedFromExplicitOwnerClauses": true,
+          "predefinedApplicationFrameworkUsed": false,
+          "workerArchitectureDerivedFromOriginalObjective": true
+        }
+      }
+    ],
+    "sourcesUnchangedDuringExecution": true
+  },
+  "limitations": {
+    "actualAsyncSerialJournalExecutionAndInteroperableRestart": true,
+    "actualExternalNetworkEffects": false,
+    "actualParallelExternalJobExecution": false,
+    "androidDeviceExecuted": false,
+    "completeProductQualified": false,
+    "explicitOriginalTransitionRequirementsProvided": true,
+    "generalEngineeringQualified": false,
+    "generalIntelligenceQualified": false,
+    "newEventGraphAndMachineGeneratedFromOriginalObjective": true,
+    "ordinaryChatModelNotYetActivated": true,
+    "reusableNativeStateGraphCompilerAndDurableWorkerLoweringManuallyImplemented": true,
+    "sourceContextTermsNotExactStandaloneRewrite": true
+  },
+  "nativeTests": {
+    "failed": 0,
+    "ignored": 4,
+    "passed": 193
+  },
+  "schema": "asterion.control.lifecycle-and-context-source-assessment/1",
+  "testedSourceCommit": "548f549ff72b687f099f572e10edeaebfde9da42",
+  "testedSourceTree": "48a754e85b71e4698bf63ff61eecf7afb5091f98"
+}

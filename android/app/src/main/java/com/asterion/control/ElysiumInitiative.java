@@ -70,6 +70,11 @@ final class ElysiumInitiative {
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&result.optJSONObject("interfacePlan")!=null){
             title="I constructed an interactive application source candidate";
             detail="The interface follows the original information structure, with generated local mechanism and asynchronous worker. Actual rendering and device qualification remain outstanding.";
+        }else if("cognition.engineering.mechanism.invent".equals(operation)&&"native-lifecycle-source-proposed".equals(state)&&
+            "asterion.control.lifecycle-invention/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&result.optJSONArray("generatedFiles")!=null){
+            title="I constructed a durable event-lifecycle source candidate";
+            detail="The native engine derived the original state graph and generated an isolated state machine and background worker source; compiled deployment and independent quality checks remain separate.";
         }else if(("cognition.engineering.mechanism.invent".equals(operation)||ControlRepositoryAcquisition.SOURCE_MECHANISM_OPERATION.equals(operation))&&"constraint-derived-mechanism-source-proposed".equals(state)&&
             "asterion.control.mechanism-invention/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("complete"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&result.optJSONArray("generatedFiles")!=null){

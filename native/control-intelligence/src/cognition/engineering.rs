@@ -24,6 +24,7 @@ mod repository_probes;
 mod repository_probe_objective;
 mod repository_objective_repair;
 mod mechanism_invention;
+mod lifecycle_invention;
 mod mechanism_linker;
 mod mechanism_owned_predicate;
 mod mechanism_semantic_expression;

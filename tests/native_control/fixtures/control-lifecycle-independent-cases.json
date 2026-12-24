@@ -1,0 +1,39 @@
+{
+  "schema":"asterion.control.independently-authored-event-lifecycle-cases/1",
+  "groups":[
+    {
+      "objective":"Create a persistent background transfer lifecycle. When a new transfer is submitted it begins queued. When a queued transfer starts it becomes running. When a running transfer succeeds it becomes completed. When a running transfer fails it becomes retryable. When a retryable transfer retries it becomes queued. When a queued transfer cancels it becomes cancelled. When a running transfer cancels it becomes cancelled. Preserve state between sessions. Return current state and event history.",
+      "cases":[
+        {
+          "id":"failure-retry-and-independent-cancellation",
+          "events":[{"id":"a","kind":"submitted"},{"id":"a","kind":"starts"},{"id":"a","kind":"fails"},{"id":"b","kind":"submitted"},{"id":"a","kind":"retries"},{"id":"a","kind":"starts"},{"id":"a","kind":"succeeds"},{"id":"a","kind":"cancels"},{"id":"b","kind":"cancels"},{"id":"b","kind":"starts"}],
+          "expectedRecords":[{"id":"a","state":"completed","revision":6},{"id":"b","state":"cancelled","revision":2}],
+          "expectedOutcomes":[[null,"queued",true],["queued","running",true],["running","retryable",true],[null,"queued",true],["retryable","queued",true],["queued","running",true],["running","completed",true],["completed","completed",false],["queued","cancelled",true],["cancelled","cancelled",false]]
+        },
+        {
+          "id":"invalid-creation-and-duplicate-submission",
+          "events":[{"id":"x","kind":"starts"},{"id":"x","kind":"submitted"},{"id":"x","kind":"submitted"},{"id":"","kind":"submitted"},{"id":"x","kind":"starts"},{"id":"x","kind":"cancels"},{"id":"x","kind":"retries"}],
+          "expectedRecords":[{"id":"x","state":"cancelled","revision":3}],
+          "expectedOutcomes":[[null,null,false],[null,"queued",true],["queued","queued",false],[null,null,false],["queued","running",true],["running","cancelled",true],["cancelled","cancelled",false]]
+        }
+      ]
+    },
+    {
+      "objective":"Create a persistent background manuscript lifecycle. When a new manuscript is received it begins draft. When a draft manuscript is submitted it becomes review. When a review manuscript is accepted it becomes accepted. When a review manuscript is returned it becomes revision. When a revision manuscript is resubmitted it becomes review. When an accepted manuscript is archived it becomes archived. When a draft manuscript is withdrawn it becomes discarded. Preserve state between sessions. Return current state and event history.",
+      "cases":[
+        {
+          "id":"revision-review-and-independent-withdrawal",
+          "events":[{"id":"A","kind":"received"},{"id":"A","kind":"submitted"},{"id":"A","kind":"returned"},{"id":"B","kind":"received"},{"id":"A","kind":"resubmitted"},{"id":"A","kind":"accepted"},{"id":"B","kind":"withdrawn"},{"id":"A","kind":"archived"},{"id":"A","kind":"returned"},{"id":"B","kind":"submitted"}],
+          "expectedRecords":[{"id":"A","state":"archived","revision":6},{"id":"B","state":"discarded","revision":2}],
+          "expectedOutcomes":[[null,"draft",true],["draft","review",true],["review","revision",true],[null,"draft",true],["revision","review",true],["review","accepted",true],["draft","discarded",true],["accepted","archived",true],["archived","archived",false],["discarded","discarded",false]]
+        },
+        {
+          "id":"unfamiliar-identity-and-out-of-order-event",
+          "events":[{"id":"未","kind":"archived"},{"id":"未","kind":"received"},{"id":"未","kind":"accepted"},{"id":"未","kind":"submitted"},{"id":"未","kind":"returned"},{"id":"未","kind":"resubmitted"},{"id":"未","kind":"accepted"}],
+          "expectedRecords":[{"id":"未","state":"accepted","revision":5}],
+          "expectedOutcomes":[[null,null,false],[null,"draft",true],["draft","draft",false],["draft","review",true],["review","revision",true],["revision","review",true],["review","accepted",true]]
+        }
+      ]
+    }
+  ]
+}

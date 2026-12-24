@@ -2895,6 +2895,10 @@ public final class ControlCognitionActivity extends Activity {
             JSONArray files=result.optJSONArray("generatedFiles");return files==null||files.length()==0?null:files;
         }
 
+        if("asterion.control.lifecycle-invention/1".equals(result.opt("schema"))&&"native-lifecycle-source-proposed".equals(result.opt("state"))&&
+            Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))){
+            JSONArray files=result.optJSONArray("generatedFiles");return files==null||files.length()==0?null:files;
+        }
         if("asterion.control.mechanism-invention/1".equals(result.opt("schema"))&&"constraint-derived-mechanism-source-proposed".equals(result.opt("state"))&&
             Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("originalSnapshotModified"))){
             JSONArray files=result.optJSONArray("generatedFiles");return files==null||files.length()==0?null:files;

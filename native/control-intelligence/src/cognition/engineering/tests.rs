@@ -2009,3 +2009,20 @@ fn original_compound_objective_invents_new_typed_predicate_without_domain_specif
     assert!(super::mechanism_owned_predicate::evaluate(&derived["predicates"][0],&json!({"assigned_value":4,"offset":1,"threshold":3,"factor":10,"ceiling":1}),&stop()).unwrap());
     assert!(!super::mechanism_owned_predicate::evaluate(&derived["predicates"][0],&json!({"assigned_value":1,"offset":1,"threshold":3,"factor":10,"ceiling":1}),&stop()).unwrap());
 }
+#[test]
+fn original_event_lifecycle_constructs_new_durable_async_machine_from_original_graph(){
+    let objective="Create a persistent background transfer lifecycle. When a new transfer is submitted it begins queued. When a queued transfer starts it becomes running. When a running transfer succeeds it becomes completed. When a running transfer fails it becomes retryable. When a retryable transfer retries it becomes queued. When a queued transfer cancels it becomes cancelled. When a running transfer cancels it becomes cancelled. Preserve state between sessions. Return current state and event history.";
+    let mut request=json!({"operation":"cognition.engineering.mechanism.invent","objective":objective,"sourceRoot":"original-transfer-lifecycle-objective","grant":{"memoryBytes":128<<20,"steps":16384}});
+    let generated=loop{let r=execute_cancelable(&request,&stop()).unwrap();if r["state"]!="suspended"{break r;}request["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(generated["state"],"native-lifecycle-source-proposed","{generated}");
+    assert_eq!(generated["contract"]["initialState"],"queued");assert_eq!(generated["contract"]["createEvent"],"submitted");
+    assert_eq!(generated["contract"]["transitions"].as_array().unwrap().len(),6);
+    assert_eq!(generated["provenance"]["workerArchitectureDerivedFromOriginalObjective"],true);assert_eq!(generated["generatedFiles"].as_array().unwrap().len(),3);
+    let problem=json!({"prior":null,"events":[{"id":"a","kind":"submitted"},{"id":"a","kind":"starts"},{"id":"a","kind":"fails"},{"id":"b","kind":"submitted"},{"id":"a","kind":"retries"},{"id":"a","kind":"starts"},{"id":"a","kind":"succeeds"},{"id":"a","kind":"cancels"},{"id":"b","kind":"cancels"},{"id":"b","kind":"starts"}]});
+    let mut vm=crate::cognition::continuation::start(&generated["program"],&json!({"problem":problem})).unwrap();
+    let result=loop{let r=crate::cognition::continuation::resume(&vm,&json!({"memoryBytes":128<<20,"steps":16384}),&stop()).unwrap();if r["state"]=="completed"{break r["result"].clone();}vm=r["checkpoint"].clone();};
+    assert_eq!(result,super::lifecycle_invention::oracle(&generated["contract"],&problem).unwrap());
+    assert_eq!(result["accepted"],8);assert_eq!(result["rejected"],2);
+    assert_eq!(result["records"][0]["state"],"completed");assert_eq!(result["records"][1]["state"],"cancelled");
+    assert_eq!(generated["publicationAuthorized"],false);assert_eq!(generated["provenance"]["hostExecutionObserved"],false);
+}
