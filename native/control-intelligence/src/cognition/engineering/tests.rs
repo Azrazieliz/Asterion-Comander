@@ -2066,5 +2066,12 @@ fn original_dependency_recurrence_constructs_new_expression_and_incremental_grap
  assert_eq!(generated["nativeProspectiveAssessment"].as_array().unwrap().len(),8);
  assert_eq!(generated["nativeGeneratedGraphScenarios"].as_array().unwrap().len(),6);
  assert_eq!(generated["generatedFiles"].as_array().unwrap().len(),4);
+ let ui=&generated["interfaceCandidate"];assert_eq!(ui["config"]["dependencyField"],"predecessors");
+ assert_eq!(ui["originalMechanismDigest"],generated["mechanismDigest"]);
+ assert_eq!(ui["generatedFiles"].as_array().unwrap().len(),5);
+ assert_eq!(ui["androidCandidate"]["generatedFiles"].as_array().unwrap().len(),7);
+ assert_eq!(ui["androidCandidate"]["permissions"],json!([]));
+ assert_eq!(ui["provenance"]["independentInterfaceInventionQualified"],false);
+
  assert!(generated["nativeProspectiveAssessment"].as_array().unwrap().iter().all(|r|r["matched"]==true));assert_eq!(generated["publicationAuthorized"],false);
 }
