@@ -33,7 +33,11 @@ fn variants(program:&Value,binding:&Value,c:&AtomicBool)->Result<Vec<Value>,Stri
  // Enumerate typed local substitutions across actual source expression
  // nodes, not text replacements or a hard-coded answer to an objective.
  for node in nodes{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source mutation frontier".into());}
-  if node.path!=prefix&&!node.path.strip_prefix(&prefix).is_some_and(|s|s.starts_with('/')){continue;}
+  // Source linkage has already established the reachable callable
+  // closure. Explore every actual reached function, not merely the entry
+  // body, so a caller objective can uncover a defect in its shared helper.
+  let root_scope=node.path==prefix||node.path.strip_prefix(&prefix).is_some_and(|s|s.starts_with('/'));
+  if !root_scope&&!node.path.starts_with("/functions/"){continue;}
   let original=program.pointer(&node.path).ok_or("E_INVARIANT: source edit path")?;
   // Source frontends may lower short-circuit boolean operators to
   // conditional expressions. Recover the equivalent connective family
@@ -79,7 +83,11 @@ fn variants(program:&Value,binding:&Value,c:&AtomicBool)->Result<Vec<Value>,Stri
   for replacement in alternatives{if replacement!=original[field]{
     variants.push(json!({"path":node.path,"field":field,"before":original[field],"after":replacement,"sourceNodeOperation":node.operation,"resultType":node.result_type}));
   }}
- }Ok(variants)
+ }
+ // Consider the original linked helper sites before rewriting a caller;
+ // independent downstream evaluation still selects the candidate.
+ variants.sort_by_key(|v|v["path"].as_str().is_some_and(|path|path==prefix||path.strip_prefix(&prefix).is_some_and(|s|s.starts_with('/'))));
+ Ok(variants)
 }
 fn expected(row:&Value)->Result<Option<(Value,bool)>,String>{
  let assessments=row["objectiveAssessment"].as_array();
@@ -299,6 +307,30 @@ fn emit_program(snapshot:&Value,entry:&Value,linked:&Value,program:&Value,allow_
  revised["revision"]=json!(format!("isolated-objective:{}",digest("control.objective.repair.candidate",&json!({"original":snapshot["revision"],"proposal":proposal}))?));
  Ok((revised,proposal))
 }
+/// A change inside a reached source function must be emitted at that
+/// original declaration, not inlined into the public caller. Re-import the
+/// helper as its own entry to obtain exact source coordinates and preserve
+/// all other callers. The outer caller is then independently re-linked.
+fn emit_interprocedural(snapshot:&Value,entry:&Value,original:&Value,program:&Value,memory:u64,c:&AtomicBool)->Result<Option<(Value,Value)>,String>{
+ let root=original["program"]["body"]["name"].as_str().unwrap_or("");
+ let old=original["program"]["functions"].as_object().ok_or("E_SCOPE: linked source functions")?;let new=program["functions"].as_object().ok_or("E_SCOPE: candidate linked source functions")?;
+ if old.len()!=new.len()||old.keys().ne(new.keys()){return Ok(None);}
+ let changed=old.iter().filter(|(k,v)|new.get(*k)!=Some(*v)).map(|(k,_)|k.as_str()).collect::<Vec<_>>();
+ if changed.iter().all(|v|*v==root){return Ok(None);}
+ if changed.len()!=1||program["body"]!=original["program"]["body"]{return Err("E_UNSUPPORTED: interprocedural repair requires an exact single changed source declaration".into());}
+ let id=changed[0];let Some(symbol)=original["resolvedSymbols"].as_array().into_iter().flatten().find(|r|r["qualifiedSymbol"]==id)else{return Err("E_EVIDENCE: original helper declaration identity unavailable".into());};
+ let language=entry["language"].as_str().unwrap_or("python");let helper=match language{
+  "java"=>json!({"language":"java","path":symbol["path"],"type":symbol["type"],"symbol":symbol["symbol"],"parameterTypes":symbol["parameterTypes"]}),
+  "kotlin" if symbol["receiverOwner"].is_null()=>json!({"language":"kotlin","path":symbol["path"],"symbol":symbol["symbol"],"parameterTypes":symbol["parameterTypes"]}),
+  "python"=>json!({"module":symbol["module"],"symbol":symbol["symbol"],"language":"python"}),
+  _=>return Err("E_UNSUPPORTED: original helper source declaration cannot be addressed".into())};
+ let linked=link(snapshot,&helper,memory,c)?;let mut helper_program=linked["program"].clone();
+ if helper_program["body"]["name"]!=id||helper_program["functions"][id]!=original["program"]["functions"][id]{return Err("E_EVIDENCE: independently linked helper differs from original reached declaration".into());}
+ helper_program["functions"][id]=program["functions"][id].clone();analysis::pure_closed(&helper_program)?;
+ let (revised,mut proposal)=emit_program(snapshot,&helper,&linked,&helper_program,true)?;
+ proposal["interproceduralExactHelperEdit"]=json!(true);proposal["originalPublicEntry"]=entry.clone();proposal["originalReachedHelper"]=symbol.clone();proposal["callerSourceReconstructionUsed"]=json!(false);
+ Ok(Some((revised,proposal)))
+}
 fn reject(state:&mut Value,stage:&str,detail:Value){
  if !state["candidateRejections"].is_array(){state["candidateRejections"]=json!([]);}
  let record=json!({"candidate":state["at"],"depth":state["depth"],"stage":stage,"detail":detail});
@@ -352,6 +384,14 @@ fn alpha_relinked_program(original:&Value,linked:&Value)->Result<Option<(Value,u
 }
 fn relink_candidate(snapshot:&Value,entry:&Value,original:&Value,program:&Value,mut revised:Value,mut proposal:Value,memory:u64,c:&AtomicBool)->Result<(Value,Value,Value),String>{
  let first=link(&revised,entry,memory,c);
+ if proposal["interproceduralExactHelperEdit"]==true{
+  let linked=first?;let intended=digest("control.engineering.source",program)?;let exact=linked["programDigest"]==intended;
+  let alpha=if exact{Some((linked["program"].clone(),0))}else{alpha_relinked_program(original,&linked)?};
+  let Some((relinked,relocations))=alpha else{return Err("E_EVIDENCE: changed helper did not preserve the exact public linkage".into());};
+  if digest("control.engineering.source",&relinked)?!=intended{return Err("E_EVIDENCE: original helper source repair did not reproduce intended caller semantics".into());}
+  proposal["actualCallerRelinkExactProgramDigest"]=json!(exact);proposal["actualCallerRelinkAlphaEquivalent"]=json!(true);proposal["actualCallerIdentityRelocations"]=json!(relocations);proposal["actualCallerRelinkedProgramDigest"]=linked["programDigest"].clone();
+  return Ok((revised,proposal,linked));
+ }
  if proposal["minimalSourceTokenEdits"]==true{
   let intended=digest("control.engineering.source",program)?;
   match first{
@@ -439,7 +479,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let program=materialize(&state["original"]["program"],&edits)?;
   if candidate["programDigest"]!=digest("control.objective.repair.program",&program)?{return Err("E_CHECKPOINT: source repair candidate digest mismatch".into());}
   let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=state["report"]["sourceEntries"][target]["entry"].clone();
-  let (revised,proposal)=match emit_program(&q["snapshot"],&entry,&state["original"],&program,true){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-emission",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
+  let (revised,proposal)=match emit_interprocedural(&q["snapshot"],&entry,&state["original"],&program,available,c).and_then(|r|match r{Some(v)=>Ok(v),None=>emit_program(&q["snapshot"],&entry,&state["original"],&program,true)}){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-emission",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
   let (revised,proposal,linked)=match relink_candidate(&q["snapshot"],&entry,&state["original"],&program,revised,proposal,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-relink",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
   analysis::pure_closed(&linked["program"])?;
   if linked["programDigest"]==state["original"]["programDigest"]{reject(&mut state,"source-relink",json!({"error":"re-linked original program did not change","edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}
