@@ -52,6 +52,8 @@ pub(super) fn recover(s:&mut Interaction,memory:u64,cancel:&AtomicBool)->Result<
     s.objective_analysis=json!({"schema":"asterion.control.source-backed-social-act/1","originalUtterance":s.text,"speechAct":role,
         "sourceCoverage":"whole original phrase","sourceEvidence":evidence,"responsePolicy":"reciprocal social turn",
         "worldFactsAsserted":false,"externalEffectsAuthorized":false});
+    s.meaning=json!({"act":"source-social-act","utteranceSource":s.source,"speechAct":role});
+    s.answers=json!({"status":"source-social-act-answered","socialAct":s.objective_analysis,"externalEffectsAuthorized":false});
     s.responses.push(json!({"text":reply,"speechAct":role}));
     s.phase="done".into();s.blocker=Value::Null;s.pending=None;
     experience(s,"language.source-backed-social-act",1,Some(true),Value::Null);Ok(true)

@@ -300,7 +300,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  let body=json!({"schema":SCHEMA,"source":s.source,"text":s.text,"textSha256":asterion_store::persistence::hash(s.text.as_bytes()),"modelRevision":model.revision,"choices":rows});let pin=digest("control.open-dialogue-pending",&body)?;
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[PENDING]=json!({"body":body,"digest":pin});
  let mut response=String::from("Did I understand the relationship correctly?");for (i,row) in rows.iter().enumerate(){response.push_str(&format!("\n{}. {}",i+1,row["label"].as_str().unwrap_or("")));}
- s.responses.clear();s.response_meanings.clear();s.response_index=0;s.answers=json!({"status":"open-dialogue-clarification","options":rows.iter().map(|r|r["label"].clone()).collect::<Vec<_>>(),"meaningEstablished":false});s.responses.push(json!({"text":response}));reject(s,"open-dialogue-clarification",json!({"originalMeaningPreserved":true,"externalEffectsAuthorized":false}));Ok(true)
+ s.responses.clear();s.response_meanings.clear();s.response_index=0;s.answers=json!({"status":"open-dialogue-clarification","options":rows.iter().map(|r|r["label"].clone()).collect::<Vec<_>>(),"meaningEstablished":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":response}));reject(s,"open-dialogue-clarification",json!({"originalMeaningPreserved":true,"externalEffectsAuthorized":false}));Ok(true)
 }
 pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
  let Some(record)=s.discourse.get(PENDING).cloned()else{return Ok(false);};let body=&record["body"];

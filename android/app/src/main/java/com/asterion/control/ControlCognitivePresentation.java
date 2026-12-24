@@ -335,14 +335,8 @@ public final class ControlCognitivePresentation {
         Reply reply=interactionCore(envelope);
         JSONObject nested=envelope.optJSONObject("result"),result=!INTERACTION.equals(envelope.opt("schema"))&&nested!=null&&INTERACTION.equals(nested.opt("schema"))?nested:envelope;
         JSONObject offer=result.optJSONObject("paraphraseFeedbackOffer"),grounding=result.optJSONObject("grounding");
-        JSONObject broad=result.optJSONObject("generalObjectiveAnalysis");
-        if(broad!=null&&"asterion.control.objective-understanding/1".equals(broad.opt("schema"))&&result.isNull("meaning")&&broad.optJSONArray("hypotheses")!=null&&broad.optJSONArray("hypotheses").length()==0){
-            JSONObject structural=broad.optJSONObject("structure");JSONArray frames=structural==null?null:structural.optJSONArray("frames");
-            if(frames!=null&&frames.length()>0){StringBuilder understood=new StringBuilder();
-                for(int i=0;i<frames.length();i++){JSONObject frame=frames.optJSONObject(i);if(frame!=null&&(frame.optInt("parent")==0||"conj".equals(frame.optString("parentRelation")))&&!frame.optString("predicate").isBlank()){
-                    if(understood.length()>0)understood.append(", ");understood.append(frame.optString("predicate"));}}
-                if(understood.length()>0)reply=new Reply(inertAnswer(reply.text()+"\n\nI found possible main clauses: "+understood+". Their original modifiers and constraints are retained, but I have not established their complete meaning."),reply.state());}
-        }
+        // A structural diagnostic remains in the Work evidence. It is not
+        // another user-facing answer or instruction appended to Chat.
         if(offer==null||grounding==null||!"asterion.control.paraphrase-feedback-offer/1".equals(offer.opt("schema"))||
             !Boolean.FALSE.equals(offer.opt("confirmedEquivalent"))||!grounding.optString("utteranceSource").equals(offer.opt("utteranceSource"))||
             "volatile-history-disabled".equals(result.opt("retention"))||"volatile-history-disabled".equals(envelope.opt("retention"))||
@@ -413,6 +407,38 @@ public final class ControlCognitivePresentation {
             if(!historyOff&&saveAllowed(result)&&saveAllowed(envelope)&&Boolean.TRUE.equals(result.opt("continuationInTaskCheckpoint")))
                 message+=" Progress is saved in Native work.";
             if(established!=null)message+="\n"+established;
+        }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&"done".equals(result.opt("phase"))&&
+                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis").contains(status)){
+            JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding");
+            boolean noEffects=meaning!=null&&grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));
+            boolean verified=false;
+            if(noEffects&&"source-social-act-answered".equals(status)){
+                JSONObject speech=answers.optJSONObject("socialAct");
+                verified=speech!=null&&"source-social-act".equals(meaning.opt("act"))&&
+                    "asterion.control.source-backed-social-act/1".equals(speech.opt("schema"))&&
+                    meaning.optString("speechAct").equals(speech.optString("speechAct"))&&speech.optJSONObject("sourceEvidence")!=null&&
+                    Boolean.FALSE.equals(speech.opt("worldFactsAsserted"))&&Boolean.FALSE.equals(speech.opt("externalEffectsAuthorized"));
+            }else if(noEffects&&"visual-topology-hypothesis".equals(status)){
+                JSONObject graph=answers.optJSONObject("visualTopology");
+                verified=graph!=null&&"source-visual-topology-query".equals(meaning.opt("act"))&&
+                    "asterion.control.visual-topology-question/1".equals(graph.opt("schema"))&&
+                    meaning.optString("imageSource").equals(graph.optString("sourceRoot"))&&meaning.optString("operation").equals(graph.optString("operation"))&&
+                    graph.optJSONArray("witnesses")!=null&&Boolean.TRUE.equals(graph.opt("hypothetical"))&&
+                    Boolean.FALSE.equals(graph.opt("visualSceneTruthEstablished"))&&Boolean.FALSE.equals(graph.opt("externalEffectsAuthorized"));
+            }
+            if(verified&&result.opt("answer") instanceof String reply&&!reply.isBlank())return new Reply(inertAnswer(reply),"completed");
+            message="I couldn't match the source evidence for this response.";
+        }else if("open-dialogue-clarification".equals(status)&&"open-dialogue-clarification".equals(kind)&&
+                INTERACTION.equals(result.opt("schema"))&&"unresolved".equals(result.opt("state"))&&answers!=null&&
+                Boolean.FALSE.equals(answers.opt("meaningEstablished"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"))){
+            JSONObject context=result.optJSONObject("context"),discourse=context==null?null:context.optJSONObject("discourse"),
+                record=discourse==null?null:discourse.optJSONObject("pendingOpenDialogueFrame"),body=record==null?null:record.optJSONObject("body"),grounding=result.optJSONObject("grounding");
+            JSONArray options=answers.optJSONArray("options"),choices=body==null?null:body.optJSONArray("choices");
+            boolean matched=!historyOff&&body!=null&&"asterion.control.open-dialogue-frame/1".equals(body.opt("schema"))&&
+                options!=null&&choices!=null&&options.length()>0&&options.length()==choices.length()&&grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"));
+            for(int i=0;matched&&i<options.length();i++){JSONObject choice=choices.optJSONObject(i);matched=choice!=null&&options.optString(i).equals(choice.optString("label"));}
+            if(matched&&result.opt("answer") instanceof String reply&&!reply.isBlank())return new Reply(inertAnswer(reply),"unresolved");
+            message="I found a possible interpretation. Please rephrase the relationship you mean.";
         }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&"done".equals(result.opt("phase"))&&
                 answers!=null&&java.util.Set.of("compound-answered","compound-comprehension-partial","compound-interpretation-ready").contains(status)&&
                 (!result.has("ok")||Boolean.TRUE.equals(result.opt("ok")))&&(!envelope.has("ok")||Boolean.TRUE.equals(envelope.opt("ok")))&&

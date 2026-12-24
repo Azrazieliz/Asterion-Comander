@@ -1,0 +1,85 @@
+{
+  "schema": "asterion.control.native-chat-surface-assessment/1",
+  "originalDefect": "Installed app rejected Hello; native host answers without a verified presentation status could still be lost.",
+  "scope": "Actual native interaction results were passed to the actual compiled Android Chat presentation logic on the host. Verified three social turns, one clarification without redundant diagnostic text, five diagram topology queries, four contextual dialogue answers. No phone installation or device execution.",
+  "actualHostPresentationCases": [
+    {
+      "file": "0.json",
+      "answer": "Hello! What can I help you with?",
+      "state": "completed",
+      "actualNativeResultPresented": true
+    },
+    {
+      "file": "1.json",
+      "answer": "Good morning!",
+      "state": "completed",
+      "actualNativeResultPresented": true
+    },
+    {
+      "file": "2.json",
+      "answer": "You're welcome.",
+      "state": "completed",
+      "actualNativeResultPresented": true
+    },
+    {
+      "file": "3.json",
+      "answer": "Did I understand the relationship correctly?\n1. mira — restore — radios",
+      "state": "unresolved",
+      "actualNativeResultPresented": true
+    },
+    {
+      "file": "query-0.json",
+      "answer": "The detected arrows support this candidate path: SOURCE → NEXUS → CONTROL. The labels and connector directions are image-derived hypotheses; the diagram alone does not establish real-world causation.",
+      "state": "completed",
+      "actualNativeResultPresented": true
+    },
+    {
+      "file": "query-1.json",
+      "answer": "In the detected diagram, NEXUS has 1 downstream candidate nodes: CONTROL. The labels and connector directions are image-derived hypotheses; the diagram alone does not establish real-world causation.",
+      "state": "completed",
+      "actualNativeResultPresented": true
+    },
+    {
+      "file": "query-2.json",
+      "answer": "If NEXUS is removed from the detected arrow graph, 1 observed source-to-sink path connections lose reachability in that graph. This is a structural hypothetical, not a prediction of actual system failure. The labels and connector directions are image-derived hypotheses; the diagram alone does not establish real-world causation.",
+      "state": "completed",
+      "actualNativeResultPresented": true
+    },
+    {
+      "file": "query-3.json",
+      "answer": "In the detected diagram, node 1 has 11 connected candidate nodes: node 10, node 11, node 12, node 2, node 3, node 4, node 5, node 6, node 7, node 8, node 9. The labels and connector directions are image-derived hypotheses; the diagram alone does not establish real-world causation.",
+      "state": "completed",
+      "actualNativeResultPresented": true
+    },
+    {
+      "file": "query-4.json",
+      "answer": "I could not establish a directed path from node 1 to node 13 in the visible arrow evidence. The labels and connector directions are image-derived hypotheses; the diagram alone does not establish real-world causation.",
+      "state": "completed",
+      "actualNativeResultPresented": true
+    },
+    {
+      "file": "3.json",
+      "answer": "Radios.",
+      "state": "completed",
+      "actualNativeResultPresented": true
+    },
+    {
+      "file": "4.json",
+      "answer": "Clocks.",
+      "state": "completed",
+      "actualNativeResultPresented": true
+    },
+    {
+      "file": "5.json",
+      "answer": "Mira.",
+      "state": "completed",
+      "actualNativeResultPresented": true
+    },
+    {
+      "file": "7.json",
+      "answer": "Leon.",
+      "state": "completed",
+      "actualNativeResultPresented": true
+    }
+  ]
+}

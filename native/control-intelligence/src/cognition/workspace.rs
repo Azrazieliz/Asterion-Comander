@@ -11,6 +11,7 @@ pub(super) mod query;
 mod dialogue;
 mod open_dialogue;
 mod social_act;
+mod visual_topology;
 mod adaptation;
 mod context_model;
 mod calls;
@@ -847,6 +848,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
+            if s.pending.is_none()&&visual_topology::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&matches!(s.language.as_str(),"en"|"auto"){
                 if let Some((premises,hypothesis))=super::compositional_entailment::surface(&s.text){
                     let receipt=super::compositional_entailment::execute(&json!({"premises":premises,"hypothesis":hypothesis,"grant":grant}),cancel)?;
