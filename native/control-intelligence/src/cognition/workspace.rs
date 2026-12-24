@@ -28,6 +28,7 @@ mod compound;
 mod semantic_choice;
 mod joint_meaning;
 mod product_dialogue;
+mod integration_dialogue;
 mod original_construction;
 mod paraphrase_feedback;
 mod objective_understanding;
@@ -51,6 +52,7 @@ struct Interaction{
     #[serde(default,skip_serializing_if="Value::is_null")] paraphrase_receipt:Value,
     #[serde(default,skip_serializing_if="Option::is_none")] paraphrase_parent:Option<String>,
     #[serde(default,skip_serializing_if="Value::is_null")] objective_catalog:Value,
+    #[serde(default,skip_serializing_if="Value::is_null")] integration_catalog:Value,
     #[serde(default)] objective_analysis_authorized:bool,
     #[serde(default,skip_serializing_if="Value::is_null")] objective_analysis:Value,
     #[serde(default,skip_serializing_if="Option::is_none")] objective_parent:Option<String>,
@@ -75,7 +77,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
         if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
-        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","objectiveAnalysisAuthorized"]{
+        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized"]{
             if let Some(value)=q.get(key){if s.input_bindings.get(key)!=Some(&input_hash(value)?){return Err(format!("E_REVISION: interaction {key} changed while resuming"));}}
         }
         s.knowledge.validate_resume()?;return Ok(s);
@@ -96,6 +98,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let paraphrase_parent=learning.paraphrase.parent(&text)?;
     let objective_parent=objective_understanding::parent(&text,&discourse)?;
     let objective_catalog=q.get("objectiveCatalog").cloned().unwrap_or(Value::Null);
+    let integration_catalog=q.get("integrationCatalog").cloned().unwrap_or(Value::Null);
     let objective_analysis_authorized=q["objectiveAnalysisAuthorized"]==true;
     let context_feedback_parent=context_command(&text).and_then(|action|context_feedback_target(&discourse,action)).map(str::to_owned);
     let evidence=evidence::Evidence::open(q.get("reviewedSources"),&source,&model)?;
@@ -107,10 +110,11 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
         "facts":knowledge.bases,"rules":knowledge.rules,"operators":operators,"selfModel":experiences,"discourse":discourse,"nativeLearning":learning});
     if let Some(sources)=q.get("reviewedSources"){initial["reviewedSources"]=sources.clone();}
     if q.get("objectiveCatalog").is_some(){initial["objectiveCatalog"]=objective_catalog.clone();}
+    if q.get("integrationCatalog").is_some(){initial["integrationCatalog"]=integration_catalog.clone();}
     if q.get("objectiveAnalysisAuthorized").is_some(){initial["objectiveAnalysisAuthorized"]=json!(objective_analysis_authorized);}
     let input_bindings=initial.as_object().unwrap().iter().map(|(key,value)|Ok((key.clone(),input_hash(q.get(key).unwrap_or(value))?))).collect::<Result<BTreeMap<_,_>,String>>()?;
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,learning,input_bindings,time,revision_receipt:Value::Null,
-        context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
+        context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
         context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
         compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None})
 }
@@ -153,6 +157,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(work_results::roots(s).map(str::to_owned));
     if let Some(root)=s.discourse["lastOriginalConstruction"]["sourceRoot"].as_str(){sources.insert(root.to_owned());}
     sources.extend(original_construction::roots(s).map(str::to_owned));
+    sources.extend(integration_dialogue::roots(s).map(str::to_owned));
 
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"],&s.discourse["lastGroundedValue"]["body"]["sourceDependencies"]]{
         sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
@@ -209,7 +214,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     // values. Retain only independently surviving source-backed knowledge.
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
-    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);s.objective_parent=None;
+    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
     original_construction::retract(s,&removed);
     if s.discourse["lastOriginalConstruction"]["sourceRoot"].as_str().is_some_and(|root|removed.contains(root)){
         if let Some(body)=s.discourse.as_object_mut(){body.remove("lastOriginalConstruction");}
@@ -863,6 +868,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     }
                 }
             }
+            if s.pending.is_none()&&integration_dialogue::choose(s)?{return Ok(());}
+            if s.pending.is_none()&&integration_dialogue::recall(s)?{return Ok(());}
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
@@ -876,6 +883,9 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&joint_meaning::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&product_dialogue::choose(s)?{return Ok(()); }
             if s.pending.is_none()&&product_dialogue::example(s)?{return Ok(());}
+            if s.pending.is_none()&&integration_dialogue::report(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&integration_dialogue::run_skill(s)?{return Ok(());}
+            if s.pending.is_none()&&integration_dialogue::create_skill(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&original_construction::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&product_dialogue::try_system(s,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?{return Ok(());}
             if s.pending.is_none()&&lexical_context::interpret_pending(s,grant)?{return Ok(());}
@@ -955,6 +965,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                         experience(s,"language.contextual-proposal",1,None,Value::Null);
                     }else if (!composed||s.blocker["kind"]=="missing-predicate")&&paraphrase_feedback::begin_candidate(s){
                         // Assessed local candidate does not change canonical language or action authority.
+                    }else if (!composed||s.blocker["kind"]=="missing-predicate")&&integration_dialogue::offer(s,grant,cancel)?{
+                        return Ok(());
                     }else if !composed&&objective_understanding::begin(s,true){
                         // The reviewed catalog permits only source-bound hypotheses.
                     }else if !composed{
@@ -2015,7 +2027,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(candidate)=s.discourse.get("originalConstructionAcquisition"){body.entry("originalConstructionAcquisition").or_insert_with(||candidate.clone());}
         // Ordinary conversation must never erase the owned project or its
         // separately acquired source history when the immediate focus changes.
-        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
+        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
         if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
             body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
         }

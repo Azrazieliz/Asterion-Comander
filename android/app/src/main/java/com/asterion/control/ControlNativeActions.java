@@ -22,6 +22,9 @@ final class ControlNativeActions {
             case "partner-observation":return observed(app,owner,plan,result,invoke,live);
             case "catalog":return catalog(store,owner,plan,result,invoke);
             case "retained-skill":return skill(store,owner,plan,result,invoke,false);
+            case "integration-skill-run":try{return ControlIntegrationServices.runSkill(app,store,owner,result,invoke);}catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){return unresolved(result,"Exact approved integration skill or actual run receipt unavailable.");}
+            case "integration-skill-draft":try{return ControlIntegrationServices.createSkillDraft(app,owner,result);}catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){return unresolved(result,"Live Skill Studio or exact workflow draft unavailable.");}
+            case "integration-read":try{return ControlIntegrationServices.finish(app,store,owner,result,invoke);}catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){return unresolved(result,"Live integration unavailable, changed, or did not return an authenticated observation.");}
             default:return result;
         }
     }
@@ -915,6 +918,21 @@ final class ControlNativeActions {
                     " · "+row.getString("scope")+" · "+state+" · revision "+row.getString("revision"));
             }
             result.put("retainedSkillCatalog",skills);
+            try{JSONObject worker=invoke.call(new JSONObject().put("operation","control.integration.skill_catalog"));
+                JSONArray rows=worker.getJSONObject("payload").getJSONArray("items");
+                for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);lines.add(row.getString("id")+" · worker Skill Studio · version "+row.getInt("version")+" · "+row.getString("state"));}
+                result.put("workerSkillObservation",worker);
+            }catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){lines.add("Worker Skill Studio unavailable");}
+        }else if(java.util.Set.of("integrations","connectors","crawlers","laboratory").contains(plan.optString("resource"))){
+            try{JSONObject worker=invoke.call(new JSONObject().put("operation","control.integration.catalog"));result.put("liveIntegrationCatalog",worker);
+                JSONArray rows=worker.getJSONArray("descriptors");String resource=plan.getString("resource");
+                for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);String kind=row.getString("category");
+                    if(resource.equals("integrations")||resource.equals("crawlers")&&kind.equals("research")||resource.equals("laboratory")&&kind.equals("laboratory")||resource.equals("connectors")&&kind.equals("connectors"))lines.add(row.getString("title")+" · "+row.getString("access"));}
+                JSONArray delegated=worker.getJSONArray("delegated");for(int i=0;i<delegated.length();i++){JSONObject row=delegated.getJSONObject(i);String kind=row.getString("category");if(resource.equals("integrations")||resource.equals("connectors")&&kind.equals("connectors")||resource.equals("laboratory")&&kind.equals("laboratory"))lines.add(row.getString("title")+" · "+row.getString("authority"));}
+            }catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){lines.add("Live worker integration catalog unavailable");}
+            if(!"connectors".equals(plan.opt("resource")))return delivered(result,"catalog",lines.isEmpty()?"No matching integration mechanisms observed.":String.join("\n",lines));
+            JSONArray apps=invoke.call(new JSONObject().put("operation","ecosystem.discover")).getJSONArray("apps");
+            for(int i=0;i<apps.length();i++){JSONObject row=apps.getJSONObject(i);lines.add(row.optString("name",row.optString("package"))+" · "+(row.optBoolean("approved")?"locally approved":"separate local approval required"));}
         }else if("plugins".equals(plan.opt("resource"))){
             JSONArray apps=invoke.call(new JSONObject().put("operation","ecosystem.discover")).getJSONArray("apps");
             for(int i=0;i<apps.length();i++){
@@ -957,6 +975,7 @@ final class ControlNativeActions {
         JSONObject payload=plan.getJSONObject("payload");
         if(payload.toString().length()>4096)return unresolved(result,"The plugin payload is too large for the signed action interface.");
         JSONObject pending=new JSONObject().put("package",selected).put("action",action).put("payload",payload);
+        if(plan.has("expected_authority_revision"))pending.put("expected_authority_revision",plan.getString("expected_authority_revision"));
         // Keep the opaque pack revision that was actually validated. The
         // single-use review and invoke path must not silently bind a new pack.
         try{AssistantCapabilities.validate(app,pending);}
