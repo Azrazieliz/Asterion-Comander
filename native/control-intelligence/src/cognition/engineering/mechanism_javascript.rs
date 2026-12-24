@@ -46,6 +46,32 @@ const M={
  sort(v,key,unique){const rows=M.list(v).map((value,index)=>({value,index,key:M.integer(key(value,BigInt(index)))}));rows.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:a.index-b.index);return rows.filter((row,i)=>!unique||!i||rows[i-1].key!==row.key).map(r=>r.value);}
 };
 "#;
+// Strict TypeScript recursive value ABI, independent of domain vocabularies.
+const RUNTIME_TS:&str=r#"
+export type V=null|boolean|bigint|string|V[]|{[key:string]:V};
+type Fn=(v:V,i:bigint)=>V;
+function list(v:V):V[]{if(!Array.isArray(v))throw new TypeError('native collection');return v}
+function truth(v:V):boolean{if(typeof v!=='boolean')throw new TypeError('native boolean');return v}
+function integer(v:V):bigint{if(typeof v!=='bigint'||v<-(1n<<63n)||v>(1n<<63n)-1n)throw new TypeError('native signed integer');return v}
+function at(v:V,k:V):V{if(v===null||typeof v!=='object')throw new TypeError('native index');if(Array.isArray(v)){const i=typeof k==='bigint'?k:typeof k==='string'&&/^(0|[1-9][0-9]*)$/.test(k)?BigInt(k):-1n;if(i<0n||i>=BigInt(v.length))throw new TypeError('native index');return v[Number(i)]}if(typeof k!=='string'||!Object.hasOwn(v,k))throw new TypeError('native key');return v[k]}
+function canonical(v:V):string{if(typeof v==='bigint')return 'i:'+integer(v);if(v===null||typeof v!=='object')return JSON.stringify(v);if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}'}
+const M={
+ arr:(...v:V[]):V=>v,
+ rec:(...pairs:V[]):V=>{const out:{[k:string]:V}=Object.create(null);for(let i=0;i<pairs.length;i+=2){const k=pairs[i];if(typeof k!=='string')throw new TypeError('native key');out[k]=pairs[i+1]}return out},
+ list,truth,integer,at,canonical,
+ get(v:V,path:string):V{if(path==='')return v;if(!path.startsWith('/'))throw new TypeError('native path');for(const key of path.slice(1).split('/'))v=at(v,key.replaceAll('~1','/').replaceAll('~0','~'));return v},
+ length(v:V):V{if(Array.isArray(v))return BigInt(v.length);if(typeof v==='string')return BigInt([...v].length);if(v!==null&&typeof v==='object')return BigInt(Object.keys(v).length);throw new TypeError('native extent')},
+ equal(a:V,b:V):boolean{return canonical(a)===canonical(b)},
+ cmp(op:string,a:V,b:V):V{if(op==='eq')return M.equal(a,b);if(op==='ne')return !M.equal(a,b);if(op==='in')return list(b).some(v=>M.equal(v,a));const x=integer(a),y=integer(b);if(op==='lt')return x<y;if(op==='le')return x<=y;if(op==='gt')return x>y;if(op==='ge')return x>=y;throw new TypeError('native comparison')},
+ integerOp(op:string,a:V,b:V):V{const x=integer(a),y=integer(b);if(op==='add')return integer(x+y);if(op==='sub')return integer(x-y);if(op==='mul')return integer(x*y);throw new TypeError('native integer operator')},
+ fold(v:V,a:V,f:(item:V,index:bigint,acc:V)=>V):V{list(v).forEach((item,index)=>{a=f(item,BigInt(index),a)});return a},
+ map:(v:V,f:Fn):V=>list(v).map((x,i)=>f(x,BigInt(i))),
+ filter:(v:V,f:Fn):V=>list(v).filter((x,i)=>truth(f(x,BigInt(i)))),
+ range(a:V,b:V):V{const lo=integer(a),hi=integer(b);if(lo>hi)throw new TypeError('native range');const r:V[]=[];for(let i=lo;i<hi;i++)r.push(i);return r},
+ concat(...v:V[]):V{if(v.every(x=>typeof x==='string'))return v.join('');return v.flatMap(list)},
+ sort(v:V,key:Fn,unique:boolean):V{const rows=list(v).map((value,index)=>({value,index,key:integer(key(value,BigInt(index)))}));rows.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:a.index-b.index);return rows.filter((row,i)=>!unique||!i||rows[i-1].key!==row.key).map(r=>r.value)}
+};
+"#;
 fn exact_literal(v:&Value)->Result<String,String>{Ok(match v{
  Value::Number(n)=>format!("{}n",n.as_i64().ok_or("E_TYPE: JavaScript signed integer source literal")?),
  Value::Array(a)=>format!("M.arr({})",a.iter().map(exact_literal).collect::<Result<Vec<_>,_>>()?.join(",")),
@@ -89,20 +115,22 @@ impl Emitter{
   };Ok(result)
  }
 }
-fn compile_mode(program:&Value,exact_i64:bool,module:bool)->Result<String,String>{
+fn compile_mode(program:&Value,exact_i64:bool,module:bool,typed:bool)->Result<String,String>{
  analysis::pure_closed(program)?;
  let functions=required(program,"functions")?.as_object().ok_or("E_TYPE: JS mechanism functions")?;
  let mut emitter=Emitter{names:functions.keys().enumerate().map(|(i,k)|(k.clone(),format!("mechanism{i}"))).collect(),serial:0,exact_i64};
- let mut code=if exact_i64{RUNTIME_I64}else{RUNTIME}.to_owned();
+ let mut code=if typed{RUNTIME_TS}else if exact_i64{RUNTIME_I64}else{RUNTIME}.to_owned();
  for(name,function)in functions{
   let id=emitter.names[name].clone();let mut env=BTreeMap::new();let mut params=vec!["input".to_owned()];
   for p in function["parameters"].as_array().ok_or("E_TYPE: JS function parameters")?{let symbol=emitter.fresh();env.insert(p.as_str().ok_or("E_TYPE: JS parameter name")?.into(),symbol.clone());params.push(symbol);}
-  let body=emitter.expression(&function["body"],&env,0)?;code.push_str(&format!("function {id}({}){{return {body};}}\n",params.join(",")));
+  let body=emitter.expression(&function["body"],&env,0)?;let params=if typed{params.iter().map(|p|format!("{p}:V")).collect::<Vec<_>>().join(",")}else{params.join(",")};code.push_str(&format!("function {id}({params}){}{{return {body};}}\n",if typed{":V"}else{""}));
  }
  let body=emitter.expression(&program["body"],&BTreeMap::new(),0)?;
- code.push_str(&format!("{}function solve(input){{return {body};}}\n",if module{"export "}else{""}));
+ code.push_str(&format!("{}function solve(input{}){}{{return {body};}}\n",if module{"export "}else{""},if typed{":V"}else{""},if typed{":V"}else{""}));
  Ok(code)
 }
 
-pub(super) fn compile(program:&Value)->Result<String,String>{compile_mode(program,false,true)}
-pub(super) fn compile_exact_i64_script(program:&Value)->Result<String,String>{compile_mode(program,true,false)}
+pub(super) fn compile(program:&Value)->Result<String,String>{compile_mode(program,false,true,false)}
+pub(super) fn compile_exact_i64_script(program:&Value)->Result<String,String>{compile_mode(program,true,false,false)}
+
+pub(super) fn compile_typescript(program:&Value)->Result<String,String>{compile_mode(program,true,true,true)}

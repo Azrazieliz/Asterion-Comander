@@ -14,6 +14,7 @@ pub(super) fn emit(request:&Value)->Result<Value,String>{
   "kotlin"|"kt"=>(format!("{class}.kt"),super::mechanism_kotlin::compile(p,&class)?),
   "java"=>(format!("{class}.java"),super::mechanism_java::compile(p,&class)?),
   "python"|"py"=>{let (expr,prelude)=super::python_backend::compile("",&json!({"parameters":["problem"]}),p)?;("source_program.py".into(),format!("{prelude}\ndef solve(problem):\n    return {expr}\n"))},
+  "typescript"|"ts"=>("source_program.ts".into(),super::mechanism_javascript::compile_typescript(p)?),
   "javascript"|"js"=>("source_program.js".into(),super::mechanism_javascript::compile_exact_i64_script(p)?),
   other=>return Err(format!("E_UNSUPPORTED: native source target {other}"))
  };
