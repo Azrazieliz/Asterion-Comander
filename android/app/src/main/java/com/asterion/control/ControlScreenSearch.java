@@ -53,6 +53,22 @@ final class ControlScreenSearch {
         return new Sample(receipt.getJSONObject("pixels").getLong("elapsed_ms"),signature,rows,
             new ControlScreenTranslation.Region(scene.toString(),"Sampled layout",true));
     }
+    // Two complete readings may agree on the exact visible targets even when
+    // unrelated parts of the screen are changing. This only permits a read,
+    // never a new scroll; the native receipt is still checked below.
+    private static String targets(Sample sample,String label)throws Exception{
+        JSONArray nodes=new JSONObject(sample.evidence().text()).getJSONArray("nodes");
+        JSONArray matches=new JSONArray();
+        for(int i=0;i<nodes.length();i++){
+            JSONObject node=nodes.getJSONObject(i);
+            if(label.equals(node.getString("text")))matches.put(node);
+        }
+        return matches.length()==0?null:matches.toString();
+    }
+    private static boolean stableTargets(Sample a,Sample b,String label)throws Exception{
+        String first=targets(a,label);
+        return first!=null&&first.equals(targets(b,label));
+    }
     static Outcome run(String label,Scope scope,ControlScreenTranslation.Pin pin,BooleanSupplier cancelled,
                        Host host,ControlScreenTranslation.DialogueWorker kernel)throws Exception{
         if(label==null||label.isBlank()||!label.equals(label.strip())||label.length()>2048||
@@ -71,12 +87,14 @@ final class ControlScreenSearch {
             Sample current=sample(host.observe(),scope,pin);
             if(current==null)return new Outcome(Status.INCOMPLETE,attempts,transitions,"");
             if(current.elapsed()<=after||previous!=null&&current.elapsed()<=previous.elapsed())continue;
-            if(previous==null||!previous.signature().equals(current.signature())){
-                previous=current;continue;
+            boolean whole=previous!=null&&previous.signature().equals(current.signature());
+            boolean targetStable=!whole&&previous!=null&&stableTargets(previous,current,label);
+            if(!whole&&!targetStable){previous=current;continue;}
+            if(whole){
+                if(before!=null&&before.signature().equals(current.signature()))continue;
+                if(!seen.add(current.signature()))return new Outcome(Status.REPEATED,attempts,transitions,"");
+                if(before!=null)transitions++;
             }
-            if(before!=null&&before.signature().equals(current.signature()))continue;
-            if(!seen.add(current.signature()))return new Outcome(Status.REPEATED,attempts,transitions,"");
-            if(before!=null)transitions++;
             // Each reading enters the existing native workspace with a new
             // source digest. Screen strings cannot become instructions.
             var dialogue=new ControlScreenTranslation.Dialogue(current.evidence(),pin);
@@ -97,6 +115,7 @@ final class ControlScreenSearch {
             if(stop.getAsBoolean())throw new InterruptedException("screen_search_retired");
             if(verified>0)return new Outcome(verified==1?Status.FOUND:Status.AMBIGUOUS,attempts,transitions,
                 ControlCognitivePresentation.interaction(result).text());
+            if(!whole)throw new SecurityException("stable_target_receipt_mismatch");
             if(host.now()>=deadline)break;
             attempts++;
             boolean accepted;
