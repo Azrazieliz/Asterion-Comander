@@ -8,13 +8,11 @@ function exact(v) {
   return check(BigInt(v));
 }
 function check(v) { if(v < lo || v > hi) throw Error("Signed integer overflow."); return v; }
+// All generated graph applications execute the exact original native
+// program lowered by the general compiler, rather than a second manually
+// encoded recurrence vocabulary.
 function combine(local, values) {
-  let a = exact(C.emptyAggregate);
-  if(values.length) {
-    if(C.aggregate === "sum") a = values.reduce((x,y)=>check(x+y),0n);
-    else a = values.reduce((x,y)=>C.aggregate === "maximum" ? (x>y?x:y) : (x<y?x:y));
-  }
-  return check(C.arithmetic === "add" ? local+a : C.arithmetic === "sub" ? local-a : local*a);
+  return check(solve({problem:{local,dependencyValues:values}}));
 }
 function evaluate(nodes, prior) {
   if(!Array.isArray(nodes)) throw Error("Invalid graph.");

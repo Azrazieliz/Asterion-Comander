@@ -64,9 +64,14 @@ def evaluate(browser,ui,group,screens):
         for l in [desktop,mobile]:
             assert l["width"]==l["documentWidth"] and l["nodeLabelContrast"]>=4.5,l
             assert all(b["height"]>=44 and b["width"]>=44 for b in l["visibleButtons"]),l
+        # Independently exercise exact values that the JS Number type cannot represent.
+        add("signed-boundary",-(1<<63),[]);assert values()["signed-boundary"]==-(1<<63)
+        node("signed-boundary").click();page.locator("#local").fill(str((1<<63)-1));page.locator("#save").click();wait_save();assert values()["signed-boundary"]==(1<<63)-1
+        snapshot=values();page.locator("#new").click();page.locator("#name").fill("derived-overflow");page.locator("#local").fill("1");page.get_by_label("signed-boundary",exact=True).check();page.locator("#save").click();page.wait_for_function("document.querySelector('#error').textContent.toLowerCase().includes('overflow')")
+        assert values()==snapshot and node("derived-overflow").count()==0
         assert not errors,errors
         context.close();server.shutdown();server.server_close()
-        return {"config":config,"actualBrowserRendered":True,"actualAsyncWorkerEvaluation":True,"independentValuesVerified":True,"affectedNodesVerified":4,"invalidCandidateRollbackChecks":3,"reloadPersistenceVerified":True,"desktop":desktop,"mobile":mobile,"exactGeneratedSourcePins":{f["path"]:f["sha256"]for f in files},"screenshots":{k:sha((screens/(prefix+"-"+k+".png")).read_bytes())for k in ["desktop","mobile"]},"androidDeviceExecuted":False}
+        return {"config":config,"actualBrowserRendered":True,"actualAsyncWorkerEvaluation":True,"independentValuesVerified":True,"affectedNodesVerified":4,"invalidCandidateRollbackChecks":4,"exactSignedBoundariesVerified":True,"derivedOverflowRejected":True,"reloadPersistenceVerified":True,"desktop":desktop,"mobile":mobile,"exactGeneratedSourcePins":{f["path"]:f["sha256"]for f in files},"screenshots":{k:sha((screens/(prefix+"-"+k+".png")).read_bytes())for k in ["desktop","mobile"]},"androidDeviceExecuted":False}
 def apk_assessment(ui,tools,out):
     android=ui["androidCandidate"];package=android["package"];pins={}
     with tempfile.TemporaryDirectory() as tmp:

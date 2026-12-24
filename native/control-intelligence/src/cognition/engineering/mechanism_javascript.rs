@@ -22,16 +22,46 @@ const M={
  sort(v,key,unique){const rows=M.list(v).map((value,index)=>({value,index,key:M.integer(key(value,index))}));rows.sort((a,b)=>a.key-b.key||a.index-b.index);return rows.filter((row,i)=>!unique||!i||rows[i-1].key!==row.key).map(r=>r.value);}
 };
 "#;
+// The same expression emitter supports a second exact, signed-64-bit
+// platform representation. This is general compiler infrastructure, not a
+// graph or application-specific operator vocabulary.
+const RUNTIME_I64:&str=r#"
+const M={
+ arr:(...v)=>v,
+ rec:(...pairs)=>Object.fromEntries(Array.from({length:pairs.length/2},(_,i)=>[pairs[2*i],pairs[2*i+1]])),
+ list(v){if(!Array.isArray(v))throw new TypeError('native collection');return v;},
+ truth(v){if(typeof v!=='boolean')throw new TypeError('native boolean');return v;},
+ integer(v){if(typeof v!=='bigint'||v<-(1n<<63n)||v>(1n<<63n)-1n)throw new TypeError('native signed integer overflow or type');return v;},
+ get(v,path){if(path==='')return v;if(!path.startsWith('/'))throw new TypeError('native path');for(const encoded of path.slice(1).split('/')){const key=encoded.replaceAll('~1','/').replaceAll('~0','~');if(v===null||typeof v!=='object'||!Object.hasOwn(v,key))throw new TypeError('native path '+path);v=v[key];}return v;},
+ at(v,key){if(v===null||typeof v!=='object'||!Object.hasOwn(v,key))throw new TypeError('native index');return v[key];},
+ length(v){if(Array.isArray(v))return BigInt(v.length);if(typeof v==='string')return BigInt([...v].length);if(v!==null&&typeof v==='object')return BigInt(Object.keys(v).length);throw new TypeError('native extent');},
+ canonical(v){if(typeof v==='bigint')return 'i:'+M.integer(v).toString();if(v===null||typeof v!=='object')return JSON.stringify(v);if(Array.isArray(v))return '['+v.map(x=>M.canonical(x)).join(',')+']';return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+M.canonical(v[k])).join(',')+'}';},
+ equal(a,b){return M.canonical(a)===M.canonical(b);},
+ cmp(op,a,b){if(op==='eq')return M.equal(a,b);if(op==='ne')return !M.equal(a,b);if(op==='in')return M.list(b).some(v=>M.equal(v,a));let x=M.integer(a),y=M.integer(b);if(op==='lt')return x<y;if(op==='le')return x<=y;if(op==='gt')return x>y;if(op==='ge')return x>=y;throw new TypeError('native comparison');},
+ integerOp(op,a,b){let x=M.integer(a),y=M.integer(b);if(op==='add')return M.integer(x+y);if(op==='sub')return M.integer(x-y);if(op==='mul')return M.integer(x*y);throw new TypeError('native integer operator');},
+ fold(v,a,f){M.list(v).forEach((item,index)=>{a=f(item,BigInt(index),a)});return a;},
+ map:(v,f)=>M.list(v).map((x,i)=>f(x,BigInt(i))),filter:(v,f)=>M.list(v).filter((x,i)=>M.truth(f(x,BigInt(i)))),
+ range(a,b){a=M.integer(a);b=M.integer(b);if(a>b)throw new TypeError('native range');const r=[];for(let i=a;i<b;i++)r.push(i);return r;},
+ concat(...v){if(v.every(x=>typeof x==='string'))return v.join('');return v.flatMap(x=>M.list(x));},
+ sort(v,key,unique){const rows=M.list(v).map((value,index)=>({value,index,key:M.integer(key(value,BigInt(index)))}));rows.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:a.index-b.index);return rows.filter((row,i)=>!unique||!i||rows[i-1].key!==row.key).map(r=>r.value);}
+};
+"#;
+fn exact_literal(v:&Value)->Result<String,String>{Ok(match v{
+ Value::Number(n)=>format!("{}n",n.as_i64().ok_or("E_TYPE: JavaScript signed integer source literal")?),
+ Value::Array(a)=>format!("M.arr({})",a.iter().map(exact_literal).collect::<Result<Vec<_>,_>>()?.join(",")),
+ Value::Object(o)=>format!("M.rec({})",o.iter().map(|(k,x)|Ok(format!("{},{}",quoted(k),exact_literal(x)?))).collect::<Result<Vec<_>,String>>()?.join(",")),
+ _=>v.to_string()
+})}
 fn quoted(s:&str)->String{serde_json::to_string(s).unwrap()}
 fn literal(v:&Value)->Result<String,String>{if let Some(n)=v.as_i64(){if n.unsigned_abs()>9_007_199_254_740_991{return Err("E_TYPE: JavaScript exact integer source extent".into());}}else if v.is_number(){return Err("E_TYPE: JavaScript mechanism numeric projection".into());}if let Some(a)=v.as_array(){for x in a{literal(x)?;}}if let Some(o)=v.as_object(){for x in o.values(){literal(x)?;}}Ok(v.to_string())}
-struct Emitter{names:BTreeMap<String,String>,serial:u64}
+struct Emitter{names:BTreeMap<String,String>,serial:u64,exact_i64:bool}
 impl Emitter{
  fn fresh(&mut self)->String{self.serial+=1;format!("v{}",self.serial)}
  fn expression(&mut self,node:&Value,env:&BTreeMap<String,String>,depth:usize)->Result<String,String>{
   if depth>256{return Err("E_RESOURCE: generic JavaScript source stack extent".into());}
   let op=node["op"].as_str().ok_or("E_TYPE: JavaScript mechanism expression")?;let d=depth+1;
   let result=match op{
-   "const"=>literal(&node["value"])?,
+   "const"=>if self.exact_i64{exact_literal(&node["value"])?}else{literal(&node["value"])?},
    "input"=>format!("M.get(input,{})",quoted(node["path"].as_str().unwrap_or(""))),
    "var"=>env.get(node["name"].as_str().ok_or("E_TYPE: JavaScript native binding")?).cloned().ok_or("E_SCOPE: JavaScript binding absent")?,
    "get"=>{if node.get("default").is_some(){return Err("E_UNSUPPORTED: JavaScript default path semantics".into());}format!("M.get({},{})",self.expression(&node["value"],env,d)?,quoted(node["path"].as_str().ok_or("E_TYPE: JS path")?))},
@@ -59,17 +89,20 @@ impl Emitter{
   };Ok(result)
  }
 }
-pub(super) fn compile(program:&Value)->Result<String,String>{
+fn compile_mode(program:&Value,exact_i64:bool,module:bool)->Result<String,String>{
  analysis::pure_closed(program)?;
  let functions=required(program,"functions")?.as_object().ok_or("E_TYPE: JS mechanism functions")?;
- let mut emitter=Emitter{names:functions.keys().enumerate().map(|(i,k)|(k.clone(),format!("mechanism{i}"))).collect(),serial:0};
- let mut code=RUNTIME.to_owned();
+ let mut emitter=Emitter{names:functions.keys().enumerate().map(|(i,k)|(k.clone(),format!("mechanism{i}"))).collect(),serial:0,exact_i64};
+ let mut code=if exact_i64{RUNTIME_I64}else{RUNTIME}.to_owned();
  for(name,function)in functions{
   let id=emitter.names[name].clone();let mut env=BTreeMap::new();let mut params=vec!["input".to_owned()];
   for p in function["parameters"].as_array().ok_or("E_TYPE: JS function parameters")?{let symbol=emitter.fresh();env.insert(p.as_str().ok_or("E_TYPE: JS parameter name")?.into(),symbol.clone());params.push(symbol);}
   let body=emitter.expression(&function["body"],&env,0)?;code.push_str(&format!("function {id}({}){{return {body};}}\n",params.join(",")));
  }
  let body=emitter.expression(&program["body"],&BTreeMap::new(),0)?;
- code.push_str(&format!("export function solve(input){{return {body};}}\n"));
+ code.push_str(&format!("{}function solve(input){{return {body};}}\n",if module{"export "}else{""}));
  Ok(code)
 }
+
+pub(super) fn compile(program:&Value)->Result<String,String>{compile_mode(program,false,true)}
+pub(super) fn compile_exact_i64_script(program:&Value)->Result<String,String>{compile_mode(program,true,false)}

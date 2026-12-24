@@ -2069,9 +2069,32 @@ fn original_dependency_recurrence_constructs_new_expression_and_incremental_grap
  let ui=&generated["interfaceCandidate"];assert_eq!(ui["config"]["dependencyField"],"predecessors");
  assert_eq!(ui["originalMechanismDigest"],generated["mechanismDigest"]);
  assert_eq!(ui["generatedFiles"].as_array().unwrap().len(),5);
+ assert_eq!(ui["provenance"]["recurrenceJavaScriptCompiledFromSameNativeProgram"],true);
+ let js=ui["generatedFiles"].as_array().unwrap().iter().find(|f|f["path"]=="graph_contract.js").unwrap()["source"].as_str().unwrap();
+ assert!(js.contains("function solve(input)")&&js.contains("typeof v!=='bigint'")&&js.contains("M.fold("));
+
  assert_eq!(ui["androidCandidate"]["generatedFiles"].as_array().unwrap().len(),7);
  assert_eq!(ui["androidCandidate"]["permissions"],json!([]));
  assert_eq!(ui["provenance"]["independentInterfaceInventionQualified"],false);
 
  assert!(generated["nativeProspectiveAssessment"].as_array().unwrap().iter().all(|r|r["matched"]==true));assert_eq!(generated["publicationAuthorized"],false);
+}
+
+#[test]
+fn exact_signed_javascript_reuses_general_control_and_collection_lowering(){
+    let p=program(json!({"op":"record","fields":{
+        "exactMaximum":{"op":"const","value":i64::MAX},
+        "exactMinimum":{"op":"const","value":i64::MIN},
+        "summed":{"op":"fold","value":{"op":"input","path":"/values"},"initial":{"op":"const","value":0},"itemName":"item","indexName":"index","accumulatorName":"acc","body":{"op":"integer","operator":"add","args":[{"op":"var","name":"acc"},{"op":"var","name":"item"}]}},
+        "ordered":{"op":"unique","order":"numeric","value":{"op":"input","path":"/values"},"itemName":"item","indexName":"index","key":{"op":"var","name":"item"}},
+        "ordinals":{"op":"map","value":{"op":"range","start":{"op":"const","value":-2},"end":{"op":"const","value":1}},"itemName":"item","indexName":"index","body":{"op":"integer","operator":"add","args":[{"op":"var","name":"item"},{"op":"var","name":"index"}]}}
+    }}),&BTreeMap::new());
+    let source=mechanism_javascript::compile_exact_i64_script(&p).unwrap();
+    assert!(source.contains("9223372036854775807n")&&source.contains("-9223372036854775808n"));
+    assert!(mechanism_javascript::compile(&p).is_err(),"safe-number mode must not silently round exact values");
+    let values=json!({"values":[i64::MAX-5,2,3]});let expected=json!({"exactMaximum":i64::MAX,"exactMinimum":i64::MIN,"summed":i64::MAX,"ordered":[2,3,i64::MAX-5],"ordinals":[-2,0,2]});
+    let mut request=json!({"operation":"cognition.engineering.evaluate","program":p,"cases":[{"id":"separate-signed-collection","sourceRoot":"independent-exact-js","partition":"evaluation","input":values,"output":expected}],"grant":{"steps":16384,"executionSteps":16384,"memoryBytes":128<<20}});
+    let assessment=loop{let r=execute_cancelable(&request,&stop()).unwrap();if r["state"]!="suspended"{break r;}request["checkpoint"]=r["checkpoint"].clone();};
+    assert_eq!(assessment["passed"],true,"{assessment}");
+    if let Some(path)=std::env::var_os("CONTROL_NATIVE_EXACT_JS_EVIDENCE_OUT"){std::fs::write(path,serde_json::to_vec(&json!({"source":source,"program":p,"nativeAssessment":assessment})).unwrap()).unwrap();}
 }
