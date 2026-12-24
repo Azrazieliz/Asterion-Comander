@@ -108,7 +108,7 @@ public final class ControlCognitionActivity extends Activity {
         LinearLayout header=DesignSystem.horizontal(this);header.setPadding(dp(12),dp(8),dp(16),dp(8));
         TextView back=button("‹",this::finish);back.setTextSize(30);back.setContentDescription("Return to conversation");header.addView(back,lp(48,48));
         LinearLayout headings=DesignSystem.vertical(this);headings.addView(text("Control",24,DesignSystem.TEXT,true));
-        subtitle=text("Native intelligence workspace",12,DesignSystem.MUTED,false);headings.addView(subtitle);header.addView(headings,new LinearLayout.LayoutParams(0,-2,1));
+        subtitle=text("Workspace",12,DesignSystem.MUTED,false);headings.addView(subtitle);header.addView(headings,new LinearLayout.LayoutParams(0,-2,1));
         nativeBadge=DesignSystem.pill(this,"Connecting",DesignSystem.MUTED);header.addView(nativeBadge);root.addView(header);
         LinearLayout hero=DesignSystem.horizontal(this);hero.setPadding(dp(22),dp(4),dp(22),dp(8));
         presence=new ElysiumPresenceView(this,ElysiumPresenceView.Surface.WORKSPACE);presence.setOnClickListener(v->select("Presence"));hero.addView(presence,lp(74,108));
@@ -225,10 +225,16 @@ public final class ControlCognitionActivity extends Activity {
         tab=selection;renderTabs();renderBody();
     }
     private void renderTabs(){
-        tabs.removeAllViews();for(String name:new String[]{"Work","Memory","Presence","Capabilities"}){
-            TextView item=button(name,()->select(name));boolean selected=name.equals(tab);item.setSelected(selected);item.setTextColor(selected?DesignSystem.TEXT:DesignSystem.MUTED);
+        tabs.removeAllViews();for(String name:new String[]{"Work","Memory","Presence","More"}){
+            TextView item=button(name,()->{if("More".equals(name))showWorkspaceMore();else select(name);});boolean selected=name.equals(tab)||"More".equals(name)&&"Capabilities".equals(tab);item.setSelected(selected);item.setTextColor(selected?DesignSystem.TEXT:DesignSystem.MUTED);
             item.setBackground(DesignSystem.shape(this,selected?DesignSystem.SURFACE2:Color.TRANSPARENT,selected?DesignSystem.EDGE:0,18));LinearLayout.LayoutParams p=lp(-2,48);p.rightMargin=dp(6);tabs.addView(item,p);
         }
+    }
+    private void showWorkspaceMore(){
+        String[] tools={"Asterion Files","Specialized tools","Technical status"};
+        new AlertDialog.Builder(this).setTitle("More").setItems(tools,(d,i)->{
+            if(i==0)openFilesWorkspace();else if(i==1)newWork();else select("Capabilities");
+        }).setNegativeButton("Close",null).show();
     }
     /** Freeze every input to a read before queuing it. Lifecycle and observer
      * invalidations advance the epoch even when a read is already in flight. */
@@ -574,9 +580,7 @@ public final class ControlCognitionActivity extends Activity {
         }
     }
     private void renderWork(){
-        LinearLayout top=DesignSystem.horizontal(this);top.setPadding(dp(3),dp(8),dp(3),dp(14));top.addView(text("Ongoing work",20,DesignSystem.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));top.addView(button("+ New work",this::newWork));body.addView(top);
-        body.addView(button("Open conversation",()->startActivity(new Intent(this,AssistantActivity.class))),lp(-1,48));
-        body.addView(button("Open Asterion Files",this::openFilesWorkspace),lp(-1,48));gap(body,14);
+        LinearLayout top=DesignSystem.horizontal(this);top.setPadding(dp(3),dp(8),dp(3),dp(14));top.addView(text("Ongoing work",20,DesignSystem.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));top.addView(button("Ask Asterion",()->startActivity(new Intent(this,AssistantActivity.class))));body.addView(top);gap(body,14);
         WorkRows rows=workRows;
         if(rows==null){card(card(runtime==null?"Work status unavailable":"Loading work",null));return;}
         JSONArray tasks=state.optJSONArray("tasks");
@@ -589,7 +593,7 @@ public final class ControlCognitionActivity extends Activity {
             }
             card(unavailable);return;
         }
-        if(tasks.length()==0){LinearLayout empty=card("Room to think","Create a native computational task. Its state, evidence and results stay here across conversations.");gap(empty,12);empty.addView(button("Choose a task",this::newWork));card(empty);return;}
+        if(tasks.length()==0){LinearLayout empty=card("No ongoing work","Start a task in Chat. Its progress and results will appear here.");card(empty);return;}
         if(rows.links.limited)body.addView(text("Partial dependency map. Open Evidence for each task’s recorded inputs.",13,DesignSystem.WARNING,false));
         int shown=rows.display(tasksVisible,index->renderTask(index,tasks.optJSONObject(index)));
         if(rows.size()>shown)body.addView(button("Show more work ("+(rows.size()-shown)+")",()->{
@@ -1860,7 +1864,7 @@ public final class ControlCognitionActivity extends Activity {
     private void newWork(){
         if(runtime==null){showNotice("The cognitive runtime is unavailable.");return;}
         String[] choices={"Import and index repository folder","Index retained repository sources","Understand source structure","Reason from facts and rules","Construct a reusable mechanism","Import a text source","Inspect Control's implementation","Solve a system of equations","Learn from annotated language corpora","Acquire Japanese lexeme readings","Invent a mechanism from an objective","Invent an interactive interface","Advanced typed task"};
-        new AlertDialog.Builder(this).setTitle("Create native work").setItems(choices,(d,item)->{switch(item){case 0:pickRepositoryFolder();break;case 1:repositoryTask();break;case 2:sourceTask();break;case 3:deductionTask();break;case 4:constructMechanism();break;case 5:importSource();break;case 6:inspectImplementation(0);break;case 7:linearTask();break;case 8:corpusTask(false);break;case 9:corpusTask(true);break;case 10:inventMechanismTask();break;case 11:inventInterfaceTask();break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
+        new AlertDialog.Builder(this).setTitle("Specialized tools").setItems(choices,(d,item)->{switch(item){case 0:pickRepositoryFolder();break;case 1:repositoryTask();break;case 2:sourceTask();break;case 3:deductionTask();break;case 4:constructMechanism();break;case 5:importSource();break;case 6:inspectImplementation(0);break;case 7:linearTask();break;case 8:corpusTask(false);break;case 9:corpusTask(true);break;case 10:inventMechanismTask();break;case 11:inventInterfaceTask();break;default:advancedTask();}}).setNegativeButton("Cancel",null).show();
     }
     private record RepositoryChoice(String id,String project,String name,String sha,String revision){}
     private void trialLanguageModel(String taskId,String revision){

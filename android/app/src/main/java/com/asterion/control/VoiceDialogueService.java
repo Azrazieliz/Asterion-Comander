@@ -217,6 +217,61 @@ public final class VoiceDialogueService extends Service {
   private volatile boolean preferSystemRecognizer=false;
   private volatile int ambientErrors=0;
   private volatile int recognizedWakeCount=0;
+  // The Android on-device engine may exist while the selected language pack
+  // is absent. Request its own offline pack only following an owner voice
+  // enable or manual voice request. This never enables network recognition.
+  private SpeechRecognizer offlineDownload;
+  private String offlineDownloadLocale="";
+  private long lastOfflineDownloadRequest;
+  private boolean offlineDownloadRequested;
+  private void closeOfflineDownload(){
+    SpeechRecognizer old=offlineDownload;offlineDownload=null;
+    if(old!=null)try{old.destroy();}catch(RuntimeException ignored){}
+  }
+  private boolean offlineDownloadCurrent(SpeechRecognizer exact,String locale){
+    return active==this&&!ownerStopping&&!audioPausedByOwner&&microphoneGranted()
+      &&offlineDownload==exact&&locale.equals(VoiceLanguageSettings.locale(this));
+  }
+  private void offlineDownloadFinished(SpeechRecognizer exact,String locale,String message,long retry){
+    if(offlineDownload!=exact)return;
+    boolean current=offlineDownloadCurrent(exact,locale);
+    closeOfflineDownload();
+    if(!current)return;
+    state("ambient_retry",message);
+    if(ambientEnabled)scheduleAmbient(retry);
+  }
+  private boolean provisionOfflineLanguage(String locale){
+    if(Build.VERSION.SDK_INT<33||active!=this||ownerStopping||audioPausedByOwner||!microphoneGranted())return false;
+    long now=android.os.SystemClock.elapsedRealtime();
+    if(offlineDownload!=null)return true;
+    if(offlineDownloadRequested&&locale.equals(offlineDownloadLocale)&&now-lastOfflineDownloadRequest<300000L)return false;
+    offlineDownloadRequested=true;offlineDownloadLocale=locale;lastOfflineDownloadRequest=now;
+    try{
+      SpeechRecognizer exact=SpeechRecognizer.createOnDeviceSpeechRecognizer(this);offlineDownload=exact;
+      Intent request=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE,locale).putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
+      state("offline_language_download","Preparing offline speech for "+locale+". No speech is sent to the cloud.");
+      if(Build.VERSION.SDK_INT>=34){
+        exact.triggerModelDownload(request,getMainExecutor(),new android.speech.ModelDownloadListener(){
+          @Override public void onProgress(int percent){
+            if(offlineDownloadCurrent(exact,locale))state("offline_language_download","Preparing offline speech · "+Math.max(0,Math.min(100,percent))+"%");
+          }
+          @Override public void onSuccess(){offlineDownloadFinished(exact,locale,"Offline speech downloaded. Checking wake listening…",500L);}
+          @Override public void onScheduled(){offlineDownloadFinished(exact,locale,"Android scheduled the offline language download. Wake listening will retry.",30000L);}
+          @Override public void onError(int reason){offlineDownloadFinished(exact,locale,"Android could not download offline speech ("+reason+").",30000L);}
+        });
+        ui.postDelayed(()->{if(offlineDownload==exact)offlineDownloadFinished(exact,locale,"Checking the pending offline language download.",30000L);},180000L);
+      }else{
+        exact.triggerModelDownload(request);
+        offlineDownloadFinished(exact,locale,"Android requested the offline language download. Wake listening will retry.",30000L);
+      }
+      return true;
+    }catch(RuntimeException unavailable){
+      closeOfflineDownload();state("ambient_retry","Android could not start the offline language download.");return false;
+    }
+  }
+
   private Runnable ambientRetry;
   private PowerManager.WakeLock ambientWakeLock;
   private Runnable ambientWakeRefresh;
@@ -348,7 +403,7 @@ public final class VoiceDialogueService extends Service {
     }
   }
   private boolean wakeMayStart(){
-    return active==this&&!ownerStopping&&ambientEnabled&&!audioPausedByOwner&&!wakePermissionBlocked&&
+    return active==this&&!ownerStopping&&ambientEnabled&&!audioPausedByOwner&&!wakePermissionBlocked&&offlineDownload==null&&
       VoiceTransportPolicy.wakeMayStart(phase,consumed,ambientCapture||listener!=null||ownerCommandMode||
         startup.pending()!=null||!pendingOwnerSpeech.isEmpty()||
         nativeVoiceBusy()||voiceRequestDispatching.get()||PendingVoiceStore.requiresReview(this));
@@ -757,6 +812,7 @@ public final class VoiceDialogueService extends Service {
     if(active!=this||ownerStopping)return;
     wakePermissionBlocked=false;
     wakePauseSaveUnconfirmed=false; // enableFromOwnerApi already committed the explicit enable
+    if(offlineDownload==null)offlineDownloadRequested=false;
     ambientEnabled=wakeRequested(this);
     audioPausedByOwner=wakePaused(this);
     if(ambientWakeRefresh==null)updateAmbientWake();
@@ -777,7 +833,7 @@ public final class VoiceDialogueService extends Service {
   }
   private synchronized void retireAudio(){
     if(audioRetired)return;
-    audioRetired=true;
+    audioRetired=true;closeOfflineDownload();
     boolean explicit=explicitSpeakerTurn();
     VoiceTransportPolicy.Startup.Attempt pending=cancelVoiceStartup();
     ambientEnabled=false;ambientCapture=false;ambientAwaitingCommand=false;
@@ -1181,7 +1237,8 @@ public final class VoiceDialogueService extends Service {
     request.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
         RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
     request.putExtra(RecognizerIntent.EXTRA_LANGUAGE,locale);
-    request.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);
+    request.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,ambientCapture?3:1);
+    if(ambientCapture&&Build.VERSION.SDK_INT>=33)request.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,new ArrayList<>(java.util.List.of("Asterion","Astérion")));
     request.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
     if(offline)request.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
     final SpeechRecognizer source;
@@ -1228,6 +1285,9 @@ public final class VoiceDialogueService extends Service {
           if(code==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS){recognitionPermissionLost();return;}
           long closedGeneration=closeRecognizer(false);
           if(!allowRecognitionSlot(id,closedGeneration))return;
+          if(offline&&code==SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE&&provisionOfflineLanguage(locale)){
+            clearDeadline();ambientCapture=false;ownerCommandMode=false;return;
+          }
           if(offline && (code==SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
               || code==SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
               || code==SpeechRecognizer.ERROR_CLIENT)
@@ -1269,6 +1329,9 @@ public final class VoiceDialogueService extends Service {
           if(ambientCapture){
             ambientCapture=false;ambientErrors=0;
             String detected=transcript;
+            if(!ambientAwaitingCommand&&!VoiceWakeWords.matchesWake(detected)&&phrases!=null){
+              for(String alternative:phrases)if(VoiceWakeWords.matchesWake(alternative)){detected="Asterion";break;}
+            }
             transcript="";
             state("ambient_ready","");
             onAmbientTranscript(detected,commandRoute);

@@ -2396,16 +2396,13 @@ public final class MainActivity extends Activity {
     settingRow(quick,"activity","Tasks & approvals","Run approved workflows and manage schedules",this::showWorkflowWorkspace);
     wide(toolsBody,quick);gap(toolsBody,10);
     LinearLayout privacyTools=card();rowTitle(privacyTools,"Network & privacy","",icon("shield",DesignSystem.TEAL,23));gap(privacyTools,8);
-    settingRow(privacyTools,"shield","VPN","Connect or manage your private tunnel",this::showVpnDetails);
-    settingRow(privacyTools,"globe","Verify IP","Observe public addresses and country",this::showVpnVerification);
+    settingRow(privacyTools,"shield","IP protection","Conceal your public IP and check the connection",this::showVpnDetails);
     settingRow(privacyTools,"shield","Security","Current policy and remote permissions",this::showSecurityChoices);
     settingRow(privacyTools,"settings","Android permissions","Review grants and running services",this::showPermissionsHub);
     wide(toolsBody,privacyTools);gap(toolsBody,10);
     LinearLayout voice=card();rowTitle(voice,"Voice","",icon("activity",DesignSystem.TEAL,22));gap(voice,8);
-    voiceStartAction=v();button(voiceStartAction,"Enable Asterion wake word","check",true,this::startVoiceQuestions);wide(voice,voiceStartAction);
-    LinearLayout voiceTalkAction=v();button(voiceTalkAction,"Talk to Asterion","activity",true,this::startManualTalk);wide(voice,voiceTalkAction);
-    voiceStopAction=v();button(voiceStopAction,"Turn off voice", "power",false,this::requestVoiceStop);wide(voice,voiceStopAction);
-    settingRow(voice,"settings","Voice settings","Language, assistant route and speech privacy",this::showVoiceSettingsWorkspace);
+    voiceStartAction=v();voiceStopAction=v();
+    settingRow(voice,"mic","Voice & wake word","Talk to Asterion, enable wake listening, or change language",this::showVoiceSettingsWorkspace);
     wide(toolsBody,voice);gap(toolsBody,10);
     LinearLayout apps=card();rowTitle(apps,"Applications","",icon("devices",DesignSystem.TEAL,22));gap(apps,8);
     settingRow(apps,"devices","Manage applications","Installed apps and authorized integrations",this::showAppBridgeApprovals);
@@ -4737,7 +4734,8 @@ public final class MainActivity extends Activity {
     boolean running=session!=null;
     JSONObject live=currentWakeEvidence(session);
     WakeChoices shown=WakeChoices.from(live);
-    page.heading("Listening and sessions");
+    page.heading("Voice");
+    page.row("mic","Talk to Asterion","Start a voice conversation",()->{page.dialog.dismiss();startManualTalk();});
     String wake=wakeStatus(requested,paused,granted,running,live);
     var status=page.text(wake,15,DesignSystem.TEXT,true);
     page.add(page.body,status);
@@ -4875,8 +4873,10 @@ public final class MainActivity extends Activity {
     TextView phase=t("",18,DesignSystem.TEXT,true),route=t("",13,DesignSystem.MUTED,false),
         audio=t("",14,DesignSystem.TEXT,false),timings=t("",13,DesignSystem.MUTED,false),
         transcript=t("",15,DesignSystem.TEXT,false),error=t("",13,DesignSystem.WARNING,false);
-    wide(content,phase);gap(content,8);wide(content,route);gap(content,12);wide(content,audio);
-    gap(content,12);wide(content,timings);gap(content,12);wide(content,transcript);gap(content,8);wide(content,error);
+    wide(content,phase);gap(content,8);wide(content,transcript);gap(content,8);wide(content,error);
+    LinearLayout diagnostics=v();diagnostics.setVisibility(View.GONE);
+    wide(diagnostics,route);wide(diagnostics,audio);wide(diagnostics,timings);
+    button(content,"Technical details","settings",false,()->diagnostics.setVisibility(diagnostics.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));wide(content,diagnostics);
     LinearLayout acknowledgeRow=v(),reviewRow=v();
     final String[] displayedAnswer={""};
     acknowledgeRow.setVisibility(View.GONE);reviewRow.setVisibility(View.GONE);
@@ -4899,7 +4899,7 @@ public final class MainActivity extends Activity {
         JSONObject r=session.report(),timing=r.optJSONObject("audio_timing");
         if(VoiceDialogueService.active!=session){clearLive.accept("Session ended");return;}
         if(!r.getBoolean("enabled")){clearLive.accept("Session ending");return;}
-        phase.setText(r.optString("phase").replace('_',' '));
+        phase.setText(r.optBoolean("microphone_active")?"Listening":r.optString("phase").equals("ambient_retry")?"Wake word unavailable":r.optString("phase").equals("offline_language_download")?"Preparing offline speech":r.optString("phase").replace('_',' '));
         route.setText("Language: "+r.optString("locale")+"\nAssistant route: "+r.optString("owner_voice_route")+
           "\nDispatch: "+r.optString("last_voice_dispatch").replace('_',' '));
         audio.setText("Microphone permission: "+(r.optBoolean("microphone_permission")?"Granted":"Missing")+
@@ -4920,8 +4920,8 @@ public final class MainActivity extends Activity {
           "\nMicrophone ready: "+observedAudioTime(timing,"microphone_ready_ms")+
           "\nSpeech duration: "+observedAudioTime(timing,"speech_duration_ms")+
           "\nFinal recognition: "+observedAudioTime(timing,"final_recognition_after_speech_ms"));
-        transcript.setText("Spoken prompt / response\n"+r.optString("question","")+
-          "\n\nRecognized transcript\n"+(r.optString("transcript").isEmpty()?"No transcript in this exchange":r.optString("transcript")));
+        String heard=r.optString("transcript",""),spoken=r.optString("question","");
+        transcript.setText(!heard.isBlank()?"You: "+heard:!spoken.isBlank()?spoken:r.optBoolean("microphone_active")?"Say Asterion, then your request.":"Waiting for voice readiness.");
         error.setText(r.optString("error",""));
         displayedAnswer[0]=r.optBoolean("answer_pending_ack")?r.optString("question_id",""):"";
         acknowledgeRow.setVisibility(displayedAnswer[0].isEmpty()?View.GONE:View.VISIBLE);

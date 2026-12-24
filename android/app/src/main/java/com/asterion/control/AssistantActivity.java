@@ -37,7 +37,7 @@ public final class AssistantActivity extends Activity {
     private ImageView landingCharacterImage;
     private TextView landingCharacterChoose,landingCharacterClear,landingCharacterInfo;
     private String landingCharacterIssue="";
-    private LinearLayout root,body;
+    private LinearLayout root,body,landingCharacterRow;
     private ScrollView transcript;
     private TextView title,status,send,model,project,selectedDocument,artifactStatus;
     private EditText composer;
@@ -220,7 +220,7 @@ public final class AssistantActivity extends Activity {
         LinearLayout box=DesignSystem.vertical(this);box.setPadding(dp(12),dp(6),dp(12),dp(10));
         selectedDocument=control("",()->{}); // Bound to the displayed source during render.
         box.addView(selectedDocument);
-        composer=new EditText(this);composer.setTextColor(text);composer.setTextSize(16);composer.setHintTextColor(muted);composer.setHint("Native computation or typed request");
+        composer=new EditText(this);composer.setTextColor(text);composer.setTextSize(16);composer.setHintTextColor(muted);composer.setHint("Message Asterion");
         composer.setMaxLines(7);composer.setMinLines(1);composer.setPadding(dp(14),dp(12),dp(14),dp(12));
         composer.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         composer.setBackgroundColor(Color.TRANSPARENT);composer.setMinHeight(dp(48));
@@ -239,7 +239,7 @@ public final class AssistantActivity extends Activity {
         actions.addView(iconControl("plus","Attach or manage sources",this::attach));
         actions.addView(composer,new LinearLayout.LayoutParams(0,-2,1));
         actions.addView(iconControl("mic","Native conversation",this::openNativeConversation));
-        actions.addView(iconControl("activity","Native work and Elysium",()->startActivity(new Intent(this,ControlCognitionActivity.class))));
+        actions.addView(iconControl("activity","Workspace",()->startActivity(new Intent(this,ControlCognitionActivity.class))));
         send=control("↑",()->{if(session.conversation.running()||session.importingModel())session.cancel();else submit();});
         send.setTextColor(Color.WHITE);send.setTextSize(24);send.setPadding(0,0,0,0);send.setGravity(Gravity.CENTER);
         DesignSystem.clickable(send,this,0xFF6546C7,0,22);actions.addView(send,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -302,7 +302,7 @@ public final class AssistantActivity extends Activity {
         });
     }
     private void addLandingCharacter(){
-        LinearLayout row=DesignSystem.horizontal(this);row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout row=DesignSystem.horizontal(this);landingCharacterRow=row;row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12),dp(6),dp(6),dp(6));
         row.setBackground(DesignSystem.shape(this,panel,edge,18));
         landingCharacterImage=new ImageView(this);
@@ -329,6 +329,7 @@ public final class AssistantActivity extends Activity {
         ElysiumCharacter.Selected selected=landingCharacter.selected();
         android.graphics.Bitmap image=landingCharacter.image();
         boolean shown=selected!=null&&image!=null,busy=landingCharacter.busy();
+        landingCharacterRow.setVisibility(shown||busy||!landingCharacterIssue.isBlank()?View.VISIBLE:View.GONE);
         landingCharacterImage.setImageBitmap(shown?image:null);
         landingCharacterImage.setVisibility(shown?View.VISIBLE:View.GONE);
         landingCharacterImage.setContentDescription(shown?"Elysium: "+selected.displayName():null);
@@ -540,6 +541,7 @@ public final class AssistantActivity extends Activity {
         bindDraftSource(c);
         AssistantChatStartup.State startup=chatStartup.state();
         model.setText(startup.label);model.setContentDescription(startup.label);
+        model.setVisibility(startup==AssistantChatStartup.State.READY?View.GONE:View.VISIBLE);
         refreshSendAction();
         updateStatus(!startup.notice.isEmpty()?startup.notice:
             !session.persistenceIssue.isEmpty()?session.persistenceIssue:session.status);
@@ -551,8 +553,7 @@ public final class AssistantActivity extends Activity {
             body.removeAllViews();liveAnswer=null;liveText="";
             if(c.messages.isEmpty()){
                 TextView empty=label("Asterion Control",26,text,true);empty.setPadding(0,dp(60),0,dp(8));body.addView(empty);
-                TextView local=label("Native computation · "+(ControlAssistantPreferences.saveHistory(this)?"Encrypted history":"History off"),14,muted,false);body.addView(local);
-                body.addView(label("Open Native work for problem forms, source acquisition, persistent tasks and evidence. General conversational language and native voice still require acquisition.",14,muted,false));
+                body.addView(label("Start a conversation or ask for help with a task.",14,muted,false));
             }
             if(c.researchSelection!=null){
                 TextView selectedSources=control("Review "+c.researchSelection.ids.size()+" selected captures",()->reviewSelectedResearch(c));
@@ -585,7 +586,7 @@ public final class AssistantActivity extends Activity {
                         else if((m.sourceId.isEmpty()||m.sourceProject.equals(c.project))&&(m.reviewedSources==null||m.reviewedSources.project.equals(c.project)))tools.addView(iconControl("edit","Edit message",()->edit(index)));
                     }
                     else{
-                        if(!m.text.isBlank())tools.addView(answerAudioControl(c,m));
+                        if(!m.text.isBlank()&&m.state.equals("completed"))tools.addView(answerAudioControl(c,m));
                         if(m.visual){
                             if(!m.visualEvidence.isBlank()){
                                 String exactEvidence=m.visualEvidence;
@@ -598,14 +599,14 @@ public final class AssistantActivity extends Activity {
                             secondary.add(new TurnAction("Analyze image again",this::chooseImage));
                         }else if(i==c.messages.size()-1){
                             if(!m.captureComparison||c.researchSelection!=null)
-                                secondary.add(new TurnAction("Regenerate response",this::retry));
+                                secondary.add(new TurnAction(m.state.equals("completed")?"Regenerate response":"Try again",this::retry));
                             if(sourced){
                                 AssistantConversation.Message previous=c.messages.get(index-1);
                                 secondary.add(new TurnAction("Ask about this source",()->{
                                     if(!idle()||session.conversation!=c||!c.project.equals(previous.sourceProject))return;
                                     c.selectSource(previous.sourceId,previous.sourceName);session.save(this);render();composer.requestFocus();
                                 }));
-                            }else if(!m.captureComparison)secondary.add(new TurnAction("Continue",()->{if(idle())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
+                            }else if(!m.captureComparison&&(m.state.equals("completed")||m.state.equals("truncated")))secondary.add(new TurnAction("Continue",()->{if(idle())session.send(this,"Continue the previous answer from where it ended, avoiding repetition.");}));
                         }
                         if(sourced&&m.state.equals("completed")&&!m.sourceId.isEmpty()&&m.sourceProject.equals(c.project)){
                             AssistantConversation.Message before=c.messages.get(index-1);
@@ -657,7 +658,7 @@ public final class AssistantActivity extends Activity {
                     if(m.actionRecord!=null)turn.addView(label(m.actionRecord.evidence(),12,muted,false));
                     if(m.omittedContextMessages>0)turn.addView(label(m.omittedContextMessages+" earlier messages remain in history outside this response's context",12,muted,false));
                     if(m.omittedReferenceBlocks>0)turn.addView(label(m.omittedReferenceBlocks+" retrieved reference blocks did not fit this response",12,muted,false));
-                    if(!m.state.equals("completed"))turn.addView(label(m.state.equals("cancelled")?"Stopped":m.state.equals("interrupted")?"Interrupted · response incomplete":m.state.equals("truncated")?(m.visual?"Incomplete visual answer · reattach image":"Incomplete answer · Continue to extend"):"Response incomplete",12,muted,false));
+                    if(!m.state.equals("completed")&&!m.state.equals("unresolved"))turn.addView(label(m.state.equals("cancelled")?"Stopped":m.state.equals("interrupted")?"Interrupted · response incomplete":m.state.equals("truncated")?(m.visual?"Incomplete visual answer · reattach image":"Incomplete answer · Continue to extend"):"Response incomplete",12,muted,false));
                 }
                 LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(12);
                 if(user)p.leftMargin=dp(34);body.addView(turn,p);

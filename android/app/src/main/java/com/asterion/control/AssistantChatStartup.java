@@ -10,7 +10,7 @@ final class AssistantChatStartup<T> {
         OPENING("Opening native Chat…", "Opening private on-device Chat. You can draft a message while it loads."),
         STORAGE_UNAVAILABLE("Retry native Chat", "Couldn’t open private on-device Chat. Tap Retry native Chat. Your draft is unchanged."),
         NATIVE_UNAVAILABLE("Native Chat unavailable", "Couldn’t verify the local Chat engine. There’s no remote fallback. Your draft is unchanged."),
-        READY("Native work · Elysium", "");
+        READY("Asterion", "");
 
         final String label,notice;
         State(String label,String notice){this.label=label;this.notice=notice;}
