@@ -36,6 +36,7 @@ public class ElysiumPresenceView extends View {
     }
     private final Surface surface;
     private Work workSummary=new Work(0,0,0,0,true);
+    private final ElysiumDiscourseScore.Track discourse=new ElysiumDiscourseScore.Track();
     private boolean bound,quiet;
     private long lastFrame,settleBy;
     private int frames;
@@ -61,7 +62,7 @@ public class ElysiumPresenceView extends View {
 
     /** Project on the reader without touching a View. No source, task or
      * expression JSON travels with the queued overlay callback. */
-    record Frame(ControlAffect.Presence target,ControlAffect.Motion motion,Work work) {
+    record Frame(ControlAffect.Presence target,ControlAffect.Motion motion,Work work,ElysiumDiscourseScore.Cue cue) {
         String headline(){return work.headline();}
     }
 
@@ -115,32 +116,39 @@ public class ElysiumPresenceView extends View {
         }
     }
 
-    static Frame project(JSONObject snapshot) {return projectWorkspace(snapshot,null);}
+    static Frame project(JSONObject snapshot) {return snapshotFrame(snapshot,null,false);}
+
 
     static Frame projectWorkspace(JSONObject snapshot,TaskVisitor visitor) {
+        return snapshotFrame(snapshot,visitor,true);
+    }
+    private static Frame snapshotFrame(JSONObject snapshot,TaskVisitor visitor,boolean workspace){
         if(snapshot!=null&&snapshot.has("error"))snapshot=null;
         JSONArray tasks=snapshot==null?null:snapshot.optJSONArray("tasks");
-        return project(snapshot==null?null:snapshot.optJSONObject("affect"),Work.read(tasks,visitor));
+        return project(snapshot==null?null:snapshot.optJSONObject("affect"),Work.read(tasks,visitor),workspace);
     }
 
-    private static Frame project(JSONObject affect,Work work) {
+    private static Frame project(JSONObject affect,Work work,boolean workspace) {
         ControlAffect.Presence next=ControlAffect.presence(affect);
-        return new Frame(next,ControlAffect.motion(affect,next),work);
+        return new Frame(next,ControlAffect.motion(affect,next),work,workspace
+            ?ElysiumDiscourseScore.Cue.read(affect):ElysiumDiscourseScore.Cue.NONE);
     }
 
     void bindSnapshot(JSONObject snapshot,boolean quiet) {
-        bindFrame(project(snapshot),quiet);
+        bindFrame(snapshotFrame(snapshot,null,surface==Surface.WORKSPACE),quiet);
     }
 
     public void bind(JSONObject affect,boolean active,boolean quiet) {
-        bindFrame(project(affect,new Work(active?1:0,0,0,0,false)),quiet);
+        bindFrame(project(affect,new Work(active?1:0,0,0,0,false),surface==Surface.WORKSPACE),quiet);
     }
 
     void bindFrame(Frame frame,boolean quiet) {
         ControlAffect.Presence next=frame.target();
         ControlAffect.Motion nextMotion=frame.motion();
         Work nextWork=frame.work();
-        boolean redraw=!bound||!target.equals(next)||!motion.equals(nextMotion)||this.quiet!=quiet
+        boolean phrase=discourse.bind(frame.cue(),surface==Surface.WORKSPACE&&!quiet&&isShown()&&getWindowVisibility()==VISIBLE,
+            System.currentTimeMillis(),SystemClock.uptimeMillis(),nextMotion.tempo());
+        boolean redraw=phrase||!bound||!target.equals(next)||!motion.equals(nextMotion)||this.quiet!=quiet
             ||(workSummary.running()>0)!=(nextWork.running()>0);
         boolean relabel=!bound||this.quiet!=quiet||(surface==Surface.WORKSPACE
             ?!workSummary.equals(nextWork):workSummary.status()!=nextWork.status());
@@ -153,7 +161,7 @@ public class ElysiumPresenceView extends View {
     /** Quiet is an immediate display choice, not a new cognitive observation. */
     void setQuiet(boolean quiet){
         if(this.quiet==quiet)return;
-        this.quiet=quiet;
+        this.quiet=quiet;if(quiet)discourse.stop();
         describe();transition();
     }
 
@@ -202,11 +210,13 @@ public class ElysiumPresenceView extends View {
         accent=remain*accent+blend*(active||quiet?0:motion.playfulAccent());
         lean=quiet?0:remain*lean+blend*targetLean;
         brace=quiet?0:remain*brace+blend*targetBrace;
+        if(quiet||!isShown()||getWindowVisibility()!=VISIBLE)discourse.stop();
+        ElysiumDiscourseScore.Pose speechPose=discourse.pose(now);
         float s=Math.min(getWidth()/112f,getHeight()/160f);c.save();c.translate((getWidth()-112*s)/2f,(getHeight()-160*s)/2f);c.scale(s,s);
         fill(Color.WHITE);p.setShader(aura);
         c.drawOval(0,9,112,155,p);p.setShader(null);
         // Original procedural figure; independently acquired Character/Animation material remains a separate qualification obligation.
-        c.save();c.rotate((curiosity-.5f)*5+lean,56,86);
+        c.save();c.rotate((curiosity-.5f)*5+lean+speechPose.tilt(),56,86);
         fill(0x887B6EE5);path.reset();path.moveTo(36,83);path.cubicTo(25,94,34,120,21,140);path.quadTo(54,159,90,140);path.cubicTo(78,123,86,99,75,84);path.close();c.drawPath(path,p);
         fill(0xFFCBC4FF);c.drawRoundRect(49,72,63,92,5,5,p);
         fill(0xFFE6E2FF);path.reset();path.moveTo(40,84);path.quadTo(55,94,72,84);path.quadTo(82,102,77,118);path.quadTo(57,128,34,117);path.quadTo(31,96,40,84);path.close();c.drawPath(path,p);
@@ -214,25 +224,26 @@ public class ElysiumPresenceView extends View {
         path.reset();path.moveTo(36,111);path.quadTo(54,118,76,111);path.cubicTo(78,123,78,138,88,144);path.quadTo(54,155,25,142);path.cubicTo(34,133,33,119,36,111);path.close();c.drawPath(path,p);p.setShader(null);
         stroke(0xFF8BF0F1,1.25f);curve(c,36,114,55,123,76,114);curve(c,29,141,55,151,84,143);
         fill(0xFFEEE9FF);c.drawRoundRect(42,145,49,156,3,3,p);c.drawRoundRect(64,146,71,157,3,3,p);
-        float leftHandX=23-brace*3,leftHandY=116-brace*8;
-        stroke(0xFFD8D0FA,7);curve(c,37,93,26,103,leftHandX,leftHandY);curve(c,74,93,83,100,89+work*4,106-work*6);
-        fill(0xFFF4E5F4);c.drawCircle(leftHandX,leftHandY+1,4,p);c.drawCircle(90+work*4,106-work*6,4,p);
+        float leftHandX=23-brace*3-.55f*speechPose.palmForward(),leftHandY=116-brace*8-speechPose.palmForward();
+        float rightHandX=89+work*4+.52f*speechPose.openHand(),rightHandY=106-work*6-speechPose.openHand();
+        stroke(0xFFD8D0FA,7);curve(c,37,93,26,103,leftHandX,leftHandY);curve(c,74,93,83,100-.48f*speechPose.openHand(),rightHandX,rightHandY);
+        fill(0xFFF4E5F4);c.drawCircle(leftHandX,leftHandY+1,4,p);c.drawCircle(rightHandX+1,rightHandY,4,p);
         fill(0xFF9B96DC);path.reset();path.moveTo(30,48);path.cubicTo(31,14,78,10,85,41);path.cubicTo(92,59,80,74,86,99);path.quadTo(68,95,71,67);path.lineTo(39,66);path.quadTo(40,90,27,98);path.cubicTo(32,81,22,65,30,48);c.drawPath(path,p);
         p.setShader(face);c.drawOval(34,30,78,80,p);p.setShader(null);
         fill(0xFFDBD7FF);path.reset();path.moveTo(29,48);path.cubicTo(27,18,73,9,82,39);path.lineTo(78,61);path.quadTo(69,51,65,33);path.quadTo(59,48,38,53);path.lineTo(36,64);path.close();c.drawPath(path,p);
         stroke(0xFFB2AAEF,1.1f);curve(c,42,26,55,20,70,30);curve(c,39,33,50,29,58,25);
-        float eyeY=58-arousal*1.6f,gaze=attention*(.6f+.6f*confidence)+(curiosity-.5f)*(2-confidence);
+        float eyeY=58-arousal*1.6f+speechPose.eyeDrop(),gaze=attention*(.6f+.6f*confidence)+(curiosity-.5f)*(2-confidence)+speechPose.gazeX();
         float lid=(openness-.5f)*1.2f;
         fill(0xFF574C9F);c.drawOval(41+gaze,eyeY-3.1f-lid,47+gaze,eyeY+3.4f+lid,p);c.drawOval(62+gaze,eyeY-3.1f-lid,68+gaze,eyeY+3.4f+lid,p);
         fill(0xFFB7FFF2);c.drawCircle(44.2f+gaze,eyeY+1,.95f,p);c.drawCircle(65.2f+gaze,eyeY+1,.95f,p);
         fill(Color.WHITE);c.drawCircle(43.2f+gaze,eyeY-1.6f,.9f,p);c.drawCircle(64.2f+gaze,eyeY-1.6f,.9f,p);
         stroke(0xFF8477B5,1.2f);
-        curve(c,40,eyeY-6-curiosity*2,44,eyeY-7-arousal*2-accent*3,48,eyeY-6);
-        curve(c,61,eyeY-6,65,eyeY-7-arousal*2,69,eyeY-6-curiosity*2);
+        curve(c,40,eyeY-6-curiosity*2,44,eyeY-7-arousal*2-accent*3-speechPose.brow(),48,eyeY-6);
+        curve(c,61,eyeY-6,65,eyeY-7-arousal*2-.45f*speechPose.brow(),69,eyeY-6-curiosity*2);
         stroke(0xFFAC7F9D,1.35f);curve(c,50,69,56,69+valence*3,61,69);fill(0x326E63C3);c.drawCircle(40,66,3.8f,p);c.drawCircle(71,66,3.8f,p);
         fill(0xFF9CEDE8);path.reset();path.moveTo(77,34);path.lineTo(84,39);path.lineTo(78,46);path.lineTo(75,41);path.close();c.drawPath(path,p);
         stroke(quiet?0xFF9593B1:0xFF83E7E1,1.3f);c.drawArc(44,150,70,160,20,140,false,p);c.restore();c.restore();frames++;drawNanos+=System.nanoTime()-start;
         // Finite easing after actual state changes; no permanent animation loop.
-        if(!quiet&&now<settleBy&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(32);
+        if(!quiet&&(now<settleBy||discourse.active(now))&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(32);
     }
 }

@@ -117,3 +117,18 @@ impl Articulation{
   Ok((result,json!({"schema":"asterion.control.native-source-articulation-render/1","originalTextSha256":scorer::sha256(plan.original_text.as_bytes()),"pcmSha256":scorer::sha256(&bytes),"sampleRate":RATE,"actualNativeSamples":clock,"genericPitchHz":pitch_hz,"sourcePlanSha256":self.fit_plan_sha256,"alignmentModelSha256":self.acoustic_model_sha256,"phoneSourceReceipts":manifest,"originalAudioReplayed":false,"externalModel":false,"speechIntelligibilityEstablished":false,"characterVoiceAccepted":false,"activationAuthorized":false})))
  }
 }
+
+/// Explicit offline generic-candidate PCM rendering over the trusted native
+/// audio-host boundary; no automatic capture, installation or playback.
+pub(super) fn host_render(q:&Value)->Result<Value,String>{
+ if q["voiceId"]!="asterion.experimental.source-articulation"||q.get("characterId").is_some()||q.get("speakerId").is_some(){return Err("E_PERMISSION: explicit generic experimental source-articulation candidate required".into());}
+ let raw=q["artifactJson"].as_str().filter(|v|!v.is_empty()&&v.len()<=256<<10).ok_or("E_SOURCE_ARTICULATION: bounded original aggregate model bytes")?;
+ let calculated=scorer::sha256(raw.as_bytes());let pin=q["artifactSha256"].as_str().filter(|v|*v==calculated.as_str()).ok_or("E_SOURCE_ARTICULATION: exact aggregate model pin")?;
+ let model:Articulation=serde_json::from_str(raw).map_err(|e|format!("E_SOURCE_ARTICULATION: {e}"))?;model.validate()?;
+ let text=q["text"].as_str().filter(|t|!t.is_empty()&&t.len()<=512).ok_or("E_SOURCE_ARTICULATION: bounded original text")?;
+ let pitch=q["genericPitchHz"].as_f64().ok_or("E_SOURCE_ARTICULATION: explicit generic pitch")?;
+ let plan=super::pronunciation::plan(text,super::pronunciation::Language::English)?;
+ let(samples,mut evidence)=model.render(&plan,pitch)?;
+ evidence["aggregateArtifactSha256"]=json!(pin);evidence["sourcePronunciations"]=json!(plan.source_pronunciations);
+ evidence["candidatePcm"]=json!(samples);evidence["captureOrPlaybackAuthorized"]=json!(false);Ok(evidence)
+}

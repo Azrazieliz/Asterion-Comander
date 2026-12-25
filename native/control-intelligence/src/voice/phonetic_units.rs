@@ -11,7 +11,7 @@ const DICT_SHA:&str="81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891
 const PHONES_SHA:&str="ffb588a5e55684723582c7256e1d2f9fadb130011392d9e59237c76e34c2cfd6";
 const START:u32=0xe000;
 const BOUNDARY:char='\u{e0ff}';
-struct Lexicon{forward:BTreeMap<String,String>,inverse:BTreeMap<String,Vec<String>>,phones:Vec<String>}
+struct Lexicon{forward:BTreeMap<String,String>,stress:BTreeMap<String,Vec<u8>>,inverse:BTreeMap<String,Vec<String>>,phones:Vec<String>}
 static LEXICON:OnceLock<Result<Lexicon,String>>=OnceLock::new();
 fn bank()->Result<&'static Lexicon,String>{
  LEXICON.get_or_init(||{
@@ -19,19 +19,19 @@ fn bank()->Result<&'static Lexicon,String>{
   let phones=PHONE_SOURCE.lines().filter_map(|x|x.split_whitespace().next().map(str::to_owned)).collect::<Vec<_>>();
   if phones.len()!=39||phones.iter().collect::<BTreeSet<_>>().len()!=phones.len(){return Err("E_CTC_LEXICON: original phone inventory changed".into())}
   let index=phones.iter().enumerate().map(|(i,p)|(p.as_str(),char::from_u32(START+i as u32).unwrap())).collect::<BTreeMap<_,_>>();
-  let mut forward=BTreeMap::new();let mut inverse=BTreeMap::<String,Vec<String>>::new();
+  let mut forward=BTreeMap::new();let mut stress=BTreeMap::new();let mut inverse=BTreeMap::<String,Vec<String>>::new();
   for line in DICT.lines(){
    let mut words=line.split_whitespace();let Some(word)=words.next()else{continue};if word.starts_with('#')||word.starts_with(';'){continue;}
    let word=word.rsplit_once('(').filter(|(_,end)|end.ends_with(')')&&end[..end.len()-1].bytes().all(|c|c.is_ascii_digit())).map(|(w,_)|w).unwrap_or(word).to_ascii_uppercase();
-   let mut sequence=String::new();let mut valid=true;
-   for phone in words{if phone.starts_with('#'){break}let base=phone.trim_end_matches(|c:char|c.is_ascii_digit());if let Some(c)=index.get(base){sequence.push(*c);}else{valid=false;break;}}
+   let mut sequence=String::new();let mut stresses=vec![];let mut valid=true;
+   for phone in words{if phone.starts_with('#'){break}let base=phone.trim_end_matches(|c:char|c.is_ascii_digit());if let Some(c)=index.get(base){sequence.push(*c);stresses.push(phone[base.len()..].parse::<u8>().ok().filter(|v|*v<=2).unwrap_or(3));}else{valid=false;break;}}
    if !valid||sequence.is_empty()||word.is_empty(){continue;}
-   forward.entry(word.clone()).or_insert_with(||sequence.clone());
+   if !forward.contains_key(&word){forward.insert(word.clone(),sequence.clone());stress.insert(word.clone(),stresses);}
    let variants=inverse.entry(sequence).or_default();if !variants.contains(&word){variants.push(word);}
   }
   if forward.len()<100_000{return Err("E_CTC_LEXICON: original dictionary extent incomplete".into())}
   for v in inverse.values_mut(){v.sort();}
-  Ok(Lexicon{forward,inverse,phones})
+  Ok(Lexicon{forward,stress,inverse,phones})
  }).as_ref().map_err(Clone::clone)
 }
 pub(super) fn contract()->Value{json!({"origin":"https://github.com/cmusphinx/cmudict","revision":"74790861f652b15e4ac49015a90074ad62a27690","dictionarySha256":DICT_SHA,"phonesSha256":PHONES_SHA,"labelUnit":"source-derived ARPAbet phone identity; lexical stress projection; explicit word-interval separator; exact grapheme fallback for unavailable pronunciation","pronunciationSelection":"first original source variant for fit; all source variants for lexical decode","lexicalPrior":"derived counts from admitted fit transcripts only","noAcousticTimingInvented":true,"externalModel":false})}
@@ -45,6 +45,14 @@ pub(super) fn encode(text:&str)->Result<(String,Value),String>{
  }
  if count==0{return Err("E_CTC_LEXICON: original transcript contains no lexical units".into())}
  Ok((labels.clone(),json!({"originalTranscriptSha256":scorer::sha256(text.as_bytes()),"derivedLabelSha256":scorer::sha256(labels.as_bytes()),"originalWordCount":count,"sourcePronunciationWords":phone_words,"exactGraphemeFallbackWords":fallback,"sourceDictionarySha256":DICT_SHA,"goldTimingAvailable":false})))
+}
+/// Complete original first lexical variant, including source stress.
+pub(super) fn source_pronunciation(word:&str)->Result<Option<(Vec<(String,u8)>,String)>,String>{
+ let lex=bank()?;let key=word.to_ascii_uppercase();let Some(labels)=lex.forward.get(&key)else{return Ok(None);};
+ let stress=lex.stress.get(&key).ok_or("E_PRONUNCIATION: source stress inventory missing")?;
+ if labels.chars().count()!=stress.len(){return Err("E_PRONUNCIATION: source stress extent changed".into());}
+ let phones=labels.chars().zip(stress.iter()).map(|(c,stress)|(lex.phones[(c as u32-START)as usize].clone(),*stress)).collect();
+ Ok(Some((phones,DICT_SHA.into())))
 }
 pub(super) fn phone_name(c:char)->Result<Option<String>,String>{
  let lex=bank()?;Ok(if is_phone(c){Some(lex.phones[(c as u32-START)as usize].clone())}else{None})

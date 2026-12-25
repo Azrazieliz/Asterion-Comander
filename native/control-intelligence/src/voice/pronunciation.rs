@@ -93,6 +93,11 @@ pub struct NormalizedToken {
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct ReadingUse{pub source_start_byte:usize,pub source_end_byte:usize,pub surface:String,pub kana:String,pub candidate_revision:String,
     #[serde(default,skip_serializing_if="Option::is_none")]pub parent_revision:Option<String>}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct SourcePronunciationUse{
+ pub source_start_byte:usize,pub source_end_byte:usize,pub surface:String,pub original_phones_with_stress:Vec<(String,u8)>,
+ pub source_dictionary_sha256:String,pub pronunciation_selection:String,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PronunciationPlan {
     pub original_text: String,
@@ -103,6 +108,8 @@ pub struct PronunciationPlan {
     pub intelligibility_verified: bool,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     pub acquired_readings:Vec<ReadingUse>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub source_pronunciations:Vec<SourcePronunciationUse>,
 }
 
 /// Normalization preserves the original UTF-8 bytes and byte spans. Numeric
@@ -286,7 +293,7 @@ pub fn plan_with_reading_candidate(text:&str,language:Language,allow_approximate
     build_plan(text.to_owned(),normalize(text,language)?,true,"explicit-original-reading-candidate".into(),Some(&model))
 }
 fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate:bool,language_selection:String,reading_model:Option<&readings::ReadingModel>)->Result<PronunciationPlan,String>{
-    let mut units:Vec<SpeechUnit>=Vec::new();let mut approximated_words=Vec::new();let mut acquired_readings=Vec::new();
+    let mut units:Vec<SpeechUnit>=Vec::new();let mut approximated_words=Vec::new();let mut acquired_readings=Vec::new();let mut source_pronunciations=Vec::new();
     for token in &tokens {
         if token.punctuation {
             let pause=match token.text.as_str(){"."|"!"|"?"|"…"|"。"|"！"|"？"=>240,","|";"|":"|"、"|"・"=>120,"—"|"–"=>100,_=>0};
@@ -295,6 +302,19 @@ fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate
                 units.push(unit(Phone::Pause,pause,token));
             }
             continue;
+        }
+        if token.language==Language::English{
+            if let Some((source,source_dictionary_sha256))=super::phonetic_units::source_pronunciation(&token.text)?{
+                for (symbol,stress) in &source{
+                    let phone=Phone::parse(symbol);let base=if phone.vowel(){125}else if matches!(phone,Phone::P|Phone::B|Phone::T|Phone::D|Phone::K|Phone::G){75}else{85};
+                    let mut u=unit(phone,if phone.vowel(){match stress{0=>base*85/100,1=>base*115/100,2=>base*105/100,_=>base}}else{base},token);
+                    if phone.vowel(){u.pitch_scale=match stress{0=>0.96,1=>1.10,2=>1.04,_=>1.0};u.end_pitch_scale=u.pitch_scale;}
+                    units.push(u);
+                }
+                source_pronunciations.push(SourcePronunciationUse{source_start_byte:token.source_start_byte,source_end_byte:token.source_end_byte,surface:token.text.clone(),
+                    original_phones_with_stress:source,source_dictionary_sha256,pronunciation_selection:"first exact original source variant; stress retained; context-specific variant not established".into()});
+                units.push(unit(Phone::Pause,35,token));if units.len()>65_536{return Err("E_LIMIT: pronunciation unit budget".into());}continue;
+            }
         }
         let phones=if let Some(model)=reading_model.filter(|_|token.language==Language::Japanese&&contains_kanji(&token.text)){
             let kana=model.resolve(&token.text)?;
@@ -311,7 +331,7 @@ fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate
         if units.len()>65_536{return Err("E_LIMIT: pronunciation unit budget".into());}
     }
     if !units.iter().any(|u|u.phone!=Phone::Pause){return Err("E_EMPTY: speech text contains no pronounceable content".into());}
-    Ok(PronunciationPlan{original_text,tokens,units,approximated_words,language_selection,intelligibility_verified:false,acquired_readings})
+    Ok(PronunciationPlan{original_text,tokens,units,approximated_words,language_selection,intelligibility_verified:false,acquired_readings,source_pronunciations})
 }
 fn unit(phone:Phone,duration_ms:u32,token:&NormalizedToken)->SpeechUnit{
     SpeechUnit{phone,duration_ms,pitch_scale:1.0,end_pitch_scale:1.0,source_start_byte:token.source_start_byte,source_end_byte:token.source_end_byte,language:token.language}

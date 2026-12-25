@@ -69,6 +69,7 @@ public final class ControlAffect {
             .put("conditional_plan",conditional?1:0).put("evidence_gap",inquiry?1:0).put("unresolved_objective",objective?0:1)
             .put("reviewed_goal_candidate_established",completed&&reviewedSolved?1:0)
             .put("reviewed_goal_replayed_unestablished",completed&&reviewedUnresolved?1:0);
+        ElysiumDiscourseScore.appraise(extra,operation,result,completed);
         return new EventAppraisal(topic,new JSONObject().put("progress",progress).put("uncertainty",uncertainty).put("effort",effort)
             .put("agency",agency).put("novelty",novelty).put("surprise",surprise).put("dimensions",extra));
     }
@@ -94,8 +95,10 @@ public final class ControlAffect {
         traits.put("playfulness",.75);
         traits.put("expressiveness",.8);
         Map<String,Double> styleEvidence=new LinkedHashMap<>();
+        JSONObject latestDiscourse=null;
         double mass=0;
         for(JSONObject row:experience) {
+            if(ElysiumDiscourseScore.nativeConversation(row))latestDiscourse=row;
             JSONObject a=row.optJSONObject("appraisal");
             if(a==null)continue;
             double progress=value(a,"progress",-1,1),feedback=value(a,"feedback",-1,1);
@@ -114,7 +117,7 @@ public final class ControlAffect {
             JSONObject extra=a.optJSONObject("dimensions");
             if(extra!=null)for(Iterator<String> it=extra.keys();it.hasNext();) {
                 String key=it.next();
-                if(key.matches("[A-Za-z][A-Za-z0-9_.-]{0,63}"))
+                if(!key.startsWith("discourse.")&&key.matches("[A-Za-z][A-Za-z0-9_.-]{0,63}"))
                     accumulate(state,"extension."+key,strength*quick*value(extra,key,-1,1));
             }
             double rate=0.04*strength/(1+0.02*mass);
@@ -140,6 +143,8 @@ public final class ControlAffect {
         JSONObject expression=new JSONObject()
             .put("valence",projection.valence()).put("energy",projection.energy())
             .put("openness",projection.openness()).put("attention",projection.attention());
+        JSONObject discourse=ElysiumDiscourseScore.current(latestDiscourse,nowMs);
+        if(discourse!=null)expression.put("communicative_motion",discourse);
         return new JSONObject().put("computed_at_ms",nowMs).put("evidence_count",experience.size())
             .put("dimensions",dimensions).put("personality",personality).put("interests",interests)
             .put("expression",expression).put("subjective_consciousness_claimed",false);
@@ -251,5 +256,131 @@ final class ControlReviewedGoalOutcome{
         if(Boolean.FALSE.equals(replay.opt("goalEstablishedWithinCandidate"))&&"unresolved".equals(replay.opt("state"))&&replay.isNull("result"))
             return State.UNESTABLISHED;
         return State.NONE;
+    }
+}
+
+// Evidence-conditioned turn choreography from the existing shared cognition result.
+final class ElysiumDiscourseScore {
+    private static final String SCHEMA="asterion.control.interaction-result/1", P="discourse.";
+    private static final long FRESH_MS=4800;
+    private static boolean yes(JSONObject o,String k){return Boolean.TRUE.equals(o.opt(k));}
+    private static boolean no(JSONObject o,String k){return Boolean.FALSE.equals(o.opt(k));}
+    private static double number(JSONObject o,String k){
+        Object v=o==null?null:o.opt(k);return v instanceof Number n&&Double.isFinite(n.doubleValue())?n.doubleValue():Double.NaN;
+    }
+    private static double sat(double v){return Double.isFinite(v)?Math.max(0,Math.min(1,v)):0;}
+    private static boolean chat(String op){return "cognition.interact".equals(op)||"cognition.converse".equals(op);}
+    static boolean nativeConversation(JSONObject row){
+        return "asterion.control.host-cognition/1".equals(row.opt("native_origin"))&&"Control".equals(row.opt("subject"))
+            &&"computation_executed".equals(row.opt("predicate"))&&chat(row.optString("value"))
+            &&row.optString("scope").startsWith("conversation:")&&"observation".equals(row.opt("epistemic"));
+    }
+
+    static void appraise(JSONObject out,String op,JSONObject r,boolean completed)throws Exception{
+        if(!completed||!chat(op)||!SCHEMA.equals(r.opt("schema")))return;
+        JSONObject a=r.optJSONObject("answers");
+        if(a==null)return;
+        String status=a.optString("status");
+        JSONObject blocker=r.optJSONObject("blocker"),limit=blocker==null?null:blocker.optJSONObject("detail");
+        boolean boundedClarification=!a.has("externalEffectsAuthorized")&&"open-dialogue-clarification".equals(status)
+            &&blocker!=null&&status.equals(blocker.opt("kind"))&&limit!=null&&yes(limit,"originalMeaningPreserved")&&no(limit,"externalEffectsAuthorized");
+        if(!no(a,"externalEffectsAuthorized")&&!boundedClarification)return;
+        double compare=0,present=0,reserve=0,yield=0;
+        if("open-dialogue-clarification".equals(status)&&"unresolved".equals(r.opt("state"))&&no(a,"meaningEstablished")){
+            JSONArray options=a.optJSONArray("options");if(options==null||options.length()<1||options.length()>128)return;
+            java.util.Set<String> distinct=new java.util.HashSet<>();
+            for(int i=0;i<options.length();i++){if(!(options.opt(i) instanceof String s)||s.isBlank())return;distinct.add(s);}
+            compare=sat((distinct.size()-1)/2.0);reserve=.7;yield=1;
+        }else if("answered".equals(r.opt("state"))&&no(a,"worldTruthEstablished")){
+            String root=a.optString("sourceRoot");if(!root.matches("reviewed-image:[0-9a-f]{64}"))return;
+            if("source-chart-estimate".equals(status)){
+                JSONObject axis=a.optJSONObject("axisCalibration");JSONArray marks=a.optJSONArray("marks");
+                if(axis==null||marks==null||marks.length()<2||marks.length()>512)return;
+                double u=number(axis,"estimatedValueUncertainty");JSONArray ticks=axis.optJSONArray("sourceTickWitnesses");
+                if(!Double.isFinite(u)||u<0||ticks==null||ticks.length()<2||ticks.length()>512)return;
+                java.util.Set<String> ids=new java.util.HashSet<>();java.util.Set<Double> values=new java.util.HashSet<>();
+                for(int i=0;i<ticks.length();i++){
+                    JSONObject t=ticks.optJSONObject(i);double v=number(t,"parsedValue");
+                    if(t==null||!Double.isFinite(v)||!t.optString("sourceOcrLine").startsWith(root+":ocr-line:"))return;
+                    ids.add(t.optString("sourceOcrLine"));values.add(v);
+                }
+                if(ids.size()<2||values.size()<2||!a.optString("series").startsWith(root+":visual-layout:"))return;
+                java.util.Set<Double> marksSeen=new java.util.HashSet<>();double top=-Double.MAX_VALUE,runner=-Double.MAX_VALUE;
+                for(int i=0;i<marks.length();i++){
+                    JSONObject m=marks.optJSONObject(i);double v=number(m,"estimatedValue"),id=number(m,"markIdentity");
+                    if(!Double.isFinite(v)||!Double.isFinite(id)||!marksSeen.add(id)||!(number(m,"measuredPixels")>0))return;
+                    if(v>top){runner=top;top=v;}else if(v>runner)runner=v;
+                }
+                double gap=top-runner;reserve=gap<=2*u?.85:sat(2*u/gap);present=.85;compare=.25+.45*reserve;
+            }else if("visual-trajectory-comparison".equals(status)&&no(a,"exactIntersectionsEstablished")){
+                JSONArray series=a.optJSONArray("series"),pairs=a.optJSONArray("orderReversals");
+                if(series==null||series.length()<2||series.length()>128||pairs==null||pairs.length()<1||pairs.length()>2048)return;
+                java.util.Set<String> seen=new java.util.HashSet<>();
+                for(int i=0;i<series.length();i++){
+                    JSONObject s=series.optJSONObject(i);if(s==null)return;String id=s.optString("observedSeries");
+                    JSONArray w=s.optJSONArray("samples");if(!id.startsWith(root+":visual-layout:")||!seen.add(id)||w==null||w.length()<2||w.length()>1024)return;
+                    for(int j=0;j<w.length();j++){JSONObject m=w.optJSONObject(j);if(!(number(m,"right")>=number(m,"left"))||
+                        !Double.isFinite(number(m,"meanY"))||!(number(m,"sampledPixels")>0))return;}
+                }
+                for(int i=0;i<pairs.length();i++){
+                    JSONObject b=pairs.optJSONObject(i);if(b==null||!yes(b,"conditionalOnDetectedTraces")||!no(b,"exactIntersectionEstablished")
+                        ||!(number(b,"sampleDifferenceBefore")*number(b,"sampleDifferenceAfter")<0))return;
+                }
+                compare=sat(.4+.13*series.length());reserve=.65;present=.72;
+            }else return;
+            yield=.25+.15*reserve;
+        }else return;
+        out.put(P+"contrast",compare).put(P+"present",present).put(P+"reserve",reserve).put(P+"yield",yield);
+    }
+    static JSONObject current(JSONObject row,long now)throws Exception{
+        if(row==null||!yes(row,"completion_observed"))return null;
+        long at=row.optLong("created_ms",-1);
+        JSONObject a=row.optJSONObject("appraisal"),d=a==null?null:a.optJSONObject("dimensions");
+        if(at<=0||at>now||now-at>FRESH_MS||d==null||!(number(d,P+"yield")>0))return null;
+        JSONObject small=new JSONObject().put("at",at);
+        for(String k:new String[]{"contrast","present","reserve","yield"})small.put(k,sat(number(d,P+k)));
+        return small;
+    }
+    record Cue(long at,float contrast,float present,float reserve,float floor){
+        static final Cue NONE=new Cue(0,0,0,0,0);
+        static Cue read(JSONObject affect){
+            JSONObject e=affect==null?null:affect.optJSONObject("expression"),o=e==null?null:e.optJSONObject("communicative_motion");
+            if(o==null||!(number(o,"yield")>0)||!(number(o,"at")>0))return NONE;
+            return new Cue(o.optLong("at"),(float)sat(number(o,"contrast")),(float)sat(number(o,"present")),
+                (float)sat(number(o,"reserve")),(float)sat(number(o,"yield")));
+        }
+    }
+    record Pose(float gazeX,float eyeDrop,float tilt,float openHand,float palmForward,float brow){
+        static final Pose STILL=new Pose(0,0,0,0,0,0);
+    }
+    static final class Track{
+        private long newest,begin,span;
+        private Cue current=Cue.NONE;
+        boolean bind(Cue next,boolean allowed,long wall,long tick,float tempo){
+            if(!allowed||next.at()==0||next.at()<newest||wall<next.at()||wall-next.at()>FRESH_MS){
+                newest=Math.max(newest,next.at());return stop();
+            }
+            if(next.at()==newest)return false;
+            newest=next.at();current=next;
+            span=Math.round((1810+430*next.contrast()+260*next.floor())/Math.max(.7,Math.min(1.35,tempo)));
+            begin=tick-(wall-next.at());
+            if(tick>=begin+span){stop();return false;}return true;
+        }
+        boolean stop(){boolean active=current.at()!=0;current=Cue.NONE;span=0;return active;}
+        boolean active(long t){return current.at()!=0&&t>=begin&&t<begin+span;}
+        private static float smooth(float x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);}
+        private static float beat(float t,float a,float b,float c,float d){return smooth((t-a)/(b-a))*(1-smooth((t-c)/(d-c)));}
+        Pose pose(long t){
+            if(!active(t))return Pose.STILL;
+            float f=(float)(t-begin)/span;
+            float first=beat(f,0,.13f,.24f,.43f),second=beat(f,.23f,.40f,.48f,.65f),
+                indicate=beat(f,.08f,.30f,.46f,.72f),qualify=beat(f,.38f,.54f,.61f,.80f),
+                receive=beat(f,.57f,.73f,.84f,1);
+            float scan=current.contrast(),show=current.present(),hesitate=current.reserve(),give=current.floor();
+            return new Pose((1.7f*show+2.6f*scan)*first-3.1f*scan*second,
+                .85f*indicate*show-.72f*receive*give,
+                (2*show+3*scan)*first-(2.5f*scan)*second-2.2f*hesitate*qualify,
+                12*show*indicate,8*give*receive,(1.9f*hesitate)*qualify+1.25f*give*receive);
+        }
     }
 }

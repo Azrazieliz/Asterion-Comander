@@ -11,10 +11,12 @@ fn graphs<'a>(base:&'a Value,lattice:&'a Value)->impl Iterator<Item=(usize,&'a V
 pub(super) fn offer(s:&mut Interaction,m:&control_language_structure::StructureModel,base:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery,already_unresolved:Option<&Value>)->Result<bool,String>{
  // If the caller has no discourse referents, no suspended reading is possible.
  if s.discourse["focus"].as_array().is_none_or(|v|v.is_empty())||!s.text.trim_end().ends_with('?'){return Ok(false);}
+ let independent=already_unresolved.and_then(|d|dialogue::contrastive_source_question_template(s,d));
  let mut unique=BTreeMap::new();
  for (rank,g) in graphs(base,lattice){
   for r in derive_scoped(s,m,g,rank,memory,true,true,cancel,lex)?{
    if !structurally_admitted(&r)||r["meaning"]["act"]!="query"||r["unresolvedReference"].is_null(){continue;}
+   if independent.as_ref().is_some_and(|v|v["templateAtoms"]!=r["meaning"]["atoms"]){continue;}
    let key=json!([r["meaning"]["atoms"],r["unresolvedReference"],r["sourceRoles"]]).to_string();unique.entry(key).or_insert(r);
   }
  }
@@ -25,6 +27,7 @@ pub(super) fn offer(s:&mut Interaction,m:&control_language_structure::StructureM
   if ["kind","slot","mention","options"].iter().any(|k|old[*k]!=detail[*k]){return Ok(false);}
  }
  detail[FIELD]=json!({"schema":"asterion.control.original-open-reference-suspension/1","originalSource":s.source,"allOriginallyParsedReferences":detail["options"],"textFingerprint":digest("control.open-reference-source",&json!(&s.text))?,"queryTemplate":r["meaning"],"originalSemanticRoleSpans":r["sourceRoles"],"originalLexicalEvidence":r["lexicalEvidence"],"sourceTokensCovered":r["sourceTokensCovered"],"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ if let Some(agreement)=independent{detail[FIELD]["independentContrastiveQuestionReading"]=agreement;}
  answer_invariance::stage(s,&r,&detail)?;Ok(true)
 }
 pub(crate) fn revalidate(s:&Interaction,pending:&Value,choice:&Value,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
@@ -34,10 +37,14 @@ pub(crate) fn revalidate(s:&Interaction,pending:&Value,choice:&Value,memory:u64,
  let mut expected=frame["queryTemplate"].clone();if expected["act"]!="query"||expected["atoms"].as_array().is_none_or(|a|a.len()!=1)||expected["atoms"][0]["arguments"][slot]["var"]!=format!("unresolved_reference_{slot}"){return Ok(None);}
  if choice["mention"]!=detail["mention"]||choice["slot"]!=detail["slot"]||!detail["options"].as_array().is_some_and(|v|v.contains(&choice["value"]))||!choice["value"].is_string(){return Ok(None);}
  expected["atoms"][0]["arguments"][slot]=choice["value"].clone();
+ let witnessed=&frame["independentContrastiveQuestionReading"];
+ let independent=if witnessed.is_object(){if witnessed["schema"]!="asterion.control.independent-contrastive-question-reading/1"||witnessed["originalQuestionFingerprint"]!=frame["textFingerprint"]||witnessed["slot"]!=detail["slot"]||witnessed["templateAtoms"]!=frame["queryTemplate"]["atoms"]||witnessed["everyOriginalOptionRecomposed"]!=frame["allOriginallyParsedReferences"]{return Ok(None);}
+  let Some(replayed)=dialogue::plain_query_atoms(s)else{return Ok(None);};if replayed!=expected["atoms"]{return Ok(None);}Some(replayed)
+ }else{None};
  let newly=if control_language_structure::embedded::loaded(){0}else{control_language_structure::embedded::RESIDENT_BYTES};let m=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let budget=memory.saturating_sub(newly);let base=control_language_structure::analyze(m,&s.text,budget,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(m,&s.text,6,8,budget/4,cancel)?;let mut lex=LexicalRecovery::new(budget);let mut meanings=BTreeSet::new();let mut witness=None;
  for(rank,g)in graphs(&base,&lattice){for r in derive_scoped(s,m,g,rank,budget,true,false,cancel,&mut lex)?{
-  if !structurally_admitted(&r){continue;}meanings.insert(r["meaning"].to_string());
+  if !structurally_admitted(&r)||independent.as_ref().is_some_and(|v|v!=&r["meaning"]["atoms"]){continue;}meanings.insert(r["meaning"].to_string());
   if r["meaning"]==expected&&r["sourceRoles"]==frame["originalSemanticRoleSpans"]&&r["lexicalEvidence"]==frame["originalLexicalEvidence"]{witness=Some(r);}
  }}
  if meanings.len()!=1{return Ok(None);}let Some(r)=witness else{return Ok(None);};

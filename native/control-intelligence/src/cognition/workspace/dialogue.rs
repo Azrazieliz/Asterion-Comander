@@ -747,7 +747,8 @@ pub(super) fn select_option(text:&str,options:&[Value])->Option<usize>{
 fn clarification(s:&Interaction,selected:Option<(usize,Value)>)->Option<(String,Value)>{
     let pending=&s.discourse["clarification"];
     let options=pending["detail"]["options"].as_array()?;
-    let (at,evidence)=selected.or_else(||select_option(&s.text,options).map(|a|(a,Value::Null)))?;
+    let restored=&pending["restoredNamedOption"];let prior=if pending["resumedFromDiscourseAgenda"]==true&&restored["selectorSource"]==s.source{restored["index"].as_u64().map(|i|(i as usize,restored.clone()))}else{None};
+    let (at,evidence)=selected.or(prior).or_else(||select_option(&s.text,options).map(|a|(a,Value::Null)))?;
     let value=options.get(at)?.as_str()?;
     Some((pending["text"].as_str()?.to_owned(),json!({"value":value,"evidenceReferenceSelection":evidence,
         "slot":pending["detail"]["slot"],"kind":pending["detail"]["kind"],"surface":pending["detail"]["surface"],"mention":pending["detail"]["mention"],"source":pending.get("requestSource").unwrap_or(&pending["source"])})))
@@ -872,6 +873,30 @@ pub(super) fn document_grounded_statement(s:&Interaction,text:&str,cancel:&Atomi
     if !ok{return Ok(None);}
     Ok(Some(json!({"meaning":{"act":"assert","atoms":atoms},"sourceRoleEvidence":{"basis":"pure-shared-dialogue-composition-and-exact-original-argument-and-predicate-coverage","originalText":original,"observedPredicateSurface":middle,"attributedSubject":left,"attributedObject":right},"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
 }
+/// Independent compositional reading of a bounded ordinary question. It
+/// cannot query source truth or authorize execution. Extra semantic flags
+/// (negation scopes beyond the atom, restrictions, explanations, etc.) must
+/// not silently disappear in agreement with a simpler source frame.
+pub(super) fn plain_query_atoms(s:&Interaction)->Option<Value>{
+ let reading=compose(s,&s.text,0).ok()?;let obj=reading.as_object()?;
+ if reading["act"]!="query"||obj.keys().any(|k|!matches!(k.as_str(),"act"|"atoms"|"composition"|"neuralCandidates")){return None;}
+ let a=reading["atoms"].as_array()?;if a.len()!=1||a[0]["arguments"].as_array()?.len()!=2{return None;}Some(reading["atoms"].clone())
+}
+/// Counterfactual grammatical agreement, not a decision about which person
+/// was meant: bind *every* original option to its own occurrence, recompose,
+/// erase just that slot, and require exactly the same remaining question.
+pub(super) fn contrastive_source_question_template(s:&mut Interaction,detail:&Value)->Option<Value>{
+ let options=detail["options"].as_array()?;if !(2..=12).contains(&options.len())||options.iter().any(|v|!v.is_string())||detail["kind"]!="reference-resolution"{return None;}
+ let vals=options.clone();let slot=detail["slot"].as_u64().filter(|v|*v<=1)? as usize;let key=detail["mention"].as_str()?.to_owned();
+ let prior=s.discourse.as_object_mut()?.remove("namedReferences");let result=(||{let mut template:Option<Value>=None;let mut evidence=vec![];
+ for v in &vals{s.discourse["namedReferences"]=json!({});s.discourse["namedReferences"][&key]=json!({"value":v,"hypotheticalGrammarOnly":true});
+  let mut atoms=plain_query_atoms(s)?;if &atoms[0]["arguments"][slot]!=v{return None;}atoms[0]["arguments"][slot]=json!({"var":format!("unresolved_reference_{slot}")});
+  if template.as_ref().is_some_and(|t|t!=&atoms){return None;}template=Some(atoms);evidence.push(v.clone());
+ }
+ Some(json!({"schema":"asterion.control.independent-contrastive-question-reading/1","originalQuestionFingerprint":digest("control.open-reference-source",&json!(s.text)).ok()?,"occurrence":key,"slot":slot,"everyOriginalOptionRecomposed":evidence,"templateAtoms":template?,"worldKnowledgeQueriedForSelection":false,"actualReferenceSelected":false}))
+ })();
+ if let Some(d)=s.discourse.as_object_mut(){d.remove("namedReferences");if let Some(old)=prior{d.insert("namedReferences".into(),old);}}result
+}
 /// Enter the existing ordinary Chat reference-selection protocol from an open
 /// lexical frame without forcing the closed relation grammar to recognize it.
 pub(super) fn offer_open_reference(s:&mut Interaction,mut detail:Value,memory:u64,cancel:&AtomicBool)->Result<(),String>{
@@ -881,7 +906,8 @@ pub(super) fn offer_open_reference(s:&mut Interaction,mut detail:Value,memory:u6
  if let Some(prior)=s.discourse["source"].as_str(){roots.insert(prior.to_owned());}
  if let Some(offer)=contrastive_dialogue::offer(s,&detail,&json!({"memoryBytes":memory}),cancel)?{question=offer["question"].as_str().unwrap_or(&question).to_owned();contrastive_dialogue::put(&mut detail,&offer);roots.extend(contrastive_dialogue::roots(&detail).map(str::to_owned));}
  if !s.discourse.is_object(){s.discourse=json!({});}
- s.discourse["clarification"]=json!({"text":s.text,"source":s.source,"requestSource":s.source,"detail":detail,"namedReferences":{},"referenceSources":roots});
+ let original_agenda_context=discourse_question_agenda::capture(s)?;
+ s.discourse["clarification"]=json!({"text":s.text,"source":s.source,"requestSource":s.source,"detail":detail,"namedReferences":{},"referenceSources":roots,"originalAgendaContext":original_agenda_context});
  if s.answers["status"]=="conditional-on-unresolved-reference"{
   if let Some(summary)=s.answers["conditionalSummary"].as_str(){question=format!("{summary}. {question}");}
  }
@@ -924,9 +950,9 @@ pub(super) fn interpret(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Res
     let composed=if let Some((_,choice))=resolving.as_ref().filter(|_|source_pending["detail"]["originalUnresolvedSourceFrame"].is_object()){
         // Re-run the source grammar with the owner's explicit selection on the
         // unchanged original question, not the new "yes"/name/ordinal text.
-        let current=std::mem::replace(&mut s.text,text.clone());
+        let current=std::mem::replace(&mut s.text,text.clone());let prior_view=discourse_question_agenda::reading_view(s,&source_pending);
         let replay=super::open_dialogue::revalidate_source_reference(s,&source_pending,choice,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel);
-        s.text=current;
+        s.text=current;discourse_question_agenda::restore_view(s,prior_view);
         replay?.ok_or_else(||json!({"kind":"reference-resolution","detail":"The original source reading could not be reproduced with that selection."}))
     }else{alternative_english(s,&text).or_else(||count_english(s,&text)).unwrap_or_else(||compose(s,&text,0))};
     if let Some(object)=s.discourse.as_object_mut(){
@@ -1218,3 +1244,8 @@ pub(super) fn japanese_case_reply(s:&Interaction)->Option<String>{japanese_roles
 
 mod contrastive_dialogue;
 pub(super) fn contrastive_pending(s:&Interaction)->bool{contrastive_dialogue::pending(s)}
+
+mod discourse_question_agenda;
+pub(super) fn prepare_question_agenda(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_question_agenda::prepare(s,grant,cancel)}
+pub(super) fn carry_question_agenda(s:&Interaction,out:&mut Value){discourse_question_agenda::carry(s,out)}
+pub(super) fn question_agenda_roots(s:&Interaction)->impl Iterator<Item=&str>{discourse_question_agenda::roots(s)}

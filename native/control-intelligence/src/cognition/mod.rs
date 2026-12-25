@@ -39,6 +39,8 @@ use std::sync::atomic::AtomicBool;
 
 pub(crate) mod integration;
 mod integration_report;
+mod project_observation_study;
+mod private_evidence_workbook;
 mod integration_office;
 mod relational_observation;
 mod office_observation;
@@ -133,6 +135,8 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.integration.catalog.compose"{return integration::compose_catalog(request);}
     if op=="cognition.integration.report"{return integration_report::create(request,cancel);}
     if op=="cognition.operational_self.query"{return operational_self::execute(request,cancel);}
+    if op=="cognition.integration.private_project.observation_study"{return project_observation_study::step(request,cancel,|q|match q["operation"].as_str(){Some("cognition.engineering.analyze")=>engineering::execute_cancelable(q,cancel),Some("cognition.program.run"|"cognition.program.resume")=>continuation::execute_cancelable(q,cancel),_=>Err("E_SCOPE: closed-project comparison child".into())});}
+    if op=="cognition.integration.private_evidence.workbook"{return private_evidence_workbook::prepare(request,cancel);}
     if op=="cognition.integration.document.read"{return integration_report::read_document(request,cancel);}
     if op=="cognition.integration.skill.create"{return integration::create_skill(request,cancel);}
     if op=="cognition.integration.local_lab.step"{return local_experimental_skill::step(request,cancel,|q|match q["operation"].as_str(){Some("cognition.science.discover_table")=>science::execute_cancelable(q,cancel),Some("cognition.integration.native_skill.create"|"cognition.integration.native_skill.start"|"cognition.integration.native_skill.resume")=>native_skill::execute(q,cancel),_=>Err("E_SCOPE: local experiment native child".into())});}

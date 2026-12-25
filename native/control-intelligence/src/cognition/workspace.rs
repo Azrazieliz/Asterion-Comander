@@ -194,6 +194,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
             if let Some(id)=id.as_str().filter(|id|registered_utterance(id)){sources.insert(id.to_owned());}
         }
     }
+    sources.extend(dialogue::question_agenda_roots(s).map(str::to_owned));
     if !s.source.is_empty(){sources.insert(s.source.clone());}
     for key in ["evidence","sourceWorks"]{if let Some(rows)=s.model[key].as_array(){sources.extend(rows.iter().filter_map(Value::as_str).map(str::to_owned));}}
     for e in s.experiences.values(){sources.extend(e.dependencies.iter().cloned());}sources
@@ -920,6 +921,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
+            if s.pending.is_none()&&dialogue::prepare_question_agenda(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_page_translation::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&operational_self_dialogue::begin(s)?{return Ok(());}
             if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{return Ok(());}
@@ -2194,6 +2196,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if !discourse.is_object(){discourse=json!({});}
         discourse["contextLearningControlSource"]=json!(control_source);
     }
+    dialogue::carry_question_agenda(&s,&mut discourse);
     if s.discourse["record_ids"].is_array(){discourse["record_ids"]=s.discourse["record_ids"].clone();}
     // An ordinary grounded reply updates the entity focus, not the last
     // observed partner outcome. Retain the host's read-only receipt snapshot;
