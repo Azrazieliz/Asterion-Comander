@@ -1,0 +1,194 @@
+{
+  "actualSerializedModelSha256": "65522e0d03e73d79243fa6ec0aa7068a30dd77dd84f47fb8b411b357e6116b2f",
+  "developmentSelective90PercentGate": [
+    1542,
+    42,
+    46
+  ],
+  "directReferentSelectionQualified": false,
+  "evidenceBytes": 19902100,
+  "fitOriginalReferenceInstances": 5122,
+  "heldGenre": "interview",
+  "independentConversationInteractionExecuted": false,
+  "modelRevision": "9f32fdf3832bb2534d3331d99b092b1d3a70d2e8a94022cd82a218b7467845a7",
+  "oracleGoldMentionCandidatesAtInference": false,
+  "productionActivated": false,
+  "schema": "asterion.control.original-discourse-link-transfer-evaluation/1",
+  "sourceProjection": {
+    "allOriginalNounsAndProperNounsAreCandidatesNotOnlyGoldMentions": true,
+    "counts": {
+      "dev": {
+        "documents": 30,
+        "evaluatedReferences": 800,
+        "noSourceAntecedentInWindow": 172,
+        "onlyEarlierThanWindow": 61,
+        "sourceAntecedentInWindow": 628
+      },
+      "test": {
+        "documents": 30,
+        "evaluatedReferences": 785,
+        "noSourceAntecedentInWindow": 218,
+        "onlyEarlierThanWindow": 81,
+        "sourceAntecedentInWindow": 567
+      },
+      "train": {
+        "documents": 197,
+        "evaluatedReferences": 5526,
+        "noSourceAntecedentInWindow": 1617,
+        "onlyEarlierThanWindow": 556,
+        "sourceAntecedentInWindow": 3909
+      }
+    },
+    "goldSourcePartialStructuralInputAtEvaluation": true,
+    "limits": {
+      "priorNounWindow": 24,
+      "priorSentenceWindow": 4,
+      "priorTokenWindow": 96
+    },
+    "modelInputsExcludeEntityChainIdsDocumentIdsTargetFieldsAndSummaries": true,
+    "originalCorpusLicence": "CC BY-NC-SA 4.0 with source-specific rights; lab only pending release rights review",
+    "originalSource": {
+      "commit": "8e168382a25686ca6253deb7c4ef839494ddb154",
+      "externalModel": false,
+      "originals": {
+        "LICENSE.txt": {
+          "sha256": "b6310e2df084d7cf04d592a748a1449439768afe8c68d49a4248237db646915f",
+          "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/8e168382a25686ca6253deb7c4ef839494ddb154/LICENSE.txt"
+        },
+        "README.md": {
+          "sha256": "50a06b28291872657dd7e9b5ba925acd78562700c68681085b46007c08d174ec",
+          "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/8e168382a25686ca6253deb7c4ef839494ddb154/README.md"
+        },
+        "en_gum-ud-dev.conllu": {
+          "sha256": "ed955aa38fe62d3c2670701ef92dd577608a9a10c5ee452e6990dc3d1fe3c7ce",
+          "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/8e168382a25686ca6253deb7c4ef839494ddb154/en_gum-ud-dev.conllu"
+        },
+        "en_gum-ud-test.conllu": {
+          "sha256": "40854b004a1475412c8cdd0ba9536d77e4876467238d8e035718dd33bd29c1e3",
+          "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/8e168382a25686ca6253deb7c4ef839494ddb154/en_gum-ud-test.conllu"
+        },
+        "en_gum-ud-train.conllu": {
+          "sha256": "4672bc446b6f516877b023384d2e33952bb012aca052506b197c92ddba67b78e",
+          "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-GUM/8e168382a25686ca6253deb7c4ef839494ddb154/en_gum-ud-train.conllu"
+        }
+      },
+      "repository": "UniversalDependencies/UD_English-GUM"
+    },
+    "projectionSha256": {
+      "dev": "b68fe7b6d7d62a1083ccd1991ca4031730f8f23cc2a854f9d3a3ffbd2eab5e72",
+      "test": "99eb79a906258f616fa907543b3cfba6a2427309026b3e1c1ce7effc5aef2495",
+      "train": "a6f171d0ddf571e9c977c5e98a9d6257d06e69571d31bb9a44082c20caea71b7"
+    },
+    "schema": "asterion.control.original-discourse-reference-projection/1",
+    "splitOriginalDocumentIntersection": 0
+  },
+  "sourceSyntaxIsSuppliedInThisAssessment": true,
+  "unseenOriginalDocuments": {
+    "abstentionsAfterRemoval": 533,
+    "allGoldNominalsRemovedTrials": 541,
+    "atLeastOneSourceNominalInWindow": 541,
+    "correctAmongSelectiveNominalLinks": 45,
+    "documents": 28,
+    "linksWhenNoOriginalAntecedentInWindow": 2,
+    "nativeCorrectAmongAnswerable": 254,
+    "nativeTopChoiceCorrectIncludingNoLink": 427,
+    "nearestNominalCorrect": 111,
+    "originalReferences": 757,
+    "selectiveNominalLinks": 50,
+    "witnessExamples": [
+      {
+        "margin": 1981,
+        "originalGoldLink": true,
+        "originalReference": "GUM_academic_discrimination-18:5",
+        "selectedOptionRank": 1
+      },
+      {
+        "margin": 1967,
+        "originalGoldLink": true,
+        "originalReference": "GUM_academic_discrimination-37:6",
+        "selectedOptionRank": 1
+      },
+      {
+        "margin": 2070,
+        "originalGoldLink": true,
+        "originalReference": "GUM_bio_dvorak-7:3",
+        "selectedOptionRank": 1
+      },
+      {
+        "margin": 1632,
+        "originalGoldLink": true,
+        "originalReference": "GUM_bio_dvorak-17:17",
+        "selectedOptionRank": 4
+      },
+      {
+        "margin": 1601,
+        "originalGoldLink": true,
+        "originalReference": "GUM_bio_dvorak-18:1",
+        "selectedOptionRank": 5
+      },
+      {
+        "margin": 1767,
+        "originalGoldLink": true,
+        "originalReference": "GUM_bio_dvorak-26:8",
+        "selectedOptionRank": 2
+      },
+      {
+        "margin": 2049,
+        "originalGoldLink": true,
+        "originalReference": "GUM_bio_dvorak-26:27",
+        "selectedOptionRank": 5
+      },
+      {
+        "margin": 1830,
+        "originalGoldLink": true,
+        "originalReference": "GUM_bio_jespersen-21:3",
+        "selectedOptionRank": 1
+      },
+      {
+        "margin": 1834,
+        "originalGoldLink": false,
+        "originalReference": "GUM_bio_jespersen-21:18",
+        "selectedOptionRank": 4
+      },
+      {
+        "margin": 2120,
+        "originalGoldLink": true,
+        "originalReference": "GUM_bio_jespersen-35:8",
+        "selectedOptionRank": 3
+      },
+      {
+        "margin": 1686,
+        "originalGoldLink": true,
+        "originalReference": "GUM_bio_jespersen-40:1",
+        "selectedOptionRank": 11
+      },
+      {
+        "margin": 1780,
+        "originalGoldLink": true,
+        "originalReference": "GUM_conversation_lambada-49:21",
+        "selectedOptionRank": 2
+      }
+    ]
+  },
+  "withheldGenreOriginalDocuments": {
+    "abstentionsAfterRemoval": 26,
+    "allGoldNominalsRemovedTrials": 26,
+    "atLeastOneSourceNominalInWindow": 26,
+    "correctAmongSelectiveNominalLinks": 1,
+    "documents": 2,
+    "linksWhenNoOriginalAntecedentInWindow": 0,
+    "nativeCorrectAmongAnswerable": 19,
+    "nativeTopChoiceCorrectIncludingNoLink": 20,
+    "nearestNominalCorrect": 6,
+    "originalReferences": 28,
+    "selectiveNominalLinks": 1,
+    "witnessExamples": [
+      {
+        "margin": 1741,
+        "originalGoldLink": true,
+        "originalReference": "GUM_interview_libertarian-18:6",
+        "selectedOptionRank": 1
+      }
+    ]
+  }
+}

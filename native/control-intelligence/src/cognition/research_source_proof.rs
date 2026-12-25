@@ -35,6 +35,7 @@ fn leaf_index<'a>(sources:&[Value],rows:&'a [Value])->R<BTreeMap<&'a str,&'a Val
  let mut original=BTreeMap::new();for s in sources{let root=string(s,"sourceRoot")?;if s["sourceSha256"]!=asterion_store::persistence::hash(string(s,"sourceText")?.as_bytes())||original.insert(root,s).is_some(){return Err("E_INTEGRITY: duplicate or altered original research proof document".into());}}
  let mut out=BTreeMap::new();for r in rows{let s=*original.get(string(r,"sourceRoot")?).ok_or("E_SCOPE: proof source no longer present")?;let (id,_)=checked(s,r)?;if out.insert(id,r).is_some(){return Err("E_EVIDENCE: repeated original proof leaf".into());}}Ok(out)
 }
+pub(super) fn checked_leaves(sources:&[Value],rows:&[Value])->R<()> {leaf_index(sources,rows).map(|_|())}
 pub(super) fn empty(reason:&str)->Value{json!({"schema":"asterion.control.cross-source-conditional-proof/1","state":reason,"independentlyReplayed":false,"verificationScope":"native derivation over host-acquired conditional source readings; source wording, truth, and independence are not established by logical proof","independentSemanticInterpretationEstablished":false,"crossSourceDerivations":[],"sourceTruthIndependentlyEstablished":false,"sourceIndependenceEstablished":false,"externalEffectsAuthorized":false})}
 fn compact(rows:&[Value],beliefs:&[Value])->R<Value>{
  let index=rows.iter().map(|r|Ok((string(&r["hypothesis"],"id")?,r))).collect::<R<BTreeMap<_,_>>>()?;

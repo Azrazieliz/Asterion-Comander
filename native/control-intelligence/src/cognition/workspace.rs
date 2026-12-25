@@ -18,6 +18,7 @@ mod visual_scene_dialogue;
 mod visual_table_dialogue;
 mod visual_context_graph;
 mod visual_interface_feedback;
+mod visual_output_dialogue;
 mod event_comparison;
 mod adaptation;
 mod context_model;
@@ -923,6 +924,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&operational_self_dialogue::begin(s)?{return Ok(());}
             if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_interface_feedback::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_output_dialogue::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_table_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_line_series::answer(s,grant,cancel)?{return Ok(());}
@@ -1652,6 +1654,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             else{s.pending=Some(result["checkpoint"].clone());s.blocker=result["blocker"].clone();}
         },
         "answer"=>{
+            if s.meaning["act"]=="source-reference-under-inquiry"{return open_dialogue::finish_ambiguous_source_reference(s,grant,cancel);}
             if s.meaning["act"]=="goal-deliberation"{return dialogue::goal_deliberation_finish(s,grant,cancel);}
             if s.meaning["act"]=="judgment-comparison"{return dialogue::judgment_finish(s,grant,cancel);}
             if dialogue::interlingual_source_query(s,grant,cancel)?{return Ok(());}

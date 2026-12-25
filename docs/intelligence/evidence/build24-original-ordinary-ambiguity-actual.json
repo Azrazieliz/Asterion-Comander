@@ -1,0 +1,65 @@
+{
+  "actualPolarAnswer": "The evidence supports that for each possible reference here (Atlas, Lyra). I don\u2019t need to assume which one you meant.",
+  "actualWhAnswer": null,
+  "actualWhAnswers": null,
+  "actualWhBlocker": {
+    "detail": {
+      "kind": "reference-resolution",
+      "mention": "pronoun:0:0:1",
+      "options": [
+        "atlas",
+        "lyra"
+      ],
+      "slot": 1
+    },
+    "kind": "reference-resolution"
+  },
+  "actualWhState": "unresolved",
+  "androidExecuted": false,
+  "commonSourceStatus": "supported",
+  "completedUnchangedSuite": false,
+  "exactKernelSha256": "ec1c56a704332e86dc9bd62a5e997a30d83db9bcaee3b77f72c887a1725a5072",
+  "fixture": "Atlas owns Lyra.",
+  "fullOriginalOutputLogSha256": "2f8331edbe9c86336dae8935c7e1f897cd7373938211289311bb24a0485c569a",
+  "generalDialogueQualified": false,
+  "harnessFailure": "diagnostic printer called .get on null answers after product failed to establish open binding",
+  "independentCurrentProofReplay": true,
+  "ordinaryOperation": "cognition.interact",
+  "originalRawControlResults": {
+    "189a09e7f7.json": "6b8933a4988c82545873be09acf3e4c42da312975a3929e544e893ce71f36dc8",
+    "4093e750ef.json": "08999836c27cb86b90e30efafc4cd4b784b677fff5e9de539bed1f12a3bb252f",
+    "4ac223fc85.json": "d3593f0bc90678182772248e7c24f6018eb23448fa92fc98650c587b85515200"
+  },
+  "polarAnswerStatus": "reference-independent-answer",
+  "polarQuestion": "Does it serve Paris?",
+  "polarState": "answered",
+  "poleReferenceSelected": false,
+  "readings": [
+    {
+      "independentClosureComplete": true,
+      "originalReferent": "atlas",
+      "retainedPositiveSourceRoots": [
+        [
+          "utterance:9d0588285bf51117b0cff4dfdbbe480fcea82d7b34238fe20658bc756a797d3b"
+        ]
+      ],
+      "status": "supported"
+    },
+    {
+      "independentClosureComplete": true,
+      "originalReferent": "lyra",
+      "retainedPositiveSourceRoots": [
+        [
+          "utterance:c89eab8971a718514d10e6962c32802cfe627eac2ea096563da30af4fc4788da"
+        ]
+      ],
+      "status": "supported"
+    }
+  ],
+  "schema": "asterion.control.build24-original-ordinary-ambiguity-actual/1",
+  "sourceContextSha256": "013b889c5a2b0387ecdd5abf2effd8ac0a5f33888b1105b9bb65c262e5be8fe8",
+  "sourceWithdrawalRecheckExecutedInUnchangedSuite": false,
+  "unchangedHarnessSha256": "ee8940f4b3d1a06690db177effe0fcedd164dfcae3b1cb45ad00ee701182ec8c",
+  "whQuestion": "Who uses it?",
+  "worldFactsAsserted": false
+}

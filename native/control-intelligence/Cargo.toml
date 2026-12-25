@@ -22,6 +22,10 @@ path = "src/bin/control-voice-prepare.rs"
 name = "control-voice-fit"
 path = "src/bin/control-voice-fit.rs"
 [[bin]]
+name = "control-voice-source-hmm"
+path = "src/bin/control-voice-source-hmm.rs"
+
+[[bin]]
 name = "control-voice-score"
 path = "src/bin/control-voice-score.rs"
 [[bin]]

@@ -1,0 +1,403 @@
+{
+  "scope": "Actual proposed local visual composition engine and headless Chromium render. Independent screenshot pixel sampling, placement/semantic checks and source-data navigation. Synthetic owner-defined examples. Not human professional-quality acceptance or physical Android.",
+  "cases": {
+    "operations-mobile": {
+      "semanticFinding": "Westgate and industrial quarter was 51 riders below target.",
+      "sourceEvidence": {
+        "sourceRows": 6,
+        "labelField": "line",
+        "actualField": "actual",
+        "targetField": "target",
+        "displayedDifference": "actual minus reference",
+        "priorityDirection": "lowest delta",
+        "focusTied": false,
+        "explicitObjectiveEvidence": "shortfall"
+      },
+      "selected": "diverging-dots",
+      "actualGeometry": {
+        "clipped": 0,
+        "collisions": 0,
+        "overlapArea": 0,
+        "nodeTextOutside": 0,
+        "edgeThroughNode": 0,
+        "edgeCrossings": 0,
+        "tooNarrowNode": 0,
+        "renderedTextCount": 14
+      },
+      "actualPixels": {
+        "width": 366,
+        "height": 543,
+        "sampledMeaningfulMarks": 6,
+        "weakMarks": 0,
+        "minimumActualMarkContrast": 6.13,
+        "actualRasterObserved": true
+      },
+      "originalCandidateScores": [
+        {
+          "mode": "diverging-dots",
+          "correction": false,
+          "geometry": {
+            "clipped": 2,
+            "collisions": 0,
+            "overlapArea": 0,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 0,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 14
+          },
+          "score": 44
+        },
+        {
+          "mode": "diverging-dots",
+          "correction": true,
+          "geometry": {
+            "clipped": 0,
+            "collisions": 0,
+            "overlapArea": 0,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 0,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 14
+          },
+          "score": 0
+        },
+        {
+          "mode": "paired-distance",
+          "correction": false,
+          "geometry": {
+            "clipped": 2,
+            "collisions": 0,
+            "overlapArea": 0,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 0,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 13
+          },
+          "score": 48
+        },
+        {
+          "mode": "paired-distance",
+          "correction": true,
+          "geometry": {
+            "clipped": 0,
+            "collisions": 0,
+            "overlapArea": 0,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 0,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 13
+          },
+          "score": 4
+        }
+      ],
+      "corrected": true,
+      "independentlyClippedLabels": [],
+      "independentOverlappingTextPairs": [],
+      "independentScreenshotMinimumMarkContrast": 6.13,
+      "svgSha256": "ec000abcab5ebe0ebefa8154bb4b7113fcc2a9fb33031577a767dbdcb60f1f53",
+      "pngSha256": "7b2d30ec07691ca6ecd3004fd3de5bb644e7b24436f1d80c426e575c36186869"
+    },
+    "river-editorial": {
+      "semanticFinding": "Canal watchhouse rose by 22 lux from 2025-01 to 2025-04.",
+      "sourceEvidence": {
+        "sourceRows": 12,
+        "timeField": "period",
+        "measurement": "light",
+        "seriesField": "station",
+        "comparisonPeriodShared": true,
+        "largestMovementTied": false,
+        "explicitObjectiveEvidence": "trend",
+        "missingPeriodsImputed": false
+      },
+      "selected": "shared-trajectories",
+      "actualGeometry": {
+        "clipped": 0,
+        "collisions": 0,
+        "overlapArea": 0,
+        "nodeTextOutside": 0,
+        "edgeThroughNode": 0,
+        "edgeCrossings": 0,
+        "tooNarrowNode": 0,
+        "renderedTextCount": 13
+      },
+      "actualPixels": {
+        "width": 390,
+        "height": 452,
+        "sampledMeaningfulMarks": 12,
+        "weakMarks": 0,
+        "minimumActualMarkContrast": 6.23,
+        "actualRasterObserved": true
+      },
+      "originalCandidateScores": [
+        {
+          "mode": "shared-trajectories",
+          "correction": false,
+          "geometry": {
+            "clipped": 2,
+            "collisions": 3,
+            "overlapArea": 1940,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 0,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 13
+          },
+          "score": 95.52
+        },
+        {
+          "mode": "shared-trajectories",
+          "correction": true,
+          "geometry": {
+            "clipped": 0,
+            "collisions": 0,
+            "overlapArea": 0,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 0,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 13
+          },
+          "score": 0
+        },
+        {
+          "mode": "aligned-small-multiples",
+          "correction": false,
+          "geometry": {
+            "clipped": 1,
+            "collisions": 3,
+            "overlapArea": 69,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 0,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 16
+          },
+          "score": 66.55199999999999
+        },
+        {
+          "mode": "aligned-small-multiples",
+          "correction": true,
+          "geometry": {
+            "clipped": 0,
+            "collisions": 3,
+            "overlapArea": 69,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 0,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 16
+          },
+          "score": 44.552
+        }
+      ],
+      "corrected": true,
+      "independentlyClippedLabels": [],
+      "independentOverlappingTextPairs": [],
+      "independentScreenshotMinimumMarkContrast": 6.23,
+      "svgSha256": "49912ede33611e9f38281497835d27a5a23010ace6eecd44d453478df8119331",
+      "pngSha256": "fe115e78f69b5cc1628128c41fe78d35053297c1fe8375099adc41c0b20d20b2"
+    },
+    "field-relations-desktop": {
+      "semanticFinding": "The source has 1 feedback group.",
+      "sourceEvidence": {
+        "sourceRows": 7,
+        "sourceRelationships": 8,
+        "strongComponents": 6,
+        "cyclicGroups": 1,
+        "focusTied": false,
+        "coordinatesSupplied": false
+      },
+      "selected": "horizontal-flow",
+      "actualGeometry": {
+        "clipped": 0,
+        "collisions": 0,
+        "overlapArea": 0,
+        "nodeTextOutside": 0,
+        "edgeThroughNode": 0,
+        "edgeCrossings": 1,
+        "tooNarrowNode": 0,
+        "renderedTextCount": 12
+      },
+      "actualPixels": {
+        "width": 970,
+        "height": 325,
+        "sampledMeaningfulMarks": 7,
+        "weakMarks": 0,
+        "minimumActualMarkContrast": 5.7,
+        "actualRasterObserved": true
+      },
+      "originalCandidateScores": [
+        {
+          "mode": "horizontal-flow",
+          "correction": false,
+          "geometry": {
+            "clipped": 0,
+            "collisions": 0,
+            "overlapArea": 0,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 1,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 12
+          },
+          "score": 0.5
+        },
+        {
+          "mode": "horizontal-flow",
+          "correction": true,
+          "geometry": {
+            "clipped": 0,
+            "collisions": 0,
+            "overlapArea": 0,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 1,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 12
+          },
+          "score": 0.5
+        },
+        {
+          "mode": "vertical-flow",
+          "correction": false,
+          "geometry": {
+            "clipped": 0,
+            "collisions": 0,
+            "overlapArea": 0,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 0,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 12
+          },
+          "score": 12
+        },
+        {
+          "mode": "vertical-flow",
+          "correction": true,
+          "geometry": {
+            "clipped": 0,
+            "collisions": 0,
+            "overlapArea": 0,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 0,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 12
+          },
+          "score": 12
+        }
+      ],
+      "corrected": false,
+      "independentlyClippedLabels": [],
+      "independentOverlappingTextPairs": [],
+      "independentScreenshotMinimumMarkContrast": 5.7,
+      "svgSha256": "61b79250db41c00a9b0709587b7cea16a9f5862fefc7f0f5e556bebee049f1a1",
+      "pngSha256": "7fb38aa83a20bf675956981edd7d9146f3dcff0bbbf67476be2e5e4f903afd3e"
+    },
+    "field-relations-mobile": {
+      "semanticFinding": "The source has 1 feedback group.",
+      "sourceEvidence": {
+        "sourceRows": 7,
+        "sourceRelationships": 8,
+        "strongComponents": 6,
+        "cyclicGroups": 1,
+        "focusTied": false,
+        "coordinatesSupplied": false
+      },
+      "selected": "vertical-flow",
+      "actualGeometry": {
+        "clipped": 0,
+        "collisions": 0,
+        "overlapArea": 0,
+        "nodeTextOutside": 0,
+        "edgeThroughNode": 0,
+        "edgeCrossings": 0,
+        "tooNarrowNode": 0,
+        "renderedTextCount": 12
+      },
+      "actualPixels": {
+        "width": 366,
+        "height": 559,
+        "sampledMeaningfulMarks": 7,
+        "weakMarks": 0,
+        "minimumActualMarkContrast": 5.7,
+        "actualRasterObserved": true
+      },
+      "originalCandidateScores": [
+        {
+          "mode": "horizontal-flow",
+          "correction": false,
+          "geometry": {
+            "clipped": 2,
+            "collisions": 4,
+            "overlapArea": 1108,
+            "nodeTextOutside": 7,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 1,
+            "tooNarrowNode": 1,
+            "renderedTextCount": 12
+          },
+          "score": 273.364
+        },
+        {
+          "mode": "horizontal-flow",
+          "correction": true,
+          "geometry": {
+            "clipped": 0,
+            "collisions": 0,
+            "overlapArea": 0,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 1,
+            "tooNarrowNode": 1,
+            "renderedTextCount": 12
+          },
+          "score": 32.5
+        },
+        {
+          "mode": "vertical-flow",
+          "correction": false,
+          "geometry": {
+            "clipped": 1,
+            "collisions": 0,
+            "overlapArea": 0,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 0,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 12
+          },
+          "score": 22
+        },
+        {
+          "mode": "vertical-flow",
+          "correction": true,
+          "geometry": {
+            "clipped": 0,
+            "collisions": 0,
+            "overlapArea": 0,
+            "nodeTextOutside": 0,
+            "edgeThroughNode": 0,
+            "edgeCrossings": 0,
+            "tooNarrowNode": 0,
+            "renderedTextCount": 12
+          },
+          "score": 0
+        }
+      ],
+      "corrected": true,
+      "independentlyClippedLabels": [],
+      "independentOverlappingTextPairs": [],
+      "independentScreenshotMinimumMarkContrast": 5.7,
+      "svgSha256": "a48bd3171fd03810ac1ca6c6706255e103b5714f69839a9ee60983b8f526e314",
+      "pngSha256": "b4b5cf1d796c236d5bfc785c4c0f4aad58e35e4f64187e9216d7d7660430bbc6"
+    }
+  },
+  "externalModelUsed": false,
+  "originalBriefProvidedLayoutOrCoordinates": false
+}

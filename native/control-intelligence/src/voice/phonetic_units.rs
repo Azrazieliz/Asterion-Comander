@@ -46,6 +46,9 @@ pub(super) fn encode(text:&str)->Result<(String,Value),String>{
  if count==0{return Err("E_CTC_LEXICON: original transcript contains no lexical units".into())}
  Ok((labels.clone(),json!({"originalTranscriptSha256":scorer::sha256(text.as_bytes()),"derivedLabelSha256":scorer::sha256(labels.as_bytes()),"originalWordCount":count,"sourcePronunciationWords":phone_words,"exactGraphemeFallbackWords":fallback,"sourceDictionarySha256":DICT_SHA,"goldTimingAvailable":false})))
 }
+pub(super) fn phone_name(c:char)->Result<Option<String>,String>{
+ let lex=bank()?;Ok(if is_phone(c){Some(lex.phones[(c as u32-START)as usize].clone())}else{None})
+}
 fn is_phone(c:char)->bool{(START..START+39).contains(&(c as u32))}
 fn edit_one(a:&str,b:&str)->bool{
  let a=a.chars().collect::<Vec<_>>();let b=b.chars().collect::<Vec<_>>();

@@ -1,0 +1,83 @@
+{
+  "schema": "asterion.control.native-original-source-phonetic-hmm-development-assessment/1",
+  "actualOriginalHumanFitRows": 1438,
+  "actualFitCohortPasses": 3,
+  "actualSourceVisits": 4314,
+  "actualObservedFramesPerPass": 906472,
+  "actualExplicitRefusals": 0,
+  "actualNativeGaussianStates": 134,
+  "actualCleanSourceRevision": "1e78b8ae",
+  "actualCleanHostBuildReceiptSha256": "1853efbbf2c74ecd4ad9850b5c83d5f0f22f5a6df27ba09b46e26c0c4c663c8e",
+  "actualFitPassReceipts": [
+    {
+      "sha256": "eecc8903b96a1aba58d9635e9c092dea09a8d84a5462c27ad829cb3450937e18",
+      "measurement": {
+        "actualFitRows": 1438,
+        "actualObservedFrames": 906472,
+        "actualSourceVisits": 1438,
+        "completeCohortPass": true,
+        "completedPasses": 1,
+        "explicitRefusedRows": 0,
+        "goldTimingAvailable": false,
+        "heldEvaluationOpened": false,
+        "initializerOnly": true,
+        "nativeGaussianStates": 134,
+        "originalSourceRows": 1438,
+        "recognitionAcquired": false
+      }
+    },
+    {
+      "sha256": "a3ed244c23ef0eddad98b66aa99fb5d7d9e00bee4a5b5705e2e3844fa5ec0fc4",
+      "measurement": {
+        "actualFitRows": 1438,
+        "actualObservedFrames": 906472,
+        "actualSourceVisits": 2876,
+        "completeCohortPass": true,
+        "completedPasses": 2,
+        "explicitRefusedRows": 0,
+        "goldTimingAvailable": false,
+        "heldEvaluationOpened": false,
+        "initializerOnly": false,
+        "nativeGaussianStates": 134,
+        "originalSourceRows": 1438,
+        "recognitionAcquired": false
+      }
+    },
+    {
+      "sha256": "95441bae0ffd10978ba4f92ee51c378fb237da5193ff6cbf47131a3098095602",
+      "measurement": {
+        "actualFitRows": 1438,
+        "actualObservedFrames": 906472,
+        "actualSourceVisits": 4314,
+        "completeCohortPass": true,
+        "completedPasses": 3,
+        "explicitRefusedRows": 0,
+        "goldTimingAvailable": false,
+        "heldEvaluationOpened": false,
+        "initializerOnly": false,
+        "nativeGaussianStates": 134,
+        "originalSourceRows": 1438,
+        "recognitionAcquired": false
+      }
+    }
+  ],
+  "actualCandidateSha256": "fcb0033737433e116ea34738f6ce94873acc4c502723a4d91cbe11001f4faff4",
+  "calibrationReceiptSha256": "868586ab718e9078aa643b823df8ae5a2338ddcf5645f89fe50428255aae8bfb",
+  "calibration": {
+    "activationAuthorized": false,
+    "actualUtterances": 40,
+    "completeCalibrationPartition": true,
+    "fitPlanSha256": "e0d1012dbc2ec311d02f38cdede59ddb2965f2340d83a0d7fc8a1de0505744ef",
+    "independentQualification": false,
+    "modelSha256": "fcb0033737433e116ea34738f6ce94873acc4c502723a4d91cbe11001f4faff4",
+    "nativeInputsSha256": "6ba1526112b5ae049a86f3a1996d4a2f91f9b790d3d49ba594ea85ff560dde84",
+    "rawCharacterErrorRate": 0.9564039408866996,
+    "rawPhoneSymbolErrorRate": 0.8558739255014327,
+    "rawWordErrorRate": 1.0,
+    "recognitionAcquired": false,
+    "schema": "asterion.control.native-source-phonetic-hmm-calibration/1",
+    "sourceOnlyManifestSha256": "54e2482a57fc3249ecd7b97caba09ebcea5a6b010e8673f64416304dfded945d"
+  },
+  "outcome": "Unqualified; raw character error 95.64%, phone-symbol error 85.59%, raw word error 100%. Does not improve prior CTC. Do not activate. Source-forced alignments may be studied for pooled acoustic estimates but no alignment accuracy established.",
+  "nextArchitecture": "New source-trained temporal convolution with mixed character and phonetic supervision, using original source clock and native inference; no further repeated HMM calibration."
+}

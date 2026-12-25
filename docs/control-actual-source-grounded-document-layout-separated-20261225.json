@@ -1,0 +1,32 @@
+{
+  "schema": "asterion.control.source-layout-native-proof/1",
+  "originalUnpublishedPrivateDocument": {
+    "pages": 22,
+    "tableCandidates": 21,
+    "candidateBodyRows": 109,
+    "numberedProcessDiagrams": 16,
+    "nativeQueriesIndependentlyChecked": 6,
+    "originalTextLineCount": 1068,
+    "originalTextLineOrderAndPageOrderScrambled": true,
+    "exactPageSpansAndRasterReceiptsReturned": true,
+    "independentScaleAlignedDecimalDifferenceVerified": true
+  },
+  "additionalIndependentlyDrawnNotRealObservatoryPDFs": {
+    "leftToRightAndRightToLeftOrdinalsTransfer": true,
+    "twoPageFunctionalJoinsVerified": 4,
+    "decimalComparisonsVerified": 2,
+    "ambiguousCrossPageLinkNeverChosen": true,
+    "whenAllRasterRemovedDespiteOriginalTextPresentReaderReturnedUnresolved": true,
+    "modifiedRasterDigestRejected": true
+  },
+  "sourceCodeSha256": "4b96f2b831850520a40928bd469aeeff2dbc6fa944cb44bf2f1db942323f70dc",
+  "actualNativeHostCompiled": true,
+  "integratedHostCompiled": false,
+  "deviceTested": false,
+  "limits": [
+    "Source text is host-projected from original PDF text layer, not inferred from raster.",
+    "Selected references rely on matching visible row/step labels; form comparison does not imply full open-language understanding.",
+    "Rectangular explicit numbered layouts and dark-header tables supported; arbitrary photos, charts, borderless tables or symbolic mathematics not qualified.",
+    "Real project file and its contents deliberately not copied into a public checkout."
+  ]
+}

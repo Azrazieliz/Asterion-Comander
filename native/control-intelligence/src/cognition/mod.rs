@@ -3,6 +3,7 @@
 pub mod continuation;
 pub mod engineering;
 pub mod induction;
+#[path="local_experimental_skill.rs"]mod local_experimental_skill;
 mod protocol_learning;
 pub mod feature_learning;
 pub mod acquisition;
@@ -45,6 +46,7 @@ mod artifact_evidence;
 mod parallel_objective_supervisor;
 mod source_discovery;
 mod operational_self;
+mod presence_initiative;
 mod native_skill;
 mod native_skill_observation;
 mod hybrid_workflow;
@@ -60,6 +62,8 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
             "independentRetentionAuthority":"existing host cognition and task stores"}));
     }
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
+    if op=="cognition.vision.document_viewport"{return control_perception_core::document_viewport::run(request,cancel);}
+    if op=="cognition.vision.document_layout"{return control_perception_core::document_layout::analyze(request,cancel);}
     if op=="cognition.vision.objective_relevance"{return vision::objective_relevance(request,cancel);}
     if op=="cognition.vision.narrative_rank"{return vision_narrative::execute_cancelable(request,cancel);}
     if op=="cognition.vision.source_analogues"{return vision_narrative::analogue_query(request,cancel);}
@@ -81,6 +85,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.supervised_rank"{return vision_metric::supervised_rank_query(request,cancel);}
     if op=="cognition.vision.supervised_scene_hypotheses"{return vision::supervised_scene_query(request,cancel);}
     if op=="cognition.vision.metric_rank"{return vision_metric::rank_query(request,cancel);}
+    if op=="cognition.presence.initiative"{return presence_initiative::select(request,cancel);}
     if op=="cognition.integration.discovery.scope"{return source_discovery::scope(request);}
     if op=="cognition.integration.discovery.plan"{return source_discovery::execute(request,cancel);}
     if op=="cognition.integration.parallel_objective.plan"{return parallel_objective_supervisor::execute(request,cancel);}
@@ -130,6 +135,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.operational_self.query"{return operational_self::execute(request,cancel);}
     if op=="cognition.integration.document.read"{return integration_report::read_document(request,cancel);}
     if op=="cognition.integration.skill.create"{return integration::create_skill(request,cancel);}
+    if op=="cognition.integration.local_lab.step"{return local_experimental_skill::step(request,cancel,|q|match q["operation"].as_str(){Some("cognition.science.discover_table")=>science::execute_cancelable(q,cancel),Some("cognition.integration.native_skill.create"|"cognition.integration.native_skill.start"|"cognition.integration.native_skill.resume")=>native_skill::execute(q,cancel),_=>Err("E_SCOPE: local experiment native child".into())});}
     if op.starts_with("cognition.integration.hybrid_workflow."){return hybrid_workflow::execute(request,cancel);}
     if op=="cognition.integration.native_skill.bind_observations"{return native_skill_observation::bind(request,cancel);}
     if op=="cognition.integration.native_skill.start_observed"{return native_skill_observation::start(request,cancel);}

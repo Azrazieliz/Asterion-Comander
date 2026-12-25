@@ -1,0 +1,10 @@
+(()=>{
+ const q=JSON.parse(document.getElementById('original').textContent),canvas=document.getElementById('art'),state=document.getElementById('state'),note=document.getElementById('note'),save=document.getElementById('save');let current=null,serial=0,w0=0,timer;
+ const work=async()=>{const width=Math.floor(canvas.getBoundingClientRect().width);if(width<1||width===w0)return;w0=width;const n=++serial,stage=document.createElement('div');Object.assign(stage.style,{position:'absolute',top:'0',left:'0',visibility:'hidden',pointerEvents:'none',width:width+'px'});document.body.append(stage);state.removeAttribute('hidden');state.style.display='';state.textContent='Composing and inspecting the local render…';save.disabled=true;
+ try{const maker=q.source.kind==='abstract-illustration'?CVArt:CVDesign;const r=await maker.compose(q,stage,{width});if(n!==serial)return;canvas.replaceChildren(...stage.childNodes);current=r;document.title=r.model.title+' · Control';state.style.display='none';
+ note.textContent=r.report.abstractOnly?'Original vector artwork · composed locally':r.report.passMeasuredConstraints?'Source-linked visual · composed locally':'Visual composed; some measured layout constraints remain unresolved.';
+ const ev=new CustomEvent('control-visual-rendered',{detail:r.report});document.dispatchEvent(ev);save.disabled=false;}
+ catch(e){if(n!==serial)return;current=null;canvas.replaceChildren();state.textContent=e.message||'The supplied evidence does not establish a visual.';note.textContent='No successful render established.';document.dispatchEvent(new CustomEvent('control-visual-unresolved',{detail:state.textContent}));}finally{stage.remove();}};
+ save.addEventListener('click',()=>{if(!current||save.disabled)return;const u=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(current.svg)],{type:'image/svg+xml;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download='control-visual.svg';a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);});
+ const schedule=()=>{clearTimeout(timer);timer=setTimeout(work,75);};new ResizeObserver(schedule).observe(canvas);work();
+})();

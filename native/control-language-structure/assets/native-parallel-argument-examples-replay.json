@@ -1,0 +1,32 @@
+{
+  "schema": "asterion.control.independent-original-argument-example-replay/1",
+  "originalBankSha256": "ed371e019ce2ed8344edd6463eb61b2c874e8fcd211055a31b69b044f1c39a6c",
+  "perLanguage": {
+    "de": {
+      "distinctPredicatePairs": 46,
+      "mappedOriginalParticipantPairs": 118,
+      "explicitUnmatchedOriginalSlots": 61,
+      "replayedOriginalEventPairs": 58
+    },
+    "fr": {
+      "distinctPredicatePairs": 151,
+      "mappedOriginalParticipantPairs": 394,
+      "explicitUnmatchedOriginalSlots": 135,
+      "replayedOriginalEventPairs": 188
+    },
+    "ja": {
+      "distinctPredicatePairs": 27,
+      "mappedOriginalParticipantPairs": 58,
+      "explicitUnmatchedOriginalSlots": 23,
+      "replayedOriginalEventPairs": 28
+    }
+  },
+  "total": {
+    "distinctPredicatePairs": 224,
+    "mappedOriginalParticipantPairs": 570,
+    "explicitUnmatchedOriginalSlots": 219,
+    "replayedOriginalEventPairs": 274
+  },
+  "originalDocumentIdsTextHashesHeadIndicesWitnessSurfacesAndRolesVerified": true,
+  "contextualSenseOrNewTranslationProved": false
+}

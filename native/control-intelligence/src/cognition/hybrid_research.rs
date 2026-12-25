@@ -8,6 +8,8 @@ use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{field,pin};
 use super::super::{engineering,language,semantic::{Fact,Epistemic}};
+#[path="private_study_sources.rs"]mod private_study_sources;
+#[path="original_scope_question.rs"]pub(in crate::cognition) mod original_scope_question;
 #[path="research_goal_evaluation.rs"]mod research_goal_evaluation;
 #[path="research_source_proof.rs"]mod research_source_proof;
 #[path="research_source_synthesis.rs"]mod research_source_synthesis;
@@ -35,7 +37,7 @@ fn source_rows(receipts:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{
  if sources.is_empty()||sources.len()>16{return Err("E_SCOPE: native research source extent".into());}
  Ok((sources.into_values().collect(),failures))
 }
-fn valid_source(row:&Value)->Result<(),String>{let text=field(row,"sourceText")?;let url=field(row,"url")?;let content=field(row,"sourceRevision")?;let sha=asterion_store::persistence::hash(text.as_bytes());if row["sourceSha256"]!=sha||row["sourceRoot"]!=format!("crawler-source:{}",pin("control.original-captured-source",&json!({"url":url,"content":content,"text":sha}))?){return Err("E_INTEGRITY: retained original research source changed".into());}Ok(())}
+fn valid_source(row:&Value)->Result<(),String>{if row["sourceKind"]=="reviewed-project-original"{return private_study_sources::valid_source(row);}let text=field(row,"sourceText")?;let url=field(row,"url")?;let content=field(row,"sourceRevision")?;let sha=asterion_store::persistence::hash(text.as_bytes());if row["sourceSha256"]!=sha||row["sourceRoot"]!=format!("crawler-source:{}",pin("control.original-captured-source",&json!({"url":url,"content":content,"text":sha}))?){return Err("E_INTEGRITY: retained original research source changed".into());}Ok(())}
 fn finish(v:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let claims=v["claims"].as_array().ok_or("E_TYPE: actual source claims")?;let mut pairs=BTreeMap::<String,Vec<Value>>::new();
  for claim in claims{stop(cancel)?;let atom=&claim["atom"];let key=pin("control.research.claim-identity",&json!({"predicate":atom["predicate"],"arguments":atom["arguments"]}))?;pairs.entry(key).or_default().push(claim.clone());}
@@ -47,6 +49,7 @@ fn finish(v:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mut sources=v["sources"].as_array().unwrap().clone();for source in &mut sources{source.as_object_mut().unwrap().remove("sourceText");}
  let mut result=json!({"schema":"asterion.control.hybrid-research-comparison/1","state":"completed","sourceRows":sources,"sourceReceiptDigests":v["receiptDigests"],"claims":claims,"coverage":v["coverage"],"failures":v["failures"],"agreements":agreements,"oppositions":conflicts,"actualSourceWork":v["totalWork"],"sameNativeDocumentInterpreter":true,"sourceTruthIndependentlyEstablished":false,"additionalFetchAuthorized":false,"externalEffectsAuthorized":false});
  if let Some(objective)=v["originalObjective"].as_str().filter(|v|!v.trim().is_empty()){result["originalObjective"]=json!(objective);result["objectiveEvaluation"]=research_goal_evaluation::evaluate(objective,claims,v["coverage"].as_array().ok_or("E_TYPE: actual coverage")?,v["failures"].as_array().ok_or("E_TYPE: actual failed sources")?)?;}
+ if !v["privateStudy"].is_null(){result["privateStudy"]=v["privateStudy"].clone();if v["proofLeaves"].is_array(){result["originalQuestionLeaves"]=v["proofLeaves"].clone();result["originalQuestionModelRevision"]=v["originalQuestionModelRevision"].clone();result["originalQuestionLanguage"]=v["language"].clone();}result["visibility"]=json!("project-private");result["publicationAuthorized"]=json!(false);}
  if !v["crossSourceProof"].is_null(){result["crossSourceProof"]=v["crossSourceProof"].clone();if v["originalObjective"].is_string(){result["crossSourceSynthesis"]=research_source_synthesis::reconcile(v["originalObjective"].as_str().unwrap(),&v["crossSourceProof"],claims,v["sources"].as_array().ok_or("E_TYPE: original proof source labels")?)?;}}
  Ok(result)
 }
@@ -56,6 +59,12 @@ pub(super) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if q["objective"].as_str().is_some_and(|s|s.len()>16_384){return Err("E_RESOURCE: original research objective extent".into());}
  let cursor=json!({"originalObjective":q["objective"],"sources":sources,"failures":failures,"receiptDigests":receipt_digests,"nextSource":0,"proofLeaves":[],"jointProofCursor":null,"claims":[],"coverage":[],"child":null,"totalWork":0,"language":q.get("language").cloned().unwrap_or(json!("en")),"model":q["model"]});
  Ok(json!({"state":"suspended","checkpoint":seal(cursor)?,"externalEffectsAuthorized":false}))
+}
+/// No additional public reads: join receipts already contained in the
+/// reviewed public Work result with exact local private project originals.
+pub(super) fn start_private(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ let mut opened=start(q,cancel)?;let mut v=opened["checkpoint"]["body"].take();let (sources,digests,study)=private_study_sources::combine(q,v["sources"].as_array().ok_or("E_TYPE: original public scope")?,v["receiptDigests"].as_array().ok_or("E_TYPE: actual public receipts")?)?;
+ v["sources"]=json!(sources);v["receiptDigests"]=json!(digests);v["privateStudy"]=study;opened["checkpoint"]=seal(v)?;Ok(opened)
 }
 pub(super) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let cp=&q["checkpoint"];if cp["digest"]!=pin("control.hybrid-research.cursor",&cp["body"])?{return Err("E_INTEGRITY: native research cursor changed".into());}let mut v=cp["body"].clone();
@@ -78,7 +87,8 @@ pub(super) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  else{json!({"operation":"cognition.language.document.acquire","checkpoint":v["child"],"grant":{"memoryBytes":available,"work":work}})};
  if v["child"].is_null()&&!v["model"].is_null(){request["model"]=v["model"].clone();}
  let result=language::execute_cancelable(&request,cancel)?;let used=result["progress"]["workThisGrant"].as_u64().ok_or("E_EVIDENCE: native document acquisition work receipt")?;if used>work{return Err("E_RESOURCE: native research acquisition exceeded grant".into());}v["totalWork"]=json!(v["totalWork"].as_u64().unwrap_or(0).saturating_add(used));
- if result["complete"]!=true{v["child"]=result["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"blocker":result["blocker"],"workThisGrant":used,"externalEffectsAuthorized":false}));}
+ if result["complete"]!=true{v["child"]=result["checkpoint"].clone();let mut b=result["blocker"].clone();for k in ["minimumMemoryBytes","requestedMemoryBytes"]{if let Some(n)=b[k].as_u64(){b[k]=json!(n.saturating_add(held));}}return Ok(json!({"state":"suspended","checkpoint":seal(v)?,"blocker":b,"workThisGrant":used,"externalEffectsAuthorized":false}));}
+ if v["privateStudy"].is_object(){if !v["originalQuestionModelRevision"].is_null()&&v["originalQuestionModelRevision"]!=result["modelRevision"]{return Err("E_REVISION: acquired sources used different language revisions".into());}v["originalQuestionModelRevision"]=result["modelRevision"].clone();}
  if v["proofLeaves"].is_array(){let rows=research_source_proof::acquire(source,&result)?;v["proofLeaves"].as_array_mut().unwrap().extend(rows);}
  let original=field(source,"sourceText")?;let mut claims=Vec::new();
  for fact in result["facts"].as_array().into_iter().flatten(){let Ok(f)=serde_json::from_value::<Fact>(fact.clone())else{continue;};if f.epistemic!=Epistemic::Hypothesis||!f.sources.iter().any(|p|source["sourceRoot"]==p.as_str()){continue;}
@@ -93,11 +103,18 @@ pub(super) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
 }
 pub(crate) fn validate_result(result:&Value,receipts:&[Value])->Result<(),String>{
  let(sources,failures)=source_rows(receipts)?;let digests=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect::<Vec<_>>();
+ if !result["privateStudy"].is_null()||!result["visibility"].is_null(){return Err("E_SCOPE: private study cannot be consumed as an ordinary public research result".into());}validate_against(result,sources,failures,digests,Value::Null)
+}
+pub(super) fn validate_private(q:&Value,result:&Value)->Result<(),String>{
+ let receipts=q["observations"].as_array().ok_or("E_TYPE: actual retained public receipts")?;let (public,failures)=source_rows(receipts)?;let public_digests=receipts.iter().map(|r|r.get("observation").unwrap_or(r)["payloadSha256"].clone()).collect::<Vec<_>>();let (all,digests,study)=private_study_sources::combine(q,&public,&public_digests)?;
+ if result["visibility"]!="project-private"||result["publicationAuthorized"]!=false||result["privateStudy"]!=study{return Err("E_SCOPE: private original study lineage required".into());}validate_against(result,all,failures,digests,study)
+}
+fn validate_against(result:&Value,sources:Vec<Value>,failures:Vec<Value>,digests:Vec<Value>,study:Value)->Result<(),String>{
  if result["schema"]!="asterion.control.hybrid-research-comparison/1"||result["state"]!="completed"||result["sourceReceiptDigests"]!=json!(digests)||result["failures"]!=json!(failures)||result["sourceTruthIndependentlyEstablished"]!=false||result["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: actual research result source lineage".into());}
  for claim in result["claims"].as_array().ok_or("E_TYPE: source claims")?{let source=sources.iter().find(|r|r["sourceRoot"]==claim["sourceRoot"]).ok_or("E_EVIDENCE: research claim source unavailable")?;let span=claim["sourceSpan"].as_array().filter(|r|r.len()==2).ok_or("E_TYPE: claim span")?;let a=span[0].as_u64().ok_or("E_TYPE: claim start")?as usize;let b=span[1].as_u64().ok_or("E_TYPE: claim end")?as usize;
  if source["sourceText"].as_str().and_then(|v|v.get(a..b))!=claim["originalSpan"].as_str()||claim["sourceReceiptSha256"]!=source["receiptSha256"]||claim["sourceTextSha256"]!=source["sourceSha256"]{return Err("E_INTEGRITY: original research witness changed".into());}}
  if !result["crossSourceProof"].is_null(){let stop=AtomicBool::new(false);research_source_proof::validate(&result["crossSourceProof"],&sources,|q|super::super::semantic::execute_cancelable(q,&stop))?;}
- let expected=finish(&json!({"crossSourceProof":result["crossSourceProof"],"originalObjective":result["originalObjective"],"sources":sources,"failures":failures,"receiptDigests":digests,"claims":result["claims"],"coverage":result["coverage"],"totalWork":result["actualSourceWork"]}),&AtomicBool::new(false))?;
+ let expected=finish(&json!({"privateStudy":study,"crossSourceProof":result["crossSourceProof"],"originalObjective":result["originalObjective"],"sources":sources,"failures":failures,"receiptDigests":digests,"claims":result["claims"],"coverage":result["coverage"],"totalWork":result["actualSourceWork"]}),&AtomicBool::new(false))?;
  if !result["crossSourceSynthesis"].is_null()&&result["crossSourceSynthesis"]!=expected["crossSourceSynthesis"]{return Err("E_INTEGRITY: cross-source agreement/opposition synthesis changed".into());}
  for field in ["agreements","oppositions","sourceRows","objectiveEvaluation"]{if expected[field]!=result[field]{return Err("E_INTEGRITY: research findings changed".into());}}Ok(())
 }

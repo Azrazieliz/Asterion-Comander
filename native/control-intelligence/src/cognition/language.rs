@@ -28,6 +28,7 @@ mod goal_search;
 #[path="language/learning.rs"] mod learning;
 #[path="language/integration.rs"] mod integration;
 #[path="language/document.rs"] mod document;
+#[path="language/scoped_question.rs"] pub(crate) mod scoped_question;
 
 /// Retain the actually witnessed correspondence between a lexical meaning and
 /// a compatible semantic recipe. A newly acquired lexical meaning without a
@@ -206,6 +207,10 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.language.interlingual_lexical_lookup"=>control_language_structure::interlingual_bank::lookup(text(request,"sourceLanguage")?,text(request,"targetLanguage")?,text(request,"lemma")?,request["partOfSpeech"].as_str(),request["context"].as_str().unwrap_or(""),request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),
         "cognition.language.interlingual_noun_entailment"=>control_language_structure::interlingual_bank::noun_entailment(text(request,"sourceLanguage")?,text(request,"sourceLemma")?,text(request,"targetLanguage")?,text(request,"targetLemma")?,request["maxDepth"].as_u64().unwrap_or(18)as usize,request["maxNodes"].as_u64().unwrap_or(4096)as usize,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),
         "cognition.language.acquire_interlingual_lexicon"=>{let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);if memory<768<<20{return Err("E_RESOURCE: full original source lexical acquisition requires 768 MiB; ordinary bounded lookup needs much less".into());}let source=text(request,"sourceText")?;let cili=request["ciliMappingText"].as_str().unwrap_or("");let language=text(request,"sourceLanguage")?;let en=control_language_structure::lexical_knowledge::original_ili_inventory(memory/2,cancel)?;control_language_structure::interlingual_source_acquisition::acquire(language,source,cili,&en,request["provenance"].clone(),cancel)},
+        "cognition.language.original_parallel_argument_evidence"=>{
+            let lang=text(request,"sourceLanguage")?;let from=text(request,"sourcePredicate")?;let to=text(request,"targetPredicate")?;let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+            Ok(control_language_structure::parallel_argument_runtime::lookup(lang,from,to,memory)?.unwrap_or_else(||json!({"state":"no-original-aligned-passage-for-this-predicate-pair","sourceLanguage":lang,"sourcePredicate":from,"targetPredicate":to,"absenceIsDisproof":false,"roleMappingQualified":false,"externalEffectsAuthorized":false})))
+        },
         "cognition.language.parallel_lexical_lookup"=>control_language_structure::parallel_lexical_bank::lookup(request["sourceLanguage"].as_str().unwrap_or("auto"),text(request,"targetLanguage")?,text(request,"lemma")?,request["partOfSpeech"].as_str()),
         "cognition.language.lexical_knowledge" => control_language_structure::lexical_knowledge::lookup(
             text(request,"word")?,request["partOfSpeech"].as_str(),request["context"].as_str().unwrap_or(""),

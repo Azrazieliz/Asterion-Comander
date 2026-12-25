@@ -175,6 +175,14 @@ final class ElysiumInitiative {
         }else if("generalized-and-validated-on-supplied-evidence".equals(state)&&
             Boolean.TRUE.equals(result.opt("allMatchingBindingsChecked"))&&Boolean.FALSE.equals(result.opt("hostAuthorityGranted"))){
             title="A learned transition is ready to review";detail="The candidate matched its supplied independent evidence. It is not authorized to act.";
+        }else if(result.optString("schema").startsWith("asterion.control.")&&!state.isEmpty()&&
+            Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&result.opt("objectiveComplete") instanceof Boolean){
+            // New native mechanisms need not add a per-operation Java card.
+            // Their explicit observed completion state is the presentation
+            // boundary; an unresolved objective is not automatically fulfilled.
+            boolean complete=result.optBoolean("objectiveComplete");
+            title=complete?"A native Work result is ready to review":"An unresolved Work objective is ready to review";
+            detail=complete?"Control recorded a completed local objective result. Review its original source evidence and observed scope.":"Control retained the source evidence and unresolved result. Review what was observed and what still remains.";
         }else return null;
         return new Candidate(index,id,created,row.optInt("priority",0),updated,title,detail,result);
     }
@@ -201,4 +209,46 @@ final class ElysiumInitiative {
         }
         return null;
     }
+    @FunctionalInterface interface NativeSelector {JSONObject select(JSONObject request)throws Exception;}
+    static String project(JSONObject task){JSONObject request=task.optJSONObject("request");return request==null?"General":request.optString("project","General");}
+    /** All actual current candidate descriptors and all surviving explicit
+     * owner review observations enter one shared native deliberation. No
+     * separate Java preference decision or new action authorization. */
+    static Proposal selectAdaptive(JSONObject snapshot,JSONObject reviewed,boolean quiet,NativeSelector nativeSelector){
+        if(quiet||snapshot==null||snapshot.has("error")||nativeSelector==null)return null;
+        JSONArray tasks=snapshot.optJSONArray("tasks");if(tasks==null)return null;
+        try{
+            HashMap<String,Integer> ids=new HashMap<>();
+            for(int i=0;i<tasks.length();i++){JSONObject row=tasks.optJSONObject(i);if(row!=null&&row.opt("id") instanceof String id)ids.merge(id,1,Integer::sum);}
+            JSONArray descriptors=new JSONArray();HashMap<Integer,Proposal> actual=new HashMap<>();
+            for(int i=0;i<tasks.length();i++){JSONObject row=tasks.optJSONObject(i);Candidate candidate=candidate(i,row);if(candidate==null||ids.getOrDefault(candidate.id,0)!=1)continue;
+                String digest=ControlCognitiveTasks.requestSha256(candidate.result);
+                if(reviewed!=null&&digest.equals(reviewed.opt(candidate.id)))continue;
+                actual.put(i,new Proposal(i,candidate.id,candidate.created,digest,candidate.title,candidate.detail));
+                descriptors.put(new JSONObject().put("index",i).put("id",candidate.id).put("resultDigest",digest)
+                    .put("project",project(row)).put("operation",row.getString("operation")).put("status",row.getString("status"))
+                    .put("priority",candidate.priority).put("createdMs",candidate.created).put("updatedMs",candidate.updated));
+            }
+            if(actual.isEmpty())return null;
+            JSONArray feedback=new JSONArray();JSONObject records=snapshot.optJSONObject("records");
+            if(records!=null)for(var it=records.keys();it.hasNext();){String id=it.next();JSONObject row=records.optJSONObject(id);
+                if(row==null||!"world".equals(row.optString("category"))||!"initiative_review_feedback".equals(row.optString("predicate"))
+                    ||!"Elysium".equals(row.optString("subject"))||!"observation".equals(row.optString("epistemic"))||!row.optBoolean("active",true))continue;
+                JSONObject value=row.optJSONObject("value");if(value==null||!(value.opt("opened") instanceof Boolean)||!row.optString("project").equals(value.optString("project")))continue;
+                feedback.put(new JSONObject().put("recordId",id).put("taskId",value.getString("taskId")).put("resultDigest",value.getString("resultDigest"))
+                    .put("project",value.getString("project")).put("operation",value.getString("operation"))
+                    .put("status",value.getString("status")).put("opened",value.getBoolean("opened")).put("observedMs",row.getLong("created_ms")));
+            }
+            JSONObject value=nativeSelector.select(new JSONObject().put("operation","cognition.presence.initiative")
+                .put("quiet",false).put("observedAtMs",snapshot.optLong("observed_at_ms",System.currentTimeMillis()))
+                .put("candidates",descriptors).put("feedback",feedback));
+            if(value==null||!"asterion.control.native-presence-initiative-deliberation/1".equals(value.optString("schema"))
+                ||!Boolean.FALSE.equals(value.opt("externalEffectsAuthorized"))||!Boolean.TRUE.equals(value.opt("ownerPriorityPreserved")))return null;
+            JSONObject selected=value.optJSONObject("proposal");if(selected==null||!Boolean.TRUE.equals(selected.opt("proposalOnly")))return null;
+            Proposal proposal=actual.get(selected.getInt("index"));if(proposal==null||!proposal.id.equals(selected.optString("taskId"))
+                ||!proposal.digest.equals(selected.optString("resultDigest"))||!proposal.current(snapshot))return null;
+            return proposal;
+        }catch(Exception unavailable){return null;}
+    }
+
 }

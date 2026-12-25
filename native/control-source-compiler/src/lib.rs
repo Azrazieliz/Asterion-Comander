@@ -23,3 +23,4 @@ fn nonempty(value:&Value,key:&str)->Result<String,String>{
 
 pub mod observation_constraints;
 pub mod competition;
+pub mod missing_callable;

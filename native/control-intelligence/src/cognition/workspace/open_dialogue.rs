@@ -628,7 +628,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  if proposals.is_empty(){proposals.extend(contextual_event_attachment(s,model,baseline,0,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(segment_coordination(s,model,baseline,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(lexical_role_search(s,model,baseline,s.text.trim_end().ends_with('?'),memory,cancel,&mut lex)?);}
- if proposals.is_empty()&&s.text.trim_end().ends_with('?')&&reference_suspension::offer(s,model,baseline,lattice,memory,cancel,&mut lex)?{return Ok(true);}
+ if proposals.is_empty()&&s.text.trim_end().ends_with('?')&&reference_suspension::offer(s,model,baseline,lattice,memory,cancel,&mut lex,None)?{return Ok(true);}
  // Independent structural alternatives share the same source identity,
  // so report reuse separately from the semantic proposition.
  for row in &mut proposals{row["lexicalRecoveryWork"]=json!({"sourceSearches":lex.source_searches,"reusedSearches":lex.reused_searches,"boundedMemoEstimatedBytes":lex.memo_bytes});}
@@ -781,3 +781,9 @@ mod role_shapes;
 
 mod reference_suspension;
 pub(super) use reference_suspension::revalidate as revalidate_source_reference;
+
+pub(super) use reference_suspension::finish_answer_invariance as finish_ambiguous_source_reference;
+
+pub(super) use reference_suspension::from_symbolic as preserve_symbolic_question_readings;
+
+pub(crate) use reference_suspension::narrow_after_observation as narrow_source_inquiry;

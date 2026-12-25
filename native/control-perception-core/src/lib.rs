@@ -1,6 +1,8 @@
 //! Owned native perception, exact factor reasoning and resource primitives.
  //! This is a compilation boundary, not a second intelligence or provider.
 pub mod resource;
+pub mod document_layout;
+pub mod document_viewport;
 mod engineering {pub use crate::resource::{digest,resident_bytes,encode};}
 #[path="../../control-intelligence/src/cognition/factor_graph.rs"]
 pub mod factor_graph;

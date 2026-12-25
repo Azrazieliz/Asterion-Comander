@@ -1,0 +1,92 @@
+{
+  "schema": "asterion.control.post23-genuine-laboratory-and-private-skill-assessment/1",
+  "actualChildren": "stock native B23 8f8aba1b76543c95bc4d0dff7e9082ca48763d9a4b4f0a61bbced5106f3f278c",
+  "scope": "post-B23 focused native orchestrator, production JVM Work host; not a new whole-kernel APK or physical phone",
+  "manuallyImplemented": [
+    "Two-source strictly staged, revocable experiment orchestration and retained measurement assessment.",
+    "No blind table is hydrated into construction: the selected native program and its content-addressed executable capsule are pinned to an actual durable pre-blind checkpoint.",
+    "Source-scoped Worker-free Android laboratory action, result presentation and local execution authority."
+  ],
+  "controlGenerated": [
+    "Native inferred variables and response using original objective and table headers, acquired units, derived multiple hypotheses and runtime source, selected using only construction corpus, produced a new closed executable native program and portable capsule.",
+    "The data, natural objective, construction/blind source selections and independence declaration are supplied. Protocol, field representation, scientific search operators and skill machine were implemented previously."
+  ],
+  "actualDistinctCapabilities": [
+    {
+      "case": "Blind shifted instrumentation study, no equation or candidate provided to Control",
+      "constructionRows": 32,
+      "heldOutFromEntireConstructionCorpus": 16,
+      "independentlyRecomputedRootMeanSquareError": 1.6975936640850031,
+      "absoluteError": 1.2050861732467724,
+      "separateCalibrationShiftExposed": true,
+      "frozenExecutableMeasured": true,
+      "blindModelRefitting": false
+    },
+    {
+      "case": "Actual JVM Work encrypted restart after freeze and before opening blind original",
+      "sourceHydrations": [
+        1,
+        1
+      ],
+      "revokedBeforeNative": true,
+      "nativeCalls": 34
+    },
+    {
+      "case": "Default unaugmented app grant down to 8 MiB",
+      "sameInputModelAndBlindAssessmentPassed": true
+    },
+    {
+      "case": "Private reuse in a new authorized durable task, no registry",
+      "previouslyUnseenOwnerReviewedTypedNativeInputs": {
+        "area": 3.17,
+        "distance": 1.24
+      },
+      "nativeResult": 25.970456737489695,
+      "originalResponseUnits": "W",
+      "sameFrozenSkillDigest": true,
+      "blockedWrongInputType": true,
+      "sourceRevocationBlockedBeforeNative": true,
+      "newMeasurementPerformed": false
+    },
+    {
+      "case": "Different blind measurement outcomes change proposed next experiment but not the learned executable",
+      "sameExactCapsuleBytes": true,
+      "exactCapsuleSha256": "de82689184f3e6b13372e54a2599daa9cfc9d9f808591d16c726e59649dc147d",
+      "shifted": {
+        "rootMeanSquareError": 1.6975936640850031,
+        "next": "independent-repeat-at-unexpected-blind-input",
+        "rowsAtOrAboveThreeSuppliedStandardDeviations": 8
+      },
+      "unshifted": {
+        "rootMeanSquareError": 0.012870814728990406,
+        "next": "compare-still-plausible-construction-hypotheses"
+      },
+      "newExperimentExecuted": false,
+      "independentSourceTruthEstablished": false
+    }
+  ],
+  "evidence": {
+    "original-laboratory-freeze-and-blind-shift-focused.json": "f211e4c64a808765bd2edf9b56702e333e4fa3b941d7fda4ce9a0aebfa30a0fd",
+    "original-laboratory-default-app-grant-focused.json": "f211e4c64a808765bd2edf9b56702e333e4fa3b941d7fda4ce9a0aebfa30a0fd",
+    "original-laboratory-durable-host-focused.json": "a2738fcfc0b2c40034753f9950275f2760fd133f5746802d5c1dbd238d24fc73",
+    "original-laboratory-durable-private-skill-focused.json": "df26cda023f4248c7bd5eccf2b9d467900c5abf7477a27c3e784cb3080da7778",
+    "original-laboratory-adaptive-shifted-focused.json": "a5a1280f61ebd169ae36e3948ef1158e29286752f85a3c46d1898d56c8abe3fb",
+    "original-laboratory-adaptive-unshifted-focused.json": "540b06a241a8213e964f1333546d9042d47814c8881517a71f911d9e403fe8c9"
+  },
+  "limits": [
+    "Controlled synthetic data only. No physical measurement, real-world causal or general scientific competence claim.",
+    "This source-grounded numeric CSV contract currently requires independently identified observations, units, and uncertainty/replicates; it abstains otherwise.",
+    "No automatic registry approval, learned belief promotion, external publication or physical experiment. Prior blind error is not proof of acceptable future performance."
+  ],
+  "whereManualWorkStops": "The library, constrained hypothesis operators, retained-source gates, blind protocol, unit-aware replay and diagnostic/suggestion criteria were written by the development process; Control itself selected roles and hypothesis, constructed a new native executable, ran it, compared it to unseen original values and chose its conditional next suggestion. Invention outside the given hypothesis family, transparent real-user deployment and arbitrary connector creation remain open.",
+  "finalLaneSourcePins": {
+    "native/control-intelligence/src/cognition/local_experimental_skill.rs": "94bc45d4c9d9f3aae0782974cffb16edd97b6d459740991adcf7bc1d69467c31",
+    "android/app/src/main/java/com/asterion/control/ControlMeasurementLabWork.java": "9c64944caacded2d9ea9e0c3f25fabdc6997639fa68aa9eae14ad42c7011d797",
+    "android/app/src/main/java/com/asterion/control/ControlPrivateLabSkill.java": "2bda70a0c736ac67eb225c7d2a86adf507371dec0d3a1b0a3bd75fe7577e703c",
+    "android/app/src/main/java/com/asterion/control/ControlLocalSkillTypes.java": "9792ec322701a29cc078f60149b9a21f40f729f801572868e82380c2365287b4",
+    "tests/native_source_discovery_actual/local_measurement_lab_host.rs": "e8c7625e89713c46f497e6d69be6747cee94d63bfc3d807444f9ba42070c879c",
+    "tests/native_source_discovery_actual/verify_local_experiment.py": "f57016af3f6f11f30608ce437ad2e10594b237bc00937d35459a4ae4ae71b87a",
+    "tests/native_source_discovery_actual/verify_lab_host.py": "73f45712f936e3b7be53e33e349750cb7b968338d6a1fd3cf2ec2d9f4588007c",
+    "tests/native_source_discovery_actual/MeasurementLabHarness.java": "d9512d9dc96252db934d510ceae22cce365d037987574a68a3dd3a0a8c00d14d"
+  }
+}

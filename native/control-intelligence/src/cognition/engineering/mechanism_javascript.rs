@@ -194,3 +194,8 @@ pub(super) fn compile(program:&Value)->Result<String,String>{compile_mode(progra
 pub(super) fn compile_exact_i64_script(program:&Value)->Result<String,String>{compile_mode(program,true,false,false)}
 
 pub(super) fn compile_typescript(program:&Value)->Result<String,String>{compile_mode(program,true,true,true)}
+
+#[path="revision_views_lowering.rs"]mod revision_views_lowering;
+pub(super) fn lower_revision_program(q:&serde_json::Value,cancel:&std::sync::atomic::AtomicBool)->Result<serde_json::Value,String>{revision_views_lowering::lower(q,cancel)}
+
+pub(super) fn quote_revision_program(p:&serde_json::Value,cancel:&std::sync::atomic::AtomicBool)->Result<serde_json::Value,String>{revision_views_lowering::quote(p,cancel)}

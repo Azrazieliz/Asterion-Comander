@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@@HASH@@'; style-src 'unsafe-inline'; img-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Control · Visual document</title><style>
+*{box-sizing:border-box}body{margin:0;color:#282629;background:#f7f6f1;font:15px/1.45 system-ui,sans-serif}
+article{max-width:1120px;margin:0 auto;padding:clamp(0px,2.1vw,25px)}figure{margin:0}svg{display:block;max-width:100%;height:auto}figcaption{padding:15px 20px 19px;background:#fffdf8}figcaption strong{font:500 clamp(20px,4.2vw,34px)/1.1 Georgia,serif}figcaption p{margin:4px 0 0;color:#52484b}
+footer{display:flex;align-items:center;gap:12px;padding:12px 4px;color:#56504c}footer small{flex:1}
+button,summary{font:inherit;cursor:pointer;color:#292b2e}button{border:1px solid #93928d;border-radius:4px;background:transparent;padding:6px 12px}button:hover,button:focus-visible{background:#e5e3de}button:disabled{opacity:.5}
+details{padding:11px 14px;overflow:auto}summary{font-weight:550}table{border-collapse:collapse;font-variant-numeric:tabular-nums;margin:10px 0}th,td{text-align:left;padding:5px 12px 5px 0;vertical-align:top}th{border-bottom:1px solid #a9aaa5}tr[aria-current=true]{outline:2px solid #744753}
+noscript,aside{display:block;padding:18px}#stage{visibility:hidden;position:absolute;left:0;top:0;pointer-events:none}
+@media print{footer,details{display:none}article{padding:0}}
+</style></head>
+<body><article><figure id="art"></figure><aside id="state" role="status">Preparing the visual from its original source…</aside><footer><small id="note">Local visual document</small><button id="save" type="button" disabled>Save SVG</button></footer></article><noscript>Local scripting is required to compose and measure this visual. No network connection is used.</noscript>
+<script type="application/json" id="original">@@DATA@@</script><script>@@SCRIPT@@</script></body></html>

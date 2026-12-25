@@ -354,7 +354,7 @@ public final class ControlCognitionActivity extends Activity {
                 rows.visit(index,status,tasks.optJSONObject(index));
             });
             SharedPreferences presence=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);
-            final ElysiumInitiative.Proposal suggestion=ElysiumInitiative.select(captured,initiativeReviewed(presence),presence.getBoolean("quiet",false));
+            final ElysiumInitiative.Proposal suggestion=ElysiumInitiative.selectAdaptive(captured,initiativeReviewed(presence),presence.getBoolean("quiet",false),runtime::selectPresenceInitiative);
             final JSONArray capturedMatches=matches;
             final String issue=error;
             final boolean memoryFailed=!issue.isEmpty()||(matches==null&&captured.optJSONArray("memory")==null);
@@ -1799,6 +1799,11 @@ public final class ControlCognitionActivity extends Activity {
         try{
             JSONObject task=state.getJSONArray("tasks").getJSONObject(proposal.index());
             prefs.edit().putString("initiative_reviewed",proposal.reviewed(initiativeReviewed(prefs)).toString()).apply();
+            // Explicit observed owner choice only. It influences future
+            // presentation preferences in the same revocable native store.
+            try{reads.execute(()->{try{runtime.recordInitiativeFeedback(proposal,open);}catch(Exception unavailable){/* no unverified preference is retained */}});}
+            catch(java.util.concurrent.RejectedExecutionException destroyed){}
+
             initiative=null;renderBody();
             if(open)showResult(proposal.title(),task.getJSONObject("result"),new WorkEvidence(proposal.index()).withInitiative(proposal),workResultPreview(task.optString("operation"),task,50000));
             refresh();
@@ -1870,7 +1875,7 @@ public final class ControlCognitionActivity extends Activity {
     private ControlParallelObjectivePanel parallelObjectivePanel;
     private void parallelObjective(){if(parallelObjectivePanel==null)parallelObjectivePanel=new ControlParallelObjectivePanel(this,reads,()->alive&&started,this::showNotice,runtime);parallelObjectivePanel.open(memoryProject);}
     private ControlArtifactLabPanel artifactLabPanel;
-    private void artifactLab(){if(artifactLabPanel==null)artifactLabPanel=new ControlArtifactLabPanel(this,reads,()->alive&&started,this::showNotice,runtime);artifactLabPanel.open();}
+    private void artifactLab(){if(artifactLabPanel==null)artifactLabPanel=new ControlArtifactLabPanel(this,reads,()->alive&&started,this::showNotice,runtime);artifactLabPanel.open(memoryProject);}
     private ControlPublicResearchPanel publicResearchPanel;
     private void publicResearch(){if(publicResearchPanel==null)publicResearchPanel=new ControlPublicResearchPanel(this,reads,()->alive&&started,this::showNotice,runtime);publicResearchPanel.open(memoryProject);}
     private void newWork(){
@@ -2985,6 +2990,10 @@ public final class ControlCognitionActivity extends Activity {
             "asterion.control.native-constrained-scheduler/1".equals(result.opt("schema"))&&"native-constrained-scheduler-source-proposed".equals(result.opt("state"))){
             if(!Boolean.TRUE.equals(result.opt("complete"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))return null;
             return result.optJSONArray("generatedFiles");
+        }
+        if("asterion.control.local-visual-document/1".equals(result.opt("schema"))&&"native-visual-document-source-created".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("actualDocumentSourceCreated"))&&Boolean.FALSE.equals(result.opt("actualVisualRenderedInThisRequest"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
+            JSONArray files=result.optJSONArray("generatedFiles");JSONObject file=files==null||files.length()!=1?null:files.optJSONObject(0);
+            return file!=null&&"visual.html".equals(file.optString("path"))&&"text/html".equals(file.optString("mime"))?files:null;
         }
         if("asterion.control.source-evidence-document/1".equals(result.opt("schema"))&&"native-document-created".equals(result.opt("state"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
             JSONArray artifacts=result.optJSONArray("generatedArtifacts"),files=new JSONArray();if(artifacts==null)return null;

@@ -1,0 +1,99 @@
+//! Produce a closed local document from an explicitly supplied visual brief
+//! and original records; evaluation of its visual result only happens on a
+//! real, local rendering surface. No path, network or host effects are granted.
+use serde_json::{json,Value};
+use std::sync::atomic::{AtomicBool,Ordering};
+use super::{digest,resident_bytes};
+const PAGE:&str=include_str!("visual_page.html");
+const SCRIPT:&str=concat!(include_str!("visual_meaning.js"),"\n",include_str!("visual_scene.js"),"\n",include_str!("visual_relations.js"),"\n",include_str!("visual_feedback.js"),"\n",include_str!("visual_art.js"),"\n",include_str!("visual_page.js"));
+const STATIC_HASH:&str="GOn1J5RCTyuahLwW2seLIeqTAaDrWtu3gKDRXr/pp1Y=";
+fn bounded_text(v:&Value,max:usize)->bool{v.as_str().is_some_and(|s|s.len()<=max&&!s.contains('\0'))}
+fn safe_number(v:&Value)->bool{v.as_f64().is_some_and(|x|x.is_finite()&&x.abs()<=9_007_199_254_740_991.0)}
+fn err(s:&str)->String{format!("E_INPUT: visual document: {s}")}
+fn validate(s:&Value)->Result<(&'static str,usize),String>{
+ let obj=s.as_object().ok_or_else(||err("expected original records, relationships or an abstract art brief"))?;
+ for (k,v) in obj{match k.as_str(){
+ "title"|"caption"=>if !bounded_text(v,360){return Err(err("bounded title and caption required"));},
+ "unit"=>if !bounded_text(v,80){return Err(err("bounded original measurement unit required"));},
+ "kind"|"rows"|"edges"|"nodes"=>{},_=>return Err(err("unrecognized source field; executable author content is not admitted"))
+ }}
+ if s["kind"]=="abstract-illustration"{
+  if obj.contains_key("rows")||obj.contains_key("nodes")||obj.contains_key("edges"){return Err(err("art and quantitative source must be requested separately"));}
+  return Ok(("abstract",1))
+ }
+ if !s["kind"].is_null(){return Err(err("unknown visual source type"));}
+ if let Some(rows)=s["rows"].as_array(){
+  if rows.is_empty()||rows.len()>600||obj.contains_key("nodes")||obj.contains_key("edges"){return Err(err("provide one bounded original record set"));}
+  let first=rows[0].as_object().filter(|o|!o.is_empty()&&o.len()<=24).ok_or_else(||err("1–24 fields required"))?;
+  if first.keys().any(|k|k.is_empty()||k.len()>100){return Err(err("bounded nonempty field names required"));}
+  for row in rows{let r=row.as_object().filter(|o|o.len()==first.len()).ok_or_else(||err("consistent original record fields required"))?;for(k,v)in r{
+   if !first.contains_key(k)||!(bounded_text(v,360)||safe_number(v)||v.is_boolean()||v.is_null()){return Err(err("every record needs the same scalar fields with safely representable numbers"));}}}
+  Ok(("records",rows.len()*first.len()))
+ }else{
+  let nodes=s["nodes"].as_array().filter(|n|!n.is_empty()&&n.len()<=36).ok_or_else(||err("expected 1–36 source nodes"))?;
+  let edges=s["edges"].as_array().filter(|n|n.len()<=100).ok_or_else(||err("expected bounded original directed edges"))?;
+  let mut ids=std::collections::BTreeSet::new();for n in nodes{
+   let id=n["id"].as_str().filter(|id|!id.is_empty()&&id.len()<=120).ok_or_else(||err("source node ID absent"))?;
+   if !bounded_text(&n["label"],160)||n["label"]==""||!ids.insert(id){return Err(err("source nodes need unique IDs and readable labels"));}
+  }let mut seen=std::collections::BTreeSet::new();for e in edges{
+   let a=e["from"].as_str().ok_or_else(||err("source edge needs origin"))?;let b=e["to"].as_str().ok_or_else(||err("source edge needs destination"))?;
+   if !ids.contains(a)||!ids.contains(b)||!seen.insert((a,b)){return Err(err("unresolved or duplicated source relationship"));}
+  }Ok(("relationships",nodes.len()*2+edges.len()*2))
+ }
+}
+fn script_data(s:&str)->String{let mut o=String::with_capacity(s.len());for ch in s.chars(){match ch{'<'=>o.push_str("\\u003c"),'>'=>o.push_str("\\u003e"),'&'=>o.push_str("\\u0026"),'\u{2028}'=>o.push_str("\\u2028"),'\u{2029}'=>o.push_str("\\u2029"),_=>o.push(ch)}}o}
+pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: visual document".into());}
+ let brief=q["objective"].as_str().filter(|s|!s.trim().is_empty()&&s.len()<=4096).ok_or_else(||err("bounded original visual objective required"))?;
+ let root=q["sourceRoot"].as_str().filter(|s|!s.is_empty()&&s.len()<=512).ok_or_else(||err("original source root absent"))?;
+ let source=&q["source"];let source_mem=resident_bytes(source)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+ if source_mem>6<<20||source_mem.saturating_mul(8).saturating_add(((SCRIPT.len()+PAGE.len())*10)as u64)>memory{
+  return Err("E_RESOURCE: visual source and closed document do not fit memory grant".into());}
+ let (kind,cells)=validate(source)?;if kind=="abstract"&&!brief.to_ascii_lowercase().split(|c:char|!c.is_alphabetic()).any(|w|matches!(w,"abstract"|"nonfigurative"|"nonrepresentational")){return Err(err("only explicitly abstract original illustration is currently established"));}
+ let input=json!({"brief":brief,"source":source});let serialized=serde_json::to_string(&input).map_err(|e|e.to_string())?;
+ if serialized.len()>196_608{return Err("E_RESOURCE: bounded inline visual source exceeded".into());}
+ let bytes=(PAGE.len()+SCRIPT.len()+serialized.len()*6+128)as u64;
+ let work=128+bytes.div_ceil(32)+(cells as u64)*4;let primitive=bytes.saturating_mul(12);
+ if work>q["grant"]["work"].as_u64().unwrap_or(20000)||primitive>q["grant"]["primitiveWork"].as_u64().unwrap_or(1_000_000){
+  return Ok(json!({"state":"suspended","blocker":{"kind":"primitive-grant","requestedWorkspaceWork":work,"requestedPrimitiveWork":primitive},"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
+ // Split trusted framing before appending untrusted data; recursively replacing
+ // token literals after inserting source data would allow a placeholder collision.
+ let (head,rest)=PAGE.split_once("@@DATA@@").ok_or("E_FORMAT: original source slot")?;let (mid,tail)=rest.split_once("@@SCRIPT@@").ok_or("E_FORMAT: local static script slot")?;
+ let mut html=String::with_capacity(bytes as usize);html.push_str(&head.replace("@@HASH@@",STATIC_HASH));html.push_str(&script_data(&serialized));html.push_str(mid);html.push_str(SCRIPT);html.push_str(tail);
+ if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: visual document".into());}
+ let sha=asterion_store::persistence::hash(html.as_bytes());let origin=digest("control.visual.original-brief-and-source",&input)?;
+ Ok(json!({"schema":"asterion.control.local-visual-document/1","state":"native-visual-document-source-created","sourceRoot":root,"originalObjective":brief,"originalInputDigest":origin,"sourceKind":kind,"sourceCells":cells,"complete":true,
+ "generatedFiles":[{"path":"visual.html","mime":"text/html","source":html,"sha256":sha}],"workspaceWorkCharged":work,"primitiveWorkAdmission":primitive,
+ "actualDocumentSourceCreated":true,"renderOnExplicitLocalOpen":true,"actualVisualRenderedInThisRequest":false,"userFacingProfessionalQualityEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"originalSnapshotModified":false}))
+}
+fn visual_words(text:&str)->Vec<String>{text.to_ascii_lowercase().split(|c:char|!c.is_alphabetic()).filter(|s|!s.is_empty()).map(str::to_owned).collect()}
+fn cell(text:&str)->Value{
+ // Leading zero identifiers are not measured quantities; dates, booleans,
+ // null and missing observations are not guessed to be measurements.
+ let t=text.trim();if !t.is_empty(){if let Ok(n)=serde_json::from_str::<Value>(t){if n.is_number()&&safe_number(&n){return n}}}Value::String(t.to_owned())
+}
+fn table(text:&str)->Result<Option<Value>,String>{let lines=text.lines().map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>();if lines.len()<2{return Ok(None);}
+ let sep=if lines[0].contains('|'){'|'}else if lines[0].contains('\t'){'\t'}else if lines[0].contains(','){','}else{return Ok(None);};
+ fn split(line:&str,sep:char)->Result<Vec<String>,String>{let line=if sep=='|'{line.trim_matches('|')}else{line};let mut a=vec![];let mut s=String::new();let mut quoted=false;let mut closed=false;let mut it=line.chars().peekable();
+  while let Some(c)=it.next(){if quoted{if c=='"'{if it.peek()==Some(&'"'){s.push('"');it.next();}else{quoted=false;closed=true;}}else{s.push(c);}continue;}
+   if c==sep{a.push(s.trim().to_owned());s.clear();closed=false;}else if c=='"'&&s.trim().is_empty()&&!closed{quoted=true;s.clear();}else if (closed&&!c.is_whitespace())||c=='"'{return Err(err("ambiguous quoted table cell"));}else{s.push(c);}}
+  if quoted{return Err(err("a quoted table field must end on the same line"));}a.push(s.trim().to_owned());Ok(a)}
+ let cols=split(lines[0],sep)?;if cols.len()<2||cols.len()>24||cols.iter().any(|c|c.is_empty())||cols.iter().collect::<std::collections::BTreeSet<_>>().len()!=cols.len(){return Err(err("distinct nonempty table header cells required"));}
+ let mut records=vec![];for (i,line)in lines.iter().skip(1).enumerate(){let v=split(line,sep)?;if i==0&&sep=='|'&&v.len()==cols.len()&&v.iter().all(|c|{let s=c.trim_matches(':');s.len()>=3&&s.bytes().all(|b|b==b'-')}){continue;}
+  if v.len()!=cols.len(){return Err(err("mismatched columns in original table"));}records.push(Value::Object(cols.iter().zip(v.iter()).map(|(k,v)|(k.clone(),cell(v))).collect()));}
+ Ok(Some(json!({"rows":records})))
+}
+/// Explicit owner imperative plus actual inline data, or an explicitly
+/// abstract brief. Does not read arbitrary attachments, paths, or websites.
+pub(crate) fn from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
+ if text.len()>220_000{return Ok(None);}
+ let stripped=text.trim();let at=stripped.char_indices().find(|(_,c)|matches!(c,'['|'{'|'\n')).map(|(i,_)|i).unwrap_or(stripped.len());let brief=stripped[..at].trim().trim_end_matches(':').trim();
+ if brief.is_empty()||brief.len()>4096{return Ok(None);}let words=visual_words(brief);let mut iter=words.iter().map(String::as_str).peekable();if iter.peek()==Some(&"please"){iter.next();}if iter.peek()==Some(&"can")||iter.peek()==Some(&"could"){iter.next();if iter.next()!=Some("you"){return Ok(None);}}if iter.peek()==Some(&"please"){iter.next();}
+ if !iter.next().is_some_and(|v|matches!(v,"make"|"draw"|"compose"|"illustrate"|"visualize"|"visualise"|"render"|"design"|"plot"|"create"|"chart")){return Ok(None);}
+ let has=|ws:&[&str]|words.iter().any(|w|ws.contains(&w.as_str()));if !has(&["chart","graph","diagram","figure","illustration","poster","visual","art","artwork","cover","visualize","visualise","plot"]){return Ok(None);}
+ let source=stripped[at..].trim();if source.is_empty()&&has(&["abstract","nonfigurative","nonrepresentational"]){let mut source=json!({"kind":"abstract-illustration"});
+  if let Some(i)=brief.to_ascii_lowercase().find("titled \"").or_else(||brief.to_ascii_lowercase().find("called \"")){if let Some((_,tail))=brief[i..].split_once('"'){if let Some((t,_))=tail.split_once('"'){if !t.is_empty(){source["title"]=json!(t);}}}}
+  return Ok(Some((brief.to_owned(),source)));}
+ let data=if source.starts_with('{')||source.starts_with('['){let v:Value=serde_json::from_str(source).map_err(|_|err("the inline source JSON was incomplete"))?;Some(if v.is_array(){json!({"rows":v})}else{v})}else{table(source)?};
+ Ok(data.map(|source|(brief.to_owned(),source)))
+}

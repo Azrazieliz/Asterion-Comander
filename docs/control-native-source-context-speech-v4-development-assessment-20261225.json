@@ -1,0 +1,72 @@
+{
+  "schema": "asterion.control.native-original-source-context-speech-development-assessment/1",
+  "originalHumanFitRows": 1438,
+  "actualFitPasses": 2,
+  "actualSourceVisits": 2876,
+  "nativeUpdates": 720,
+  "actualCleanSourceRevision": "d24dad814e6a0f5e1ea33511ce2ebead576deed1",
+  "exactCleanHostBuildReceiptSha256": "ad07173e64999d843b3b647e1df708bc23f6dbb1bfb3388b8c7918464179fbd4",
+  "calibrationReceiptSha256": "a54becf0bc2156cc00da3ef1071f6ab84757ca6f1d177d51379cc76fceed7a70",
+  "calibration": {
+    "activationAuthorized": false,
+    "artifactSha256": "5f447c6346e92146cd804f57fd78ca54e8e97c9690a7e52bfe4e38eece852ee8",
+    "baseManifestSha256": "9c91bb2be2eb1108255b098c11c65e7e6b04574a763982a4939bf148b46970b7",
+    "completePartition": true,
+    "evaluationPolicySha256": "63788c466f1b14a3b82334c945dd1602d847b66d4969d35896e15a9d0ac587ab",
+    "fitPlanSha256": "e0d1012dbc2ec311d02f38cdede59ddb2965f2340d83a0d7fc8a1de0505744ef",
+    "independentlyQualified": false,
+    "measurements": {
+      "abstentionRate": 0.55,
+      "abstentions": 22,
+      "characterErrorRate": 0.8394088669950739,
+      "characterErrors": 3408,
+      "nativeInferenceWallNanos": "6923103072",
+      "rawCharacterErrorRate": 0.6226600985221675,
+      "rawCharacterErrors": 2528,
+      "rawWordErrorRate": 1.0115089514066495,
+      "rawWordErrors": 791,
+      "referenceCharacters": 4060,
+      "referenceWords": 782,
+      "utterances": 40,
+      "wordErrorRate": 1.0115089514066495,
+      "wordErrors": 791
+    },
+    "nativeInputsSha256": "2089c870eabe94da060d30f531d390fcc72dc3e2e83446c16e7ffd864cacfda1",
+    "purpose": "calibration",
+    "recognitionAcquired": false,
+    "runSha256": "d540e3880e34b457f1c62177fd12b9961de34fe945bcfa460196665626e10867",
+    "schema": "asterion.control.temporal-score-report/1",
+    "scoreManifestSha256": "54e2482a57fc3249ecd7b97caba09ebcea5a6b010e8673f64416304dfded945d"
+  },
+  "originalFitClockReceiptSha256": "5046810f83464eb8d27ed9e0638a27517080cd0e076ff38d5d6b0d42c1a76a2c",
+  "clock": {
+    "actualChunkInvariant": true,
+    "actualFittedUpdates": 64,
+    "actualNativeFitCheckpointSha256": "99230a972e271187e6c89e51f032bc1f1877548c3eecd19db809546596d294ab",
+    "actualNativeModelInferenceSha256": "32d431959639ca0b73f24b74a799931f9dbcba10f169f3253ba823259be40a27",
+    "actualObservedScoreFrames": 99,
+    "actualOriginalHumanRecordingSha256": "cce9f81da3f5db8890cea6326fe54bcfaa5835c104634fbb1763548e05e06437",
+    "actualSourceSamples": 31440,
+    "externalModel": false,
+    "fitPlanSha256": "e0d1012dbc2ec311d02f38cdede59ddb2965f2340d83a0d7fc8a1de0505744ef",
+    "heldEvaluationOpened": false,
+    "nativeSourceClockBounded": true,
+    "originalContextContract": {
+      "endpointPolicy": "replay all and only observed output frames after final input, with explicit missing context masks",
+      "futureHops": 2,
+      "inputDimensions": 500,
+      "maximumObservedLookaheadSamples": 640,
+      "missingContext": "zero computation plus explicit observed=false mask; never source silence or new time",
+      "pastHops": 2,
+      "streamClock": "real original frame extents retained"
+    },
+    "recognitionAcquired": false,
+    "transportChunks": [
+      71,
+      2048,
+      31440
+    ]
+  },
+  "previousV2RawCER": 0.5906,
+  "comparison": "V4 raw CER degraded, raw WER marginally changed; no acceptance or activation. Native live source clock and context are chunk-invariant on checked original record. Subsequent architecture uses phonetic models rather than tuning the same CTC candidate."
+}

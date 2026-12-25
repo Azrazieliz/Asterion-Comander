@@ -1,0 +1,50 @@
+{
+  "scope": "Post-B23 exact forward native and production Android host project store in independent JVM processes, B23 full native importer+evaluator; no physical Android, release, source publication, or production activation.",
+  "developerImplemented": "Native domain abstraction, law acquisition/persistence and abduction engine, source quarantine, Android routing and independent tests.",
+  "nativeIndependentlyDerived": "Distinct semantic families from executable working Rust source in separate repositories. Selected two implementation laws and argument bindings from outer public contracts, synthesized and composed previously absent private Rust bodies, generated a distinguishing public input under ambiguity. No target programs or private expected labels supplied.",
+  "evidence": {
+    "fullIntegratedKernel": false,
+    "focusedExactNativeJointInferenceAndActualPinnedUpstream": true,
+    "unimplementedPrivateFunctions": 2,
+    "ownerSpecifiedTargetSymbols": false,
+    "admittedDirectPrivateTests": 0,
+    "actualGlobalAssignmentsFrozenBeforePublicEvidence": 64,
+    "actualPublicExamplesInOneExistingWorkflowTest": 4,
+    "remainingAssignmentsAfterEachPublicObservation": [
+      16,
+      4,
+      2,
+      1
+    ],
+    "actualOriginalCallerExecutionsWithOpaqueInterfaceOutcomes": 12,
+    "actualFinalCombinedNativeSourceReplays": 4,
+    "actualExternalBaselineTestFailedAndRevisedExistingTestPassed": true,
+    "compiledRepairedWholeRustCrate": true,
+    "unmodifiedPublicWorkflowSource": true,
+    "actualIndependentWholeWorkflowEvaluations": 3792,
+    "ambiguousCaseDiscoversDiscriminatingPublicInputNotPrivateImplementationLabels": true,
+    "conflictingObservableRequirementsRefused": true,
+    "sourceRollbackExact": true,
+    "notGeneralIntentProof": true,
+    "publicationOrActivation": false
+  },
+  "hostDurability": {
+    "actualFreshJvmProcesses": 5,
+    "actualProductionHostProjectEncryptedStore": true,
+    "exactNativeDriverSha256": "9925a091f1460935fb1cb5db0faa80ceb8fa3e8670a0191a0be1b4c99c30518a",
+    "actualIndependentWorkingOriginalSourceRepositories": 2,
+    "actualRetainedSemanticFamilies": 2,
+    "rawDonorSnapshotsOrSourceSentToEitherFreshRepair": false,
+    "originalDonorReviewRevocationInvalidatedFreshAndInFlightUse": true,
+    "unrelatedProjectRawStateInjectionAndTargetBytesRejected": true,
+    "directPrivateContractsAndPublicWorkflowOnlyContractsReconstructedSameCandidateBytesAsIndependentlyCompiledReferenceRuns": true,
+    "standingHeadChangedByEitherRepair": false,
+    "publicationOrActivation": false,
+    "physicalDevice": false,
+    "generalRepairEstablished": false
+  },
+  "limitations": [
+    "Typed bounded role families: scalar order/equality and Boolean logic, supported direct Rust caller projections and strict original assertion syntax. Sparse evidence does not establish unconstrained target intent.",
+    "This focused proof is not an integrated Build 23/24 or device execution. Neither donor projects nor the repaired applications were published or activated."
+  ]
+}

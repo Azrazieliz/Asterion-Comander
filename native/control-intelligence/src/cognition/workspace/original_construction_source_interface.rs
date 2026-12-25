@@ -2,6 +2,7 @@
 //! workspace. Construction observes original pure code; no host publication,
 //! arbitrary engineering operation, device install or external effect here.
 use super::*;
+#[path="original_construction_source_revision.rs"]mod revision;
 const MARKER:&str="asterion.control.chat-retained-source-interface/1";
 fn select(text:&str)->Option<(String,bool)>{
  let lower=text.trim().to_ascii_lowercase();let(_,pos)=[" when "," once "," until "," goal:"," goal is "].iter().filter_map(|m|lower.find(m).map(|p|(*m,p))).min_by_key(|(_,p)|*p)?;
@@ -45,6 +46,7 @@ fn source(b:&Value)->Result<Value,String>{
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !s.objective_analysis_authorized||cancel.load(Ordering::Acquire){return Ok(false);}
+ if revision::begin(s,grant,cancel)?{return Ok(true);}
  let Some((reference,example))=select(&s.text)else{return Ok(false)};
  let Some(prior)=checked(s,&reference)?else{return Ok(false);};let project=source(prior)?;let pin=digest("control.chat.interface.original-source-selection",&project)?;
  let mem=grant["memoryBytes"].as_u64().unwrap_or(64<<20).min(256<<20);
@@ -53,6 +55,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  s.answers=json!({"status":"source-interface-construction-pending","publicationAuthorized":false,"externalEffectsAuthorized":false});s.phase="original-native-program-execution".into();s.blocker=Value::Null;s.responses.clear();s.response_meanings.clear();s.response_index=0;Ok(true)
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if revision::advance(s,grant,cancel)?{return Ok(true);}
  let Some(pending)=s.pending.as_ref().filter(|p|p["schema"]==MARKER)else{return Ok(false)};
  if !s.objective_analysis_authorized||pending["utteranceSource"]!=s.source||s.meaning["act"]!="construct-retained-source-interface"{return Err("E_PERMISSION: original interface objective authority changed".into());}
  let reference=pending["reference"].as_str().ok_or("E_EVIDENCE: original project reference missing")?;

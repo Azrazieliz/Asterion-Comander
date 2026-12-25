@@ -1,0 +1,47 @@
+{
+  "schema": "asterion.control.fresh-native-original-contrastive-assessment/1",
+  "sealedPlanSha256": "7d578474b86db04c5c42881b4cbc3f616834962ab3621ff3df1db6b31684c34f",
+  "originalAcquisitionSha256": "73097c1f8808a5b03051d0a588914b3bca6bdd5908cdd6abfc1c2652449e23bd",
+  "actualIndependentOriginalPhotos": 240,
+  "acquisitionFailures": 0,
+  "before": {
+    "top1": 31,
+    "top5": 80,
+    "macroTop1": 0.12916666666666665,
+    "classes": 80
+  },
+  "learned": {
+    "top1": 52,
+    "top5": 126,
+    "macroTop1": 0.21666666666666665,
+    "classes": 80
+  },
+  "bothCandidateModelsFrozenBeforeNewSourceSelection": true,
+  "targetClassNotSentToInference": true,
+  "actualIndependentNumericalReferencePassed": true,
+  "knownTargetCropClassificationOnly": true,
+  "objectDetectionEstablished": false,
+  "sceneTruthEstablished": false,
+  "candidateActivated": false,
+  "externalModel": false,
+  "assessmentSha256": "9d1824c04e4b73f9e3d6a107bd162d851adbf559d4661972952c5e3d6a3dbde5",
+  "fittedCandidateManifestSha256": "e4de7e75726ac3b59c44add40d59e049245b7f62185085d2147b095e1b619f84",
+  "independentReferenceSha256": "fc9f406b11acd995be14d75b1967c80a64ced3d59293482fba73ba88eb26009c",
+  "evaluationKernelSha256": "05b0b579506c80a871ddebd575568b142a8f48e9f29440ad55506ed82af4339a",
+  "sourceMechanism": "Owned RGB native encoder with original-source supervised contrastive and class likelihood training. Two source-derived views per visit; no third-party pretrained weights.",
+  "fitOriginalImageCount": 6787,
+  "fitClasses": 80,
+  "actualDerivedVisits": 325776,
+  "actualEpochs": 24,
+  "acceptance": "No reliable scene/object-detection or owner acceptance; candidate is not the active model.",
+  "fittedCandidateManifestSummary": {
+    "schema": "asterion.control.owned-raw-visual-encoder/1",
+    "inputExtent": 48,
+    "packedSha256": "c40b7580f238a625a4f464e52a85c2c249cafc727dca3abad449087240c29b22",
+    "trainingEpochs": 24,
+    "sourceDerivedViews": true,
+    "trainingObjective": "source-original two-view class-supervised contrastive + smoothed class likelihood with folded normalization and training-only dropout",
+    "externalModel": false,
+    "heldOpened": false
+  }
+}

@@ -53,7 +53,7 @@ common=[rustc,"--edition=2021","-C","opt-level=2","-C","codegen-units=8","-C","d
 lib=out/"libcontrol_intelligence.rlib"
 subprocess.run([*common,"--crate-name","control_intelligence","--crate-type","rlib","-C","metadata=actual_acoustic_host_tools",str(native/"src/lib.rs"),"-o",str(lib)],cwd=native,env=env,check=True)
 artifacts={}
-for name in ["control-voice-prepare","control-voice-fit","control-voice-score","control-voice-calibrate"]:
+for name in ["control-voice-source-hmm"] if (native/"src/bin/control-voice-source-hmm.rs").is_file() else ["control-voice-prepare","control-voice-fit","control-voice-score","control-voice-calibrate"]:
  dest=out/name
  subprocess.run([*common,"--crate-name",name.replace("-","_"),"--crate-type","bin","--extern","control_intelligence="+str(lib),"-L","dependency="+str(out),str(native/"src/bin"/(name+".rs")),"-o",str(dest)],cwd=native,env=env,check=True)
  artifacts[name]={"sha256":sha(dest),"bytes":dest.stat().st_size}

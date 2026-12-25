@@ -1,0 +1,25 @@
+const CVRelations=(()=>{
+ const {create,text,line,base,header,lines,measure,pad}=CVScene;
+ function render(m,w,mode,correct){const st=m.style,h=header(m,w,correct),vertical=mode==='vertical-flow',ranks=[...new Set(m.group)].sort((a,b)=>a-b),groups=ranks.map(r=>m.nodes.map((n,i)=>i).filter(i=>m.group[i]===r));const indx=new Map();groups.forEach(g=>g.forEach((v,i)=>indx.set(v,i)));
+ // Barycentric sweeps reorder within ranks but never modify an original edge.
+ for(let turn=0;turn<4;turn++)for(const g of turn%2===0?groups:[...groups].reverse()){const bary=n=>{const nei=m.edges.filter(e=>turn%2===0?e.b===n:e.a===n).map(e=>indx.get(turn%2===0?e.a:e.b));return nei.length?nei.reduce((s,n)=>s+n,0)/nei.length:indx.get(n);};g.sort((a,b)=>bary(a)-bary(b)||a-b);g.forEach((v,i)=>indx.set(v,i));}
+ const gap=vertical?49:29,inner=w-2*pad-12;const maxCols=Math.max(1,Math.floor((inner+16)/146)),nwidth=vertical?Math.min(210,(inner-16*(Math.min(maxCols,Math.max(...groups.map(a=>a.length)))-1))/Math.min(maxCols,Math.max(...groups.map(a=>a.length)))):(inner-(ranks.length-1)*gap)/ranks.length;
+ const boxes=[],top=h.h+29;let y=top;for(const ids of groups){const cols=vertical?Math.min(maxCols,ids.length):1,slot=(inner-16*(cols-1))/cols;let rowYs=[vertical?y:top];let maxH=0;
+  ids.forEach((i,j)=>{const r=Math.floor(j/cols),col=j%cols;if(rowYs[r]==null){rowYs[r]=rowYs[r-1]+maxH+(vertical?15:21);maxH=0;}const n=m.nodes[i],ll=lines(n.label,Math.max(28,nwidth-26),13,st.font,i===m.focus?700:500,correct);const bh=18*ll.length+26;maxH=Math.max(maxH,bh);const x=vertical?pad+(slot-nwidth)/2+col*(slot+16):pad+m.group[i]*(nwidth+gap);boxes[i]={x,y:rowYs[r],w:nwidth,h:bh,ls:ll};});
+  const end=rowYs.at(-1)+maxH;if(vertical)y=end+gap;}
+ const height=Math.max(...boxes.map(b=>b.y+b.h))+49,s=base(m,w,height,h);text(s,pad,h.h+9,'Arrows follow the direction stated in the source.',{size:11,color:st.muted,role:'encoding'});
+ const defs=create('defs',{},s),mark=create('marker',{id:'head',orient:'auto',markerWidth:7,markerHeight:7,refX:6,refY:3.5,markerUnits:'userSpaceOnUse'},defs);create('path',{d:'M0 0 L6 3.5 L0 7',fill:'none',stroke:st.muted,'stroke-width':1.4},mark);
+ const done=[];function cross(a,b,c,d){const t=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);return t(a,b,c)*t(a,b,d)<0&&t(c,d,a)*t(c,d,b)<0;}
+ function hits(p,q,r){if(p[0]===q[0])return p[0]>r.x-2&&p[0]<r.x+r.w+2&&Math.max(p[1],q[1])>r.y-2&&Math.min(p[1],q[1])<r.y+r.h+2;return p[1]>r.y-2&&p[1]<r.y+r.h+2&&Math.max(p[0],q[0])>r.x-2&&Math.min(p[0],q[0])<r.x+r.w+2;}
+ let intersections=0,overlaps=0;for(let i=0;i<m.edges.length;i++){const e=m.edges[i],a=boxes[e.a],b=boxes[e.b],peer=m.group[e.a]===m.group[e.b],forward=!peer;
+  const start=vertical&&forward?[a.x+a.w/2,a.y+a.h+1]:[a.x+a.w+1,a.y+a.h/2];const end=vertical&&forward?[b.x+b.w/2,b.y-2]:peer?[b.x+b.w+2,b.y+b.h*.7]:[b.x-2,b.y+b.h/2];const A=vertical&&forward?[start[0],start[1]+6]:[start[0]+7,start[1]],B=vertical&&forward?[end[0],end[1]-6]:peer?[end[0]+7,end[1]]:[end[0]-7,end[1]];
+  const options=[];const add=(middle)=>{const pp=[start,A,...middle,B,end].filter((v,j,arr)=>j===0||v[0]!==arr[j-1][0]||v[1]!==arr[j-1][1]);let hs=0,cr=0,len=0;for(let k=1;k<pp.length;k++){const p=pp[k-1],q=pp[k];len+=Math.abs(p[0]-q[0])+Math.abs(p[1]-q[1]);for(let z=0;z<boxes.length;z++)if(z!==e.a&&z!==e.b&&hits(p,q,boxes[z]))hs++;for(const old of done)for(let l=1;l<old.length;l++)if(cross(p,q,old[l-1],old[l]))cr++;}options.push({pp,hs,cr,cost:hs*20000+cr*24+len+pp.length*3});};
+  for(const x of [(A[0]+B[0])/2,pad-11,w-pad+10,...boxes.flatMap(v=>[v.x-8,v.x+v.w+8])])if(x>=4&&x<=w-4)add([[x,A[1]],[x,B[1]]]);
+  for(const y of [(A[1]+B[1])/2,top-12,height-36,...boxes.flatMap(v=>[v.y-8,v.y+v.h+8])])if(y>=top-12&&y<=height-31)add([[A[0],y],[B[0],y]]);
+  const winner=options.sort((a,b)=>a.cost-b.cost)[0];intersections+=winner.cr;overlaps+=winner.hs;done.push(winner.pp);
+  const el=create('polyline',{points:winner.pp.map(v=>v.join(',')).join(' '),fill:'none',stroke:st.muted,'stroke-width':1.2,'stroke-linecap':'round','stroke-linejoin':'round','marker-end':'url(#head)','data-edge':i,'data-from':e.from,'data-to':e.to},s);create('title',{},el,m.nodes[e.a].label+' → '+m.nodes[e.b].label);}
+ boxes.forEach((b,i)=>{const n=m.nodes[i],focus=i===m.focus,group=create('g',{'data-node':n.id,tabindex:0,role:'img','aria-label':n.label},s);create('rect',{x:b.x,y:b.y,width:b.w,height:b.h,rx:focus?7:4,stroke:focus?st.accent:st.muted,fill:st.paper,'stroke-width':focus?2:1},group);create('line',{x1:b.x+7,x2:b.x+7,y1:b.y+10,y2:b.y+b.h-10,stroke:focus?st.accent:st.colors[m.group[i]%st.colors.length],'stroke-width':3,'data-probe':1,'data-x':b.x+7,'data-y':b.y+b.h/2},group);text(group,b.x+15,b.y+22,b.ls,{size:13,weight:focus?700:500,color:st.ink,font:st.font,leading:18,role:'node-name'});});
+ text(s,pad,height-17,m.nodes.length+' source nodes · '+m.edges.length+' directed relationships.',{size:11,color:st.muted,role:'source-count'});s.dataset.routeCrossings=intersections;s.dataset.routeNodeHits=overlaps;s.dataset.minimumNodeWidth=nwidth;return s;
+ }
+ return {render};
+})();

@@ -1,0 +1,32 @@
+{
+  "actualFreshJVMCount": 2,
+  "productionProjectEncryptedStore": true,
+  "callerNamingFaultyFunctionsOrRepairStrategy": false,
+  "originalDonorSourceReplayedIntoRepair": false,
+  "actualReviewedGenericProjectRoute": "diagnose-executable-public-contracts",
+  "matchedEarlierIndependentlyCompiledPatchBytes": true,
+  "originalPublicFailuresReproduced": 3,
+  "correctedSourceFiles": 2,
+  "externalHostTestAutomaticInsideApp": false,
+  "phoneDevice": false,
+  "sourcePublishedOrActivated": false,
+  "fullIntegratedNativeKernel": true,
+  "exactKernelSha256": "ec1c56a704332e86dc9bd62a5e997a30d83db9bcaee3b77f72c887a1725a5072",
+  "exactFrozenProductionStoreAndAdmissionCode": true,
+  "originalWorkingSourceFunctionsInvestigated": 8,
+  "minimumNumberOfOriginalImplementationsChanged": 2,
+  "sourceCertificates": [
+    {
+      "path": "src/ports_1.rs",
+      "before": "9d6ba31772435f3dc2abdcab6b038119fea01d4ff63e015782d87f40e13d45be",
+      "after": "6c02c6284028181950aa56c64cc9b9890da56774ad5dce42e96ebfa21ba64e42"
+    },
+    {
+      "path": "src/ports_2.rs",
+      "before": "ca00c8231411f6e9b05b1b4392110534bba3d510d04549209b232bbb48dc99af",
+      "after": "ab4797affdd4ea024aec7d006ee40c4a9b46e37f7eb3d069570a2728d99d8291"
+    }
+  ],
+  "priorIndependentQualification": "control-native-executable-repository-diagnosis-focused-20261225.json",
+  "independentRustcSuiteRerunForThisGate": false
+}

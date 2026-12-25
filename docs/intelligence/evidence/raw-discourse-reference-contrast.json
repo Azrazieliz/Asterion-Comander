@@ -1,0 +1,66 @@
+[
+  {
+    "schema": "asterion.control.independent-native-raw-discourse-assessment/1",
+    "originalSourceSha256": "40854b004a1475412c8cdd0ba9536d77e4876467238d8e035718dd33bd29c1e3",
+    "sealedReferenceSelectionSha256": "071acf08dbb5a6f55fd034efa3214d1c7501b06aee0926906ceda172c9266c14",
+    "actualNativeGraphArchiveSha256": "f299f16640c7af31f392f69848fb6a05824b2e98bbbad200a2fa39b247aa8706",
+    "actualReplayBinarySha256": "db3c2f9ee26366b12cd3bd2e3b572bb5508745db2a8eb80de406e15b0f34ddfc",
+    "candidateWeightsSha256": "65522e0d03e73d79243fa6ec0aa7068a30dd77dd84f47fb8b411b357e6116b2f",
+    "optionalOriginalMorphologySha256": null,
+    "assessmentByOriginalStratum": {
+      "other-unseen-documents": {
+        "selectedOriginalReferences": 32,
+        "originalLinkedTargetInWindow": 25,
+        "notEnumeratedAsNativeReference": 32
+      },
+      "withheld-interview": {
+        "selectedOriginalReferences": 28,
+        "originalLinkedTargetInWindow": 26,
+        "notEnumeratedAsNativeReference": 28
+      }
+    },
+    "nativeGraphErrors": {},
+    "goldSyntaxOrCoreferenceProvidedToNativeModel": false,
+    "originalSentenceBoundariesAndSpeakerMetadataSupplied": true,
+    "productionActivation": false
+  },
+  {
+    "schema": "asterion.control.independent-native-raw-discourse-assessment/1",
+    "originalSourceSha256": "40854b004a1475412c8cdd0ba9536d77e4876467238d8e035718dd33bd29c1e3",
+    "sealedReferenceSelectionSha256": "071acf08dbb5a6f55fd034efa3214d1c7501b06aee0926906ceda172c9266c14",
+    "actualNativeGraphArchiveSha256": "f299f16640c7af31f392f69848fb6a05824b2e98bbbad200a2fa39b247aa8706",
+    "actualReplayBinarySha256": "95d60e62da9cb9a14f1cdeec497b26f0f84ee940b3c3295d3404419b5c3e8528",
+    "candidateWeightsSha256": "65522e0d03e73d79243fa6ec0aa7068a30dd77dd84f47fb8b411b357e6116b2f",
+    "optionalOriginalMorphologySha256": "0d853e2abf27e00ea5589892b09179762f0e9ca6a4f51dd744654fa3c8b5cdca",
+    "assessmentByOriginalStratum": {
+      "other-unseen-documents": {
+        "selectedOriginalReferences": 32,
+        "originalLinkedTargetInWindow": 25,
+        "referenceEnumeratedNatively": 30,
+        "originalSourceLinkWithinNativeOptions": 21,
+        "nearestNativeNominalMatchesOriginal": 1,
+        "nativeTopLinkMatchesOriginal": 6,
+        "nativeNoLinkWhereNoOriginalAntecedent": 6,
+        "selectivelyLinked": 0,
+        "exactAmongSelective": 0,
+        "notEnumeratedAsNativeReference": 2
+      },
+      "withheld-interview": {
+        "selectedOriginalReferences": 28,
+        "originalLinkedTargetInWindow": 26,
+        "referenceEnumeratedNatively": 26,
+        "originalSourceLinkWithinNativeOptions": 24,
+        "nearestNativeNominalMatchesOriginal": 6,
+        "nativeTopLinkMatchesOriginal": 15,
+        "nativeNoLinkWhereNoOriginalAntecedent": 2,
+        "selectivelyLinked": 1,
+        "exactAmongSelective": 1,
+        "notEnumeratedAsNativeReference": 2
+      }
+    },
+    "nativeGraphErrors": {},
+    "goldSyntaxOrCoreferenceProvidedToNativeModel": false,
+    "originalSentenceBoundariesAndSpeakerMetadataSupplied": true,
+    "productionActivation": false
+  }
+]

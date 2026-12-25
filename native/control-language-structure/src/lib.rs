@@ -379,3 +379,14 @@ pub mod jmdict_asset_lookup;
 pub mod question_information;
 pub mod question_frame_agreement;
 pub mod spoken_evidence_reader;
+
+pub mod parallel_argument_acquisition;
+pub mod parallel_argument_runtime;
+
+pub mod source_role_segmentation;
+
+pub mod discourse_antecedent_learning;
+
+pub mod discourse_antecedent_runtime;
+
+pub mod source_morphology_bridge;

@@ -17,6 +17,7 @@ impl VisitMut for Canonical<'_>{fn visit_expr_path_mut(&mut self,p:&mut syn::Exp
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn file<'a>(snapshot:&'a Value,path:&str)->Result<&'a str,String>{let mut rows=snapshot["files"].as_array().ok_or("E_SCOPE: original independently entered source units")?.iter().filter(|r|r["path"]==path);let row=rows.next().ok_or("E_SCOPE: original source root unit absent")?;let source=row["source"].as_str().ok_or("E_SCOPE: original exact source bytes")?;if rows.next().is_some()||row.get("sha256").is_some()&&row["sha256"]!=sha(source){return Err("E_INTEGRITY: original independently entered source unit changed".into());}Ok(source)}
 #[path="self_source_decision.rs"] pub(super) mod decision;
+#[path="self_source_stream_architecture.rs"]pub(super) mod stream;
 fn discover(snapshot:&Value,memory:u64,all_roots:bool,cancel:&AtomicBool)->Result<Vec<Vec<Site>>,String>{discover_min(snapshot,memory,all_roots,100,cancel)}
 fn discover_min(snapshot:&Value,memory:u64,all_roots:bool,min_body_bytes:usize,cancel:&AtomicBool)->Result<Vec<Vec<Site>>,String>{discover_kind(snapshot,memory,all_roots,min_body_bytes,false,cancel)}
 fn discover_kind(snapshot:&Value,memory:u64,all_roots:bool,min_body_bytes:usize,json_output:bool,cancel:&AtomicBool)->Result<Vec<Vec<Site>>,String>{

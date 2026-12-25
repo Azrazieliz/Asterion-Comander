@@ -3,8 +3,7 @@
 use super::*;
 use crate::cognition::{semantic,workspace};
 
-const KIND:&str="asterion.control.document-question/1";
-const DOMAIN:&str="control-document-question-checkpoint";
+use super::super::scoped_question::{KIND,DOMAIN};
 const FIELDS:&[&str]=&["sourceRoot","sourceRevision","sourceSha256","sourceText","language","model","question","questionLanguage","questionSource","time"];
 
 fn initial(q:&Value)->Result<Value,String>{
@@ -47,7 +46,7 @@ fn step(s:&mut Value,work:u64,memory:u64,cancel:&AtomicBool)->Result<u64,String>
             let mut r=json!({"model":s["document"]["model"],"text":s["question"],"grant":grant});
             if !s["questionLanguage"].is_null(){r["language"]=s["questionLanguage"].clone();}
             if !s["pending"].is_null(){r["checkpoint"]=s["pending"].clone();}
-            let out=parse(&r,cancel)?;s["interpretations"]=out["interpretations"].clone();
+            let retry=!s["retainedQuestionChart"].is_null();let mut out=if retry{s["retainedQuestionChart"].clone()}else{parse(&r,cancel)?};s["interpretations"]=out["interpretations"].clone();
             let interpretation=&out["interpretations"][0];
             if out["state"]=="suspended"{
                 s["pending"]=out["checkpoint"].clone();s["blocker"]=json!({"kind":out["suspension"],"policyBoundary":out["policyBoundary"]});
@@ -64,10 +63,12 @@ fn step(s:&mut Value,work:u64,memory:u64,cancel:&AtomicBool)->Result<u64,String>
                 match workspace::document_open_reading(question,source,&s["document"]["model"],Some(&s["knowledge"]),true,memory,cancel){
                     Ok(Some(reading))=>{s["meaning"]=reading["meaning"].clone();s["interpretations"]=json!([reading]);s["pending"]=Value::Null;s["phase"]=json!("reason");s["blocker"]=Value::Null;},
                     Ok(None)=>block(s,"unresolved-or-nonquery-meaning",&out),
-                    Err(error)if error.starts_with("E_RESOURCE")=>block(s,"source-structural-memory",&json!(error)),
+                    Err(error)if structural_memory_needed(&error).is_some()=>{s["retainedQuestionChart"]=out.clone();s["pending"]=Value::Null;s["blocker"]=json!({"kind":"memory","minimumMemoryBytes":structural_memory_needed(&error).unwrap(),"chartReceiptRetained":true,"detail":error,"scope":"shared original document question structural reader"});},
                     Err(error)=>return Err(error),
                 }
             }
+            if s["phase"]!="interpret"||s["blocker"]["kind"]!="memory"{s.as_object_mut().unwrap().remove("retainedQuestionChart");}
+            if retry{out["progress"]["grantWork"]=json!(if s["phase"]=="interpret"{0u64}else{1u64});}
             (out,"/progress/grantWork")
         },
         "reason"=>{
@@ -140,7 +141,7 @@ pub(in crate::cognition::language) fn execute(q:&Value,cancel:&AtomicBool)->Resu
     if s["schema"]!=KIND{return Err("E_DOCUMENT: cursor schema".into());}
     let before=digest(DOMAIN,&s)?;let retained=resident(&s)?;
     let used=if retained>=memory{s["blocker"]=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(1)});0}
-        else{step(&mut s,work,memory-retained,cancel)?};
+        else{let used=step(&mut s,work,memory-retained,cancel)?;if let Some(n)=s["blocker"]["minimumMemoryBytes"].as_u64(){s["blocker"]["minimumMemoryBytes"]=json!(n.saturating_add(retained));}used};
     s["work"]=json!(s["work"].as_u64().ok_or("E_DOCUMENT: work counter")?.checked_add(used).ok_or("E_RESOURCE: work counter overflow")?);
     let pin=digest(DOMAIN,&s)?;
     let done=s["phase"]=="done";let blocked=s["phase"]=="blocked";

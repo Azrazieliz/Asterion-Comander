@@ -5,6 +5,7 @@ use super::{discover_min,file,import,sha,Site};
 use super::super::{analysis,digest,nonempty,resident_bytes,source_symbolic_partition as symbolic,transfer_learning::Budget};
 use serde_json::{json,Value};use std::sync::atomic::{AtomicBool,Ordering};
 #[path="source_decision_synthesis.rs"]mod synthesis;
+#[path="source_role_laws.rs"]pub(in super::super) mod role_laws;
 #[path="source_output_recipes.rs"]mod recipes;
 #[path="source_callable_contract.rs"]mod calls;
 #[path="self_source_transducer.rs"]pub(in super::super) mod transducer;

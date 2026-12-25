@@ -1,0 +1,29 @@
+{
+  "scope": "Post-B23 exact forward native and B23 pinned importer only, not a full successor or Android execution.",
+  "change": "Factorized native project source abduction; development implemented exact integer sum-product and the source planner. Native independently selected all public and private roots, law assignments, argument mappings and synthesized 8 private bodies from public-only evidence.",
+  "qualification": {
+    "fullIntegratedKernel": false,
+    "focusedExactNativeInferenceAndPinnedB23SourceInterpreter": true,
+    "newSharedHelperSourceBodiesDiscoveredAndInvented": 8,
+    "originalMissingSourceModules": 4,
+    "publicConsumerModulesLinkedInOneOverlappingGraph": 7,
+    "externallySuppliedPrivateFunctionLabels": 0,
+    "unmaterializedInitialProgramAlternatives": 16777216,
+    "largestActuallyMaterializedLocalRows": 64,
+    "exactFactorEliminationStepsAcrossQueries": 280,
+    "originalWholeProjectTestsFailingBefore": 7,
+    "originalWholeProjectTestsPassingAfter": 7,
+    "actualIndependentWholeProjectProfiles": 3104,
+    "actualIndependentObservableWorkflowOutputs": 21728,
+    "publicCallerSourceChanged": false,
+    "publicationOrActivation": false,
+    "generalIntentProof": false
+  },
+  "independentAlgebraOracle": {
+    "arbitraryWeightedGraphs": 90,
+    "exactFullAndPartialMarginals": 360,
+    "bruteForceCompleteWorldAssignmentsEvaluated": 64880,
+    "insufficientTableGrantAndMalformedFactorRefused": true
+  },
+  "limitations": "Complete only within source-admitted finite role grammar and bounded local factor widths. Eight synthesized helper functions are role variants of two acquired families. No global domain-general programming claim."
+}

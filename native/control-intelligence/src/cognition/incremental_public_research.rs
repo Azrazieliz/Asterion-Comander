@@ -29,7 +29,7 @@ pub(crate) fn step(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  if index>source_count{return Err(scope_error());}if index<source_count{
   let original=v["sources"][index]["sourceRoot"].clone();let result=advance(&json!({"checkpoint":seal(v)?,"grant":q["grant"]}),cancel)?;if result["state"]!="suspended"{return Err("E_INTEGRITY: original acquisition skipped its progress checkpoint".into());}let mut child=result["checkpoint"]["body"].clone();
   if child["nextSource"]==index+1{let history=child["acquiredSourceHistory"].as_array_mut().ok_or("E_INTEGRITY: original acquisition history")?;if history.contains(&original){return Err("E_INTEGRITY: original source unexpectedly reread".into());}history.push(original);}
-  return Ok(bind("acquiring-original",Value::Null,seal(child)?,Value::Null,result["workThisGrant"].as_u64().unwrap_or(0)));
+  let mut out=bind("acquiring-original",Value::Null,seal(child)?,Value::Null,result["workThisGrant"].as_u64().unwrap_or(0));out["blocker"]=result["blocker"].clone();return Ok(out);
  }
  if base["state"]!="frontier-exhausted"{
   let work=q["grant"]["work"].as_u64().unwrap_or(10000);let retained=v["expectedNextUrl"].is_string();let gaps=if retained{v["lastMissingPremiseEvaluation"].clone()}else{research_missing_evidence::analyze(objective,v["proofLeaves"].as_array().ok_or("E_TYPE: acquired partial-join inputs")?,work,cancel)?};
@@ -40,7 +40,7 @@ pub(crate) fn step(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  }
  let history=v["acquiredSourceHistory"].clone();let last_gaps=v["lastMissingPremiseEvaluation"].clone();
  let final_result=advance(&json!({"checkpoint":seal(v)?,"grant":q["grant"]}),cancel)?;let used=final_result["workThisGrant"].as_u64().unwrap_or(0);
- if final_result["state"]=="suspended"{return Ok(bind("proving-across-originals",Value::Null,final_result["checkpoint"].clone(),Value::Null,used));}
+ if final_result["state"]=="suspended"{let mut out=bind("proving-across-originals",Value::Null,final_result["checkpoint"].clone(),Value::Null,used);out["blocker"]=final_result["blocker"].clone();return Ok(out);}
  if final_result["state"]!="completed"{return Err("E_EVIDENCE: original research proof did not settle".into());}
  let mut out=bind("completed",base,Value::Null,final_result,used);out["actualOriginalAcquisitionHistory"]=history;out["lastOriginalMissingPremiseEvaluation"]=last_gaps;Ok(out)
 }

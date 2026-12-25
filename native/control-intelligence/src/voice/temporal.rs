@@ -266,7 +266,7 @@ pub fn fit_label_symbols(spec:&Spec,transcript:&str)->Result<(String,Value),Stri
 pub fn fit_lexical_words(spec:&Spec,transcript:&str)->Vec<String>{
     if spec.encoder_profile.phonetic(){super::phonetic_units::words(transcript).collect()}else{vec![]}
 }
-fn features(pcm:&[i16])->Result<Vec<Vec<f64>>,String>{
+pub(super) fn features(pcm:&[i16])->Result<Vec<Vec<f64>>,String>{
     if pcm.is_empty()||pcm.len()>MAX_SAMPLES{return Err("E_CTC_INPUT: bounded nonempty utterance required".into());}
     let mut frontend=Frontend::new(0)?;
     let mut stream=PcmStream::new(InputConfig{maximum_chunk_samples:MAX_SAMPLES,..InputConfig::default()})?;

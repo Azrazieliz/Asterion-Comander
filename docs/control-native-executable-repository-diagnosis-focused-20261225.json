@@ -1,0 +1,89 @@
+{
+  "scope": "Post-B23 exact forward native and B23 pinned interpreter, not a fully integrated successor, release, genuine defect in owner software or Android run.",
+  "process": "Development added a general source graph, evidence acquisition, exact minimum-change solver, counterfactual query selection and independently authored product oracle. Control selected original public/internal symbols, evaluated original behavior, inferred competing repairs, generated its own public counterfactual, consumed the separately adjudicated answer, synthesized two changed Rust bodies and revalidated every original public contract.",
+  "qualification": {
+    "fullIntegratedKernel": false,
+    "focusedExactDiagnosisWithActualB23Importer": true,
+    "fullyImplementedOriginalComponentsInvestigated": 8,
+    "originalPublicConsumerModules": 7,
+    "independentlyAuthoredOriginalPublicExamples": 28,
+    "sparseOriginalExamplesLeftOneSemanticallyWrongButSmallestRepair": true,
+    "independentIncorrectVisibleSparseMinimumOutputs": 474,
+    "nativeDiscriminatingPublicQuestionAdjudicatedBySeparateOracle": true,
+    "additionalAdjudicatedPublicExampleCount": 1,
+    "actualBaselineFailedPublicObservations": 3,
+    "originalActualRustcTestsFailingBefore": 3,
+    "originalActualRustcTestsPassingAfter": 7,
+    "actualInferredMinimumDistinctChangedImplementations": 2,
+    "correctUnchangedSourceHelperImplementationsPreserved": 6,
+    "exhaustedLowerCostSubsets": [
+      {
+        "changedImplementations": 0,
+        "concreteSubsetsExamined": 1,
+        "distinctBehaviorallySupportedProgramsAtThisEditDistance": 0
+      },
+      {
+        "changedImplementations": 1,
+        "concreteSubsetsExamined": 8,
+        "distinctBehaviorallySupportedProgramsAtThisEditDistance": 0
+      },
+      {
+        "changedImplementations": 2,
+        "concreteSubsetsExamined": 28,
+        "distinctBehaviorallySupportedProgramsAtThisEditDistance": 1
+      }
+    ],
+    "wholeCrateIndependentProfiles": 3992,
+    "independentVisibleOutputsPerBuild": 27944,
+    "independentIncorrectVisibleBaselineOutputs": 860,
+    "independentIncorrectVisibleRevisedOutputs": 0,
+    "equallySmallDistinctRepairsWithPartialEvidenceNotApplied": 8,
+    "conflictingPublicContractsRefused": true,
+    "healthySourceLeftUnchanged": true,
+    "syntheticDefectiveRepoNotFieldDefect": true,
+    "sourceWrittenOrActivated": false
+  },
+  "actualIndependentlyAdjudicatedQuestion": {
+    "nativeQuestion": {
+      "actualInferredDiscriminatingInput": {
+        "both": true,
+        "e": false,
+        "k": -2,
+        "l": -2,
+        "o": false,
+        "v": false,
+        "x": 5,
+        "y": 5,
+        "z": false
+      },
+      "expectedResultNotAssertedByControl": true,
+      "possibleVisibleResultsAcrossAllRequirementsConsistentRepairs": [
+        {
+          "numberOfFittingPrograms": 1,
+          "prediction": {
+            "route": "external",
+            "state": "hold"
+          }
+        },
+        {
+          "numberOfFittingPrograms": 1,
+          "prediction": {
+            "route": "external",
+            "state": "ready"
+          }
+        }
+      ],
+      "publicConsumer": {
+        "language": "rust",
+        "path": "src/flow_2.rs",
+        "symbol": "inspect"
+      }
+    },
+    "actualIndependentExpectedPublicAnswer": {
+      "state": "hold",
+      "route": "external"
+    },
+    "origin": "separate high-level public acceptance oracle, not inferred hidden functions"
+  },
+  "limitations": "Completeness/minimality only within observed source, acquired threshold-free scalar-role laws and admitted call projections. Counterfactual answer came from independent product specification, not from Control guessing user intent."
+}

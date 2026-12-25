@@ -882,13 +882,16 @@ pub(super) fn offer_open_reference(s:&mut Interaction,mut detail:Value,memory:u6
  if let Some(offer)=contrastive_dialogue::offer(s,&detail,&json!({"memoryBytes":memory}),cancel)?{question=offer["question"].as_str().unwrap_or(&question).to_owned();contrastive_dialogue::put(&mut detail,&offer);roots.extend(contrastive_dialogue::roots(&detail).map(str::to_owned));}
  if !s.discourse.is_object(){s.discourse=json!({});}
  s.discourse["clarification"]=json!({"text":s.text,"source":s.source,"requestSource":s.source,"detail":detail,"namedReferences":{},"referenceSources":roots});
+ if s.answers["status"]=="conditional-on-unresolved-reference"{
+  if let Some(summary)=s.answers["conditionalSummary"].as_str(){question=format!("{summary}. {question}");}
+ }
  s.responses.push(json!({"state":"clarification","text":question}));reject(s,"reference-resolution",detail);Ok(())
 }
 pub(super) fn interpret(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     if !matches!(s.language.as_str(),"en"|"auto")||!original_discourse_retained(&s.model,&language::bootstrap_model(cancel)?,&s.text){return Ok(false);}
     if adaptation::instruction(s)?{return Ok(true);}
     if let Some(object)=s.discourse.as_object_mut(){object.remove("namedReferences");}
-    let semantic=if contrastive_dialogue::pending(s){let answer=contrastive_dialogue::answer(s,grant,cancel)?;if s.phase=="blocked"{return Ok(true);}if answer.is_none(){reject(s,"reference-resolution",json!({"detail":"The evidence behind that clarification changed. Please identify the one you mean by name."}));return Ok(true);}answer}else{None};
+    let semantic=if contrastive_dialogue::pending(s){let answer=contrastive_dialogue::answer(s,grant,cancel)?;if s.phase=="blocked"||s.phase=="reason"&&s.meaning["act"]=="source-reference-under-inquiry"{return Ok(true);}if answer.is_none(){reject(s,"reference-resolution",json!({"detail":"The evidence behind that clarification changed. Please identify the one you mean by name."}));return Ok(true);}answer}else{None};
     let resolving=clarification(s,semantic);
     let mut text=s.text.clone();
     // Choices belong only to the suspended request. Recheck every choice
@@ -937,6 +940,7 @@ pub(super) fn interpret(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Res
             experience(s,"semantic.discourse",1,Some(true),Value::Null);
         },
         Err(mut detail) if !detail.is_null()=>{
+            if text==s.text&&super::open_dialogue::preserve_symbolic_question_readings(s,&detail,grant,cancel)?{return Ok(true);}
             if detail["options"].as_array().is_some_and(|xs|!xs.is_empty()){
                 if !s.discourse.is_object(){s.discourse=json!({});}
                 if let Some(record)=contrastive_dialogue::offer(s,&detail,grant,cancel)?{s.responses.push(json!({"state":"clarification","text":record["question"]}));contrastive_dialogue::put(&mut detail,&record);reference_sources.extend(contrastive_dialogue::roots(&detail).map(str::to_owned));}

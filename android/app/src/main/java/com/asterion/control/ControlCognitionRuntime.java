@@ -170,6 +170,9 @@ public final class ControlCognitionRuntime {
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum,null)):
                 operation.equals(ControlHybridWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlHybridWork.quantum(app,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlPublicResearchWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlPublicResearchWork.quantum(app,quantum,this::cognitiveQuantum)):
+                operation.equals(ControlPrivateLabSkill.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlPrivateLabSkill.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
+                operation.equals(ControlMeasurementLabWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlMeasurementLabWork.quantum(cognition,quantum,this::cognitiveQuantum)):
+                operation.equals(ControlPrivateResearchStudy.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlPrivateResearchStudy.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlApprovedSkillWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlApprovedSkillWork.quantum(app,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlDocumentObjectiveWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlDocumentObjectiveWork.quantum(cognition,quantum,this::cognitiveQuantum)):
                 operation.startsWith("cognition.")?ControlNativeCognition.runComputation(request,execution,quantum->{
@@ -551,7 +554,7 @@ public final class ControlCognitionRuntime {
             if(missing||preparationFailures.containsKey(id)||!currentScope){blocked.put(new JSONObject().put("laneId",id).put("reason",missing?"prerequisite lane was not admitted":preparationFailures.getOrDefault(id,"owner reviewed scope changed")));continue;}
             JSONObject request=requests.get(id);boolean retained=false;
             try{JSONObject old=tasks.task(taskId).getJSONObject("request");retained=digest.equals(old.opt("parallelBundleDigest"))&&id.equals(old.opt("parallelLaneId"))&&request.optString("parallelSourceSnapshotDigest").equals(old.opt("parallelSourceSnapshotDigest"))&&request.optString("parallelCapability").equals(old.opt("parallelCapability"))&&objective.equals(old.opt("parallelOriginalObjective"));if(!retained)throw new SecurityException("parallel_task_identity_collision");}catch(IllegalArgumentException absent){}
-            try{if(!retained)submit(new JSONObject().put("id",taskId).put("objective",lane.getString("originalSubobjective")).put("request",request).put("dependencies",dependencies).put("resources",new JSONArray().put(resource)),false,!publicLane&&!documentLane&&!skillLane,false,false,false,false,publicLane,documentLane,skillLane);
+            try{if(!retained)submit(new JSONObject().put("id",taskId).put("objective",lane.getString("originalSubobjective")).put("request",request).put("dependencies",dependencies).put("resources",new JSONArray().put(resource)),false,!publicLane&&!documentLane&&!skillLane,false,false,false,false,publicLane,documentLane,skillLane?ReviewedToolAuthority.APPROVED_SKILL:ReviewedToolAuthority.NONE);
                 submitted.add(id);queued.put(new JSONObject().put("laneId",id).put("taskId",taskId).put("sourceSnapshotDigest",request.getString("parallelSourceSnapshotDigest")).put("sourceKind",request.getString("parallelSourceKind")).put("capability",request.getString("parallelCapability")));
             }catch(Exception unavailable){blocked.put(new JSONObject().put("laneId",id).put("reason","exact durable lane queue receipt unavailable"));}
         }
@@ -1192,6 +1195,14 @@ public final class ControlCognitionRuntime {
     private String submit(JSONObject specification,boolean corpusAuthority,boolean repositoryAuthority,boolean trialAuthority,boolean hybridAuthority,boolean sourceCompetenceAuthority)throws Exception{
         return submit(specification,corpusAuthority,repositoryAuthority,trialAuthority,hybridAuthority,sourceCompetenceAuthority,false);
     }
+    private enum ReviewedToolAuthority{NONE,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL}
+    JSONArray privateMeasuredSkills(String project)throws Exception{return ControlPrivateLabSkill.choices(tasks,cognition,project);}
+    String runPrivateMeasuredSkill(String project,JSONObject selected,JSONObject inputs)throws Exception{JSONObject s=ControlPrivateLabSkill.prepare(tasks,cognition,project,selected,inputs),request=ControlPrivateLabSkill.admit(tasks,cognition,s);return submit(new JSONObject().put("objective","Use my locally learned skill: "+selected.getString("title")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.MEASURED_SKILL);}
+    JSONObject prepareMeasurementLab(String project,JSONObject construction,JSONObject blind,String objective,boolean independent)throws Exception{return ControlMeasurementLabWork.prepare(cognition,project,construction,blind,objective,independent);}
+    String submitMeasurementLab(JSONObject reviewed)throws Exception{JSONObject request=ControlMeasurementLabWork.admit(cognition,reviewed);return submit(new JSONObject().put("objective",reviewed.getString("objective")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.MEASUREMENT_LAB);}
+    JSONArray privateResearchSources(String project)throws Exception{return ControlPrivateResearchStudy.choices(tasks,project);}
+    JSONObject preparePrivateStudy(String project,JSONObject publicSource,JSONArray docs,String question)throws Exception{return ControlPrivateResearchStudy.prepare(tasks,cognition,project,publicSource,docs,question);}
+    String submitPrivateStudy(JSONObject reviewed)throws Exception{JSONObject request=ControlPrivateResearchStudy.admit(tasks,cognition,reviewed);return submit(new JSONObject().put("objective",reviewed.getString("question")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.LOCAL_EVIDENCE);}
     JSONObject preparePublicResearch(JSONObject scope)throws Exception{return ControlPublicResearchWork.prepare(app,scope,this::execute);}
     String submitPublicResearch(JSONObject reviewed,String project)throws Exception{
         JSONObject request=ControlPublicResearchWork.admit(app,reviewed,project,this::execute);
@@ -1201,14 +1212,22 @@ public final class ControlCognitionRuntime {
         return submit(specification,corpusAuthority,repositoryAuthority,trialAuthority,hybridAuthority,sourceCompetenceAuthority,sourceSuccessionAuthority,false);
     }
     private String submit(JSONObject specification,boolean corpusAuthority,boolean repositoryAuthority,boolean trialAuthority,boolean hybridAuthority,boolean sourceCompetenceAuthority,boolean sourceSuccessionAuthority,boolean publicResearchAuthority)throws Exception{
-        return submit(specification,corpusAuthority,repositoryAuthority,trialAuthority,hybridAuthority,sourceCompetenceAuthority,sourceSuccessionAuthority,publicResearchAuthority,false,false);
+        return submit(specification,corpusAuthority,repositoryAuthority,trialAuthority,hybridAuthority,sourceCompetenceAuthority,sourceSuccessionAuthority,publicResearchAuthority,false,ReviewedToolAuthority.NONE);
     }
-    private String submit(JSONObject specification,boolean corpusAuthority,boolean repositoryAuthority,boolean trialAuthority,boolean hybridAuthority,boolean sourceCompetenceAuthority,boolean sourceSuccessionAuthority,boolean publicResearchAuthority,boolean documentObjectiveAuthority,boolean approvedSkillAuthority)throws Exception{
+    private String submit(JSONObject specification,boolean corpusAuthority,boolean repositoryAuthority,boolean trialAuthority,boolean hybridAuthority,boolean sourceCompetenceAuthority,boolean sourceSuccessionAuthority,boolean publicResearchAuthority,boolean documentObjectiveAuthority,ReviewedToolAuthority reviewedToolAuthority)throws Exception{
+        boolean approvedSkillAuthority=reviewedToolAuthority==ReviewedToolAuthority.APPROVED_SKILL,privateStudyAuthority=reviewedToolAuthority==ReviewedToolAuthority.LOCAL_EVIDENCE;
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
         validateCognitiveGrants(specification.getJSONObject("request"),request,corpusAuthority);
         String operation=operation(request);requireDurableOperation(operation);
         if(ControlHybridWork.OPERATION.equals(operation)!=hybridAuthority)throw new SecurityException("hybrid_work_requires_exact_owner_admission");
         if(ControlPublicResearchWork.OPERATION.equals(operation)!=publicResearchAuthority||(!publicResearchAuthority&&request.has("hostPublicResearchAuthority"))||(publicResearchAuthority&&!ControlPublicResearchWork.AUTHORITY.equals(request.opt("hostPublicResearchAuthority"))))throw new SecurityException("public_research_requires_exact_owner_admission");
+        boolean labSkill=reviewedToolAuthority==ReviewedToolAuthority.MEASURED_SKILL;if(ControlPrivateLabSkill.OPERATION.equals(operation)!=labSkill||(!labSkill&&request.has("hostPrivateLabSkillAuthority"))||(labSkill&&!ControlPrivateLabSkill.AUTHORITY.equals(request.opt("hostPrivateLabSkillAuthority"))))throw new SecurityException("exact private predicted-input review required");
+        if(labSkill){JSONObject expected=ControlPrivateLabSkill.admit(tasks,cognition,request.getJSONObject("reviewedPrivateLabSkill"));if(!expected.getString("project").equals(request.opt("project"))||!expected.getJSONArray("sourceDependencies").toString().equals(request.optJSONArray("sourceDependencies").toString()))throw new SecurityException("private skill originals changed");}
+        boolean labAuthority=reviewedToolAuthority==ReviewedToolAuthority.MEASUREMENT_LAB;
+        if(ControlMeasurementLabWork.OPERATION.equals(operation)!=labAuthority||(!labAuthority&&request.has("hostMeasurementLabAuthority"))||(labAuthority&&!ControlMeasurementLabWork.AUTHORITY.equals(request.opt("hostMeasurementLabAuthority"))))throw new SecurityException("exact laboratory admission required");
+        if(labAuthority){JSONObject expected=ControlMeasurementLabWork.admit(cognition,request.getJSONObject("reviewedLab"));if(!expected.getString("project").equals(request.opt("project"))||!expected.getJSONArray("sourceDependencies").toString().equals(request.optJSONArray("sourceDependencies").toString()))throw new SecurityException("laboratory original scope changed");}
+        if(ControlPrivateResearchStudy.OPERATION.equals(operation)!=privateStudyAuthority||(!privateStudyAuthority&&request.has("hostPrivateStudyAuthority"))||(privateStudyAuthority&&!ControlPrivateResearchStudy.AUTHORITY.equals(request.opt("hostPrivateStudyAuthority"))))throw new SecurityException("local_study_requires_exact_owner_scope");
+        if(privateStudyAuthority){JSONObject expected=ControlPrivateResearchStudy.admit(tasks,cognition,request.getJSONObject("retainedStudy"));if(!expected.getString("project").equals(request.opt("project"))||!expected.getJSONArray("sourceDependencies").toString().equals(request.getJSONArray("sourceDependencies").toString()))throw new SecurityException("local_study_scope_or_dependencies_changed");}
         if(ControlApprovedSkillWork.OPERATION.equals(operation)!=approvedSkillAuthority||(!approvedSkillAuthority&&request.has("hostApprovedSkillAuthority"))||(approvedSkillAuthority&&(!ControlApprovedSkillWork.AUTHORITY.equals(request.opt("hostApprovedSkillAuthority"))||!request.has("parallelBundleDigest"))))throw new SecurityException("approved_skill_requires_exact_owner_admission");
         if(ControlDocumentObjectiveWork.OPERATION.equals(operation)!=documentObjectiveAuthority||(!documentObjectiveAuthority&&request.has("hostDocumentObjectiveAuthority"))||(documentObjectiveAuthority&&!ControlDocumentObjectiveWork.AUTHORITY.equals(request.opt("hostDocumentObjectiveAuthority"))))throw new SecurityException("document_objective_requires_exact_owner_admission");
         if(ControlSourceCompetence.operation(operation)!=sourceCompetenceAuthority||(!sourceCompetenceAuthority&&request.has("sourceCompetenceOwnerAdmitted")))throw new SecurityException("source_competence_requires_exact_owner_admission");
@@ -1475,6 +1494,9 @@ public final class ControlCognitionRuntime {
         JSONObject request=new JSONObject(untrusted.toString());normalizeConversation(request);String operation=operation(request);
         if(ControlHybridWork.OPERATION.equals(operation))throw new SecurityException("hybrid_work_requires_durable_owner_admission");
         if(ControlPublicResearchWork.OPERATION.equals(operation)||request.has("hostPublicResearchAuthority"))throw new SecurityException("public_research_requires_durable_owner_admission");
+        if(ControlPrivateLabSkill.OPERATION.equals(operation)||request.has("hostPrivateLabSkillAuthority"))throw new SecurityException("private skill reuse requires durable owner review");
+        if(ControlMeasurementLabWork.OPERATION.equals(operation)||request.has("hostMeasurementLabAuthority"))throw new SecurityException("laboratory requires durable owner admission");
+        if(ControlPrivateResearchStudy.OPERATION.equals(operation)||request.has("hostPrivateStudyAuthority"))throw new SecurityException("local_study_requires_durable_owner_scope");
         if(ControlApprovedSkillWork.OPERATION.equals(operation)||request.has("hostApprovedSkillAuthority"))throw new SecurityException("approved_skill_requires_durable_owner_admission");
         if(ControlDocumentObjectiveWork.OPERATION.equals(operation)||request.has("hostDocumentObjectiveAuthority"))throw new SecurityException("document_objective_requires_durable_owner_admission");
         if(ControlSourceCompetence.operation(operation))throw new SecurityException("source_competence_requires_owner_admitted_durable_work");
@@ -2564,6 +2586,36 @@ public final class ControlCognitionRuntime {
             if(row.optString("subject").equals("Elysium")&&row.optString("predicate").equals("embodiment_state")&&row.optBoolean("active",true))supersedes.put(row.getString("id"));}
         JSONObject receipt=cognition.apply("world.observe",new JSONObject().put("subject","Elysium").put("predicate","embodiment_state").put("project","Control")
             .put("value",value).put("epistemic","observation").put("supersedes",supersedes).put("source_ids",new JSONArray().put(sourceId)),"device:control");changed();return receipt;
+    }
+
+    JSONObject selectPresenceInitiative(JSONObject request)throws Exception{
+        if(!"cognition.presence.initiative".equals(request.optString("operation")))throw new SecurityException("exact_local_presence_deliberation_required");
+        return nativeCall(request);
+    }
+    /** An explicit review/dismiss gesture, linked to the exact original
+     * computation experience. No retained feedback without surviving
+     * backing, and no mood or owner satisfaction inferred from the gesture. */
+    synchronized void recordInitiativeFeedback(ElysiumInitiative.Proposal proposal,boolean opened)throws Exception{
+        JSONObject work=tasks.snapshot();
+        if(proposal==null||!proposal.current(work))throw new SecurityException("withdrawn_presence_proposal");
+        JSONObject task=work.getJSONArray("tasks").getJSONObject(proposal.index()),result=task.getJSONObject("result");
+        JSONObject request=task.optJSONObject("request");if(request==null)return;
+        String operation=task.getString("operation"),project=ElysiumInitiative.project(task);
+        String conversation=request.optString("conversation_id",request.optString("conversationId",""));
+        String actualDigest=sha256(result.toString());
+        String originalSource="task-result:"+sha256(project)+":"+operation+":"+actualDigest+(conversation.isEmpty()?"":":"+conversation);
+        String event="experience:"+sha256(originalSource),scope=conversation.isEmpty()?"task:"+originalSource:"conversation:"+conversation;
+        JSONObject records=cognition.evidenceMetadata().getJSONObject("records"),backing=records.optJSONObject(event);
+        if(backing==null||!backing.optBoolean("active",true)||!"experience".equals(backing.optString("category"))||
+            !"computation_executed".equals(backing.optString("predicate"))||!operation.equals(backing.optString("value"))||
+            !project.equals(backing.optString("project"))||!scope.equals(backing.optString("scope")))return;
+        String id="presence-review:"+sha256(proposal.id()+"\n"+proposal.digest());
+        if(records.has(id))return; // exact result has only one initial review observation
+        JSONObject value=new JSONObject().put("taskId",proposal.id()).put("resultDigest",proposal.digest()).put("project",project)
+            .put("operation",operation).put("status",task.getString("status")).put("opened",opened);
+        cognition.apply("world.observe",new JSONObject().put("id",id).put("subject","Elysium").put("predicate","initiative_review_feedback")
+            .put("project",project).put("value",value).put("epistemic","observation").put("record_ids",new JSONArray().put(event)),scope);
+        changed();
     }
     private String skillKey(JSONObject request)throws Exception{return sha256(canonical(new JSONArray().put(request.optString("project","General")).put(request.optString("skill_id","primary"))));}
     private File skillWorkspace(JSONObject request)throws Exception{

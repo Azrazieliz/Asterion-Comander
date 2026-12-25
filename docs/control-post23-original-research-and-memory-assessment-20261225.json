@@ -1,0 +1,101 @@
+{
+  "schema": "asterion.control.post23-private-source-study-and-acquisition-assessment/1",
+  "review": "Post-B23 live implementation; host-only focused checks, not frozen B23 integrated acceptance",
+  "kernelComponent": "05b0b579506c80a871ddebd575568b142a8f48e9f29440ad55506ed82af4339a",
+  "existingReusableComponents": [
+    "native document inverse chart and structural semantics",
+    "semantic inference and independent proof replay",
+    "project-local encrypted task scheduler and private source snapshots",
+    "actual paired crawler routes under controlled fixture transport"
+  ],
+  "manuallyImplemented": [
+    "Owner-scoped local reuse of previously retained public originals plus selected private originals, per-quantum revocation, source-kind attribution, no egress.",
+    "Shared original-document acquisition defers on physical structural-reader memory blocker without advancing past the original sentence; source-root-bound chart retained across fresh process.",
+    "Original-question handoff to existing source-conditional query machine over separately acquired original facts and rules. Explicit unresolved question rather than treating a source finding as an answer."
+  ],
+  "actuallyExecuted": [
+    {
+      "objective": "Assess mixed original evidence without transmitting project data",
+      "controlledPublicReads": 2,
+      "privateStudyWorkerRequests": 0,
+      "actualEncryptedTaskRestart": true,
+      "actualConditionalConclusionAndOriginalContraryWitness": true,
+      "privateSourceRevocationBlockedBeforeNative": true,
+      "ordinaryPublicReportRejected": true
+    },
+    {
+      "objective": "Read both original sentences despite initially insufficient physical grant",
+      "oldResult": "complete with zero facts",
+      "lowGrantBytes": 8388608,
+      "largerGrantBytes": 268435456,
+      "sameOriginalContinuedInFreshProcess": true,
+      "originalSourceFactsObtained": 2,
+      "questionPathPhysicalLowMemoryNotQualified": true
+    },
+    {
+      "objective": "Does Paris trust Atlas under the private policy, and is there contrary evidence?",
+      "nativeResult": "unresolved-question",
+      "independentNaturalLanguageEquivalence": false,
+      "crossSourceFindingNotSubstitutedForUnansweredQuestion": true
+    },
+    {
+      "objective": "Does Paris trust Atlas?",
+      "parsedMeaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "predicate": "trust",
+            "negative": false,
+            "arguments": [
+              "paris",
+              "atlas"
+            ]
+          }
+        ]
+      },
+      "nativeResult": "opposing-source-evidence",
+      "independentLogicalReplayCompleted": true,
+      "originalBeliefsWithSourceWitnesses": 2,
+      "sourceRoleOrderPreserved": true,
+      "nativeDependenciesAndExactCorpusPredicateArityUsed": true,
+      "sourceTruthEstablished": false,
+      "privateStudyWorkerRequests": 0
+    },
+    {
+      "objective": "Does Atlas trust Paris?",
+      "parsedMeaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "predicate": "trust",
+            "negative": false,
+            "arguments": [
+              "atlas",
+              "paris"
+            ]
+          }
+        ]
+      },
+      "nativeResult": "unknown",
+      "independentLogicalReplayCompleted": true,
+      "originalBeliefsWithSourceWitnesses": 0,
+      "sourceRoleOrderPreserved": true,
+      "nativeDependenciesAndExactCorpusPredicateArityUsed": true,
+      "sourceTruthEstablished": false,
+      "privateStudyWorkerRequests": 0
+    }
+  ],
+  "evidence": {
+    "offline-private-research-proof-focused.json": "1adbe3c64ce93570b9920cfded3a17d09ce271721928f8715441ff3b1e800df2",
+    "original-document-cold-memory-recovery.json": "771205187109744b3c850a596545ec6b9350ea78bf6515697ae42b741f958531",
+    "original-scope-question-focused.json": "060f19868afb1d2d4dd2d1b7950ba788c531a970977baf73905d1235aaf5192c",
+    "original-scope-bound-answer-focused.json": "6f6a4aec27bf2c4ab90b51453bf91aaea41f1ec915e337b6792556cd32322fbb",
+    "original-scope-swapped-answer-focused.json": "bcfcd069fbc8e50ca371fd3b87a15246f00fcf3f9bacf78922c0e1cb5409bc8a"
+  },
+  "limits": [
+    "Controlled fixture sources; no live owner material, Internet, Android device or publication.",
+    "Conditional logical replay does not establish source truth or independence.",
+    "The source parser and question interpretation are not general semantic competence.",
+    "No claim that private study or deferred original reading is present in B23 or on a phone."
+  ]
+}

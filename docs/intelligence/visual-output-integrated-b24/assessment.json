@@ -1,0 +1,236 @@
+{
+  "scope": "Exact full host cognition.interact request on integrated native kernel, then actual Chromium open, seven candidate raster observations and explicit SVG save. Not Android physical or unconstrained art.",
+  "kernelSha256": "ec1c56a704332e86dc9bd62a5e997a30d83db9bcaee3b77f72c887a1725a5072",
+  "originalNaturalObjective": "Compose an abstract illustration titled \"Winter aperture\" for an Elysium field journal. Use quiet, flowing copper horizontal ribbons and leave open space on the right.",
+  "actualNativeAnswer": "I created visual.html from your brief. Open it locally to compose and inspect the visual and save it as an SVG. It uses no external service. I have not verified this particular render or its artistic quality.",
+  "phases": [
+    "done"
+  ],
+  "renewals": 0,
+  "nativeWorkCharged": 1705,
+  "actualNativeDocumentSha256": "d05bce32cd1e2160fd8bb316dfb45bad4f1c41feb1246d85548462b301b2e03a",
+  "sourceCreationDidNotClaimLiveRender": true,
+  "actualAfterOpen": {
+    "kind": "abstract-art",
+    "sourceObjective": "Compose an abstract illustration titled \"Winter aperture\" for an Elysium field journal. Use quiet, flowing copper horizontal ribbons and leave open space on the right.",
+    "sourceEvidence": {
+      "energy": {
+        "low": [
+          "quiet"
+        ],
+        "high": []
+      },
+      "curve": {
+        "low": [],
+        "high": [
+          "flowing",
+          "ribbons"
+        ]
+      },
+      "temperature": {
+        "low": [],
+        "high": [
+          "copper"
+        ]
+      },
+      "tone": {
+        "low": [],
+        "high": []
+      },
+      "density": {
+        "low": [
+          "open"
+        ],
+        "high": []
+      },
+      "contrast": {
+        "low": [],
+        "high": []
+      },
+      "reservedRegionPhrase": "open space on the right",
+      "orientationInRadians": 0
+    },
+    "encoding": "source-constrained-vector-field",
+    "pixelTargets": {
+      "cx": 0.3,
+      "cy": 0.5,
+      "coverage": 0.1524,
+      "reserveInk": 0.018,
+      "temperature": 0.5760000000000002,
+      "angle": 0
+    },
+    "attempts": [
+      {
+        "index": 0,
+        "variant": 0,
+        "parent": null,
+        "stage": "initial",
+        "loss": 0.3571988419591192,
+        "pixels": {
+          "cx": 0.520363065396886,
+          "cy": 0.4779583467223397,
+          "reserveInk": 0.07678767876787679,
+          "coverage": 0.14166031987814165,
+          "temperature": 0.9806813855147216,
+          "angle": 0.02746915032922881,
+          "anisotropy": 0.3497968524568844,
+          "raster": [
+            156,
+            101
+          ],
+          "rasterObserved": true
+        }
+      },
+      {
+        "index": 1,
+        "variant": 0,
+        "parent": 0,
+        "stage": "pixel-correction",
+        "loss": 0.022496362891867225,
+        "pixels": {
+          "cx": 0.3154125694429286,
+          "cy": 0.5175267025203985,
+          "reserveInk": 0,
+          "coverage": 0.13296521959888297,
+          "temperature": 0.9806023418090324,
+          "angle": 3.087647501318604,
+          "anisotropy": 0.5861694132027347,
+          "raster": [
+            156,
+            101
+          ],
+          "rasterObserved": true
+        }
+      },
+      {
+        "index": 2,
+        "variant": 1,
+        "parent": 0,
+        "stage": "alternate-field",
+        "loss": 0.06515835665002084,
+        "pixels": {
+          "cx": 0.35643000754301934,
+          "cy": 0.5695824172311926,
+          "reserveInk": 0.00506050605060506,
+          "coverage": 0.1202081746636202,
+          "temperature": 0.9324375331083941,
+          "angle": 3.029424935897291,
+          "anisotropy": 0.6648538955739697,
+          "raster": [
+            156,
+            101
+          ],
+          "rasterObserved": true
+        }
+      },
+      {
+        "index": 3,
+        "variant": 0,
+        "parent": 1,
+        "stage": "pixel-correction",
+        "loss": 0.01860764233579369,
+        "pixels": {
+          "cx": 0.29817176304674453,
+          "cy": 0.5196906681535864,
+          "reserveInk": 0,
+          "coverage": 0.1396928154353897,
+          "temperature": 0.9563227757699236,
+          "angle": 0.048704548629211475,
+          "anisotropy": 0.7625469643371673,
+          "raster": [
+            156,
+            101
+          ],
+          "rasterObserved": true
+        }
+      },
+      {
+        "index": 4,
+        "variant": 2,
+        "parent": 1,
+        "stage": "alternate-field",
+        "loss": 0.027709317890848954,
+        "pixels": {
+          "cx": 0.3108182955120378,
+          "cy": 0.474262530007089,
+          "reserveInk": 0,
+          "coverage": 0.14166031987814165,
+          "temperature": 0.9517098480855113,
+          "angle": 3.0223972640144154,
+          "anisotropy": 0.781792031580682,
+          "raster": [
+            156,
+            101
+          ],
+          "rasterObserved": true
+        }
+      },
+      {
+        "index": 5,
+        "variant": 0,
+        "parent": 3,
+        "stage": "pixel-correction",
+        "loss": 0.015956664900578146,
+        "pixels": {
+          "cx": 0.3052108778532986,
+          "cy": 0.508450924806316,
+          "reserveInk": 0,
+          "coverage": 0.1408987052551409,
+          "temperature": 0.9623252284864983,
+          "angle": 3.13767608711644,
+          "anisotropy": 0.8944225884975597,
+          "raster": [
+            156,
+            101
+          ],
+          "rasterObserved": true
+        }
+      },
+      {
+        "index": 6,
+        "variant": 3,
+        "parent": 3,
+        "stage": "alternate-field",
+        "loss": 0.02453520006614299,
+        "pixels": {
+          "cx": 0.2671260704255257,
+          "cy": 0.4750586014946495,
+          "reserveInk": 0,
+          "coverage": 0.12211221122112212,
+          "temperature": 0.8953389003403374,
+          "angle": 3.0840236566279033,
+          "anisotropy": 0.8895360318662842,
+          "raster": [
+            156,
+            101
+          ],
+          "rasterObserved": true
+        }
+      }
+    ],
+    "selected": 5,
+    "actualPixels": {
+      "cx": 0.3052108778532986,
+      "cy": 0.508450924806316,
+      "reserveInk": 0,
+      "coverage": 0.1408987052551409,
+      "temperature": 0.9623252284864983,
+      "angle": 3.13767608711644,
+      "anisotropy": 0.8944225884975597,
+      "raster": [
+        156,
+        101
+      ],
+      "rasterObserved": true
+    },
+    "measuredLossReduction": 0.3412421770585411,
+    "actualRasterFeedbackUsed": true,
+    "abstractOnly": true,
+    "figurativeIdentityEstablished": false,
+    "externalModelUsed": false,
+    "userFacingProfessionalQualityEstablished": false
+  },
+  "actualSvgSave": true,
+  "outputPngSha256": "3912386a01299415f4c219706f7589818f6eb87251bc3770246f55ff8c775ae1",
+  "httpRequests": []
+}

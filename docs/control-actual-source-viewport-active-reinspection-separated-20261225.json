@@ -1,0 +1,68 @@
+{
+  "schema": "asterion.control.independent-source-viewport-assessment/1",
+  "originalSourcePages": 22,
+  "frameCapture": "controlled viewport samples from an independent renderer of the genuine privately supplied project PDF; not collected on an Android device",
+  "referenceRendering": "MuPDF",
+  "testRendering": "Poppler, independently rasterized and differently sampled",
+  "noFrameTextLayerOwnerPageOrViewportLocationsGivenToNative": true,
+  "allOriginalFramesMatchOrAbstain": true,
+  "actuallyRegistered": [
+    {
+      "frame": 0,
+      "originalPageCorrect": true,
+      "translationAbsoluteErrorsCanonicalPixels": [
+        0.44,
+        0.02
+      ],
+      "scaleRelativeErrorPercent": 0.32,
+      "supportedLayoutLabels": 8,
+      "transition": "new-independent-registration"
+    },
+    {
+      "frame": 1,
+      "originalPageCorrect": true,
+      "translationAbsoluteErrorsCanonicalPixels": [
+        0.07,
+        0.34
+      ],
+      "scaleRelativeErrorPercent": 0.07,
+      "supportedLayoutLabels": 5,
+      "transition": "registered-viewport-translation"
+    },
+    {
+      "frame": 2,
+      "originalPageCorrect": true,
+      "translationAbsoluteErrorsCanonicalPixels": [
+        0.59,
+        0.41
+      ],
+      "scaleRelativeErrorPercent": 0.54,
+      "supportedLayoutLabels": 0,
+      "transition": "registered-scale-change"
+    }
+  ],
+  "abstainedOrdinals": [
+    3,
+    4,
+    5
+  ],
+  "withheldVisuallySimilarEntireSourcePageRejected": true,
+  "twoGenuinelyIdenticalOriginalPageRastersRejectedAsAmbiguous": true,
+  "readOnlyOpaqueFrameDidNotCarryPastLabels": true,
+  "sourceCodeSha256": "886d52495e8fab71b090a67ac18c8ecb49a6d6d45fca6af2020e92d3d868e6aa",
+  "actualSeparateNativeHost": true,
+  "actualIntegratedKernel": false,
+  "targetPhoneOrGeneralVideoUnderstanding": false,
+  "activeHigherResolution": {
+    "coarseUnresolvedFramesReinspected": 2,
+    "correctlyResolvedByOriginalDetail": 1,
+    "unresolvedAfterDetail": 1,
+    "oneOccludedTrueSourceOutsideShortlist": true,
+    "checkedLineageAndScopeRejections": {
+      "differentChallengeRejected": true,
+      "droppingDisagreeingCandidateRejected": true,
+      "substitutedOtherPageDetailRejected": true
+    },
+    "allNativeRecomputedCompetingSourcesRequired": true
+  }
+}

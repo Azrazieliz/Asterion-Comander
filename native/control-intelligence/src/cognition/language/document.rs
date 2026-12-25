@@ -101,6 +101,13 @@ fn claims(meaning:&Value,roots:&[String],span_id:&str)->Result<(Vec<Fact>,Vec<Ru
     ReasonState::new(facts.clone(),rules.clone())?;
     Ok((facts,rules))
 }
+// A chart may settle before the shared structural reader can load under a
+// cold/limited memory reservation. Preserve its exact terminal receipt and
+// source span instead of recording a no-reading conclusion or re-running it.
+const STRUCTURAL_PENDING:&str="asterion.control.document.awaiting-structural-memory/1";
+fn structural_memory_needed(detail:&str)->Option<u64>{
+    if !detail.starts_with("E_RESOURCE:"){return None;}detail.split_whitespace().collect::<Vec<_>>().windows(3).find_map(|w|if matches!(w[0],"needs"|"requires")&&w[2].trim_end_matches(['.',','])=="bytes"{w[1].parse().ok()}else{None})
+}
 pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     cancelled(cancel)?;
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
@@ -126,13 +133,14 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let mut input=json!({"model":s.model,"text":&s.source_text[a..b],
                 "grant":{"work":remaining,"memoryBytes":memory-retained}});
             if !s.language.is_null(){input["language"]=s.language.clone();}
-            if let Some(p)=&s.pending{input["checkpoint"]=p.clone();}
-            let result=parse(&input,cancel)?;
-            let chart_work=result["progress"]["grantWork"].as_u64().ok_or("E_DOCUMENT: missing interpretation receipt")?;
+            let retained_structural=s.pending.as_ref().filter(|p|p["schema"]==STRUCTURAL_PENDING);
+            if let Some(p)=retained_structural{if p["originalSpanId"]!=span_id||p["chartResult"]["state"]=="suspended"||!p["chartResult"].is_object(){return Err("E_DOCUMENT_CHECKPOINT: wrong deferred original span".into());}}
+            else if let Some(p)=&s.pending{input["checkpoint"]=p.clone();}
+            let resumed_structural=retained_structural.is_some();
+            let result=if let Some(p)=retained_structural{p["chartResult"].clone()}else{parse(&input,cancel)?};
+            let chart_work=if resumed_structural{0}else{result["progress"]["grantWork"].as_u64().ok_or("E_DOCUMENT: missing interpretation receipt")?};
             if chart_work>remaining{return Err("E_DOCUMENT: interpretation grant exceeded".into());}
-            // A terminal zero-work chart still completed a document span.
-            // Account for that cursor step to prevent unbounded work.
-            let charged=if result["state"]=="suspended"{chart_work}else{chart_work.max(1)};
+            let charged=if resumed_structural||result["state"]=="suspended"{chart_work}else{chart_work.max(1)};
             used=used.checked_add(charged).ok_or("E_DOCUMENT: quantum work overflow")?;
             s.work=s.work.checked_add(charged).ok_or("E_DOCUMENT: work overflow")?;
             if result["state"]=="suspended"{
@@ -194,10 +202,13 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                             if !facts.is_empty()||!rules.is_empty(){record["state"]=json!("understood");record["sharedStructuralReading"]=reading;record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());record["ruleIds"]=json!(rules.iter().map(|r|&r.id).collect::<Vec<_>>());s.facts.extend(facts);s.rules.extend(rules);}
                         },
                         Ok(None)=>{},
-                        Err(error)if error.starts_with("E_RESOURCE")=>{record["structuralFallbackDeferred"]=json!(error);},
+                        Err(error)if structural_memory_needed(&error).is_some()=>{
+                            let minimum=structural_memory_needed(&error).unwrap();let next=json!({"schema":STRUCTURAL_PENDING,"originalSpanId":span_id,"chartResult":result});advanced|=s.pending.as_ref()!=Some(&next);s.pending=Some(next);retained=estimate(&s)?;blocker=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(minimum),"scope":"shared original document structural reader","detail":error,"originalSpanId":span_id,"chartReceiptRetained":true});break;
+                        },
                         Err(error)=>return Err(error),
                     }
                 }
+                if resumed_structural{used=used.checked_add(1).ok_or("E_DOCUMENT: structural work overflow")?;s.work=s.work.checked_add(1).ok_or("E_DOCUMENT: work overflow")?;}
                 s.records.push(record);s.cursor+=1;s.pending=None;advanced=true;
                 retained=estimate(&s)?;
             }

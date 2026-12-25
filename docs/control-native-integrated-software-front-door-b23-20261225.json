@@ -1,0 +1,419 @@
+{
+  "scope": "Compiler and source reference interpreter were both the exact full integrated B23 kernel. Node and local Chromium independently exercised the reported targets. No physical device and no front-to-back Android release claim. The older recursion runner hardcodes integratedKernelNewLoweringExecuted=false because it was originally for a preflight compiler; raw receipt is preserved rather than rewritten.",
+  "exactKernelSha256": "8f8aba1b76543c95bc4d0dff7e9082ca48763d9a4b4f0a61bbced5106f3f278c",
+  "ordinaryChatWithActualPreviouslyGeneratedSourceInControlledLastProject": {
+    "actualFullCognitionInteractHost": true,
+    "exactKernelSha256": "8f8aba1b76543c95bc4d0dff7e9082ca48763d9a4b4f0a61bbced5106f3f278c",
+    "priorMechanism": "a6ed4c0fd9648a4d0a7c98964eeadcb7faee79fc7302cf0341328c9b8d0f7ce3",
+    "contextProvenance": "controlled ordinary last-project record, actual prior Control-generated program",
+    "originalObjective": "Make a visual workspace for the last project using its first recorded starting state. Finish when balance is at least 119 and (version equals 3 or not last ok).",
+    "answer": "I generated a local web workspace with 16 source files from the retained project. Its completion condition comes from your request. I have not installed or tested this candidate on your device.",
+    "phasesObserved": [
+      "done",
+      "original-native-program-execution"
+    ],
+    "renewals": 291,
+    "workPerGrant": 20000,
+    "maximumSerializedInteractionCheckpointBytes": 409767,
+    "executionReceipt": {
+      "newOriginalCallsCompletedThisGrant": 1,
+      "originalCompletedCallsReusedThisGrant": 257,
+      "requestDigest": "598bd8faac0b93039b24fc991501bbfa7ec9326b86bc6f65721239af11bdd977",
+      "totalChargedWork": 4950648,
+      "uniqueCompletedOriginalCalls": 258,
+      "workThisGrant": 2133
+    },
+    "generatedFiles": [
+      {
+        "path": "logic/goal.mjs",
+        "sha256": "ffa3deb09eb5030be3511438a43e352225ec3677d45e260146dde14b21699f45"
+      },
+      {
+        "path": "logic/g0.mjs",
+        "sha256": "a2e2cbd01142f30c1f2549f470f2b83c501434c10f17846ae5dad0fbc68df3d5"
+      },
+      {
+        "path": "logic/t0.mjs",
+        "sha256": "2a4016885fc41c74752bb55bf305ebbf6db0e745ccb627472414bda74257a55f"
+      },
+      {
+        "path": "logic/g1.mjs",
+        "sha256": "a2e2cbd01142f30c1f2549f470f2b83c501434c10f17846ae5dad0fbc68df3d5"
+      },
+      {
+        "path": "logic/t1.mjs",
+        "sha256": "17071058c446471a5df11a4159a4012d057987025ba15097e7fd017c90fa27fc"
+      },
+      {
+        "path": "logic/g2.mjs",
+        "sha256": "a2e2cbd01142f30c1f2549f470f2b83c501434c10f17846ae5dad0fbc68df3d5"
+      },
+      {
+        "path": "logic/t2.mjs",
+        "sha256": "e966cfaad659d75b578a102e3eef0f4651489d28c41119b3dc1c990a772a8d3b"
+      },
+      {
+        "path": "logic/g3.mjs",
+        "sha256": "a2e2cbd01142f30c1f2549f470f2b83c501434c10f17846ae5dad0fbc68df3d5"
+      },
+      {
+        "path": "logic/t3.mjs",
+        "sha256": "a14d2a014860fc32b38805b232a7b86dde23c28f6864a4fcfb3d30cfb244bd7d"
+      },
+      {
+        "path": "logic/g4.mjs",
+        "sha256": "a2e2cbd01142f30c1f2549f470f2b83c501434c10f17846ae5dad0fbc68df3d5"
+      },
+      {
+        "path": "logic/t4.mjs",
+        "sha256": "a6488b82bd485d6675817f35a1c29fc348d5db974b0a621f1ffc3d80ba5ce501"
+      },
+      {
+        "path": "model.mjs",
+        "sha256": "eef47a81c8ac634bbdc80f375c69c3a63751c62734bcdf73282a30c1d8b70c5b"
+      },
+      {
+        "path": "engine.mjs",
+        "sha256": "afe008a9ffd59cf41fb93894e43c397ef18747be384c0189073bf546688d86df"
+      },
+      {
+        "path": "worker.mjs",
+        "sha256": "3e2a198717cc8b4c9c212395c95c60d2f77ba08592578ef72e1b37a5ecd87f15"
+      },
+      {
+        "path": "view.mjs",
+        "sha256": "2f30e06d11a4e04c2eaf006386e70b4bdfadfda79aae856cb18748d3d91b1545"
+      },
+      {
+        "path": "index.html",
+        "sha256": "2d54a7fcb3ef48d8cbafe324a817a6778301b1d04aa8760486e3c5d4307fb0e8"
+      }
+    ],
+    "androidDevice": false
+  },
+  "actualCompiledTargets": {
+    "aggregate": {
+      "actualStepsAcrossBothStages": 25790,
+      "actualPrimitiveWorkAcrossBothStages": 2042082,
+      "originalReplay": {
+        "actualNativePrimitiveWork": 1749240,
+        "actualNativeSteps": 19866,
+        "aggregatePrimitiveWorkLimit": 50000000,
+        "aggregateStepLimit": 2000000,
+        "chargedNativePrimitiveWork": 2156280,
+        "chargedNativeSteps": 20116,
+        "scope": "all original continuation calls; failed indivisible attempts conservatively charged, compiler overhead not counted as VM steps"
+      },
+      "interfaceExploration": {
+        "actualNativePrimitiveWork": 292842,
+        "actualNativeSteps": 5924,
+        "aggregatePrimitiveWorkLimit": 47843720,
+        "aggregateStepLimit": 1979884,
+        "chargedNativePrimitiveWork": 385002,
+        "chargedNativeSteps": 6044,
+        "scope": "all original continuation calls; failed indivisible attempts conservatively charged, compiler overhead not counted as VM steps"
+      },
+      "noSecondIndependentGrant": true,
+      "exactExhaustionStoppedConstruction": true,
+      "outOfGrantError": "E_RESOURCE: remaining aggregate native source allowance cannot admit the original indivisible primitive",
+      "wallTimeOrCompilerOverheadChargedAsVmSteps": false
+    },
+    "recursion": {
+      "actualOriginalSourcePrograms": 2,
+      "actualSourceDerivedStrategyChoices": [
+        "cached",
+        "direct"
+      ],
+      "independentFreshTargetCases": 3,
+      "actualOriginalNativeReferenceInputs": 4,
+      "rawTargetEvidence": [
+        {
+          "source": "shared-assembly",
+          "originalNativeSourceDigest": "0248389f727cf54a61a3dd7f4e426571524e0d6c9dce885d78fde5aff5b0d8fa",
+          "selectedReachableRecursiveSymbols": [
+            "contents",
+            "unit"
+          ],
+          "actualNodeTarget": {
+            "selected": "cached",
+            "calibration": [
+              {
+                "direct": {
+                  "calls": 133,
+                  "bodies": 133,
+                  "hits": 0,
+                  "entries": 0,
+                  "keyUnits": 0,
+                  "retainedUnits": 0,
+                  "maximumDepth": 17
+                },
+                "cached": {
+                  "calls": 25,
+                  "bodies": 17,
+                  "hits": 8,
+                  "entries": 17,
+                  "keyUnits": 203,
+                  "retainedUnits": 218,
+                  "maximumDepth": 17
+                }
+              },
+              {
+                "direct": {
+                  "calls": 1084,
+                  "bodies": 1084,
+                  "hits": 0,
+                  "entries": 0,
+                  "keyUnits": 0,
+                  "retainedUnits": 0,
+                  "maximumDepth": 27
+                },
+                "cached": {
+                  "calls": 40,
+                  "bodies": 27,
+                  "hits": 13,
+                  "entries": 27,
+                  "keyUnits": 329,
+                  "retainedUnits": 367,
+                  "maximumDepth": 27
+                }
+              }
+            ],
+            "qualifiedOn": 2,
+            "actual": [
+              {
+                "result": "83354",
+                "stats": {
+                  "calls": 67,
+                  "bodies": 45,
+                  "hits": 22,
+                  "entries": 45,
+                  "keyUnits": 572,
+                  "retainedUnits": 672,
+                  "maximumDepth": 45
+                }
+              },
+              {
+                "result": "3683365",
+                "stats": {
+                  "calls": 91,
+                  "bodies": 61,
+                  "hits": 30,
+                  "entries": 61,
+                  "keyUnits": 788,
+                  "retainedUnits": 966,
+                  "maximumDepth": 61
+                }
+              }
+            ],
+            "boundedDirectWouldNotFinish": true,
+            "wallClockSpeedupEstablished": false
+          },
+          "checkedIndependentFreshInputs": 2
+        },
+        {
+          "source": "no-reuse",
+          "originalNativeSourceDigest": "dc67d5472b078fd9225644c00fd30a6592e00f5ca219e212c8213765ec58430e",
+          "selectedReachableRecursiveSymbols": [
+            "scan_from"
+          ],
+          "actualNodeTarget": {
+            "selected": "direct",
+            "calibration": [
+              {
+                "direct": {
+                  "calls": 4,
+                  "bodies": 4,
+                  "hits": 0,
+                  "entries": 0,
+                  "keyUnits": 0,
+                  "retainedUnits": 0,
+                  "maximumDepth": 4
+                },
+                "cached": {
+                  "calls": 4,
+                  "bodies": 4,
+                  "hits": 0,
+                  "entries": 4,
+                  "keyUnits": 32,
+                  "retainedUnits": 48,
+                  "maximumDepth": 4
+                }
+              },
+              {
+                "direct": {
+                  "calls": 6,
+                  "bodies": 6,
+                  "hits": 0,
+                  "entries": 0,
+                  "keyUnits": 0,
+                  "retainedUnits": 0,
+                  "maximumDepth": 6
+                },
+                "cached": {
+                  "calls": 6,
+                  "bodies": 6,
+                  "hits": 0,
+                  "entries": 6,
+                  "keyUnits": 48,
+                  "retainedUnits": 74,
+                  "maximumDepth": 6
+                }
+              }
+            ],
+            "qualifiedOn": 2,
+            "actual": [
+              {
+                "result": "3916",
+                "stats": {
+                  "calls": 90,
+                  "bodies": 90,
+                  "hits": 0,
+                  "entries": 0,
+                  "keyUnits": 0,
+                  "retainedUnits": 0,
+                  "maximumDepth": 90
+                }
+              }
+            ],
+            "boundedDirectWouldNotFinish": false,
+            "wallClockSpeedupEstablished": false
+          },
+          "checkedIndependentFreshInputs": 1
+        }
+      ],
+      "globalSpeedupClaimed": false,
+      "integratedKernelNewLoweringExecuted": false,
+      "externalEffectsAuthorized": false
+    },
+    "source-goals": {
+      "originalProgramDigest": "a6ed4c0fd9648a4d0a7c98964eeadcb7faee79fc7302cf0341328c9b8d0f7ce3",
+      "userProvidedGoalProgramOrRecord": false,
+      "originalUtterance": "Make a visual workspace for the last project. Finish when balance is at least 119 and (version equals 3 or not last ok).",
+      "exactGroundedPredicateSpans": [
+        "balance is at least 119",
+        "version equals 3",
+        "last ok"
+      ],
+      "actualSixIndependentNativeBooleanBoundaryCases": 6,
+      "actualFreshChromiumWorkflowReachedCorrectGoal": true,
+      "unresolvedPartialOrUnknownClausesRefused": 3,
+      "inconsistentReplayInitialStatesNotAssumed": true,
+      "goalSource": {
+        "body": {
+          "items": [
+            {
+              "args": [
+                {
+                  "op": "input",
+                  "path": "/state/balance"
+                },
+                {
+                  "op": "const",
+                  "value": 119
+                }
+              ],
+              "op": "compare",
+              "operator": "ge"
+            },
+            {
+              "items": [
+                {
+                  "args": [
+                    {
+                      "op": "input",
+                      "path": "/state/version"
+                    },
+                    {
+                      "op": "const",
+                      "value": 3
+                    }
+                  ],
+                  "op": "compare",
+                  "operator": "eq"
+                },
+                {
+                  "op": "not",
+                  "value": {
+                    "args": [
+                      {
+                        "op": "input",
+                        "path": "/state/last_ok"
+                      },
+                      {
+                        "op": "const",
+                        "value": true
+                      }
+                    ],
+                    "op": "compare",
+                    "operator": "eq"
+                  }
+                }
+              ],
+              "op": "or"
+            }
+          ],
+          "op": "and"
+        },
+        "functions": {},
+        "numericPolicy": "strict-reference-v1",
+        "schema": "asterion.program/1"
+      },
+      "ordinaryChatFrontDoorExecuted": false,
+      "androidDeviceExecuted": false
+    },
+    "spatial": {
+      "actualOriginalSources": 2,
+      "executedSpatialInterventions": 33,
+      "independentCellEffectsObserved": 24,
+      "actualOffsetReflectionAndAxisRecovery": true,
+      "actualMultiCellActionNotMisrepresentedAsCell": true,
+      "actualLiveChangedMeaningRejectedAndNoMutatedStateCommitted": true,
+      "actualExactInputFallback": true,
+      "actualHostTouchKeyboardUndoAndRetainedBrush": true,
+      "sourceCoordinateMappingsProvided": false,
+      "originalActionsAndSourcesProvided": true,
+      "actualAndroidDeviceExecuted": false,
+      "professionalVisualQualityClaimed": false,
+      "bindings": [
+        [
+          {
+            "action": 0,
+            "actualVerifiedCells": 12,
+            "columnArgument": "shuttle",
+            "columnOffset": 0,
+            "columnSign": 1,
+            "columns": 4,
+            "derivedFromActualOneCellEffects": true,
+            "liveCellEffectMustBeRechecked": true,
+            "otherObservedChangingFields": [],
+            "rowArgument": "reed",
+            "rowOffset": 0,
+            "rowSign": 1,
+            "rows": 3,
+            "stateField": "places"
+          }
+        ],
+        [
+          {
+            "action": 0,
+            "actualVerifiedCells": 12,
+            "columnArgument": "beta",
+            "columnOffset": 7,
+            "columnSign": 1,
+            "columns": 4,
+            "derivedFromActualOneCellEffects": true,
+            "liveCellEffectMustBeRechecked": true,
+            "otherObservedChangingFields": [
+              "count"
+            ],
+            "rowArgument": "alpha",
+            "rowOffset": 5,
+            "rowSign": -1,
+            "rows": 3,
+            "stateField": "sheet"
+          }
+        ]
+      ]
+    }
+  }
+}

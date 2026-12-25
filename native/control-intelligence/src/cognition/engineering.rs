@@ -31,6 +31,7 @@ mod repository_typescript_authored_evidence;
 mod repository_authored_repair;
 mod repository_objective_repair;
 mod repository_repair_competition;
+mod repository_missing_callable;
 mod repository_autodiscovery;
 mod repository_investigation;
 mod repository_api_scenarios;
@@ -62,7 +63,11 @@ mod mechanism_javascript;
 mod interface_invention;
 mod reachable_interface;
 mod reachable_interface_source;
+#[path="engineering/visual_output/visual_document.rs"] pub(crate) mod visual_document;
 mod interface_construction_continuation;
+pub(crate) fn quote_revision_source(p:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{mechanism_javascript::quote_revision_program(p,cancel)}
+pub(crate) fn compile_revision_source(q:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{mechanism_javascript::lower_revision_program(q,cancel)}
+
 pub(crate) fn advance_source_interface(request:&Value,journal:&Value,grant:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{
  interface_construction_continuation::advance(request,journal,grant,cancel)
 }
@@ -286,6 +291,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.rust.propose_repair" => rust_source::propose(request,cancel),
         "cognition.engineering.python.arguments" => python_frontend::arguments(request),
         "cognition.engineering.repository.import" => repository::import(request,cancel),
+        "cognition.engineering.repository.construct_missing_callable" => repository_missing_callable::run(request,cancel),
         "cognition.engineering.repository.index" => repository::index(request,cancel),
         "cognition.engineering.repository.investigate" => repository_investigation::run(request,cancel),
         "cognition.engineering.repository.api_scenarios" => repository_api_scenarios::run(request,cancel),
@@ -338,6 +344,13 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.self.source_abstraction.independent_roots" => self_source_root_abstraction::propose(request,cancel),
         "cognition.engineering.self.source_abstraction.semantic_roots" => self_source_root_abstraction::semantic_roots(request,cancel),
         "cognition.engineering.self.source_abstraction.symbolic_roots" => self_source_root_abstraction::symbolic_roots(request,cancel),
+        "cognition.engineering.self.source_algorithm.qualify_stream_projection" => self_source_root_abstraction::stream::verify_projection(request,cancel),
+        "cognition.engineering.self.source_algorithm.streaming_architecture" => self_source_root_abstraction::stream::learn(request,cancel),
+        "cognition.engineering.self.source_algorithm.repair_reviewed_project" => self_source_root_abstraction::decision::role_laws::project_repair(request,cancel),
+        "cognition.engineering.self.source_algorithm.diagnose_working_components" => self_source_root_abstraction::decision::role_laws::joint::diagnosis::run(request,cancel),
+        "cognition.engineering.self.source_algorithm.joint_missing_components" => self_source_root_abstraction::decision::role_laws::joint::run(request,cancel),
+        "cognition.engineering.self.source_algorithm.acquire_working_laws" => self_source_root_abstraction::decision::role_laws::remember(request,cancel),
+        "cognition.engineering.self.source_algorithm.transfer_working_laws" => self_source_root_abstraction::decision::role_laws::run(request,cancel),
         "cognition.engineering.self.source_algorithm.learn" => self_source_root_abstraction::decision::learn(request,cancel),
         "cognition.engineering.self.source_algorithm.transduce" => self_source_root_abstraction::decision::transducer::learn(request,cancel),
         "cognition.engineering.self.source_algorithm.qualify_transducer" => self_source_root_abstraction::decision::transducer::verify(request,cancel),
@@ -373,6 +386,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.program.service" => program_service::plan(request,cancel),
         "cognition.engineering.interface.invent" => interface_invention::invent(request,cancel),
         "cognition.engineering.interface.reachable" => reachable_interface::invent(request,cancel),
+        "cognition.engineering.visual.compose" => visual_document::compose(request,cancel),
+        "cognition.engineering.incremental.lower-host" => compile_revision_source(request,cancel),
         "cognition.engineering.interface.from-application-source" => reachable_interface_source::acquire(request,cancel),
         "cognition.engineering.recursive.lower-host" => demand_cache_lowering::lower(request,cancel),
         "cognition.engineering.interface.revise" => interface_revision::revise(request,cancel),

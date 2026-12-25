@@ -1,0 +1,64 @@
+{
+  "scope": "Exact native visual packaging and actual ordinary Chat handler with controlled parent Interaction harness; real locked Asterion native hashing/resources; local Chromium open of three emitted HTML artifacts under CSP. Not the whole integrated kernel or Android.",
+  "cases": {
+    "chart": {
+      "handled": true,
+      "work": 1738,
+      "kind": "records",
+      "file": "visual.html",
+      "htmlSha256": "f6ebb29d3daf186ce2fc715d174b1c33f1843c500728dcc734d74f8869f1ab7f",
+      "originalInputDigest": "6af8c186314aa34b374584b9df1d65e69405bf7b9c97ae3d829b492373780109",
+      "sourceRoot": "utterance:d4fae478f775077ded13b174bf049b6ac76a6f7b6bb846cded4b4906d9c13f2d",
+      "actualCspDocument": {
+        "openedLocally": true,
+        "httpRequests": [],
+        "policyViolations": [],
+        "actualEncoding": "diverging-dots",
+        "actualSvgSave": true,
+        "renderedTitle": "actual against target \u00b7 Control"
+      }
+    },
+    "art": {
+      "handled": true,
+      "work": 1698,
+      "kind": "abstract",
+      "file": "visual.html",
+      "htmlSha256": "d82c9404939985d100aa3f3ef4b6c560f38fbc32c0c49fea04f1ba44df5c696a",
+      "originalInputDigest": "ae49f1f8484286efa939d45946060883f634ee26a5855a0c4904a81fbce3c51c",
+      "sourceRoot": "utterance:5c7800bba7c3d0739d881b7fb5c9e0e9fa0f1bb2e81b6fcf8f6c7df9fecdd8c3",
+      "actualCspDocument": {
+        "openedLocally": true,
+        "httpRequests": [],
+        "policyViolations": [],
+        "actualEncoding": "source-constrained-vector-field",
+        "actualSvgSave": true,
+        "renderedTitle": "Winter aperture \u00b7 Control"
+      }
+    },
+    "untrusted": {
+      "handled": true,
+      "work": 1707,
+      "kind": "records",
+      "file": "visual.html",
+      "htmlSha256": "0780f5a01b32ecfde2d06a68366617c6fc0b4fa7de380fd7b7fbcd1b2b2a404c",
+      "originalInputDigest": "ecec499c920bc34bc647059da3f5cf9e94483d1e0d65c35d036865c81cc2743d",
+      "sourceRoot": "utterance:876b3dfbaafe3c75c89ea4ba46bf002d5de3b4aa1dd011c4169c0c2743d56eaa",
+      "actualCspDocument": {
+        "openedLocally": true,
+        "httpRequests": [],
+        "policyViolations": [],
+        "actualEncoding": "ranked-intervals",
+        "actualSvgSave": true,
+        "renderedTitle": "</script><img src=x onerror=alert(1)> @@SCRIPT@@ \u00b7 Control"
+      }
+    },
+    "scope": {
+      "handled": false,
+      "work": 0
+    },
+    "denied": {
+      "handled": false,
+      "work": 0
+    }
+  }
+}

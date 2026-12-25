@@ -1,0 +1,5 @@
+use std::io::{BufRead,Write};use std::sync::atomic::AtomicBool;use serde_json::{json,Value};
+use control_language_structure::source_role_segmentation as original;
+fn main(){let mut lines=std::io::stdin().lock().lines();let p:Value=serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();let stop=AtomicBool::new(false);
+for r in lines{let s:String=serde_json::from_str(&r.unwrap()).unwrap();let ask=|slot:usize,w:&str|{match slot{0|2=>{let n=&p["sourceNominalSurfaceOccurrences"][w];["NOUN","PROPN","NUM"].iter().map(|k|n[*k].as_u64().unwrap_or(0)).sum::<u64>()>0&&n["PRON"].as_u64().unwrap_or(0)==0},1|3=>["nsubj","obj"].iter().filter(|k|{let v=&p["caseRoleEvidence"][w]["roles"][**k];v["conditionalRoleFrequency"].as_f64().unwrap_or(0.)>=0.9&&v["occurrences"].as_u64().unwrap_or(0)>=20}).count()==1,4=>p["sourceUnmarkedTransitiveVerbForms"][w][w]["occurrences"].as_u64().unwrap_or(0)>=2,_=>false}};
+let paths=original::paths(&s,5,16<<20,ask,&stop).unwrap().map(|paths|paths.into_iter().map(|a|a.into_iter().map(|v|{assert!(v.known);&s[v.start..v.end]}).collect::<Vec<_>>()).collect::<Vec<_>>());println!("{}",json!(paths));std::io::stdout().flush().unwrap();}}
