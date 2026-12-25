@@ -25,6 +25,17 @@ class SkillIdentity(Args):
     skill_id:str=Field(pattern=r"^[a-z][a-z0-9_:-]{3,71}$")
 class LabScope(Args):
     app:str=Field(default="",max_length=80)
+class ExactProductPlan(Args):
+    repository:str=Field(min_length=1,max_length=512)
+    revision:str=Field(pattern=r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")
+    snapshot:str=Field(pattern=r"^[a-f0-9]{64}$")
+    plan:str=Field(pattern=r"^[a-f0-9]{64}$")
+class ExactProductReceipt(ExactProductPlan):
+    receipt_sha:str=Field(pattern=r"^[a-f0-9]{64}$")
+def previous_project_build(a):
+    from . import project_verification_observations as records
+    try:return (records.observe if isinstance(a,ExactProductReceipt) else records.choices)(**a.model_dump())
+    except (OSError,records.sqlite3.Error) as exc:raise ValueError("Existing project evidence unavailable") from exc
 class Research(Args):
     urls:list[str]=Field(min_length=1,max_length=4)
     terms:list[str]=Field(default_factory=list,max_length=12)
@@ -78,10 +89,12 @@ class Service:
                "description":self.description,"access":self.access,"inputSchema":self.args.model_json_schema(),
                "argumentRoles":self.roles,"availableMechanism":True,"externalEffectsAuthorized":False,
                "independentlyQualified":False}
-        if self.ident=="crawler.scoped_capture":value["ownerScopeReviewRequired"]=True
+        if self.ident in ("crawler.scoped_capture","projects.verification_choices","projects.verification_receipt"):value["ownerScopeReviewRequired"]=True
         return {**value,"revision":pin(value)}
 
 SERVICES=(
+    Service("projects.verification_choices","Find existing build receipts","Read only the already retained verification identities for an exactly matched original project, baseline, snapshot and plan. Does not build or write anything.","repository","local-read",ExactProductPlan,previous_project_build,{"repository":"exact-reviewed-repository","revision":"exact-baseline-commit","snapshot":"exact-reviewed-snapshot","plan":"exact-reviewed-plan"}),
+    Service("projects.verification_receipt","Read a previously authorized build","Retrieve an exact previously produced isolation receipt for that selected plan. Does not run any process or change a project.","repository","local-read",ExactProductReceipt,previous_project_build,{"repository":"exact-reviewed-repository","revision":"exact-baseline-commit","snapshot":"exact-reviewed-snapshot","plan":"exact-reviewed-plan","receipt_sha":"exact-reviewed-build-observation"}),
     Service("device.health","Observe paired device resource health","Measure the current paired computer CPU load, available memory bytes, disk capacity, network counters, battery and thermal sensor availability. This is actual read-only host telemetry, with no arbitrary device address or operation.","device","local-read",DeviceHealth,lambda a:device_health_projection(),{}),
     Service("skills.catalog","Discover reusable skills","List the owner-scoped Skill Studio definitions, current versions, approval status and execution history counts.","skills","local-read",SkillIndex,lambda a:skill_studio.index(a.limit),{}),
     Service("skills.inspect","Inspect an exact reusable skill","Read an existing skill definition, version, revision identity and approval state; does not execute or approve it.","skills","local-read",SkillIdentity,lambda a:skill_studio.details(a.skill_id),{"skill_id":"exact-skill-identity"}),

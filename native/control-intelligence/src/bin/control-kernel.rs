@@ -1,11 +1,11 @@
 //! Host harness for exactly the same dispatch used by Android JNI.
 use std::io::{self, BufRead, Write};
 fn main() {
-    let mut host=false;
+    let mut host=false;let mut voice_host=false;
     for arg in std::env::args().skip(1){
-        if arg=="--host-continuation"&&!host{host=true;}else{eprintln!("usage: control-kernel [--host-continuation]");std::process::exit(2);}
+        if arg=="--host-continuation"&&!host&&!voice_host{host=true;}else if arg=="--voice-host"&&!voice_host&&!host{voice_host=true;}else{eprintln!("usage: control-kernel [--host-continuation|--voice-host]");std::process::exit(2);}
     }
-    let invoke=if host{control_intelligence::invoke_host_json}else{control_intelligence::invoke_json};
+    let invoke=if voice_host{control_intelligence::invoke_voice_host_json}else if host{control_intelligence::invoke_host_json}else{control_intelligence::invoke_json};
     let mut out=io::BufWriter::new(io::stdout().lock());
     for line in io::stdin().lock().lines() {
         match line {

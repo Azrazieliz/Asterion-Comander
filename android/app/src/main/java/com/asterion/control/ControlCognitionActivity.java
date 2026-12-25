@@ -59,6 +59,7 @@ public final class ControlCognitionActivity extends Activity {
     private ElysiumPresenceView.Frame presenceFrame=ElysiumPresenceView.project(null);
     private WorkRows workRows;
     private ElysiumInitiative.Proposal initiative;
+    private ElysiumContextReflection.Proposal contextReflection;
     private SeekBar presenceSize;
     // The Activity is recreated on rotation. Late slider callbacks belong
     // to the layout in which that control was created.
@@ -174,7 +175,7 @@ public final class ControlCognitionActivity extends Activity {
         if(repositoryProgress!=null){repositoryProgress.dismiss();repositoryProgress=null;}
         pendingForeground=-1;observation.stop();characters.stop();syncCharacterHero();memorySearchPending=false;refreshEpoch.incrementAndGet();rememberMemoryDraft();
         if(runtime!=null&&observing){runtime.removeObserver(observer);runtime.detach();observing=false;}
-        closeDependencies();workRows=null;initiative=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
+        closeDependencies();workRows=null;initiative=null;contextReflection=null;presenceFrame=ElysiumPresenceView.project(null);subtitle.setText(presenceFrame.headline());
         state=new JSONObject();bindNativeStatus();memoryMatches=null;memoryUnavailable=false;for(AlertDialog dialog:new ArrayList<>(evidenceDialogs.keySet()))dialog.dismiss();evidenceDialogs.clear();
         releasePresenceSize();
         if(body!=null)body.removeAllViews();memoryQuery=null;memoryResults=null;super.onStop();
@@ -355,6 +356,7 @@ public final class ControlCognitionActivity extends Activity {
             });
             SharedPreferences presence=getSharedPreferences(ElysiumOverlayService.PREFERENCES,MODE_PRIVATE);
             final ElysiumInitiative.Proposal suggestion=ElysiumInitiative.selectAdaptive(captured,initiativeReviewed(presence),presence.getBoolean("quiet",false),runtime::selectPresenceInitiative);
+            final ElysiumContextReflection.Proposal reflection=ElysiumContextReflection.select(captured,reflectionReviewed(presence),presence.getBoolean("quiet",false),runtime::selectPresenceReflection);
             final JSONArray capturedMatches=matches;
             final String issue=error;
             final boolean memoryFailed=!issue.isEmpty()||(matches==null&&captured.optJSONArray("memory")==null);
@@ -385,7 +387,7 @@ public final class ControlCognitionActivity extends Activity {
                 if(read.manual()||!issue.isEmpty()||STATE_ERROR.contentEquals(message)||SEARCH_ERROR.contentEquals(message))
                     showNotice(issue);
                 bindNativeStatus();
-                workRows=rows;initiative=suggestion;presenceFrame=frame;subtitle.setText(frame.headline());syncDependencies();
+                workRows=rows;initiative=suggestion;contextReflection=reflection;presenceFrame=frame;subtitle.setText(frame.headline());syncDependencies();
                 bindPresence();
                 if(samePage)refreshMemoryPage(previous,binding==MemoryRead.Binding.UNCHANGED);
                 else if(binding==MemoryRead.Binding.WORKSPACE)renderBody();
@@ -530,7 +532,8 @@ public final class ControlCognitionActivity extends Activity {
             catch(Exception unavailable){return false;}
         }
     }
-    record PendingExport(byte[] bytes,WorkOwner owner){
+    record PendingExport(byte[] bytes,WorkOwner owner,boolean privateWorkbook){
+        PendingExport(byte[] bytes,WorkOwner owner){this(bytes,owner,false);}
         static final PendingExport WITHDRAWN=new PendingExport(null,null);
         boolean write(java.util.function.Supplier<JSONObject> latest,java.util.function.BooleanSupplier active,
                       java.util.concurrent.Callable<OutputStream> open)throws Exception{
@@ -1784,10 +1787,33 @@ public final class ControlCognitionActivity extends Activity {
             gap(initiativeCard,12);initiativeCard.addView(button("Review",()->reviewInitiative(suggestion,prefs,true)));
             gap(initiativeCard,8);initiativeCard.addView(button("Dismiss",()->reviewInitiative(suggestion,prefs,false)));card(initiativeCard);
         }
+        ElysiumContextReflection.Proposal reflection=contextReflection;
+        if(reflection!=null&&suggestion==null&&!prefs.getBoolean("quiet",false)&&reflection.current(state)){
+            LinearLayout shared=card("Something worth checking","Two independently sourced observations in the same context differ. They may describe a change rather than a contradiction.");
+            gap(shared,12);shared.addView(button("Review observations",()->reviewReflection(reflection,prefs,true)));
+            gap(shared,8);shared.addView(button("Dismiss",()->reviewReflection(reflection,prefs,false)));card(shared);
+        }
         JSONObject affect=state.optJSONObject("affect");
         JSONObject personality=affect==null?null:affect.optJSONObject("personality");
         LinearLayout continuity=card("Continuity","Computational affect shapes expression. Task verification, permissions and factual evidence retain their separate authority.");
         if(affect!=null){gap(continuity,12);continuity.addView(button("View current state",()->showEvidence("Shared computational state",affect)));}if(personality!=null&&personality.length()>0){gap(continuity,8);continuity.addView(button("View developing personality",()->showResult("Developing personality",personality)));}card(continuity);
+    }
+    private static JSONArray reflectionReviewed(SharedPreferences prefs){
+        try{return new JSONArray(prefs.getString("reflection_reviewed","[]"));}catch(Exception malformed){return new JSONArray();}
+    }
+    private void reviewReflection(ElysiumContextReflection.Proposal p,SharedPreferences prefs,boolean open){
+        if(!alive||!started||!"Presence".equals(tab)||p!=contextReflection||prefs.getBoolean("quiet",false))return;
+        if(!p.current(state)){contextReflection=null;renderBody();refresh();return;}
+        try{
+            JSONArray old=reflectionReviewed(prefs),next=new JSONArray();
+            for(int i=Math.max(0,old.length()-4094);i<old.length();i++)next.put(old.getString(i));
+            next.put(p.pairPin());
+            prefs.edit().putString("reflection_reviewed",next.toString()).apply();
+            JSONObject proof=open?p.evidence(state):null;
+            contextReflection=null;renderBody();
+            if(proof!=null)showEvidence("Current source-grounded reflection",proof);
+            refresh();
+        }catch(Exception stale){showNotice("The retained observations are no longer available.");refresh();}
     }
     private static JSONObject initiativeReviewed(SharedPreferences prefs){
         try{return new JSONObject(prefs.getString("initiative_reviewed","{}"));}
@@ -2897,6 +2923,8 @@ public final class ControlCognitionActivity extends Activity {
             if(sheet==null||evidenceDialogs.containsValue(sheet))showEvidence(title,value,work);
         });
         addAction(row,"Export result (JSON)",()->export(title,value,sheet));
+        if(sheet!=null&&value instanceof JSONObject built&&ControlObservedProjectBuild.supported(built))addAction(row,"Check prior builds…",()->previousBuildForDraft(built,sheet));
+        if(sheet!=null&&value instanceof JSONObject local&&ControlPrivateEvidenceWorkbook.supported(local))addAction(row,"Create private workbook…",()->privateWorkbookChoices(local,sheet));
         if(sheet!=null&&value instanceof JSONObject generated&&generatedSystemFiles(generated)!=null){
             addAction(row,"asterion.control.mechanism-invention/1".equals(generated.opt("schema"))?"Export invented mechanism source ZIP":"asterion.control.interface-invention/1".equals(generated.opt("schema"))?"Export interactive application source ZIP":"Export generated project ZIP",()->exportGeneratedSystem(generated,sheet));
         }
@@ -3223,6 +3251,11 @@ StringBuilder digest=new StringBuilder(64);
             .putExtra(Intent.EXTRA_TITLE,suggestedJsonName(title,pendingExport.bytes()));
         try{startActivityForResult(create,EXPORT_RESULT);}catch(RuntimeException unavailable){pendingExport=null;showNotice("No export destination is available.");}
     }
+    private void previousBuildForDraft(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;track(new AlertDialog.Builder(this).setTitle("Check previously saved build receipts?").setMessage("The paired worker receives only the selected repository, revision, snapshot and plan identities. No new build, installation or checkout will run.").setNegativeButton("Cancel",null).setPositiveButton("Check",(d,w)->perform(()->new JSONObject().put("choices",runtime.observedBuildChoices(owner.id(),pin)),v->{try{JSONArray a=v.getJSONArray("choices");if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;if(a.length()==0){showNotice("No matching earlier build receipts are available.");return;}String[] labels=new String[a.length()];for(int i=0;i<a.length();i++){JSONObject z=a.getJSONObject(i).getJSONObject("choice");labels[i]="Exit "+z.getInt("exitCode")+" · "+z.getString("receiptSha256").substring(0,12);}track(new AlertDialog.Builder(this).setTitle("Inspect which previous build?").setItems(labels,(dd,j)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.observeExistingBuild(a.getJSONObject(j))),res->toast("Matching the previously observed build."));}).setNegativeButton("Cancel",null).create(),sheet);}catch(Exception changed){showNotice("Previous build unavailable.");}})).create(),sheet);}catch(Exception changed){showNotice("Reopen the settled draft.");}}
+    private void privateWorkbookChoices(JSONObject result,WorkEvidence sheet){if(pendingExport!=null||!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;perform(()->runtime.privateEvidenceWorkbook(owner.id(),pin,null,null),p->{try{JSONArray a=p.getJSONObject("scope").getJSONArray("sheets");String[] names=new String[a.length()];boolean[] checked=new boolean[a.length()];for(int i=0;i<names.length;i++){JSONObject z=a.getJSONObject(i);names[i]=z.getString("title")+" · "+z.getInt("rowCount")+" rows · "+z.getJSONArray("columns");}
+          if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;track(new AlertDialog.Builder(this).setTitle("Choose the exact sheets and fields").setMultiChoiceItems(names,checked,(d,j,on)->checked[j]=on).setNegativeButton("Cancel",null).setPositiveButton("Prepare selected sheets",(d,w)->{try{JSONArray ids=new JSONArray();for(int j=0;j<a.length();j++)if(checked[j])ids.put(a.getJSONObject(j).getString("viewDigest"));if(ids.length()==0||!owner.current(state))return;perform(()->runtime.privateEvidenceWorkbook(owner.id(),pin,p.getString("scopeDigest"),ids),v->{try{if(pendingExport!=null||!owner.current(state))return;JSONArray numbers=v.getJSONArray("bytes");byte[] bytes=new byte[numbers.length()];for(int j=0;j<bytes.length;j++){int n=numbers.getInt(j);if(n<0||n>255)throw new SecurityException();bytes[j]=(byte)n;}if(!NexusLibraryProtocol.hash(bytes).equals(v.opt("bytesSha256")))throw new SecurityException();runtime.verifyPrivateWorkbookOrigin(owner.id(),pin);pendingExport=new PendingExport(bytes,owner,true);startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"selected-evidence.xlsx"),EXPORT_RESULT);}catch(Exception stale){pendingExport=null;showNotice("The selected source or destination changed.");}});}catch(Exception stale){showNotice("The selected sheet review changed.");}}).create(),sheet);
+        }catch(Exception changed){showNotice("The selected private result is unavailable.");}});}catch(Exception changed){showNotice("Reopen the private result.");}}
     private void receiveExport(int resultCode,Intent data){
         final PendingExport staged=pendingExport;pendingExport=null;
         if(resultCode!=RESULT_OK||!alive)return;
@@ -3233,7 +3266,7 @@ StringBuilder digest=new StringBuilder(64);
         if(uri==null){showNotice("No export destination was selected.");return;}
         perform(()->{
             if(!staged.write(runtime::snapshot,()->alive&&runtime==ControlCognitionRuntime.existing()&&!Thread.currentThread().isInterrupted(),
-                ()->getContentResolver().openOutputStream(uri,"wt")))
+                ()->{if(staged.privateWorkbook())runtime.verifyPrivateWorkbookOrigin(staged.owner().id(),staged.owner().exactResultDigest());return getContentResolver().openOutputStream(uri,"wt");}))
                 throw new IllegalStateException("The task could not be confirmed. Reopen Work before exporting.");
             return new JSONObject().put("written",true);
         },result->toast("Exported "+staged.bytes().length+" bytes."));

@@ -390,3 +390,6 @@ pub mod discourse_antecedent_learning;
 pub mod discourse_antecedent_runtime;
 
 pub mod source_morphology_bridge;
+
+// Original proof-grounded content composition.
+pub mod proof_discourse;

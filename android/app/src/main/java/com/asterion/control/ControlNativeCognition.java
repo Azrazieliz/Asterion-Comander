@@ -375,6 +375,25 @@ final class ControlNativeCognition {
         // earlier publication uncommitted or authorize replaying its learning.
         return copy(receipt).put("context",context);
     }
+    /** Settled Work intentionally no longer has the transient publication-staging receipt.
+     * Validate the accepted result against the retained, independently committed
+     * conversation object and its actual original program, not imported JSON. */
+    JSONObject reviewedProjectPublication(JSONObject task,String wantedDigest)throws Exception{
+        JSONObject req=task.getJSONObject("request"),result=task.getJSONObject("result"),state=task.getJSONObject("checkpoint").getJSONObject("nativeCognition");
+        if(!"cognition.interact".equals(req.opt("operation"))||!SCHEMA.equals(state.opt("schema"))||!SCHEMA.equals(result.opt("hostSchema"))||
+            !requestIdentity(req).equals(state.opt("requestIdentity"))||!state.getString("project").equals(req.optString("project","General"))||
+            !state.getString("conversation").equals(req.opt("conversation_id"))||!wantedDigest.equals(ControlCognitiveTasks.requestSha256(result))||
+            task.optBoolean("workerActive")||task.optBoolean("deletionPending")||!task.optString("requestedControl").isEmpty()||!Set.of("completed","blocked").contains(task.optString("status")))throw new SecurityException("An exact settled original project publication is required.");
+        JSONObject snapshot=store.scopedConversationContextMetadata(state.getString("project"),state.getString("conversation"),state.getString("contextRecordId"));
+        JSONObject row=snapshot.getJSONObject("records").optJSONObject(state.getString("contextRecordId")),context=result.getJSONObject("context");
+        if(row==null||!state.getString("contextRecordId").equals(result.opt("contextRecordId"))||!SCHEMA.equals(row.opt("native_origin"))||!"memory".equals(row.opt("category"))||!CONTEXT.equals(row.opt("predicate"))||!state.getString("project").equals(row.opt("project"))||!state.getString("conversation").equals(row.opt("subject"))||!("conversation:"+state.getString("conversation")).equals(row.opt("scope"))||!ControlCognitiveTasks.requestSha256(context).equals(ControlCognitiveTasks.requestSha256(row.getJSONObject("value"))))throw new SecurityException("The selected canonical publication has been withdrawn or changed.");
+        validateSources(state,snapshot);JSONObject a=result.getJSONObject("answers"),c=a.getJSONObject("candidate");String source=sourceIdentity(req);JSONObject original=context.getJSONObject("discourse").getJSONObject("lastOriginalSourceProgram").getJSONObject("body");
+        for(String k:new String[]{"sourceRoot","mechanismDigest","originalObjective","program","prospectiveEvaluation","complete","publicationAuthorized","externalEffectsAuthorized"})if(!ControlCognitiveTasks.requestSha256(new JSONObject().put("v",c.get(k))).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("v",original.get(k)))))throw new SecurityException("Original construction receipt and retained project identity differ.");
+        if(!"asterion.control.interaction-result/1".equals(result.opt("schema"))||!"answered".equals(result.opt("state"))||!"original-native-source-constructed".equals(a.opt("status"))||!source.equals(result.getJSONObject("grounding").opt("utteranceSource"))||!source.equals(c.opt("sourceRoot"))||!Boolean.TRUE.equals(c.opt("complete"))||!Boolean.FALSE.equals(c.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(c.opt("publicationAuthorized"))||!"asterion.program/1".equals(c.getJSONObject("program").opt("schema"))||!c.optString("mechanismDigest").matches("[0-9a-f]{64}")||c.getJSONArray("prospectiveEvaluation").length()==0)throw new SecurityException("No closed original project is bound to this exact published turn.");
+        JSONObject slim=new JSONObject();for(String k:new String[]{"program","sourceRoot","mechanismDigest","complete","publicationAuthorized","externalEffectsAuthorized","prospectiveEvaluation"})slim.put(k,c.get(k));
+        JSONObject label=new JSONObject().put("taskId",task.getString("id")).put("ownerResultDigest",wantedDigest).put("project",state.getString("project")).put("conversation",state.getString("conversation")).put("projectSource",source).put("mechanismDigest",c.getString("mechanismDigest")).put("contextRecord",state.getString("contextRecordId"));
+        return new JSONObject().put("choice",label).put("projectCandidate",slim).put("sourceDependencies",new JSONArray(state.getJSONArray("sourceDependencies").toString()));
+    }
     static JSONArray dependentRecords(JSONObject snapshot,String root)throws Exception{
         java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>();ids.add(root);JSONObject rows=snapshot.getJSONObject("records");boolean more;
         JSONObject target=rows.optJSONObject(root);

@@ -103,6 +103,8 @@ mod source_architecture_competence;
 mod rust_primitive_conversion;
 mod self_abstraction_qualification;
 mod source_successor;
+mod source_project_surface;
+mod source_project_component;
 mod source_portable_component;
 mod rust_structural_source;
 mod transfer_value_regions;
@@ -346,6 +348,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.self.source_abstraction.symbolic_roots" => self_source_root_abstraction::symbolic_roots(request,cancel),
         "cognition.engineering.self.source_algorithm.qualify_stream_projection" => self_source_root_abstraction::stream::verify_projection(request,cancel),
         "cognition.engineering.self.source_algorithm.streaming_architecture" => self_source_root_abstraction::stream::learn(request,cancel),
+        "cognition.engineering.self.source_algorithm.evaluate_open_public_question"|"cognition.engineering.self.source_algorithm.repair_after_observation" => self_source_root_abstraction::decision::role_laws::joint::diagnosis::run(request,cancel),
         "cognition.engineering.self.source_algorithm.repair_reviewed_project" => self_source_root_abstraction::decision::role_laws::project_repair(request,cancel),
         "cognition.engineering.self.source_algorithm.diagnose_working_components" => self_source_root_abstraction::decision::role_laws::joint::diagnosis::run(request,cancel),
         "cognition.engineering.self.source_algorithm.joint_missing_components" => self_source_root_abstraction::decision::role_laws::joint::run(request,cancel),
@@ -358,7 +361,9 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.self.architecture.orchestrate" => source_architecture_competence::orchestrate(request,cancel),
         "cognition.engineering.self.architecture.plan" => source_architecture_competence::plan(request,cancel),
         "cognition.engineering.source_successor.portable" => source_portable_component::construct(request,cancel),
+        "cognition.engineering.source_successor.qualify" if request["componentMode"]=="whole-reviewed-project" => source_project_component::qualify(request,cancel),
         "cognition.engineering.source_successor.qualify" => source_successor::qualify(request,cancel),
+        "cognition.engineering.source_successor.invoke"|"cognition.engineering.source_successor.verify" if request["qualifiedComponent"]["body"]["schema"]==source_project_component::SCHEMA => source_project_component::execute(request,cancel),
         "cognition.engineering.source_successor.invoke"|"cognition.engineering.source_successor.verify" => source_successor::execute(request,cancel),
         "cognition.engineering.self.source_repair" => self_source_diagnosis::run(request,cancel),
         "cognition.engineering.project.learned-state-goal-planning" => declarative_transition_invention::construct_learned_state_planning(request,cancel),

@@ -1211,6 +1211,7 @@ pub(super) fn pragmatic_retained(s:&Interaction,removed:&BTreeSet<String>)->Valu
 pub(super) fn pragmatic_roots(s:&Interaction)->BTreeSet<String>{pragmatic_dialogue::roots(s)}
 
 mod judgment_dialogue;
+pub(super) fn retain_priority_question(s:&Interaction,d:&mut Value){judgment_dialogue::retain_priority(s,d)}
 pub(super) fn judgment_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{judgment_dialogue::begin(s,grant,cancel)}
 pub(super) fn judgment_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{judgment_dialogue::finish(s,grant,cancel)}
 

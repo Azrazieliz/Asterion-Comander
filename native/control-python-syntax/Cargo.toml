@@ -1,0 +1,9 @@
+[package]
+name = "control-python-syntax"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+rustpython-parser = { version = "=0.4.0", default-features = false, features = ["num-bigint", "location"] }
+unicode-normalization = { version = "=0.1.26" }
+serde_json = { version = "1", features = ["float_roundtrip"] }

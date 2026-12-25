@@ -17,6 +17,7 @@ mod visual_line_series;
 mod visual_scene_dialogue;
 mod visual_table_dialogue;
 mod visual_context_graph;
+mod visual_scene_motion_dialogue;
 mod visual_interface_feedback;
 mod visual_output_dialogue;
 mod event_comparison;
@@ -927,6 +928,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_interface_feedback::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_output_dialogue::begin(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_scene_motion_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_table_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_line_series::answer(s,grant,cancel)?{return Ok(());}
@@ -2196,7 +2198,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if !discourse.is_object(){discourse=json!({});}
         discourse["contextLearningControlSource"]=json!(control_source);
     }
-    dialogue::carry_question_agenda(&s,&mut discourse);
+    dialogue::carry_question_agenda(&s,&mut discourse);dialogue::retain_priority_question(&s,&mut discourse);
     if s.discourse["record_ids"].is_array(){discourse["record_ids"]=s.discourse["record_ids"].clone();}
     // An ordinary grounded reply updates the entity focus, not the last
     // observed partner outcome. Retain the host's read-only receipt snapshot;

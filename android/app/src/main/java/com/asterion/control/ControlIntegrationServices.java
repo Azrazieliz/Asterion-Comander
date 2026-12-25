@@ -116,7 +116,10 @@ final class ControlIntegrationServices {
         if(found==null)throw new SecurityException("live_worker_service_contract_changed");return found;
     }
     static JSONObject read(Context app,JSONObject catalog,JSONObject plan)throws Exception{
-        if("crawler.scoped_capture".equals(plan.opt("capability")))throw new SecurityException("scoped_crawler_requires_exact_owner_review");return readInternal(app,catalog,plan);
+        if(Set.of("crawler.scoped_capture","projects.verification_choices","projects.verification_receipt").contains(plan.optString("capability")))throw new SecurityException("scoped_crawler_requires_exact_owner_review");return readInternal(app,catalog,plan);
+    }
+    static JSONObject priorBuildRead(Context app,String pair,String id,JSONObject inputs)throws Exception{
+        if(!Set.of("projects.verification_choices","projects.verification_receipt").contains(id)||!pair.equals(pairedScope(app)))throw new SecurityException("exact_paired_build_observation_required");JSONObject catalog=catalog(app,true);JSONArray ds=catalog.getJSONArray("descriptors");JSONObject selected=null;for(int i=0;i<ds.length();i++){JSONObject d=ds.getJSONObject(i);if(id.equals(d.opt("id"))&&"local-read".equals(d.opt("access"))&&Boolean.TRUE.equals(d.opt("ownerScopeReviewRequired"))){if(selected!=null)throw new SecurityException("Ambiguous paired previous build");selected=d;}}if(selected==null)throw new SecurityException("No prior build reader");JSONObject z=readInternal(app,catalog,new JSONObject().put("capability",id).put("revision",selected.getString("revision")).put("access","local-read").put("request_id","prior-build-"+java.util.UUID.randomUUID()).put("inputs",inputs));if(!pair.equals(pairedScope(app)))throw new SecurityException("Worker changed");return z;
     }
     static JSONObject scopedRead(Context app,JSONObject catalog,JSONObject plan,JSONObject reviewedScope,String pairedPin)throws Exception{
         if(!"crawler.scoped_capture".equals(plan.opt("capability"))||!pairedPin.equals(pairedScope(app))||!Boolean.TRUE.equals(reviewedScope.opt("sameOriginOnly"))||!Boolean.FALSE.equals(reviewedScope.opt("externalEffectsAuthorized")))throw new SecurityException("exact_scoped_crawler_owner_authority_required");

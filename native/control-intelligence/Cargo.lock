@@ -254,6 +254,7 @@ dependencies = [
  "asterion-store",
  "control-language-structure",
  "control-perception-core",
+ "control-python-syntax",
  "control-source-compiler",
  "ed25519-dalek",
  "fs2",
@@ -264,7 +265,6 @@ dependencies = [
  "num-traits",
  "proc-macro2",
  "quote",
- "rustpython-parser",
  "serde",
  "serde_json",
  "sha2",
@@ -292,6 +292,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "control-python-syntax"
+version = "0.1.0"
+dependencies = [
+ "rustpython-parser",
+ "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]

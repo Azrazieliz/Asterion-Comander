@@ -52,9 +52,30 @@ struct Row{audio_file:PathBuf,transcript_file:PathBuf,evidence:Evidence,source_p
 #[serde(rename_all="camelCase")]
 struct SourceManifest{schema:String,purpose:String,fit_plan_sha256:String,permission_manifest_sha256:String,rows:Vec<Row>}
 fn dist<T:Eq>(a:&[T],b:&[T])->u64{let mut p=(0..=b.len()as u64).collect::<Vec<_>>();let mut c=p.clone();for(i,x)in a.iter().enumerate(){c[0]=i as u64+1;for(j,y)in b.iter().enumerate(){c[j+1]=(p[j+1]+1).min(c[j]+1).min(p[j]+u64::from(x!=y));}std::mem::swap(&mut p,&mut c);}p[b.len()]}
-fn score(plan_path:&Path,fit_permissions:&Path,model_path:&Path,model_pin:&str,manifest_path:&Path,permissions_path:&Path,output:&Path)->Result<()>{
- let(plan,pin)=load_plan(plan_path,fit_permissions)?;let model:Model=parse(&pinned(model_path,model_pin,32<<20)?)?;model.validate()?;
- if model.fit_plan_sha256!=pin||model.source_count!=plan.fit.len()||model.completed_passes!=PASSES{return Err("E_HMM_SCORE: complete exact fit required".into());}
+fn export_conv_features(plan_path:&Path,permissions:&Path,feature_path:&Path,manifest_path:&Path)->Result<()>{
+ use control_intelligence::voice::source_temporal_conv as conv;
+ use sha2::{Sha256,Digest};
+ let(plan,pin)=load_plan(plan_path,permissions)?;let root=base(plan_path)?;
+ let mut dest=OpenOptions::new().create_new(true).write(true).open(feature_path).map_err(|e|e.to_string())?;
+ let mut digest=Sha256::new();let mut offset=0usize;let mut rows=vec![];
+ for row in &plan.fit{
+  let r=plan.load_record(&root,row)?;let(pcm,_)=r.evidence.prepare(plan.spec.audio_profile,r.pcm,&r.transcript)?;
+  let raw=conv::features(&pcm)?;let labels=conv::label_phones(&r.transcript)?;
+  let bytes=raw.iter().map(|v|*v as u8).collect::<Vec<_>>();let source=r.evidence.analysis();
+  dest.write_all(&bytes).map_err(|e|e.to_string())?;digest.update(&bytes);
+  rows.push(json!({"id":source.id,"sourceSha256":source.source_sha256,"transcriptSha256":source.transcript_sha256,"sourcePcmSha256":r.evidence.source_pcm_sha256(),"featureSha256":sha256(&bytes),"offset":offset,"frames":raw.len()/99,"text":r.transcript,"phoneLabels":labels}));
+  offset+=bytes.len();
+ }
+ dest.sync_all().map_err(|e|e.to_string())?;let artifact=format!("{:x}",digest.finalize());
+ let manifest=json!({"schema":"asterion.control.original-dual-temporal-conv-fit-export/1","fitPlanSha256":pin,"featureSha256":artifact,"featureBytes":offset,"nativeInputsSha256":BUILD,"featureContract":conv::feature_contract(),"actualOriginalSourceRows":rows.len(),"rows":rows,"heldEvaluationOpened":false,"heldCalibrationOpened":false,"recognitionAcquired":false});
+ let receipt=write_new(manifest_path,&manifest)?;
+ println!("{}",json!({"state":"exact_fit_feature_export_complete","manifestSha256":receipt,"featureSha256":artifact,"bytes":offset,"actualSourceRows":plan.fit.len(),"recognitionAcquired":false}));Ok(())
+}
+fn score(plan_path:&Path,fit_permissions:&Path,model_path:&Path,model_pin:&str,manifest_path:&Path,permissions_path:&Path,output:&Path,conv:bool)->Result<()>{
+ use control_intelligence::voice::source_temporal_conv;
+ let(plan,pin)=load_plan(plan_path,fit_permissions)?;let bytes=pinned(model_path,model_pin,32<<20)?;
+ let hmm=if conv{None}else{let m:Model=parse(&bytes)?;m.validate()?;if m.fit_plan_sha256!=pin||m.source_count!=plan.fit.len()||m.completed_passes!=PASSES{return Err("E_HMM_SCORE: complete exact fit required".into());}Some(m)};
+ let neural=if conv{let m:source_temporal_conv::Model=parse(&bytes)?;m.validate()?;if m.fit_plan_sha256!=pin||m.actual_source_rows!=plan.fit.len(){return Err("E_CONV_SCORE: complete exact fit required".into());}Some(m)}else{None};
  let bytes=read_bounded(manifest_path,MAX_PLAN)?;let manifest_pin=sha256(&bytes);let m:SourceManifest=parse(&bytes)?;
  if m.schema!="asterion.control.temporal-score-manifest/1"||m.purpose!="calibration"||m.fit_plan_sha256!=pin{return Err("E_HMM_SCORE: exact admitted calibration-source manifest required".into());}
  let permissions:Permissions=parse(&pinned(permissions_path,&m.permission_manifest_sha256,MAX_PLAN)?)?;
@@ -66,11 +87,11 @@ fn score(plan_path:&Path,fit_permissions:&Path,model_path:&Path,model_pin:&str,m
  let root=base(manifest_path)?;let mut rows=vec![];let mut totals=[(0u64,0u64);3];
  for r in &m.rows{let e=&r.evidence;let (pcm,text)=load_original(&root,&r.audio_file,&r.transcript_file,plan.spec.audio_profile,&e.source_sha256,&r.source_pcm_sha256,&e.transcript_sha256)?;
   if pcm.len()as u64!=e.end_sample{return Err("E_HMM_SCORE: changed observed PCM extent".into());}
-  let got=model.decode(&pcm)?;let hyp=got["bestHypothesis"].as_str().ok_or("E_HMM_SCORE: missing hypothesis")?;let phones=got["bestPhoneticSymbols"].as_str().ok_or("E_HMM_SCORE: missing phones")?;
+  let got=if let Some(model)=&neural{model.decode(&pcm)?}else{hmm.as_ref().ok_or("E_SCORE: undefined exact candidate")?.decode(&pcm)?};let hyp=got["bestHypothesis"].as_str().ok_or("E_HMM_SCORE: missing hypothesis")?;let phones=got["bestPhoneticSymbols"].as_str().ok_or("E_HMM_SCORE: missing phones")?;
   let refphones=Model::reference_labels(&text)?;let pairs=[(dist(&text.chars().collect::<Vec<_>>(),&hyp.chars().collect::<Vec<_>>()),text.chars().count()as u64),(dist(&text.split_whitespace().collect::<Vec<_>>(),&hyp.split_whitespace().collect::<Vec<_>>()),text.split_whitespace().count()as u64),(dist(&refphones.chars().collect::<Vec<_>>(),&phones.chars().collect::<Vec<_>>()),refphones.chars().count()as u64)];
   for i in 0..3{totals[i].0+=pairs[i].0;totals[i].1+=pairs[i].1;}rows.push(json!({"id":e.id,"sourceSha256":e.source_sha256,"referenceSha256":e.transcript_sha256,"errorAndReferenceCounts":pairs,"rawOutput":got}));
  }
- let rates=totals.map(|(a,b)|a as f64/b as f64);let report=json!({"schema":"asterion.control.native-source-phonetic-hmm-calibration/1","modelSha256":model_pin,"fitPlanSha256":pin,"sourceOnlyManifestSha256":manifest_pin,"nativeInputsSha256":BUILD,"actualUtterances":rows.len(),"rawCharacterErrorRate":rates[0],"rawWordErrorRate":rates[1],"rawPhoneSymbolErrorRate":rates[2],"rows":rows,"completeCalibrationPartition":true,"independentQualification":false,"recognitionAcquired":false,"activationAuthorized":false});
+ let rates=totals.map(|(a,b)|a as f64/b as f64);let report=json!({"schema":if conv{"asterion.control.original-dual-temporal-conv-calibration/1"}else{"asterion.control.native-source-phonetic-hmm-calibration/1"},"modelSha256":model_pin,"fitPlanSha256":pin,"sourceOnlyManifestSha256":manifest_pin,"nativeInputsSha256":BUILD,"actualUtterances":rows.len(),"rawCharacterErrorRate":rates[0],"rawWordErrorRate":rates[1],"rawPhoneSymbolErrorRate":rates[2],"rows":rows,"completeCalibrationPartition":true,"independentQualification":false,"recognitionAcquired":false,"activationAuthorized":false});
  let receipt=write_new(output,&report)?;println!("{}",json!({"report":output,"sha256":receipt,"cer":rates[0],"wer":rates[1],"phoneError":rates[2],"recognitionAcquired":false}));Ok(())
 }
 fn fit_articulation(plan_path:&Path,permissions:&Path,model_path:&Path,model_pin:&str,output:&Path)->Result<()>{
@@ -101,7 +122,8 @@ fn main(){let a=env::args().skip(1).collect::<Vec<_>>();let result=require_clean
  (Some("fit"),4|6)=>fit(Path::new(&a[1]),Path::new(&a[2]),Path::new(&a[3]),(a.len()==6).then(||(Path::new(&a[4]),a[5].as_str()))),
  (Some("articulate-fit"),6)=>fit_articulation(Path::new(&a[1]),Path::new(&a[2]),Path::new(&a[3]),&a[4],Path::new(&a[5])),
  (Some("articulate-render"),6)=>render_articulation(Path::new(&a[1]),&a[2],&a[3],Path::new(&a[4]),Path::new(&a[5])),
- (Some("score"),8)=>score(Path::new(&a[1]),Path::new(&a[2]),Path::new(&a[3]),&a[4],Path::new(&a[5]),Path::new(&a[6]),Path::new(&a[7])),
+ (Some("conv-fit-export"),5)=>export_conv_features(Path::new(&a[1]),Path::new(&a[2]),Path::new(&a[3]),Path::new(&a[4])),
+ (Some("score"|"conv-score"),8)=>score(Path::new(&a[1]),Path::new(&a[2]),Path::new(&a[3]),&a[4],Path::new(&a[5]),Path::new(&a[6]),Path::new(&a[7]),a[0]=="conv-score"),
  _=>Err("usage: control-voice-source-hmm fit PLAN FIT_PERMISSIONS OUTPUT [RESUME PIN] | score PLAN FIT_PERMISSIONS MODEL PIN CALIBRATION_SOURCE_MANIFEST CALIBRATION_PERMISSIONS OUTPUT | articulate-fit PLAN FIT_PERMISSIONS HMM_MODEL PIN OUTPUT | articulate-render ARTICULATION_MODEL PIN TEXT WAV RECEIPT".into())});
  if let Err(e)=result{eprintln!("{}",json!({"state":"blocked","error":e,"recognitionAcquired":false}));std::process::exit(1);}
 }

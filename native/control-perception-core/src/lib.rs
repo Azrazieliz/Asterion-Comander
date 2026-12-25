@@ -3,6 +3,7 @@
 pub mod resource;
 pub mod document_layout;
 pub mod document_viewport;
+pub mod original_scene_motion;
 mod engineering {pub use crate::resource::{digest,resident_bytes,encode};}
 #[path="../../control-intelligence/src/cognition/factor_graph.rs"]
 pub mod factor_graph;

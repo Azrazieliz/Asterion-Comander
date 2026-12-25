@@ -177,6 +177,8 @@ def generateControlSelfSource = tasks.register('generateControlSelfSource', Exec
     fileTree(new File(repo, 'native/control-source-compiler/src')) { include '**/*.rs' },
     fileTree(new File(repo, 'native/control-perception-core/src')) { include '**/*.rs' },
     new File(repo, 'native/control-perception-core/Cargo.toml'),
+    fileTree(new File(repo, 'native/control-python-syntax/src')) { include '**/*.rs' },
+    new File(repo, 'native/control-python-syntax/Cargo.toml'),
     new File(repo, 'native/control-source-compiler/Cargo.toml'),
     fileTree(new File(repo, 'shared/asterion-files/native/src')) { include '**/*.rs' },
     fileTree(new File(repo, 'shared/asterion-files/asterion')) { include '**/*.py' },

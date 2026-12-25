@@ -2,6 +2,7 @@
 //! permission-aware host. Neither acoustic activity nor emitted PCM establishes
 //! recognized words, understandable speech, or a Character voice identity.
 pub mod input;
+mod duplex_echo;
 pub mod decoder;
 pub mod prefix_beam;
 pub mod source_language_decoder;
@@ -64,6 +65,7 @@ pub fn execute(q: &Value, trusted_host: bool) -> Result<Value, String> {
     if operation == "voice.inspect" { return Ok(inspect()); }
     if !operation.starts_with("voice.") { return Err("E_PERMISSION: voice host accepts voice operations only".into()); }
     if !trusted_host { return Err("E_PERMISSION: voice work requires the dedicated audio host boundary".into()); }
+    if operation.starts_with("voice.echo."){return duplex_echo::execute(q);}
     if operation=="voice.source_articulation.render"{return source_articulatory::host_render(q);}
     session::execute(q)
 }

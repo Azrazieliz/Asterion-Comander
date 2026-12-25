@@ -90,6 +90,8 @@ if supplemental:
  additions=set(new_rows)-set(old_rows);removals=set(old_rows)-set(new_rows)
  expected_additions={("control-source-compiler","0.1.0","")}
  if options.perception_build_receipt:expected_additions.add(("control-perception-core","0.1.0",""))
+ split_python_syntax = "control-python-syntax" in manifest.get("dependencies",{})
+ if split_python_syntax:expected_additions.add(("control-python-syntax","0.1.0",""))
  if removals or additions!=expected_additions:
   raise ValueError("Unexpected package inventory change in split locked graph")
  for key,old in old_rows.items():
@@ -101,6 +103,9 @@ if supplemental:
    if options.perception_build_receipt:
     if deps.count("control-perception-core")!=1:raise ValueError("Exact owned perception dependency absent from root lock")
     deps.remove("control-perception-core")
+   if split_python_syntax:
+    if deps.count("control-python-syntax")!=1 or "rustpython-parser" in deps:raise ValueError("Exact root Python projection dependency restructuring differs")
+    deps.remove("control-python-syntax");deps.append("rustpython-parser");deps.sort()
    current["dependencies"]=deps
   if old!=current:raise ValueError("A previous exact locked package changed: "+str(key))
  receipt=json.loads(options.prior_build_receipt.read_text())
@@ -118,7 +123,7 @@ if supplemental:
  if "Finished `dev` profile" not in owned_log.read_text() or "error: could not compile" in owned_log.read_text():
   raise ValueError("Separate actual owned package Cargo build did not complete successfully")
  metadata={}
- for crate in ("control_language_structure","control_source_compiler"):
+ for crate in (("control_language_structure","control_source_compiler","control_python_syntax") if split_python_syntax else ("control_language_structure","control_source_compiler")):
   artifact,detail=recorded_package(crate);extern[crate]=str(artifact);metadata[crate]=detail
  if options.perception_build_receipt:
   path=options.perception_build_receipt.resolve();pr=json.loads(path.read_text());cm=options.perception_cargo_metadata.resolve()
@@ -141,6 +146,18 @@ if supplemental:
   owned_source_pins.update(actual_source)
   extern["control_perception_core"]=str(artifact)
   metadata["control_perception_core"]={"exactSourceSha256":actual_source,"actualSeparateNativePackageReceiptSha256":sha(path),"actualLockedCargoMetadataSha256":sha(cm)}
+ if split_python_syntax:
+  syntax_root=root/"native/control-python-syntax"; syntax_manifest=tomllib.loads((syntax_root/"Cargo.toml").read_text())
+  declaration=manifest["dependencies"]["control-python-syntax"]
+  if declaration!={"path":"../control-python-syntax","optional":True} or (native/declaration["path"]).resolve()!=syntax_root.resolve() or "dep:control-python-syntax" not in manifest["features"]["full-runtime"]:raise ValueError("Owned Python syntax crate not bound to exact full-runtime graph")
+  sdeps=syntax_manifest["dependencies"];wanted={"rustpython-parser","serde_json","unicode-normalization"}
+  if set(sdeps)!=wanted or set(new_rows[("control-python-syntax","0.1.0","")]["dependencies"])!=wanted or sdeps["rustpython-parser"]!={"version":"=0.4.0","default-features":False,"features":["num-bigint","location"]} or "rustpython-parser" in manifest["dependencies"]:raise ValueError("Owned Python syntax compiler dependency contract differs")
+  if "rustpython_parser" not in extern:raise ValueError("Prior native Python grammar bytes not bound")
+  metadata["control_python_syntax"]["exactPriorParserArtifactSha256"]=sha(extern["rustpython_parser"])
+  # Preserve the exact parser's dependency path for the separately compiled
+  # syntax crate; remove only the main crate's direct RustPython extern.
+  libs += ["-L","dependency="+str(pathlib.Path(extern["rustpython_parser"]).parent)]
+  del extern["rustpython_parser"]
  split_proof={"exactPriorCargoLockSha256":sha(options.prior_lock),"previousHostBuildReceiptSha256":sha(options.prior_build_receipt),"separateActualOwnedPackageCargoLogSha256":sha(owned_log),"unchangedPreviousLockedPackageRows":len(old_rows),"newOwnedPackages":sorted(x[0]+"@"+x[1] for x in additions),"sharedSourceTree":new_shared,"actualOwnedPackages":metadata}
 pins={n:{"sha256":sha(p),"bytes":pathlib.Path(p).stat().st_size}for n,p in extern.items()}
 if split_proof:
@@ -170,6 +187,8 @@ if compiler_dependency is not None and full_runtime:
   if artifact.resolve()!=pathlib.Path(extern["control_source_compiler"]).resolve():
    raise ValueError("Actual main compiler dependency differs from the owned package artifact")
   pins["control_source_compiler"].update(detail)
+if full_runtime and "control-python-syntax" in manifest.get("dependencies",{}):
+ if "control_python_syntax" not in extern or "rustpython_parser" in extern:raise ValueError("Full runtime must use only the separately compiled exact Python syntax crate")
 if full_runtime and manifest.get("dependencies",{}).get("control-perception-core") is not None and "control_perception_core" not in extern:
  raise ValueError("Exact separate owned perception dependency is required")
 libs += [z for p in extern.values()for z in ["-L","dependency="+str(pathlib.Path(p).parent)]]

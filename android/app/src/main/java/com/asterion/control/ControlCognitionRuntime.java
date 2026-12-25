@@ -170,6 +170,7 @@ public final class ControlCognitionRuntime {
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum,null)):
                 operation.equals(ControlHybridWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlHybridWork.quantum(app,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlPublicResearchWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlPublicResearchWork.quantum(app,quantum,this::cognitiveQuantum)):
+                operation.equals(ControlObservedProjectBuild.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlObservedProjectBuild.quantum(app,tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlPrivateLabSkill.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlPrivateLabSkill.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlMeasurementLabWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlMeasurementLabWork.quantum(cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlPrivateResearchStudy.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlPrivateResearchStudy.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
@@ -1195,7 +1196,11 @@ public final class ControlCognitionRuntime {
     private String submit(JSONObject specification,boolean corpusAuthority,boolean repositoryAuthority,boolean trialAuthority,boolean hybridAuthority,boolean sourceCompetenceAuthority)throws Exception{
         return submit(specification,corpusAuthority,repositoryAuthority,trialAuthority,hybridAuthority,sourceCompetenceAuthority,false);
     }
-    private enum ReviewedToolAuthority{NONE,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL}
+    JSONObject privateEvidenceWorkbook(String task,String pin,String selectedScope,JSONArray selected)throws Exception{return ControlPrivateEvidenceWorkbook.prepare(tasks,cognition,task,pin,selectedScope,selected,this::cognitiveQuantum);}
+    void verifyPrivateWorkbookOrigin(String task,String pin)throws Exception{ControlPrivateEvidenceWorkbook.current(tasks,cognition,task,pin);}
+    JSONArray observedBuildChoices(String id,String pin)throws Exception{return ControlObservedProjectBuild.choices(app,tasks,cognition,id,pin);}
+    String observeExistingBuild(JSONObject s)throws Exception{JSONObject r=ControlObservedProjectBuild.admit(app,tasks,cognition,s);return submit(new JSONObject().put("objective","Inspect a previously authorized build for this exact product draft").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.PRIOR_PROJECT_BUILD);}
+    private enum ReviewedToolAuthority{NONE,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,PRIOR_PROJECT_BUILD}
     JSONArray privateMeasuredSkills(String project)throws Exception{return ControlPrivateLabSkill.choices(tasks,cognition,project);}
     String runPrivateMeasuredSkill(String project,JSONObject selected,JSONObject inputs)throws Exception{JSONObject s=ControlPrivateLabSkill.prepare(tasks,cognition,project,selected,inputs),request=ControlPrivateLabSkill.admit(tasks,cognition,s);return submit(new JSONObject().put("objective","Use my locally learned skill: "+selected.getString("title")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.MEASURED_SKILL);}
     JSONObject prepareMeasurementLab(String project,JSONObject construction,JSONObject blind,String objective,boolean independent)throws Exception{return ControlMeasurementLabWork.prepare(cognition,project,construction,blind,objective,independent);}
@@ -1221,6 +1226,8 @@ public final class ControlCognitionRuntime {
         String operation=operation(request);requireDurableOperation(operation);
         if(ControlHybridWork.OPERATION.equals(operation)!=hybridAuthority)throw new SecurityException("hybrid_work_requires_exact_owner_admission");
         if(ControlPublicResearchWork.OPERATION.equals(operation)!=publicResearchAuthority||(!publicResearchAuthority&&request.has("hostPublicResearchAuthority"))||(publicResearchAuthority&&!ControlPublicResearchWork.AUTHORITY.equals(request.opt("hostPublicResearchAuthority"))))throw new SecurityException("public_research_requires_exact_owner_admission");
+        boolean previousBuild=reviewedToolAuthority==ReviewedToolAuthority.PRIOR_PROJECT_BUILD;if(ControlObservedProjectBuild.OPERATION.equals(operation)!=previousBuild||(!previousBuild&&request.has("hostPreviousBuildReadAuthority"))||(previousBuild&&!ControlObservedProjectBuild.AUTHORITY.equals(request.opt("hostPreviousBuildReadAuthority"))))throw new SecurityException("exact_previous_build_review_required");
+        if(previousBuild){JSONObject a=ControlObservedProjectBuild.admit(app,tasks,cognition,request.getJSONObject("reviewedPreviousBuildScope"));if(!a.getString("project").equals(request.opt("project"))||!a.getJSONArray("sourceDependencies").toString().equals(request.getJSONArray("sourceDependencies").toString()))throw new SecurityException("previous_build_source_changed");}
         boolean labSkill=reviewedToolAuthority==ReviewedToolAuthority.MEASURED_SKILL;if(ControlPrivateLabSkill.OPERATION.equals(operation)!=labSkill||(!labSkill&&request.has("hostPrivateLabSkillAuthority"))||(labSkill&&!ControlPrivateLabSkill.AUTHORITY.equals(request.opt("hostPrivateLabSkillAuthority"))))throw new SecurityException("exact private predicted-input review required");
         if(labSkill){JSONObject expected=ControlPrivateLabSkill.admit(tasks,cognition,request.getJSONObject("reviewedPrivateLabSkill"));if(!expected.getString("project").equals(request.opt("project"))||!expected.getJSONArray("sourceDependencies").toString().equals(request.optJSONArray("sourceDependencies").toString()))throw new SecurityException("private skill originals changed");}
         boolean labAuthority=reviewedToolAuthority==ReviewedToolAuthority.MEASUREMENT_LAB;
@@ -1495,6 +1502,7 @@ public final class ControlCognitionRuntime {
         if(ControlHybridWork.OPERATION.equals(operation))throw new SecurityException("hybrid_work_requires_durable_owner_admission");
         if(ControlPublicResearchWork.OPERATION.equals(operation)||request.has("hostPublicResearchAuthority"))throw new SecurityException("public_research_requires_durable_owner_admission");
         if(ControlPrivateLabSkill.OPERATION.equals(operation)||request.has("hostPrivateLabSkillAuthority"))throw new SecurityException("private skill reuse requires durable owner review");
+        if(ControlObservedProjectBuild.OPERATION.equals(operation)||request.has("hostPreviousBuildReadAuthority"))throw new SecurityException("prior_build_read_must_be_reviewed");
         if(ControlMeasurementLabWork.OPERATION.equals(operation)||request.has("hostMeasurementLabAuthority"))throw new SecurityException("laboratory requires durable owner admission");
         if(ControlPrivateResearchStudy.OPERATION.equals(operation)||request.has("hostPrivateStudyAuthority"))throw new SecurityException("local_study_requires_durable_owner_scope");
         if(ControlApprovedSkillWork.OPERATION.equals(operation)||request.has("hostApprovedSkillAuthority"))throw new SecurityException("approved_skill_requires_durable_owner_admission");
@@ -2590,6 +2598,10 @@ public final class ControlCognitionRuntime {
 
     JSONObject selectPresenceInitiative(JSONObject request)throws Exception{
         if(!"cognition.presence.initiative".equals(request.optString("operation")))throw new SecurityException("exact_local_presence_deliberation_required");
+        return nativeCall(request);
+    }
+    JSONObject selectPresenceReflection(JSONObject request)throws Exception{
+        if(!"cognition.presence.reflect".equals(request.optString("operation")))throw new SecurityException("exact_local_presence_reflection_required");
         return nativeCall(request);
     }
     /** An explicit review/dismiss gesture, linked to the exact original

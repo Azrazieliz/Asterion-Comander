@@ -225,6 +225,11 @@ public final class ControlCognitiveStore {
      * does not materialize unrelated records, source text or other projects'
      * conversation history merely to revalidate a native reasoning turn. */
     JSONObject scopedConversationContextMetadata(String project,String conversation)throws Exception{
+        return scopedConversationContextMetadata(project,conversation,null);
+    }
+    /** Exact historical publication, not also the rest of the conversation. */
+    JSONObject scopedConversationContextMetadata(String project,String conversation,String exactPublishedRecord)throws Exception{
+        if(exactPublishedRecord!=null&&!exactPublishedRecord.startsWith("native-context:"))throw new IllegalArgumentException("published_context_required");
         if(project==null||project.isBlank()||conversation==null||conversation.isBlank())
             throw new IllegalArgumentException("native_context_scope_required");
         synchronized(processLock){
@@ -235,11 +240,13 @@ public final class ControlCognitiveStore {
                 java.util.TreeSet<String> recordIds=new java.util.TreeSet<>(),sourceIds=new java.util.TreeSet<>();
                 for(java.util.Iterator<String> it=records.keys();it.hasNext();){
                     String id=it.next();JSONObject row=records.getJSONObject(id);
-                    if(!row.optBoolean("active",true)||!"native_semantic_context".equals(row.opt("predicate"))||
+                    boolean selected=exactPublishedRecord==null?row.optBoolean("active",true):exactPublishedRecord.equals(id)&&(row.optBoolean("active",true)||"superseded".equals(row.opt("inactive_reason")));
+                    if(!selected||!"native_semantic_context".equals(row.opt("predicate"))||
                         !project.equals(row.opt("project"))||!conversation.equals(row.opt("subject"))||
                         !("conversation:"+conversation).equals(row.opt("scope")))continue;
                     selectedRecords.put(id,new JSONObject(row.toString()));
                     JSONObject context=row.getJSONObject("value");JSONArray dependencies=context.getJSONArray("sourceDependencies");
+                    if(exactPublishedRecord!=null){String predecessor=context.optString("predecessorContextRecord","");JSONObject ancestor=records.optJSONObject(predecessor);if(ancestor!=null&&"native_semantic_context".equals(ancestor.opt("predicate"))&&project.equals(ancestor.opt("project"))&&conversation.equals(ancestor.opt("subject"))&&("conversation:"+conversation).equals(ancestor.opt("scope"))&&(ancestor.optBoolean("active",true)||"superseded".equals(ancestor.opt("inactive_reason"))))selectedRecords.put(predecessor,new JSONObject().put("id",predecessor));}
                     for(int i=0;i<dependencies.length();i++)sourceIds.add(dependencies.getString(i));
                     JSONArray pins=context.optJSONArray("projectKnowledgePins");
                     for(int i=0;pins!=null&&i<pins.length();i++){

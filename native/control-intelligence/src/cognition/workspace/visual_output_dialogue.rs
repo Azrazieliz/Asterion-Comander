@@ -16,6 +16,6 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let work=candidate["workspaceWorkCharged"].as_u64().ok_or("E_RESOURCE: visual source work missing")?;
  s.meaning=json!({"act":"construct-original-native-document","composition":"source-grounded-local-visual-document/1","utteranceSource":s.source,"originalInputDigest":candidate["originalInputDigest"],"hostAuthorityGranted":false});
  s.answers=json!({"status":"original-native-document-created","candidate":candidate,"externalEffectsAuthorized":false,"publicationAuthorized":false,"objectiveComplete":false});
- s.responses.push(json!({"text":"I created visual.html from your brief. Open it locally to compose and inspect the visual and save it as an SVG. It uses no external service. I have not verified this particular render or its artistic quality."}));
+ s.responses.push(json!({"text":if s.answers["candidate"]["originalImageSelectionRequired"]==true{"I created visual.html with a local source slot for each image you named. Open it and choose those PNGs to compose the requested illustration. No image was read or rendered here."}else{"I created visual.html from your brief. Open it locally to compose and inspect the visual and save it as an SVG. It uses no external service. I have not verified this particular render or its artistic quality."}}));
  s.phase="done".into();s.blocker=Value::Null;s.pending=None;experience(s,"visual.create-owned-document",work,Some(true),Value::Null);Ok(true)
 }

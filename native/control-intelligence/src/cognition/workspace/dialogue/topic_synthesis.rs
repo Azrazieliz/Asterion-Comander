@@ -120,15 +120,22 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  if cursor.stage!="render"||cursor.position<cursor.ordered.len(){s.pending=Some(encode(&cursor)?);s.blocker=json!({"kind":"primitive-grant","workCompleted":used});experience(s,"language.topic-evidence-synthesis",used,None,Value::Null);return Ok(());}
  let direct=cursor.rendered.iter().filter(|r|r["direct"]==true).filter_map(|r|r["text"].as_str()).map(str::to_owned).collect::<Vec<_>>();
  let related=cursor.rendered.iter().filter(|r|r["direct"]==false).filter_map(|r|r["text"].as_str()).map(str::to_owned).collect::<Vec<_>>();
+ // The same whole-message proof/content graph used by explanations is
+ // also used by ordinary open-topic conversation. Conflict qualifiers and
+ // exact fallback text cannot be rephrased as established facts.
+ let (direct_text,related_text,realization)=match compositional_response::paragraphs(s,&cursor.rendered,Some(&topic),grant,cancel){
+  Ok(Some((parts,r)))=>{let(d,q):(Vec<_>,Vec<_>)=parts.into_iter().partition(|(direct,_)|*direct);(d.into_iter().map(|(_,t)|t).collect::<Vec<_>>().join("\n\n"),q.into_iter().map(|(_,t)|t).collect::<Vec<_>>().join("\n\n"),r)},
+  Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),_ => (direct.join("\n"),related.join("\n"),Value::Null)
+ };
  let label=scoped_subject_label(s,&topic);
  let reply=if direct.is_empty(){format!("I don't have independently supported information about {label} in our retained conversation.")}
  else{
-  let mut reply=format!("About {label}, I have the following grounded information:\n{}",direct.join("\n"));
-  if !related.is_empty(){reply.push_str(&format!("\nRelated context:\n{}",related.join("\n")));}
+  let mut reply=format!("About {label}, here is what the available evidence establishes:\n{direct_text}");
+  if !related.is_empty(){reply.push_str(&format!("\n\nRelated context:\n{related_text}"));}
   if cursor.omitted>0{reply.push_str("\nAdditional relationships are available; this is a bounded summary.");}reply
  };
  let evidence=cursor.rendered.iter().filter(|r|r["direct"]==true).flat_map(|r|r["evidence"].as_array().into_iter().flatten()).cloned().collect::<Vec<_>>();
  let conflicts=cursor.rendered.iter().filter(|r|r["contraryEvidence"].as_array().is_some_and(|v|!v.is_empty())).cloned().collect::<Vec<_>>();
- s.answers=json!({"status":if direct.is_empty(){"unknown"}else if conflicts.is_empty(){"supported"}else{"inconsistent"},"closureComplete":true,"topic":topic,"topicSummary":cursor.rendered,"solutions":if evidence.is_empty(){vec![]}else{vec![json!({"bindings":{},"evidence":evidence})]},"conflicts":conflicts,"boundedSummary":true,"coverage":{"proofClosureVerified":true,"nativeBeliefEntriesScanned":cursor.scanned,"directWitnessesExamined":cursor.direct_witnesses,"relatedWitnessesExamined":cursor.related_witnesses,"selectedDirectPropositions":cursor.direct.len(),"selectedRelatedPropositions":cursor.related.len(),"displayedDirectPropositions":direct.len(),"displayedRelatedPropositions":related.len(),"omittedCandidateRows":cursor.omitted},"omittedCandidateRows":cursor.omitted,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":if direct.is_empty(){"unknown"}else if conflicts.is_empty(){"supported"}else{"inconsistent"},"closureComplete":true,"topic":topic,"topicSummary":cursor.rendered,"wholeMessageProofDiscourse":realization,"solutions":if evidence.is_empty(){vec![]}else{vec![json!({"bindings":{},"evidence":evidence})]},"conflicts":conflicts,"boundedSummary":true,"coverage":{"proofClosureVerified":true,"nativeBeliefEntriesScanned":cursor.scanned,"directWitnessesExamined":cursor.direct_witnesses,"relatedWitnessesExamined":cursor.related_witnesses,"selectedDirectPropositions":cursor.direct.len(),"selectedRelatedPropositions":cursor.related.len(),"displayedDirectPropositions":direct.len(),"displayedRelatedPropositions":related.len(),"omittedCandidateRows":cursor.omitted},"omittedCandidateRows":cursor.omitted,"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":reply}));s.pending=None;s.phase="done".into();s.blocker=Value::Null;experience(s,"language.topic-evidence-synthesis",used,Some(true),Value::Null);Ok(())
 }

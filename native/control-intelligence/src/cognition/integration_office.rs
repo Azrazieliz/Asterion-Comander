@@ -49,6 +49,7 @@ pub(super) fn estimate(objective:&str,receipts:&[Value],cancel:&AtomicBool)->Res
 pub(super) fn artifacts(objective:&str,receipts:&[Value],budget:&mut asterion_store::owned_inference::Budget,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let tables=table_model(receipts,cancel)?;encode_tables(objective,&tables,budget,cancel)
 }
+pub(super) fn private_workbook(tables:&[Table],cancel:&AtomicBool)->Result<Vec<u8>,String>{let parts=ooxml::workbook(tables)?;let bytes=parts.iter().map(|(k,z)|k.len()+z.len()).sum::<usize>();if bytes>4<<20{return Err("E_RESOURCE: selected workbook package".into());}let mut budget=asterion_store::owned_inference::Budget::new(64<<20,50_000_000);ooxml::archive(parts,&mut budget,cancel)}
 pub(super) fn encode_tables(objective:&str,tables:&[Table],budget:&mut asterion_store::owned_inference::Budget,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let mut results=vec![];
  for (filename,mime,package) in [

@@ -16,6 +16,8 @@ def build(output: Path, native_files: bool = False):
                         ROOT / 'native/control-language-structure/Cargo.toml', ROOT / 'native/control-language-structure/Cargo.lock'] +
                        list((ROOT / 'native/control-source-compiler/src').rglob('*.rs')) +
                        list((ROOT / 'native/control-perception-core/src').rglob('*.rs')) +
+                       list((ROOT / 'native/control-python-syntax/src').rglob('*.rs')) +
+                       [ROOT / 'native/control-python-syntax/Cargo.toml'] +
                        [ROOT / 'native/control-perception-core/Cargo.toml'] +
                        [ROOT / 'native/control-source-compiler/Cargo.toml'] +
                        list((ROOT / 'android/app/src/main/java').rglob('*.java')) +

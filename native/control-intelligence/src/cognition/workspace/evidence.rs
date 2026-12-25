@@ -18,6 +18,27 @@ struct Source{
     #[serde(default,skip_serializing_if="Vec::is_empty")] rules:Vec<Rule>,
 }
 impl Source{
+    // Native source identity remains advisory until the existing host review
+    // admits it. This additional binding rejects altered compound episodes,
+    // arbitrary authority-bearing facts, unrelated source revisions or roots.
+    fn relative_scene_provenance(&self)->Result<(),String>{
+        let facts=self.facts.iter().filter(|f|f.atom.predicate=="recording_relative_scene_episode").collect::<Vec<_>>();
+        let has_body=self.kind=="local-video-measurement"&&self.text.starts_with('{')&&serde_json::from_str::<Value>(&self.text).ok().is_some_and(|x|x["schema"]=="asterion.control.reviewed-source-relative-scene/1");
+        if facts.is_empty()&&!has_body{return Ok(());}
+        let invalid=||"E_EVIDENCE: reviewed original relative scene episode binding changed".to_owned();
+        if !has_body||facts.len()!=self.facts.len()||!self.rules.is_empty()||!self.source_root.starts_with("reviewed-recording:")||self.source_root!=format!("reviewed-recording:{}",self.source_revision){return Err(invalid());}
+        let body:Value=serde_json::from_str(&self.text).map_err(|_|invalid())?;
+        let valid_hash=|v:&Value|v.as_str().is_some_and(|x|x.len()==64&&x.bytes().all(|b|b.is_ascii_hexdigit()));
+        if !valid_hash(&body["sampleSequenceSha256"])||body["sampleSequenceSha256"]!=self.source_revision||!valid_hash(&body["reviewedInitialFrameSha256"])||!valid_hash(&body["reviewedFirstMaskSha256"])||body["physicalWorldClaims"]!=false{return Err(invalid());}
+        let es=body["relationEpisodes"].as_array().ok_or_else(invalid)?;if es.len()!=facts.len()||es.len()>192{return Err(invalid());}
+        for (i,(f,p))in facts.into_iter().zip(es).enumerate(){
+            let args=&f.atom.arguments;let expected=format!("{}:relative-episode:{i}",self.source_root);
+            if f.epistemic!=Epistemic::Hypothesis||f.atom.negative||args.len()!=3||args[0]!=self.source_root||args[1]!=expected||&args[2]!=p||f.id!=format!("{expected}:fact")||p["sampleSequenceSha256"]!=self.source_revision||p["motionOfCameraOrPeopleNotEstablished"]!=true{return Err(invalid());}
+            let ws=p["sourceWitnesses"].as_array().ok_or_else(invalid)?;if ws.len()<3||p["contiguousSupportedFrames"].as_u64()!=Some(ws.len()as u64)||ws.iter().any(|x|x["ordinal"].as_u64().is_none()||!valid_hash(&x["actualRasterSha256"])||!valid_hash(&x["hypothesisDigest"])){return Err(invalid());}
+            if ws.windows(2).any(|p|p[0]["ordinal"].as_u64().unwrap()>=p[1]["ordinal"].as_u64().unwrap())||p["firstSupportedOrdinal"]!=ws[0]["ordinal"]||p["lastSupportedOrdinal"]!=ws.last().unwrap()["ordinal"]||!ws.iter().any(|w|w["ordinal"]==p["closestProjectedSourceSample"]["ordinal"]&&w["actualRasterSha256"]==p["closestProjectedSourceSample"]["actualRasterSha256"]){return Err(invalid());}
+        }Ok(())
+    }
+
     // A selected, settled Work result may supply the original learned
     // transition hypothesis. It contributes no factual effect and no host
     // capability. Its scoped source root becomes part of every plan step.
@@ -197,7 +218,7 @@ impl Evidence{
                 ||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
                 return Err("E_EVIDENCE: exact distinct reviewed source bytes required".into());
             }
-            source.browser_provenance()?;source.transition()?;source.local_work_result()?;
+            source.browser_provenance()?;source.transition()?;source.local_work_result()?;source.relative_scene_provenance()?;
             if source.kind=="retained-conditional-document"{
                 let grammar=source.grammar_sources.iter().map(String::as_str).collect::<BTreeSet<_>>();
                 let valid=|roots:&[String]|roots.contains(&source.source_root)&&roots.iter().all(|root|root==&source.source_root||grammar.contains(root.as_str()));

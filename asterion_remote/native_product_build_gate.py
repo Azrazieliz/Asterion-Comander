@@ -158,6 +158,12 @@ class NativeProductDraftGate:
                 raise RuntimeError("native_product_build_receipt_not_verified")
             if _git(clone,"write-tree").decode("ascii").strip()!=tree:
                 raise RuntimeError("native_product_candidate_changed_during_verification")
-            return {**receipt,"approved_snapshot_digest":approved_snapshot_digest,"approved_plan_sha256":approved_plan_sha256,"baseline_commit":baseline_commit,
+            completed={**receipt,"approved_snapshot_digest":approved_snapshot_digest,"approved_plan_sha256":approved_plan_sha256,"baseline_commit":baseline_commit,
                     "compiled_candidate_verified":receipt["exit_code"]==0,"original_repository_modified":False,
                     "release_authorized":False,"publication_authorized":False}
+            from . import project_verification_observations
+            try:
+                completed["retained_build_observation"]=project_verification_observations.record_if_enabled(plan=plan,receipt=completed,generated=expected,original=original_pins,excluded=(self.canonical,self.isolated))
+            except (OSError,ValueError,project_verification_observations.sqlite3.Error):
+                completed["retained_build_observation"]=False
+            return completed
