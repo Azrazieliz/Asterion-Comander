@@ -3,6 +3,7 @@
 //! assessment table, and replay it on measured blind rows. No external
 //! model, network, registry edit, physical measurement or automatic approval.
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::{AtomicBool,Ordering};
+#[path="local_interaction_history_experiment.rs"]mod history;
 type R<T>=Result<T,String>;const KIND:&str="asterion.control.local-experiment-exact-state/1";
 fn t<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: local experiment {k}"))}
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
@@ -23,6 +24,8 @@ fn contract(s:&Value,k:&str,source:&str,grant:&Value)->Value{json!({"operation":
 pub(crate) fn step(q:&Value,c:&AtomicBool,mut call:impl FnMut(&Value)->R<Value>)->R<Value>{
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: local experimental creation".into());}let s=scope(q)?;let trial=hash(&s.to_string());let grant=&q["grant"];
  let mut v=if q["checkpoint"].is_null(){json!({"phase":"construct","trial":trial})}else{open(&q["checkpoint"])?};if v["trial"]!=trial{return Err("E_SCOPE: retained experiment changed".into());}
+ if matches!(v["phase"].as_str(),Some("historyBlind"|"historyPredict")){return history::resume(q,s,v,grant,call);}
+ if v["phase"]=="construct"{let raw=source(q,s,"construction")?;if raw.trim_start().starts_with('{'){if let Ok(doc)=serde_json::from_str::<Value>(raw){if doc["schema"]=="asterion.public-interaction-histories/1"{return history::construction(doc,s,&trial,grant,call);}}}}
  match t(&v,"phase")?{
  "construct"=>{let d=call(&contract(s,"construction",source(q,s,"construction")?,grant))?;let candidate=&d["actualSourceQualifiedSkillProposal"]["sourceSkillCandidate"];if !candidate.is_object(){return Ok(abstain("construction did not produce a source-qualified executable candidate",json!({"state":d["state"],"reason":d["unresolvedReason"],"candidateFailure":d["sourceSkillProposalUnavailable"]})));}let roots=measurements(&d)?.iter().map(|r|t(r,"sourceRoot").map(str::to_owned)).collect::<R<BTreeSet<_>>>()?;
   let construction_key=hash(&json!({"objective":s["objective"],"project":s["project"],"constructionSource":s["construction"]}).to_string());let built=call(&json!({"operation":"cognition.integration.native_skill.create","name":format!("local-study-{}",&construction_key[..16]),"objective":s["objective"],"sourceRoot":d["sourceRoot"],"candidates":[candidate],"links":[],"grant":grant}))?;let cap=&built["capsule"];if built["state"]!="native-computation-skill-created"||cap["body"]["publicationAuthorized"]!=false||cap["body"]["ambientCapabilitiesAllowed"]!=false{return Err("E_INTEGRITY: original native capsule creation failed".into());}

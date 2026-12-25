@@ -393,3 +393,5 @@ pub mod source_morphology_bridge;
 
 // Original proof-grounded content composition.
 pub mod proof_discourse;
+
+pub mod nary_discourse;

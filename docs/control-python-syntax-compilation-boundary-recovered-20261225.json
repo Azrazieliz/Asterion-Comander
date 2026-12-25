@@ -1,0 +1,53 @@
+{
+  "schema": "asterion.control.recovered-python-syntax-compilation-boundary/1",
+  "originalSourceByteReconstructionExact": true,
+  "previousNonMainLockRows": 258,
+  "newThirdPartyDependencyCount": 0,
+  "oldInputSha256": {
+    "native/control-python-syntax/src/lib.rs": null,
+    "native/control-intelligence/src/cognition/engineering/python_syntax.rs": "59c1f4fd0917cfd65801cf79f8a10d7aaa4f248f317b44cf65ea496b09491fdf",
+    "native/control-python-syntax/Cargo.toml": null,
+    "native/control-intelligence/Cargo.toml": "5965d7e66e23b17b5b51d4430b524745ab541e5adb95b9031109bc281f38c6da",
+    "native/control-intelligence/build.rs": "fffe823e30bfbb6c3869cb44572c3114f09de977a1d4d189b8522222a75d8546",
+    "scripts/verify_control_native_identity.py": "cb90d20795a637233972bf5572ddce1773e6164135d30242a302690ecda81c5a",
+    "scripts/control_self_source.py": "23f9efba6da2140e175d90fa4e0638ed7fbc67162c67810355fe2845ec579b86",
+    "android/app/build.gradle": "a88162e5dc8637303b0dc60fe76b1f761638683354b97361c575fcc7f824a2b0",
+    "native/control-intelligence/Cargo.lock": "6e039633278da4760d5e861b4a5e2cb12a41e69e952e1e31c3c5b90418485d48",
+    "scripts/control_host_reuse_locked_dependencies.py": "c73f55af83d36b89603575914ab563f15d3d073122a154852f6605d09dbeb3df"
+  },
+  "newSourceSha256": {
+    "native/control-python-syntax/src/lib.rs": "4f89bad497df05e00a391d667a4edd94ba58d468caa8d8fb4079ce21561d8dd3",
+    "native/control-intelligence/src/cognition/engineering/python_syntax.rs": "74c479a13370c474309ad883567aa35d658b64146577f3b4744568df232d6d73",
+    "native/control-python-syntax/Cargo.toml": "34b961eef7466632add4b363f0428ce6a40843c257d0946a850c4b797ad2715c",
+    "native/control-intelligence/Cargo.toml": "58df988a3306417a6393f69760d0ceec4953f87201c3af40b21978982a54cb8c",
+    "native/control-intelligence/build.rs": "70ab38288b5608daf6fbc1f50e81dfb3be364dec8593554a0ded6cfa6131fb99",
+    "scripts/verify_control_native_identity.py": "a8181f118f1914b985c4f35a6dd5967d9908867e72df7c2f80fab15e5523c433",
+    "scripts/control_self_source.py": "d09e9b63dc28c4a196cef1802c0eefe95736d76aea52a17e8952d112a7c3830a",
+    "android/app/build.gradle": "056041abd5f6477370ff6e603351d795cd06638e3b9a4e7592f3090766b94a08",
+    "native/control-intelligence/Cargo.lock": "ad9423ebc629118c6bc4f02d7bd3d8bdfc4ac936958b262d48fb58318235151f",
+    "scripts/control_host_reuse_locked_dependencies.py": "db91b5e155e299d0cdbf113f806ad38d138444c535aa668a2ee59b89cbf1d9c7"
+  },
+  "historicalActualSeparateNativeDifferentialWholeResponsesMatched": 10,
+  "historicalRawCompilerArtifactsLostInEnvironmentReset": true,
+  "currentReconstructedMainNotRebuilt": true,
+  "historicalExactNativeB22KernelSha256": "05b0b579506c80a871ddebd575568b142a8f48e9f29440ad55506ed82af4339a",
+  "historicalExactB24KernelSha256": "ec1c56a704332e86dc9bd62a5e997a30d83db9bcaee3b77f72c887a1725a5072",
+  "historicalSeparateRustcProjectionRLIBSha256": "865b5d5137d82932aedb9a7a81d995a3babce923b2ddfd3b0da44b2c6ac1620f",
+  "historicalActualCompletedOfflineFrozenCargoMetadata": true,
+  "historicalActualWholeEnvelopeCases": [
+    "empty",
+    "Unicode CRLF",
+    "async and structural pattern",
+    "comprehension",
+    "lexical error",
+    "syntax error",
+    "zero memory input grant",
+    "small accepted projection grant",
+    "original historical Python exporter",
+    "original historical Python caller test source"
+  ],
+  "historicalExactCargoOwnedPackageActuallyCompiled": true,
+  "historicalIntegratedMainCompilationNotQualified": true,
+  "restoredEquivalentSourceIdentityAndLockNotFreshlyCompiled": true,
+  "actualSourceRestorationIncludesExactPriorRustPythonTransitiveDependencyLookupOnly": true
+}

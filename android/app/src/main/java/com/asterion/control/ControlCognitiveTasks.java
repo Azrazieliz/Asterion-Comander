@@ -421,6 +421,7 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     // revocation. It never satisfies an executable scheduling dependency.
     private static boolean candidateEvidenceRemoved(JSONObject task,Set<String> removed){
         JSONObject request=task.optJSONObject("request");
+        JSONArray originals=request==null?null:request.optJSONArray("hostEvidenceTaskDependencies");for(int i=0;originals!=null&&i<originals.length();i++)if(removed.contains(originals.optString(i,"")))return true;
         JSONArray workflow=request==null?null:request.optJSONArray("reviewedWorkflowWorkPins");
         for(int i=0;workflow!=null&&i<workflow.length();i++){
             JSONObject pin=workflow.optJSONObject(i);

@@ -1,0 +1,45 @@
+{
+  "schema": "asterion.control.recovered-historical-natural-video-relative-scene-assessment/1",
+  "originalSourcePublisher": "https://davischallenge.org/davis2017/code.html",
+  "officialImageMaskArchive": "https://data.vision.ee.ethz.ch/csergi/share/davis/DAVIS-2017-trainval-480p.zip",
+  "historicalNativeActualOriginalSamples": 48,
+  "historicalFirstReviewedMasksOnly": true,
+  "historicalActualSeparateHostCompiled": true,
+  "historicalDevelopment": {
+    "samples": 21,
+    "supportedLaterRegionObservations": 39,
+    "laterRegionObservations": 48,
+    "weightedSupportedBoxIoU": 0.8717,
+    "stationaryFirstMaskBaselineIoU": 0.7222,
+    "dogGeese": {
+      "supported": 23,
+      "total": 30,
+      "boxIoU": 0.8247,
+      "stationaryFirstMaskIoU": 0.5722,
+      "estimatedSeparationIncreaseHypothesesBothCorrect": true,
+      "allThreeClosestSourceAlternativesContainedActualOracle": true
+    }
+  },
+  "historicalDisjoint": {
+    "samples": 27,
+    "supportedLaterRegionObservations": 30,
+    "laterRegionObservations": 48,
+    "weightedSupportedBoxIoU": 0.8,
+    "stationaryFirstMaskBaselineIoU": 0.823,
+    "supportedHorizontalOrderClaimsCorrect": 11,
+    "supportedHorizontalOrderClaims": 11,
+    "supportedVerticalOrderClaimsCorrect": 9,
+    "supportedVerticalOrderClaims": 10,
+    "distanceGuardIntervalsContainedOracle": 10,
+    "distanceGuardIntervalsTotal": 11,
+    "closestOracleIncludedAmongAlternativesForBothEpisodes": true
+  },
+  "historicalGeneralizationLimit": "Disjoint supported box IoU was lower than the stationary first-mask baseline. Not generalized object tracking superiority, automatic object detection, calibrated uncertainty, physical-world motion/intent, or device qualification.",
+  "historicalRawLocalMediaBinariesAndLogsLostInExternalEnvironmentReset": true,
+  "sourceRestoredFromPriorImplementationHistory": true,
+  "restoredMotionSourceSha256": "cafc366510fa6fb74fdf72be21a3dce867fcf8537e6fd3e5751fddd84482b9ef",
+  "restoredSharedChatSourceSha256": "112b8e9369a7dc8cd837cb7ba2371cd3dc130c191eb3e93be3f826eef79b1117",
+  "historicalIntegratedB25KernelWasNotSuccessfullyQualified": true,
+  "restoredSourceNotYetRecompiledOrEvaluated": true,
+  "reproducer": "tests/original_scene_motion_actual/README.md"
+}

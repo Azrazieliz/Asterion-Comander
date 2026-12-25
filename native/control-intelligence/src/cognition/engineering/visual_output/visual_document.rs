@@ -4,19 +4,35 @@
 use serde_json::{json,Value};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{digest,resident_bytes};
+const LEARN:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_induction.js"),"\n",include_str!("visual_induction_page.js"));
+const LEARN_HASH:&str="Ljy3A7tPI76WxMcoU4jVXmfCIlWTPFeGNDKipaUfN9Q=";
 const PAGE:&str=include_str!("visual_page.html");
 const DATA:&str=concat!(include_str!("visual_meaning.js"),"\n",include_str!("visual_scene.js"),"\n",include_str!("visual_relations.js"),"\n",include_str!("visual_feedback.js"),"\n",include_str!("visual_page.js"));
-const DATA_HASH:&str="qLDIkMe/p5dk6ynE5Kxj67iOoqaO1eR2U6d7Kla5IWw=";
+const DATA_HASH:&str="USDhIKAsdPM2BqiBYNhJ+bP09xu9Hxi5F1ErISnlaJ8=";
 const ART:&str=concat!(include_str!("visual_art.js"),"\n",include_str!("visual_page.js"));
-const ART_HASH:&str="06UALFta8YEWzApagyuECAQq5+WRsiPfJd5uJeupnaA=";
+const ART_HASH:&str="2Ll0EfHckPANDQ9c6uzO56386sk8/evcMAdkdS1jslw=";
 const FIGURE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_edit.js"),"\n",include_str!("visual_page.js"));
-const FIGURE_HASH:&str="7738w+YLm5h0vqCRmJ/tM9vKVpC5Ip7JC/eNdYQKbjk=";
-fn executable(kind:&str)->(&'static str,&'static str){match kind{"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
+const FIGURE_HASH:&str="IsM5wsZiekIGASVwOwEnSL6QghFaw/OeUwh4lztYBQs=";
+const ARGUMENT:&str=concat!(include_str!("visual_argument.js"),"\n",include_str!("visual_page.js"));
+const ARGUMENT_HASH:&str="02eielxJjZaQoSS0TGp+hajBWzjlHZQ6Jl2kNWOIeTc=";
+fn executable(kind:&str)->(&'static str,&'static str){match kind{"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
 fn bounded_text(v:&Value,max:usize)->bool{v.as_str().is_some_and(|s|s.len()<=max&&!s.contains('\0'))}
 fn safe_number(v:&Value)->bool{v.as_f64().is_some_and(|x|x.is_finite()&&x.abs()<=9_007_199_254_740_991.0)}
 fn err(s:&str)->String{format!("E_INPUT: visual document: {s}")}
 fn validate(s:&Value)->Result<(&'static str,usize),String>{
  let obj=s.as_object().ok_or_else(||err("expected original records, relationships or an abstract art brief"))?;
+ if s["kind"]=="apply-mark-sheet"||s["kind"]=="learned-mark-sheet"{
+   let replay=s["kind"]=="apply-mark-sheet";let rows=s["rows"].as_array().filter(|a|if replay{(1..=16).contains(&a.len())}else{(5..=28).contains(&a.len())}).ok_or_else(||err("bounded original and new records required"))?;
+   if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"rows"|"title")&&!(replay&&k=="expectedDigest"))||obj.contains_key("title")&&!bounded_text(&s["title"],180)||obj.contains_key("expectedDigest")&&!s["expectedDigest"].as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|c|c.is_ascii_hexdigit())){return Err(err("typed records and optional exact digest only"));}
+   let first=rows[0].as_object().filter(|o|if replay{(1..=9).contains(&o.len())&&!o.contains_key("reference")}else{(2..=10).contains(&o.len())&&o.contains_key("reference")}).ok_or_else(||err("original data fields required"))?;
+   let mut names=std::collections::BTreeSet::new();let mut later=0;
+   for row in rows{let r=row.as_object().filter(|o|o.len()==first.len()).ok_or_else(||err("consistent input fields required"))?;
+    for(k,v)in r{if !first.contains_key(k)||k.is_empty()||k.len()>60||matches!(k.as_str(),"__proto__"|"constructor"|"prototype")||!(safe_number(v)||bounded_text(v,160)&&v.as_str().is_some_and(|s|!s.trim().is_empty())){return Err(err("bounded, consistently populated numeric or named fields are required"));}}
+    if !replay{let id=r["reference"].as_str().filter(|s|!s.is_empty()&&s.len()<=64&&s.trim()==*s&&!s.chars().any(|c|c.is_control())).ok_or_else(||err("distinct named PNG slot or ? for a new record required"))?;
+     if id=="?"{later+=1;}else if !names.insert(id.to_lowercase()){return Err(err("duplicate original image slot"));}}}
+   if !replay&&(!(4..=12).contains(&names.len())||!(1..=16).contains(&later)){return Err(err("4–12 named examples and 1–16 new records required"));}
+   return Ok((if replay{"apply-mark-sheet"}else{"learned-mark-sheet"},rows.len()*first.len()))
+ }
  if matches!(s["kind"].as_str(),Some("source-illustration"|"selected-illustration")){
   let selected=s["kind"]=="selected-illustration";let key=if selected{"subjects"}else{"assets"};
   if obj.keys().any(|k|!matches!(k.as_str(),"title"|"caption"|"kind")&&k!=key){return Err(err("visual vocabulary sources cannot include other inputs"));}
@@ -57,18 +73,23 @@ fn validate(s:&Value)->Result<(&'static str,usize),String>{
  }
 }
 fn script_data(s:&str)->String{let mut o=String::with_capacity(s.len());for ch in s.chars(){match ch{'<'=>o.push_str("\\u003c"),'>'=>o.push_str("\\u003e"),'&'=>o.push_str("\\u0026"),'\u{2028}'=>o.push_str("\\u2028"),'\u{2029}'=>o.push_str("\\u2029"),_=>o.push(ch)}}o}
-pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,false)}
+pub(crate) fn compose_reviewed(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,true)}
+fn package(q:&Value,cancel:&AtomicBool,reviewed:bool)->Result<Value,String>{
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: visual document".into());}
  let brief=q["objective"].as_str().filter(|s|!s.trim().is_empty()&&s.len()<=4096).ok_or_else(||err("bounded original visual objective required"))?;
  let root=q["sourceRoot"].as_str().filter(|s|!s.is_empty()&&s.len()<=512).ok_or_else(||err("original source root absent"))?;
- let source=&q["source"];let (kind,cells)=validate(source)?;let (script,static_hash)=executable(kind);let source_mem=resident_bytes(source)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let source=&q["source"];let (kind,cells,source_work)=if reviewed{
+  if source["kind"]!="reviewed-visual-argument"||source["newImageRead"]!=false||source["pixelReconstructionAuthorized"]!=false||source["projection"]["worldTruthEstablished"]!=false||source["projection"]["sourceRoot"]!=source["originalImage"]{return Err("E_EVIDENCE: reviewed source argument lacks grounded provenance".into());}
+  let evidence=source["witnesses"].as_array().filter(|w|!w.is_empty()&&w.len()<=1024).ok_or("E_EVIDENCE: bounded original measurement witnesses required")?;("reviewed-visual-argument",evidence.len(),source["sourceScanWork"].as_u64().ok_or("E_RESOURCE: original source scan work")?)
+ }else{let(k,c)=validate(source)?;(k,c,0)};let (script,static_hash)=executable(kind);let source_mem=resident_bytes(source)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
  if source_mem>6<<20||source_mem.saturating_mul(8).saturating_add(((script.len()+PAGE.len())*10)as u64)>memory{
   return Err("E_RESOURCE: visual source and closed document do not fit memory grant".into());}
  if kind=="abstract"&&!brief.to_ascii_lowercase().split(|c:char|!c.is_alphabetic()).any(|w|matches!(w,"abstract"|"nonfigurative"|"nonrepresentational")){return Err(err("only explicitly abstract original illustration is currently established"));}
  let input=json!({"brief":brief,"source":source});let serialized=serde_json::to_string(&input).map_err(|e|e.to_string())?;
  if serialized.len()>196_608{return Err("E_RESOURCE: bounded inline visual source exceeded".into());}
  let escaped=script_data(&serialized);let bytes=(PAGE.len()+script.len()+escaped.len()+128)as u64;
- let work=128+bytes.div_ceil(32)+(cells as u64)*4;let primitive=bytes.saturating_mul(12);
+ let work=(128+bytes.div_ceil(32)+(cells as u64)*4).saturating_add(source_work);let primitive=bytes.saturating_mul(12);
  if work>q["grant"]["work"].as_u64().unwrap_or(20000)||primitive>q["grant"]["primitiveWork"].as_u64().unwrap_or(1_000_000){
   return Ok(json!({"state":"suspended","blocker":{"kind":"primitive-grant","requestedWorkspaceWork":work,"requestedPrimitiveWork":primitive},"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
  // Split trusted framing before appending untrusted data; recursively replacing
@@ -79,7 +100,7 @@ pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let sha=asterion_store::persistence::hash(html.as_bytes());let origin=digest("control.visual.original-brief-and-source",&input)?;
  Ok(json!({"schema":"asterion.control.local-visual-document/1","state":"native-visual-document-source-created","sourceRoot":root,"originalObjective":brief,"originalInputDigest":origin,"sourceKind":kind,"sourceCells":cells,"complete":true,
  "generatedFiles":[{"path":"visual.html","mime":"text/html","source":html,"sha256":sha}],"workspaceWorkCharged":work,"primitiveWorkAdmission":primitive,
- "actualDocumentSourceCreated":true,"originalImageSelectionRequired":kind=="selected-illustration","includedLocalProgramBytes":script.len(),"includedLocalProgramCspHash":static_hash,"renderOnExplicitLocalOpen":true,"actualVisualRenderedInThisRequest":false,"userFacingProfessionalQualityEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"originalSnapshotModified":false}))
+ "actualDocumentSourceCreated":true,"originalImageSelectionRequired":matches!(kind,"selected-illustration"|"learned-mark-sheet"),"originalNotationSelectionRequired":kind=="apply-mark-sheet","includedLocalProgramBytes":script.len(),"includedLocalProgramCspHash":static_hash,"renderOnExplicitLocalOpen":true,"actualVisualRenderedInThisRequest":false,"userFacingProfessionalQualityEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"originalSnapshotModified":false}))
 }
 fn visual_words(text:&str)->Vec<String>{text.to_ascii_lowercase().split(|c:char|!c.is_alphabetic()).filter(|s|!s.is_empty()).map(str::to_owned).collect()}
 fn cell(text:&str)->Value{
@@ -102,7 +123,21 @@ fn table(text:&str)->Result<Option<Value>,String>{let lines=text.lines().map(str
 /// abstract brief. Does not read arbitrary attachments, paths, or websites.
 pub(crate) fn from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
  if text.len()>220_000{return Ok(None);}
- let stripped=text.trim();let at=stripped.char_indices().find(|(_,c)|matches!(c,'['|'{'|'\n')).map(|(i,_)|i).unwrap_or(stripped.len());let brief=stripped[..at].trim().trim_end_matches(':').trim();
+ let stripped=text.trim();
+ if let Some((brief,data))=stripped.split_once('\n'){
+  let low=brief.to_ascii_lowercase();let words=visual_words(brief);
+  if brief.len()<=1024&&(low.contains("visual notation")||low.contains("visual encoding"))&&matches!(words.first().map(String::as_str),Some("apply"|"reuse"|"use"))&&words.iter().any(|w|matches!(w.as_str(),"saved"|"exported"|"learned"))&&words.iter().any(|w|matches!(w.as_str(),"records"|"rows"|"data")){
+   let t=table(data)?.ok_or_else(||err("include an original table of new data rows"))?;let mut src=json!({"kind":"apply-mark-sheet","title":"Applying a learned notation","rows":t["rows"]});
+   if let Some((_,tail))=low.split_once("sha256 "){let hex=tail.trim_start().split(|c:char|!c.is_ascii_hexdigit()).next().unwrap_or("");src["expectedDigest"]=json!(hex);}
+   validate(&src)?;return Ok(Some((brief.to_owned(),src)));
+  }
+  if brief.len()<=1024&&(low.contains("visual notation")||low.contains("visual encoding"))&&matches!(words.first().map(String::as_str),Some("learn"|"infer"|"derive"))&&words.iter().any(|w|matches!(w.as_str(),"reference"|"references"|"examples"|"glyphs"))&&words.iter().any(|w|matches!(w.as_str(),"draw"|"render"|"construct"|"generate")){
+   let t=table(data)?.ok_or_else(||err("please include an original table with a reference column; ? marks a new record"))?;
+   let title=brief.split('"').nth(1).filter(|s|!s.trim().is_empty()&&s.len()<=180).unwrap_or("A notation from examples");
+   let s=json!({"kind":"learned-mark-sheet","title":title,"rows":t["rows"]});validate(&s)?;return Ok(Some((brief.to_owned(),s)));
+  }
+ }
+ let at=stripped.char_indices().find(|(_,c)|matches!(c,'['|'{'|'\n')).map(|(i,_)|i).unwrap_or(stripped.len());let brief=stripped[..at].trim().trim_end_matches(':').trim();
  if brief.is_empty()||brief.len()>4096{return Ok(None);}let words=visual_words(brief);let mut iter=words.iter().map(String::as_str).peekable();if iter.peek()==Some(&"please"){iter.next();}if iter.peek()==Some(&"can")||iter.peek()==Some(&"could"){iter.next();if iter.next()!=Some("you"){return Ok(None);}}if iter.peek()==Some(&"please"){iter.next();}
  if !iter.next().is_some_and(|v|matches!(v,"make"|"draw"|"compose"|"illustrate"|"visualize"|"visualise"|"render"|"design"|"plot"|"create"|"chart")){return Ok(None);}
  let has=|ws:&[&str]|words.iter().any(|w|ws.contains(&w.as_str()));if !has(&["chart","graph","diagram","figure","illustration","poster","visual","art","artwork","cover","visualize","visualise","plot"]){return Ok(None);}

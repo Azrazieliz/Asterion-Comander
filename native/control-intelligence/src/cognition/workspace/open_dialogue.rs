@@ -626,6 +626,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  for (i,row) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: open predicate recovery".into());}proposals.extend(derive(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);proposals.extend(event_frame(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);relatives.extend(relative_conjunction(s,model,&row["graph"],i+1,memory,cancel,&mut lex)?);}
  if !relatives.is_empty(){proposals=relatives;}
  if proposals.is_empty(){proposals.extend(contextual_event_attachment(s,model,baseline,0,memory,cancel,&mut lex)?);}
+ if proposals.is_empty(){proposals.extend(recurrent_coordination::read(s,model,baseline,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(segment_coordination(s,model,baseline,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(lexical_role_search(s,model,baseline,s.text.trim_end().ends_with('?'),memory,cancel,&mut lex)?);}
  if proposals.is_empty()&&s.text.trim_end().ends_with('?')&&reference_suspension::offer(s,model,baseline,lattice,memory,cancel,&mut lex,None)?{return Ok(true);}
@@ -787,3 +788,5 @@ pub(super) use reference_suspension::finish_answer_invariance as finish_ambiguou
 pub(super) use reference_suspension::from_symbolic as preserve_symbolic_question_readings;
 
 pub(crate) use reference_suspension::narrow_after_observation as narrow_source_inquiry;
+
+mod recurrent_coordination;

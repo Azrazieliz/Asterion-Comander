@@ -26,13 +26,13 @@ fn points(a:&Trace,b:&Trace)->Vec<(f64,f64,usize,usize)>{
  out
 }
 fn ordinal(v:&str)->Option<usize>{v.parse::<usize>().ok().filter(|n|*n>0).map(|n|n-1)}
-pub(super) fn answer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- let words=s.text.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();let has=|v:&str|words.iter().any(|t|t==v);
- if !["series","line","lines","curve","curves","chart","plot"].iter().any(|v|has(v)){return Ok(false);}
- let operation=if ["cross","crosses","crossing","intersect","intersections","overtake","overtakes"].iter().any(|v|has(v)){"crossing"}else if ["trend","rises","rising","falls","falling","increase","decrease"].iter().any(|v|has(v)){"trend"}else if ["finish","finishes","end","ends","last","final"].iter().any(|v|has(v))&&["higher","highest","lower","lowest","compare"].iter().any(|v|has(v)){"last-rank"}else if ["compare","difference","different","relative"].iter().any(|v|has(v)){"compare"}else{return Ok(false);};
- let mut groups=traces(s);groups.retain(|_,r|r.len()>=2&&r.len()<=16);if groups.len()!=1{return Ok(false);}
- let (_,rows)=groups.into_iter().next().unwrap();let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if rows.iter().map(|r|r.samples.len()as u64).sum::<u64>().saturating_mul(2048)>memory{return Ok(false);}
- let mut selected=words.windows(2).filter_map(|p|if matches!(p[0].as_str(),"series"|"line"|"curve"){ordinal(&p[1])}else{None}).collect::<BTreeSet<_>>();if selected.iter().any(|i|*i>=rows.len()){return Ok(false);}if selected.is_empty(){selected.extend(0..rows.len());}
+pub(super) fn projection(s:&Interaction,query:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<(Value,Value,String)>,String>{
+ let words=query.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();let has=|v:&str|words.iter().any(|t|t==v);
+ if !["series","line","lines","curve","curves","chart","plot"].iter().any(|v|has(v)){return Ok(None);}
+ let operation=if ["cross","crosses","crossing","intersect","intersections","overtake","overtakes"].iter().any(|v|has(v)){"crossing"}else if ["trend","rises","rising","falls","falling","increase","decrease"].iter().any(|v|has(v)){"trend"}else if ["finish","finishes","end","ends","last","final"].iter().any(|v|has(v))&&["higher","highest","lower","lowest","compare"].iter().any(|v|has(v)){"last-rank"}else if ["compare","difference","different","relative"].iter().any(|v|has(v)){"compare"}else{return Ok(None);};
+ let mut groups=traces(s);groups.retain(|_,r|r.len()>=2&&r.len()<=16);if groups.len()!=1{return Ok(None);}
+ let (_,rows)=groups.into_iter().next().unwrap();let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if rows.iter().map(|r|r.samples.len()as u64).sum::<u64>().saturating_mul(2048)>memory{return Ok(None);}
+ let mut selected=words.windows(2).filter_map(|p|if matches!(p[0].as_str(),"series"|"line"|"curve"){ordinal(&p[1])}else{None}).collect::<BTreeSet<_>>();if selected.iter().any(|i|*i>=rows.len()){return Ok(None);}if selected.is_empty(){selected.extend(0..rows.len());}
  let indexes=selected.into_iter().collect::<Vec<_>>();let mut pair_rows=vec![];let mut all_crossings=vec![];
  for (position,i) in indexes.iter().enumerate(){for j in indexes.iter().skip(position+1){if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: visual trajectory comparison".into());}
   let aligned=points(&rows[*i],&rows[*j]);let mut crossings=vec![];
@@ -49,7 +49,12 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
   "last-rank"=>{let mut order=indexes.clone();order.sort_by(|a,b|rows[*a].samples.last().unwrap().y.total_cmp(&rows[*b].samples.last().unwrap().y));if has("lower")||has("lowest"){order.reverse();}format!("From the last measured windows, the visible order is {}. This is a relative pixel-height comparison; the numeric axis and exact endpoints are not established.",order.iter().map(|i|format!("series {}",i+1)).collect::<Vec<_>>().join(", then "))},
   _=>format!("{} detected trajectories: {}. {} relative order reversals are supported by overlapping measurement windows; the legend, units and exact intersections remain unresolved.",summaries.len(),summaries.iter().map(|r|format!("series {} rises in {} and falls in {} sampled intervals",r["series"],r["risingIntervals"],r["fallingIntervals"])).collect::<Vec<_>>().join("; "),all_crossings.len())
  };
- s.meaning=json!({"act":"visual-trajectory-comparison","composition":"original-image-multiseries-traces/1","utteranceSource":s.source,"operation":operation,"operandSources":[rows[0].source]});
- s.answers=json!({"status":"visual-trajectory-comparison","schema":"asterion.control.visual-trajectory-comparison/1","sourceRoot":rows[0].source,"panel":rows[0].panel,"operation":operation,"series":summaries,"pairComparisons":pair_rows,"orderReversals":all_crossings,"numericAxisEstablished":false,"exactIntersectionsEstablished":false,"worldTruthEstablished":false,"externalEffectsAuthorized":false});
- s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;experience(s,"vision.multiseries-trajectory-reasoning",1,Some(true),Value::Null);Ok(true)
+ let meaning=json!({"act":"visual-trajectory-comparison","composition":"original-image-multiseries-traces/1","utteranceSource":s.source,"operation":operation,"operandSources":[rows[0].source]});
+ let answer=json!({"status":"visual-trajectory-comparison","schema":"asterion.control.visual-trajectory-comparison/1","sourceRoot":rows[0].source,"panel":rows[0].panel,"operation":operation,"series":summaries,"pairComparisons":pair_rows,"orderReversals":all_crossings,"numericAxisEstablished":false,"exactIntersectionsEstablished":false,"worldTruthEstablished":false,"externalEffectsAuthorized":false});
+ Ok(Some((meaning,answer,reply)))
+}
+pub(super) fn answer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let Some((meaning,answer,reply))=projection(s,&s.text,grant,cancel)?else{return Ok(false);};
+ s.meaning=meaning;s.answers=answer;s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+ experience(s,"vision.multiseries-trajectory-reasoning",1,Some(true),Value::Null);Ok(true)
 }

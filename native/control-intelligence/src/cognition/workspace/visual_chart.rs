@@ -78,15 +78,15 @@ fn series(s:&Interaction)->Vec<Series>{
 }
 fn display(s:&Series,i:usize)->String{s.labels[i].as_ref().map(|l|l.text.clone()).unwrap_or_else(||format!("bar {}",i+1))}
 fn value(s:&Series,i:usize)->Option<f64>{let axis=s.axis.as_ref()?;let mark=s.marks.get(i)?;let y=mark.b.t;let first=axis.ticks.first()?.0.b.y();let last=axis.ticks.last()?.0.b.y();let spacing=axis.ticks.windows(2).map(|p|p[1].0.b.y()-p[0].0.b.y()).fold(f64::INFINITY,f64::min);if y<first-spacing/2.||y>last+spacing/2.{return None;}Some(axis.slope*y+axis.intercept)}
-pub(super) fn answer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- let lower=s.text.to_lowercase();let tokens=words(&lower);let has=|v:&str|tokens.iter().any(|t|t==v);
- let operation=if has("highest")||has("largest")||has("maximum"){"highest"}else if has("lowest")||has("smallest")||has("minimum"){"lowest"}else if has("difference")||has("compare"){"difference"}else if has("average")||has("mean"){"average"}else if has("trend"){"trend"}else if has("value")||has("measure"){"value"}else{return Ok(false);};
- let mut candidates=series(s);if candidates.len()!=1{return Ok(false);}let series=candidates.pop().unwrap();
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if (series.marks.len()as u64).saturating_mul(512)>memory{return Ok(false);}
+pub(super) fn projection(s:&Interaction,query:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<(Value,Value,String)>,String>{
+ let lower=query.to_lowercase();let tokens=words(&lower);let has=|v:&str|tokens.iter().any(|t|t==v);
+ let operation=if has("highest")||has("largest")||has("maximum"){"highest"}else if has("lowest")||has("smallest")||has("minimum"){"lowest"}else if has("difference")||has("compare"){"difference"}else if has("average")||has("mean"){"average"}else if has("trend"){"trend"}else if has("value")||has("measure"){"value"}else{return Ok(None);};
+ let mut candidates=series(s);if candidates.len()!=1{return Ok(None);}let series=candidates.pop().unwrap();
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if (series.marks.len()as u64).saturating_mul(512)>memory{return Ok(None);}
  if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: native chart interpretation".into());}
  let mut selected=series.labels.iter().enumerate().filter(|(_,l)|l.as_ref().is_some_and(|l|lower.contains(&l.text.to_lowercase()))).map(|(i,_)|i).collect::<Vec<_>>();
  for pair in tokens.windows(2){if pair[0]=="bar"{if let Ok(n)=pair[1].parse::<usize>(){if n>0&&n<=series.marks.len()&&!selected.contains(&(n-1)){selected.push(n-1);}}}}
- if !has("bar")&&!has("bars")&&!has("chart")&&!has("series")&&!has("axis")&&selected.is_empty(){return Ok(false);}
+ if !has("bar")&&!has("bars")&&!has("chart")&&!has("series")&&!has("axis")&&selected.is_empty(){return Ok(None);}
  let estimates=(0..series.marks.len()).map(|i|value(&series,i)).collect::<Vec<_>>();
  let calibrated=estimates.iter().all(Option::is_some);
  let result=match operation{
@@ -96,13 +96,17 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
   "average"=>"The chart shows relative bar heights, but there is insufficient measured numeric scale to calculate a mean.".into(),
   "trend"=>{let rises=series.marks.windows(2).filter(|r|r[1].b.t<r[0].b.t).count();let falls=series.marks.windows(2).filter(|r|r[1].b.t>r[0].b.t).count();format!("From left to right, the visible series rises {rises} times and falls {falls} times. This describes the detected chart geometry, not an external cause.")},
   "value" if selected.len()==1=>if let Some(v)=estimates[selected[0]]{format!("{} is approximately {:.1} on the detected chart scale.",display(&series,selected[0]),v)}else{format!("I can locate {}, but I cannot establish its numeric scale.",display(&series,selected[0]))},
-  _=>return Ok(false)
+  _=>return Ok(None)
  };
  let axis=series.axis.as_ref().map(|a|json!({"slope":a.slope,"intercept":a.intercept,"maximumResidual":a.residual,"estimatedValueUncertainty":a.uncertainty,"sourceTickWitnesses":a.ticks.iter().map(|(l,v)|json!({"sourceOcrLine":l.id,"candidateText":l.text,"centerY":l.b.y(),"parsedValue":v})).collect::<Vec<_>>() }));
  let rows=series.marks.iter().enumerate().map(|(i,m)|json!({"label":display(&series,i),"markIdentity":m.identity,"bounds":[m.b.l,m.b.t,m.b.r,m.b.b],"measuredPixels":m.pixels,"estimatedValue":estimates[i],"sourceLabelWitness":series.labels[i].as_ref().map(|l|&l.id)})).collect::<Vec<_>>();
  let result=if let Some(a)=series.axis.as_ref(){format!("{result} Axis-reading uncertainty is estimated at approximately ±{:.1} units; OCR and chart interpretation remain hypotheses.",a.uncertainty)}else{result};
- s.meaning=json!({"act":"visual-chart-query","composition":"original-image-chart-interpretation/1","operation":operation,"utteranceSource":s.source,"operandSources":[series.root]});
- s.answers=json!({"status":"source-chart-estimate","sourceRoot":series.root,"panel":series.panel,"series":series.id,"axisCalibration":axis,"marks":rows,"worldTruthEstablished":false,"externalEffectsAuthorized":false});
- s.responses.push(json!({"text":result}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+ let meaning=json!({"act":"visual-chart-query","composition":"original-image-chart-interpretation/1","operation":operation,"utteranceSource":s.source,"operandSources":[series.root]});
+ let answer=json!({"status":"source-chart-estimate","sourceRoot":series.root,"panel":series.panel,"series":series.id,"axisCalibration":axis,"marks":rows,"worldTruthEstablished":false,"externalEffectsAuthorized":false});
+ Ok(Some((meaning,answer,result)))
+}
+pub(super) fn answer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let Some((meaning,answer,reply))=projection(s,&s.text,grant,cancel)?else{return Ok(false);};
+ s.meaning=meaning;s.answers=answer;s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  experience(s,"vision.calibrated-chart-intelligence",1,Some(true),Value::Null);Ok(true)
 }

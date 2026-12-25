@@ -105,6 +105,7 @@ mod self_abstraction_qualification;
 mod source_successor;
 mod source_project_surface;
 mod source_project_component;
+mod latent_associative_invention;
 mod source_portable_component;
 mod rust_structural_source;
 mod transfer_value_regions;
@@ -348,6 +349,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.self.source_abstraction.symbolic_roots" => self_source_root_abstraction::symbolic_roots(request,cancel),
         "cognition.engineering.self.source_algorithm.qualify_stream_projection" => self_source_root_abstraction::stream::verify_projection(request,cancel),
         "cognition.engineering.self.source_algorithm.streaming_architecture" => self_source_root_abstraction::stream::learn(request,cancel),
+        "cognition.engineering.self.learning.invent_hidden_associative_state" => latent_associative_invention::run(request,cancel),
+        "cognition.engineering.self.learning.actively_reconstruct_hidden_state" => latent_associative_invention::active::run(request,cancel),
         "cognition.engineering.self.source_algorithm.evaluate_open_public_question"|"cognition.engineering.self.source_algorithm.repair_after_observation" => self_source_root_abstraction::decision::role_laws::joint::diagnosis::run(request,cancel),
         "cognition.engineering.self.source_algorithm.repair_reviewed_project" => self_source_root_abstraction::decision::role_laws::project_repair(request,cancel),
         "cognition.engineering.self.source_algorithm.diagnose_working_components" => self_source_root_abstraction::decision::role_laws::joint::diagnosis::run(request,cancel),

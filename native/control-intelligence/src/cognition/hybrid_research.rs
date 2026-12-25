@@ -17,6 +17,7 @@ use super::super::{engineering,language,semantic::{Fact,Epistemic}};
 #[path="incremental_public_research.rs"]pub(super) mod incremental;
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native research source acquisition".into())}else{Ok(())}}
 fn seal(v:Value)->Result<Value,String>{Ok(json!({"body":v,"digest":pin("control.hybrid-research.cursor",&v)?}))}
+#[path="research_revision.rs"]pub(super) mod revision;
 fn source_rows(receipts:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{
  let mut sources=BTreeMap::new();let mut failures=Vec::new();
  for wrapper in receipts{let r=wrapper.get("observation").unwrap_or(wrapper);let raw=field(r,"payloadJson")?;
