@@ -6,45 +6,66 @@
 use super::{analysis,digest,repository,required,resident_bytes};
 use crate::cognition::continuation;
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
-fn pin(q:&Value)->Result<String,String>{let mut identity=json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?});for key in ["targetedObjectiveProbes","includeRepositoryAuthoredEvidence","sourceDerivedStructuralProbes"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}if q["probeObjective"].as_str().is_some_and(|s|!s.trim().is_empty()){identity["probeObjective"]=q["probeObjective"].clone();}digest("control.repository.probe.source-input",&identity)}
+fn pin(q:&Value)->Result<String,String>{let mut identity=json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?});for key in ["targetedObjectiveProbes","includeRepositoryAuthoredEvidence","sourceDerivedStructuralProbes","typedProbeCoverage","sourceAuthoredFitOnly"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}if q["probeObjective"].as_str().is_some_and(|s|!s.trim().is_empty()){identity["probeObjective"]=q["probeObjective"].clone();}digest("control.repository.probe.source-input",&identity)}
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.original-source-behavior-probes/1","state":"suspended","complete":false,"objectiveComplete":false,
 "checkpoint":{"state":state,"digest":digest("control.repository.probe.cursor",state)?},"blocker":blocker,"progress":{"entry":state["index"],"input":state["at"],"stage":state["phase"],"observedEntries":state["reports"].as_array().map_or(0,Vec::len)},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn distinct(rows:&mut Vec<Value>,seen:&mut BTreeSet<String>,v:Value){if seen.insert(v.to_string()){rows.push(v);}}
 fn check_mem(v:&Value,memory:u64)->Result<(),String>{let need=resident_bytes(v)?.saturating_mul(2);if need>memory{Err(format!("E_RESOURCE: source probe generation requires {need} bytes"))}else{Ok(())}}
 fn samples(shape:&Value,literals:&[Value],memory:u64,depth:usize,c:&AtomicBool)->Result<Vec<Value>,String>{
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source probe values".into());}if depth>256{return Err("E_RESOURCE: original source probe shape nesting".into());}
- let mut out=vec![];let mut seen=BTreeSet::new();match shape["kind"].as_str(){
+ let mut out=vec![];let mut seen=BTreeSet::new();let mut used=0u64;
+ macro_rules! admit{($value:expr)=>{{let value:Value=$value;let key=value.to_string();if !seen.contains(&key){
+  let charge=resident_bytes(&value)?.saturating_mul(2).saturating_add(key.capacity()as u64).saturating_add(160);
+  used=used.saturating_add(charge);if used>memory{return Err(format!("E_RESOURCE: source probe generation requires at least {used} bytes"));}
+  seen.insert(key);out.push(value);
+ }}}}
+ match shape["kind"].as_str(){
   Some("integer")=>{let min=shape["minimum"].as_i64().unwrap_or(i64::MIN);let max=shape["maximum"].as_i64().unwrap_or(i64::MAX);if min>max{return Err("E_TYPE: original integer projection".into());}
-   for n in [0,1,-1,min,max,min.saturating_add(1),max.saturating_sub(1),min/2,max/2,2,-2,7,-7,42]{if n>=min&&n<=max{distinct(&mut out,&mut seen,json!(n));}}},
-  Some("unsignedInteger")=>{let min=shape["minimum"].as_u64().unwrap_or(0);let max=shape["maximum"].as_u64().unwrap_or(u64::MAX);for n in [0,1,2,min,max,min.saturating_add(1),max.saturating_sub(1),max/2,7,42]{if n>=min&&n<=max{distinct(&mut out,&mut seen,json!(n));}}},
+   for n in [0,1,-1,min,max,min.saturating_add(1),max.saturating_sub(1),min/2,max/2,2,-2,7,-7,42]{if n>=min&&n<=max{admit!(json!(n));}}},
+  Some("unsignedInteger")=>{let min=shape["minimum"].as_u64().unwrap_or(0);let max=shape["maximum"].as_u64().unwrap_or(u64::MAX);for n in [0,1,2,min,max,min.saturating_add(1),max.saturating_sub(1),max/2,7,42]{if n>=min&&n<=max{admit!(json!(n));}}},
   Some("number")=>out=vec![json!(0),json!(1),json!(-1),json!(0.5),json!(-0.5),json!(1.25),json!(1000.0)],
   Some("boolean")=>out=vec![json!(false),json!(true)],
   Some("string")=>out=["","a","A"," ","αβ","hello world","line\nbreak"," punctuation! ","0123"].into_iter().map(|v|json!(v)).collect(),
   Some("null")=>out.push(Value::Null),
   Some("any")=>out=vec![Value::Null,json!(false),json!(true),json!(0),json!(-1),json!(1.25),json!(""),json!("value"),json!([]),json!([1,"value"]),json!({}),json!({"value":true})],
-  Some("union")=>for shape in shape["options"].as_array().ok_or("E_TYPE: original union options")?{for value in samples(shape,literals,memory,depth+1,c)?{distinct(&mut out,&mut seen,value);}},
-  Some("array") if shape["length"].is_u64()=>{let n=shape["length"].as_u64().filter(|n|*n>0&&*n<=4096).ok_or("E_TYPE: exact original array size")? as usize;let values=samples(&shape["items"],literals,memory,depth+1,c)?;let first=values.first().ok_or("E_TYPE: fixed original array item domain empty")?;let base=vec![first.clone();n];distinct(&mut out,&mut seen,json!(base));for value in &values{check_mem(&json!(out),memory)?;distinct(&mut out,&mut seen,json!(vec![value.clone();n]));}for pos in (0..n).filter(|i|*i<8||*i+1==n){for value in &values{let mut row=base.clone();row[pos]=value.clone();distinct(&mut out,&mut seen,json!(row));check_mem(&json!(out),memory)?;}}if values.len()>1{distinct(&mut out,&mut seen,json!((0..n).map(|i|values[i%values.len()].clone()).collect::<Vec<_>>()));}},
-  Some("array")=>{let data=samples(&shape["items"],literals,memory,depth+1,c)?;out.push(json!([]));for value in &data{distinct(&mut out,&mut seen,json!([value]));}
-   if let Some(first)=data.first(){for value in &data{distinct(&mut out,&mut seen,json!([first,value]));distinct(&mut out,&mut seen,json!([value,first]));distinct(&mut out,&mut seen,json!([value,value]));}}
-   if data.len()>2{distinct(&mut out,&mut seen,json!(data.iter().take(6).collect::<Vec<_>>()));distinct(&mut out,&mut seen,json!(data.iter().rev().take(6).collect::<Vec<_>>()));}},
+  Some("union")=>for shape in shape["options"].as_array().ok_or("E_TYPE: original union options")?{for value in samples(shape,literals,memory,depth+1,c)?{admit!(value);}},
+  Some("array") if shape["length"].is_u64()=>{let n=shape["length"].as_u64().filter(|n|*n>0&&*n<=4096).ok_or("E_TYPE: exact original array size")? as usize;let values=samples(&shape["items"],literals,memory,depth+1,c)?;let first=values.first().ok_or("E_TYPE: fixed original array item domain empty")?;let base=vec![first.clone();n];admit!(json!(base));for value in &values{// Every admitted object was charged before growing the retained pairwise set.
+ admit!(json!(vec![value.clone();n]));}for pos in (0..n).filter(|i|*i<8||*i+1==n){for value in &values{let mut row=base.clone();row[pos]=value.clone();admit!(json!(row));// Every admitted object was charged before growing the retained pairwise set.
+ }}if values.len()>1{admit!(json!((0..n).map(|i|values[i%values.len()].clone()).collect::<Vec<_>>()));}},
+  Some("array")=>{let data=samples(&shape["items"],literals,memory,depth+1,c)?;out.push(json!([]));for value in &data{admit!(json!([value]));}
+   if let Some(first)=data.first(){for value in &data{admit!(json!([first,value]));admit!(json!([value,first]));admit!(json!([value,value]));}}
+   if data.len()>2{admit!(json!(data.iter().take(6).collect::<Vec<_>>()));admit!(json!(data.iter().rev().take(6).collect::<Vec<_>>()));}},
   Some("record")=>{
    let fields=shape["fields"].as_object().ok_or("E_TYPE: original record projection")?;let mut values=BTreeMap::new();let mut base=serde_json::Map::new();
    for (name,shape)in fields{let v=samples(shape,literals,memory,depth+1,c)?;let first=v.first().ok_or("E_TYPE: empty original record field domain")?;base.insert(name.clone(),first.clone());values.insert(name.clone(),v);}
-   distinct(&mut out,&mut seen,Value::Object(base.clone()));
+   admit!(Value::Object(base.clone()));
    // Exact source optional lookup fields warrant omission probes separately
    // from their present null and non-null values. Always preserve nominal
    // declared record admission; do not omit required source witness keys.
    if let Some(optional)=shape["optionalFields"].as_array(){
-    let mut all=base.clone();for name in optional.iter().filter_map(Value::as_str){let mut row=base.clone();row.remove(name);distinct(&mut out,&mut seen,Value::Object(row));all.remove(name);}distinct(&mut out,&mut seen,Value::Object(all));
+    let mut all=base.clone();for name in optional.iter().filter_map(Value::as_str){let mut row=base.clone();row.remove(name);admit!(Value::Object(row));all.remove(name);}admit!(Value::Object(all));
    }
    // Vary every field boundary independently, then cover each pair of
    // fields at every generated value combination, not a single toy input.
-   for (name,v) in &values{for x in v{let mut row=base.clone();row.insert(name.clone(),x.clone());distinct(&mut out,&mut seen,Value::Object(row));}
-    check_mem(&json!(out),memory)?;}
-   let fields:Vec<_>=values.iter().collect();for i in 0..fields.len(){for j in i+1..fields.len(){
+   for (name,v) in &values{for x in v{let mut row=base.clone();row.insert(name.clone(),x.clone());admit!(Value::Object(row));}
+    // Every admitted object was charged before growing the retained pairwise set.
+ }
+   let fields:Vec<_>=values.iter().collect();
+   // Under a record field pair, every two distinct values result in a
+   // distinct whole record. If even the smallest possible retained record
+   // exceeds the grant for this subset, materializing the cross product
+   // cannot help; report the mathematical lower bound before expanding it.
+   let mut distinct_counts=vec![];for (_,domain)in &fields{
+    distinct_counts.push(domain.iter().map(Value::to_string).collect::<BTreeSet<_>>().len()as u64);
+   }
+   let minimum_row=fields.iter().fold(1088u64,|sum,(k,_)|sum.saturating_add(320+k.len()as u64));
+   for i in 0..fields.len(){for j in i+1..fields.len(){
+    let lower=distinct_counts[i].saturating_mul(distinct_counts[j]).saturating_mul(minimum_row).saturating_mul(2);
+    if lower>memory{return Err(format!("E_RESOURCE: original pairwise sample-domain lower bound {lower} bytes exceeds grant {memory}"));}
     for x in fields[i].1{for y in fields[j].1{if c.load(Ordering::Acquire){return Err("E_CANCELLED: source probe pair coverage".into());}
-     let mut row=base.clone();row.insert(fields[i].0.clone(),x.clone());row.insert(fields[j].0.clone(),y.clone());distinct(&mut out,&mut seen,Value::Object(row));
-    }}check_mem(&json!(out),memory)?;
+     let mut row=base.clone();row.insert(fields[i].0.clone(),x.clone());row.insert(fields[j].0.clone(),y.clone());admit!(Value::Object(row));
+    }}// Every admitted object was charged before growing the retained pairwise set.
+
    }}
   },
   _=>return Err("E_UNSUPPORTED: original source does not establish a finite typed probe domain".into())
@@ -61,10 +82,12 @@ fn samples(shape:&Value,literals:&[Value],memory:u64,depth:usize,c:&AtomicBool)-
    if let Some(value)=original.as_i64(){if let Some(n)=value.checked_sub(1){candidates.push(json!(n));}if let Some(n)=value.checked_add(1){candidates.push(json!(n));}}
    else if let Some(value)=original.as_u64(){if let Some(n)=value.checked_sub(1){candidates.push(json!(n));}if let Some(n)=value.checked_add(1){candidates.push(json!(n));}}
    else if let Some(value)=original.as_str(){if !value.is_empty(){candidates.push(json!(format!("{value}_")));}}
-   for value in candidates{if super::source_projection::matches_value_shape(shape,&value)?{distinct(&mut out,&mut seen,value);}}
+   for value in candidates{if super::source_projection::matches_value_shape(shape,&value)?{admit!(value);}}
   }
  }
- check_mem(&json!(out),memory)?;Ok(out)
+ // Every admitted object was charged before growing the retained pairwise set.
+ let retained=out.iter().try_fold(64u64,|sum,row|->Result<u64,String>{Ok(sum.saturating_add(resident_bytes(row)?))})?.saturating_mul(2);
+ if retained>memory{return Err(format!("E_RESOURCE: original retained sample domain requires at least {retained} bytes"));}Ok(out)
 }
 fn original_literals(program:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
  let (nodes,_)=analysis::inspect_nodes(program,None)?;let mut values=vec![];let mut seen=BTreeSet::new();
@@ -91,6 +114,21 @@ fn objective_seed(shape:&Value,literals:&[Value],memory:u64,c:&AtomicBool)->Resu
 /// prospective input domain, even if code provenance only observed the
 /// first array field. Build shape-complete typed variations without expanding
 /// the entire nested Cartesian domain or fabricating intended requirements.
+/// Detect compositions whose independent full field products recursively
+/// expand inside another variable-size input collection. A finite set of
+/// representatives does not imply exhaustive behavior of an unbounded type.
+fn nested_collections(shape:&Value,collections:usize)->bool{
+ match shape["kind"].as_str(){
+  Some("array")=>{let dynamic=usize::from(shape["length"].is_null());collections+dynamic>1||nested_collections(&shape["items"],collections+dynamic)},
+  Some("record")=>shape["fields"].as_object().is_some_and(|fs|fs.values().any(|f|nested_collections(f,collections))),
+  Some("union")=>shape["options"].as_array().is_some_and(|fs|fs.iter().any(|f|nested_collections(f,collections))),_=>false,
+ }
+}
+fn typed_source_strategy(language:&Value,contracts_empty:bool,structural:bool,targeted:bool,shape:&Value,policy:&str)->Result<(bool,bool,bool),String>{
+ if !matches!(policy,"automatic"|"representative"|"expanded-pairwise"){return Err("E_INPUT: typedProbeCoverage must be automatic, representative or expanded-pairwise".into());}
+ let trusted=contracts_empty&&structural&&matches!(language.as_str(),Some("typescript"|"c"|"cpp"));
+ let nested=nested_collections(shape,0);let representative=trusted&&match policy{"representative"=>true,"expanded-pairwise"=>false,_=>targeted||nested};Ok((trusted,nested,representative))
+}
 fn representative_typed(shape:&Value,literals:&[Value],memory:u64,c:&AtomicBool,depth:usize)->Result<Vec<Value>,String>{
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: typed original structural source witnesses".into());}if depth>128{return Err("E_RESOURCE: typed structural source shape nesting".into());}
  let mut rows=vec![];let mut seen=BTreeSet::new();let max_rows=128usize;let mut used=0u64;
@@ -329,7 +367,7 @@ fn source_identity(linked:&Value,entry:&Value)->Value{json!({"entry":entry,"snap
 fn finish_entry(state:&mut Value,status:&str)->Result<(),String>{
  let mut current=state["current"].take();let mut assessments=vec![];
  let (relative_pairs,relative_excluded,relative_unqualified)=evaluate_reference_pairs(&mut current["results"])?;
- let status=if relative_unqualified>0&&status=="observed"{"source-relative-reference-incomplete"}else{status};
+ let status=if current["sourceDerivedStructureEvidence"]["strategy"]=="original-source-authored-fit-before-counterfactuals"&&current["results"].as_array().is_some_and(|r|r.is_empty()){ "no-qualified-original-authored-observations" }else if relative_unqualified>0&&status=="observed"{"source-relative-reference-incomplete"}else{status};
  if let Some(contracts)=current["objectiveContracts"].as_array(){for contract in contracts{
   let id=&contract["id"];let mut covered=0usize;let mut violations=0usize;
   for row in current["results"].as_array().into_iter().flatten(){for eval in row["objectiveAssessment"].as_array().into_iter().flatten(){if eval["contractId"]==*id{covered+=1;if eval["matched"]==false{violations+=1;}}}}
@@ -372,7 +410,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let authored=reports.iter().flat_map(|r|r["cases"].as_array().into_iter().flatten()).filter(|row|row["repositoryAuthoredEvidence"].is_object()).collect::<Vec<_>>();
   let authored_matched=authored.iter().filter(|row|row["repositoryAuthoredAssessment"]["matched"]==true).count();
   let authored_contradictions=authored.iter().filter(|row|row["repositoryAuthoredAssessment"]["matched"]==false).count();
-  return Ok(json!({"repositoryAuthoredEvidenceCaseCount":authored.len(),"repositoryAuthoredEvidenceMatched":authored_matched,"repositoryAuthoredEvidenceContradictions":authored_contradictions,"repositoryAuthoredEvidenceUnqualified":authored.len().saturating_sub(authored_matched+authored_contradictions),"repositoryAuthoredEvidenceProfile":"original static Python, Rust or TypeScript literal fixtures and assertions; author identity and complete host test execution not established","repositoryAuthoredEvidenceRequested":q["includeRepositoryAuthoredEvidence"]==true,"sourceDerivedStructuralProbes":q["sourceDerivedStructuralProbes"]==true,"sourceRelativePairedObservations":reports.iter().map(|r|r["sourceRelativePairedObservations"].as_u64().unwrap_or(0)).sum::<u64>(),"sourceRelativeExcludedOutsideReferenceDomain":reports.iter().map(|r|r["sourceRelativeExcludedOutsideReferenceDomain"].as_u64().unwrap_or(0)).sum::<u64>(),"sourceRelativeUnqualifiedReferenceObservations":reports.iter().map(|r|r["sourceRelativeUnqualifiedReferenceObservations"].as_u64().unwrap_or(0)).sum::<u64>(),"explicitObjectiveContractCount":contracts,"objectiveCoveredCases":covered,"objectiveContradictions":contradictions,"objectiveAssessmentStatus":objective_status,"fullObjectiveInterpretationEstablished":false,"schema":"asterion.control.original-source-behavior-probes/1","state":"source-probes-observed","complete":true,"objectiveComplete":false,"sourceEntries":reports,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true,"explicitlyDeclaredExceptionalObservations":reports.iter().flat_map(|r|r["cases"].as_array().into_iter().flatten()).filter(|row|super::repository_probe_objective::source_declared_exception(row).is_some()).count(),
+  return Ok(json!({"repositoryAuthoredEvidenceCaseCount":authored.len(),"repositoryAuthoredEvidenceMatched":authored_matched,"repositoryAuthoredEvidenceContradictions":authored_contradictions,"repositoryAuthoredEvidenceUnqualified":authored.len().saturating_sub(authored_matched+authored_contradictions),"repositoryAuthoredEvidenceProfile":"original static Python, Rust, TypeScript or bounded C++ literal fixtures and assertions; author identity and complete host test execution not established","repositoryAuthoredEvidenceRequested":q["includeRepositoryAuthoredEvidence"]==true,"sourceDerivedStructuralProbes":q["sourceDerivedStructuralProbes"]==true,"sourceRelativePairedObservations":reports.iter().map(|r|r["sourceRelativePairedObservations"].as_u64().unwrap_or(0)).sum::<u64>(),"sourceRelativeExcludedOutsideReferenceDomain":reports.iter().map(|r|r["sourceRelativeExcludedOutsideReferenceDomain"].as_u64().unwrap_or(0)).sum::<u64>(),"sourceRelativeUnqualifiedReferenceObservations":reports.iter().map(|r|r["sourceRelativeUnqualifiedReferenceObservations"].as_u64().unwrap_or(0)).sum::<u64>(),"explicitObjectiveContractCount":contracts,"objectiveCoveredCases":covered,"objectiveContradictions":contradictions,"objectiveAssessmentStatus":objective_status,"fullObjectiveInterpretationEstablished":false,"schema":"asterion.control.original-source-behavior-probes/1","state":"source-probes-observed","complete":true,"objectiveComplete":false,"sourceEntries":reports,"targetedObjectiveProbes":q["targetedObjectiveProbes"]==true,"explicitlyDeclaredExceptionalObservations":reports.iter().flat_map(|r|r["cases"].as_array().into_iter().flatten()).filter(|row|super::repository_probe_objective::source_declared_exception(row).is_some()).count(),
    "typeCompatibleCompositionHypotheses":links,"originalComputationObservations":observed,"observedOutputsEstablishIntendedCorrectness":false,"independentlyAuthored":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"ambientCodeExecuted":false,"generalEngineeringQualified":false}));
  }
  let entry=&entries[index];
@@ -392,28 +430,35 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let projection=&projection;
   if projection["schema"]!="asterion.control.source-input-projection/1"{state["current"]=json!({"identity":source_identity(&linked,entry),"projection":projection,"results":[]});finish_entry(&mut state,"original-typed-projection-unavailable")?;return suspended(&state,Value::Null);}
   let ident=source_identity(&linked,entry);
-  let literals=original_literals(&linked["program"],c)?;
   let contracts=super::repository_probe_objective::derive(q["probeObjective"].as_str().unwrap_or(""),entry,projection)?;
+  // An explicitly requested comparison of plausible source repairs can start
+  // from real authored observations instead of generating massive synthetic
+  // domains before any candidate exists. A separately expressed contract
+  // takes precedence: its independently inferred obligations are never lost.
+  let authored_only=q["sourceAuthoredFitOnly"]==true&&q["includeRepositoryAuthoredEvidence"]==true&&contracts.is_empty();
+  let literals=if authored_only{vec![]}else{original_literals(&linked["program"],c)?};
   let mut boundaries=vec![];let mut seen=BTreeSet::new();
   for rule in &contracts{for cond in rule["contract"]["conditions"].as_array().into_iter().flatten(){if let Some(value)=cond.get("value"){distinct(&mut boundaries,&mut seen,value.clone());}}}
   let mut sampling_literals=literals.clone();sampling_literals.extend(boundaries.iter().cloned());
   let targeted=q["targetedObjectiveProbes"]==true;
-  let typed_behavior=targeted&&contracts.is_empty()&&q["sourceDerivedStructuralProbes"]==true&&matches!(entry["language"].as_str(),Some("typescript"|"c"|"cpp"));
-  let constructed=if typed_behavior{representative_typed(&projection["shape"],&sampling_literals,available,c,0).and_then(|inputs|inputs.into_iter().map(|input|{let id=digest("control.repository.probe.original-input",&json!({"identity":ident,"input":input}))?;Ok(json!({"id":id,"input":input,"partition":"typed-structural-observation","originalProspectivePartition":"declared-source-type-representative","independentlyAuthored":false,"observedOriginalSource":true}))}).collect::<Result<Vec<_>,String>>())}else if targeted{objective_seed(&projection["shape"],&sampling_literals,available,c).and_then(|input|{let id=digest("control.repository.probe.original-input",&json!({"identity":ident,"input":input}))?;Ok(vec![json!({"id":id,"input":input,"partition":"fit","originalProspectivePartition":"objective-seed","independentlyAuthored":false,"observedOriginalSource":true})])})}else{probes(&projection["shape"],&ident,&sampling_literals,available,c)};
+  let policy=q["typedProbeCoverage"].as_str().unwrap_or("automatic");
+  let(trusted_structural,nested,typed_behavior)=typed_source_strategy(&entry["language"],contracts.is_empty(),q["sourceDerivedStructuralProbes"]==true,targeted,&projection["shape"],policy)?;
+  let constructed=if authored_only{Ok(Vec::new())}else if typed_behavior{representative_typed(&projection["shape"],&sampling_literals,available,c,0).and_then(|inputs|inputs.into_iter().map(|input|{let id=digest("control.repository.probe.original-input",&json!({"identity":ident,"input":input}))?;Ok(json!({"id":id,"input":input,"partition":"typed-structural-observation","originalProspectivePartition":"declared-source-type-representative","independentlyAuthored":false,"observedOriginalSource":true}))}).collect::<Result<Vec<_>,String>>())}else if targeted{objective_seed(&projection["shape"],&sampling_literals,available,c).and_then(|input|{let id=digest("control.repository.probe.original-input",&json!({"identity":ident,"input":input}))?;Ok(vec![json!({"id":id,"input":input,"partition":"fit","originalProspectivePartition":"objective-seed","independentlyAuthored":false,"observedOriginalSource":true})])})}else{probes(&projection["shape"],&ident,&sampling_literals,available,c)};
   let mut rows=match constructed{Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{state["current"]=json!({"identity":ident,"projection":projection,"results":[],"probeFailure":error});finish_entry(&mut state,"typed-probe-domain-unavailable")?;return suspended(&state,Value::Null);}};
   if let Err(error)=objective_witnesses(&mut rows,projection,&ident,&contracts,&sampling_literals,available,c){
    if error.starts_with("E_RESOURCE"){return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error}));}
    if error.starts_with("E_CANCELLED"){return suspended(&state,json!({"kind":"interrupted"}));}
    return Err(error);
   }
-  if targeted&&!typed_behavior{rows.retain(|row|contracts.iter().any(|rule|super::repository_probe_objective::covers(rule,&row["input"])));}
-  let mut structural_evidence=Value::Null;
-  if q["sourceDerivedStructuralProbes"]==true{
+  if targeted&&!trusted_structural{rows.retain(|row|contracts.iter().any(|rule|super::repository_probe_objective::covers(rule,&row["input"])));}
+  let mut structural_evidence=if authored_only{json!({"strategy":"original-source-authored-fit-before-counterfactuals","boundedExperimentsReservedForActuallyViableSourceRepairs":true,"broadOriginalBehaviorCoverageEstablished":false})}else{Value::Null};
+  if !authored_only&&q["sourceDerivedStructuralProbes"]==true{
    let seed=objective_seed(&projection["shape"],&sampling_literals,available,c)?;
    let (witnesses,evidence)=match super::repository_input_structure::construct(&linked["program"],projection,&seed,available,c){
     Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>return Err(error)
    };
    structural_evidence=evidence;
+   if trusted_structural{structural_evidence["requestedTypedProbeCoverage"]=json!(policy);structural_evidence["nestedUnboundedCollectionsDetected"]=json!(nested);structural_evidence["typedProbeCoverageRoute"]=json!(if typed_behavior{"representative-original-shape-with-source-access-probes"}else{"expanded-generated-pairwise-not-exhaustive"});}
    if typed_behavior{structural_evidence["declaredTypedShapeRepresentativeCases"]=json!(rows.len());structural_evidence["declaredSourceShapeCompletesMissingRequiredMembers"]=json!(true);structural_evidence["representativeTypedCoverageNotFullCartesianDomain"]=json!(true);}
    for input in witnesses{let id=digest("control.repository.probe.original-input",&json!({"identity":ident,"input":input}))?;
     if let Some(row)=rows.iter_mut().find(|r|r["id"]==id){row["sourceDerivedStructureWitness"]=json!(true);}

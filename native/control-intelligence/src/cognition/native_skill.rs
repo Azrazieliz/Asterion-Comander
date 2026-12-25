@@ -250,7 +250,9 @@ pub(crate) fn resume(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     Ok(json!({"state":"suspended","requestId":v["requestId"],"checkpoint":seal(v.clone())?,"completedStageCount":v["nextStage"],"stepsThisGrant":used,"blocker":blocker,"externalEffectsAuthorized":false}))
 }
 
+#[path="native_skill_exact_transport.rs"] mod exact_transport;
 pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q["operation"].as_str(){
+    Some("cognition.integration.native_skill.exact_transport")=>exact_transport::execute(q,|r|execute(r,cancel)),
     Some("cognition.integration.native_skill.create")=>create(q,cancel),
     Some("cognition.integration.native_skill.compose")=>compose(q,cancel),
     Some("cognition.integration.native_skill.inspect")=>{validate_capsule(&q["capsule"])?;Ok(json!({"state":"valid-portable-native-computation-skill","skillDigest":q["capsule"]["digest"],"definition":q["capsule"]["body"],"externalEffectsAuthorized":false,"independentQualificationEstablished":false}))},

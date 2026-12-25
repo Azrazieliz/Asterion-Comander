@@ -3,6 +3,7 @@
 //! engineering candidate and its resumable prospectively checked program
 //! are retained in the ordinary Chat task result.
 use super::*;
+#[path="original_construction_source_interface.rs"] mod source_interface;
 const PROJECT_CATALOG:&str="originalConstructionProjectCatalog";
 fn ordinal_project(i:usize)->String{let labels=["first project","second project","third project","fourth project","fifth project","sixth project","seventh project","eighth project"];labels.get(i).map(|v|v.to_string()).unwrap_or_else(||format!("project {}",i+1))}
 fn projects(s:&Interaction)->Result<Value,String>{
@@ -139,6 +140,7 @@ fn run_owned(s:&mut Interaction,catalog:&Value,cancel:&AtomicBool)->Result<bool,
  s.pending=Some(checkpoint);s.blocker=Value::Null;s.phase="original-native-program-execution".into();s.responses.clear();s.response_meanings.clear();s.response_index=0;Ok(true)
 }
 pub(super) fn advance_run(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+ if source_interface::advance(s,grant,cancel)?{return Ok(());}
  let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  let Some(available)=memory.checked_sub(held).filter(|v|*v>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
  let cp=s.pending.as_ref().ok_or("E_CONTINUATION: owned program execution checkpoint absent")?;
@@ -161,6 +163,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
     if cancel.load(std::sync::atomic::Ordering::Acquire)||!s.objective_analysis_authorized||!s.meaning.is_null()||
         !s.source.strip_prefix("utterance:").or_else(||s.source.strip_prefix("transient:")).is_some_and(|id|id.len()==64&&id.bytes().all(|c|c.is_ascii_hexdigit())){return Ok(false);}
     let catalog=projects(s)?;
+    if source_interface::begin(s,grant,cancel)?{return Ok(true);}
     if run_owned(s,&catalog,cancel)?{return Ok(true);}
     if service(s,&catalog,grant,cancel)?{return Ok(true);}
     if application(s,&catalog,grant,cancel)?{return Ok(true);}

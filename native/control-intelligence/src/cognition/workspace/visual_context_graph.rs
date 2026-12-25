@@ -114,6 +114,12 @@ fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Graph>,String
 }
 fn terms(text:&str)->BTreeSet<String>{token(text).into_iter().filter(|w|!["what","which","where","how","the","a","an","to","in","on","of","and","is","are","do","does","about","related","relevant","relationship","relationships","visual","image","images","picture","pictures","source","sources","evidence","show","me","these","compare","across","connect","connected","explain","meaning","context","document","diagram","chart","table"].contains(&w.as_str())).collect()}
 fn score(n:&Node,t:&BTreeSet<String>)->u64{let mut result=0;for l in &n.labels{let words=token(&l.value).into_iter().collect::<BTreeSet<_>>();let common=words.intersection(t).count()as u64;if common==0{continue;}result=result.max(common*8+u64::from(words.is_subset(t))*5+u64::from(l.kind=="observed-candidate-receipt")*2);}result}
+// A directly relevant measured source anchor must not disappear behind
+// dozens of lexically similar hypothesis nodes. Preserve the observed
+// source context first, while ranking inferred relations separately.
+fn observed_anchor(n:&Node,t:&BTreeSet<String>,roots:&BTreeSet<String>)->bool{
+ roots.contains(&n.id)&&n.labels.iter().any(|l|l.kind=="observed-candidate-receipt"&&token(&l.value).iter().any(|w|t.contains(w)))
+}
 fn display(n:&Node)->String{n.labels.iter().filter(|l|!l.value.contains('�')).max_by_key(|l|u64::from(l.kind=="observed-candidate-receipt")*100+l.value.len()as u64).map(|l|l.value.clone()).unwrap_or_else(||n.kind.replace('_'," "))}
 pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
  let q=token(&s.text);let has=|v:&str|q.iter().any(|a|a==v);
@@ -132,8 +138,10 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
    if relevance.get(next).is_some_and(|(old,_,_)|*old>=gain){continue;}relevance.insert(next.clone(),(gain,next_path.clone(),origin.clone()));todo.push_back((next.clone(),gain,next_path,origin.clone()));
   }
  }
- let mut ranked=relevance.into_iter().collect::<Vec<_>>();ranked.sort_by(|a,b|b.1.0.cmp(&a.1.0).then(a.0.cmp(&b.0)));let mut witnesses=BTreeSet::new();let mut roots=BTreeSet::new();let mut cards=vec![];
- for(id,(value,path,origin))in ranked.into_iter().take(12){let n=&g.nodes[&id];roots.insert(n.source.clone());witnesses.extend(n.witnesses.iter().cloned());let edges=path.iter().map(|&i|{let l=&g.links[i];witnesses.extend(l.witnesses.iter().cloned());roots.insert(g.nodes[&l.from].source.clone());roots.insert(g.nodes[&l.to].source.clone());l.clone()}).collect::<Vec<_>>();cards.push(json!({"node":n,"relevanceScore":value,"directMatchedNode":origin,"evidencePath":edges,"candidateMeaningNotWorldTruth":true}));}
+ let mut ranked=relevance.into_iter().collect::<Vec<_>>();
+ ranked.sort_by(|a,b|observed_anchor(&g.nodes[&b.0],&terms,&g.source_roots).cmp(&observed_anchor(&g.nodes[&a.0],&terms,&g.source_roots)).then(b.1.0.cmp(&a.1.0)).then(a.0.cmp(&b.0)));
+ let mut witnesses=BTreeSet::new();let mut roots=BTreeSet::new();let mut cards=vec![];
+ for(id,(value,path,origin))in ranked.into_iter().take(12){let n=&g.nodes[&id];roots.insert(n.source.clone());witnesses.extend(n.witnesses.iter().cloned());let edges=path.iter().map(|&i|{let l=&g.links[i];witnesses.extend(l.witnesses.iter().cloned());roots.insert(g.nodes[&l.from].source.clone());roots.insert(g.nodes[&l.to].source.clone());l.clone()}).collect::<Vec<_>>();cards.push(json!({"node":n,"relevanceScore":value,"directMatchedNode":origin,"evidencePath":edges,"directObservedSourceAnchor":observed_anchor(n,&terms,&g.source_roots),"candidateMeaningNotWorldTruth":true}));}
  let source_correspondences=g.links.iter().filter(|l|l.kind=="cross-image-text-correspondence-not-identity"&&score(&g.nodes[&l.from],&terms)>0&&score(&g.nodes[&l.to],&terms)>0).take(16).cloned().collect::<Vec<_>>();
  let mut message=format!("I found relevant source evidence in {} reviewed visual source{}.",roots.len(),if roots.len()==1{""}else{"s"});let mut shown=BTreeSet::new();
  for row in cards.iter().take(8){let id=row["node"]["id"].as_str().unwrap_or("");let Some(n)=g.nodes.get(id)else{continue;};let label=display(n);let source=roots.iter().position(|v|v==&n.source).map(|n|n+1).unwrap_or(1);let mut line=format!("{} {source}: {label}",if n.source.starts_with("reviewed-recording:"){"Recording"}else if n.source.starts_with("reviewed-preview:"){"Preview pair"}else{"Image"});if let Some(last)=row["evidencePath"].as_array().and_then(|a|a.last()){let rel=last["relation"].as_str().unwrap_or("");line.push_str(&format!(" — {}",rel.trim_start_matches("image_").replace('_'," ")));}if shown.insert(line.clone()){message.push_str(&format!("\n• {line}"));}}

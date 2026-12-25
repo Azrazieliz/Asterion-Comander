@@ -142,3 +142,6 @@ mod tests {
 }
 
 mod control_share_d3c77a5d43c9;
+
+#[cfg(feature="full-runtime")]
+mod jmdict_android;

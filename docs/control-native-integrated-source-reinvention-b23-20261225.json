@@ -1,0 +1,175 @@
+{
+  "scope": "Exact integrated Build 23 host native and independent Rustc validation; no Android execution or source activation.",
+  "kernelSha256": "8f8aba1b76543c95bc4d0dff7e9082ca48763d9a4b4f0a61bbced5106f3f278c",
+  "implementationProvenance": "The development process implemented generic source import, Boolean and dynamic record hypothesis engines, and the reversible multistage architecture planner. The integrated kernel independently selected source, derived new Boolean/record bodies and selected the stages. Source fixtures/holdouts and external comparators independently authored.",
+  "qualification": {
+    "own": {
+      "fullIntegratedKernel": true,
+      "focusedExactLearnerWithRealKernelSourceImportAndExecution": false,
+      "actualOriginalRepository": "Azrazieliz/Asterion-Comander",
+      "actualAutomaticallySelectedSource": {
+        "language": "rust",
+        "path": "src/cognition/engineering/analysis.rs",
+        "symbol": "compatible"
+      },
+      "actualSourceCandidatesInspected": 8,
+      "completeTypedCells": 17,
+      "extraIndependentConcreteRustProfiles": 81,
+      "actualIndependentOriginalAndRevisedRustcCases": 98,
+      "actualOriginalAndInferredRustcOutputsEqual": true,
+      "primitiveWorkBefore": 5020,
+      "primitiveWorkAfter": 5020,
+      "stepsBefore": 491,
+      "stepsAfter": 469,
+      "actualOriginalSourcePreimageSha256": "ca0ddb8ab938a3743957642b653719064950180c11a2dc46837ba8cfa094250e",
+      "actualInferredSourcePostimageSha256": "42d855056f3bc1e63e593ef6f40397b269bcb33c2f90baa8b5c57640083275bc",
+      "independentRollbackVerified": true,
+      "wallClockSpeedupEstablished": false,
+      "publicSourceModified": false,
+      "completeControlSuccessorCompileEstablished": false,
+      "productionActivation": false
+    },
+    "schedule": {
+      "fullIntegratedKernel": true,
+      "focusedExactLearnerWithRealKernelSourceImportAndExecution": false,
+      "actualOriginalRepository": "fixture/interchange-time-coordination",
+      "actualAutomaticallySelectedSource": {
+        "language": "rust",
+        "path": "src/unrelated.rs",
+        "symbol": "strictly_inside"
+      },
+      "actualSourceCandidatesInspected": 3,
+      "completeTypedCells": 375,
+      "extraIndependentConcreteRustProfiles": 50000,
+      "actualIndependentOriginalAndRevisedRustcCases": 50375,
+      "actualOriginalAndInferredRustcOutputsEqual": true,
+      "primitiveWorkBefore": 198371,
+      "primitiveWorkAfter": 53424,
+      "stepsBefore": 26607,
+      "stepsAfter": 6605,
+      "actualOriginalSourcePreimageSha256": "93167807531764d358c1920603894a3355cfb04e0dd725101f0e9a84a531d292",
+      "actualInferredSourcePostimageSha256": "14fe497419705fcd5ca9358472b8995429cd2e85e7b6692a2cff19f36d6c70dd",
+      "independentRollbackVerified": true,
+      "wallClockSpeedupEstablished": false,
+      "publicSourceModified": false,
+      "completeControlSuccessorCompileEstablished": false,
+      "productionActivation": false
+    },
+    "output": {
+      "fullIntegratedKernel": true,
+      "focusedExactNativeLearnerAndActualPinnedUpstream": false,
+      "actualOriginalUnspecifiedRootSelected": {
+        "language": "rust",
+        "path": "src/parcels.rs",
+        "symbol": "manifest"
+      },
+      "actualOutputRecipes": 3,
+      "booleanOnlyTask": false,
+      "completeGuardCells": 12,
+      "actualIndependentOriginalAndRevisedRustcCases": 5412,
+      "extraConcreteProfiles": 5400,
+      "actualNativePrimitiveWorkBefore": 11065,
+      "actualNativePrimitiveWorkAfter": 7075,
+      "actualNativeStepsBefore": 1107,
+      "actualNativeStepsAfter": 348,
+      "wrongPayloadOriginMutationMatchedEveryCanonicalWitness": true,
+      "wrongPayloadOriginMutationRejectedBySymbolicProvenance": true,
+      "independentConcreteMutationFailures": 4500,
+      "forwardCandidateSha256": "bfae7288af03b4f5d6aac14cc31ec8b59a50a086ec2ce68aed8b77031a35d99b",
+      "originalPreimageSha256": "2514c8e131eb74517a23a096929788c2a6020e0c323fb9c209dfefa70f5d6152",
+      "reverseSourceBytesRestored": true,
+      "sourceWrittenOrActivated": false
+    },
+    "mixed": {
+      "fullIntegratedKernel": true,
+      "focusedExactNativePlannerAndPinnedNativeUpstream": false,
+      "actualDistinctFirstStageQualifiedAlternatives": 2,
+      "actualAutonomousStrategySequence": [
+        "native-behavior-invention",
+        "native-record-transduction"
+      ],
+      "actualSourcesIndependentlyReinvented": 2,
+      "actualOriginalAndFinalWholeRustCratesCompiled": true,
+      "actualIndependentWorkflowCases": 750,
+      "actualObservedDecisions": {
+        "hold": 37,
+        "expedite": 3,
+        "outside": 690,
+        "admit": 20
+      },
+      "exactReversibleSourcePlan": true,
+      "userChoseSourceSymbolsOrStrategy": false,
+      "originalProjectPublished": false,
+      "productionActivation": false
+    },
+    "interface": {
+      "fullIntegratedKernel": true,
+      "focusedExactNativeLearnerWithRealPinnedUpstream": false,
+      "actualRootSelectedWithoutPathSymbolOrExamples": {
+        "language": "rust",
+        "path": "src/dispatch.rs",
+        "symbol": "manifest"
+      },
+      "preservedOriginalRustCalleeRoutes": [
+        "desk_is_ready(stage, staffed)",
+        "may_load(weight, limit, rush)"
+      ],
+      "completeConcreteGuardCells": 72,
+      "completeIndependentInterfaceGuardCells": 32,
+      "actualWholeCrateLinkedWorkflowComparisons": 9360,
+      "independentlyReplacedDependencyPairs": 4,
+      "fullRustcBuilds": 10,
+      "actualIndependentOriginalAndRevisedRustcCasesPerDependencyPair": 1872,
+      "hostChecks": [
+        {
+          "dependencyImplementations": "original-implementations",
+          "actualIndependentWholeCallerPairs": 1872,
+          "distinctObservedOutcomes": [
+            "go",
+            "held",
+            "waiting"
+          ]
+        },
+        {
+          "dependencyImplementations": "counterfactual-00",
+          "actualIndependentWholeCallerPairs": 1872,
+          "distinctObservedOutcomes": [
+            "held"
+          ]
+        },
+        {
+          "dependencyImplementations": "counterfactual-01",
+          "actualIndependentWholeCallerPairs": 1872,
+          "distinctObservedOutcomes": [
+            "held"
+          ]
+        },
+        {
+          "dependencyImplementations": "counterfactual-10",
+          "actualIndependentWholeCallerPairs": 1872,
+          "distinctObservedOutcomes": [
+            "held",
+            "waiting"
+          ]
+        },
+        {
+          "dependencyImplementations": "counterfactual-11",
+          "actualIndependentWholeCallerPairs": 1872,
+          "distinctObservedOutcomes": [
+            "go",
+            "held"
+          ]
+        }
+      ],
+      "changedCalleeArgumentProjectionRejected": true,
+      "actualNativeStepsBefore": 8426,
+      "actualNativeStepsAfter": 3776,
+      "actualNativeWorkBefore": 64852,
+      "actualNativeWorkAfter": 43830,
+      "sourcePreimageSHA256": "1502e2054737355a820d54fa71afe081bb69078531471ed3fa4f79edb4bc5c19",
+      "sourceSuccessorSHA256": "39d784ae09668196e9b3b9093ab750ca1a58620967a898b96bef114a0eab6054",
+      "sourceBytesReversible": true,
+      "sourceWrittenOrActivated": false
+    }
+  }
+}

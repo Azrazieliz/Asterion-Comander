@@ -189,10 +189,24 @@ fn invocation_arguments(tokens:&[Token],start:usize)->Option<(Vec<Vec<Token>>,us
  }if stack.len()>256{return None}}
  None
 }
+// A call-looking token sequence inside a macro or inactive branch cannot
+// establish a real original callback. Qualify only translation units with
+// unconditional literal includes, retaining byte coordinates. Unsupported
+// preprocessing is a missing source fact, never evidence for a binding.
+fn candidate_caller_tokens(source:&str,c:&AtomicBool)->R<Option<Vec<Token>>>{
+ let mut bytes=source.as_bytes().to_vec();let mut offset=0usize;let mut in_code=false;
+ for line in source.split_inclusive('\n'){let t=line.trim();
+  if t.ends_with('\\')||t.contains("/*")||t.contains("*/"){return Ok(None);}
+  if let Some(x)=t.strip_prefix('#'){if in_code{return Ok(None);}let Some(x)=x.trim_start().strip_prefix("include")else{return Ok(None)};let x=x.trim();
+   if x.len()<3||!((x.starts_with('"')&&x.ends_with('"'))||(x.starts_with('<')&&x.ends_with('>'))){return Ok(None);}
+   for b in &mut bytes[offset..offset+line.len()]{if *b!=b'\n'{*b=b' ';}}
+  }else if !t.is_empty()&&!t.starts_with("//"){in_code=true;}offset+=line.len();
+ }match lex(std::str::from_utf8(&bytes).map_err(|_|"E_SOURCE: original caller byte extent")?,"cpp",c){Ok(t)=>Ok(Some(t)),Err(e)if e.starts_with("E_CANCELLED")=>Err(e),Err(_)=>Ok(None)}
+}
 fn inline_witnesses(sources:&BTreeMap<String,&str>,header:&str,symbol:&str,index:usize,arity:usize,c:&AtomicBool)->R<Vec<InlineWitness>>{
  let mut result=vec![];
  for(caller,source)in sources{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original C++ callback evidence scan".into())}if caller==header||!matches!(caller.rsplit('.').next(),Some("cpp"|"cc"|"cxx"))||!original_header_reference(sources,caller,source,header){continue}
-  let tokens=match lex(source,"cpp",c){Ok(t)=>t,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>continue};
+  let Some(tokens)=candidate_caller_tokens(source,c)?else{continue};
   for i in 0..tokens.len(){if tokens[i].word!=symbol||i>0&&matches!(tokens[i-1].word.as_str(),"."|"->"|"::")||tokens.get(i+1).is_none_or(|t|t.word!="("){continue}
    let Some((args,end))=invocation_arguments(&tokens,i+1)else{continue};if args.len()!=arity{continue}
    let Some(lambda)=args.get(index)else{continue};if lambda.get(0).is_none_or(|t|t.word!="[")||lambda.get(1).is_none_or(|t|t.word!="]")||lambda.get(2).is_none_or(|t|t.word!="("){continue}
@@ -508,3 +522,6 @@ pub fn import(host:&dyn HostSemantics,q:&Value,c:&AtomicBool)->R<Value>{let snap
  Ok(json!({"schema":"asterion.control.repository-semantics/1","state":"linked","repositoryId":repo,"revision":revision,"entry":entry,"sourceUnits":units,"sourceClosure":source_closure,"snapshotDigest":host.digest("control.engineering.c-family-snapshot",&identity)?,"closureDigest":host.digest("control.engineering.c-family-source-closure",&closure_identity)?,"providedSourceUnits":units.len(),"semanticallyReachedSourceUnits":source_closure.len(),"identityOnlySourceUnits":units.len().saturating_sub(source_closure.len()),"singleModuleProfile":source_closure.len()==1,
  "originalEntryBinding":{"schema":"asterion.control.c-family-value-binding/1","sourcePath":path,"sourceSha256":sha(engine.sources[&path]),"entry":symbol,"definitionStartByte":root.a,"definitionEndByte":root.b,"inputProjection":projection,"returnProjection":output,"originalDeclaredValueSignature":signature,"programDigest":program_digest,"sourceTokenSites":engine.sites,"originalFiniteLoopProofs":engine.loop_proofs,"originalInlineCallbackSpecializations":engine.callback_evidence,"writeOnlyOriginalOutputReferences":args.iter().filter_map(|(n,t)|matches!(t,Ty::OutputSlot(_)).then_some(n)).collect::<Vec<_>>(),"originalOutputReferenceProjection":"write-only full owned record assignment; unchanged output expressed as written:false and null value, no input reference identity fabricated"},"program":program,"programDigest":program_digest,"semantics":semantics,"resolvedSymbols":engine.symbols,"dependencyRoutes":engine.links,"parserAuthority":"native exact original C/C++ lexical parser, fixed-width scalar and struct/value compiler, local header provenance; target compiler, preprocessing and linker not executed by native","ambientModuleCodeExecuted":false,"repositoryIdentityAuthenticatedByThisOperation":false,"generalRepositoryComprehension":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"limitations":["32-bit int and uint32_t target profile, finite binary64, qualified C++ 64-bit size_t with exact unsigned wrap","C signed overflow/out-of-bounds/shift UB outside original admitted semantics; no fabricated result","closed original declarations and exact relative headers; admitted standard C++ vectors and JSON-compatible UTF-8 strings only; no conditional preprocessing, dynamic linking, pointer identity, mutable references or ambient code","actual independent host compiler/runtime not established by native import"]}))
 }
+
+#[path="c_authored.rs"] mod c_authored;
+pub use c_authored::{assess_authored_cpp,discover_authored,cpp_constraints_conflict};

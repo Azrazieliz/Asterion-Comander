@@ -1,6 +1,8 @@
 //! Derive the navigation of a local application from its actual state transformers,
 //! not from a domain name, supplied screen map or a fixed sequence of forms.
 //! Exploration and phase equivalence are relative to the admitted input examples.
+#[path="reachable_spatial.rs"] mod spatial;
+#[path="interface_execution_meter.rs"] pub(super) mod metering;
 use super::{digest, nonempty, resident_bytes};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -9,17 +11,27 @@ struct Action { id:String, label:String, guard:Value, change:Value, samples:Vec<
 #[derive(Clone,PartialEq,Eq,PartialOrd,Ord)]
 enum Arc { Blocked, BadInput, Beyond, Next(usize) }
 struct Page { goal:bool, allowed:Vec<bool>, arcs:Vec<Vec<Arc>>, changed:Vec<BTreeSet<String>> }
-struct Budget<'a> { remaining:usize, grant:Value, cancel:&'a AtomicBool }
+struct Budget<'a> { remaining:usize, grant:Value, meter:metering::Meter, executor:&'a mut dyn metering::Executor, cancel:&'a AtomicBool }
 impl Budget<'_>{
     fn run(&mut self,source:&Value,input:&Value)->Result<Result<Value,String>,String>{
         if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: workflow acquisition".into());}
         self.remaining=self.remaining.checked_sub(1).ok_or("E_RESOURCE: workflow evaluation-call budget")?;
-        let r=crate::cognition::continuation::run(source,input,&self.grant,self.cancel)?;
+        let r=self.meter.run(source,input,&self.grant,self.cancel,self.executor)?;
         match r["state"].as_str(){
             Some("completed")=>Ok(Ok(r["result"].clone())),
             _ if r["blocker"]["kind"]=="program" && r["blocker"]["detail"].as_str().is_some_and(|d|d.starts_with("E_PREDICATE:"))=>Ok(Err(r["blocker"]["detail"].to_string())),
             _=>Err("E_WORKFLOW: original execution incomplete, do not infer an unavailable action".into())
         }
+    }
+    // A speculative gesture can be out of range, singular, or otherwise
+    // inadmissible. Non-results are not evidence of a location. Retain the
+    // usable ordinary interface rather than failing original source creation.
+    fn optional_probe(&mut self,p:&Value,input:&Value)->Result<Option<Value>,String>{
+        if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: spatial acquisition".into());}
+        if self.remaining==0{return Ok(None)}self.remaining-=1;
+        let r=self.meter.run(p,input,&self.grant,self.cancel,self.executor)?;
+        if self.cancel.load(Ordering::Acquire){return Err("E_CANCELLED: spatial acquisition".into());}
+        Ok((r["state"]=="completed").then(||r["result"].clone()))
     }
     fn flag(&mut self,p:&Value,input:&Value)->Result<bool,String>{
         self.run(p,input)?.map_err(|e|format!("E_WORKFLOW: source predicate failed: {e}"))?
@@ -66,7 +78,8 @@ fn transport(s:&Value)->Value{match s {
     Value::Object(o)=>json!(["o",o.iter().map(|(k,v)|json!([k,transport(v)])).collect::<Vec<_>>()]),
     Value::Array(a)=>json!(["a",a.iter().map(transport).collect::<Vec<_>>()]),
     _=>json!(["v",s])}}
-pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{invent_with(q,cancel,&mut metering::Immediate)}
+pub(super) fn invent_with(q:&Value,cancel:&AtomicBool,executor:&mut dyn metering::Executor)->Result<Value,String>{
     let title=nonempty(q,"title")?;let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;
     if title.len()>256||objective.len()>4096||root.len()>512{return Err("E_RESOURCE: original brief extent".into());}
     let initial=&q["initialState"];object_state(initial)?;
@@ -78,7 +91,8 @@ pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if resident_bytes(q)?>memory/4{return Err("E_RESOURCE: workflow inputs exceed memory grant".into());}
     let each=q["grant"]["stepsPerCall"].as_u64().unwrap_or(10000).min(100000);
     let work=q["grant"]["workPerCall"].as_u64().unwrap_or(100000).min(1000000);
-    let mut budget=Budget{remaining:calls,grant:json!({"steps":each,"primitiveWork":work,"memoryBytes":memory/2}),cancel};
+    let meter=metering::Meter::new(&q["grant"],each.saturating_mul(calls as u64),work.saturating_mul(calls as u64))?;
+    let mut budget=Budget{remaining:calls,meter,executor,grant:json!({"steps":each,"primitiveWork":work,"memoryBytes":memory/2}),cancel};
     let mut seen=BTreeSet::new();let mut actions=vec![];let mut files=vec![source_file("logic/goal.mjs",goal)?];let mut specs=vec![];
     for (i,a) in input.iter().enumerate(){
         let id=nonempty(a,"id")?;if id.len()>128||!seen.insert(id.clone()){return Err("E_INPUT: repeated/overlong action identity".into());}
@@ -135,14 +149,16 @@ pub(super) fn invent(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         plans.push(json!({"id":k,"goal":p.goal,"minimumObservedStepsToGoal":dist[i],"enabled":p.allowed,
             "actions":ranked.into_iter().map(|x|x.3).collect::<Vec<_>>(),"sampledStates":members.len()}));
     }
-    let model=json!({"title":title,"objective":objective,"initial":transport(initial),"actions":specs,"phases":plans,"witnessStates":states.iter().zip(&phase).map(|(s,k)|json!([transport(s),k])).collect::<Vec<_>>()});
+    let spatial_limit=budget.remaining.min(q["grant"]["spatialCalls"].as_u64().unwrap_or(160).min(1000)as usize);
+    let spatial=spatial::derive(initial,input,&pages[0].allowed,spatial_limit,|ai,args|budget.optional_probe(&actions[ai].change,&json!({"state":initial,"arguments":args})))?;
+    let model=json!({"spatial":spatial,"title":title,"objective":objective,"initial":transport(initial),"actions":specs,"phases":plans,"witnessStates":states.iter().zip(&phase).map(|(s,k)|json!([transport(s),k])).collect::<Vec<_>>()});
     let imports=actions.iter().enumerate().map(|(i,_)|format!("import {{solve as g{i}}} from './logic/g{i}.mjs';\nimport {{solve as t{i}}} from './logic/t{i}.mjs';\n")).collect::<String>();
     let refs=(0..actions.len()).map(|i|format!("[g{i},t{i}]")).collect::<Vec<_>>().join(",");
     files.push(file("model.mjs",format!("export default JSON.parse({});\n",serde_json::to_string(&serde_json::to_string(&model).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?)));
     files.push(file("engine.mjs",format!("import {{solve as goal}} from './logic/goal.mjs';\n{imports}const actions=[{refs}];\n{}",include_str!("reachable_interface_engine.js"))));
-    files.push(file("worker.mjs","import { inspect, apply } from './engine.mjs';\nself.onmessage=({data})=>{try {const result=data.op==='apply'?apply(data.state,data.action,data.args):inspect(data.state);self.postMessage({ok:true,result});}catch(e){self.postMessage({ok:false,error:String(e.message||e)});}};\n".into()));
+    files.push(file("worker.mjs","import { inspect, apply, applyCell } from './engine.mjs';\nself.onmessage=({data})=>{try {const result=data.op==='cell'?applyCell(data.state,data.action,data.row,data.col,data.args):data.op==='apply'?apply(data.state,data.action,data.args):inspect(data.state);self.postMessage({ok:true,result});}catch(e){self.postMessage({ok:false,error:String(e.message||e)});}};\n".into()));
     files.push(file("view.mjs",include_str!("reachable_interface_view.js").into()));
     files.push(file("index.html",include_str!("reachable_interface_page.html").into()));
-    let result=json!({"schema":"asterion.control.reachable-interface/1","originalSourceRoot":root,"originalObjective":objective,"state":"source-proposed","generatedFiles":files,"interfacePlan":model,"evidence":{"distinctSampledStates":states.len(),"behavioralPhases":n,"actualSuccessfulOriginalTransitions":transitions,"actualRejectedOriginalArguments":failures,"unsampledSuccessorEdgesAtLimit":unknown,"sampledArgumentGraphClosed":unknown==0,"actualSourceEvaluationCalls":calls-budget.remaining,"sourceExecutionHostOnly":true,"goalReachableInWitnessGraph":dist[0].is_some(),"layoutOrNavigationSupplied":false,"actionProgramsAndInputExamplesExternallySupplied":true,"unseenInputsRequireLiveOriginalGuard":true,"allPossibleInputsCovered":false,"originalBriefUnderstoodIndependently":false,"renderObserved":false,"androidDeviceExecuted":false,"userFacingQualityEstablished":false},"externalEffectsAuthorized":false});
+    let result=json!({"schema":"asterion.control.reachable-interface/1","originalSourceRoot":root,"originalObjective":objective,"state":"source-proposed","generatedFiles":files,"interfacePlan":model,"evidence":{"distinctSampledStates":states.len(),"behavioralPhases":n,"actualSuccessfulOriginalTransitions":transitions,"actualRejectedOriginalArguments":failures,"unsampledSuccessorEdgesAtLimit":unknown,"sampledArgumentGraphClosed":unknown==0,"actualSourceEvaluationCalls":calls-budget.remaining,"sourceExecutionReceipt":budget.meter.receipt(),"sourceExecutionHostOnly":true,"goalReachableInWitnessGraph":dist[0].is_some(),"layoutOrNavigationSupplied":false,"actionProgramsAndInputExamplesExternallySupplied":true,"unseenInputsRequireLiveOriginalGuard":true,"allPossibleInputsCovered":false,"originalBriefUnderstoodIndependently":false,"renderObserved":false,"androidDeviceExecuted":false,"userFacingQualityEstablished":false},"externalEffectsAuthorized":false});
     if resident_bytes(&result)?>memory{return Err("E_RESOURCE: generated interface extent".into());}Ok(result)
 }

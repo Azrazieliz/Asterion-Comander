@@ -258,18 +258,7 @@ final class ControlIntegrationServices {
             if(at<0||!id.equals(text.substring(prefix.length(),at).trim())||!ControlCognitiveTasks.requestSha256(new JSONObject(owner.getString("text").trim().substring(at+6))).equals(ControlCognitiveTasks.requestSha256(plan.getJSONObject("inputs"))))
                 throw new SecurityException("registered_native_skill_inputs_do_not_match_owner_request");
         }
-        JSONObject catalog=catalog(app,true);JSONArray rows=catalog.getJSONArray("descriptors");JSONObject descriptor=null;
-        for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if("skills.inspect".equals(row.opt("id")))descriptor=row;}
-        if(descriptor==null)throw new IOException("Exact Skill Studio approval unavailable");
-        JSONObject observed=read(app,catalog,new JSONObject().put("capability","skills.inspect").put("revision",descriptor.getString("revision")).put("access","local-read").put("request_id","integration-"+java.util.UUID.randomUUID()).put("inputs",new JSONObject().put("skill_id",id)));
-        JSONObject current=observed.getJSONObject("payload"),definition=current.getJSONObject("definition");
-        if(!id.equals(current.opt("id"))||!"approved".equals(current.opt("state"))||!"native-computation-capsule".equals(definition.opt("kind"))||current.optLong("approved_ms")<=0)
-            throw new SecurityException("exact_native_capsule_owner_approval_required");
-        JSONObject admitted=request(app,NATIVE_LOAD,new JSONObject().put("skill_id",id).put("version",current.getInt("version")).put("revision",current.getString("sha256")).put("approval_ms",current.getLong("approved_ms")));
-        if(!"asterion.control.registered-native-computation-skill/1".equals(admitted.opt("schema"))||!id.equals(admitted.opt("skillId"))||current.getInt("version")!=admitted.getInt("version")||!current.getString("sha256").equals(admitted.opt("revision"))||current.getLong("approved_ms")!=admitted.getLong("approvalMs")||!definition.getString("artifactSha256").equals(admitted.opt("artifactSha256"))||!Boolean.TRUE.equals(admitted.opt("exactApprovedPortableDefinitionObserved"))||!Boolean.FALSE.equals(admitted.opt("nativeProgramExecutedByWorker")))
-            throw new SecurityException("approved_native_capsule_receipt_identity_changed");
-        JSONObject capsule=admitted.getJSONObject("capsule");String digest=nativeCapsuleIdentity(capsule,invoke);
-        if(!digest.equals(definition.opt("nativeCapsuleDigest")))throw new SecurityException("approved_native_capsule_semantics_changed");
+        JSONObject admitted=approvedNativeCapsule(app,id,invoke),capsule=admitted.getJSONObject("capsule");String digest=capsule.getString("digest");
         JSONObject grant=owner.optJSONObject("grant");grant=grant==null?new JSONObject():new JSONObject(grant.toString());grant.put("steps",Math.max(1,Math.min(20000,grant.optLong("work",20000))));
         JSONObject run;
         if(resume){
@@ -291,6 +280,28 @@ final class ControlIntegrationServices {
         JSONObject answers=new JSONObject().put("status",complete?"registered-native-skill-executed":suspended?"registered-native-skill-suspended":"registered-native-skill-blocked").put("approvalReceipt",receipt).put("execution",run).put("externalEffectsAuthorized",false);
         if(complete)return result.put("state","answered").put("phase","done").put("blocker",JSONObject.NULL).put("blocked",false).put("objectiveComplete",true).put("answers",answers).put("answer","Executed approved native skill "+id+" locally. Results: "+run.getJSONObject("results"));
         return result.put("state","unresolved").put("phase","blocked").put("blocked",true).put("objectiveComplete",false).put("answers",answers).put("blocker",new JSONObject().put("kind","native-computation-skill-execution").put("detail",suspended?"Native work grant exhausted; exact approved continuation retained. Explicitly resume registered native skill "+id+".":"Native execution did not complete.")).put("answer",suspended?"The approved native skill did not finish in this grant. Resume registered native skill "+id+" to continue the exact approved cursor.":"The approved native skill did not finish. No completed result was asserted.");
+    }
+    /** Observe approval through the existing paired registry. No user inputs,
+     * invocation, creation or approval request are sent to the worker. */
+    static JSONObject approvedNativeDefinition(Context app,String id)throws Exception{
+        JSONObject catalog=catalog(app,true);JSONArray rows=catalog.getJSONArray("descriptors");JSONObject descriptor=null;
+        for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if("skills.inspect".equals(row.opt("id")))descriptor=row;}
+        if(descriptor==null)throw new IOException("Exact Skill Studio approval unavailable");
+        JSONObject observed=read(app,catalog,new JSONObject().put("capability","skills.inspect").put("revision",descriptor.getString("revision")).put("access","local-read").put("request_id","integration-"+java.util.UUID.randomUUID()).put("inputs",new JSONObject().put("skill_id",id)));
+        JSONObject current=observed.getJSONObject("payload"),definition=current.getJSONObject("definition");
+        if(!id.equals(current.opt("id"))||!"approved".equals(current.opt("state"))||!"native-computation-capsule".equals(definition.opt("kind"))||current.optLong("approved_ms")<=0)
+            throw new SecurityException("exact_native_capsule_owner_approval_required");
+        return current;
+    }
+    static JSONObject approvedNativeCapsule(Context app,String id,ControlNativeCognition.Kernel invoke)throws Exception{return approvedNativeCapsule(app,id,invoke,false);}
+    static JSONObject approvedNativeCapsule(Context app,String id,ControlNativeCognition.Kernel invoke,boolean exactEncoding)throws Exception{
+        JSONObject current=approvedNativeDefinition(app,id),definition=current.getJSONObject("definition");
+        JSONObject query=new JSONObject().put("skill_id",id).put("version",current.getInt("version")).put("revision",current.getString("sha256")).put("approval_ms",current.getLong("approved_ms"));if(exactEncoding)query.put("exact_encoding",true);JSONObject admitted=request(app,NATIVE_LOAD,query);
+        if(!"asterion.control.registered-native-computation-skill/1".equals(admitted.opt("schema"))||!id.equals(admitted.opt("skillId"))||current.getInt("version")!=admitted.getInt("version")||!current.getString("sha256").equals(admitted.opt("revision"))||current.getLong("approved_ms")!=admitted.getLong("approvalMs")||!definition.getString("artifactSha256").equals(admitted.opt("artifactSha256"))||!Boolean.TRUE.equals(admitted.opt("exactApprovedPortableDefinitionObserved"))||!Boolean.FALSE.equals(admitted.opt("nativeProgramExecutedByWorker")))
+            throw new SecurityException("approved_native_capsule_receipt_identity_changed");
+        String digest;if(exactEncoding){String raw=admitted.getString("capsuleJson"),expected=definition.getString("nativeCapsuleDigest");JSONObject verified=invoke.call(new JSONObject().put("operation","cognition.integration.native_skill.exact_transport").put("mode","inspect").put("capsuleJson",raw).put("artifactSha256",admitted.getString("artifactSha256")).put("skillDigest",expected));if(!"valid-portable-native-computation-skill".equals(verified.opt("state"))||!Boolean.FALSE.equals(verified.opt("externalEffectsAuthorized")))throw new SecurityException("exact native skill validation required");digest=verified.getString("skillDigest");admitted.put("capsule",new JSONObject(raw));}else digest=nativeCapsuleIdentity(admitted.getJSONObject("capsule"),invoke);
+        if(!digest.equals(definition.opt("nativeCapsuleDigest")))throw new SecurityException("approved_native_capsule_semantics_changed");
+        return admitted;
     }
     private static JSONObject admit(Context app,ControlCognitiveStore store,JSONObject owner,JSONObject result,ControlNativeCognition.Kernel invoke,JSONObject plan,JSONObject receipt)throws Exception{
         JSONObject context=result.optJSONObject("context");

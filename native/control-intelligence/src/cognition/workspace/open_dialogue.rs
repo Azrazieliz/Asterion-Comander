@@ -87,7 +87,8 @@ fn interrogative_role(node:&Value,phrase:&str,ask:bool)->bool{
  tag.contains("PronType=Int")||tag.contains("PronType=Rel")&&matches!(node["partOfSpeech"].as_str(),Some("PRON"|"ADV"))&&matches!(phrase.to_ascii_lowercase().as_str(),"who"|"whom"|"what"|"which"|"where"|"when"|"whose")
 }
 fn derive(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{derive_with_mode(s,model,graph,rank,memory,s.text.trim_end().ends_with('?'),cancel,lex)}
-fn derive_with_mode(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
+fn derive_with_mode(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{derive_scoped(s,model,graph,rank,memory,ask,false,cancel,lex)}
+fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,preserve_reference:bool,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
  let Some(verb)=nodes.iter().find(|n|n["id"].as_u64()==Some(root)&&n["partOfSpeech"]=="VERB"&&n["head"]==0)else{return Ok(vec![]);};
  let tag=verb["tag"].as_str().unwrap_or("");if tag.contains("Mood=Imp")||tag.contains("VerbForm=Ger")||tag.contains("VerbForm=Part"){return Ok(vec![]);}
@@ -107,12 +108,20 @@ fn derive_with_mode(s:&Interaction,model:&control_language_structure::StructureM
  }
  let (Some(left),Some(right))=(subj,obj)else{return Ok(vec![]);};let (Some((a,aa,ap)),Some((b,bb,bp)))=(phrase(nodes,left,&s.text),phrase(nodes,right,&s.text))else{return Ok(vec![]);};
  covered.extend(aa);covered.extend(bb);if nodes.iter().any(|n|n["id"].as_u64().is_none_or(|id|!covered.contains(&id))){return Ok(vec![]);}
- let role=|id:u64,text:&str,slot:usize|->Option<Value>{
+ let role=|id:u64,text:&str,slot:usize|->Option<(Value,Value)>{
   let node=nodes.iter().find(|n|n["id"].as_u64()==Some(id))?;
-  if interrogative_role(node,text,ask){return Some(json!({"var":"answer"}));}
-  dialogue::open_frame_term(s,text,slot,ask).ok()
+  if interrogative_role(node,text,ask){return Some((json!({"var":"answer"}),Value::Null));}
+  match dialogue::open_frame_term(s,text,slot,ask){
+   Ok(t)=>Some((t,Value::Null)),
+   Err(mut d) if preserve_reference&&ask&&d["kind"]=="reference-resolution"&&d["slot"]==slot&&d["options"].as_array().is_some_and(|v|(2..=12).contains(&v.len()))=>{
+    d["originalMentionSpan"]=node["byteSpan"].clone();d["originalMention"]=json!(text);
+    Some((json!({"var":format!("unresolved_reference_{slot}")}),d))
+   }, _=>None,
+  }
  };
- let (Some(a_term),Some(b_term))=(role(left,&a,0),role(right,&b,1))else{return Ok(vec![]);};
+ let (Some((a_term,left_gap)),Some((b_term,right_gap)))=(role(left,&a,0),role(right,&b,1))else{return Ok(vec![]);};
+ if !left_gap.is_null()&&!right_gap.is_null(){return Ok(vec![]);}
+ let gap=if left_gap.is_null(){right_gap}else{left_gap};
  if a_term==b_term&&a_term.is_object(){return Ok(vec![]);}
  let surface=verb["surface"].as_str().ok_or("E_LANGUAGE: original predicate surface")?;
  let lexical=lex.verbs(model,surface,memory,cancel)?;let mut out=vec![];
@@ -127,7 +136,8 @@ fn derive_with_mode(s:&Interaction,model:&control_language_structure::StructureM
    let [prior]=matches.as_slice()else{continue;};meaning["supersedesFact"]=json!(prior.id);meaning["openCorrectionPrior"]=json!(prior.atom);
   }
   let known=s.knowledge.bases.iter().any(|fact|fact.atom.predicate==predicate&&fact.atom.arguments.len()==2&&fact.valid.contains(s.time));
-  out.push(json!({"meaning":meaning,"sourceRoles":{"subjectSpan":ap,"predicateSpan":verb["byteSpan"],"objectSpan":bp,"originalPredicate":surface,"negative":negative,"explicitCorrection":correction},"lexicalEvidence":evidence,"structureRank":rank,"sourceTokensCovered":covered,"knownPredicateInConversation":known,"completeSourceCoverage":true}));
+  let mut candidate=json!({"meaning":meaning,"sourceRoles":{"subjectSpan":ap,"predicateSpan":verb["byteSpan"],"objectSpan":bp,"originalPredicate":surface,"negative":negative,"explicitCorrection":correction},"lexicalEvidence":evidence,"structureRank":rank,"sourceTokensCovered":covered,"knownPredicateInConversation":known,"completeSourceCoverage":true});
+  if !gap.is_null(){candidate["unresolvedReference"]=gap.clone();}out.push(candidate);
  }Ok(out)
 }
 /// Identify one explicitly focused event for revision. A shared
@@ -618,6 +628,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  if proposals.is_empty(){proposals.extend(contextual_event_attachment(s,model,baseline,0,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(segment_coordination(s,model,baseline,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(lexical_role_search(s,model,baseline,s.text.trim_end().ends_with('?'),memory,cancel,&mut lex)?);}
+ if proposals.is_empty()&&s.text.trim_end().ends_with('?')&&reference_suspension::offer(s,model,baseline,lattice,memory,cancel,&mut lex)?{return Ok(true);}
  // Independent structural alternatives share the same source identity,
  // so report reuse separately from the semantic proposition.
  for row in &mut proposals{row["lexicalRecoveryWork"]=json!({"sourceSearches":lex.source_searches,"reusedSearches":lex.reused_searches,"boundedMemoEstimatedBytes":lex.memo_bytes});}
@@ -767,3 +778,6 @@ pub(super) fn structural_priority(s:&mut Interaction,grant:&Value,cancel:&Atomic
 }
 
 mod role_shapes;
+
+mod reference_suspension;
+pub(super) use reference_suspension::revalidate as revalidate_source_reference;

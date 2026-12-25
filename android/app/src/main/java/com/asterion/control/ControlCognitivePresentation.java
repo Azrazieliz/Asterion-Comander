@@ -779,7 +779,12 @@ public final class ControlCognitivePresentation {
                 String where=part==1?"":" in part "+part;
                 focus="Which "+term(name)+" is the "+(slot==0?"subject":"object")+where+"?";
             }
-            message=choices!=null?focus+" "+choices+"\nReply with the choice or its number, for example “option 2”. You don’t need to retype the original request.":
+            JSONObject aq=detail==null?null:detail.optJSONObject("activeEvidenceQuestion");
+            JSONObject decision=aq==null?null:aq.optJSONObject("plan");
+            boolean evidenceTurn=choices!=null&&decision!=null&&"asterion.control.active-contrastive-inquiry/1".equals(decision.optString("schema"))&&
+                    decision.optBoolean("sourceSilenceIsNotNegative")&&!decision.optBoolean("externalEffectsAuthorized",true)&&
+                    aq.opt("question") instanceof String&&aq.optString("question").length()<1024;
+            message=evidenceTurn?aq.optString("question")+"\nYou can answer yes or no, or choose by name.":choices!=null?focus+" "+choices+"\nReply with the choice or its number, for example “option 2”. You don’t need to retype the original request.":
                 focus+" Please restate the request with that reference made explicit.";
         }else if(("product-architecture-proposed".equals(status)||"product-architecture-direction-recorded".equals(status)||"product-behavior-example-recorded".equals(status)||"product-example-needs-component".equals(status)||"product-example-conflict".equals(status)||"product-example-repeated".equals(status))&&
             INTERACTION.equals(result.opt("schema"))&&answers!=null&&Boolean.FALSE.equals(answers.opt("architectureEstablished"))&&

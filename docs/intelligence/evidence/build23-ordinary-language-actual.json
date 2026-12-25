@@ -1,0 +1,38 @@
+{
+  "actualHostBuildSha256": "8f8aba1b76543c95bc4d0dff7e9082ca48763d9a4b4f0a61bbced5106f3f278c",
+  "sourceContextSha256": "013b889c5a2b0387ecdd5abf2effd8ac0a5f33888b1105b9bb65c262e5be8fe8",
+  "originalScenarios": [
+    {
+      "scenario": "japanese_case_roles",
+      "actualCompleted": false,
+      "sourceSha256": "daaa6900ef6c18bae387d02e1ac41505bcc5265494c920a918e12c97c55f2c45",
+      "logSha256": "875558e2d5f0e7416c2e0fbc66d2be3e9aa1629f9ea57f533bc6f8f298aec46f"
+    },
+    {
+      "scenario": "original_interrogative_dialogue",
+      "actualCompleted": true,
+      "sourceSha256": "d75163b2f3c7ab4fb9c50d8d381069ec25a701e0e31013d8cd17ae457ccc40ae",
+      "logSha256": "3e452191389558d350868cd023aabaa085843a6cac8835c5d4990e1e3bf87031"
+    },
+    {
+      "scenario": "interlingual_source",
+      "actualCompleted": true,
+      "sourceSha256": "4917110722eda00529aa7ac666556862e9e6fbf31bdd1118eeb4e5b9f8a9189a",
+      "logSha256": "3bc263f77fe711b03e2e4c122726db5910adbff34cb9ea07c9e2030657a5b9d0"
+    },
+    {
+      "scenario": "automatic_language",
+      "actualCompleted": false,
+      "sourceSha256": "6b7a79dda89ccba4c60570b895533dc4e023360bc4444bf11308699ff29e4841",
+      "logSha256": "222bb58725a902d6bec390cad1cc51937bf8ac14ec2af933a8831751ee07c9ec"
+    },
+    {
+      "scenario": "active_reference_inquiry",
+      "actualCompleted": true,
+      "sourceSha256": "6a37d8933de06a6225cfe60db5442cd18914d2f1f91390c13b1fee5c966f9c73",
+      "logSha256": "c489ff984ed401490591d1d7fa9d1c247d284985c28210e34948e22865eead14"
+    }
+  ],
+  "deviceExecuted": false,
+  "productionActivation": false
+}

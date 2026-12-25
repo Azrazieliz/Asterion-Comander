@@ -1,0 +1,12 @@
+{
+  "kernelSha256": "8f8aba1b76543c95bc4d0dff7e9082ca48763d9a4b4f0a61bbced5106f3f278c",
+  "originalHarnessFailedAtFinalNullDereference": true,
+  "exactSavedVegaAbstentionSha256": "d9ca99fee4bbdc4690757485e38cda274446ce4bb5de28e76e5577ca2d87a8d7",
+  "actualVegaState": "unresolved",
+  "actualVegaMeaning": null,
+  "actualVegaAnswer": null,
+  "exactSavedNonAssertionSourceSha256": "5a4f1a5248524bbd7ef717430863f24b7352a5c9e4c64e768a2ff96b940a9180",
+  "actualJapaneseForce": "query",
+  "actualJapaneseUnknownFactAbsent": true,
+  "newExecutionClaimed": false
+}

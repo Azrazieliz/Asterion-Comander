@@ -5,7 +5,7 @@
 use super::{analysis,digest,repository,repository_probes,required,resident_bytes};
 use crate::cognition::continuation;
 use serde_json::{json,Value};use std::sync::atomic::{AtomicBool,Ordering};
-fn pin(q:&Value)->Result<String,String>{let mut identity=json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?,"probeObjective":required(q,"probeObjective")?});if q["repairFromOriginalAuthoredEvidence"]==true{identity["repairFromOriginalAuthoredEvidence"]=json!(true);}digest("control.repository.objective-repair.input",&identity)}
+fn pin(q:&Value)->Result<String,String>{let mut identity=json!({"snapshot":required(q,"snapshot")?,"entries":required(q,"entries")?,"probeObjective":required(q,"probeObjective")?});if q["repairFromOriginalAuthoredEvidence"]==true{identity["repairFromOriginalAuthoredEvidence"]=json!(true);}if let Some(mode)=q.get("comparePlausibleRepairs"){identity["comparePlausibleRepairs"]=mode.clone();}digest("control.repository.objective-repair.input",&identity)}
 fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema":"asterion.control.objective-source-repair/1","state":"suspended","complete":false,"objectiveComplete":false,"checkpoint":{"state":state,"digest":digest("control.repository.objective-repair.cursor",state)?},"blocker":blocker,
  "progress":{"stage":state["phase"],"editCandidate":state["at"],"assessmentCase":state["case"],"assessmentEntry":state["entry"]},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn finish(state:&Value,status:&str,detail:Value)->Result<Value,String>{let mut result=json!({"schema":"asterion.control.objective-source-repair/1","state":status,"complete":true,"objectiveComplete":false,"detail":detail,"originalObjectiveEvidence":state["report"],"candidate":state["proposal"],"selectedEdit":state["selectedEdit"],"selectedEdits":state["selectedEdits"],"searchDepth":state["depth"],"candidateRejections":state["candidateRejections"],"targetRankingHypotheses":state["targetRanks"],"originalSnapshotModified":false,"independentSourceEvaluationEstablished":false,"independentlyAuthoredCases":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});if state["authoredMode"]==true{result["repairFromOriginalAuthoredEvidence"]=json!(true);result["originalAuthoredRepairEvidence"]=super::repository_authored_repair::summary(&state["report"]["sourceEntries"],&state["assessment"]);}Ok(result)}
@@ -398,7 +398,7 @@ fn reject(state:&mut Value,stage:&str,detail:Value){
  state["candidateRejections"].as_array_mut().unwrap().push(record);
  state["rejected"]=json!(state["rejected"].as_u64().unwrap_or(0)+1);
 }
-fn next_variant(state:&mut Value){let next=state["at"].as_u64().unwrap_or(0)+1;state["at"]=json!(next);state["phase"]=json!("candidate");for k in ["proposal","revised","candidateProgram","vm","assessment","case","entry","selectedEdit","selectedEdits"]{state[k]=Value::Null;}}
+fn next_variant(state:&mut Value){let next=state["at"].as_u64().unwrap_or(0)+1;state["at"]=json!(next);state["phase"]=json!("candidate");for k in ["proposal","revised","candidateProgram","comparisonProgram","vm","assessment","case","entry","selectedEdit","selectedEdits"]{state[k]=Value::Null;}}
 fn link(snapshot:&Value,entry:&Value,memory:u64,c:&AtomicBool)->Result<Value,String>{repository::import(&json!({"snapshot":snapshot,"entry":entry,"grant":{"memoryBytes":memory}}),c)}
 // Source declaration identities include byte locations. A token edit can
 // shift later declarations without changing their exact callable identity.
@@ -516,7 +516,7 @@ pub(super) fn materialize_verified_transfer(snapshot:&Value,entry:&Value,origina
  Ok(json!({"exactCandidateRelinked":equal,"lexicalAliasEquivalent":!equal,"lexicalAliasProof":proof,"exactDigestMatch":exact,"callableIdentityRelocations":relocations,"actualRelinkedProgramDigest":linked["programDigest"],"relinkedProgram":linked["program"],"sourceProposal":proposal,"originalSnapshotModified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
 }
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
- let authored=q["repairFromOriginalAuthoredEvidence"]==true;let identity=pin(q)?;let mut state=if let Some(cursor)=q.get("checkpoint"){
+ let authored=q["repairFromOriginalAuthoredEvidence"]==true;let competition=super::repository_repair_competition::policy(q)?;let identity=pin(q)?;let mut state=if let Some(cursor)=q.get("checkpoint"){
   let s=&cursor["state"];if cursor["digest"]!=digest("control.repository.objective-repair.cursor",s)?||s["inputDigest"]!=identity{return Err("E_REVISION: original objective or source repair cursor changed".into());}s.clone()
  }else{json!({"schema":"asterion.control.objective-source-repair-cursor/1","inputDigest":identity,"phase":"probe","child":null,"at":0,"case":0,"entry":0,"rejected":0})};
  if authored{state["authoredMode"]=json!(true);}
@@ -529,6 +529,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  "probe"=>{
   let mut request=json!({"snapshot":q["snapshot"],"entries":q["entries"],"probeObjective":q["probeObjective"],"grant":grant});
   if authored{request["includeRepositoryAuthoredEvidence"]=json!(true);request["sourceDerivedStructuralProbes"]=json!(true);request["targetedObjectiveProbes"]=json!(true);}
+  if authored && competition.0 && q.get("comparePlausibleRepairs").is_some(){request["sourceAuthoredFitOnly"]=json!(true);}
   if !state["child"].is_null(){request["checkpoint"]=state["child"].clone();}
   let result=repository_probes::run(&request,c)?;
   if result["complete"]!=true{state["child"]=result["checkpoint"].clone();let mut b=result["blocker"].clone();super::include_parent_memory(&mut b,held);return suspended(&state,b);}
@@ -557,6 +558,14 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let target=state["target"].as_u64().unwrap_or(0)as usize;let entry=&state["report"]["sourceEntries"][target]["entry"];
   let original=match link(&q["snapshot"],entry,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>return finish(&state,"objective-repair-not-supported",json!({"reason":"original target cannot be re-linked","detail":error}))};
   if original["programDigest"]!=state["report"]["sourceEntries"][target]["identity"]["programDigest"]{return Err("E_REVISION: original probed program identity changed".into());}
+  // Compare actual source hypotheses before constructing a potentially
+  // expensive global IR frontier. Only the compact source descriptors are
+  // retained. If the language or edit family is insufficient we fall back
+  // to the existing full source/IR search instead of declaring failure.
+  if competition.0&&q.get("comparePlausibleRepairs").is_some(){
+   let plans=match super::typescript_repository::portable_source_plans(&q["snapshot"],&original,available,c){Ok(plans)=>plans,Err(e)if e.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":e})),Err(e)if e.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(e)=>return Err(e)};
+   if !plans.is_empty(){state["frontier"]=json!(plans);state["seen"]=json!([]);state["depth"]=json!(1);state["original"]=original;state["lazySourceStage"]=json!(true);state["phase"]=json!("candidate");return suspended(&state,Value::Null);}
+  }
   let (frontier,seen)=match seed_frontier(&original["program"],&original["originalEntryBinding"],&state["report"]["sourceEntries"][target],&q["snapshot"],&original,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>return Err(error)};state["frontier"]=json!(frontier);state["seen"]=json!(seen);state["depth"]=json!(1);state["original"]=original;state["phase"]=json!("candidate");return suspended(&state,Value::Null);
  },
  "expand-frontier"=>{
@@ -569,11 +578,29 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   state["frontier"]=state["nextFrontier"].take();state["nextFrontier"]=Value::Null;
   state["depth"]=json!(state["depth"].as_u64().unwrap_or(0)+1);state["at"]=json!(0);state["phase"]=json!("candidate");return suspended(&state,Value::Null);
  },
+ "compare-source-repairs"=>{
+  let(result,mut blocker)=super::repository_repair_competition::tick(&mut state,&grant,c)?;if let Some(result)=result{return Ok(result);}super::include_parent_memory(&mut blocker,held);return suspended(&state,blocker);
+ },
  "candidate"=>{
+  if super::repository_repair_competition::at_stop(&state){match super::repository_repair_competition::begin(&mut state,available,c){
+   Ok(Some(result))=>return Ok(result),Ok(None)=>return suspended(&state,Value::Null),
+   Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),
+   Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>return Err(error),
+  }}
   let at=state["at"].as_u64().unwrap_or(0)as usize;
   let Some(candidate)=state["frontier"].as_array().and_then(|r|r.get(at)).cloned()else{
+   if state["lazySourceStage"]==true{
+    let t=state["target"].as_u64().unwrap_or(0)as usize;let o=&state["original"];
+    let (frontier,seen)=match seed_frontier(&o["program"],&o["originalEntryBinding"],&state["report"]["sourceEntries"][t],&q["snapshot"],o,available,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(e)if e.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":e})),Err(e)=>return Err(e)};
+    state["frontier"]=json!(frontier);state["seen"]=json!(seen);state["lazySourceStage"]=json!(false);state["at"]=json!(0);return suspended(&state,Value::Null);
+   }
    state["phase"]=json!("expand-frontier");state["expandAt"]=json!(0);state["nextFrontier"]=json!([]);return suspended(&state,Value::Null);
   };
+  if state["lazySourceStage"]==true{
+   let (revised,proposal,linked)=match super::typescript_repository::portable_source_materialize(&q["snapshot"],&state["original"],&candidate,available,c){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":e})),Err(e)if e.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(e)=>{reject(&mut state,"lazy-original-source-relink",json!({"error":e}));next_variant(&mut state);return suspended(&state,Value::Null);}};
+   analysis::pure_closed(&linked["program"])?;let id=linked["programDigest"].clone();if state["seen"].as_array().is_some_and(|s|s.contains(&id)){next_variant(&mut state);return suspended(&state,Value::Null);}state["seen"].as_array_mut().ok_or("E_CHECKPOINT: source hypothesis identities")?.push(id);
+   state["comparisonProgram"]=linked["program"].clone();state["proposal"]=proposal;state["revised"]=revised;state["candidateProgram"]=Value::Null;state["selectedEdit"]=candidate["lazyOriginalSourceTokens"][0].clone();state["selectedEdits"]=candidate["lazyOriginalSourceTokens"].clone();state["phase"]=json!("fit");state["case"]=json!(0);state["entry"]=json!(0);state["vm"]=Value::Null;state["assessment"]=json!([]);return suspended(&state,Value::Null);
+  }
   let edits=candidate["edits"].clone();let edit=edits.as_array().and_then(|r|r.last()).ok_or("E_CHECKPOINT: empty repair edit sequence")?.clone();
   let program=materialize(&state["original"]["program"],&edits)?;
   if candidate["programDigest"]!=digest("control.objective.repair.program",&program)?{return Err("E_CHECKPOINT: source repair candidate digest mismatch".into());}
@@ -586,6 +613,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   let (revised,proposal,linked)=match relink_candidate(&q["snapshot"],&entry,&state["original"],&program,revised,proposal,available,c){Ok(v)=>v,Err(error)if error.starts_with("E_RESOURCE")=>return suspended(&state,json!({"kind":"memory","minimumMemoryBytes":memory.saturating_mul(2),"detail":error})),Err(error)if error.starts_with("E_CANCELLED")=>return suspended(&state,json!({"kind":"interrupted"})),Err(error)=>{reject(&mut state,"source-relink",json!({"error":error,"edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}};
   analysis::pure_closed(&linked["program"])?;
   if linked["programDigest"]==state["original"]["programDigest"]{reject(&mut state,"source-relink",json!({"error":"re-linked original program did not change","edit":edit}));next_variant(&mut state);return suspended(&state,Value::Null);}
+  if competition.0{state["comparisonProgram"]=linked["program"].clone();}
   state["proposal"]=proposal;state["revised"]=revised;state["candidateProgram"]=Value::Null;state["selectedEdit"]=edit;state["selectedEdits"]=edits;state["phase"]=json!("fit");state["case"]=json!(0);state["entry"]=json!(0);state["vm"]=Value::Null;state["assessment"]=json!([]);return suspended(&state,Value::Null);
  },
  "fit"|"selection"|"final"=>{
@@ -614,8 +642,10 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    let failures=rows.iter().filter(|r|r["phase"]=="final"&&r["matched"]==false&&r["required"]==true).count();
    let unknown=rows.iter().filter(|r|r["phase"]=="final"&&r["matched"]==false&&r["required"]==false).count();
    let unexplored=entries.iter().filter(|row|row["status"]!="observed").count();
-   let status=if failures==0&&unknown==0&&unexplored==0{"objective-derived-isolated-repair-proposed"}else{"objective-derived-isolated-repair-needs-evidence"};
-   return finish(&state,status,json!({"prospectiveCases":rows,"explicitOrPreservationFailures":failures,"unresolvedDownstreamBehaviorChanges":unknown,"unexploredOriginalEntries":unexplored,"candidateFrozenBeforeFinalReplay":true,"selectedEditCount":state["selectedEdits"].as_array().map_or(0,Vec::len),"searchedEditBreadth":state["depth"],"deduplicatedPrograms":state["seen"].as_array().map_or(0,Vec::len),"originalSourceNotPublished":true,"originalContradictedEntries":state["contradictedEntries"],"targetRankingHypotheses":state["targetRanks"],"assessmentOrigin":if authored{"exact original repository-authored return assertions used for source candidate selection; final same authored assertions replayed; non-authored behavior changes are unresolved, not automatically incorrect; independent host testing still required"}else{"original declared condition coverage allocated before source execution; actual target and dependent fit/selection assessed before freezing; final prospective replay from the same original objective and source, not independent source tests"}}));
+   let limited_authored=entries.iter().any(|e|e["sourceDerivedStructureEvidence"]["strategy"]=="original-source-authored-fit-before-counterfactuals");
+   let status=if !limited_authored&&failures==0&&unknown==0&&unexplored==0{"objective-derived-isolated-repair-proposed"}else{"objective-derived-isolated-repair-needs-evidence"};
+   let final_result=finish(&state,status,json!({"prospectiveCases":rows,"fitRestrictedToExistingAuthoredObservations":limited_authored,"explicitOrPreservationFailures":failures,"unresolvedDownstreamBehaviorChanges":unknown,"unexploredOriginalEntries":unexplored,"candidateFrozenBeforeFinalReplay":true,"selectedEditCount":state["selectedEdits"].as_array().map_or(0,Vec::len),"searchedEditBreadth":state["depth"],"deduplicatedPrograms":state["seen"].as_array().map_or(0,Vec::len),"originalSourceNotPublished":true,"originalContradictedEntries":state["contradictedEntries"],"targetRankingHypotheses":state["targetRanks"],"assessmentOrigin":if authored{"exact original repository-authored return assertions used for source candidate selection; final same authored assertions replayed; non-authored behavior changes are unresolved, not automatically incorrect; independent host testing still required"}else{"original declared condition coverage allocated before source execution; actual target and dependent fit/selection assessed before freezing; final prospective replay from the same original objective and source, not independent source tests"}}))?;
+   if failures==0&&super::repository_repair_competition::viable(&mut state,final_result.clone(),competition,unknown,q.get("comparePlausibleRepairs").is_some())?{next_variant(&mut state);return suspended(&state,Value::Null);}return Ok(final_result);
   }
   let original=&entries[entry];let cases=original["cases"].as_array().ok_or("E_SOURCE: original probe case list")?;
   let at=state["case"].as_u64().unwrap_or(0)as usize;
@@ -650,7 +680,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
   primitive=primitive.saturating_sub(result["receipt"]["nativeWorkThisGrant"].as_u64().unwrap_or(0));
   if result["state"]=="suspended"{state["vm"]=result["checkpoint"].clone();let mut b=result["blocker"].clone();super::include_parent_memory(&mut b,held);return suspended(&state,b);}
   let matched=if authored_expectation{super::repository_authored_repair::matches(&row,&result)==Some(true)}else{result["state"]=="completed"&&result["result"]==wanted};
-  state["assessment"].as_array_mut().ok_or("E_CHECKPOINT: candidate source observations")?.push(json!({"phase":phase,"entry":original_entry,"originalProbeId":row["id"],"inputPartition":row["partition"],"expected":wanted,"observed":result["result"],"matched":matched,"explicitObjectiveExpectation":explicit,"originalRepositoryAuthoredExpectation":authored_expectation,"required":if authored{authored_expectation||explicit}else{entry==target||explicit},"sourceProgramDigest":result["receipt"]["sourceProgramDigest"]}));
+  state["assessment"].as_array_mut().ok_or("E_CHECKPOINT: candidate source observations")?.push(json!({"phase":phase,"entry":original_entry,"originalProbeId":row["id"],"inputPartition":row["partition"],"expected":wanted,"observed":result["result"],"observedExecutionState":result["state"],"matched":matched,"explicitObjectiveExpectation":explicit,"originalRepositoryAuthoredExpectation":authored_expectation,"required":if authored{authored_expectation||explicit}else{entry==target||explicit},"sourceProgramDigest":result["receipt"]["sourceProgramDigest"]}));
   state["vm"]=Value::Null;state["case"]=json!(at+1);
   if phase!="final"&&!matched{reject(&mut state,&phase,json!({"probeId":row["id"],"input":row["input"],"expected":wanted,"observed":result["result"],"vmState":result["state"]}));next_variant(&mut state);return suspended(&state,Value::Null);}
   }

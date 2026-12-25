@@ -37,7 +37,9 @@ rustc=argv[0];extern={};libs=[];cfgs=[];i=1
 while i<len(argv):
  if argv[i]=="--extern":
   n,p=argv[i+1].split("=",1);p=pathlib.Path(p);p=p.with_suffix(".rlib") if p.suffix==".rmeta" else p
-  if not p.is_file():raise ValueError("Completed locked dependency artifact absent: "+str(p))
+  # Prior owned language source is replaced by the exact fresh separately
+  # compiled package; its historical binary is not a reusable dependency.
+  if not p.is_file() and not (supplemental and n=="control_language_structure"):raise ValueError("Completed locked dependency artifact absent: "+str(p))
   extern[n]=str(p);i+=2
  elif argv[i]=="-L":libs+=argv[i:i+2];i+=2
  elif argv[i]=="--cfg":cfgs+=argv[i:i+2];i+=2

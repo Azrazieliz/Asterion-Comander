@@ -872,6 +872,18 @@ pub(super) fn document_grounded_statement(s:&Interaction,text:&str,cancel:&Atomi
     if !ok{return Ok(None);}
     Ok(Some(json!({"meaning":{"act":"assert","atoms":atoms},"sourceRoleEvidence":{"basis":"pure-shared-dialogue-composition-and-exact-original-argument-and-predicate-coverage","originalText":original,"observedPredicateSurface":middle,"attributedSubject":left,"attributedObject":right},"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
 }
+/// Enter the existing ordinary Chat reference-selection protocol from an open
+/// lexical frame without forcing the closed relation grammar to recognize it.
+pub(super) fn offer_open_reference(s:&mut Interaction,mut detail:Value,memory:u64,cancel:&AtomicBool)->Result<(),String>{
+ let options=detail["options"].as_array().ok_or("E_REFERENCE: missing source options")?;
+ let mut question=format!("Which one do you mean: {}?",options.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "));
+ let mut roots=BTreeSet::from([s.source.clone()]);
+ if let Some(prior)=s.discourse["source"].as_str(){roots.insert(prior.to_owned());}
+ if let Some(offer)=contrastive_dialogue::offer(s,&detail,&json!({"memoryBytes":memory}),cancel)?{question=offer["question"].as_str().unwrap_or(&question).to_owned();contrastive_dialogue::put(&mut detail,&offer);roots.extend(contrastive_dialogue::roots(&detail).map(str::to_owned));}
+ if !s.discourse.is_object(){s.discourse=json!({});}
+ s.discourse["clarification"]=json!({"text":s.text,"source":s.source,"requestSource":s.source,"detail":detail,"namedReferences":{},"referenceSources":roots});
+ s.responses.push(json!({"state":"clarification","text":question}));reject(s,"reference-resolution",detail);Ok(())
+}
 pub(super) fn interpret(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     if !matches!(s.language.as_str(),"en"|"auto")||!original_discourse_retained(&s.model,&language::bootstrap_model(cancel)?,&s.text){return Ok(false);}
     if adaptation::instruction(s)?{return Ok(true);}
@@ -905,7 +917,15 @@ pub(super) fn interpret(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Res
     reference_sources.insert(origin.clone());
     reference_sources.insert(s.source.clone());
     if let Some(labels)=s.discourse["source"].as_str(){reference_sources.insert(labels.to_owned());}
-    let composed=alternative_english(s,&text).or_else(||count_english(s,&text)).unwrap_or_else(||compose(s,&text,0));
+    let source_pending=s.discourse["clarification"].clone();
+    let composed=if let Some((_,choice))=resolving.as_ref().filter(|_|source_pending["detail"]["originalUnresolvedSourceFrame"].is_object()){
+        // Re-run the source grammar with the owner's explicit selection on the
+        // unchanged original question, not the new "yes"/name/ordinal text.
+        let current=std::mem::replace(&mut s.text,text.clone());
+        let replay=super::open_dialogue::revalidate_source_reference(s,&source_pending,choice,grant["memoryBytes"].as_u64().unwrap_or(64<<20),cancel);
+        s.text=current;
+        replay?.ok_or_else(||json!({"kind":"reference-resolution","detail":"The original source reading could not be reproduced with that selection."}))
+    }else{alternative_english(s,&text).or_else(||count_english(s,&text)).unwrap_or_else(||compose(s,&text,0))};
     if let Some(object)=s.discourse.as_object_mut(){
         object.remove("namedReferences");object.remove("selectedReference");object.remove("clarification");object.remove("unresolvedRelation");
     }

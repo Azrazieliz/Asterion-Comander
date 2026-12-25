@@ -1,0 +1,46 @@
+{
+  "schema": "asterion.control.build23.integrated-tool-research-and-skill-receipt/1",
+  "actualStockNativeKernelSha256": "8f8aba1b76543c95bc4d0dff7e9082ca48763d9a4b4f0a61bbced5106f3f278c",
+  "nativeProductionGraph": "control-graph-build23-20261225",
+  "productionSourcePins": {
+    "asterion_remote/browser_crawler.py": "3dd2b9333cb03613db9c2667ceff183fbaf4df3199ae461a3bc2e9043ecc8c33",
+    "asterion_remote/intelligence_services.py": "32da89849ab9104885835917a2f45423cebedbf80b9b163595613a2341954540",
+    "asterion_remote/native_computation_skill_routes.py": "56d2a2f9d9078059074aa9118759dc68603fe7bca33b542acad5f9431c648a1b",
+    "asterion_remote/native_computation_skills.py": "d56bef85391543204d1c666210c4cb21e51e7a9bb6fca17aa012933ea7abcd17",
+    "android/app/src/main/java/com/asterion/control/ControlApprovedSkillWork.java": "322cf21578e79575e475b02c0916aae5aab44e594b4646c584b2ac36cb31474a",
+    "android/app/src/main/java/com/asterion/control/ControlIntegrationServices.java": "2e17e6a0dc990de636bc4721c9eb6da73ed8124136cbd5c6f9e92b8d97cf7051",
+    "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "dbcdad2ac09cff6b66682c2b16f01b229a3be97dd6617be5960535a1eb57020e",
+    "android/app/src/main/java/com/asterion/control/ControlCognitivePresentation.java": "8b0cfd7b62e6ec2efaaa490ecede12f376fc661c3dba238473aec6504459091c",
+    "native/control-intelligence/src/cognition/native_skill_exact_transport.rs": "e3b307c921dd54cc4b06338b09abd816f2532459a15048d311136bf09df7fb52",
+    "native/control-intelligence/src/cognition/research_source_synthesis.rs": "c9eb47701139becc8a1b77dcfbe58a3f5ca2a84a3ae2e6a07fd4cd38c0582ede",
+    "native/control-intelligence/src/cognition/research_missing_evidence.rs": "5439493c82e8cabf0f30014de8639c7c0478cad147fe3c2ce380ef0b5a604e00",
+    "native/control-intelligence/src/cognition/incremental_public_research.rs": "aa2cbded854f0f15981f0ea3a74d91a281bb84415d89bf13e44c3d7ef2b63791"
+  },
+  "gates": [
+    {
+      "case": "Original source question and editable research artifact",
+      "result": "Passed: Native interpreted actual separately captured original policy and records, independently replayed a cross-source conditional deduction, retained contrary original, generated actual editable DOCX; ZIP XML contains original denial. No rule/answer sent.",
+      "actualArtifact": "original-cross-source-report-build23.docx"
+    },
+    {
+      "case": "New evidence-directed acquisition",
+      "result": "Passed: Native derived missing premise from original policy/partial evidence, chose the municipal source under two-page total, rejected opportunistic unchosen receipt, preserved chosen original after native process restart and changed grant, then derived the previously unstated conditional. No internet access."
+    },
+    {
+      "case": "Approved pure computation via native objective and encrypted host",
+      "result": "Passed: Compound objective selected exact registered source-invented scientific skill, owner-reviewed new local typed values, real native execution over encrypted restart, rejected type mismatch and pre-execution revocation. Companion document lane planned but not executed in this trial.",
+      "actualNativeOutput": null
+    }
+  ],
+  "actualEvidenceSha256": {
+    "original-cross-source-report-build23.json": "b82292a544e8ee6a7e015d243b7c411b614472acb7e212af9c49661b9300362a",
+    "original-cross-source-report-build23.docx": "a35bc2c3f50c36b230fb0c9dc1a816edc8b439b26769321e40897c2f84ecabb1",
+    "incremental-native-research-build23.json": "9f074a60126e8aaa444361879c822cef7221262209dbd1dfbed6689acb780fbf",
+    "approved-skill-work-build23.json": "8ba41838398961b42634f16a5867ef6feb07f92fc24a0883abd861c95183acd8"
+  },
+  "scopeLimits": [
+    "Real stock native Linux host, matched frozen JVM code and isolated paired worker. No physical Android, unrestricted real Internet, authored real human measurements or real user approvals.",
+    "Private retained-source mixed studies and question binding are later focused results; not attributed to build 23.",
+    "The learned/derived science law or source claim is not independent proof of world truth; no full product completion."
+  ]
+}

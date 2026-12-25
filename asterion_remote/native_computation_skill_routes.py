@@ -24,6 +24,7 @@ class Version(BaseModel):
 
 class ApprovedVersion(Version):
     approval_ms: int = Field(ge=1)
+    exact_encoding: bool = False
 
 @router.post("/draft")
 def create_draft(body: Draft):
@@ -44,7 +45,12 @@ def load(body: Version):
 @router.post("/load-approved")
 def load_approved(body: ApprovedVersion):
     try:
-        return skills.load_approved(body.skill_id, body.version, body.revision, body.approval_ms)
+        result = skills.load_approved(body.skill_id, body.version, body.revision, body.approval_ms)
+        if body.exact_encoding:
+            # Android JSON writers can change decimal token types. Preserve
+            # the verified artifact bytes; do not send a duplicate parsed copy.
+            result["capsuleJson"] = skills._canonical(result.pop("capsule")).decode("utf-8")
+        return result
     except KeyError as exc:
         raise HTTPException(404, "Native computation skill not found") from exc
     except PermissionError as exc:

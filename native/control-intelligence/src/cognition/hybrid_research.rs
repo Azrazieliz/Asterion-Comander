@@ -10,6 +10,9 @@ use super::{field,pin};
 use super::super::{engineering,language,semantic::{Fact,Epistemic}};
 #[path="research_goal_evaluation.rs"]mod research_goal_evaluation;
 #[path="research_source_proof.rs"]mod research_source_proof;
+#[path="research_source_synthesis.rs"]mod research_source_synthesis;
+#[path="research_missing_evidence.rs"]mod research_missing_evidence;
+#[path="incremental_public_research.rs"]pub(super) mod incremental;
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native research source acquisition".into())}else{Ok(())}}
 fn seal(v:Value)->Result<Value,String>{Ok(json!({"body":v,"digest":pin("control.hybrid-research.cursor",&v)?}))}
 fn source_rows(receipts:&[Value])->Result<(Vec<Value>,Vec<Value>),String>{
@@ -44,7 +47,7 @@ fn finish(v:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mut sources=v["sources"].as_array().unwrap().clone();for source in &mut sources{source.as_object_mut().unwrap().remove("sourceText");}
  let mut result=json!({"schema":"asterion.control.hybrid-research-comparison/1","state":"completed","sourceRows":sources,"sourceReceiptDigests":v["receiptDigests"],"claims":claims,"coverage":v["coverage"],"failures":v["failures"],"agreements":agreements,"oppositions":conflicts,"actualSourceWork":v["totalWork"],"sameNativeDocumentInterpreter":true,"sourceTruthIndependentlyEstablished":false,"additionalFetchAuthorized":false,"externalEffectsAuthorized":false});
  if let Some(objective)=v["originalObjective"].as_str().filter(|v|!v.trim().is_empty()){result["originalObjective"]=json!(objective);result["objectiveEvaluation"]=research_goal_evaluation::evaluate(objective,claims,v["coverage"].as_array().ok_or("E_TYPE: actual coverage")?,v["failures"].as_array().ok_or("E_TYPE: actual failed sources")?)?;}
- if !v["crossSourceProof"].is_null(){result["crossSourceProof"]=v["crossSourceProof"].clone();}
+ if !v["crossSourceProof"].is_null(){result["crossSourceProof"]=v["crossSourceProof"].clone();if v["originalObjective"].is_string(){result["crossSourceSynthesis"]=research_source_synthesis::reconcile(v["originalObjective"].as_str().unwrap(),&v["crossSourceProof"],claims,v["sources"].as_array().ok_or("E_TYPE: original proof source labels")?)?;}}
  Ok(result)
 }
 pub(super) fn start(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
@@ -94,6 +97,7 @@ pub(crate) fn validate_result(result:&Value,receipts:&[Value])->Result<(),String
  for claim in result["claims"].as_array().ok_or("E_TYPE: source claims")?{let source=sources.iter().find(|r|r["sourceRoot"]==claim["sourceRoot"]).ok_or("E_EVIDENCE: research claim source unavailable")?;let span=claim["sourceSpan"].as_array().filter(|r|r.len()==2).ok_or("E_TYPE: claim span")?;let a=span[0].as_u64().ok_or("E_TYPE: claim start")?as usize;let b=span[1].as_u64().ok_or("E_TYPE: claim end")?as usize;
  if source["sourceText"].as_str().and_then(|v|v.get(a..b))!=claim["originalSpan"].as_str()||claim["sourceReceiptSha256"]!=source["receiptSha256"]||claim["sourceTextSha256"]!=source["sourceSha256"]{return Err("E_INTEGRITY: original research witness changed".into());}}
  if !result["crossSourceProof"].is_null(){let stop=AtomicBool::new(false);research_source_proof::validate(&result["crossSourceProof"],&sources,|q|super::super::semantic::execute_cancelable(q,&stop))?;}
- let expected=finish(&json!({"originalObjective":result["originalObjective"],"sources":sources,"failures":failures,"receiptDigests":digests,"claims":result["claims"],"coverage":result["coverage"],"totalWork":result["actualSourceWork"]}),&AtomicBool::new(false))?;
+ let expected=finish(&json!({"crossSourceProof":result["crossSourceProof"],"originalObjective":result["originalObjective"],"sources":sources,"failures":failures,"receiptDigests":digests,"claims":result["claims"],"coverage":result["coverage"],"totalWork":result["actualSourceWork"]}),&AtomicBool::new(false))?;
+ if !result["crossSourceSynthesis"].is_null()&&result["crossSourceSynthesis"]!=expected["crossSourceSynthesis"]{return Err("E_INTEGRITY: cross-source agreement/opposition synthesis changed".into());}
  for field in ["agreements","oppositions","sourceRows","objectiveEvaluation"]{if expected[field]!=result[field]{return Err("E_INTEGRITY: research findings changed".into());}}Ok(())
 }

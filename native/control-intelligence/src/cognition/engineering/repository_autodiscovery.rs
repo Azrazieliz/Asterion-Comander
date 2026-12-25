@@ -85,7 +85,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
 }
 fn pin(q:&Value)->Result<String,String>{
  let mut identity=json!({"snapshot":required(q,"snapshot")?,"probeObjective":required(q,"probeObjective")?});
- for key in ["diagnoseOnly","targetedObjectiveProbes","includeRepositoryAuthoredEvidence","observeSourceBehavior","sourceDerivedStructuralProbes","repairFromOriginalAuthoredEvidence"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}
+ for key in ["diagnoseOnly","targetedObjectiveProbes","includeRepositoryAuthoredEvidence","observeSourceBehavior","sourceDerivedStructuralProbes","typedProbeCoverage","repairFromOriginalAuthoredEvidence","comparePlausibleRepairs"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}
  if let Some(index)=q.get("index"){identity["indexDigest"]=json!(digest("control.source.autodiscovered-repair.reused-index",index)?);}
  digest("control.source.autodiscovered-repair.input",&identity)
 }
@@ -332,6 +332,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    let selected_contracts=s["evaluated"].as_array().into_iter().flatten().any(|r|s["selected"].as_array().into_iter().flatten().any(|e|*e==r["entry"])&&r["contracts"].as_array().is_some_and(|v|!v.is_empty()));
    let targeted=q["targetedObjectiveProbes"]==true&&!(broad&&(s["explicitObservationSymbolMentions"].as_array().is_some_and(|v|v.len()>1)||selected_contracts));
    let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":grant,"targetedObjectiveProbes":targeted,"includeRepositoryAuthoredEvidence":q["includeRepositoryAuthoredEvidence"]==true,"sourceDerivedStructuralProbes":broad||q["sourceDerivedStructuralProbes"]==true});
+   if let Some(policy)=q.get("typedProbeCoverage"){child["typedProbeCoverage"]=policy.clone();}
    if !s["child"].is_null(){child["checkpoint"]=s["child"].clone();}
    let mut result=super::repository_probes::run(&child,c)?;
    if result["complete"]==true{result["entryDiscovery"]=discovery(&s);result["ownerSuppliedEntryPoints"]=json!(false);result["diagnoseOnly"]=json!(true);result["broadOriginalSourceObservation"]=json!(broad);result["originalSnapshotModified"]=json!(false);return Ok(result);}
@@ -367,7 +368,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
         st["phase"]=="probe"&&(st["child"].is_null()||st["child"]["state"]["phase"]=="link")||
         matches!(st["phase"].as_str(),Some("fit"|"selection"|"final"))&&st["candidateProgram"].is_null();
     let mut child=json!({"snapshot":q["snapshot"],"entries":s["selected"],"probeObjective":objective,"grant":local_grant});
-    if authored{child["repairFromOriginalAuthoredEvidence"]=json!(true);}
+    if authored{child["repairFromOriginalAuthoredEvidence"]=json!(true);if let Some(mode)=q.get("comparePlausibleRepairs"){child["comparePlausibleRepairs"]=mode.clone();}}
     if !s["child"].is_null(){child["checkpoint"]=s["child"].clone();}
     let mut result=repository_objective_repair::run(&child,c)?;
     if result["complete"]==true{

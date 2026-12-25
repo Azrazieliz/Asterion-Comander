@@ -67,7 +67,22 @@ pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   let expected=analysis["sourceReceiptDigests"].as_array().ok_or("E_TYPE: original research analysis evidence")?;let mut subset=Vec::new();for digest in expected{let original=receipts.iter().find(|r|r.get("observation").unwrap_or(r)["payloadSha256"]==*digest).ok_or("E_EVIDENCE: research analysis not from report sources")?;subset.push(original.clone());}
   super::hybrid_workflow::hybrid_research::validate_result(analysis,&subset)?;
   heading(&mut blocks,2,"Attributed cross-source reasoning");paragraph(&mut blocks,"The following agreements and oppositions are meanings acquired by the native interpreter from original source spans, not independent proof of source truth.");
-  for (kind,key) in [("Agreement","agreements"),("Opposition","oppositions")]{for finding in analysis[key].as_array().into_iter().flatten(){heading(&mut blocks,3,format!("{kind} across independent sources"));for group in ["witnesses","affirmedBy","deniedBy"]{for claim in finding[group].as_array().into_iter().flatten(){quote(&mut blocks,format!("{} — {}",claim["url"].as_str().unwrap_or("Unknown source"),claim["originalSpan"].as_str().unwrap_or("")));paragraph(&mut blocks,format!("Original source text SHA-256: {} · Receipt SHA-256: {}",claim["sourceTextSha256"].as_str().unwrap_or(""),claim["sourceReceiptSha256"].as_str().unwrap_or("")));}}}}
+  for (kind,key) in [("Agreement","agreements"),("Opposition","oppositions")]{for finding in analysis[key].as_array().into_iter().flatten(){heading(&mut blocks,3,format!("{kind} across captured sources"));for group in ["witnesses","affirmedBy","deniedBy"]{for claim in finding[group].as_array().into_iter().flatten(){quote(&mut blocks,format!("{} — {}",claim["url"].as_str().unwrap_or("Unknown source"),claim["originalSpan"].as_str().unwrap_or("")));paragraph(&mut blocks,format!("Original source text SHA-256: {} · Receipt SHA-256: {}",claim["sourceTextSha256"].as_str().unwrap_or(""),claim["sourceReceiptSha256"].as_str().unwrap_or("")));}}}}
+  if let Some(findings)=analysis["crossSourceSynthesis"]["findings"].as_array().filter(|v|!v.is_empty()){
+   heading(&mut blocks,2,"What the sources jointly imply");paragraph(&mut blocks,"Each inference below was replayed against the cited source readings. A direct statement may disagree with a conclusion that follows under another source's rule. Neither path settles which source is true.");
+   for finding in findings.iter().take(12){
+    let sig=&finding["signature"];let args=sig["arguments"].as_array().into_iter().flatten().map(|v|v.as_str().map(str::to_owned).unwrap_or_else(||v.to_string())).collect::<Vec<_>>().join(", ");
+    let status=match finding["status"].as_str(){Some("direct-source-opposes-conditional-derivation")=>"Direct report contradicts a conditional inference",Some("conditional-derivations-oppose-one-another")=>"Different conditional proofs disagree",Some("direct-source-and-derivation-agree-in-polarity")=>"Direct report and conditional inference agree",_=>"Conditional inference only"};
+    heading(&mut blocks,3,format!("{status}: {} ({args})",sig["predicate"].as_str().unwrap_or("source relation")));
+    for direct in finding["actualDirectStatements"].as_array().into_iter().flatten().take(4){quote(&mut blocks,format!("Direct statement, {}: {}",direct["url"].as_str().unwrap_or("captured source"),short(direct["originalSpan"].as_str().unwrap_or(""),500)));}
+    for proof in finding["actualConditionalProofs"].as_array().into_iter().flatten().take(3){let sign=if proof["negative"]==true{"denies"}else{"supports"};let basis=proof["originalSupports"].as_array().ok_or("E_EVIDENCE: original support for native derivation")?;
+     paragraph(&mut blocks,format!("Conditional proof {sign} the relation using {} original statements.",basis.len()));
+     for w in basis.iter().take(8){quote(&mut blocks,format!("{} in {}: {}",if w["kind"]=="rule"{"Rule"}else{"Premise"},w["url"].as_str().unwrap_or("captured source"),short(w["originalSpan"].as_str().unwrap_or(""),500)));}
+     if basis.len()>8{paragraph(&mut blocks,format!("{} additional supports remain in the full native proof.",basis.len()-8));}
+    }
+   }
+   if findings.len()>12{paragraph(&mut blocks,format!("{} other reconciled relations remain in the full source analysis.",findings.len()-12));}
+  }
   for coverage in analysis["coverage"].as_array().into_iter().flatten(){paragraph(&mut blocks,format!("{}: {} admitted claims; {} unresolved source segments.",coverage["url"].as_str().unwrap_or(""),coverage["admittedClaims"],coverage["unresolved"]));}
  }
  heading(&mut blocks,2,"Evidence coverage and unresolved questions");

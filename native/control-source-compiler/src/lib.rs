@@ -20,3 +20,6 @@ fn nonempty(value:&Value,key:&str)->Result<String,String>{
         .as_str().filter(|v|!v.is_empty()).map(str::to_owned)
         .ok_or_else(||format!("E_TYPE: engineering {key} must be nonempty text"))
 }
+
+pub mod observation_constraints;
+pub mod competition;

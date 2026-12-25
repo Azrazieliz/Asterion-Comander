@@ -55,3 +55,17 @@ export function apply(t,index,input){
   const next=actions[index][1]({state:s,arguments:params(index,input)});if(!obj(next))fail('Transition did not return object state');
   return inspect(pack(next));
 }
+// Recompute the exact original effect before committing a novel gesture.
+export function applyCell(t,index,row,col,input){
+ const b=model.spatial.bindings.find(b=>b.action===index);
+ if(!b||!Number.isInteger(row)||!Number.isInteger(col)||row<0||col<0||row>=b.rows||col>=b.columns)fail('Unqualified cell');
+ const args=Object.assign(Object.create(null),input);args[b.rowArgument]=String(b.rowOffset+b.rowSign*row);args[b.columnArgument]=String(b.columnOffset+b.columnSign*col);
+ const old=unpack(t),next=apply(t,index,args),now=unpack(next.state),before=old[b.stateField],after=now[b.stateField];
+ if(!Array.isArray(before)||!Array.isArray(after)||before.length!==b.rows||after.length!==b.rows)fail('Surface changed; use the original action');
+ let hits=0;
+ for(let r=0;r<b.rows;r++){
+  if(!Array.isArray(before[r])||!Array.isArray(after[r])||before[r].length!==b.columns||after[r].length!==b.columns)fail('Surface shape changed; use the original action');
+  for(let c=0;c<b.columns;c++)if(JSON.stringify(pack(before[r][c]))!==JSON.stringify(pack(after[r][c]))){if(r!==row||c!==col)fail('Original source would change a different cell; no change applied');hits++}
+ }
+ if(hits!==1&&key(t)!==key(next.state))fail('Original source did not establish the requested cell edit; no change applied');return next
+}

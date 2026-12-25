@@ -5,7 +5,7 @@ use super::{input::{AudioFrame,InputConfig,PcmStream},recognition::{SpectralConf
     source_profile::{self,Profile},temporal_evidence::{TemporalEvidence,TemporalRecording},temporal_confidence::{Gate,Features}};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
-use std::collections::{BTreeMap,BTreeSet};
+use std::collections::{BTreeMap,BTreeSet,VecDeque};
 
 pub const SCHEMA:&str="asterion.control.acoustic-temporal-ctc/2";
 pub const BANDS:usize=48;
@@ -38,8 +38,8 @@ pub fn contract()->Value{json!({
 /// Legacy candidates omit this field and retain their exact /2 contract.
 #[derive(Clone,Copy,Debug,Default,Serialize,Deserialize,PartialEq,Eq)]
 #[serde(rename_all="kebab-case")]
-pub enum EncoderProfile{#[default] StaticLeakV1,InputConditionedLeakV1,AlignmentBalancedLeakV2,PhoneticAlignedLeakV3}
-impl EncoderProfile{fn is_static(&self)->bool{*self==Self::StaticLeakV1}pub fn phonetic(&self)->bool{*self==Self::PhoneticAlignedLeakV3}fn alignment_balanced(&self)->bool{matches!(self,Self::AlignmentBalancedLeakV2|Self::PhoneticAlignedLeakV3)}}
+pub enum EncoderProfile{#[default] StaticLeakV1,InputConditionedLeakV1,AlignmentBalancedLeakV2,PhoneticAlignedLeakV3,ObservedContextLeakV4}
+impl EncoderProfile{fn is_static(&self)->bool{*self==Self::StaticLeakV1}pub fn phonetic(&self)->bool{*self==Self::PhoneticAlignedLeakV3}fn alignment_balanced(&self)->bool{matches!(self,Self::AlignmentBalancedLeakV2|Self::PhoneticAlignedLeakV3|Self::ObservedContextLeakV4)}fn context_radius(&self)->usize{if *self==Self::ObservedContextLeakV4{2}else{0}}fn input_dim(&self)->usize{let radius=self.context_radius();if radius==0{DIM}else{(radius*2+1)*(DIM+1)}}}
 pub fn contract_for(spec:&Spec)->Value{
     let mut value=contract();
     if !spec.encoder_profile.is_static(){
@@ -50,6 +50,10 @@ pub fn contract_for(spec:&Spec)->Value{
     if spec.encoder_profile.alignment_balanced(){
         value["objective"]=json!("exact native monotonic CTC plus a generalized EM class-balanced emission objective using the same actual forward-backward posterior");
         value["alignmentAuxiliary"]=json!({"weight":0.5,"posterior":"native exact transcript-constrained forward-backward; held fixed for auxiliary gradient","blankAndNonblankMass":"equal total class weights when both observed posterior classes are present","labelTimingInvented":false,"independentCalibrationStillRequired":true});
+    }
+    if spec.encoder_profile.context_radius()>0{
+        value["encoder"]=json!("native observed-context recurrent acoustic encoder with centered local spectral context and learned persistent state");
+        value["observedContext"]=json!({"pastHops":2,"futureHops":2,"maximumObservedLookaheadSamples":640,"inputDimensions":spec.encoder_profile.input_dim(),"missingContext":"zero computation plus explicit observed=false mask; never source silence or new time","endpointPolicy":"replay all and only observed output frames after final input, with explicit missing context masks","streamClock":"real original frame extents retained"});
     }
     if spec.encoder_profile.phonetic(){value["sourceDerivedAcousticUnits"]=super::phonetic_units::contract();}
     value
@@ -118,12 +122,12 @@ impl Frontend{
     }
 }
 #[derive(Clone,Copy)]
-struct Layout{h:usize,c:usize,rec:usize,bias:usize,gate:usize,gate_input:Option<usize>,out:usize,out_bias:usize,n:usize}
+struct Layout{h:usize,c:usize,input:usize,rec:usize,bias:usize,gate:usize,gate_input:Option<usize>,out:usize,out_bias:usize,n:usize}
 impl Layout{
-    fn new(s:&Spec)->Self{let h=s.hidden;let c=s.vocabulary.len();let rec=h*DIM;let bias=rec+h*h;let gate=bias+h;
+    fn new(s:&Spec)->Self{let h=s.hidden;let c=s.vocabulary.len();let input=s.encoder_profile.input_dim();let rec=h*input;let bias=rec+h*h;let gate=bias+h;
         let gate_input=if !s.encoder_profile.is_static(){Some(gate+h)}else{None};
-        let out=gate+h+if gate_input.is_some(){h*DIM}else{0};
-        let out_bias=out+c*h;let n=out_bias+c;Self{h,c,rec,bias,gate,gate_input,out,out_bias,n}}
+        let out=gate+h+if gate_input.is_some(){h*input}else{0};
+        let out_bias=out+c*h;let n=out_bias+c;Self{h,c,input,rec,bias,gate,gate_input,out,out_bias,n}}
 }
 #[derive(Clone)]
 pub struct Model{pub spec:Spec,pub evidence_sha256:String,pub training_updates:u64,weights:Vec<f64>}
@@ -135,7 +139,7 @@ impl Model{
         let mut seed=spec.seed;
         let mut random=||{seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;(seed>>11)as f64/((1u64<<53)as f64)*2.0-1.0};
         let mut weights=vec![0.0;l.n];
-        let input_scale=(6.0/(DIM+l.h)as f64).sqrt();
+        let input_scale=(6.0/(l.input+l.h)as f64).sqrt();
         for w in &mut weights[..l.rec]{*w=random()*input_scale;}
         // Low-norm dense recurrent coupling, plus bounded learned persistence.
         for w in &mut weights[l.rec..l.bias]{*w=random()*0.15/(l.h as f64).sqrt();}
@@ -163,10 +167,10 @@ impl Model{
         let l=Layout::new(&self.spec);let w=&self.weights;
         let mut proposal=vec![0.0;l.h];let mut state=vec![0.0;l.h];let mut gate_sigmoid=vec![0.0;l.h];
         for j in 0..l.h{
-            let z=w[l.bias+j]+w[j*DIM..(j+1)*DIM].iter().zip(&x).map(|(a,b)|a*b).sum::<f64>()
+            let z=w[l.bias+j]+w[j*l.input..(j+1)*l.input].iter().zip(&x).map(|(a,b)|a*b).sum::<f64>()
                 +w[l.rec+j*l.h..l.rec+(j+1)*l.h].iter().zip(&prev).map(|(a,b)|a*b).sum::<f64>();
             proposal[j]=z.tanh();
-            let gate_logit=w[l.gate+j]+l.gate_input.map(|offset|w[offset+j*DIM..offset+(j+1)*DIM].iter().zip(&x).map(|(a,b)|a*b).sum::<f64>()).unwrap_or(0.0);
+            let gate_logit=w[l.gate+j]+l.gate_input.map(|offset|w[offset+j*l.input..offset+(j+1)*l.input].iter().zip(&x).map(|(a,b)|a*b).sum::<f64>()).unwrap_or(0.0);
             gate_sigmoid[j]=sigmoid(gate_logit);let g=MIN_GATE+GATE_RANGE*gate_sigmoid[j];
             state[j]=g*prev[j]+(1.0-g)*proposal[j];
         }
@@ -178,7 +182,7 @@ impl Model{
         if xs.is_empty()||xs.len()>MAX_FRAMES||xs.iter().any(|x|x.len()!=DIM||x.iter().any(|v|!v.is_finite())){
             return Err("E_CTC_FEATURES: bounded complete temporal feature sequence required".into());
         }
-        let l=Layout::new(&self.spec);let mut prev=vec![0.0;l.h];let mut steps=Vec::with_capacity(xs.len());
+        let l=Layout::new(&self.spec);let xs=observed_context_features(xs,self.spec.encoder_profile.context_radius());let mut prev=vec![0.0;l.h];let mut steps=Vec::with_capacity(xs.len());
         for x in xs{let step=self.step(x,prev);prev=step.state.clone();steps.push(step);}
         let logits:Vec<_>=steps.iter().map(|s|s.logits.clone()).collect();
         let(loss,mut dlogits,alignment)=sequence::ctc_loss_gradient(&logits,target)?;
@@ -204,11 +208,11 @@ impl Model{
                 let sig=s.gate_sigmoid[j];let gate=MIN_GATE+GATE_RANGE*sig;
                 let dg=carry[j]*(s.prev[j]-s.proposal[j])*GATE_RANGE*sig*(1.0-sig);
                 gradient[l.gate+j]+=dg;
-                if let Some(offset)=l.gate_input{for k in 0..DIM{gradient[offset+j*DIM+k]+=dg*s.x[k];}}
+                if let Some(offset)=l.gate_input{for k in 0..l.input{gradient[offset+j*l.input+k]+=dg*s.x[k];}}
                 backward[j]+=carry[j]*gate;
                 let dz=carry[j]*(1.0-gate)*(1.0-s.proposal[j]*s.proposal[j]);
                 gradient[l.bias+j]+=dz;
-                for k in 0..DIM{gradient[j*DIM+k]+=dz*s.x[k];}
+                for k in 0..l.input{gradient[j*l.input+k]+=dz*s.x[k];}
                 for k in 0..l.h{gradient[l.rec+j*l.h+k]+=dz*s.prev[k];backward[k]+=dz*self.weights[l.rec+j*l.h+k];}
             }
             carry=backward;
@@ -270,6 +274,35 @@ fn features(pcm:&[i16])->Result<Vec<Vec<f64>>,String>{
     frames.extend(stream.finish(false)?.frames);
     frames.iter().map(|f|frontend.observe(f)).collect()
 }
+/// The same observed feature-context construction is used for training and
+/// delayed streaming inference, preserving exact frame identity and endpoints.
+fn context_input<'a>(frames:impl IntoIterator<Item=Option<&'a [f64]>>,radius:usize)->Vec<f64>{
+    let mut result=Vec::with_capacity((radius*2+1)*(DIM+1));
+    for frame in frames{if let Some(v)=frame{result.extend_from_slice(v);result.push(1.0);}else{result.extend(std::iter::repeat_n(0.0,DIM+1));}}
+    result
+}
+fn observed_context_features(xs:Vec<Vec<f64>>,radius:usize)->Vec<Vec<f64>>{
+    if radius==0{return xs;}
+    (0..xs.len()).map(|i|context_input((0..radius*2+1).map(|k|i.checked_add(k).and_then(|v|v.checked_sub(radius)).and_then(|v|xs.get(v)).map(Vec::as_slice)),radius)).collect()
+}
+#[derive(Clone)]
+struct ObservedContextFrame{feature:Vec<f64>,start:u64,end:u64,terminal:bool,rms:f32}
+struct ObservedContextDelay{radius:usize,previous:VecDeque<Vec<f64>>,pending:VecDeque<ObservedContextFrame>}
+impl ObservedContextDelay{
+ fn new(radius:usize)->Self{Self{radius,previous:VecDeque::new(),pending:VecDeque::new()}}
+ fn push(&mut self,frame:ObservedContextFrame){self.pending.push_back(frame);}
+ fn next(&mut self,finished:bool)->Option<(Vec<f64>,ObservedContextFrame)>{
+    if self.pending.is_empty()||!finished&&self.pending.len()<=self.radius{return None;}
+    let r=self.radius;
+    let input=context_input((0..r*2+1).map(|k|if k<r{
+      self.previous.len().checked_add(k).and_then(|v|v.checked_sub(r)).and_then(|v|self.previous.get(v)).map(Vec::as_slice)
+     }else{self.pending.get(k-r).map(|f|f.feature.as_slice())}),r);
+    let frame=self.pending.pop_front()?;
+    self.previous.push_back(frame.feature.clone());while self.previous.len()>r{self.previous.pop_front();}
+    Some((input,frame))
+ }
+ fn retire(&mut self){for row in &mut self.previous{row.fill(0.0)}for row in &mut self.pending{row.feature.fill(0.0)}self.previous.clear();self.pending.clear();}
+}
 /// Exact original frozen acoustic encoder output for separately qualified
 /// decoding research. No fitted parameter, score frame, or source sample
 /// clock is changed; outputs are not accepted recognized words.
@@ -277,7 +310,7 @@ pub fn source_acoustic_emissions(model:&Model,pcm:&[i16])->Result<Vec<Vec<f64>>,
     model.validate()?;if model.training_updates==0||!model.spec.audio_profile.is_original()||model.spec.encoder_profile.phonetic(){
         return Err("E_CTC_SOURCE_PRIOR: fitted original grapheme acoustic candidate required".into());
     }
-    let xs=features(pcm)?;let mut state=vec![0.;model.spec.hidden];let mut rows=Vec::with_capacity(xs.len());
+    let xs=observed_context_features(features(pcm)?,model.spec.encoder_profile.context_radius());let mut state=vec![0.;model.spec.hidden];let mut rows=Vec::with_capacity(xs.len());
     for x in xs{let step=model.step(x,state);state=step.state;rows.push(step.logits);}
     Ok(rows)
 }
@@ -469,27 +502,39 @@ pub(super) fn permanent_exclusion(e:&Evidence)->Result<(),String>{
 }
 
 /// One streaming candidate, independent of labels and training state.
-pub struct Stream{model:std::sync::Arc<Model>,frontend:Frontend,beam:PrefixBeam,state:Vec<f64>,activity:bool,active_frames:u64,closed:bool,failed:bool}
+pub struct Stream{model:std::sync::Arc<Model>,frontend:Frontend,beam:PrefixBeam,state:Vec<f64>,context:ObservedContextDelay,activity:bool,active_frames:u64,closed:bool,failed:bool}
 impl Stream{
     pub fn new(model:&Model,start:u64)->Result<Self,String>{Self::new_shared(std::sync::Arc::new(model.clone()),start)}
     pub(crate) fn new_shared(model:std::sync::Arc<Model>,start:u64)->Result<Self,String>{
         model.validate()?;let spec=&model.spec;
         let beam=PrefixBeam::new(spec.vocabulary.len(),spec.beam_width,spec.maximum_tokens,MAX_FRAMES as u64,start)?;
-        let state=vec![0.0;spec.hidden];
-        Ok(Self{model,frontend:Frontend::new(start)?,beam,state,activity:false,active_frames:0,closed:false,failed:false})
+        let state=vec![0.0;spec.hidden];let context=ObservedContextDelay::new(spec.encoder_profile.context_radius());
+        Ok(Self{model,frontend:Frontend::new(start)?,beam,state,context,activity:false,active_frames:0,closed:false,failed:false})
     }
     pub fn push(&mut self,frame:&AudioFrame)->Result<(),String>{
         if self.closed||self.failed{return Err("E_CTC_CLOSED: retired temporal candidate".into());}
-        let result=(||{let x=self.frontend.observe(frame)?;let step=self.model.step(x,self.state.clone());
-            self.beam.advance(&step.logits,frame.start_sample,frame.end_sample,!frame.complete)?;
-            self.state=step.state;if frame.rms>=0.015{self.activity=true;self.active_frames+=1;}Ok(())})();
+        let result=(||{let x=self.frontend.observe(frame)?;
+            if self.context.radius==0{let step=self.model.step(x,self.state.clone());
+                self.beam.advance(&step.logits,frame.start_sample,frame.end_sample,!frame.complete)?;self.state=step.state;
+                if frame.rms>=0.015{self.activity=true;self.active_frames+=1;}
+            }else{
+                self.context.push(ObservedContextFrame{feature:x,start:frame.start_sample,end:frame.end_sample,terminal:!frame.complete,rms:frame.rms});
+                self.drain_observed_context(false)?;
+            }Ok(())})();
         if result.is_err(){self.cancel();}result
     }
+    fn drain_observed_context(&mut self,finished:bool)->Result<(),String>{
+        while let Some((x,frame))=self.context.next(finished){
+            let step=self.model.step(x,self.state.clone());self.beam.advance(&step.logits,frame.start,frame.end,frame.terminal)?;
+            self.state=step.state;if frame.rms>=0.015{self.activity=true;self.active_frames+=1;}
+        }Ok(())
+    }
     pub fn observation(&self)->Observation{self.beam.observe()}
-    pub fn cancel(&mut self){self.failed=true;self.closed=true;self.state.fill(0.0);self.beam.cancel();}
+    pub fn cancel(&mut self){self.failed=true;self.closed=true;self.state.fill(0.0);self.context.retire();self.beam.cancel();}
     pub fn finish(&mut self,truncated:bool)->Result<Value,String>{
         if self.closed{return Err("E_CTC_CLOSED: retired temporal candidate".into());}
         if truncated{self.cancel();return Ok(json!({"state":if self.model.training_updates>0{"fitted_unaccepted"}else{"uninitialized_unaccepted"},"abstention":"truncated_input","finalHypothesis":null,"candidateEligible":false,"decisionFeatures":null,"recognitionAcquired":false}));}
+        if self.context.radius>0{self.drain_observed_context(true)?;self.context.retire();}
         let obs=self.beam.finish()?;self.closed=true;
         let best=obs.alternatives.first().ok_or("E_CTC_STATE: no alternatives")?;
         let symbols=|tokens:&[usize]|tokens.iter().map(|i|self.model.spec.vocabulary[*i].as_str()).collect::<String>();
@@ -573,6 +618,34 @@ mod tests{
       for t in 0..logits.len(){for k in 0..logits[t].len(){let mut x=logits.clone();x[t][k]+=1e-5;let a=objective(&x);x[t][k]-=2e-5;let b=objective(&x);assert!(((a-b)/2e-5-gradient[t][k]).abs()<1e-6);}}
     }
     fn spec()->Spec{Spec{language:"en".into(),vocabulary:vec!["".into(),"a".into(),"b".into()],hidden:16,seed:123,beam_width:8,maximum_tokens:64,minimum_sequence_margin:0.1,encoder_profile:EncoderProfile::StaticLeakV1,audio_profile:Profile::Original16k,confidence_gate:None,lexical_prior:std::collections::BTreeMap::new()}}
+    #[test]fn observed_context_offline_and_delayed_clock_match(){
+        for n in 1..=11{
+            let xs=(0..n).map(|t|(0..DIM).map(|k|(t*DIM+k)as f64/1000.).collect::<Vec<_>>()).collect::<Vec<_>>();
+            let offline=observed_context_features(xs.clone(),2);
+            let mut context=ObservedContextDelay::new(2);let mut actual=vec![];
+            for(i,x)in xs.into_iter().enumerate(){
+                context.push(ObservedContextFrame{feature:x,start:i as u64*320,end:if i+1==n{i as u64*320+177}else{(i as u64+1)*320},terminal:i+1==n,rms:0.2});
+                while let Some(row)=context.next(false){actual.push(row);}
+            }
+            while let Some(row)=context.next(true){actual.push(row);}
+            assert_eq!(actual.len(),offline.len());
+            for(i,(input,source))in actual.iter().enumerate(){
+                assert_eq!(input,&offline[i]);assert_eq!(source.start,i as u64*320);
+                assert_eq!(source.terminal,i+1==n);assert_eq!(input.len(),5*(DIM+1));
+                assert_eq!(input[3*(DIM+1)-1],1.0); // central observed frame
+            }
+            assert!(context.next(true).is_none());
+        }
+    }
+    #[test]fn observed_context_native_gradient_finite_and_stream_chunk_invariant(){
+        let mut profile=spec();profile.encoder_profile=EncoderProfile::ObservedContextLeakV4;
+        let model=Model::new(profile).unwrap();
+        let xs=(0..7).map(|t|(0..DIM).map(|k|((k+t*3)as f64*0.17).sin()*0.1).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let(loss,g,_)=model.gradient(xs,&[1,2]).unwrap();assert!(loss.is_finite()&&g.iter().all(|v|v.is_finite())&&g.len()==model.parameters().len());
+        let pcm=(0..(320*8+173)).map(|k|((k as f64*0.15).sin()*12000.)as i16).collect::<Vec<_>>();
+        let a=infer_pcm(&model,&pcm,71).unwrap();let b=infer_pcm(&model,&pcm,2048).unwrap();
+        assert_eq!(a,b);assert_eq!(a["observedFrames"],9);assert_eq!(a["recognitionAcquired"],false);
+    }
     #[test]fn historical_libri_aliases_cannot_hide_work_or_speaker(){
         let mut e=Evidence{id:"other-recording".into(),source_root:"openslr:12:original".into(),
             source_sha256:"a".repeat(64),pcm_sha256:"b".repeat(64),transcript_sha256:"c".repeat(64),

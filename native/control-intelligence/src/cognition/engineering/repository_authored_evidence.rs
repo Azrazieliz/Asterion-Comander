@@ -84,6 +84,7 @@ fn source_case(file:&Value,function:&Value,statement:&Value,entry:&Value,input:V
  Ok(json!({"id":digest("control.source.repository.authored-evidence",&body)?,"evidence":body}))
 }
 pub(super) fn discover(snapshot:&Value,entry:&Value,binding:&Value,memory:u64,c:&AtomicBool)->Result<(Vec<Value>,Value),String>{
+ if entry["language"]=="cpp"{return control_source_compiler::c_values::discover_authored(&crate::reasoning::source::c_values::NativeSourceHost,snapshot,entry,binding,memory,c);}
  if entry["language"]=="rust"{return super::repository_rust_authored_evidence::discover(snapshot,entry,binding,memory,c);}
  if entry["language"]=="typescript"{return super::repository_typescript_authored_evidence::discover(snapshot,entry,binding,memory,c);}
  if entry["language"]!="python"{return Ok((vec![],json!({"state":"source-authored-profile-not-supported-for-language"})));}
@@ -163,7 +164,9 @@ fn represented_equal(actual:&Value,expected:&Value,op:&str)->Option<bool>{
  }
 }
 pub(super) fn assess(evidence:&Value,row:&Value)->Value{
- let expected=&evidence["expected"];let outcome=if expected["kind"]=="return-literal"{
+ let expected=&evidence["expected"];let outcome=if expected["kind"]=="cpp-original-observation-clauses"{
+  if row["state"]!="observed-completion"{None}else{control_source_compiler::c_values::assess_authored_cpp(expected,&row["output"])}
+ }else if expected["kind"]=="return-literal"{
   if row["state"]!="observed-completion"{super::repository_probe_objective::source_declared_exception(row).map(|_|false)}else{represented_equal(&row["output"],&expected["value"],expected["operator"].as_str().unwrap_or("Eq"))}
  }else if expected["kind"]=="source-declared-exception"{
   if let Some(actual)=super::repository_probe_objective::source_declared_exception(row){

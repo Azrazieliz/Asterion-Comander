@@ -30,6 +30,7 @@ mod repository_rust_authored_evidence;
 mod repository_typescript_authored_evidence;
 mod repository_authored_repair;
 mod repository_objective_repair;
+mod repository_repair_competition;
 mod repository_autodiscovery;
 mod repository_investigation;
 mod repository_api_scenarios;
@@ -61,6 +62,11 @@ mod mechanism_javascript;
 mod interface_invention;
 mod reachable_interface;
 mod reachable_interface_source;
+mod interface_construction_continuation;
+pub(crate) fn advance_source_interface(request:&Value,journal:&Value,grant:&Value,cancel:&std::sync::atomic::AtomicBool)->Result<Value,String>{
+ interface_construction_continuation::advance(request,journal,grant,cancel)
+}
+mod demand_cache_lowering;
 mod program_application;
 mod program_service;
 mod project_dataflow;
@@ -332,6 +338,9 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.self.source_abstraction.independent_roots" => self_source_root_abstraction::propose(request,cancel),
         "cognition.engineering.self.source_abstraction.semantic_roots" => self_source_root_abstraction::semantic_roots(request,cancel),
         "cognition.engineering.self.source_abstraction.symbolic_roots" => self_source_root_abstraction::symbolic_roots(request,cancel),
+        "cognition.engineering.self.source_algorithm.learn" => self_source_root_abstraction::decision::learn(request,cancel),
+        "cognition.engineering.self.source_algorithm.transduce" => self_source_root_abstraction::decision::transducer::learn(request,cancel),
+        "cognition.engineering.self.source_algorithm.qualify_transducer" => self_source_root_abstraction::decision::transducer::verify(request,cancel),
         "cognition.engineering.self.architecture.acquire" => source_architecture_competence::acquire(request,cancel),
         "cognition.engineering.self.architecture.orchestrate" => source_architecture_competence::orchestrate(request,cancel),
         "cognition.engineering.self.architecture.plan" => source_architecture_competence::plan(request,cancel),
@@ -365,6 +374,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.interface.invent" => interface_invention::invent(request,cancel),
         "cognition.engineering.interface.reachable" => reachable_interface::invent(request,cancel),
         "cognition.engineering.interface.from-application-source" => reachable_interface_source::acquire(request,cancel),
+        "cognition.engineering.recursive.lower-host" => demand_cache_lowering::lower(request,cancel),
         "cognition.engineering.interface.revise" => interface_revision::revise(request,cancel),
         "cognition.engineering.interface.plan" => interface_invention::plan(required(request,"mechanism")?,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),
         "cognition.engineering.repository.maintain" => repository_maintenance::run(request,cancel),

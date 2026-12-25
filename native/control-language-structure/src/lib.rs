@@ -375,3 +375,7 @@ pub mod jmdict_interrogative_acquisition;
 pub mod jmdict_interrogative_runtime;
 pub mod jmdict_paged_records;
 pub mod contrastive_inquiry;
+pub mod jmdict_asset_lookup;
+pub mod question_information;
+pub mod question_frame_agreement;
+pub mod spoken_evidence_reader;

@@ -320,3 +320,41 @@ dependencies {
   implementation 'com.wireguard.android:tunnel:1.0.20260102'
   coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.3'
 }
+
+// Explicit local-only dictionary overlay; never present in ordinary builds
+// unless the release operator supplies the exact source library and pin.
+def sourceDictionary = providers.gradleProperty('controlJmdictSourceLibrary')
+def sourceDictionaryPin = providers.gradleProperty('controlJmdictSourceRevision')
+if (sourceDictionary.isPresent() != sourceDictionaryPin.isPresent()) { throw new GradleException('Both optional dictionary source and reviewed revision are required') }
+if(sourceDictionary.isPresent()) {
+    def overlay = layout.buildDirectory.dir('generated/source-jmdict/' + sourceDictionaryPin.get())
+    if(!(sourceDictionaryPin.get() ==~ /[0-9a-f]{64}/)){throw new GradleException('Invalid optional dictionary revision')}
+    def original = file(sourceDictionary.get())
+    def prep = tasks.register('prepareOptionalSourceDictionary', Exec) {
+        inputs.dir(original); inputs.property('reviewedRevision',sourceDictionaryPin.get()); outputs.dir(overlay)
+        inputs.file(rootProject.file('../scripts/prepare_android_jmdict_assets.py'))
+        doFirst { project.delete(overlay.get().asFile); }
+        commandLine 'python3',rootProject.file('../scripts/prepare_android_jmdict_assets.py'),original,sourceDictionaryPin.get(),'--new-assets',overlay.get().asFile
+    }
+    android.sourceSets.main.assets.srcDir(overlay)
+    tasks.matching { it.name.matches(/merge.*Assets/) }.configureEach { dependsOn(prep) }
+}
+
+// Owner-native asset staging replaces the ordinary asset tree. Preserve
+// locally accessible third-party dictionary documentation under both paths.
+if(nativeDelivery != null) {
+    def ownedCredits = new File(nativeDelivery,'assets/language-sources')
+    if(ownedCredits.exists()) {
+        if(!new File(ownedCredits,'LICENSE.html').isFile() || !new File(ownedCredits,'DOCUMENTATION.html').isFile()){
+            throw new GradleException('Owner asset staging contains incomplete native-language source credits')
+        }
+    } else {
+        def credits = layout.buildDirectory.dir('generated/native-language-credits')
+        def prepareCredits = tasks.register('stageNativeLanguageCredits', Sync) {
+            from(file('src/main/assets')) { include 'language-sources/**' }
+            into(credits)
+        }
+        android.sourceSets.main.assets.srcDir(credits)
+        tasks.matching { it.name.matches(/merge.*Assets/) }.configureEach { dependsOn(prepareCredits) }
+    }
+}
