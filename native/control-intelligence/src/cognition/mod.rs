@@ -139,6 +139,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.integration.catalog.compose"{return integration::compose_catalog(request);}
     if op=="cognition.integration.report"{return integration_report::create(request,cancel);}
     if op=="cognition.operational_self.query"{return operational_self::execute(request,cancel);}
+    if op=="cognition.integration.private_project.intervene"{return project_observation_study::intervention::step(request,cancel,|q|match q["operation"].as_str(){Some("cognition.engineering.analyze")=>engineering::execute_cancelable(q,cancel),Some("cognition.program.run"|"cognition.program.resume")=>continuation::execute_cancelable(q,cancel),_=>Err("E_SCOPE: closed-project comparison child".into())});}
     if op=="cognition.integration.private_project.observation_study"{return project_observation_study::step(request,cancel,|q|match q["operation"].as_str(){Some("cognition.engineering.analyze")=>engineering::execute_cancelable(q,cancel),Some("cognition.program.run"|"cognition.program.resume")=>continuation::execute_cancelable(q,cancel),_=>Err("E_SCOPE: closed-project comparison child".into())});}
     if op=="cognition.integration.private_evidence.workbook"{return private_evidence_workbook::prepare(request,cancel);}
     if op=="cognition.integration.project.observed_build"{return project_build_observation::verify(request);}

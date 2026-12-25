@@ -6,6 +6,9 @@ use std::sync::atomic::{AtomicBool,Ordering};
 use super::{digest,resident_bytes};
 const LEARN:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_induction.js"),"\n",include_str!("visual_induction_page.js"));
 const LEARN_HASH:&str="Ljy3A7tPI76WxMcoU4jVXmfCIlWTPFeGNDKipaUfN9Q=";
+#[path="visual_narrative.rs"]mod narrative;
+const STORY:&str=concat!(include_str!("visual_narrative.js"),"\n",include_str!("visual_page.js"));
+const STORY_HASH:&str="2OpEFPM0gxzOUESHCjvt/aCzdZVONngIkmoWkarFUP0=";
 const PAGE:&str=include_str!("visual_page.html");
 const DATA:&str=concat!(include_str!("visual_meaning.js"),"\n",include_str!("visual_scene.js"),"\n",include_str!("visual_relations.js"),"\n",include_str!("visual_feedback.js"),"\n",include_str!("visual_page.js"));
 const DATA_HASH:&str="USDhIKAsdPM2BqiBYNhJ+bP09xu9Hxi5F1ErISnlaJ8=";
@@ -15,12 +18,16 @@ const FIGURE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!
 const FIGURE_HASH:&str="IsM5wsZiekIGASVwOwEnSL6QghFaw/OeUwh4lztYBQs=";
 const ARGUMENT:&str=concat!(include_str!("visual_argument.js"),"\n",include_str!("visual_page.js"));
 const ARGUMENT_HASH:&str="02eielxJjZaQoSS0TGp+hajBWzjlHZQ6Jl2kNWOIeTc=";
-fn executable(kind:&str)->(&'static str,&'static str){match kind{"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
+fn executable(kind:&str)->(&'static str,&'static str){match kind{"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
 fn bounded_text(v:&Value,max:usize)->bool{v.as_str().is_some_and(|s|s.len()<=max&&!s.contains('\0'))}
 fn safe_number(v:&Value)->bool{v.as_f64().is_some_and(|x|x.is_finite()&&x.abs()<=9_007_199_254_740_991.0)}
 fn err(s:&str)->String{format!("E_INPUT: visual document: {s}")}
 fn validate(s:&Value)->Result<(&'static str,usize),String>{
  let obj=s.as_object().ok_or_else(||err("expected original records, relationships or an abstract art brief"))?;
+ if s["kind"]=="narrative-figure"{
+   if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||obj.contains_key("title")&&!bounded_text(&s["title"],180){return Err(err("bounded original prose only; supplied event bindings cannot be trusted"));}
+   return Ok(("narrative-figure",s["prose"].as_str().unwrap().len()/8+1));
+ }
  if s["kind"]=="apply-mark-sheet"||s["kind"]=="learned-mark-sheet"{
    let replay=s["kind"]=="apply-mark-sheet";let rows=s["rows"].as_array().filter(|a|if replay{(1..=16).contains(&a.len())}else{(5..=28).contains(&a.len())}).ok_or_else(||err("bounded original and new records required"))?;
    if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"rows"|"title")&&!(replay&&k=="expectedDigest"))||obj.contains_key("title")&&!bounded_text(&s["title"],180)||obj.contains_key("expectedDigest")&&!s["expectedDigest"].as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|c|c.is_ascii_hexdigit())){return Err(err("typed records and optional exact digest only"));}
@@ -86,10 +93,14 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool)->Result<Value,String>{
  if source_mem>6<<20||source_mem.saturating_mul(8).saturating_add(((script.len()+PAGE.len())*10)as u64)>memory{
   return Err("E_RESOURCE: visual source and closed document do not fit memory grant".into());}
  if kind=="abstract"&&!brief.to_ascii_lowercase().split(|c:char|!c.is_alphabetic()).any(|w|matches!(w,"abstract"|"nonfigurative"|"nonrepresentational")){return Err(err("only explicitly abstract original illustration is currently established"));}
- let input=json!({"brief":brief,"source":source});let serialized=serde_json::to_string(&input).map_err(|e|e.to_string())?;
+ let input=json!({"brief":brief,"source":source});
+ let parser_primitives=if kind=="narrative-figure"{(source["prose"].as_str().unwrap().len() as u64).saturating_mul(384)}else{0};
+ if parser_primitives>q["grant"]["primitiveWork"].as_u64().unwrap_or(1_000_000){return Ok(json!({"state":"suspended","blocker":{"kind":"primitive-grant","requestedPrimitiveWork":parser_primitives+((script.len()+PAGE.len()) as u64)*12},"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
+ let projected=if kind=="narrative-figure"{Some(json!({"brief":brief,"source":narrative::project(source,cancel)?}))}else{None};
+ let serialized=serde_json::to_string(projected.as_ref().unwrap_or(&input)).map_err(|e|e.to_string())?;
  if serialized.len()>196_608{return Err("E_RESOURCE: bounded inline visual source exceeded".into());}
  let escaped=script_data(&serialized);let bytes=(PAGE.len()+script.len()+escaped.len()+128)as u64;
- let work=(128+bytes.div_ceil(32)+(cells as u64)*4).saturating_add(source_work);let primitive=bytes.saturating_mul(12);
+ let work=(128+bytes.div_ceil(32)+(cells as u64)*4).saturating_add(source_work);let primitive=bytes.saturating_mul(12).saturating_add(parser_primitives);
  if work>q["grant"]["work"].as_u64().unwrap_or(20000)||primitive>q["grant"]["primitiveWork"].as_u64().unwrap_or(1_000_000){
   return Ok(json!({"state":"suspended","blocker":{"kind":"primitive-grant","requestedWorkspaceWork":work,"requestedPrimitiveWork":primitive},"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
  // Split trusted framing before appending untrusted data; recursively replacing
@@ -135,6 +146,13 @@ pub(crate) fn from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
    let t=table(data)?.ok_or_else(||err("please include an original table with a reference column; ? marks a new record"))?;
    let title=brief.split('"').nth(1).filter(|s|!s.trim().is_empty()&&s.len()<=180).unwrap_or("A notation from examples");
    let s=json!({"kind":"learned-mark-sheet","title":title,"rows":t["rows"]});validate(&s)?;return Ok(Some((brief.to_owned(),s)));
+  }
+ }
+ if let Some((lead,body))=stripped.split_once([':', '\n']){
+  let words=visual_words(lead);let b=body.trim();let mut it=words.iter().map(String::as_str);
+  let mut first=it.next();if first==Some("please"){first=it.next();}if matches!(first,Some("can"|"could"))&&it.next()==Some("you"){first=it.next();}
+  if lead.len()<=1024&&matches!(first,Some("create"|"draw"|"make"|"design"|"visualize"|"visualise"|"diagram"|"illustrate"))&&words.iter().any(|w|matches!(w.as_str(),"sequence"|"handoff"|"process"|"interaction"|"workflow"|"swimlane"))&&words.iter().any(|w|matches!(w.as_str(),"diagram"|"map"|"figure"|"chart"))&&!b.is_empty()&&!b.starts_with(['[','{']){
+    let title=lead.split('"').nth(1).filter(|s|!s.trim().is_empty()&&s.len()<=180).unwrap_or("Handoffs & decisions");let source=json!({"kind":"narrative-figure","title":title,"prose":b});validate(&source)?;return Ok(Some((lead.to_owned(),source)));
   }
  }
  let at=stripped.char_indices().find(|(_,c)|matches!(c,'['|'{'|'\n')).map(|(i,_)|i).unwrap_or(stripped.len());let brief=stripped[..at].trim().trim_end_matches(':').trim();

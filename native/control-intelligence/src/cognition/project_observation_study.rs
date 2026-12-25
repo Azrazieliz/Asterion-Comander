@@ -2,6 +2,7 @@
 //! separately acquired original. Derive and review a structural field mapping
 //! before running the program. Conflicting original observations are not code failures.
 use serde_json::{json,Value};use std::collections::{BTreeMap,BTreeSet};use std::sync::atomic::{AtomicBool,Ordering};
+#[path="project_intervention.rs"]pub(crate) mod intervention;
 type R<T>=Result<T,String>;fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn digest(domain:&str,v:&Value)->R<String>{asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())}
 fn obj<'a>(v:&'a Value,k:&str)->R<&'a Value>{v.get(k).filter(|x|x.is_object()).ok_or_else(||format!("E_TYPE: expected object {k}"))}
