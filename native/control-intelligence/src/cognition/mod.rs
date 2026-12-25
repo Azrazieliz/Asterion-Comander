@@ -31,6 +31,7 @@ use control_perception_core::vision_active_perception;
 use control_perception_core::vision_temporal;
 use control_perception_core::vision_raw_encoder;
 pub use control_perception_core::vision_metric;
+mod visual_temporal;
 pub mod context_reference;
 pub mod context_copy_edit;
 
@@ -113,6 +114,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.grounding.rank"{return vision_grounding::rank(request,cancel);}
     if op=="cognition.vision.embedded_scene_graph"{return vision::embedded_scene_graph(request,cancel);}
     if op=="cognition.vision.automatic_scene_hypotheses"{return vision::automatic_scene_query(request,cancel);}
+    if op.starts_with("cognition.vision.temporal."){return visual_temporal::execute_cancelable(request,cancel);}
     if op.starts_with("cognition.vision."){return vision::execute_cancelable(request,cancel);}
     if op=="cognition.language.expert_arbitration.rank"{return expert_arbitration_query::query(request,cancel);}
     if op=="cognition.language.neural_pair.rank"{return neural_pair_query::query(request,cancel);}

@@ -21,6 +21,7 @@ mod visual_scene_motion_dialogue;
 mod visual_interface_feedback;
 mod visual_output_dialogue;
 mod event_comparison;
+mod screen_scene;
 mod adaptation;
 mod context_model;
 mod calls;
@@ -922,6 +923,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             contextual_receipt(s,receipt);
         },
         "parse-native"|"parse"=>{
+            if s.pending.is_none()&&screen_scene::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::prepare_question_agenda(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_page_translation::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&operational_self_dialogue::begin(s)?{return Ok(());}

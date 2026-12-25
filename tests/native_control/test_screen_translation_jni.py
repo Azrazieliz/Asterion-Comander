@@ -25,9 +25,9 @@ class CaptureService {static final class Frame {long generation=42;}
     static ControlScreenContext.Session observationSession(Frame f){return f==frame?session:null;}
 }
 """)
-    files=[SRC/(name+".java") for name in ("ControlCognitiveTasks","AssistantMemorySearch","ProjectSourceIndex","ProjectSourceText","ControlTaskIdentity","ControlAttentionPolicy",
-        "ControlNativeCognition", "ControlCorpusAcquisition","ControlRepositoryAcquisition","ControlLanguageTrial","ControlProjectKnowledge","ControlCognitiveStore","ControlAffect","NativeControlKernel","ControlScreenTranslation",
-        "ControlDocumentAcquisition","ControlWorkEvidence","ControlRepositoryEvidence","ControlReviewedWorkflowLearning","ControlReviewedLocalWork")]
+    from cognitive_host_sources import presentation_sources
+    files=presentation_sources(tmp_path)+[SRC/"ElysiumInitiative.java",SRC/"ControlScreenTranslation.java",
+        SRC/"ControlScreenSearch.java",SRC/"ControlScreenTemporal.java",ROOT/"tests/native_control/ControlScreenTemporalHost.java",ROOT/"tests/native_control/ControlScreenTemporalJniTest.java",ROOT/"tests/native_control/ControlViewportHost.java"]
     files.extend([fixture,ROOT/"tests/native_control/ControlScreenTranslationJniTest.java"])
     compiled=subprocess.run([javac,"--release","17","-encoding","UTF-8","-cp",jar,"-d",str(tmp_path),*map(str,files)],
                    capture_output=True,text=True,timeout=60)
@@ -36,4 +36,9 @@ class CaptureService {static final class Frame {long generation=42;}
                            "-cp",str(tmp_path)+os.pathsep+jar,"com.asterion.control.ControlScreenTranslationJniTest"],
                           capture_output=True,text=True,timeout=120)
     assert result.returncode==0,result.stderr
+    print(result.stdout)
     assert "Actual native screen text translation and revocation boundary passed" in result.stdout
+    for main, marker in (("ControlScreenTemporalHost","Temporal host contract passed"),("ControlScreenTemporalJniTest","Actual native temporal bridge passed")):
+        temporal=subprocess.run([java,"--enable-native-access=ALL-UNNAMED","-Djava.library.path="+str(library.resolve().parent),"-cp",str(tmp_path)+os.pathsep+jar,"com.asterion.control."+main],capture_output=True,text=True,timeout=120)
+        assert temporal.returncode==0,temporal.stderr
+        assert marker in temporal.stdout

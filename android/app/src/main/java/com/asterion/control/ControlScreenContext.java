@@ -60,14 +60,29 @@ final class ControlScreenContext {
      * needn't change brightness, and motion needn't change a tile's mean. */
     private static final class Sample {
         final long elapsed,wall;
-        final int nativeWidth,nativeHeight,width,height,columns,rows;
+        final int nativeWidth,nativeHeight,width,height,columns,rows,encodedWidth,encodedHeight;
         final String digest;
         final double[] red=new double[TILES],green=new double[TILES],blue=new double[TILES];
         final double[] horizontal=new double[TILES],vertical=new double[TILES];
         final double meanR,meanG,meanB;
         final boolean nearBlack;
 
+        // Same encoded raster, new clock. Copy only aggregate statistics;
+        // retaining the previous sample itself would create an unbounded chain.
+        Sample(Sample prior,CaptureService.Frame frame){
+            encodedWidth=frame.width;encodedHeight=frame.height;
+            elapsed=frame.capturedElapsedMs;wall=frame.capturedAtMs;digest=prior.digest;
+            nativeWidth=prior.nativeWidth;nativeHeight=prior.nativeHeight;
+            width=prior.width;height=prior.height;columns=prior.columns;rows=prior.rows;
+            meanR=prior.meanR;meanG=prior.meanG;meanB=prior.meanB;nearBlack=prior.nearBlack;
+            System.arraycopy(prior.red,0,red,0,TILES);
+            System.arraycopy(prior.green,0,green,0,TILES);
+            System.arraycopy(prior.blue,0,blue,0,TILES);
+            System.arraycopy(prior.horizontal,0,horizontal,0,TILES);
+            System.arraycopy(prior.vertical,0,vertical,0,TILES);
+        }
         Sample(Bitmap image,CaptureService.Frame frame,String digest,boolean sparse){
+            encodedWidth=frame.width;encodedHeight=frame.height;
             elapsed=frame.capturedElapsedMs;wall=frame.capturedAtMs;this.digest=digest;
             nativeWidth=frame.nativeWidth;nativeHeight=frame.nativeHeight;
             width=image.getWidth();height=image.getHeight();
@@ -239,8 +254,10 @@ final class ControlScreenContext {
         // across a delivery gap, even if the sharing generation is unchanged.
         if(prior!=null&&(frame.capturedElapsedMs<prior.elapsed||frame.capturedElapsedMs-prior.elapsed>=FRESH_MS))
             prior=null;
-        boolean repeat=prior!=null&&frame.capturedElapsedMs==prior.elapsed&&digest.equals(prior.digest);
-        Sample sample=repeat?prior:decode(frame,digest);
+        boolean identical=prior!=null&&digest.equals(prior.digest)&&prior.encodedWidth==frame.width&&
+            prior.encodedHeight==frame.height&&prior.nativeWidth==frame.nativeWidth&&prior.nativeHeight==frame.nativeHeight;
+        boolean repeat=identical&&frame.capturedElapsedMs==prior.elapsed;
+        Sample sample=repeat?prior:identical?new Sample(prior,frame):decode(frame,digest);
         if(CaptureService.observationSession(frame)!=session)return unavailable();
 
         ControlAccessibilityService access=ControlAccessibilityService.active;
@@ -251,7 +268,7 @@ final class ControlScreenContext {
             result.put("text_regions",page.remove("regions")).put("accessibility",page);
         boolean comparable=sample.comparable(prior);
         JSONObject measured=new JSONObject().put("available",true).put("same_observation",repeat).put("sha256",digest)
-            .put("captured_at_ms",sample.wall).put("generation",frame.generation)
+            .put("captured_at_ms",sample.wall).put("elapsed_ms",sample.elapsed).put("generation",frame.generation)
             .put("frame_width",frame.width).put("frame_height",frame.height)
             .put("native_width",sample.nativeWidth).put("native_height",sample.nativeHeight)
             .put("sample_width",sample.width).put("sample_height",sample.height)

@@ -171,7 +171,7 @@ def screen_runner(tmp_path_factory):
 @pytest.mark.parametrize("case", [
     "no_grant", "expired", "revoke_during_read", "revoke_repeat", "stale_during_read",
     "revoke_accessibility", "foreground_switch", "private_subtree", "equal_luminance",
-    "local_change", "no_redecode", "masked_frame", "motion", "opt_in", "cadence",
+    "local_change", "new_clock_same_raster", "no_redecode", "masked_frame", "motion", "opt_in", "cadence",
     "expired_notice", "new_grant", "replace_during_read", "concurrent_stop",
     "restricted_fields", "unfocused", "system_ui", "bounded_labels", "queued_revoke",
     "timed_out", "tree_revocation", "wide_tree", "main_caller",

@@ -598,7 +598,78 @@ public final class ControlAccessibilityService extends AccessibilityService {
   }
   @Override public void onInterrupt() { }
   @Override public void onDestroy() { if(active == this) active = null; super.onDestroy(); }
-  public boolean action(JSONObject a) {
+  public boolean action(JSONObject a) {return action(a,null);}
+
+  /** Local owner selection, held in memory only. There is deliberately no
+   * wire format that can supply this authority through /input. */
+  final class ForwardSearch {
+    private final ControlScreenSearch.Scope scope;
+    private final ControlScreenTranslation.Pin pin;
+    private final JSONObject identity;
+    private final String pairingToken;
+    private ForwardSearch(ControlScreenSearch.Scope scope,ControlScreenTranslation.Pin pin)throws Exception{
+      this.scope=scope;this.pin=pin;
+      pairingToken=getSharedPreferences("agent",MODE_PRIVATE).getString("token","");
+      identity=foregroundTargetIdentity(scope.pkg());
+      if(identity==null||!pin.current()||pin.access()!=ControlAccessibilityService.this||
+          pin.generation()!=scope.generation()||!inputAllowed())throw new SecurityException();
+    }
+    private boolean inputAllowed(){
+      android.content.SharedPreferences prefs=getSharedPreferences("agent",MODE_PRIVATE);
+      return active==ControlAccessibilityService.this&&AgentService.running&&
+          prefs.getBoolean(AgentService.PREF_REMOTE_ENABLED,false)&&pairingToken.length()>32&&
+          pairingToken.equals(prefs.getString("token",""))&&ControlSecurityPolicy.canRemote(ControlAccessibilityService.this,"POST","/input");
+    }
+    boolean advance(ControlScreenSearch.Sample before,java.util.function.BooleanSupplier stop){
+      if(!inputAllowed()||stop.getAsBoolean())return false;
+      return action(new JSONObject(),()->{
+        if(stop.getAsBoolean()||!inputAllowed()||!pin.current())return false;
+        CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
+        if(frame==null||frame.generation!=scope.generation()||frame.capturedElapsedMs<before.elapsed()||
+            android.os.SystemClock.elapsedRealtime()-before.elapsed()>ControlScreenContext.FRESH_MS)return false;
+        JSONObject fresh=visibleScreen(frame);
+        if(fresh==null||fresh.getBoolean("truncated")||fresh.getInt("window_id")!=scope.window()||
+            !scope.pkg().equals(fresh.opt("foreground_package"))||!before.rows().equals(fresh.getJSONArray("regions").toString()))return false;
+        AccessibilityNodeInfo root=getRootInActiveWindow();
+        if(!targetWindow(root,scope.pkg(),scope.window()))return false;
+        java.util.ArrayList<AccessibilityNodeInfo> options=new java.util.ArrayList<>();
+        if(!collectScrollable(root,scope,0,new int[]{250},options)||options.size()!=1)return false;
+        AccessibilityNodeInfo target=options.get(0);
+        JSONObject installed=foregroundTargetIdentity(scope.pkg());
+        if(installed==null||!TargetedInputPolicy.identity(scope.pkg(),identity.getString("signer"),
+            identity.getLong("version_code"),identity.getLong("update_ms"),installed.getString("package"),
+            installed.getString("signer"),installed.getLong("version_code"),installed.getLong("update_ms")))return false;
+        if(!target.refresh()||!samePublicNode(target,scope)||!scrollable(target)||
+            !targetWindow(getRootInActiveWindow(),scope.pkg(),scope.window())||!pin.current()||
+            !inputAllowed()||stop.getAsBoolean())return false;
+        return target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId());
+      });
+    }
+  }
+  ForwardSearch forwardSearch(ControlScreenSearch.Scope scope,ControlScreenTranslation.Pin pin)throws Exception{
+    return new ForwardSearch(scope,pin);
+  }
+  private static boolean samePublicNode(AccessibilityNodeInfo n,ControlScreenSearch.Scope scope){
+    return n!=null&&n.getWindowId()==scope.window()&&n.getPackageName()!=null&&scope.pkg().contentEquals(n.getPackageName())&&
+        n.isVisibleToUser()&&!n.isEditable()&&!n.isPassword()&&n.getInputType()==0&&
+        (Build.VERSION.SDK_INT<34||!n.isAccessibilityDataSensitive());
+  }
+  private static boolean scrollable(AccessibilityNodeInfo n){
+    return n.isEnabled()&&n.isScrollable()&&n.getRangeInfo()==null&&
+        n.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN);
+  }
+  private static boolean collectScrollable(AccessibilityNodeInfo n,ControlScreenSearch.Scope scope,int depth,
+                                           int[] left,List<AccessibilityNodeInfo> found){
+    if(depth>12||--left[0]<0||n==null)return false;
+    if(!samePublicNode(n,scope))return true;
+    if(scrollable(n))found.add(n);
+    if(found.size()>1)return false;
+    for(int i=0;i<n.getChildCount();i++)
+      if(!collectScrollable(n.getChild(i),scope,depth+1,left,found))return false;
+    return true;
+  }
+  private interface LocalInput {boolean perform()throws Exception;}
+  private boolean action(JSONObject a,LocalInput local) {
     final String cmd = a.optString("action", "");
     if(Looper.myLooper()==Looper.getMainLooper())
       throw new IllegalStateException("Remote input must run off the accessibility main thread");
@@ -613,6 +684,10 @@ public final class ControlAccessibilityService extends AccessibilityService {
         ticket.complete(false);return;
       }
       try {
+      if(local!=null){
+        try{ticket.complete(local.perform());}catch(Exception uncertain){ticket.uncertain();}
+        return;
+      }
       switch(cmd) {
         case "back": ticket.complete(performGlobalAction(GLOBAL_ACTION_BACK)); return;
         case "home": ticket.complete(performGlobalAction(GLOBAL_ACTION_HOME)); return;

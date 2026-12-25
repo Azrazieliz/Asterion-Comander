@@ -35,6 +35,36 @@ final class ControlScreenTranslationJniTest {
             followup.getJSONObject("reviewedEvidence").getInt("sourcesIntegrated")==1&&
             !followup.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),
             "The exact selected screen claim did not support native conversational follow-up explanation");
+        receipt.getJSONObject("pixels").put("native_width",900).put("native_height",600)
+            .put("temporal_comparison_available",true).put("changed_regions",new JSONArray()
+            .put(new JSONObject().put("native_bounds",new JSONArray("[675,450,787,525]"))));
+        receipt.getJSONObject("accessibility").put("coordinate_space","accessibility_screen").put("truncated",false);
+        JSONArray nodes=new JSONArray();
+        for(Object[] item:new Object[][]{{"Résumé Δ","[12,210,210,270]",false},{"Inspect","[242,211,362,260]",true},
+                {"Inspect","[242,50,360,104]",true},{"軌道","[240,340,380,391]",false}}){
+            nodes.put(new JSONObject().put("text",item[0]).put("bounds",new JSONArray((String)item[1]))
+                .put("clickable",item[2]).put("id","private-resource"));
+        }
+        receipt.put("text_regions",nodes);
+        var layout=ControlScreenTranslation.layout(receipt,pin);
+        require(layout!=null&&!layout.text().contains("private-resource"),"Scene leaked device identifiers");
+        var spatial=new ControlScreenTranslation.Dialogue(layout,pin);
+        JSONObject duplicate=spatial.ask("Where is Inspect?",()->false,conversational);
+        require(duplicate.getJSONObject("answers").getJSONObject("layout").getJSONArray("matches").length()==2,
+            "Duplicate controls collapsed");
+        JSONObject specific=spatial.ask("Which button is right of Résumé Δ?",()->false,conversational);
+        require(specific.getJSONObject("answers").getJSONObject("layout").getJSONArray("matches").getJSONObject(0).getInt("index")==1,
+            "Wrong row correspondence");
+        JSONObject below=spatial.ask("What is below it?",()->false,conversational);
+        require(below.getString("answer").contains("軌道")&&!below.getJSONObject("grounding").getBoolean("worldEffectsExecuted"),
+            "Missing root-bound reference or unauthorized action");
+        require(ControlCognitivePresentation.interaction(below).text().contains("軌道"),"Layout evidence did not reach user presentation");
+        JSONObject change=spatial.ask("What changed?",()->false,conversational);
+        require(change.getString("answer").contains("lower right")&&
+            !change.getJSONObject("answers").getJSONObject("layout").getBoolean("pixelAlignmentVerified"),"Inferred false pixel alignment");
+        spatial.retire();
+        require(!spatial.hasContext(),"Layout outlived grant");
+        ControlViewportHost.verify(pin,conversational);
         boolean bounded=false;
         try{ControlScreenTranslation.ask(regions.get(0),"What does Nexus use?",pin,()->false,(request,stop)->{
             require("What does Nexus use?".equals(request.opt("text"))&&

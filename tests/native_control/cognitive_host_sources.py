@@ -15,6 +15,7 @@ def task_sources():
         "ControlAttentionPolicy", "ControlCognitiveTasks","AssistantMemorySearch","ProjectSourceIndex","ProjectSourceText","ControlTaskIdentity", "ControlNativeCognition", "ControlCorpusAcquisition","ControlRepositoryAcquisition","ControlRepositoryFocus","NativeControlKernel","ControlLanguageTrial","ControlProjectKnowledge",
         "ControlCognitiveStore", "ControlAffect", "ControlDocumentAcquisition", "ControlWorkEvidence",
         "ControlRepositoryEvidence", "ControlReviewedLocalWork", "ControlReviewedWorkflowLearning", "SourceStructureLookup", "DocumentLookup", "DocumentEvidence",
+        "ControlSourceCompetence", "ControlSourceSuccession", "ControlSourceQuestions",
     )]
 
 
@@ -36,7 +37,7 @@ def presentation_sources(directory):
             }""",
     }
     sources = task_sources() + [SRC / f"{name}.java" for name in (
-        "AssistantStructured","AssistantResearchPlan", "AssistantCapabilities", "ControlCognitiveResult", "ControlCognitivePresentation", "ControlHybridFindings", "ControlReviewedContinuation",
+        "AssistantStructured","AssistantResearchPlan", "AssistantCapabilities", "ControlCognitiveResult", "ControlCognitivePresentation", "ControlHybridFindings", "ControlHybridDrafts", "ControlReviewedContinuation",
     )]
     for name, body in stubs.items():
         path = directory / "host-input" / name

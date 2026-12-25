@@ -446,7 +446,7 @@ int shown=0;
                 message+=" Progress is saved in Native work.";
             if(established!=null)message+="\n"+established;
         }else if(INTERACTION.equals(result.opt("schema"))&&"answered".equals(result.opt("state"))&&"done".equals(result.opt("phase"))&&
-                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis","source-chart-estimate","attributed-event-comparison","visual-trajectory-comparison","visual-scene-hypotheses-presented","visual-interface-feedback","visual-table-structure-answered","visual-context-evidence-answered").contains(status)){
+                answers!=null&&java.util.Set.of("source-social-act-answered","visual-topology-hypothesis","source-chart-estimate","attributed-event-comparison","visual-trajectory-comparison","visual-scene-hypotheses-presented","visual-interface-feedback","visual-table-structure-answered","visual-context-evidence-answered","visual-page-translation-completed-pass","screen-layout-reading").contains(status)){
             JSONObject meaning=result.optJSONObject("meaning"),grounding=result.optJSONObject("grounding");
             boolean noEffects=meaning!=null&&grounding!=null&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.FALSE.equals(answers.opt("externalEffectsAuthorized"));
             boolean verified=false;
@@ -466,6 +466,17 @@ int shown=0;
                     if(row==null||!Boolean.TRUE.equals(row.opt("semanticTransfer")))all=false;else verified&="translated".equals(row.opt("status"))&&!row.optString("translation").isBlank()&&Boolean.TRUE.equals(line.opt("fullyAdmitted"));
                 }
                 verified&=Boolean.valueOf(all).equals(answers.opt("fullPageTranslationEstablished"));
+            }else if(noEffects&&historyOff&&"screen-layout-reading".equals(status)){
+                JSONObject layout=answers.optJSONObject("layout"),evidence=result.optJSONObject("reviewedEvidence");
+                JSONArray receipts=evidence==null?null:evidence.optJSONArray("sourceReceipts");
+                JSONObject sample=receipts==null||receipts.length()!=1?null:receipts.optJSONObject(0);
+                verified=layout!=null&&sample!=null&&"screen-layout-query".equals(meaning.opt("act"))&&
+                    "transient-screen-layout".equals(sample.opt("kind"))&&
+                    ("reviewed-screen:"+sample.optString("sourceSha256")).equals(layout.opt("sourceRoot"))&&
+                    layout.optString("sourceRoot").equals(sample.opt("sourceRoot"))&&
+                    layout.optString("sourceRoot").equals(meaning.opt("sourceRoot"))&&
+                    layout.optString("operation").equals(meaning.opt("operation"))&&
+                    layout.optJSONArray("matches")!=null&&Boolean.FALSE.equals(layout.opt("pixelAlignmentVerified"));
             }else if(noEffects&&"visual-topology-hypothesis".equals(status)){
                 JSONObject graph=answers.optJSONObject("visualTopology");
                 verified=graph!=null&&"source-visual-topology-query".equals(meaning.opt("act"))&&

@@ -19,6 +19,11 @@ final class RemoteInputTicket {
         if(state!=RUNNING)return;
         accepted=value;state=COMPLETE;finished.countDown();
     }
+    synchronized void uncertain(){
+        // Leave RUNNING so the waiter cannot interpret a transport exception
+        // during a possible dispatch as permission to try again.
+        if(state==RUNNING)finished.countDown();
+    }
     synchronized void rejectBeforeDispatch(){
         if(state==QUEUED){state=CANCELLED;finished.countDown();}
     }

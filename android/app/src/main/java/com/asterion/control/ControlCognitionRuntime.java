@@ -318,6 +318,7 @@ public final class ControlCognitionRuntime {
     }
     private static void requireDurableOperation(String operation){
         if(SCREEN_SAMPLE.equals(operation))throw new SecurityException("screen_sample_requires_transient_owner_interaction");
+        if("cognition.vision.temporal.observe".equals(operation)||"cognition.vision.temporal.revalidate".equals(operation))throw new SecurityException("visual_temporal_requires_transient_owner_interaction");
     }
     private static boolean pure(String operation){
         return operation.startsWith("cognition.")||operation.startsWith("reasoning.")||operation.equals("foundation.inspect")||operation.equals("foundation.program.execute")||operation.equals("foundation.evaluate")||
@@ -2200,6 +2201,14 @@ public final class ControlCognitionRuntime {
         ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,revision,context.optJSONArray("reviewedProjectClaimPins"),false),context.optJSONArray("reviewedProjectClaimPins"),project,revision,modelId,resultDigest,modelDigest);
         return true;
     }
+    // Transient screen observations never enter a durable task or grant actions.
+    JSONObject screenTemporalJob(JSONObject request,java.util.function.BooleanSupplier stopped)throws Exception{
+        if(request==null||stopped==null||!"cognition.vision.temporal.observe".equals(request.optString("operation")))throw new SecurityException("screen_temporal");
+        if(stopped.getAsBoolean()||Thread.currentThread().isInterrupted())throw new InterruptedException("screen_temporal_retired");
+        JSONObject result=cognitiveQuantum(request);
+        if(stopped.getAsBoolean()||Thread.currentThread().isInterrupted())throw new InterruptedException("screen_temporal_retired");
+        return result;
+    }
     // Text jobs have no selected conversation or action grant. Use the same
     // local calculation and resource admission, without calling the host's
     // action resolver, looking up personal memory or retaining the prompt.
@@ -2216,7 +2225,8 @@ public final class ControlCognitionRuntime {
         JSONArray reviewed=original.optJSONArray("reviewedSources");
         JSONObject source=reviewed==null||reviewed.length()!=1?null:reviewed.optJSONObject(0);
         if(source==null||!"Control".equals(original.opt("project"))||!original.optString("conversation_id").startsWith("screen-dialogue:")||
-            !"document".equals(source.opt("kind"))||!source.optString("sourceRoot").matches("reviewed-screen:[0-9a-f]{64}")||
+            !("document".equals(source.opt("kind"))||"transient-screen-layout".equals(source.opt("kind")))||
+            !source.optString("sourceRoot").matches("reviewed-screen:[0-9a-f]{64}")||
             !source.optString("sourceRoot").equals("reviewed-screen:"+source.optString("sourceSha256"))||
             !source.optString("sourceRevision").equals(source.optString("sourceSha256"))||
             !ControlNativeCognition.validScreenDialogueContext(context,source.optString("sourceRoot")))

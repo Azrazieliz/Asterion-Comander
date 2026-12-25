@@ -125,6 +125,10 @@ impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
     pub(super) fn roots(&self)->impl Iterator<Item=&str>{self.sources.iter().map(|s|s.source_root.as_str())}
     pub(super) fn original_visual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|matches!(s.kind.as_str(),"local-image-measurement"|"local-video-measurement"|"local-preview-temporal-measurement")).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
+    pub(super) fn screen_sample(&self)->Option<(&str,&str)>{
+        let [source]=self.sources.as_slice() else{return None;};
+        (source.kind==screen_scene::KIND).then_some((&source.source_root,&source.text))
+    }
     pub(super) fn original_image_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|s.kind=="local-image-measurement").map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     pub(super) fn local_work_roots(&self)->impl Iterator<Item=&str>{self.sources.iter().filter(|s|s.kind=="reviewed-local-work-result").map(|s|s.source_root.as_str())}
     /// Ground an engineering argument only in an exact, currently admitted
@@ -217,6 +221,13 @@ impl Evidence{
                 ||source.source_revision.is_empty()||source.kind.is_empty()||source.text.trim().is_empty()
                 ||source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
                 return Err("E_EVIDENCE: exact distinct reviewed source bytes required".into());
+            }
+            if source.kind==screen_scene::KIND && (sources.len()!=1 ||
+                source.source_root!=format!("reviewed-screen:{}",source.source_sha256) ||
+                source.source_revision!=source.source_sha256 || !source.facts.is_empty() ||
+                !source.rules.is_empty() || source.browser_header.is_some() || source.label.is_some() ||
+                source.language.is_some() || source.text.len()>262144) {
+                return Err("E_EVIDENCE: transient screen scope required".into());
             }
             source.browser_provenance()?;source.transition()?;source.local_work_result()?;source.relative_scene_provenance()?;
             if source.kind=="retained-conditional-document"{
@@ -474,7 +485,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed source integration".into());}
     let source=&s.evidence.sources[s.evidence.cursor];
     let (root,revision,sha,kind)=(source.source_root.clone(),source.source_revision.clone(),source.source_sha256.clone(),source.kind.clone());
-    if kind=="retained-conditional-document"||kind=="reviewed-transition-work"||!source.facts.is_empty()||!source.rules.is_empty(){
+    if kind==screen_scene::KIND || kind=="retained-conditional-document"||kind=="reviewed-transition-work"||!source.facts.is_empty()||!source.rules.is_empty(){
         let facts=source.facts.clone();let rules=source.rules.clone();let (nf,nr)=(facts.len(),rules.len());
         let unresolved=source.unresolved_spans;
         integrate(s,facts,rules)?;
