@@ -8,7 +8,7 @@ use super::engineering::resident_bytes;
 #[path="vision_recording_stream.rs"] mod compact;
 #[path="vision_raster_transform.rs"] mod raster_transform;
 use raster_transform::{Transform,Correspondence};
-pub(super) fn stream_compact(q:&Value,c:&AtomicBool)->Result<Value,String>{compact::analyze(q,c)}
+pub fn stream_compact(q:&Value,c:&AtomicBool)->Result<Value,String>{compact::analyze(q,c)}
 fn check(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: native temporal visual reasoning".into())}else{Ok(())}}
 struct Frame{hash:String,w:usize,h:usize,rgb:Vec<[f64;3]>,lum:Vec<f64>,grad:Vec<[f64;2]>}
 fn read(v:&Value,c:&AtomicBool)->Result<Frame,String>{
@@ -85,7 +85,7 @@ fn local_tracks(a:&Frame,b:&Frame,matches:&[Patch],global:&Transform,c:&AtomicBo
  }
  Ok(out)
 }
-pub(super) fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);if resident_bytes(q)?.saturating_mul(2)>memory{return Err("E_RESOURCE: original temporal raster extent".into());}
  let rows=q["frames"].as_array().filter(|v|v.len()>=2&&v.len()<=8).ok_or("E_VISUAL_INPUT: two to eight explicitly ordered original frames")?;let radius=q["grant"]["patchSearchRadius"].as_u64().unwrap_or(12).clamp(3,18)as i32;let max=q["grant"]["patchComparisons"].as_u64().unwrap_or(600000).clamp(1000,3_000_000);let mut work=0u64;
  let frames=rows.iter().map(|v|read(v,c)).collect::<Result<Vec<_>,_>>()?;if frames.windows(2).any(|p|p[0].w!=p[1].w||p[0].h!=p[1].h){return Err("E_VISUAL_INPUT: common normalized frame extent required".into());}
@@ -107,7 +107,7 @@ pub(super) fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
 /// consecutive source frames, overlapping the previous boundary by exactly one
 /// original raster. Checkpoint evidence is self-consistency-pinned; authority
 /// and provenance of a submitted recording remain the host's responsibility.
-pub(super) fn stream(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn stream(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let root=q["recordingSourceRoot"].as_str().filter(|v|!v.is_empty()&&v.len()<=1024).ok_or("E_VISUAL_INPUT: recording source identity")?;
  let declared=q["declaredOriginalFrameCount"].as_u64();if declared.is_some_and(|x|x<2){return Err("E_VISUAL_INPUT: declared original frame extent".into())}let final_segment=q["endOfDecodedRecording"]==true;
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);

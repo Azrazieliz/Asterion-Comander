@@ -21,10 +21,34 @@ const RUNTIME:&str=r#"
         case "min":case "max":if(a.length==0)throw new IllegalArgumentException("native empty reduction");result=a[0];for(int i=1;i<a.length;i++)result=op.equals("min")?Math.min(result,a[i]):Math.max(result,a[i]);break;
         default:if(a.length==0)throw new IllegalArgumentException("native unary operand");double x=a[0];result=switch(op){case "neg"->-x;case "abs"->Math.abs(x);case "sqrt"->StrictMath.sqrt(x);case "sin"->StrictMath.sin(x);case "cos"->StrictMath.cos(x);case "exp"->StrictMath.exp(x);case "log"->StrictMath.log(x);case "acos"->{if(a.length!=1)throw new IllegalArgumentException("native acos arity");yield StrictMath.acos(x);}case "floor"->Math.floor(x);case "ceil"->Math.ceil(x);default->throw new IllegalArgumentException("native binary64 operator");};
         }if(!Double.isFinite(result))throw new ArithmeticException("native nonfinite result");return result;}
-    static java.math.BigDecimal exactReal(Object value){if(integral(value))return java.math.BigDecimal.valueOf(integer(value));return new java.math.BigDecimal(real(value));}
-    static int orderedCompare(Object a,Object b,boolean exact){if(exact)return exactReal(a).compareTo(exactReal(b));if(integral(a)&&integral(b))return Long.compare(integer(a),integer(b));if(floating(a)&&floating(b)){double x=real(a),y=real(b);return x<y?-1:x>y?1:0;}throw new IllegalArgumentException("native default comparison requires same numeric type");}
-    static Object get(Object value,String path){if(path.isEmpty())return value;if(!path.startsWith("/"))throw new IllegalArgumentException("native path");Object current=value;for(String encoded:path.substring(1).split("/",-1)){String key=encoded.replace("~1","/").replace("~0","~");
-        if(current instanceof Map<?,?> m&&m.containsKey(key))current=m.get(key);else if(current instanceof List<?> rows&&key.matches("0|[1-9][0-9]*"))current=rows.get(Integer.parseInt(key));else throw new IllegalArgumentException("native missing path "+path);}return current;}
+    record RepresentedReal(java.math.BigInteger n,java.math.BigInteger d){}
+    static RepresentedReal exactReal(Object value){
+        if(integral(value))return new RepresentedReal(java.math.BigInteger.valueOf(integer(value)),java.math.BigInteger.ONE);
+        if(floating(value)){java.math.BigDecimal v=new java.math.BigDecimal(real(value));java.math.BigInteger n=v.unscaledValue();int scale=v.scale();return scale<0?new RepresentedReal(n.multiply(java.math.BigInteger.TEN.pow(-scale)),java.math.BigInteger.ONE):new RepresentedReal(n,java.math.BigInteger.TEN.pow(scale));}
+        if(value instanceof Map<?,?> m&&m.size()==2&&m.containsKey("numerator")&&m.containsKey("denominator")){
+            java.math.BigInteger n=java.math.BigInteger.valueOf(integer(m.get("numerator"))),d=java.math.BigInteger.valueOf(integer(m.get("denominator")));
+            if(d.signum()<=0||!n.abs().gcd(d).equals(java.math.BigInteger.ONE))throw new IllegalArgumentException("native reduced rational");
+            return new RepresentedReal(n,d);
+        }
+        throw new IllegalArgumentException("native finite represented-real operand");
+    }
+    static int exactOrder(RepresentedReal a,RepresentedReal b){return a.n().multiply(b.d()).compareTo(b.n().multiply(a.d()));}
+    static int orderedCompare(Object a,Object b,boolean exact){if(exact||(a instanceof Map<?,?> x&&b instanceof Map<?,?> y&&x.containsKey("numerator")&&y.containsKey("numerator")))return exactOrder(exactReal(a),exactReal(b));if(integral(a)&&integral(b))return Long.compare(integer(a),integer(b));if(floating(a)&&floating(b)){double x=real(a),y=real(b);return x<y?-1:x>y?1:0;}throw new IllegalArgumentException("native default comparison requires same numeric type");}
+    static Object get(Object value,Object rawPath){return get(value,rawPath,null);}
+    static Object get(Object value,Object rawPath,java.util.function.Supplier<Object> fallback){
+        if(!(rawPath instanceof String path)||( !path.isEmpty()&&!path.startsWith("/")))throw new IllegalArgumentException("native JSON pointer");if(path.isEmpty())return value;
+        Object current=value;for(String encoded:path.substring(1).split("/",-1)){String key=encoded.replace("~1","/").replace("~0","~");boolean found=false;
+            if(current instanceof Map<?,?> m&&m.containsKey(key)){current=m.get(key);found=true;}
+            else if(current instanceof List<?> rows&&key.matches("0|[1-9][0-9]*")){try{long index=Long.parseLong(key);if(index>=0&&index<rows.size()){current=rows.get((int)index);found=true;}}catch(NumberFormatException ignored){}}
+            if(!found){if(fallback!=null)return fallback.get();throw new IllegalArgumentException("native missing path "+path);}
+        }return current;
+    }
+    static int unicodeKeyCompare(String a,String b){int i=0,j=0;while(i<a.length()&&j<b.length()){int x=a.codePointAt(i),y=b.codePointAt(j);if(x!=y)return Integer.compare(x,y);i+=Character.charCount(x);j+=Character.charCount(y);}return i==a.length()?(j==b.length()?0:-1):1;}
+    static List<Object> keys(Object value){if(!(value instanceof Map<?,?> m))throw new IllegalArgumentException("native record keys");ArrayList<String> ordered=new ArrayList<>();for(Object k:m.keySet()){if(!(k instanceof String name))throw new IllegalArgumentException("native record key");ordered.add(name);}ordered.sort(SourceProgramKeyOrder::compare);return new ArrayList<Object>(ordered);}
+    static final class SourceProgramKeyOrder {static int compare(String a,String b){return unicodeKeyCompare(a,b);}}
+    static List<Object> entries(Object value){ArrayList<Object> out=new ArrayList<>();for(Object k:keys(value))out.add(arr(k,at(value,k)));return out;}
+    static Object object(Object value){LinkedHashMap<String,Object> out=new LinkedHashMap<>();for(Object item:list(value)){List<?> pair=list(item);if(pair.size()!=2||!(pair.get(0) instanceof String key))throw new IllegalArgumentException("native computed object entry");if(out.containsKey(key))throw new IllegalArgumentException("native duplicate computed key");out.put(key,pair.get(1));}return out;}
+    static Object merge(boolean replace,Object... values){LinkedHashMap<String,Object> out=new LinkedHashMap<>();for(Object value:values){if(!(value instanceof Map<?,?> m))throw new IllegalArgumentException("native merge operand");for(var e:m.entrySet()){if(!(e.getKey() instanceof String key))throw new IllegalArgumentException("native merge key");if(!replace&&out.containsKey(key)&&!equal(out.get(key),e.getValue()))throw new IllegalArgumentException("native merge conflict");out.put(key,e.getValue());}}return out;}
     static Object at(Object value,Object key){if(value instanceof List<?> rows)return rows.get(Math.toIntExact(integer(key)));if(value instanceof Map<?,?> m&&m.containsKey(key))return m.get(key);throw new IllegalArgumentException("native index");}
     static long length(Object value){if(value instanceof List<?> rows)return rows.size();if(value instanceof Map<?,?> m)return m.size();if(value instanceof String s)return s.codePointCount(0,s.length());throw new IllegalArgumentException("native extent");}
     static boolean equal(Object a,Object b){if(a instanceof Number||b instanceof Number){if(integral(a)&&integral(b))return integer(a)==integer(b);if(floating(a)&&floating(b))return real(a)==real(b);return false;}if(a instanceof List<?> x&&b instanceof List<?> y){if(x.size()!=y.size())return false;for(int i=0;i<x.size();i++)if(!equal(x.get(i),y.get(i)))return false;return true;}if(a instanceof Map<?,?> x&&b instanceof Map<?,?> y){if(!x.keySet().equals(y.keySet()))return false;for(Object k:x.keySet())if(!equal(x.get(k),y.get(k)))return false;return true;}return Objects.equals(a,b);}
@@ -35,8 +59,8 @@ const RUNTIME:&str=r#"
     static List<Object> filter(Object values,Item predicate){ArrayList<Object> result=new ArrayList<>();long i=0;for(Object value:list(values)){active();if(truth(predicate.apply(value,i++)))result.add(value);}return result;}
     static List<Object> range(Object start,Object end){long a=integer(start),b=integer(end);if(a>b)throw new IllegalArgumentException("native range");ArrayList<Object> result=new ArrayList<>();for(long n=a;n<b;n++){active();result.add(n);}return result;}
     static Object concat(Object... values){boolean strings=true;for(Object v:values)strings&=v instanceof String;if(strings){StringBuilder s=new StringBuilder();for(Object v:values)s.append((String)v);return s.toString();}ArrayList<Object> a=new ArrayList<>();for(Object v:values)a.addAll(list(v));return a;}
-    static List<Object> sort(Object values,Item key,boolean unique){record Row(Object value,Object key,long ordinal){}ArrayList<Row> rows=new ArrayList<>();long i=0;for(Object value:list(values)){active();rows.add(new Row(value,key.apply(value,i),i++));}
-        rows.sort((a,b)->{int c=Long.compare(integer(a.key()),integer(b.key()));return c==0?Long.compare(a.ordinal(),b.ordinal()):c;});ArrayList<Object> out=new ArrayList<>();Object last=null;boolean started=false;for(Row row:rows){if(!unique||!started||!equal(last,row.key())){out.add(row.value());last=row.key();started=true;}}return out;}
+    static List<Object> sort(Object values,Item key,boolean unique){record Row(Object value,RepresentedReal key,long ordinal){}ArrayList<Row> rows=new ArrayList<>();long i=0;for(Object value:list(values)){active();rows.add(new Row(value,exactReal(key.apply(value,i)),i++));}
+        rows.sort((a,b)->{int c=exactOrder(a.key(),b.key());return c==0?Long.compare(a.ordinal(),b.ordinal()):c;});ArrayList<Object> out=new ArrayList<>();RepresentedReal last=null;boolean started=false;for(Row row:rows){if(!unique||!started||exactOrder(last,row.key())!=0){out.add(row.value());last=row.key();started=true;}}return out;}
     static Object integerOp(String op,Object left,Object right){long a=integer(left),b=integer(right);return switch(op){case "add"->Math.addExact(a,b);case "sub"->Math.subtractExact(a,b);case "mul"->Math.multiplyExact(a,b);case "div"->{if(b==0||(a==Long.MIN_VALUE&&b==-1))throw new ArithmeticException("native integer division");yield a/b;}case "rem"->{if(b==0)throw new ArithmeticException("native integer remainder");long r=a%b;yield r<0?(b<0?r-b:r+b):r;}default->throw new IllegalArgumentException("native integer operator");};}
     static Object require(Object condition,java.util.function.Supplier<Object> value,String code){if(!truth(condition))throw new IllegalArgumentException("E_PREDICATE: "+code);return value.get();}
     static Object block(java.util.function.Supplier<Object> action){active();return action.get();}
@@ -57,7 +81,11 @@ impl Emitter{
    "const"=>lit(&node["value"])?,
    "input"=>{let path=node["path"].as_str().unwrap_or("");format!("get(input,{})",quoted(path))},
    "var"=>env.get(node["name"].as_str().ok_or("E_TYPE: Java native binding")?).cloned().ok_or("E_SCOPE: Java native binding absent")?,
-   "get"=>{if node.get("default").is_some(){return Err("E_UNSUPPORTED: generic Java default path semantics".into());}format!("get({},{})",self.expression(&node["value"],env,d)?,quoted(node["path"].as_str().ok_or("E_TYPE: Java path")?))},
+   "get"=>{let value=self.expression(&node["value"],env,d)?;let path=if let Some(path)=node["path"].as_str(){quoted(path)}else{self.expression(&node["path"],env,d)?};
+    if let Some(default)=node.get("default"){format!("get({value},{path},()->({}))",self.expression(default,env,d)?)}else{format!("get({value},{path})")}}, 
+   "object"=>format!("object({})",self.expression(&node["entries"],env,d)?),
+   "keys"|"entries"=>format!("{op}({})",self.expression(&node["value"],env,d)?),
+   "merge"=>{let args=node["args"].as_array().ok_or("E_TYPE: Java merge operands")?.iter().map(|n|self.expression(n,env,d)).collect::<Result<Vec<_>,_>>()?;format!("merge({}{})",node["replace"]==true,if args.is_empty(){String::new()}else{format!(",{}",args.join(","))})},
    "at"=>format!("at({},{})",self.expression(&node["value"],env,d)?,self.expression(&node["key"],env,d)?),
    "length"=>format!("length({})",self.expression(&node["value"],env,d)?),
    "range"=>format!("range({},{})",self.expression(&node["start"],env,d)?,self.expression(&node["end"],env,d)?),
@@ -78,9 +106,9 @@ impl Emitter{
     format!("iterate({initial},{maximum},({s},{i})->({condition}),({s},{i})->({body}))")},
    "fold"|"map"|"filter"|"sort"|"unique"=>{
     let values=self.expression(&node["value"],env,d)?;let initial=if op=="fold"{Some(self.expression(&node["initial"],env,d)?)}else{None};
-    let mut local=env.clone();let item=self.fresh();let i=self.fresh();local.insert(node["itemName"].as_str().unwrap_or("item").into(),item.clone());local.insert(node["indexName"].as_str().unwrap_or("index").into(),i.clone());
+    let mut local=env.clone();let item=self.fresh();let i=self.fresh();local.insert(if matches!(op,"sort"|"unique"){"item".into()}else{node["itemName"].as_str().unwrap_or("item").into()},item.clone());local.insert(node["indexName"].as_str().unwrap_or("index").into(),i.clone());
     if let Some(initial)=initial{let acc=self.fresh();local.insert(node["accumulatorName"].as_str().unwrap_or("acc").into(),acc.clone());let body=self.expression(&node["body"],&local,d)?;format!("fold({values},{initial},({item},{i},{acc})->({body}))")}
-    else if matches!(op,"sort"|"unique"){if node["order"]!="numeric"{return Err("E_UNSUPPORTED: generic Java canonical sort ordering".into());}let key=self.expression(&node["key"],&local,d)?;format!("sort({values},({item},{i})->({key}),{})",op=="unique")}
+    else if matches!(op,"sort"|"unique"){if node["order"]!="numeric"{return Err("E_UNSUPPORTED: generic Java canonical sort ordering".into());}let key=if let Some(expression)=node.get("key"){self.expression(expression,&local,d)?}else{item.clone()};format!("sort({values},({item},{i})->({key}),{})",op=="unique")}
     else{let body=self.expression(&node["body"],&local,d)?;format!("{op}({values},({item},{i})->({body}))")}
    },
    "call"=>{let symbol=node["name"].as_str().ok_or("E_TYPE: Java function name")?;let function=self.names.get(symbol).cloned().ok_or("E_DEPENDENCY: Java generated function")?;

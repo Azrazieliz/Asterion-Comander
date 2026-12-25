@@ -57,7 +57,7 @@ fn rank(pool:&[Candidate],w:usize,h:usize,profile:&Value,limit:usize,c:&AtomicBo
   let Some((i,_))=best else{break;};at=i;
  }Ok(result)
 }
-pub(super) fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let rgb:Vec<u8>=serde_json::from_value(q["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: hierarchical original raster")?;
  let n=|k:&str|q[k].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or(format!("E_VISUAL_INPUT: {k}"));
  let w=n("width")?;let h=n("height")?;let limit=n("regionLimit")?;if limit==0{return Err("E_VISUAL_INPUT: positive region presentation budget".into());}
@@ -68,13 +68,14 @@ pub(super) fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let mut rows=vec![];for profile in requested{rows.push(json!({"profile":profile,"regions":rank(&pool,w,h,&profile,limit,c)?}));}
  Ok(json!({"schema":"asterion.control.native-original-hierarchical-proposals/1","originalRasterSha256":asterion_store::persistence::hash(&rgb),"nativeSourceTiles":tiles,"distinctGlobalCandidates":pool.len(),"baselineGlobalRegions":baseline,"profiles":rows,"candidateLabelsSupplied":false,"verifiedNegativeBackgroundEstablished":false,"objectDetectionEstablished":false,"externalModel":false}))
 }
-pub(super) fn selected(rgb:&[u8],w:usize,h:usize,limit:usize,weight:f64,profile:&Value,memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
+pub fn selected(rgb:&[u8],w:usize,h:usize,limit:usize,weight:f64,profile:&Value,memory:u64,c:&AtomicBool)->Result<Vec<Value>,String>{
+ if profile["sourceRelativeLocalization"]==true{return super::vision_localization_learning::selected(rgb,w,h,limit,weight,memory,c);}
  let (pool,_,_)=candidates(rgb,w,h,limit,weight,memory,c)?;rank(&pool,w,h,profile,limit,c)
 }
 /// Select from actual fit and independent original source selection
 /// localization outcomes. These counts establish only annotated-target
 /// overlap, never negative-background precision.
-pub(super) fn select(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn select(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let fit=q["fit"].as_array().ok_or("E_INPUT: original fit proposal assessments")?;let selection=q["selection"].as_array().ok_or("E_INPUT: original selection proposal assessments")?;
  let group_ids=|key:&str|->Result<BTreeSet<String>,String>{let rows=q[key].as_array().ok_or("E_INPUT: original localization groups")?;let out=rows.iter().map(|v|v.as_str().ok_or("E_INPUT: source image identity").map(str::to_owned)).collect::<Result<BTreeSet<_>,_>>()?;if out.len()!=rows.len(){return Err("E_REVISION: repeated original source group".into());}Ok(out)};
  let fg=group_ids("fitGroups")?;let sg=group_ids("selectionGroups")?;if !fg.is_disjoint(&sg)||fg.is_empty()||sg.is_empty(){return Err("E_EVIDENCE: original localization fit and selection overlap".into());}
@@ -89,3 +90,13 @@ pub(super) fn select(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let(recall,iou,profile)=best.ok_or("E_EVIDENCE: original localization selection absent")?;Ok(json!({"schema":"asterion.control.native-hierarchical-localization-selection/1","selectedProfile":profile,"selectionMacroRecallAt48":recall,"selectionMeanBestIouAt48":iou,"fitGroupsDisjointFromSelection":true,"originalFitGroups":fg.len(),"originalSelectionGroups":sg.len(),"heldOpened":false,"heldParametersUpdated":false,"verifiedNegativeBackgroundEstablished":false,"candidateActivated":false}))
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn adaptive_tiles_cover_original_extent(){let t=tiles(384,250);assert_eq!(t[0],(0,Rect(0,0,384,250)));assert!(t.iter().any(|(s,r)|*s==2&&r.2==384&&r.3==250));assert!(t.iter().all(|(_,r)|r.2<=384&&r.3<=250));}}
+
+/// Exact source-generated proposal pool prior to any fitted ranking. An
+/// annotation is not an input, and every candidate retains its original tile.
+pub fn learning_pool(rgb:&[u8],w:usize,h:usize,limit:usize,weight:f64,memory:u64,c:&AtomicBool)->Result<(Vec<Value>,Vec<Value>,usize),String>{
+ let (pool,tiles,_)=candidates(rgb,w,h,limit,weight,memory,c)?;
+ let baseline=rank(&pool,w,h,&json!({"tileWeight":0.5,"boundaryWeight":0.35,"noveltyPower":1.0}),limit,c)?;
+ let max=pool.iter().map(|x|x.quality).fold(0.,f64::max).max(f64::EPSILON);
+ let rows=pool.into_iter().map(|v|json!({"box":v.rect.normalized(w,h),"normalizedBoundary":(v.quality/max).clamp(0.,1.),"connected":v.connected,"scale":v.scale,"ordinal":v.ordinal,"tile":v.tile.normalized(w,h)})).collect();
+ Ok((rows,baseline,tiles))
+}

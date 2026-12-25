@@ -496,11 +496,23 @@ pub(crate) fn document_open_reading(text:&str,source:&str,model:&Value,knowledge
  if text.trim().is_empty(){return Ok(None);}
  let structure=control_language_structure::embedded::model(memory)?;
  let graph=control_language_structure::analyze(structure,text,memory,cancel)?;
- if graph["tokens"].as_array().is_none_or(|tokens|!tokens.iter().any(|t|t["head"]==0&&t["partOfSpeech"]=="VERB")){return Ok(None);}
- let lattice=control_language_structure::joint_structure::analyze_hypotheses(structure,text,6,8,memory/4,cancel)?;
  let mut q=json!({"text":text,"sourceId":format!("utterance:{}",digest("control.document-parser-scope",&json!({"actualSource":source,"text":text}))?),"language":"en","model":model});
  if let Some(known)=knowledge{q["knowledge"]=known.clone();}
  let mut temporary=open(&q,cancel)?;
+ // In a document a conditional is attributed source evidence, never a
+ // command or a fact about the world. Reuse the ordinary language reading
+ // only when it reports complete range-restricted source coverage; do not
+ // let an ambiguous conditional fall through as an unconditional assertion.
+ if !want_query&&open_dialogue::rule_first(&mut temporary,&json!({"memoryBytes":memory}),cancel)? {
+  let m=&temporary.meaning;
+  if temporary.phase!="interpret"||m["act"]!="rule"||m["openSourceAdmission"]["completeSourceCoverage"]!=true||m["openSourceAdmission"]["rangeRestricted"]!=true{return Ok(None);}
+  let premises:Vec<Atom>=decode(&m["premises"],"original document conditional premises")?;let conclusion:Atom=decode(&m["conclusion"],"original document conditional conclusion")?;
+  if premises.is_empty(){return Ok(None);}
+  return Ok(Some(json!({"meaning":{"act":"rule","premises":premises,"conclusion":conclusion},"sourceRoleEvidence":temporary.interpretations,"actualSource":source,"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})));
+ }
+ if !want_query{if let Some(mut reading)=dialogue::document_grounded_statement(&temporary,text,cancel)?{reading["actualSource"]=json!(source);return Ok(Some(reading));}}
+ if graph["tokens"].as_array().is_none_or(|tokens|!tokens.iter().any(|t|t["head"]==0&&t["partOfSpeech"]=="VERB")){return Ok(None);}
+ let lattice=control_language_structure::joint_structure::analyze_hypotheses(structure,text,6,8,memory/4,cancel)?;
  let recovered=open_dialogue::recover(&mut temporary,structure,&graph,&lattice,memory,cancel)?;
  if !recovered||temporary.phase!="interpret"||temporary.meaning["openSourceAdmission"]["uniqueInterpretableProposition"]!=true||temporary.meaning["act"]!=if want_query{"query"}else{"assert"}{return Ok(None);}
  let atoms=temporary.meaning["atoms"].as_array().ok_or("E_DOCUMENT: recovered source atoms")?;
@@ -938,6 +950,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::role_equivalence_teach(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::interlingual_class_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::contrastive_pending(s)&&dialogue::interpret(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::japanese_case_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::scenario_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pattern_first(s)?{return Ok(());}
@@ -1038,7 +1052,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                         // This shape cannot safely fall back to treating the
                         // second question word as an ordinary entity.
                         false
-                    }else{dialogue::interpret(s,cancel)?};
+                    }else{dialogue::interpret(s,grant,cancel)?};
                     // A distinct symbolic reading or an explicit ambiguity is never overruled.
                     if (!composed||s.blocker["kind"]=="missing-predicate")&&contextual_infer(s){
                         experience(s,"language.contextual-proposal",1,None,Value::Null);
@@ -1691,6 +1705,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     finish_unanswered_context(s)?;
                 }else if dialogue::evidence_inquiry_needed(s){s.phase="investigate".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::interlingual_class_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
+                }else if let Some(reply)=dialogue::japanese_case_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::foreign_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::role_equivalence_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=open_dialogue::scope_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;

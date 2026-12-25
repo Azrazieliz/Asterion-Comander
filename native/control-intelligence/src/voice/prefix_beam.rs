@@ -108,6 +108,9 @@ impl PrefixBeam {
         if lp.iter().enumerate().max_by(|a,b|a.1.total_cmp(b.1).then_with(||b.0.cmp(&a.0))).map(|x|x.0).unwrap_or(0)!=0{self.nonblank+=1;}
         Ok(())
     }
+    /// Exact surviving prefix identities without rebuilding their source
+    /// alignment traces on every acoustic frame.
+    pub fn retained_prefixes(&self)->impl Iterator<Item=&[usize]>{self.states.keys().map(Vec::as_slice)}
     pub fn observe(&self)->Observation{
         let mut alternatives:Vec<_>=self.states.iter().map(|(key,p)|{
             let best=if p.blank.best>=p.nonblank.best{&p.blank}else{&p.nonblank};

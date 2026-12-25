@@ -425,3 +425,112 @@ class IsolatedGradleBuilds:
                 "verification_profile":"reviewed-offline-gradle-v1","gradle_tasks":list(profile["tasks"]),
                 "transcript":transcript,"output_tail":records["stdout"][0][-1000:].decode("utf-8","replace"),
                 "installation_executed":False,"publication_executed":False}
+
+
+class IsolatedRustBuilds:
+    """Trusted offline Cargo compile/test gate for a reviewed original tree.
+
+    Only the owning host chooses the pinned local image, original Cargo
+    manifest/lock/test source hashes, integration target names and resource
+    budget. Candidate source cannot supply a command, environment, compiler,
+    credentials, network or signing/publishing action. The verified exact
+    staged tree is bound read-only; only toolchain cache and build outputs reside in writable disposable container directories.
+    """
+    _SOURCE = {"Cargo.toml", "Cargo.lock"}
+    _TOKEN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
+    _COMMAND = (
+        "set -eu; mkdir -p /work/home /work/cargo-home /work/target /work/tmp; "
+        "test -x /opt/asterion-rust/bin/cargo; test -d /opt/asterion-cargo-home; "
+        "cp -R /opt/asterion-cargo-home/. /work/cargo-home/; "
+        "cd /src; manifest=\"$1\"; shift; exec /opt/asterion-rust/bin/cargo test --locked --offline "
+        "--manifest-path \"$manifest\" \"$@\""
+    )
+    preflight=IsolatedContainerTests.preflight
+
+    def __init__(self,image_digest,task_profiles,*,timeout_s=900,memory_mb=4096,work_mb=3072,cpus=2):
+        if not isinstance(image_digest,str) or not re.fullmatch(r"sha256:[0-9a-f]{64}",image_digest):
+            raise ValueError("pinned_local_rust_image_id_required")
+        if not isinstance(task_profiles,dict) or not task_profiles:
+            raise ValueError("trusted_rust_build_map_required")
+        if type(timeout_s) is not int or not 10<=timeout_s<=3600 or type(memory_mb) is not int or not 2048<=memory_mb<=32768 or type(work_mb) is not int or not 512<=work_mb<=memory_mb-512 or type(cpus) is not int or not 1<=cpus<=16:
+            raise ValueError("invalid_rust_resource_budget")
+        self.tasks={}
+        for task_id,profile in task_profiles.items():
+            if not isinstance(task_id,str) or not re.fullmatch(r"[a-z][a-z0-9_-]{3,79}",task_id) or not isinstance(profile,dict) or not {"manifest","test_targets","source_sha256"}.issubset(profile) or set(profile)-{"manifest","test_targets","source_sha256","candidate_sha256"}:
+                raise ValueError("invalid_reviewed_rust_profile")
+            manifest=profile["manifest"];root=self._path(manifest)
+            if root.name!="Cargo.toml":raise ValueError("reviewed_cargo_manifest_required")
+            targets=profile["test_targets"]
+            if not isinstance(targets,list) or not targets or any(not isinstance(t,str) or self._TOKEN.fullmatch(t) is None for t in targets) or len(set(targets))!=len(targets):
+                raise ValueError("reviewed_rust_integration_targets_required")
+            pins=profile["source_sha256"]
+            if not isinstance(pins,dict) or not pins or manifest not in pins or not any(PurePosixPath(p).name=="Cargo.lock" for p in pins):
+                raise ValueError("reviewed_cargo_manifest_lock_and_test_pins_required")
+            for path,digest in pins.items():
+                source=self._path(path)
+                if not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest):
+                    raise ValueError("invalid_reviewed_rust_source_pin")
+                if source.name not in self._SOURCE and not(source.suffix==".rs" and "tests" in source.parts):
+                    raise ValueError("unapproved_rust_test_source_pin")
+            for target in targets:
+                path=(root.parent/"tests"/(target+".rs")).as_posix()
+                if path not in pins:
+                    raise ValueError("independent_original_rust_test_source_must_be_pinned")
+            candidate_pins=profile.get("candidate_sha256",{})
+            if not isinstance(candidate_pins,dict):raise ValueError("invalid_rust_candidate_source_pins")
+            for path,digest in candidate_pins.items():
+                source=self._path(path)
+                if source.suffix!=".rs" or "tests" in source.parts or path in pins or not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest):
+                    raise ValueError("unapproved_rust_candidate_source_pin")
+            self.tasks[task_id]={"manifest":manifest,"test_targets":tuple(targets),"source_sha256":dict(pins),"candidate_sha256":dict(candidate_pins)}
+        if shutil.which("docker") is None:
+            raise RuntimeError("local_container_runtime_not_available")
+        self.image=image_digest;self.timeout_s=timeout_s;self.memory_mb=memory_mb;self.work_mb=work_mb;self.cpus=cpus
+
+    @staticmethod
+    def _path(path):
+        if not isinstance(path,str):raise ValueError("invalid_reviewed_rust_path")
+        p=PurePosixPath(path)
+        if p.is_absolute() or p.as_posix()!=path or not p.parts or any(piece in (".","..") or not re.fullmatch(r"[A-Za-z0-9_.-]+",piece) for piece in p.parts):
+            raise ValueError("unapproved_rust_source_path")
+        return p
+
+    def __call__(self,worktree,task_id):
+        profile=self.tasks.get(task_id)
+        if profile is None:raise ValueError("task_has_no_reviewed_rust_build")
+        worktree=Path(worktree).resolve(strict=True);environment=self.preflight()
+        with tempfile.TemporaryDirectory(prefix="asterion-rust-candidate-") as directory:
+            root=Path(directory).resolve();root.chmod(0o755)
+            snapshot=root/"src";snapshot.mkdir()
+            tree=_snapshot(worktree,snapshot)
+            for path,pin in {**profile["source_sha256"],**profile["candidate_sha256"]}.items():
+                target=snapshot.joinpath(*PurePosixPath(path).parts)
+                if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest()!=pin:
+                    raise RuntimeError("reviewed_rust_source_changed")
+            name="asterion-test-"+uuid.uuid4().hex
+            targets=[x for target in profile["test_targets"] for x in ("--test",target)]
+            argv=["docker","--context","default","run","--name",name,"--rm","--pull=never","--network=none",
+                "--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--pids-limit=256",
+                f"--memory={self.memory_mb}m",f"--cpus={self.cpus}","--log-driver=none",
+                "--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=256m",
+                "--tmpfs",f"/work:rw,nosuid,nodev,size={self.work_mb}m,mode=1777",
+                "--mount",f"type=bind,source={snapshot},target=/src,readonly",
+                "--workdir","/work","--user","65534:65534",
+                "--env","HOME=/work/home","--env","CARGO_HOME=/work/cargo-home",
+                "--env","CARGO_TARGET_DIR=/work/target","--env","CARGO_NET_OFFLINE=true",
+                "--env","TMPDIR=/work/tmp","--env","RUSTC=/opt/asterion-rust/bin/rustc",
+                "--entrypoint","/bin/sh",self.image,"-c",self._COMMAND,"asterion-rust",profile["manifest"],*targets]
+            try:
+                code,records=_run_bounded_gate(argv,environment,self.timeout_s)
+            finally:
+                _retire_gate_container(name,environment)
+            transcript={label:{"bytes":value[1],"sha256":value[2]} for label,value in records.items()}
+            body={"image":self.image,"task":task_id,"tree":tree,"manifest":profile["manifest"],"test_targets":list(profile["test_targets"]),
+                  "source_sha256":profile["source_sha256"],"candidate_sha256":profile["candidate_sha256"],"timeout":self.timeout_s,
+                  "memory_mb":self.memory_mb,"work_mb":self.work_mb,"cpus":self.cpus,"exit_code":code,"transcript":transcript}
+            receipt=hashlib.sha256(b"ASTERION-ISOLATED-RUST-V1\0"+json.dumps(body,sort_keys=True).encode()).hexdigest()
+            return {"exit_code":code,"tree_sha":tree,"receipt_sha256":receipt,"runner_kind":"isolated_container",
+                "verification_profile":"reviewed-locked-offline-rust-integration-v1","test_targets":list(profile["test_targets"]),
+                "qualificationFailed":code==101,"transcript":transcript,
+                "output_tail":records["stderr"][0][-1000:].decode("utf-8","replace"),
+                "installation_executed":False,"publication_executed":False}

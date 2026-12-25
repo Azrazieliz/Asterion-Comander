@@ -140,3 +140,5 @@ mod tests {
         assert!(dispatch(json!({"op":"foundation.inspect"})).is_ok());
     }
 }
+
+mod control_share_d3c77a5d43c9;

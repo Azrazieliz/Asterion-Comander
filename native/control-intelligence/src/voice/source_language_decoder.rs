@@ -51,7 +51,7 @@ impl SourceLanguageModel{
    if let Some(v)=cached.get(tokens){return *v;}
    let n=tokens.len();if n==0{return 0.;}
    if let Some(previous)=cached.get(&tokens[..n-1]){
-    let mut context=vec![0;ORDER-1];context.extend_from_slice(&tokens[..n-1]);return *previous+alpha*self.log_prob(&context[context.len()-(ORDER-1)..],tokens[n-1])+insertion;
+    let mut context=[0;ORDER-1];let prior=&tokens[..n-1];let size=prior.len().min(ORDER-1);context[ORDER-1-size..].copy_from_slice(&prior[prior.len()-size..]);return *previous+alpha*self.log_prob(&context,tokens[n-1])+insertion;
    }
    let mut context=vec![0;ORDER-1];let mut s=0.;
    for k in tokens{s+=alpha*self.log_prob(&context,*k)+insertion;context.push(*k);context.remove(0);}s
@@ -60,10 +60,10 @@ impl SourceLanguageModel{
    let start=i*320;let end=(start+320).min(sample_count);let terminal=end-start<320;
    let mut computed=HashMap::<Vec<usize>,f64>::new();
    beam.advance_ranked(row,start as u64,end as u64,terminal,|tokens|{if let Some(v)=computed.get(tokens){*v}else{let v=score(tokens,&retained);computed.insert(tokens.to_vec(),v);v}})?;
-   retained=beam.observe().alternatives.into_iter().map(|a|{let v=computed.get(&a.tokens).copied().unwrap_or_else(||score(&a.tokens,&retained));(a.tokens,v)}).collect();
+   retained=beam.retained_prefixes().map(|tokens|{let v=computed.get(tokens).copied().unwrap_or_else(||score(tokens,&retained));(tokens.to_vec(),v)}).collect();
   }
   let observed=beam.finish()?;let mut choices=observed.alternatives.into_iter().map(|a|{
-   let mut ctx=vec![0;ORDER-1];ctx.extend_from_slice(&a.tokens);let language=score(&a.tokens,&retained)+alpha*self.log_prob(&ctx[ctx.len()-(ORDER-1)..],0);
+   let mut ctx=[0;ORDER-1];let n=a.tokens.len().min(ORDER-1);ctx[ORDER-1-n..].copy_from_slice(&a.tokens[a.tokens.len()-n..]);let language=score(&a.tokens,&retained)+alpha*self.log_prob(&ctx,0);
    let text=a.tokens.iter().map(|i|self.vocab[*i].as_str()).collect::<String>();
    (a.log_mass+language,language,a,text)
   }).collect::<Vec<_>>();

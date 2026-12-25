@@ -1,0 +1,157 @@
+{
+  "scope": "Exact integrated Build 22 kernel; four actual harnesses exited successfully. Browser is controlled host Chromium; Java is host-compiled.",
+  "kernel": {
+    "schema": "asterion.control.exact-host-resource-bounded-build/1",
+    "hostOnly": true,
+    "nativeInputsSha256": "3e111dc51b7d93dd6d1d8693d8a4b15a3633b1ecb8f7f405d3d194b1d6f22fbd",
+    "sourceDirtyAtBuild": "true",
+    "sourceIdentityPin": "false",
+    "lockedCargoCommandLogSha256": "30bdd1bb391707e50a408e9f67f9116e109305db0f6e93801d2e2cbef12fb1a5",
+    "exactControlCargoLockSha256": "6e039633278da4760d5e861b4a5e2cb12a41e69e952e1e31c3c5b90418485d48",
+    "nativeLibrarySha256": "5b0cc016e358175b053cb5da9b985e6e082bb8371f2c1eae5fb8deb834015428",
+    "nativeKernelSha256": "05b0b579506c80a871ddebd575568b142a8f48e9f29440ad55506ed82af4339a",
+    "nativeKernelBytes": 504787440,
+    "incremental": false,
+    "codegenUnits": 32,
+    "cpuAffinityCount": 1,
+    "physicalAndroidExecuted": false,
+    "externalModel": false
+  },
+  "fullBuildReceiptSha256": "59beb4765a86940898bf1bd885aa5c8ba787dfb5d940a061462e6f088c89b424",
+  "harnesses": {
+    "reachable-interface": {
+      "actualHarness": "tests/reachable_interface_actual/verify.py",
+      "assessmentSha256": "999f935d5117f133b10e0ab02fd76c07d330eaa50906edaea54497ef9ce7f3f7",
+      "summary": {
+        "actualHostChromiumWorkflows": 2,
+        "originalScreenMapsSupplied": 0,
+        "actualSourceGuardRejectedPrematureEffect": true,
+        "actualFailurePreservedState": true,
+        "actualUnseenTextPreserved": true,
+        "actualUndo": true,
+        "mobileAndDesktopMetrics": {
+          "document": {
+            "viewport": 378,
+            "content": 378,
+            "buttons": [
+              44,
+              44,
+              44
+            ],
+            "primary": null
+          },
+          "parcel": {
+            "viewport": 1100,
+            "content": 1100,
+            "buttons": [
+              44,
+              44,
+              44
+            ],
+            "primary": "Hand over parcel"
+          }
+        },
+        "androidDeviceExecuted": false,
+        "unrestrictedUiOrProductInventionEstablished": false
+      }
+    },
+    "acquired-interface": {
+      "actualHarness": "tests/reachable_interface_actual/verify_acquired_source.py",
+      "assessmentSha256": "bc07abe3a5d4f881d37f938e6a8d8a94b01a82ade993244eb38fe33ffe6f0536",
+      "summary": {
+        "actualNativeOriginalRetainedProgram": "a6ed4c0fd9648a4d0a7c98964eeadcb7faee79fc7302cf0341328c9b8d0f7ce3",
+        "actualReplay": {
+          "acquisitionSourceCalls": 66,
+          "admission": "actions submit local candidate events; the original source determines their effect",
+          "distinctPriorFullTracesReplayed": 3,
+          "explicitGoalState": {
+            "balance": 119,
+            "version": 3
+          },
+          "individualOriginalTransitionsComparedWithUninterruptedTrace": 63,
+          "inferredActionDiscriminator": "kind",
+          "inferredEventInput": "events",
+          "inferredStateInput": "initial",
+          "inferredTracePath": "",
+          "observedActionCounts": {
+            "credit": 15,
+            "debit": 10,
+            "fee": 11,
+            "limited": 9,
+            "reset": 18
+          },
+          "originalProgramDigest": "a6ed4c0fd9648a4d0a7c98964eeadcb7faee79fc7302cf0341328c9b8d0f7ce3",
+          "originalSourceRoot": "utterance:faac2c990e685146755ef9376e776ad8d5b25a60d0e4208785716c6f17a961b0",
+          "schema": "asterion.control.source-derived-interaction-adapter/1",
+          "screenMapProvided": false,
+          "separateSourceAvailabilityPredicateInferred": false,
+          "sourceActionsCatalogProvided": false,
+          "sourceRegisterStateGenerallySufficientProven": false
+        },
+        "originalPerActionSourceOrUiSchemaProvided": false,
+        "originalProjectContractProvided": false,
+        "actualStandaloneGeneratedWorkerAndChromiumExecution": true,
+        "actualNovelInputsAgainstIndependentOriginalPython": 3,
+        "freshFinalState": {
+          "balance": 119,
+          "peak": 140,
+          "floor": 0,
+          "accepted": 3,
+          "rejected": 0,
+          "streak": 3,
+          "last_ok": true,
+          "version": 3
+        },
+        "actualStateInsufficientToResumeSourceRejected": true,
+        "goalUnavailableInBoundedPlanRecognizedDuringLiveInteraction": true,
+        "actualBoundedSearchDisclosedUnknownEdges": 67,
+        "realWorldAccountOrService": false,
+        "androidDeviceExecuted": false,
+        "arbitrarySourceUnderstandingClaimed": false
+      }
+    },
+    "exact-sort": {
+      "actualHarness": "tests/binary64_backend_actual/verify.py --exact-sort",
+      "assessmentSha256": "b2bd9a81602fdcc6f2474936409553710b018ef206bbbe4cbccbbefd9f0de22f",
+      "summary": {
+        "actualExactRepresentedRealNumericSortAcrossTargets": true,
+        "actualStableInputTieOrderAndNumericUnique": true,
+        "actualTypedEqualityRemainsSeparateFromNumericOrder": true,
+        "actualReducedRationalMixedIntegerAndBinary64SubnormalOrder": true,
+        "actualInvalidSingletonNumericSortKeysRejected": true,
+        "actualMissingKeyIdentitySort": true,
+        "actualExactWideIntegerInputPreservedThroughJavaScriptAbi": true,
+        "actualPortableScientificPosteriorPredictorSourceExecuted": true,
+        "actualPythonJavaJavaScriptExecution": true,
+        "actualTypeScriptParsedStrippedAndExecuted": true,
+        "typescriptStandaloneTypecheckerAvailable": false,
+        "actualIndependentNativeParityCases": 9,
+        "externalEffectsAuthorized": false
+      }
+    },
+    "computed-record": {
+      "actualHarness": "tests/binary64_backend_actual/verify.py --computed-record",
+      "assessmentSha256": "779575f623621db9b1b74b294c915be66479aa0fb0480c9bb1c4a8380090e032",
+      "summary": {
+        "actualDynamicNativeRecordObjectConstructionAcrossTargets": true,
+        "actualComputedPointerAndLazyDefaultAcrossTargets": true,
+        "actualRawUnicodeCodePointKeyAndEntryOrder": true,
+        "actualTypedMergeConflictAndDuplicateKeyRejection": true,
+        "actualImmutableMergeOriginalRecordPreserved": true,
+        "actualPrototypeLikeRawKeysPreserved": true,
+        "actualStrictArrayPointerIndexSemantics": true,
+        "actualPythonJavaJavaScriptExecution": true,
+        "actualTypeScriptParsedStrippedAndExecuted": true,
+        "typescriptStandaloneTypecheckerAvailable": false,
+        "actualIndependentNativeParityCases": 7,
+        "externalEffectsAuthorized": false
+      }
+    }
+  },
+  "notEstablished": [
+    "Android runtime or owner UX approval",
+    "Open-ended application invention from prose",
+    "Post-B22 source-effect touch UI, prose goal grounding or measured host-demand portfolio in this binary",
+    "Standalone TypeScript static type-checking"
+  ]
+}

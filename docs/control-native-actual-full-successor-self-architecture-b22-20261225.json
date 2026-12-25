@@ -1,0 +1,73 @@
+{
+  "schema": "asterion.control.independently-observed-full-host-self-engineering/1",
+  "verifiedKernel": "B22",
+  "actualPinnedKernelSha256": "05b0b579506c80a871ddebd575568b142a8f48e9f29440ad55506ed82af4339a",
+  "exactFrozenOwnSourcePins": [
+    {
+      "path": "src/cognition/engineering/transfer_behavior_regions.rs",
+      "actualFrozenSuccessorSourceSha256": "fb8664ca8996fd1d8c72d367be89eb06fb10512c51076b00fe5318102c446e26"
+    },
+    {
+      "path": "src/cognition/engineering/transfer_value_regions.rs",
+      "actualFrozenSuccessorSourceSha256": "2feb07033d8803d086639959e145fc6af39c965b5a19b22a33d0af94a5ac8916"
+    },
+    {
+      "path": "src/lib.rs",
+      "actualFrozenSuccessorSourceSha256": "31ad0d65f507201eb8981f798718282d76baaaa278565b93f8d46afe55150809"
+    },
+    {
+      "path": "src/control_share_d3c77a5d43c9.rs",
+      "actualFrozenSuccessorSourceSha256": "e58b563e05ff82c21c53661e8ba2c95531ae5ebbdb864cdf93fd6315ddcc7a84"
+    }
+  ],
+  "nativeWhatItDid": "B21 discovered two original private Control type-checking functions, invented a shared module, supplied both exact forwarded bodies and crate registration. B22 runs those exact edits through two full higher-level behavioral induction workflows. It also chose and composed previously unseeded source transformations, learned source-architecture experience under project authority and proved scoped equivalence using complete typed source partitions.",
+  "developmentWhatItDid": "Authored source, learning, qualification and host storage machinery, independent original challenges and Rust comparators; applied the exact earlier generated source to the development candidate and compiled the full host successor. No candidate function body was manually substituted in the native own-source refactor.",
+  "wholeSuccessorKernelCompiledWithExactNativeOwnSource": true,
+  "executedActualOriginalOwnBooleanInductionWorkloadAgainstCompiledSuccessor": true,
+  "actualIndependentWholeBooleanWorkloadRustcCases": 392,
+  "executedActualOriginalOwnStructuredInductionWorkloadAgainstCompiledSuccessor": true,
+  "actualIndependentWholeStructuredWorkloadRustcCases": 588,
+  "actualIndependentOriginalAndRevisedOwnFunctionRustcCasesBeforeSourceApplication": 912,
+  "actualFreshHostJvmPhases": 5,
+  "actualLearnedHostProfileComparisons": 1008,
+  "sameColdWarmWinnerDespiteChangedScores": true,
+  "actualIndependentlyReversibleArchitecturePlan": {
+    "actualIndependentReorganizationsComposed": 2,
+    "actualOriginalOwnersReorganized": 4,
+    "actualNativeInventedSourceModules": 2,
+    "actualForwardAndRollbackVerifiedIndependently": true,
+    "actualOriginalAndFinalWholeRustCratesCompiled": true,
+    "actualIndependentOriginalAndRevisedHostProfiles": 1064,
+    "actualOriginalAndRevisedPublicOutputComparisons": 2128,
+    "fullIntegratedKernel": true,
+    "focusedExactPlannerAndPinnedNativeUpstream": false,
+    "ownerSourcePublication": false,
+    "productionActivation": false
+  },
+  "actualFullRelationalArchitecture": {
+    "actualWholeKernelArchitectureConstruction": true,
+    "actualOriginalRustcProfiles": 33275,
+    "actualIndependentlyCheckedExhaustiveRelationalClasses": 375,
+    "actualRefactoredRustcSourceProfiles": 33275,
+    "threeSeparatelyEnteredRustSources": true,
+    "nonEquivalentControlDistinguished": true,
+    "sampleBasedSourceEquivalenceClaim": false,
+    "productionActivationAuthorized": false
+  },
+  "actualEntireFiniteDomainRustcCasesPerRoot": 64,
+  "actualScalarLiteralPartitionCasesPerRoot": 776,
+  "allSevenQualificationProcessesExitedSuccessfully": true,
+  "actualEvidenceSha256": {
+    "host": "74321a60fae2ccb3003f9f60ad64302820dd0dd7c4c0c669df68925e7502a7ae",
+    "plan": "89bce0366fb385742cb6fea5dc402745087a6e0e43f09b73b73e258606b3be78",
+    "relational": "483f902fbbf2f1c1cac36598819dc3d9b28a0ae7506dc31d48c2b4e34f4b73cf",
+    "finite": "b5905454a7f6873fb35a571c965b9e82ccd5d03a5b6fe3c778836860d86ee7d9",
+    "symbolic": "d86e557ccb1c8b24076ceb18a2a362516f70a7d5f724bcea9490b48d29cd4234",
+    "own-regions": "b7177296993be55db1d0a5cb67ebfddac860f11fddcb3e21f55161a6c70d7f9f",
+    "own-values": "0f98ac3a77a6efa9ff2760974662c57d4c51b475ca1b820e3d95646e3b0072aa"
+  },
+  "independentlyAuthoredHostChecksNotActualAndroid": true,
+  "scopeLimit": "A verified build-to-build own-source succession for one private shared mechanism and scoped Rust architecture discovery, not arbitrary self-development, device qualification, or frontier-level general intelligence.",
+  "productionActivation": false,
+  "deviceInstall": false
+}

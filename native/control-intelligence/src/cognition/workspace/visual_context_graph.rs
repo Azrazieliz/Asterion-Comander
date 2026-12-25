@@ -14,8 +14,8 @@ struct Link{from:String,to:String,relation:String,witnesses:Vec<String>,kind:Str
 struct Graph{nodes:BTreeMap<String,Node>,links:Vec<Link>,source_roots:BTreeSet<String>,fact_count:usize}
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: visual evidence graph".into())}else{Ok(())}}
 fn token(s:&str)->Vec<String>{s.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|x|!x.is_empty()).map(str::to_owned).collect()}
-fn meaningful(p:&str)->bool{(p.starts_with("image_")||p.starts_with("local_ocr_")||p.starts_with("local_visual_")||p.starts_with("recording_"))&&!["model_revision","synthetic_evaluation","resource_admitted","proposal_profile","network_score","source_sha","source_extent","calibration"].iter().any(|v|p.contains(v))}
-fn category(id:&str,root:&str)->String{if id==root{return if root.starts_with("reviewed-recording:"){"recording".into()}else{"image".into()};}id.strip_prefix(root).unwrap_or(id).trim_start_matches(':').split(':').filter(|v|v.parse::<usize>().is_err()).last().unwrap_or("region").into()}
+fn meaningful(p:&str)->bool{(p.starts_with("image_")||p.starts_with("local_ocr_")||p.starts_with("local_visual_")||p.starts_with("recording_")||p.starts_with("preview_"))&&!["model_revision","synthetic_evaluation","resource_admitted","proposal_profile","network_score","source_sha","source_extent","calibration"].iter().any(|v|p.contains(v))}
+fn category(id:&str,root:&str)->String{if id==root{return if root.starts_with("reviewed-recording:"){"recording".into()}else if root.starts_with("reviewed-preview:"){"preview".into()}else{"image".into()};}id.strip_prefix(root).unwrap_or(id).trim_start_matches(':').split(':').filter(|v|v.parse::<usize>().is_err()).last().unwrap_or("region").into()}
 impl Graph {
  fn node(&mut self,root:&str,id:&str,witness:&str){self.nodes.entry(id.into()).or_insert_with(||Node{id:id.into(),source:root.into(),kind:category(id,root),labels:vec![],witnesses:BTreeSet::new()}).witnesses.insert(witness.into());}
  fn label(&mut self,id:&str,value:&str,witness:&str,kind:&str){if let Some(n)=self.nodes.get_mut(id){if !value.trim().is_empty()&&value.len()<=256&&!n.labels.iter().any(|x|x.value==value&&x.witness==witness){n.labels.push(Label{value:value.into(),witness:witness.into(),kind:kind.into(),lexical_evidence:None});}}}
@@ -46,6 +46,20 @@ fn build(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<Graph>,String
    if let Some(id)=ids.first(){
     if p.contains("text")||p.contains("label")||p.contains("category_hypothesis")||p.contains("pattern_hypothesis")||p.contains("symbol_hypothesis"){
      for v in args.iter().filter(|v|exact_region(v,root).is_none()){if let Some(t)=v.as_str(){g.label(id,t,&f.id,kind);}else if let Some(t)=number_label(v){if p.contains("text"){g.label(id,&t,&f.id,kind);}}}
+    }
+   }
+   if root.starts_with("reviewed-preview:"){
+    if p=="preview_changed_comparable_cells"&&f.epistemic==Epistemic::Observed{
+     if let (Some(changed),Some(compared))=(args.get(1).and_then(Value::as_u64),args.get(2).and_then(Value::as_u64)){if changed<=compared{g.label(root,&format!("{changed} of {compared} comparable preview raster cells changed"),&f.id,kind);}}
+    }
+    if p=="preview_raster_alignment_hypothesis"&&f.epistemic==Epistemic::Hypothesis{
+     if let Some(alignment)=args.get(1).and_then(Value::as_str){g.label(root,&format!("Source raster alignment hypothesis: {alignment}; not physical camera motion"),&f.id,kind);}
+    }
+    if p=="preview_local_motion_hypothesis"&&f.epistemic==Epistemic::Hypothesis{
+     if let(Some(id),Some(dx),Some(dy))=(args.get(1).and_then(|v|exact_region(v,root)),args.get(2).and_then(Value::as_f64),args.get(3).and_then(Value::as_f64)){
+      if dx.is_finite()&&dy.is_finite(){let x=if dx>0.01{"rightward"}else if dx< -0.01{"leftward"}else{"little horizontal displacement"};let y=if dy>0.01{"downward"}else if dy< -0.01{"upward"}else{"little vertical displacement"};
+       g.label(&id,&format!("Local visual movement candidate, {x} and {y} between previews"),&f.id,kind);}
+     }
     }
    }
    if p=="recording_visual_trajectory_hypothesis"&&root.starts_with("reviewed-recording:")&&f.epistemic==Epistemic::Hypothesis{
@@ -105,8 +119,8 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
  let q=token(&s.text);let has=|v:&str|q.iter().any(|a|a==v);
  // Higher-order questions delegate to unified evidence; existing numerical
  // and directional computations retain their dedicated exact proof paths.
- let recording_question=["recording","recordings","video","videos"].iter().any(|x|has(x))&&["analyze","analyse","movement","movements","trajectory","trajectories","changes","throughout"].iter().any(|x|has(x));
- if (!recording_question&&!["relevant","context","related","across","relationship","relationships","connected","evidence","meaning","compare"].iter().any(|x|has(x)))||!["image","images","visual","picture","pictures","diagram","chart","document","table","screenshot","screenshots","recording","recordings","video","videos","trajectory","trajectories"].iter().any(|x|has(x)){return Ok(false);}
+ let recording_question=["recording","recordings","video","videos","screen","screens","preview","previews"].iter().any(|x|has(x))&&["analyze","analyse","movement","movements","moved","trajectory","trajectories","changes","changed","throughout","earlier","previous","since"].iter().any(|x|has(x));
+ if (!recording_question&&!["relevant","context","related","across","relationship","relationships","connected","evidence","meaning","compare"].iter().any(|x|has(x)))||!["image","images","visual","picture","pictures","diagram","chart","document","table","screenshot","screenshots","recording","recordings","video","videos","trajectory","trajectories","screen","screens","preview","previews"].iter().any(|x|has(x)){return Ok(false);}
  let Some(g)=build(s,grant,c)?else{return Ok(false);};let terms=terms(&s.text);if terms.is_empty(){return Ok(false);}
  let mut direct=g.nodes.values().filter_map(|n|{let v=score(n,&terms);(v>0).then_some((v,n.id.clone()))}).collect::<Vec<_>>();direct.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
  if direct.is_empty(){return Ok(false);}let mut adjacency:BTreeMap<&str,Vec<usize>>=BTreeMap::new();
@@ -122,7 +136,7 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool
  for(id,(value,path,origin))in ranked.into_iter().take(12){let n=&g.nodes[&id];roots.insert(n.source.clone());witnesses.extend(n.witnesses.iter().cloned());let edges=path.iter().map(|&i|{let l=&g.links[i];witnesses.extend(l.witnesses.iter().cloned());roots.insert(g.nodes[&l.from].source.clone());roots.insert(g.nodes[&l.to].source.clone());l.clone()}).collect::<Vec<_>>();cards.push(json!({"node":n,"relevanceScore":value,"directMatchedNode":origin,"evidencePath":edges,"candidateMeaningNotWorldTruth":true}));}
  let source_correspondences=g.links.iter().filter(|l|l.kind=="cross-image-text-correspondence-not-identity"&&score(&g.nodes[&l.from],&terms)>0&&score(&g.nodes[&l.to],&terms)>0).take(16).cloned().collect::<Vec<_>>();
  let mut message=format!("I found relevant source evidence in {} reviewed visual source{}.",roots.len(),if roots.len()==1{""}else{"s"});let mut shown=BTreeSet::new();
- for row in cards.iter().take(8){let id=row["node"]["id"].as_str().unwrap_or("");let Some(n)=g.nodes.get(id)else{continue;};let label=display(n);let source=roots.iter().position(|v|v==&n.source).map(|n|n+1).unwrap_or(1);let mut line=format!("{} {source}: {label}",if n.source.starts_with("reviewed-recording:"){"Recording"}else{"Image"});if let Some(last)=row["evidencePath"].as_array().and_then(|a|a.last()){let rel=last["relation"].as_str().unwrap_or("");line.push_str(&format!(" — {}",rel.trim_start_matches("image_").replace('_'," ")));}if shown.insert(line.clone()){message.push_str(&format!("\n• {line}"));}}
+ for row in cards.iter().take(8){let id=row["node"]["id"].as_str().unwrap_or("");let Some(n)=g.nodes.get(id)else{continue;};let label=display(n);let source=roots.iter().position(|v|v==&n.source).map(|n|n+1).unwrap_or(1);let mut line=format!("{} {source}: {label}",if n.source.starts_with("reviewed-recording:"){"Recording"}else if n.source.starts_with("reviewed-preview:"){"Preview pair"}else{"Image"});if let Some(last)=row["evidencePath"].as_array().and_then(|a|a.last()){let rel=last["relation"].as_str().unwrap_or("");line.push_str(&format!(" — {}",rel.trim_start_matches("image_").replace('_'," ")));}if shown.insert(line.clone()){message.push_str(&format!("\n• {line}"));}}
  if !source_correspondences.is_empty(){message.push_str(&format!("\n{} exact OCR-text correspondence candidate(s) connect different reviewed images; this does not establish that the things depicted are the same.",source_correspondences.len()));}
  message.push_str("\nThese are attributed visual readings, structural inferences and hypotheses, not confirmed real-world meaning.");
  s.meaning=json!({"act":"visual-context-evidence-query","composition":"unified-source-visual-evidence-graph/1","utteranceSource":s.source,"operandSources":roots,"objectiveTerms":terms});

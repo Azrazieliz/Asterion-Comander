@@ -2475,6 +2475,7 @@ public final class MainActivity extends Activity {
     OwnerWorkspace page=new OwnerWorkspace(this,"Assistant settings");
     page.row("settings","Reasoning and preferences","Current effort: "+ControlAssistantPreferences.effort(this),()->{page.dialog.dismiss();showPhoneAiPreferences();});
     page.row("activity","Native runtime","Check the local kernel and device qualification",()->{page.dialog.dismiss();showPhoneAiStatus();});
+    page.row("info","Language sources","Native dictionary attribution and licences",()->{page.dialog.dismiss();LanguageSourceCredits.show(this);});
     page.heading("Memory");
     page.row("storage","Remember","Save an explicit fact or correction",()->{page.dialog.dismiss();showAiRemember();});
     page.row("storage","Review memories","Manage saved local knowledge",()->{page.dialog.dismiss();showAiMemoryReview();});

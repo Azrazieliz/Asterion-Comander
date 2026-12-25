@@ -191,7 +191,7 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                     match crate::cognition::workspace::document_open_reading(&s.source_text[a..b],&s.source_root,&s.model,None,false,memory.saturating_sub(retained),cancel){
                         Ok(Some(reading))=>{
                             let (facts,rules)=claims(&reading["meaning"],&[s.source_root.clone()],&span_id)?;
-                            if !facts.is_empty(){record["state"]=json!("understood");record["sharedStructuralReading"]=reading;record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());s.facts.extend(facts);s.rules.extend(rules);}
+                            if !facts.is_empty()||!rules.is_empty(){record["state"]=json!("understood");record["sharedStructuralReading"]=reading;record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());record["ruleIds"]=json!(rules.iter().map(|r|&r.id).collect::<Vec<_>>());s.facts.extend(facts);s.rules.extend(rules);}
                         },
                         Ok(None)=>{},
                         Err(error)if error.starts_with("E_RESOURCE")=>{record["structuralFallbackDeferred"]=json!(error);},

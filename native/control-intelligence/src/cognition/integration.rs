@@ -88,7 +88,7 @@ fn specificity(rows:&[Value],text:&str,model:&control_language_structure::Struct
 }
 pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let text=q["objective"].as_str().filter(|s|!s.trim().is_empty()).ok_or("E_TYPE: original integration objective")?;
- let c=&q["catalog"];let rows=catalog(c)?;
+ let c=&q["catalog"];let eligible=catalog(c)?.iter().filter(|r|r["ownerScopeReviewRequired"]!=true).cloned().collect::<Vec<_>>();let rows=eligible.as_slice();
  let descriptors=rows.iter().map(|r|json!({"id":r["id"],"title":r["title"],"description":r["description"],"sourceKind":"live-integration","inputFields":["objective"],"argumentContracts":[{"name":"objective","role":"original-user-objective"}],"pure":false,"publicationAuthorized":false})).collect::<Vec<_>>();
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
  let model=control_language_structure::embedded::model(memory)?;
@@ -216,7 +216,7 @@ pub(crate) fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   if segments.len()>1{
    let mut chosen=vec![];
    for segment in segments{
-    let scores=specificity(rows,segment,model);let mut ranked=rows.iter().filter(|v|matches!(v["access"].as_str(),Some("local-read"|"public-source-read"))).map(|v|{
+    let scores=specificity(rows,segment,model);let mut ranked=rows.iter().filter(|v|v["ownerScopeReviewRequired"]!=true&&matches!(v["access"].as_str(),Some("local-read"|"public-source-read"))).map(|v|{
      let mut score=scores.get(v["id"].as_str().unwrap_or("")).and_then(|s|s["score"].as_f64()).unwrap_or(0.);
      // A clause's own declared language and a real prior output that can
      // satisfy a required parameter jointly support composition. A global
@@ -242,7 +242,7 @@ pub(crate) fn create_skill(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  for (i,id) in selected.iter().enumerate(){
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: native skill creation".into());}
   let source=rows.iter().find(|row|row["id"]==id.as_str()).ok_or("E_SCOPE: selected skill service absent")?;
-  if !matches!(source["access"].as_str(),Some("local-read"|"public-source-read")){return Err("E_SCOPE: reviewed action requires its separate authority, not a read workflow".into());}
+  if source["ownerScopeReviewRequired"]==true||!matches!(source["access"].as_str(),Some("local-read"|"public-source-read")){return Err("E_SCOPE: reviewed action requires its separate authority, not a read workflow".into());}
   let mut bindings=BTreeMap::<String,Value>::new();
   let field_schema=source["inputSchema"]["properties"].as_object().ok_or("E_TYPE: actual service parameter contract")?;
   let required_fields=source["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();

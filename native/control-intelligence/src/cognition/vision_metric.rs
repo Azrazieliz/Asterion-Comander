@@ -38,7 +38,7 @@ fn local_features(rgb:&[u8],c:&AtomicBool)->Result<Vec<f32>,String>{
  }}
  normalize(&mut color);hog.extend(color);normalize(&mut hog);Ok(hog)
 }
-pub(super) fn descriptor(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn descriptor(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: original RGB region")?;
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
  let (mut pooled,baseline,ids,head)=vision_narrative::metric_region_source(&rgb,memory,c)?;
@@ -96,7 +96,7 @@ fn cluster(points:&[&Row],count:usize,c:&AtomicBool)->Result<Vec<Center>,String>
   }
  }
 }
-pub(super) fn fit(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn fit(q:&Value,c:&AtomicBool)->Result<Value,String>{
  memory(q)?;let source=q["sourceRoot"].as_str().filter(|v|!v.is_empty()).ok_or("E_SOURCE: original crop feature source identity")?;
  let class_ids:Vec<String>=serde_json::from_value(q["classIds"].clone()).map_err(|_|"E_INPUT: source class identities")?;
  if class_ids.is_empty()||class_ids.iter().collect::<BTreeSet<_>>().len()!=class_ids.len(){return Err("E_INPUT: distinct original classes".into());}
@@ -135,7 +135,7 @@ fn decode_bank(value:&Value,pin:&str)->Result<Bank,String>{
  for(id,class)in bank.class_ids.iter().zip(&bank.classes){if *id!=class.class_id||class.centers.values().flatten().any(|r|r.pooled.len()!=POOL||r.local.len()!=LOCAL||r.pooled.iter().chain(&r.local).any(|v|!v.is_finite())){return Err("E_INTEGRITY: original source class prototypes".into());}}
  Ok(bank)
 }
-pub(super) fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
  memory(q)?;let bank=decode_bank(&q["model"],q["modelDigest"].as_str().ok_or("E_INPUT: original visual metric bank digest")?)?;
  let data=rows(&q["rows"],&bank.class_ids,c)?;
  if data.iter().any(|r|bank.fit_groups.contains(&r.source_group)){return Err("E_SCOPE: original fit and assessment image groups overlap".into());}
@@ -232,13 +232,13 @@ impl RegionRanker for SupervisedRanker{
   self.rank_descriptor(&pooled,&local,&baseline,&ids,&asterion_store::persistence::hash(rgb),head.as_str().ok_or("E_INTEGRITY: original baseline head digest")?)
  }
 }
-pub(super) fn supervised_rank_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn supervised_rank_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  memory(q)?;let pin=SupervisedRanker::identity(&q["model"])?;if q.get("modelDigest").is_some_and(|v|v!=&json!(pin)){return Err("E_REVISION: supplied supervised model digest changed".into());}
  let ranker=SupervisedRanker::new(&q["model"],&pin)?;if q["rgb96"].is_array(){let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: original supplied region RGB")?;return ranker.rank_rgb(&rgb,q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20),c);}
  let pool:Vec<f32>=serde_json::from_value(q["pooled"].clone()).map_err(|_|"E_INPUT: original pooled descriptor")?;let local:Vec<f32>=serde_json::from_value(q["local"].clone()).map_err(|_|"E_INPUT: original local descriptor")?;let baseline:Vec<f32>=serde_json::from_value(q["baselineLogits"].clone()).map_err(|_|"E_INPUT: original source head logits")?;let ids:Vec<String>=serde_json::from_value(q["classIds"].clone()).map_err(|_|"E_INPUT: original class vocabulary")?;
  ranker.rank_descriptor(&pool,&local,&baseline,&ids,q["rasterSha256"].as_str().ok_or("E_SOURCE: original crop digest")?,q["baselineHeadSha256"].as_str().ok_or("E_SOURCE: original source head digest")?)
 }
-pub(super) fn rank_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn rank_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  memory(q)?;let ranker=MetricRanker::new(&q["model"],q["modelDigest"].as_str().ok_or("E_INPUT: original visual metric bank digest")?,&q["profile"])?;
  let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: original supplied region RGB")?;
  ranker.rank_rgb(&rgb,q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20),c)

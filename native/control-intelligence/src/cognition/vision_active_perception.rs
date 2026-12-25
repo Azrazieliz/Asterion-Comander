@@ -22,7 +22,7 @@ fn score(r:&Region,id:&str)->f64{let p=r.scores.get(id).copied().unwrap_or(1e-12
  p.ln()+0.30*(p/other).ln()-0.12*(area.max(1e-12).ln()+2.1).abs()
 }
 fn diverse(rows:&[Region],target:&str,limit:usize,range:std::ops::Range<usize>)->Vec<usize>{let mut ranked=range.collect::<Vec<_>>();ranked.sort_by(|&a,&b|score(&rows[b],target).total_cmp(&score(&rows[a],target)).then(a.cmp(&b)));let mut out:Vec<usize>=vec![];for i in ranked{if out.iter().all(|&j|iou(rows[i].b,rows[j].b)<0.85){out.push(i);if out.len()>=limit{break;}}}out}
-pub(super) fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);let available=memory.checked_sub(resident_bytes(q)?.saturating_mul(2)).ok_or("E_RESOURCE: original raster active perception")?;
  let rgb:Vec<u8>=serde_json::from_value(q["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: original photo RGB")?;let extent=|k:&str|q[k].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0).ok_or("E_VISUAL_INPUT: original raster extent");let w=extent("width")?;let h=extent("height")?;
  if w.checked_mul(h).and_then(|v|v.checked_mul(3))!=Some(rgb.len()){return Err("E_VISUAL_INPUT: original raster pixel extent".into());}

@@ -64,7 +64,7 @@ fn raster_feature_grid(rgb:&[u8],width:usize,height:usize,m:&Model,c:&AtomicBool
 /// Expose the original learned convolutional feature field before spatial
 /// averaging. This shares the same actual owned weights; no new model is
 /// embedded and no crop label or target annotation is required.
-pub(super) fn dense_grid(rgb:&[u8],width:usize,height:usize,memory:u64,c:&AtomicBool)->Result<(Vec<f32>,usize,usize),String>{
+pub fn dense_grid(rgb:&[u8],width:usize,height:usize,memory:u64,c:&AtomicBool)->Result<(Vec<f32>,usize,usize),String>{
  let cells=width.checked_mul(height).ok_or("E_RESOURCE: native feature field extent")? as u64;
  let buffer=cells.saturating_mul(64).saturating_add(4<<20);
  if buffer>memory{return Err(format!("E_RESOURCE: native dense feature field requires {buffer} bytes"));}
@@ -321,20 +321,20 @@ fn selected_region(rgb:&[u8],memory:u64,c:&AtomicBool,profile:&str)->Result<(&'s
 }
 // Reuse the exact original encoder and head while acquiring a second native
 // representation from the same raw crop. The old model remains unchanged.
-pub(super) fn metric_region_source(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<(Vec<f32>,Vec<f32>,Vec<String>,Value),String>{
+pub fn metric_region_source(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<(Vec<f32>,Vec<f32>,Vec<String>,Value),String>{
  let m=model(memory)?;let pool=raster_pooled(rgb,m,c)?;let expanded=expanded_model("expanded-relation-pooled",memory,m)?;
  let head=&expanded.head;let n=expanded.feature_width;let k=head.ids.len();let mut scores=head.weights[n*k..].to_vec();
  for (i,&v)in pool.iter().enumerate(){check(c)?;for (j,s) in scores.iter_mut().enumerate(){*s+=v*head.weights[i*k+j];}}
  Ok((pool,scores,head.ids.clone(),head.assessment["weightsSha256"].clone()))
 }
-pub(crate) fn region_evidence(rgb:&[u8],memory:u64,c:&AtomicBool,profile:&str)->Result<(Vec<(String,String,f64)>,Value),String>{
+pub fn region_evidence(rgb:&[u8],memory:u64,c:&AtomicBool,profile:&str)->Result<(Vec<(String,String,f64)>,Value),String>{
  let (head,logits)=selected_region(rgb,memory,c,profile)?;
  let max=logits.iter().copied().fold(f32::NEG_INFINITY,f32::max)as f64;
  let log_denom=logits.iter().map(|&v|(v as f64-max).exp()).sum::<f64>().ln()+max;
  let rows=head.ids.iter().zip(&head.names).zip(logits).map(|((id,name),v)|(id.clone(),name.clone(),v as f64-log_denom)).collect();
  Ok((rows,json!({"rasterSha256":sha(rgb),"regionHeadSha256":head.assessment["weightsSha256"],"regionProfile":profile,"independentlyImprovedAnnotatedRegionRanking":if profile=="original"{head.assessment["qualifiedAnnotatedRegionRanking"]==true}else{head.assessment["qualifiedAnnotatedExpandedRegionRanking"]==true},"automaticallyActivated":false})))
 }
-pub(crate) fn joint_region_memory(profile:&str)->Result<u64,String>{
+pub fn joint_region_memory(profile:&str)->Result<u64,String>{
  let (packed,receipt)=if profile=="original"{(REGION_PACKED,REGION_ASSESSMENT)}else{let (p,r,_,_)=expanded_source(profile)?;(p,r)};
  Ok((MODEL.len() as u64).saturating_mul(3).saturating_add(5<<20)
  .saturating_add((packed.len()*2+receipt.len()*5)as u64+(5<<20)))

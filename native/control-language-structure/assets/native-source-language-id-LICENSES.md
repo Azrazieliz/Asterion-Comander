@@ -1,0 +1,5 @@
+# Original native source language identification evidence
+
+The compressed profile was independently learned by native source code from the original Universal Dependencies English EWT, French GSD, German GSD and Japanese GSD corpora. There is no external pretrained model. Original source repository commits and hashes, source identity fit/calibration procedure, and held-out source provenance are recorded in the manifest and independent evaluation. Original corpus authors retain their respective licenses; the source-derived profile is provided under the corresponding original attribution/license obligations. Original UD corpus licenses and source attribution are retained in the adjacent native/multilingual source LICENSE and manifest assets. This source-derived profile does not change the license of independently implemented Control source.
+
+The held-out PUD, Spanish, Italian, Portuguese and Dutch source corpora are evaluation-only; no original prose or heldout model feature fit is packaged. The assessment explicitly does not qualify unrestricted open-set language identification.

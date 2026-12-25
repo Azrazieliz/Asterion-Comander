@@ -271,11 +271,11 @@ fn resize_scene_region_to(rgb:&[u8],width:usize,height:usize,b:[f64;4],out_width
   }
  }Ok(out)
 }
-pub(super) fn resize_scene_region(rgb:&[u8],width:usize,height:usize,b:[f64;4],c:&AtomicBool)->Result<Vec<u8>,String>{resize_scene_region_to(rgb,width,height,b,96,96,c)}
+pub fn resize_scene_region(rgb:&[u8],width:usize,height:usize,b:[f64;4],c:&AtomicBool)->Result<Vec<u8>,String>{resize_scene_region_to(rgb,width,height,b,96,96,c)}
 // Source training crops were aspect-preserving, with a neutral 128 margin.
 // Proposing on a square raster is separate from recognizing a source crop.
 // Do not distort tall/narrow source evidence on entry to the learned model.
-pub(super) fn letterbox_scene_crop(rgb:&[u8],width:usize,height:usize,b:[f64;4],c:&AtomicBool)->Result<Vec<u8>,String>{
+pub fn letterbox_scene_crop(rgb:&[u8],width:usize,height:usize,b:[f64;4],c:&AtomicBool)->Result<Vec<u8>,String>{
  if !valid_box(&b)||width==0||height==0{return Err("E_VISUAL_INPUT: original crop geometry".into());}
  let x0=((b[0]*width as f64).floor()as usize).min(width-1);let x1=((b[2]*width as f64).ceil()as usize).clamp(x0+1,width);
  let y0=((b[1]*height as f64).floor()as usize).min(height-1);let y1=((b[3]*height as f64).ceil()as usize).clamp(y0+1,height);
@@ -372,7 +372,7 @@ fn automatic_scene_rgb_internal(ranker:&dyn super::vision_metric::RegionRanker,r
  if let Some(profile)=hierarchical{result["nativeHierarchicalProposalProfile"]=profile.clone();}
  Ok(result)
 }
-pub(super) fn supervised_scene_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn supervised_scene_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
  let held=super::engineering::resident_bytes(q)?.saturating_mul(2);let available=memory.checked_sub(held).filter(|v|*v>0).ok_or("E_RESOURCE: original supervised scene and model input physical admission")?;
  let pin=super::vision_metric::SupervisedRanker::identity(&q["model"])?;
@@ -382,7 +382,7 @@ pub(super) fn supervised_scene_query(q:&Value,c:&AtomicBool)->Result<Value,Strin
  let number=|key:&str|q[key].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or(format!("E_VISUAL_INPUT: {key}"));
  automatic_scene_rgb_internal(&ranker,&rgb,number("width")?,number("height")?,q["proposalWeight"].as_f64().ok_or("E_VISUAL_INPUT: original proposal profile")?,number("regionLimit")?,number("classChoices")?,number("edgeLimit")?,q.get("hierarchicalProfile").filter(|v|v.is_object()),available,c)
 }
-pub(super) fn automatic_scene_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn automatic_scene_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
  let held=super::engineering::resident_bytes(q)?.saturating_mul(2);let available=memory.checked_sub(held).filter(|v|*v>0).ok_or("E_RESOURCE: original scene and model input physical admission")?;
  let ranker=super::vision_metric::MetricRanker::new(&q["model"],q["modelDigest"].as_str().ok_or("E_INPUT: original metric source digest")?,&q["profile"])?;
@@ -398,11 +398,11 @@ pub(super) fn automatic_scene_query(q:&Value,c:&AtomicBool)->Result<Value,String
 const EMBEDDED_SCENE_MODEL:&str=include_str!("../../assets/visual/owned-supervised-scene-candidate.json");
 const EMBEDDED_SCENE_ASSESSMENT:&str=include_str!("../../assets/visual/owned-supervised-scene-candidate-assessment.json");
 static EMBEDDED_SCENE_RANKER:OnceLock<Result<super::vision_metric::SupervisedRanker,String>>=OnceLock::new();
-pub(super) fn embedded_source_ranker()->Result<(&'static super::vision_metric::SupervisedRanker,Value),String>{let assessment:Value=serde_json::from_str(EMBEDDED_SCENE_ASSESSMENT).map_err(|e|e.to_string())?;let pin=assessment["nativeModelDigest"].as_str().ok_or("E_INTEGRITY: owned supervised scene candidate digest")?;let ranker=EMBEDDED_SCENE_RANKER.get_or_init(||{let model:Value=serde_json::from_str(EMBEDDED_SCENE_MODEL).map_err(|e|e.to_string())?;super::vision_metric::SupervisedRanker::new(&model,pin)}).as_ref().map_err(Clone::clone)?;Ok((ranker,assessment))}
+pub fn embedded_source_ranker()->Result<(&'static super::vision_metric::SupervisedRanker,Value),String>{let assessment:Value=serde_json::from_str(EMBEDDED_SCENE_ASSESSMENT).map_err(|e|e.to_string())?;let pin=assessment["nativeModelDigest"].as_str().ok_or("E_INTEGRITY: owned supervised scene candidate digest")?;let ranker=EMBEDDED_SCENE_RANKER.get_or_init(||{let model:Value=serde_json::from_str(EMBEDDED_SCENE_MODEL).map_err(|e|e.to_string())?;super::vision_metric::SupervisedRanker::new(&model,pin)}).as_ref().map_err(Clone::clone)?;Ok((ranker,assessment))}
 
 struct AutoGraphRegion{box_:[f64;4],source_candidates:Vec<String>,scores:Vec<f64>,crop_sha:String,proposal:Value}
 struct AutoGraphEdge{a:usize,b:usize,factor:Vec<f64>,relations:Vec<(String,f64,u64)>,best:f64}
-pub(super) fn embedded_scene_graph(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn embedded_scene_graph(q:&Value,c:&AtomicBool)->Result<Value,String>{
  use super::vision_metric::RegionRanker;
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);let held=super::engineering::resident_bytes(q)?.saturating_mul(2).saturating_add((EMBEDDED_SCENE_MODEL.len()as u64).saturating_mul(5));let available=memory.checked_sub(held).filter(|v|*v>0).ok_or("E_RESOURCE: embedded visual scene input and model")?;
  let rgb:Vec<u8>=serde_json::from_value(q["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: source photograph raster")?;
@@ -416,7 +416,11 @@ pub(super) fn embedded_scene_graph(q:&Value,c:&AtomicBool)->Result<Value,String>
  let reserve=relation_memory.saturating_add(cache_bytes).saturating_add((rgb.len()as u64).saturating_mul(2)).saturating_add(12<<20);let region_memory=available.checked_sub(reserve).filter(|v|*v>0).ok_or("E_RESOURCE: visual joint scene working memory")?;let cache=scene_relation_cache(bank);
  // This profile was selected on original fit/selection localization groups
  // before held photos were opened. No new annotation is supplied here.
- let profile=json!({"boundaryWeight":0.35,"noveltyPower":1.0,"tileWeight":0.5});let proposals=super::vision_hierarchy::selected(&rgb,w,h,region_limit,0.75,&profile,region_memory,c)?;
+ let mut profile=json!({"boundaryWeight":0.35,"noveltyPower":1.0,"tileWeight":0.5,"sourceRelativeLocalization":q["sourceRelativeLocalization"]==true});
+ let proposals=match super::vision_hierarchy::selected(&rgb,w,h,region_limit,0.75,&profile,region_memory,c){
+  Err(e) if profile["sourceRelativeLocalization"]==true&&e.starts_with("E_RESOURCE:")=>{profile["sourceRelativeLocalization"]=false.into();profile["sourceRelativeLocalizationFallback"]=json!(e);super::vision_hierarchy::selected(&rgb,w,h,region_limit,0.75,&profile,region_memory,c)?},
+  other=>other?
+ };
  let mut regions=vec![];for proposal in proposals{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: original scene region recognition".into());}
   let b:[f64;4]=serde_json::from_value(proposal["box"].clone()).map_err(|_|"E_VISUAL_INPUT: source candidate box")?;
@@ -460,7 +464,7 @@ pub(super) fn embedded_scene_graph(q:&Value,c:&AtomicBool)->Result<Value,String>
 /// image/text alignment on each region and measure what changes when the
 /// original pixels in that region are replaced by the surrounding mean.
 /// The counterfactual is a sensitivity probe, not causal evidence.
-pub(super) fn objective_relevance(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn objective_relevance(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let objective=q["objective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_VISUAL_INPUT: original visual objective")?;
  let rgb:Vec<u8>=serde_json::from_value(q["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: original complete photograph pixels")?;
  let extent=|key:&str|q[key].as_u64().and_then(|v|usize::try_from(v).ok()).filter(|v|*v>0).ok_or_else(||format!("E_VISUAL_INPUT: {key}"));

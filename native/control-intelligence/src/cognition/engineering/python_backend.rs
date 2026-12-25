@@ -4,6 +4,7 @@ use super::{analysis, nonempty, python_source::literal, required};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 pub(super) const RUNTIME: &str = r#"import math as @P@math
+import fractions as @P@fractions
 
 def @P@real(value):
     if type(value) is int:
@@ -60,16 +61,33 @@ def @P@equal(left,right):
     if type(left) is float: @P@real(left); @P@real(right)
     return left == right
 
+def @P@represented_real(value):
+    if type(value) is int:
+        if not -(2 ** 63) <= value <= 2 ** 64 - 1: raise ValueError("native integer input extent")
+        return @P@fractions.Fraction(value)
+    if type(value) is float:
+        @P@real(value)
+        return @P@fractions.Fraction.from_float(value)
+    if type(value) is dict and value.keys() == {"numerator","denominator"}:
+        n, d = value["numerator"], value["denominator"]
+        if type(n) is not int or type(d) is not int or not -(2 ** 63) <= n < 2 ** 63 or not 1 <= d < 2 ** 64 or @P@math.gcd(abs(n),d) != 1:
+            raise ValueError("native reduced rational")
+        return @P@fractions.Fraction(n,d)
+    raise TypeError("native finite represented-real operand")
+
 def @P@compare(operator,left,right,exact_real):
     if operator == "eq": return @P@equal(left,right)
     if operator == "ne": return not @P@equal(left,right)
     if operator == "in":
         if type(right) is not list: raise TypeError("native membership list")
         return any(@P@equal(left,item) for item in right)
-    if type(left) not in (int,float) or type(right) not in (int,float): raise TypeError("native numerical comparison")
-    if not exact_real and type(left) is not type(right): raise TypeError("native default comparison requires same numeric type")
-    if type(left) is float: @P@real(left)
-    if type(right) is float: @P@real(right)
+    if exact_real or (type(left) is dict and type(right) is dict and "numerator" in left and "numerator" in right):
+        left,right = @P@represented_real(left),@P@represented_real(right)
+    else:
+        if type(left) not in (int,float) or type(right) not in (int,float): raise TypeError("native numerical comparison")
+        if type(left) is not type(right): raise TypeError("native default comparison requires same numeric type")
+        if type(left) is float: @P@real(left)
+        if type(right) is float: @P@real(right)
     if operator == "lt": return left < right
     if operator == "le": return left <= right
     if operator == "gt": return left > right
@@ -114,9 +132,7 @@ def @P@filter(values, predicate):
 def @P@numeric_sort(values, key, unique):
     if type(values) is not list:
         raise TypeError("native sorting collection")
-    rows = [(key(value), ordinal, value) for ordinal, value in enumerate(values)]
-    if not all(type(k) is int for k, _, _ in rows):
-        raise TypeError("native exact signed integer sort key")
+    rows = [(@P@represented_real(key(value)), ordinal, value) for ordinal, value in enumerate(values)]
     rows.sort(key=lambda r: (r[0], r[1]))
     return [row[2] for i, row in enumerate(rows) if not unique or i == 0 or row[0] != rows[i-1][0]]
 
@@ -143,7 +159,7 @@ def @P@get(value, path, default):
         key = encoded.replace("~1", "/").replace("~0", "~")
         if type(current) is dict and key in current:
             current = current[key]
-        elif type(current) is list and (key == "0" or (key and key[0] in "123456789" and all(c in "0123456789" for c in key))) and int(key) < len(current):
+        elif type(current) is list and (key == "0" or (key and key[0] in "123456789" and all(c in "0123456789" for c in key))) and len(key) <= 20 and int(key) < len(current):
             current = current[int(key)]
         else:
             if default is not None:
@@ -160,6 +176,22 @@ def @P@keys(value):
     if type(value) is not dict:
         raise TypeError("native record")
     return sorted(value)
+
+def @P@entries(value):
+    return [[key, value[key]] for key in @P@keys(value)]
+
+def @P@merge(values, replace):
+    result = {}
+    for value in values:
+        if type(value) is not dict:
+            raise TypeError("native merge operand")
+        for key, item in value.items():
+            if type(key) is not str:
+                raise TypeError("native merge key")
+            if not replace and key in result and not @P@equal(result[key],item):
+                raise ValueError("native merge conflict")
+            result[key] = item
+    return result
 
 def @P@concat(values):
     if all(type(value) is str for value in values):
@@ -315,21 +347,8 @@ impl Backend {
                     .join(", ")
             ),
             "merge" => {
-                if node["replace"] != true {
-                    return Err(
-                        "E_UNSUPPORTED: Python backend admits explicit replacement merge".into(),
-                    );
-                }
-                format!(
-                    "{{{}}}",
-                    node["args"]
-                        .as_array()
-                        .ok_or("E_TYPE: native merge")?
-                        .iter()
-                        .map(|n| Ok(format!("**({})", self.expr(n, scope, depth + 1)?)))
-                        .collect::<Result<Vec<_>, String>>()?
-                        .join(", ")
-                )
+                let args=node["args"].as_array().ok_or("E_TYPE: native merge")?.iter().map(|n|self.expr(n,scope,depth+1)).collect::<Result<Vec<_>,_>>()?.join(", ");
+                format!("{}merge([{args}], {})",self.prefix,if node["replace"]==true{"True"}else{"False"})
             }
             "if" => format!(
                 "({} if {} else {})",
@@ -448,9 +467,9 @@ impl Backend {
                 format!("{}at({a}, {b})", self.prefix)
             }
             "length" => format!("len({})", self.expr(&node["value"], scope, depth + 1)?),
-            "keys" => {
+            "keys" | "entries" => {
                 let value = self.expr(&node["value"], scope, depth + 1)?;
-                format!("{}keys({value})", self.prefix)
+                format!("{}{op}({value})", self.prefix)
             }
             "concat" => {
                 let args = node["args"]

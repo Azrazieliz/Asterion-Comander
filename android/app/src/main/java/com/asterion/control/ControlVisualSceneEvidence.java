@@ -31,7 +31,7 @@ final class ControlVisualSceneEvidence {
                 }
             }
             StringBuilder digest=new StringBuilder(64);for(byte b:MessageDigest.getInstance("SHA-256").digest(sample))digest.append(String.format(java.util.Locale.ROOT,"%02x",b&255));String hash=digest.toString();JSONArray pixels=new JSONArray();for(byte b:sample)pixels.put(b&255);
-            JSONObject request=new JSONObject().put("operation","cognition.vision.embedded_scene_graph").put("width",w).put("height",h).put("rgb",pixels).put("regionLimit",16).put("graphNodeLimit",8).put("graphEdgeLimit",8).put("classChoices",3).put("grant",new JSONObject().put("memoryBytes",192L<<20));
+            JSONObject request=new JSONObject().put("operation","cognition.vision.embedded_scene_graph").put("width",w).put("height",h).put("rgb",pixels).put("regionLimit",16).put("sourceRelativeLocalization",true).put("graphNodeLimit",8).put("graphEdgeLimit",8).put("classChoices",3).put("grant",new JSONObject().put("memoryBytes",192L<<20));
             JSONObject result=NativeControlKernel.call(request);check(cancelled);
             if(!"asterion.control.owned-automatic-consistent-scene-graph/1".equals(result.opt("schema"))||!hash.equals(result.optString("originalRasterSha256"))||!Boolean.FALSE.equals(result.opt("verifiedSceneTruthEstablished"))||!Boolean.FALSE.equals(result.opt("externalModel")))throw new SecurityException("visual_scene_sample_identity_or_scope");
             result.put("sampleProjection",new JSONObject().put("decodedFrameWidth",width).put("decodedFrameHeight",height).put("sampleWidth",w).put("sampleHeight",h).put("method","original_integer_area_average"));return result;

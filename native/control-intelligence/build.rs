@@ -32,6 +32,9 @@ fn main() {
     let mut paths=Vec::new();
     let language=root.join("native/control-language-structure");
     let compiler=root.join("native/control-source-compiler");
+    let perception=root.join("native/control-perception-core");
+    collect_owned_inputs(&perception.join("src"),&mut paths);
+    paths.push(perception.join("Cargo.toml"));
     collect_owned_inputs(&compiler.join("src"),&mut paths);
     paths.push(compiler.join("Cargo.toml"));
     for owned in [&manifest,&language]{
@@ -54,6 +57,7 @@ fn main() {
     }
     // The directory watch detects newly added/removed modules as well.
     println!("cargo:rerun-if-changed={}",compiler.join("src").display());
+    println!("cargo:rerun-if-changed={}",perception.join("src").display());
     for owned in [&manifest,&language]{for directory in ["src","assets"]{println!("cargo:rerun-if-changed={}",owned.join(directory).display());}}
     let input_hash=format!("{:x}",hasher.finalize());
     let pins=[("ASTERION_CONTROL_SOURCE_ROOT",root.to_string_lossy().to_string()),

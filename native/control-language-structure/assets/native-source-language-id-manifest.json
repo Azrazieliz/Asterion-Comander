@@ -1,0 +1,167 @@
+{
+  "schema": "asterion.control.native-source-language-id-embedded/1",
+  "sourceModelRevision": "8df85eb2ff532c7e30c07c744b85c14bec34ca9c280d9d0365ea0ba9058187cf",
+  "originalModelSha256": "f2954679cb1ea35e437868215b4f10e262b6c7e836ad03313acad23bd03df7d0",
+  "packedSha256": "438c0ce1ad4e8b086e4d5b3d61561f407480f052e5eff94e6c43619f769d0ffa",
+  "packedBytes": 1971089,
+  "decodedBytes": 4433105,
+  "independentEvaluationSha256": "6344edbf64d005f0d579a5b2fbc429a1ea25077edcc413f0a8a25843a6eb3382",
+  "sourceLanguageFit": [
+    5807,
+    6338,
+    6402,
+    5653
+  ],
+  "sourceFeatures": 40000,
+  "originalCorpusProvenance": [
+    {
+      "calibrationSourceIdentities": 36,
+      "documentIdentityWhenAvailable": true,
+      "fitSentences": 5807,
+      "fitSourceIdentities": 102,
+      "language": "en",
+      "originalRawSentencesAvailable": 12544,
+      "originalSource": {
+        "attribution": "Universal Dependencies English-EWT contributors; original train data",
+        "completeBytes": 15040965,
+        "completeSha256": "fa6b2c9fc048273ee52f9609bcdc5880df366b6b72847e01a353259ea78c2a37",
+        "independentGenerationQualified": false,
+        "license": "CC-BY-SA-4.0",
+        "source": "Original English EWT annotated train corpus, finite morphology and source-attested inflection inventory",
+        "sourceCommit": "491be069d36e378f67c29f183699eea88308ea42",
+        "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_English-EWT/491be069d36e378f67c29f183699eea88308ea42/en_ewt-ud-train.conllu"
+      },
+      "sourceIdentitiesDisjoint": true,
+      "sourceIdentityCalibrationSentences": 2193,
+      "sourceSha256": "fa6b2c9fc048273ee52f9609bcdc5880df366b6b72847e01a353259ea78c2a37"
+    },
+    {
+      "calibrationSourceIdentities": 1662,
+      "documentIdentityWhenAvailable": false,
+      "fitSentences": 6338,
+      "fitSourceIdentities": 6338,
+      "language": "fr",
+      "originalRawSentencesAvailable": 14450,
+      "originalSource": {
+        "attribution": "Universal Dependencies French-GSD originators; original source comments and license retained",
+        "independentHeldoutSource": {
+          "byteRange": [
+            35075,
+            405368
+          ],
+          "completeBytes": 729227,
+          "completeSha256": "3c79747e673809587088e2e3f62927aa050b1b7944eb7d6e7ffc2a2f4a0eb6aa",
+          "selection": "new consecutive test cohort, excluding first 16 earlier assessed sentence blocks; not consulted for model selection",
+          "sentenceOrdinalRange": [
+            16,
+            216
+          ],
+          "sliceSha256": "32b4521d4e981c5b01379b1076441bbb305de7757e4f6488e1bf9bf5444cb3e3",
+          "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-test.conllu"
+        },
+        "license": "CC-BY-SA-4.0",
+        "licenseSource": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/LICENSE.txt",
+        "originalFitSource": {
+          "byteRange": [
+            0,
+            5373963
+          ],
+          "completeBytes": 25775984,
+          "completeSha256": "3071c358be75f8c8c05cc3e676555d2307c2ecca710e4d35174a3d3bcb14d8b2",
+          "selection": "consecutive original training cohort frozen before native parameter fitting",
+          "sentenceOrdinalRange": [
+            0,
+            3000
+          ],
+          "sliceSha256": "59c160a99736aa6842ebeecc9b2418d4c444e91c8b6cea21f1fac428b057202a",
+          "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-train.conllu"
+        },
+        "source": "Universal Dependencies French-GSD immutable original corpus, newly acquired larger independent source cohort",
+        "sourceCommit": "7110d4660ba088b630eb5928a6a1d35523898e05"
+      },
+      "sourceIdentitiesDisjoint": true,
+      "sourceIdentityCalibrationSentences": 1662,
+      "sourceSha256": "3071c358be75f8c8c05cc3e676555d2307c2ecca710e4d35174a3d3bcb14d8b2"
+    },
+    {
+      "calibrationSourceIdentities": 1598,
+      "documentIdentityWhenAvailable": false,
+      "fitSentences": 6402,
+      "fitSourceIdentities": 6402,
+      "language": "de",
+      "originalRawSentencesAvailable": 13813,
+      "originalSource": {
+        "heldoutSentencesFrozenBeforeTraining": 200,
+        "license": "CC-BY-SA-4.0",
+        "originalFitSource": {
+          "completeBytes": 19637803,
+          "completeSha256": "6cb1b600029292fb7bf60531a1d6d7824544791d732c0f7abae8102a2ac337bf",
+          "sentenceOrdinalRange": [
+            0,
+            3000
+          ],
+          "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-GSD/f223fbc336bcbf445ccc3a9c05d5833023cb6148/de_gsd-ud-train.conllu"
+        },
+        "originalIndependentSource": {
+          "completeBytes": 1206749,
+          "completeSha256": "595070aa50b706a91dc66f17c296f7a9a25cbc75269f177c27680fb1c21528ab",
+          "sentenceOrdinalRange": [
+            0,
+            200
+          ],
+          "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-GSD/f223fbc336bcbf445ccc3a9c05d5833023cb6148/de_gsd-ud-test.conllu"
+        },
+        "source": "Original Universal Dependencies German GSD pinned annotated source",
+        "sourceCommit": "f223fbc336bcbf445ccc3a9c05d5833023cb6148"
+      },
+      "sourceIdentitiesDisjoint": true,
+      "sourceIdentityCalibrationSentences": 1598,
+      "sourceSha256": "6cb1b600029292fb7bf60531a1d6d7824544791d732c0f7abae8102a2ac337bf"
+    },
+    {
+      "calibrationSourceIdentities": 1397,
+      "documentIdentityWhenAvailable": true,
+      "fitSentences": 5653,
+      "fitSourceIdentities": 5653,
+      "language": "ja",
+      "originalRawSentencesAvailable": 7050,
+      "originalSource": {
+        "developmentSentencesFrozenBeforeTraining": 600,
+        "fitSentencesFrozenBeforeTraining": 2400,
+        "heldoutSentencesFrozenBeforeTraining": 200,
+        "license": "CC-BY-SA-4.0",
+        "originalFitSource": {
+          "completeBytes": 40583344,
+          "completeSha256": "99f67fd88257e7cfe81d81c4b8ee98aff85fc22bb525d907475a2856c8cfa9f3",
+          "sentenceOrdinalRange": [
+            0,
+            3000
+          ],
+          "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-GSD/c662dc96ed5ee5ac0fc8b5e44261557e431f50e6/ja_gsd-ud-train.conllu"
+        },
+        "originalIndependentSource": {
+          "completeBytes": 3111982,
+          "completeSha256": "5f50ee6ed45c7ebda3787e593eaf5e9a225f25e53f6b4b32df778031862c843f",
+          "sentenceOrdinalRange": [
+            0,
+            200
+          ],
+          "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-GSD/c662dc96ed5ee5ac0fc8b5e44261557e431f50e6/ja_gsd-ud-test.conllu"
+        },
+        "source": "Original Universal Dependencies Japanese GSD pinned annotated source",
+        "sourceCommit": "c662dc96ed5ee5ac0fc8b5e44261557e431f50e6"
+      },
+      "sourceIdentitiesDisjoint": true,
+      "sourceIdentityCalibrationSentences": 1397,
+      "sourceSha256": "99f67fd88257e7cfe81d81c4b8ee98aff85fc22bb525d907475a2856c8cfa9f3"
+    }
+  ],
+  "independentEvaluationFiles": {
+    "supported": "Original PUD EN,FR,DE,JA (distinct source-domain from EWT/GSD fit)",
+    "freshOodPortuguese": "https://raw.githubusercontent.com/UniversalDependencies/UD_Portuguese-PUD/c36ff673509f9449a0da023325a2d314ed6c122a/pt_pud-ud-test.conllu",
+    "freshOodDutch": "https://raw.githubusercontent.com/UniversalDependencies/UD_Dutch-LassySmall/75b44e6d91c33f821576f7de618bedc31d9c844f/nl_lassysmall-ud-test.conllu"
+  },
+  "openSetUniversallyQualified": false,
+  "automaticRouteRequiresIndependentSourceMeaning": true,
+  "externalModel": false
+}

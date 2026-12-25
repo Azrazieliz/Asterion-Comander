@@ -116,6 +116,14 @@ final class ControlIntegrationServices {
         if(found==null)throw new SecurityException("live_worker_service_contract_changed");return found;
     }
     static JSONObject read(Context app,JSONObject catalog,JSONObject plan)throws Exception{
+        if("crawler.scoped_capture".equals(plan.opt("capability")))throw new SecurityException("scoped_crawler_requires_exact_owner_review");return readInternal(app,catalog,plan);
+    }
+    static JSONObject scopedRead(Context app,JSONObject catalog,JSONObject plan,JSONObject reviewedScope,String pairedPin)throws Exception{
+        if(!"crawler.scoped_capture".equals(plan.opt("capability"))||!pairedPin.equals(pairedScope(app))||!Boolean.TRUE.equals(reviewedScope.opt("sameOriginOnly"))||!Boolean.FALSE.equals(reviewedScope.opt("externalEffectsAuthorized")))throw new SecurityException("exact_scoped_crawler_owner_authority_required");
+        JSONObject inputs=plan.getJSONObject("inputs");String origin=reviewedScope.getString("origin");if(!origin.equals(inputs.opt("same_origin"))||!origin.equals(ControlPublicResearchWork.origin(inputs.getString("url")))||!Boolean.TRUE.equals(descriptor(catalog,plan.getString("capability"),plan.getString("revision"),plan.getString("access")).opt("ownerScopeReviewRequired")))throw new SecurityException("exact_scoped_crawler_origin_or_contract_changed");
+        JSONObject value=readInternal(app,catalog,plan);if(!pairedPin.equals(pairedScope(app)))throw new SecurityException("scoped_crawler_pairing_changed");return value;
+    }
+    private static JSONObject readInternal(Context app,JSONObject catalog,JSONObject plan)throws Exception{
         String id=plan.getString("capability"),revision=plan.getString("revision"),access=plan.getString("access"),requestId=plan.getString("request_id");
         if(!Set.of("local-read","public-source-read").contains(access)||!requestId.matches("[a-zA-Z0-9_-]{8,100}")||!revision.matches("[0-9a-f]{64}"))
             throw new SecurityException("unsupported_worker_service_scope");

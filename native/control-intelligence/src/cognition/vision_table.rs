@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool,Ordering};
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase")]
-pub(super) struct Cell{pub witness:String,pub text:String,pub tentative_text:String,pub admitted:u64,pub total:u64,pub bounds:[f64;4]}
+pub struct Cell{pub witness:String,pub text:String,pub tentative_text:String,pub admitted:u64,pub total:u64,pub bounds:[f64;4]}
 impl Cell{fn y(&self)->f64{(self.bounds[1]+self.bounds[3])*0.5}fn h(&self)->f64{self.bounds[3]-self.bounds[1]}fn x(&self,mode:usize)->f64{match mode{0=>self.bounds[0],1=>(self.bounds[0]+self.bounds[2])*0.5,_=>self.bounds[2]}}}
 fn stop(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: visual table structure".into())}else{Ok(())}}
 fn median(v:&mut[f64])->f64{v.sort_by(f64::total_cmp);v[v.len()/2]}
@@ -22,7 +22,7 @@ fn candidates(cells:&[Cell],rows:&[Vec<usize>],tol:f64,c:&AtomicBool)->Result<Ve
  }}
  out.sort_by(|a,b|b.rows.len().cmp(&a.rows.len()).then(a.mode.cmp(&b.mode)).then(a.x.total_cmp(&b.x)));Ok(out)
 }
-pub(super) fn reconstruct(cells:&[Cell],cancel:&AtomicBool)->Result<Value,String>{
+pub fn reconstruct(cells:&[Cell],cancel:&AtomicBool)->Result<Value,String>{
  if cells.len()<6||cells.len()>2500{return Ok(json!({"state":"unresolved","reason":"insufficient or resource-bounded OCR region population"}));}
  let ids=cells.iter().map(|r|&r.witness).collect::<BTreeSet<_>>();
  if ids.len()!=cells.len()||cells.iter().any(|r|r.tentative_text.trim().is_empty()||r.admitted==0||r.total==0||r.admitted>r.total||r.bounds.iter().any(|v|!v.is_finite()||*v<0.)||r.bounds[0]>=r.bounds[2]||r.bounds[1]>=r.bounds[3]){return Err("E_EVIDENCE: exact OCR candidate geometry".into());}
@@ -71,7 +71,7 @@ pub(super) fn reconstruct(cells:&[Cell],cancel:&AtomicBool)->Result<Value,String
 }
 fn number(cell:&Value)->Option<f64>{if cell["total"].as_u64().unwrap_or(0)==0||cell["admitted"]!=cell["total"]{return None;}let t=cell["text"].as_str()?.trim();if t.is_empty()||!t.chars().all(|c|c.is_ascii_digit()||matches!(c,'.'|'-'|'+')){return None;}t.parse::<f64>().ok().filter(|x|x.is_finite())}
 fn tokens(v:&str)->Vec<String>{v.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|x|!x.is_empty()).map(str::to_owned).collect()}
-pub(super) fn interpret(grid:&Value,objective:&str)->Value{
+pub fn interpret(grid:&Value,objective:&str)->Value{
  if grid["state"]!="reconstructed"{return json!({"state":"unresolved","reason":"no supported grid"});}
  let w=tokens(objective);let has=|v:&str|w.iter().any(|x|x==v);let columns=grid["columns"].as_array().unwrap();let rows=grid["rows"].as_array().unwrap();
  let operation=if ["highest","largest","maximum","most"].iter().any(|x|has(x)){"maximum"}else if ["lowest","smallest","minimum","least"].iter().any(|x|has(x)){"minimum"}else if has("sum")||has("total"){"sum"}else if has("average")||has("mean"){"mean"}else{"describe"};
@@ -85,4 +85,4 @@ pub(super) fn interpret(grid:&Value,objective:&str)->Value{
  let winners=if matches!(operation,"minimum"|"maximum"){points.iter().filter(|p|p.1==val).map(|p|rows[p.0].clone()).collect::<Vec<_>>()}else{vec![]};
  json!({"state":"answered","operation":operation,"column":column,"header":columns[*column]["headerCandidate"],"result":val,"rowsAtExtremum":winners,"sourceCells":points.iter().map(|p|p.2.clone()).collect::<Vec<_>>(),"conditionalOcr":true})
 }
-pub(super) fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{let cells:Vec<Cell>=serde_json::from_value(q["cells"].clone()).map_err(|_|"E_EVIDENCE: measured OCR cells")?;let grid=reconstruct(&cells,c)?;let answer=interpret(&grid,q["objective"].as_str().unwrap_or("describe table"));Ok(json!({"grid":grid,"answer":answer,"sourceAssertionsEstablished":false,"externalEffectsAuthorized":false}))}
+pub fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{let cells:Vec<Cell>=serde_json::from_value(q["cells"].clone()).map_err(|_|"E_EVIDENCE: measured OCR cells")?;let grid=reconstruct(&cells,c)?;let answer=interpret(&grid,q["objective"].as_str().unwrap_or("describe table"));Ok(json!({"grid":grid,"answer":answer,"sourceAssertionsEstablished":false,"externalEffectsAuthorized":false}))}

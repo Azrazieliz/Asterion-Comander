@@ -35,7 +35,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
  // any semantic state update or evaluation step.
  let acquired=foreign_first(&mut c,grant,cancel)?||narrative_first(&mut c,grant,cancel)?||pragmatic_first(&mut c,grant,cancel)?||goal_deliberation_first(&mut c,grant,cancel)?||judgment_first(&mut c,grant,cancel)?||scenario_first(&mut c,grant,cancel)?||concept_induction_first(&mut c)?||topic_first(&mut c)?||pattern_first(&mut c)?||
   open_dialogue::rule_first(&mut c,grant,cancel)?||open_dialogue::structural_priority(&mut c,grant,cancel)?||
-  open_dialogue::elliptical_query(&mut c)?||interpret(&mut c,cancel)?;
+  open_dialogue::elliptical_query(&mut c)?||interpret(&mut c,grant,cancel)?;
  if !acquired&&c.meaning.is_null(){
   let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
   let graph=control_language_structure::analyze(model,&c.text,memory,cancel)?;

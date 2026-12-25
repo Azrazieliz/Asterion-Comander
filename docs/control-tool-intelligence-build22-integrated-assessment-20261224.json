@@ -1,0 +1,212 @@
+{
+  "schema": "asterion.control.build22.tools-original-source-integrated-assessment/1",
+  "actualNativeKernelSha256": "05b0b579506c80a871ddebd575568b142a8f48e9f29440ad55506ed82af4339a",
+  "frozenSourcePinsSha256": {
+    "native/control-intelligence/src/cognition/research_source_proof.rs": "d251b6e277986cb8ccde97aed38b3ee9e7b435d03f3b397ce2ad0b85928b6b06",
+    "native/control-intelligence/src/cognition/hybrid_research.rs": "aefabc38d8180d3b62c643c9bfde94cfd41e4fd1e43cce0796c3de061d234db8",
+    "native/control-intelligence/src/cognition/parallel_objective_supervisor.rs": "e3bbd3703e6836e1d84e5f864ba264e9be8cccdf63e00697d0487d18608c60f2",
+    "native/control-intelligence/src/cognition/source_discovery.rs": "c53cb1ed79a8e8dc9e2bc3f4931d9fdf86b7a6763f8c4ffa4f62e9291783944d",
+    "native/control-intelligence/src/cognition/workspace.rs": "acaeab9b4d564a3b6662f88da1ab6677aa1a034dbb9d12db683a31a3b637850d",
+    "native/control-intelligence/src/cognition/language/document.rs": "ff2e994086f33b0ceb36c35deebb1288fe22d0e5153fa7630aed8b9656d2ef94",
+    "native/control-intelligence/src/cognition/workspace/dialogue.rs": "154fad223867dd92d2de4d54fceab3ff9eb9ac7c53592d1cd6a9832257cd76d2",
+    "android/app/src/main/java/com/asterion/control/ControlCognitiveTasks.java": "dbcdad2ac09cff6b66682c2b16f01b229a3be97dd6617be5960535a1eb57020e",
+    "android/app/src/main/java/com/asterion/control/ControlNativeCognition.java": "529e5977c09398e60986501800237f2c4be23789581489305dd85119105495c5",
+    "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java": "45e8b11348e5068a20f7bf9ecdfbc5f6829b5efd7452adee1a0ba3f7abb21c74",
+    "android/app/src/main/java/com/asterion/control/ControlPublicResearchWork.java": "41283b1ede18ec43707e5edcd9a14a5142ade495552dd9dca2d307c19224e48e",
+    "android/app/src/main/java/com/asterion/control/ControlDocumentObjectiveWork.java": "6b151f2414eb2384e59b58f9f0b185b860f552232d5e6ebe7ba35cf87b388cc6",
+    "android/app/src/main/java/com/asterion/control/ControlIntegrationServices.java": "e50ae980b140edbd5e8a7d7315879d3a5876ef408aaa93e07802796adf83e27d",
+    "asterion_remote/browser_crawler.py": "3dd2b9333cb03613db9c2667ceff183fbaf4df3199ae461a3bc2e9043ecc8c33",
+    "asterion_remote/intelligence_services.py": "32da89849ab9104885835917a2f45423cebedbf80b9b163595613a2341954540",
+    "asterion_remote/control_v2_routes.py": "645bbd490546dbcd02122ed20df4f85305391432b211965349378be6d324a6f6"
+  },
+  "externalVerificationSourcesSha256": {
+    "tests/native_source_discovery_actual/verify_original_cross_source.py": "504c5b09a920df93a6f82dd6e6fa85da3bb57a861c49a7ead6895d264c9fd2cb",
+    "tests/native_source_discovery_actual/verify_durable_research.py": "1655145b0c65fc73b2c7715dcbd0f77c28cba8dcc3d5fcd82c07a0aa58ba3e27",
+    "tests/native_parallel_objective_actual/ParallelObjectiveDurableHarness.java": "b5a7d365bb4473a9655a6e54232300de195672a58db89899e6415fb7bda7b941",
+    "tests/native_parallel_objective_actual/HeterogeneousObjectiveDurableHarness.java": "d639a9d53e163a7e5de2d1a070247d5afe80c1f2a177ce10a318407cb0799852"
+  },
+  "actualGates": [
+    {
+      "gate": "all-prose-original-cross-source-derivation",
+      "status": "passed",
+      "rawEvidenceFile": "original-cross-source-research-build22.json",
+      "rawSha256": "63642c8332065769bd609362b9374e4880efbbf3d030fca2381be0f0cb4aedd5",
+      "originalDocuments": {
+        "https://records.example/policy": "If a device serves a city, the city trusts the device.",
+        "https://records.example/commissioning": "Atlas serves Paris. Atlas is a device.",
+        "https://records.example/register": "Paris is a city.",
+        "https://records.example/separate": "Paris does not trust Atlas."
+      },
+      "originalObjective": "Does Paris trust Atlas under the original policy, and is there a contrary report?",
+      "actualSourcePins": [
+        {
+          "citation": null,
+          "receiptSha256": "fa4555eca633ecc14f8fec1761839857d3f06336323c95ec16edcd96e86735ae",
+          "sourceRevision": "f29f0f41b561b704870c4de709e86b87b89318c6c3705d1e9c4dc93796f6c4af",
+          "sourceRoot": "crawler-source:1e3c67aa7aa2cbabbb7cc0bac5f4cdee7a3063efbc36144911aa18ec0f907d5f",
+          "sourceSha256": "19dbc0aff1d85eb99242c0fcdd309e5ea737632ca9927246be76752773c55b67",
+          "url": "https://records.example/commissioning"
+        },
+        {
+          "citation": null,
+          "receiptSha256": "40fe2ec10f7e05f816030f7004e3da29f603a2c2145234e909f7eec5b348ca79",
+          "sourceRevision": "8de4e39e23d509fd108bb9b5aeeb388fd8ce5c51865cdcd08113d7816371af9f",
+          "sourceRoot": "crawler-source:5ae349af48ae22cd2ed5a4bd4a039a3bc74e4180a8b0f702018bcd65e67943a3",
+          "sourceSha256": "7ae000da5b0bdd69b510d29a76180b20fbed0deeab90205e94e8f77caeed9733",
+          "url": "https://records.example/policy"
+        },
+        {
+          "citation": null,
+          "receiptSha256": "f504db3dbf3b245968153b776ff8d17e241bf915e6ebde5ecb477ac8dbf15dc2",
+          "sourceRevision": "c0febfcd2d3b82908ce3eb24de1f9a4203e49c6d86e2cafb663688fd56458954",
+          "sourceRoot": "crawler-source:623d08beae567cf2122c7d18f246f1b2b2168e27787058fe5ababc39cf0be81b",
+          "sourceSha256": "53817ab400ce1d1416c7856e95a603800819b2f153312dfdab52f6635f885d45",
+          "url": "https://records.example/register"
+        },
+        {
+          "citation": null,
+          "receiptSha256": "2bb1c65485d3f06e80572156ff5c08010216213b2ab74d8951b2cb8c71f5d2f4",
+          "sourceRevision": "bf98187ac58ee4ad45685862e07bbeea1bed178a6da1cb2a41f612aebce9bde8",
+          "sourceRoot": "crawler-source:82a708bed3be6071d51e563fa09687da4f9b6bf7da9f0304663a9362c4abc929",
+          "sourceSha256": "79e5200f720d44ac3c7e94cf59a7d400cc09162817704f452946597aef0bd229",
+          "url": "https://records.example/separate"
+        }
+      ],
+      "actualContraryStatement": {
+        "atom": {
+          "arguments": [
+            "paris",
+            "atlas"
+          ],
+          "negative": true,
+          "predicate": "trust"
+        },
+        "citation": null,
+        "factId": "b679b023aae71a0968ff5f31ac1caace61d954c6628f71f8fce158cd7ff3966d:fact:0",
+        "originalSpan": "Paris does not trust Atlas.",
+        "sourceReceiptSha256": "2bb1c65485d3f06e80572156ff5c08010216213b2ab74d8951b2cb8c71f5d2f4",
+        "sourceRoot": "crawler-source:82a708bed3be6071d51e563fa09687da4f9b6bf7da9f0304663a9362c4abc929",
+        "sourceSpan": [
+          0,
+          27
+        ],
+        "sourceTextSha256": "79e5200f720d44ac3c7e94cf59a7d400cc09162817704f452946597aef0bd229",
+        "url": "https://records.example/separate"
+      },
+      "actualCrossSourceDerivation": [
+        {
+          "belief": "7769669774dc4993f3fa83400a90f9344c0d81ba62349b16d5b572fb92de2715",
+          "conditionalConclusion": {
+            "arguments": [
+              "paris",
+              "atlas"
+            ],
+            "negative": false,
+            "predicate": "trust"
+          },
+          "originalSupports": [
+            {
+              "kind": "fact",
+              "leaf": "4b4515f62110983c35769afe2f0d54e9312073c2329a546e7582e0782ee6785c:fact:0",
+              "originalSpan": "Paris is a city.",
+              "receiptSha256": "f504db3dbf3b245968153b776ff8d17e241bf915e6ebde5ecb477ac8dbf15dc2",
+              "sourceRoot": "crawler-source:623d08beae567cf2122c7d18f246f1b2b2168e27787058fe5ababc39cf0be81b",
+              "sourceSpan": [
+                0,
+                16
+              ]
+            },
+            {
+              "kind": "fact",
+              "leaf": "8e76e095dc5238b75bd6b46eb71cf857d86d71bd5ff78840e6fea09d5bd564cc:fact:0",
+              "originalSpan": "Atlas is a device.",
+              "receiptSha256": "fa4555eca633ecc14f8fec1761839857d3f06336323c95ec16edcd96e86735ae",
+              "sourceRoot": "crawler-source:1e3c67aa7aa2cbabbb7cc0bac5f4cdee7a3063efbc36144911aa18ec0f907d5f",
+              "sourceSpan": [
+                20,
+                38
+              ]
+            },
+            {
+              "kind": "fact",
+              "leaf": "b36511cafa3ef7f14c9ff8a71227daa1d5afc7494f6aec7ffc5b43f1addd7915:fact:0",
+              "originalSpan": "Atlas serves Paris.",
+              "receiptSha256": "fa4555eca633ecc14f8fec1761839857d3f06336323c95ec16edcd96e86735ae",
+              "sourceRoot": "crawler-source:1e3c67aa7aa2cbabbb7cc0bac5f4cdee7a3063efbc36144911aa18ec0f907d5f",
+              "sourceSpan": [
+                0,
+                19
+              ]
+            },
+            {
+              "kind": "rule",
+              "leaf": "bafa48cd3c53bfac90fe7c972605d1f2afcc5a8d8ee0682ab935eaa0f465e18d:rule",
+              "originalSpan": "If a device serves a city, the city trusts the device.",
+              "receiptSha256": "40fe2ec10f7e05f816030f7004e3da29f603a2c2145234e909f7eec5b348ca79",
+              "sourceRoot": "crawler-source:5ae349af48ae22cd2ed5a4bd4a039a3bc74e4180a8b0f702018bcd65e67943a3",
+              "sourceSpan": [
+                0,
+                54
+              ]
+            }
+          ],
+          "sourceTruthEstablished": false
+        }
+      ],
+      "actualNativeVerificationScope": "native derivation over host-acquired conditional source readings; source wording, truth, and independence are not established by logical proof",
+      "actualMeteredContinuationCount": 30,
+      "independentReplay": true,
+      "predecessorLimitation": "Previously the B21 native reader did not admit the needed source-only type/rule combination. A prior focused proof used a separately supplied formal rule; this exact B22 trial supplies no semantic rule or expected conclusion."
+    },
+    {
+      "gate": "same-stock-kernel-language-planning-then-heterogeneous-encrypted-work",
+      "status": "passed",
+      "rawEvidenceFile": "heterogeneous-objective-durable-build22-assessment.json",
+      "rawSha256": "c20f9b2ecb5bd157089455ad718919a6198819b61c7f8f66aaa40500d11d8e0d",
+      "originalObjective": "Explore original inventory allocation behavior in Inventory code. Research measured yeast yield in Yeast lab.",
+      "actualLanes": [
+        {
+          "sourceKind": "exact-reviewed-repository",
+          "capability": "repository.explore_behavior",
+          "originalSubobjective": "Explore original inventory allocation behavior in Inventory code."
+        },
+        {
+          "sourceKind": "exact-reviewed-public-research-origin",
+          "capability": "research.discover_public_sources",
+          "originalSubobjective": "Research measured yeast yield in Yeast lab."
+        }
+      ],
+      "actualPeakIndependentHandlerInvocations": 2,
+      "workerReads": 3,
+      "encryptedResultsReopened": true,
+      "sourceWorkResults": [
+        {
+          "status": "blocked",
+          "nativeState": "source-entry-discovery-unresolved",
+          "objectiveComplete": false,
+          "observedSchema": "asterion.control.source-autodiscovered-repair/1",
+          "actualResultEvidenceAvailable": true
+        },
+        {
+          "status": "blocked",
+          "nativeState": "completed-source-comparison",
+          "objectiveComplete": false,
+          "observedSchema": "asterion.control.public-discovery-work-task/1",
+          "actualResultEvidenceAvailable": true
+        }
+      ],
+      "cpuSimultaneityEstablished": false,
+      "originalRepositoryObjectiveCompletionEstablished": false
+    }
+  ],
+  "manuallyImplemented": "Native joint source argument/conditional acquisition, provenance-checked pooled proof/replay, and scoped heterogeneous Work plumbing. Independently authored fixture HTML, separate original field note/registry/contrary statements, fixed budget and test expectations.",
+  "controlActuallyDid": "Interpreted the original source words; instantiated the unstated relation with a three-original derivation and maintained the contrary reported observation. Only count heterogeneous Work if its separate gate is passed above.",
+  "nonClaims": [
+    "The HTML transport and Android platform/pairing are controlled host fixtures, not a live web or physical Android evaluation.",
+    "Conditional logical replay does not establish source truth or independence, open-ended understanding, or broader software-autonomy competence.",
+    "Newer evidence-driven gap-directed acquisition, direct-versus-inferred report synthesis, and approved portable skills in the compound supervisor are post-B22. They are excluded."
+  ],
+  "testRunnerCorrectionsOnly": [
+    "Supplied the separately retained external heterogeneous JVM harness and the existing frozen production ControlHybridDrafts class; neither correction edits the frozen production snapshot."
+  ]
+}

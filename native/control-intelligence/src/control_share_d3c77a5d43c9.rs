@@ -1,0 +1,1 @@
+pub(crate) fn shared_d3c77a5d43c9(ty: &str, v: &::serde_json::Value) -> bool {match ty{"Str"=>v.is_string(),"Bool"=>v.is_boolean(),"I64"=>v.as_i64().is_some(),"U64"=>v.as_u64().is_some(),"I32"=>v.as_i64().is_some_and(|x|i32::try_from(x).is_ok()),"U32"=>v.as_u64().is_some_and(|x|u32::try_from(x).is_ok()),"Usize"=>v.as_u64().is_some_and(|x|u32::try_from(x).is_ok()),_=>false}}

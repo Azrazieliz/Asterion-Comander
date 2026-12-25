@@ -37,7 +37,7 @@ fn linear(input:&[f32],weights:&[f32],bias:&[f32],relu:bool)->Vec<f32>{
  let mut out=bias.to_vec();let n=out.len();for(i,&x)in input.iter().enumerate(){for(o,&w)in out.iter_mut().zip(&weights[i*n..(i+1)*n]){*o+=x*w;}}
  if relu{for x in &mut out{*x=x.max(0.);}}out
 }
-pub(super) fn rank(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn rank(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);if resident_bytes(q)?.saturating_mul(3).saturating_add(16<<20)>memory{return Err("E_RESOURCE: original raw visual candidate workspace".into());}
  let manifest=&q["manifest"];if manifest["schema"]!="asterion.control.owned-raw-visual-encoder/1"||manifest["externalModel"]!=false||manifest["inputExtent"]!=48||manifest["heldOpened"]!=false{return Err("E_INTEGRITY: original frozen raw visual model manifest".into());}
  let bits:Vec<u32>=serde_json::from_value(q["weightBits"].clone()).map_err(|_|"E_INTEGRITY: raw visual weight extent")?;

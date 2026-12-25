@@ -80,7 +80,7 @@ impl<'a> Link<'a>{
     }
     fn metadata(&self,module:&str)->Result<&Metadata,String>{self.unit(module)?.meta(&self.memory,self.cancel,self.include_tests,&self.active_features,self.feature_context.is_object())}
     fn function(&self,module:&str,symbol:&str)->Result<&ItemFn,String>{
-        let unit=self.unit(module)?;let meta=unit.meta(&self.memory,self.cancel,self.include_tests)?;
+        let unit=self.unit(module)?;let meta=unit.meta(&self.memory,self.cancel,self.include_tests,&self.active_features,self.feature_context.is_object())?;
         if meta.ambiguous.contains(symbol){return Err("E_SCOPE: Rust conditional or duplicate function definition".into());}
         let index=*meta.functions.get(symbol).ok_or("E_DEPENDENCY: Rust owned function not declared")?;
         match &unit.file(&self.memory,self.cancel)?.items[index]{Item::Fn(f)=>Ok(f),_=>Err("E_INVARIANT: Rust declaration identity".into())}

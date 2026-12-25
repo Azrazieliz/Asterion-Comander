@@ -67,7 +67,7 @@ fn bounds(v:&Value,s:&Value)->bool{
  true
 }
 fn validate_descriptor(n:&Value)->Result<(),String>{
- let d=&n["descriptor"]; if d["provider"]!="paired-windows-worker"||!matches!(d["access"].as_str(),Some("local-read"|"public-source-read"))||d["externalEffectsAuthorized"]!=false||d["availableMechanism"]!=true{return Err("E_SCOPE: hybrid workflow accepts only existing paired read capabilities".into());}
+ let d=&n["descriptor"]; if d["provider"]!="paired-windows-worker"||!matches!(d["access"].as_str(),Some("local-read"|"public-source-read"))||d["externalEffectsAuthorized"]!=false||d["availableMechanism"]!=true||d["ownerScopeReviewRequired"]==true{return Err("E_SCOPE: hybrid workflow accepts only existing paired read capabilities".into());}
  let mut c=d.clone();let rev=c.as_object_mut().and_then(|v|v.remove("revision")).ok_or("E_EVIDENCE: exact service descriptor revision")?;
  let raw=serde_json::to_vec(&c).map_err(|e|e.to_string())?;if rev!=asterion_store::persistence::hash(&raw){return Err("E_INTEGRITY: hybrid service revision changed".into());}Ok(())
 }
@@ -154,7 +154,7 @@ fn validate_cursor(v:&Value)->Result<(),String>{
  else if n["kind"]=="conditional-read"{hybrid_conditional::verify_completed(field(v,"run")?,n,&v["outputs"],&r["receipt"],out)?;}
  else if n["kind"]=="reviewed-proposal"{hybrid_reviewed_proposal::verify_completed(n,&v["outputs"],out)?;if r["receipt"]["draftDigest"]!=out["digest"]||r["receipt"]["providerInvoked"]!=false{return Err("E_INTEGRITY: retained review draft lineage changed".into());}}
  else if n["kind"]=="foreach"{hybrid_foreach::verify_completed(n,&v["outputs"],field(v,"run")?,out)?;if r["receipt"]["foreachDigest"]!=pin("control.hybrid-workflow.foreach",out)?{return Err("E_INTEGRITY: retained collection execution changed".into());}}
- else if n["kind"]=="research-analysis"{let actual=hybrid_report::actual_sources(n,v)?;hybrid_research::validate_result(out,&actual)?;if r["receipt"]["researchDigest"]!=pin("control.hybrid-workflow.research",out)?{return Err("E_INTEGRITY: retained research analysis changed".into());}}
+ else if n["kind"]=="research-analysis"{let actual=hybrid_report::actual_sources(n,v)?;hybrid_research::validate_result(out,&actual)?;if !out["originalObjective"].is_null()&&out["originalObjective"]!=n["objective"]{return Err("E_INTEGRITY: retained original research objective changed".into());}if r["receipt"]["researchDigest"]!=pin("control.hybrid-workflow.research",out)?{return Err("E_INTEGRITY: retained research analysis changed".into());}}
  else if n["kind"]=="report"{hybrid_report::validate(n,v,out,&r["receipt"])?;}
  else if r["receipt"]["state"]!="completed"||r["receipt"]["results"]!=*out||r["receipt"]["skillDigest"]!=n["capsule"]["digest"]||r["receipt"]["executionEstablished"]!=true||r["receipt"]["requestId"]!=request_id(field(v,"run")?,key,&inputs)?{return Err("E_INTEGRITY: retained workflow native execution changed".into());}}
  Ok(())
@@ -215,7 +215,7 @@ pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  }else if node["kind"]=="research-analysis"{
   if !q["observation"].is_null()||!v["pending"].is_null()||!v["nativeCursor"].is_null(){return Err("E_SCOPE: research analysis consumes only prior actual source observations".into());}
   let actual=hybrid_report::actual_sources(node,&v)?;let held=engineering::resident_bytes(&v)?.saturating_mul(2);let available=m.checked_sub(held).filter(|n|*n>0).ok_or("E_RESOURCE: native research child memory")?;let work=q["grant"]["primitiveWork"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(20000);
-  if v["researchCursor"].is_null(){let result=hybrid_research::start(&json!({"observations":actual}),cancel)?;v["researchCursor"]=result["checkpoint"].clone();}
+  if v["researchCursor"].is_null(){let result=hybrid_research::start(&json!({"observations":actual,"objective":node["objective"]}),cancel)?;v["researchCursor"]=result["checkpoint"].clone();}
   let result=hybrid_research::advance(&json!({"checkpoint":v["researchCursor"],"grant":{"memoryBytes":available,"work":work}}),cancel)?;let used=result["workThisGrant"].as_u64().unwrap_or(0);if used>work{return Err("E_RESOURCE: native research child exceeded work grant".into());}v["totalNativeWork"]=json!(v["totalNativeWork"].as_u64().unwrap_or(0).saturating_add(used));
   if result["state"]=="completed"{hybrid_research::validate_result(&result,&actual)?;let receipt=json!({"researchDigest":pin("control.hybrid-workflow.research",&result)?,"sourceReceiptDigests":result["sourceReceiptDigests"],"actualSourceWork":result["actualSourceWork"]});completed(&mut v,node,&inputs,result,receipt)?;}else{v["researchCursor"]=result["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":checkpoint(v)?,"blocker":result["blocker"],"externalEffectsAuthorized":false}));}
  }else if node["kind"]=="report"{

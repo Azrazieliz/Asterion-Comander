@@ -1,0 +1,72 @@
+{
+  "schema": "asterion.control.native-original-localization-source-model-assessment/1",
+  "sourceCandidateOriginalSha256": "98804a7e5da263e4cbc1728e252745bb0230b400a2b56ca31ea3229c157e7520",
+  "development": {
+    "schema": "asterion.control.native-source-localization-development-assessment/1",
+    "originalFitPhotos": 160,
+    "originalSelectionPhotos": 80,
+    "actualCandidateExamples": 53643,
+    "actualGeometryExamples": 962,
+    "fitSelectionGroupDisjoint": true,
+    "selectionPreviouslyOpenedForDifferentCandidate": true,
+    "freshHeldEvaluationEstablished": false,
+    "modelSha256": "98804a7e5da263e4cbc1728e252745bb0230b400a2b56ca31ea3229c157e7520",
+    "baseline": {
+      "recallAt24": 17,
+      "recallAt48": 22,
+      "meanBestIouAt48": 0.3614267341876427,
+      "meanBestIouAt24": 0.30158841089337707
+    },
+    "learnedRanking": {
+      "recallAt24": 23,
+      "recallAt48": 29,
+      "meanBestIouAt48": 0.38934711483706186,
+      "meanBestIouAt24": 0.34177147388546547
+    },
+    "learnedRankingAndRefinement": {
+      "recallAt24": 24,
+      "recallAt48": 30,
+      "meanBestIouAt48": 0.38429163014473666,
+      "meanBestIouAt24": 0.33958460725822476
+    },
+    "candidateActivated": false,
+    "objectDetectionEstablished": false,
+    "externalModel": false
+  },
+  "independentFreshHeld": {
+    "schema": "asterion.control.native-source-localization-fresh-held/1",
+    "sealedPlanSha256": "a12c560e2190ea1e8b7dbfa1ddd26d79bea29a7141fcca1f8e5d9f2b6ae9ad31",
+    "frozenModelSha256": "98804a7e5da263e4cbc1728e252745bb0230b400a2b56ca31ea3229c157e7520",
+    "sourceGroupsExcluded": 98105,
+    "selectedOriginalPhotos": 160,
+    "actualFreshOriginalPhotos": 160,
+    "acquisitionFailures": 0,
+    "baseline": {
+      "recallAt24": 48,
+      "recallAt48": 66,
+      "meanBestIouAt48": 0.4481965643670642,
+      "meanBestIouAt24": 0.4061422139423664
+    },
+    "learnedRanking": {
+      "recallAt24": 73,
+      "recallAt48": 80,
+      "meanBestIouAt48": 0.49188465283723326,
+      "meanBestIouAt24": 0.4527530359174243
+    },
+    "learnedRankingAndRefinement": {
+      "recallAt24": 79,
+      "recallAt48": 85,
+      "meanBestIouAt48": 0.487667142929995,
+      "meanBestIouAt24": 0.45207427884691914
+    },
+    "fitChangedAfterSealing": false,
+    "targetAnnotationsNeverSentInference": true,
+    "objectDetectionEstablished": false,
+    "candidateActivated": false
+  },
+  "scope": "Native model learned relative overlap and bounded box offsets from original source annotations; actual focused host execution, not integrated app/device scene truth",
+  "verifiedNegativeBackgroundEstablished": false,
+  "objectDetectionEstablished": false,
+  "overallSceneMeaningEstablished": false,
+  "defaultProductionActivationEstablished": false
+}

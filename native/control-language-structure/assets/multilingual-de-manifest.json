@@ -7,7 +7,7 @@
   "decodedBytes": 33501261,
   "residentBytes": 21060519,
   "fitSha256": "51aecf331702b2f294d45262500b000ff9d9c1203caf07d3089dfa852feaa6af",
-  "surfaceRevision": "ff112039e12db003fc72a961be3bc1783a299cbfda12f321b20f4dde6348c134",
+  "surfaceRevision": "fb3fb15ce39939e64141c4609894d7a54385ec229da3703a99b3392789eeda33",
   "parts": [
     {
       "name": "multilingual-de-structure-000.gzpart",
@@ -51,5 +51,25 @@
     "words": 2862
   },
   "generalLanguageQualified": false,
-  "externalModelUsed": false
+  "externalModelUsed": false,
+  "surfaceFitSha256": "4da1282f1d10ef0af66f3f9311982833183bf18e86cef8d8cc2548c357ddb4aa",
+  "surfacePackedSha256": "ff253cba84cd0046ad5a2f233de06cd8adad1e5b706b8ed37a3e6d9a426ef279",
+  "surfaceDecodedBytes": 280797,
+  "surfacePackedBytes": 24768,
+  "surfaceSourceManifest": {
+    "originalFitCorpusUrl": "https://raw.githubusercontent.com/UniversalDependencies/UD_German-GSD/f223fbc336bcbf445ccc3a9c05d5833023cb6148/de_gsd-ud-train.conllu",
+    "originalCompleteSha256": "6cb1b600029292fb7bf60531a1d6d7824544791d732c0f7abae8102a2ac337bf",
+    "originalCommit": "f223fbc336bcbf445ccc3a9c05d5833023cb6148",
+    "originalDevelopmentExcludedByteRange": [
+      2583074,
+      3458426
+    ],
+    "originalDevelopmentExcludedSha256": "2d66b856da2ae203c4fdf75c575842838e547707cee5a0ddde573f7c6d43e867",
+    "originalIndependentTestUsed": false,
+    "originalRetainedFitSha256": "4da1282f1d10ef0af66f3f9311982833183bf18e86cef8d8cc2548c357ddb4aa",
+    "sourceLicense": "CC-BY-SA-4.0",
+    "fitIsSeparateFromStructuralParserTraining": true
+  },
+  "finiteSpellingListSha256": "5a6e36d7066e0447c5f7a726a6ce366f68195f66d23b4f941624d46cbca73798",
+  "finiteSpellingCount": 2454
 }

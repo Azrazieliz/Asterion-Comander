@@ -59,6 +59,8 @@ mod mechanism_rust;
 mod source_backends;
 mod mechanism_javascript;
 mod interface_invention;
+mod reachable_interface;
+mod reachable_interface_source;
 mod program_application;
 mod program_service;
 mod project_dataflow;
@@ -85,6 +87,8 @@ mod self_source_abstraction;
 mod abstraction_beta;
 mod self_source_module;
 mod self_source_root_abstraction;
+mod source_symbolic_partition;
+mod source_architecture_competence;
 mod rust_primitive_conversion;
 mod self_abstraction_qualification;
 mod source_successor;
@@ -132,12 +136,8 @@ pub use grammar::{acquire_grammar, Grammar, Production};
 pub use search::{start_search, resume_search};
 pub use evaluation::{start_evaluation, resume_evaluation};
 
-pub(crate) fn digest(domain: &str, value: &Value) -> Result<String, String> {
-    asterion_store::operative::digest(domain, value).map_err(|e| e.to_string())
-}
-pub(crate) fn encode<T: Serialize>(value: &T) -> Result<Value, String> {
-    serde_json::to_value(value).map_err(|e| e.to_string())
-}
+
+
 pub(crate) fn required<'a>(value: &'a Value, key: &str) -> Result<&'a Value, String> {
     value.get(key).ok_or_else(|| format!("E_INPUT: engineering {key} required"))
 }
@@ -203,33 +203,6 @@ pub(crate) fn include_parent_memory(blocker:&mut Value,reserved:u64){
 pub(crate) fn memory_need(blocker:&Value)->Option<u64>{
     ["minimumMemoryBytes","requestedMemoryBytes"].into_iter().filter_map(|field|blocker[field].as_u64()).max()
 }
-/// A conservative live-JSON estimate, independent of serialized byte length.
-/// Transport and state copies require additional room in the trusted host.
-pub(crate) fn resident_bytes(value: &Value) -> Result<u64, String> {
-    fn walk(v: &Value, depth: u64) -> Result<u64, String> {
-        if depth > 256 { return Err("E_RESOURCE: engineering JSON stack admission".into()); }
-        let mut bytes = 64u64;
-        let mut add = |amount: u64| -> Result<(), String> {
-            bytes = bytes.checked_add(amount).ok_or("E_RESOURCE: engineering size overflow")?;
-            Ok(())
-        };
-        match v {
-            Value::String(s) => add(s.capacity() as u64)?,
-            Value::Array(a) => {
-                add((a.capacity() as u64).checked_mul(64).ok_or("E_RESOURCE: engineering array extent")?)?;
-                for child in a { add(walk(child, depth + 1)?)?; }
-            },
-            Value::Object(o) => {
-                add(1024)?;
-                for (key, child) in o { add(256 + key.capacity() as u64)?; add(walk(child, depth + 1)?)?; }
-            },
-            _ => {}
-        }
-        Ok(bytes)
-    }
-    walk(value, 0)
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
 pub struct Observation {
@@ -357,6 +330,11 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.self.source_abstraction.generalize" => self_source_abstraction::generalize(request,cancel),
         "cognition.engineering.self.source_abstraction.cross_module" => self_source_abstraction::cross_module(request,cancel),
         "cognition.engineering.self.source_abstraction.independent_roots" => self_source_root_abstraction::propose(request,cancel),
+        "cognition.engineering.self.source_abstraction.semantic_roots" => self_source_root_abstraction::semantic_roots(request,cancel),
+        "cognition.engineering.self.source_abstraction.symbolic_roots" => self_source_root_abstraction::symbolic_roots(request,cancel),
+        "cognition.engineering.self.architecture.acquire" => source_architecture_competence::acquire(request,cancel),
+        "cognition.engineering.self.architecture.orchestrate" => source_architecture_competence::orchestrate(request,cancel),
+        "cognition.engineering.self.architecture.plan" => source_architecture_competence::plan(request,cancel),
         "cognition.engineering.source_successor.portable" => source_portable_component::construct(request,cancel),
         "cognition.engineering.source_successor.qualify" => source_successor::qualify(request,cancel),
         "cognition.engineering.source_successor.invoke"|"cognition.engineering.source_successor.verify" => source_successor::execute(request,cancel),
@@ -385,6 +363,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.program.application" => program_application::plan(request,cancel),
         "cognition.engineering.program.service" => program_service::plan(request,cancel),
         "cognition.engineering.interface.invent" => interface_invention::invent(request,cancel),
+        "cognition.engineering.interface.reachable" => reachable_interface::invent(request,cancel),
+        "cognition.engineering.interface.from-application-source" => reachable_interface_source::acquire(request,cancel),
         "cognition.engineering.interface.revise" => interface_revision::revise(request,cancel),
         "cognition.engineering.interface.plan" => interface_invention::plan(required(request,"mechanism")?,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),
         "cognition.engineering.repository.maintain" => repository_maintenance::run(request,cancel),
@@ -442,3 +422,5 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) use control_perception_core::resource::{digest,resident_bytes,encode};

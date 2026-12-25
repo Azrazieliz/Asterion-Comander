@@ -31,4 +31,53 @@ final class ControlVisualTemporalEvidence {
             return result.put("comparedConsentBoundPreviews",true).put("originalPreviewExtent",new JSONArray().put(width).put(height)).put("sampledPreviewExtent",new JSONArray().put(a.width).put(a.height));
         }finally{if(a!=null)Arrays.fill(a.rgb,(byte)0);if(b!=null)Arrays.fill(b.rgb,(byte)0);}
     }
+    /** Project the native measured pair into the SAME reviewed visual evidence
+     * used by ordinary Control cognition. The identity pins the exact native
+     * receipt; neither preview observations nor motion hypotheses authorize
+     * actions or assert physical object/camera identity. */
+    static JSONObject reviewedSource(JSONObject result)throws Exception{
+        JSONArray hashes=result.getJSONArray("sourceFrameHashes"),pairs=result.getJSONArray("pairComparisons");
+        if(!"asterion.control.original-temporal-visual-evidence/1".equals(result.optString("schema"))||
+           !Boolean.TRUE.equals(result.opt("comparedConsentBoundPreviews"))||hashes.length()!=2||pairs.length()!=1||
+           !Boolean.FALSE.equals(result.opt("semanticWorldEventEstablished"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
+            throw new SecurityException("exact_scoped_temporal_preview_required");
+        String first=hashes.getString(0),second=hashes.getString(1);
+        JSONObject pair=pairs.getJSONObject(0);
+        if(!first.matches("[a-f0-9]{64}")||!second.matches("[a-f0-9]{64}")||
+           !first.equals(pair.optString("firstRasterSha256"))||!second.equals(pair.optString("secondRasterSha256"))||
+           pair.getInt("firstOrdinal")!=0||pair.getInt("secondOrdinal")!=1||
+           !Boolean.FALSE.equals(pair.opt("physicalObjectIdentityEstablished"))||!Boolean.FALSE.equals(pair.opt("cameraMovementEstablished")))
+            throw new SecurityException("temporal_preview_pair_identity");
+        String revision=ControlCognitiveTasks.requestSha256(result),root="reviewed-preview:"+revision;
+        JSONArray facts=new JSONArray();
+        long changed=pair.getLong("changedGridCells"),comparable=pair.getLong("alignedComparableGridCells");
+        if(changed<0||comparable<changed)throw new SecurityException("temporal_preview_measured_cells");
+        previewFact(facts,root,"cells","preview_changed_comparable_cells",new JSONArray().put(root).put(changed).put(comparable),false);
+        if(pair.optBoolean("globalAlignmentEstablished",false)){
+            JSONObject alignment=pair.getJSONObject("globalRasterAlignment");
+            previewFact(facts,root,"alignment","preview_raster_alignment_hypothesis",new JSONArray().put(root).put(alignment.getString("kind")),true);
+        }
+        JSONArray tracks=result.getJSONObject("temporalContinuity").getJSONArray("tracks");
+        for(int i=0;i<tracks.length();i++){
+            JSONObject row=tracks.getJSONObject(i);
+            if(!Boolean.FALSE.equals(row.opt("physicalIdentityEstablished"))||
+               row.getInt("firstOrdinal")!=0||row.getInt("lastOrdinal")!=1||row.getInt("sourcePairCount")!=1)
+                throw new SecurityException("temporal_preview_track_scope");
+            JSONArray d=row.getJSONArray("normalizedResidualDisplacement");
+            double x=d.getDouble(0),y=d.getDouble(1);
+            if(!Double.isFinite(x)||!Double.isFinite(y))throw new SecurityException("temporal_preview_track_vector");
+            String entity=root+":motion:"+row.getLong("trackIndex");
+            previewFact(facts,root,"motion:"+row.getLong("trackIndex"),"preview_local_motion_hypothesis",
+                new JSONArray().put(root).put(entity).put(x).put(y),true);
+        }
+        String text=result.getString("answer");
+        return new JSONObject().put("sourceRoot",root).put("sourceRevision",revision)
+            .put("sourceSha256",hash(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+            .put("kind","local-preview-temporal-measurement").put("text",text).put("facts",facts);
+    }
+    private static void previewFact(JSONArray facts,String root,String id,String name,JSONArray args,boolean hypothesis)throws Exception{
+        facts.put(new JSONObject().put("id",root+":"+id).put("atom",new JSONObject().put("predicate",name).put("arguments",args).put("negative",false))
+            .put("epistemic",hypothesis?"hypothesis":"observed").put("sources",new JSONArray().put(root)));
+    }
+
 }

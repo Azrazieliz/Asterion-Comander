@@ -7,12 +7,15 @@ args.add_argument("source_root",type=pathlib.Path);args.add_argument("locked_mai
 args.add_argument("--prior-lock",type=pathlib.Path)
 args.add_argument("--owned-package-log",type=pathlib.Path)
 args.add_argument("--prior-build-receipt",type=pathlib.Path)
+args.add_argument("--perception-build-receipt",type=pathlib.Path)
+args.add_argument("--perception-cargo-metadata",type=pathlib.Path)
 options=args.parse_args()
 root=options.source_root.resolve();native=root/"native/control-intelligence";log=options.locked_main_log.resolve();out=options.output.resolve()
 supplemental=bool(options.prior_lock or options.owned_package_log or options.prior_build_receipt)
 if supplemental and not (options.prior_lock and options.owned_package_log and options.prior_build_receipt):
  raise ValueError("A split locked graph requires the complete prior lock, actual new owned package Cargo log, and previous exact build receipt")
 owned_log=options.owned_package_log.resolve() if supplemental else None
+if bool(options.perception_build_receipt)!=bool(options.perception_cargo_metadata) or options.perception_build_receipt and not supplemental:raise ValueError("An exact perception package receipt and locked metadata are both required with split graph reuse")
 out.mkdir(exist_ok=False)
 def exact_rustc_command(crate,recorded_log=None):
  marker="rustc --crate-name "+crate+" "
@@ -83,14 +86,20 @@ if supplemental:
  old_rows={package_key(p):p for p in prior["package"]}
  new_rows={package_key(p):p for p in lock["package"]}
  additions=set(new_rows)-set(old_rows);removals=set(old_rows)-set(new_rows)
- if removals or additions!={("control-source-compiler","0.1.0","")}:
+ expected_additions={("control-source-compiler","0.1.0","")}
+ if options.perception_build_receipt:expected_additions.add(("control-perception-core","0.1.0",""))
+ if removals or additions!=expected_additions:
   raise ValueError("Unexpected package inventory change in split locked graph")
  for key,old in old_rows.items():
   current=new_rows[key].copy()
   if key[0]=="control-intelligence":
    deps=current["dependencies"].copy()
    if deps.count("control-source-compiler")!=1:raise ValueError("Expected owned compiler dependency missing from root lock")
-   deps.remove("control-source-compiler");current["dependencies"]=deps
+   deps.remove("control-source-compiler")
+   if options.perception_build_receipt:
+    if deps.count("control-perception-core")!=1:raise ValueError("Exact owned perception dependency absent from root lock")
+    deps.remove("control-perception-core")
+   current["dependencies"]=deps
   if old!=current:raise ValueError("A previous exact locked package changed: "+str(key))
  receipt=json.loads(options.prior_build_receipt.read_text())
  if receipt.get("lockedCargoCommandLogSha256")!=sha(log):raise ValueError("Previous exact host build receipt does not bind the recorded prior Cargo graph")
@@ -109,7 +118,28 @@ if supplemental:
  metadata={}
  for crate in ("control_language_structure","control_source_compiler"):
   artifact,detail=recorded_package(crate);extern[crate]=str(artifact);metadata[crate]=detail
- split_proof={"exactPriorCargoLockSha256":sha(options.prior_lock),"previousHostBuildReceiptSha256":sha(options.prior_build_receipt),"separateActualOwnedPackageCargoLogSha256":sha(owned_log),"unchangedPreviousLockedPackageRows":len(old_rows),"onlyNewPackage":"control-source-compiler@0.1.0","sharedSourceTree":new_shared,"actualOwnedPackages":metadata}
+ if options.perception_build_receipt:
+  path=options.perception_build_receipt.resolve();pr=json.loads(path.read_text());cm=options.perception_cargo_metadata.resolve()
+  if pr.get("schema")!="asterion.control.owned-perception-compilation-boundary/1" or not pr.get("actualCompiledOriginalOwnedSource") or pr.get("actualPriorLockedDependencyCommandLogSha256")!=sha(log) or pr.get("actualLockedCargoMetadataSha256")!=sha(cm):
+   raise ValueError("Separate perception package must bind actual prior dependency graph and locked Cargo metadata")
+  artifact=path.parent/"libcontrol_perception_core.rlib"
+  if not artifact.is_file() or sha(artifact)!=pr["nativeLibrarySha256"] or artifact.stat().st_size!=pr["nativeLibraryBytes"]:raise ValueError("Exact actual owned perception RLIB differs")
+  package=root/"native/control-perception-core";pmanifest=tomllib.loads((package/"Cargo.toml").read_text())
+  current_package=new_rows[("control-perception-core","0.1.0","")]
+  entries=[v for v in json.loads(cm.read_text())["packages"] if v["name"]=="control-perception-core"]
+  expected_deps={"asterion-store","serde","serde_json","sha2"}
+  if len(entries)!=1 or set(v["name"] for v in entries[0]["dependencies"])!=expected_deps or set(pmanifest["dependencies"])!=expected_deps or set(current_package["dependencies"])!=expected_deps:
+   raise ValueError("Exact perception package lock or dependency set changed")
+  base=native/"src/cognition";files=list((package/"src").rglob("*.rs"))+[package/"Cargo.toml",lock_path]+list(base.glob("vision*.rs"))+[base/"factor_graph.rs"]+list((native/"assets/visual").rglob("*"))
+  actual_source={str(p.relative_to(root)):sha(p) for p in files if p.is_file()}
+  if actual_source!=pr["sourceSha256"]:raise ValueError("Separate exact perception package source/asset/lock bytes differ from this snapshot")
+  for name in ("asterion_store","serde","serde_json","sha2"):
+   old=pr["exactLockedDependencies"].get(name,{});p=pathlib.Path(extern[name])
+   if old.get("sha256")!=sha(p) or old.get("bytes")!=p.stat().st_size:raise ValueError("Perception locked dependency differs: "+name)
+  owned_source_pins.update(actual_source)
+  extern["control_perception_core"]=str(artifact)
+  metadata["control_perception_core"]={"exactSourceSha256":actual_source,"actualSeparateNativePackageReceiptSha256":sha(path),"actualLockedCargoMetadataSha256":sha(cm)}
+ split_proof={"exactPriorCargoLockSha256":sha(options.prior_lock),"previousHostBuildReceiptSha256":sha(options.prior_build_receipt),"separateActualOwnedPackageCargoLogSha256":sha(owned_log),"unchangedPreviousLockedPackageRows":len(old_rows),"newOwnedPackages":sorted(x[0]+"@"+x[1] for x in additions),"sharedSourceTree":new_shared,"actualOwnedPackages":metadata}
 pins={n:{"sha256":sha(p),"bytes":pathlib.Path(p).stat().st_size}for n,p in extern.items()}
 if split_proof:
  for name,detail in split_proof["actualOwnedPackages"].items():pins[name].update(detail)
@@ -138,6 +168,8 @@ if compiler_dependency is not None and full_runtime:
   if artifact.resolve()!=pathlib.Path(extern["control_source_compiler"]).resolve():
    raise ValueError("Actual main compiler dependency differs from the owned package artifact")
   pins["control_source_compiler"].update(detail)
+if full_runtime and manifest.get("dependencies",{}).get("control-perception-core") is not None and "control_perception_core" not in extern:
+ raise ValueError("Exact separate owned perception dependency is required")
 libs += [z for p in extern.values()for z in ["-L","dependency="+str(pathlib.Path(p).parent)]]
 for n,p in extern.items():
  if pathlib.Path(p).name==f"lib{n}.rlib":(out/f"lib{n}-locked.rlib").symlink_to(p)

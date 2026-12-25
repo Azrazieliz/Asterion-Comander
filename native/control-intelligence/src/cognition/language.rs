@@ -199,6 +199,9 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
             if request["provenance"].as_object().is_none(){return Err("E_PROVENANCE: original parallel source provenance required".into());}
             match method{"structural-role"=>control_language_structure::parallel_role_acquisition::acquire(left,right,source,target,request["provenance"].clone(),cancel),"distributional"=>control_language_structure::parallel_distributional::acquire(left,right,source,target,request["provenance"].clone(),cancel),_=>Err("E_LANGUAGE: unknown source-native parallel acquisition method".into())}
         },
+        "cognition.language.native_japanese_case_role_status"=>control_language_structure::case_role_runtime::status(),
+        "cognition.language.native_source_language_id_status"=>control_language_structure::language_id_runtime::status(),
+        "cognition.language.identify_source_language"=>control_language_structure::language_id_runtime::identify(text(request,"text")?,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20)),
         "cognition.language.interlingual_source_status"=>control_language_structure::interlingual_bank::status(),
         "cognition.language.interlingual_lexical_lookup"=>control_language_structure::interlingual_bank::lookup(text(request,"sourceLanguage")?,text(request,"targetLanguage")?,text(request,"lemma")?,request["partOfSpeech"].as_str(),request["context"].as_str().unwrap_or(""),request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),
         "cognition.language.interlingual_noun_entailment"=>control_language_structure::interlingual_bank::noun_entailment(text(request,"sourceLanguage")?,text(request,"sourceLemma")?,text(request,"targetLanguage")?,text(request,"targetLemma")?,request["maxDepth"].as_u64().unwrap_or(18)as usize,request["maxNodes"].as_u64().unwrap_or(4096)as usize,request["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel),

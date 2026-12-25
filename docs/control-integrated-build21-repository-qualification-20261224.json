@@ -159,15 +159,83 @@
       "testPath": "tests/typescript_repository_local_state_actual/verify.py",
       "testSourceSha256": "c61a2c222f81b07b1d844f57bfc8f675204d115e76b6b4853826fa1c153b92dd",
       "inputOrigin": "developer-authored nested local state TypeScript qualification fixture",
-      "state": "not-yet-qualified",
-      "actualAssessment": null
+      "state": "unbounded-expanded-fixture-qualification-stopped",
+      "actualAssessment": null,
+      "diagnostic": "Serial original harness reached no completed first native behavior-probe receipt after approximately 8m20s; stopped without claiming a passing or failing behavior case. Original host baseline compiled. No timeout-derived inference of functional incorrectness.",
+      "sourceDerivedMinimumExpandedInputsBeforeSourceLiterals": 39039,
+      "representativeCoverageRun": {
+        "state": "executed-passed",
+        "actualAssessment": {
+          "schema": "asterion.control.actual-typescript-original-local-state/1",
+          "originalSourcePaths": [
+            "src/ledger.ts",
+            "src/model.ts",
+            "src/rules.ts",
+            "src/unrelated.ts"
+          ],
+          "originalSourceHashes": {
+            "src/model.ts": "615efbd50d7f46a6639503df732b0dd8abf3e94346bd8e329adc9573f5465d54",
+            "src/rules.ts": "19fb4b028f42da58f026e09da144033890d1894a25baf4a919781c800bdcc625",
+            "src/ledger.ts": "28e3983d91efbb7bd8ff19e70396898439d9075e4ccb60c6a87b9e6bf920120d",
+            "src/unrelated.ts": "c636cd5ee2fdfd2d4e48a0dccad8c87e5d0f783c1cb60faf3dc3ea2c9c27b1ce"
+          },
+          "nativeNoOwnerEntryInputsOutputs": true,
+          "actualNativeGeneratedHostComparedCases": 35,
+          "actualIndependentHostWorkflows": 20,
+          "actualIndependentLargeRows": 500,
+          "nativeOriginalNestedFiniteForOfAndOwnedLocalState": true,
+          "actualHostTypeScriptParserTransform": true,
+          "actualHostTypeCheckerExecuted": false,
+          "originalSnapshotModified": false,
+          "publicationAuthorized": false
+        },
+        "wallSeconds": 14,
+        "route": "same B21 binary, original objective/source/independent host evaluator and data, targetedObjectiveProbes:true selects representative typed coverage instead of expanded pairwise",
+        "reproducer": "tests/repository_structural_probe_qualification/run.py",
+        "reproducerSha256": "685ed0955dd043dd05d067dfce793a6d88fb0848087ab5f15863ccf214545b29",
+        "actualTransformedHarnessSha256": "aa8fbf47673f05841c75d26178f4400c283634fa78cad8b5fcef409a1e9aa2a0"
+      }
     },
     "typescript_repository_loop_control_actual": {
       "testPath": "tests/typescript_repository_loop_control_actual/verify.py",
       "testSourceSha256": "859de8939070aac23c327452753bce06d281d1171a68b758a404cb87a1cecc67",
       "inputOrigin": "developer-authored nested early exit TypeScript qualification fixture",
-      "state": "not-yet-qualified",
-      "actualAssessment": null
+      "state": "expanded-fixture-run-not-started",
+      "actualAssessment": null,
+      "sourceDerivedMinimumExpandedInputsBeforeSourceLiterals": 73703,
+      "representativeCoverageRun": {
+        "state": "executed-passed",
+        "actualAssessment": {
+          "schema": "asterion.control.actual-typescript-original-loop-control/1",
+          "originalSourcePaths": [
+            "src/model.ts",
+            "src/other.ts",
+            "src/rules.ts",
+            "src/search.ts"
+          ],
+          "originalSourceHashes": {
+            "src/model.ts": "3e0781cbb8b507cef0204e8721bcec00f28a54031b5e16223e537142c379fcb6",
+            "src/rules.ts": "63cc2acdbfc949ec710af400a06d9f78a04ed227b01a46eb93422cd6db57f164",
+            "src/search.ts": "1f245a41a8543a3691cdfbc59cef0bca7e9b046121567d4204464e733c6144de",
+            "src/other.ts": "c636cd5ee2fdfd2d4e48a0dccad8c87e5d0f783c1cb60faf3dc3ea2c9c27b1ce"
+          },
+          "nativeNoOwnerEntryInputsOutputs": true,
+          "actualNativeGeneratedHostComparedCases": 35,
+          "actualIndependentHostWorkflows": 9,
+          "actualIndependentLargeRows": 1200,
+          "nativeOriginalNestedFiniteLoopBreakContinueReturn": true,
+          "unreachedOriginalNonfiniteOperationNotEvaluated": true,
+          "actualHostTypeScriptParserTransform": true,
+          "actualHostTypeCheckerExecuted": false,
+          "originalSnapshotModified": false,
+          "publicationAuthorized": false
+        },
+        "wallSeconds": 14,
+        "route": "same B21 binary, original objective/source/independent host evaluator and data, targetedObjectiveProbes:true selects representative typed coverage instead of expanded pairwise",
+        "reproducer": "tests/repository_structural_probe_qualification/run.py",
+        "reproducerSha256": "685ed0955dd043dd05d067dfce793a6d88fb0848087ab5f15863ccf214545b29",
+        "actualTransformedHarnessSha256": "1c63a3d7b5b3519fd12b218b47a823269ac90c9b823cfe5b5a83122702b6b6ad"
+      }
     }
   },
   "androidVerified": false,

@@ -53,8 +53,8 @@ fn derive(s:&Interaction,text:&str,language:&str,pack:&control_language_structur
  let (Some((a,ap,aa)),Some((b,bp,bb)))=(term(s,nodes,l,text,&excluded,ask,0,&pack.surface),term(s,nodes,r,text,&excluded,ask,1,&pack.surface))else{return vec![];};
  covered.extend(aa);covered.extend(bb);
  if nodes.iter().any(|n|n["id"].as_u64().is_none_or(|id|!covered.contains(&id)))||a.is_object()&&b.is_object(){return vec![];}
- let surface=root["surface"].as_str().unwrap_or("").to_lowercase();let Some(space)=&pack.model.semantic else{return vec![];};let mut out=vec![];
- for lemma in space.lemmas(&surface){
+ let surface=root["surface"].as_str().unwrap_or("").to_lowercase();let mut out=vec![];
+ for lemma in pack.finite_source_lemmas.get(&surface).into_iter().flatten().cloned(){
   let profiles=pack.surface["finiteVerbForms"][&lemma].as_array().into_iter().flatten().filter(|v|v["surface"]==surface&&v["tense"]=="Pres"&&v["mood"]=="Ind").cloned().collect::<Vec<_>>();
   if profiles.is_empty(){continue;}
   let count=profiles.iter().map(|r|r["observations"].as_u64().unwrap_or(0)).sum::<u64>();
@@ -70,7 +70,7 @@ fn derive(s:&Interaction,text:&str,language:&str,pack:&control_language_structur
 /// the remaining nominal. It is query-only, with exact finite lexical and
 /// root transitivity evidence; no ambiguous source fact is asserted.
 fn interrogative_role_projection(s:&Interaction,text:&str,language:&str,pack:&control_language_structure::multilingual_pack::Pack,graphs:&[&Value])->Vec<Value>{
- if !text.trim_end().ends_with('?'){return vec![];}let Some(space)=&pack.model.semantic else{return vec![];};let mut out=vec![];
+ if !text.trim_end().ends_with('?'){return vec![];}let mut out=vec![];
  for (rank,graph) in graphs.iter().enumerate(){let Some(nodes)=graph["tokens"].as_array()else{continue;};let semantic=nodes.iter().filter(|n|n["partOfSpeech"]!="PUNCT").collect::<Vec<_>>();let [first,verb,last]=semantic.as_slice()else{continue;};
   if verb["head"]!=0||verb["partOfSpeech"]!="VERB"||!matches!(first["partOfSpeech"].as_str(),Some("PRON"|"DET"|"ADV"|"NOUN"|"PROPN"))||!matches!(last["partOfSpeech"].as_str(),Some("PRON"|"DET"|"ADV"|"NOUN"|"PROPN")){continue;}
   let first_form=first["surface"].as_str().unwrap_or("").to_lowercase();let last_form=last["surface"].as_str().unwrap_or("").to_lowercase();
@@ -84,7 +84,7 @@ fn interrogative_role_projection(s:&Interaction,text:&str,language:&str,pack:&co
   let source_order=if wh_first&&role=="nsubj"||!wh_first&&role=="obj"{vec!["subject","predicate","object"]}else{vec!["object","predicate","subject"]};if source_order!=dominant{continue;}
   let Some(oid)=other["id"].as_u64()else{continue;};let excluded=BTreeSet::new();let Some((term,span,_))=term(s,nodes,oid,text,&excluded,false,if role=="nsubj"{1}else{0},&pack.surface)else{continue;};if !term.is_string(){continue;}
   let surface=verb["surface"].as_str().unwrap_or("").to_lowercase();
-  for lemma in space.lemmas(&surface){let transitive=pack.surface["rootTransitivePredicates"][&lemma].as_u64().unwrap_or(0);if transitive==0{continue;}
+  for lemma in pack.finite_source_lemmas.get(&surface).into_iter().flatten().cloned(){let transitive=pack.surface["rootTransitivePredicates"][&lemma].as_u64().unwrap_or(0);if transitive==0{continue;}
    let finite=pack.surface["finiteVerbForms"][&lemma].as_array().into_iter().flatten().filter(|r|r["surface"]==surface&&r["tense"]=="Pres"&&r["mood"]=="Ind").cloned().collect::<Vec<_>>();if finite.is_empty(){continue;}
    let variable=json!({"var":"answer"});let (a,b,ap,bp)=if role=="nsubj"{(variable,term.clone(),wh["byteSpan"].clone(),span.clone())}else{(term.clone(),variable,span.clone(),wh["byteSpan"].clone())};let atom=Atom{predicate:format!("{language}:{lemma}"),arguments:vec![a,b],negative:false};if atom.validate(false).is_err(){continue;}
    let evidence=json!({"language":language,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"surfaceInventoryRevision":pack.surface["revision"],"sourceObservedForm":surface,"sourceLemma":lemma,"sourceTransitiveRootObservations":transitive,"sourceInterrogativeRoleCaseProfiles":profiles,"formProfiles":finite,"sourceRoleOrder":pack.surface["dominantRoleOrder"],"sourcePredicateSpan":verb["byteSpan"],"sourceSubjectSpan":ap,"sourceObjectSpan":bp,"structureRank":rank,"sourceCaseRoleProjection":true,"completeSourceCoverage":true,"queryOnly":true,"generalLanguageQualified":false,"externalModel":false});out.push(json!({"meaning":{"act":"query","atoms":[atom],"composition":SCHEMA,"foreignRoleShape":evidence},"sourceEvidence":evidence}));
@@ -131,12 +131,9 @@ pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&A
  if rows.len()==1{Ok(rows.pop())}else{Ok(None)}
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
- let language=s.language.split(['-','_']).next().unwrap_or("");
- let selected=if matches!(language,"fr"|"de"){language}else if matches!(s.language.as_str(),"auto"|"en")&&s.text.chars().any(|c|matches!(c,'é'|'è'|'ê'|'ë'|'à'|'â'|'î'|'ï'|'ô'|'ù'|'û'|'ç'|'É'|'À')){"fr"}else{return Ok(false);};
- let Some(row)=read(s,&s.text,selected,grant,cancel)?else{return Ok(false);};
- s.meaning=row["meaning"].clone();s.interpretations=json!([{"meaning":s.meaning,"originalForeignStructure":row,"originalUtteranceSource":s.source,"externalEffectsAuthorized":false}]);
- s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language=selected.into();experience(s,"language.native-multilingual-role-composition",1,Some(true),Value::Null);Ok(true)
+ if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let selection=automatic_language::candidates(s,grant)?;let mut candidates=vec![];for selected in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de")){let Some(row)=read(s,&s.text,selected,grant,cancel)?else{continue;};let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or("");let Some(witness)=automatic_language::lexical_witness(&selection,selected,lemma,"VERB",grant,cancel)?else{continue;};candidates.push((selected.clone(),row,witness));}if candidates.len()!=1||automatic_language::english_source_conflict(s,&selection,grant,cancel)?{return Ok(false);}let (selected,row,witness)=candidates.pop().unwrap();
+ s.meaning=row["meaning"].clone();s.meaning["sourceLanguageIdentification"]=witness;s.interpretations=json!([{"meaning":s.meaning,"originalForeignStructure":row,"originalUtteranceSource":s.source,"externalEffectsAuthorized":false}]);
+ s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language=selected;experience(s,"language.native-multilingual-role-composition",1,Some(true),Value::Null);Ok(true)
 }
 pub(super) fn lexical_context(atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
  let Some((language,rest))=atom.predicate.split_once(':').filter(|(l,_)|matches!(*l,"fr"|"de"))else{return Ok(Value::Null);};let lemma=if let Some(v)=rest.strip_prefix("preposition:"){v.split(':').next().unwrap_or(v)}else{rest};

@@ -363,3 +363,15 @@ pub mod relational_surface_synthesis;
 
 pub mod interlingual_source_acquisition;
 pub mod interlingual_bank;
+
+pub mod language_id_acquisition;
+pub mod language_id_runtime;
+pub mod case_role_acquisition;
+pub mod case_role_runtime;
+
+pub mod jmdict_source_acquisition;
+pub mod jmdict_source_index;
+pub mod jmdict_interrogative_acquisition;
+pub mod jmdict_interrogative_runtime;
+pub mod jmdict_paged_records;
+pub mod contrastive_inquiry;

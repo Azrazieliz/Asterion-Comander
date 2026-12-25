@@ -38,7 +38,7 @@ fn dimensions(q:&Value)->Result<(usize,usize,Vec<u8>),String>{
  let rgb:Vec<u8>=serde_json::from_value(q["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: actual RGB source")?;
  if width.checked_mul(height).and_then(|n|n.checked_mul(3))!=Some(rgb.len()){return Err("E_VISUAL_INPUT: exact original source extent".into());}Ok((width,height,rgb))
 }
-pub(super) fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let (w,h,rgb)=dimensions(q)?;let regions=q["regions"].as_array().ok_or("E_VISUAL_INPUT: candidate geometry required")?;
  let held=resident_bytes(q)?.saturating_mul(2).saturating_add((regions.len()as u64).saturating_mul(48<<10));let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);
  let available=memory.checked_sub(held).ok_or("E_RESOURCE: original contextual representation grant")?;
@@ -80,7 +80,7 @@ fn probabilities(weights:&[f64],bias:&[f64],features:&[f64])->Vec<f64>{
  let mut scores=weights.chunks_exact(FEATURES).zip(bias).map(|(w,b)|w.iter().zip(features).map(|(a,b)|a*b).sum::<f64>()+b).collect::<Vec<_>>();
  let top=scores.iter().copied().fold(f64::NEG_INFINITY,f64::max);let z=scores.iter().map(|v|(v-top).exp()).sum::<f64>();for v in &mut scores{*v=(*v-top).exp()/z;}scores
 }
-pub(super) fn fit(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn fit(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let budget=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);let held=resident_bytes(q)?.saturating_mul(3);if held>budget{return Err("E_RESOURCE: native contextual model original fitting rows".into());}
  let rows=examples(&q["fit"],c)?;let classes=rows.iter().map(|r|r.label.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>();
  let groups=rows.iter().map(|r|r.group.clone()).collect::<std::collections::BTreeSet<_>>();if classes.len()<2||groups.len()<2{return Err("E_VISUAL_INPUT: independently sourced labels required".into());}
@@ -101,7 +101,7 @@ pub(super) fn fit(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let model_digest=digest("control.vision.spatial-context-classifier",&model)?;
  Ok(json!({"state":"source-fitted-contextual-candidate","model":model,"modelDigest":model_digest,"actualFitProgress":losses,"heldOpened":false,"candidateActivated":false,"objectDetectionEstablished":false,"sceneMeaningEstablished":false}))
 }
-pub(super) fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn assess(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);if resident_bytes(q)?.saturating_mul(3)>memory{return Err("E_RESOURCE: native contextual assessment workspace".into());}
  let m=&q["model"];if m["schema"]!="asterion.control.native-spatial-context-classifier/1"||m["featureWidth"]!=FEATURES||q["modelDigest"]!=digest("control.vision.spatial-context-classifier",m)?{return Err("E_INTEGRITY: original frozen contextual classifier".into());}
  let classes:Vec<String>=serde_json::from_value(m["classes"].clone()).map_err(|_|"E_INTEGRITY: contextual class order")?;

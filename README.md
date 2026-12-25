@@ -65,3 +65,6 @@ Project requirements: [7-star frozen master](7STAR_FROZEN_MASTER.md), [continuou
 ## Owner-approved 7★ upgrade specification (2026-11-15)
 
 The active implementation contract for universal live crash/engine diagnostics, real-time phone/PC execution, developer-authorized access, optional fast private VPN, adaptive connection recovery and security levels is [docs/7STAR_CONTROL_DIAGNOSTICS_REALTIME_VPN_SECURITY.md](docs/7STAR_CONTROL_DIAGNOSTICS_REALTIME_VPN_SECURITY.md). Preserve the existing working Control infrastructure; implement and verify the requirements incrementally, beginning with instrumented Downloader root-cause analysis. This is a **specification, not a claim of implementation**.
+
+### Native language sources
+Japanese lexical evidence uses the [JMdict/EDICT Project](https://www.edrdg.org/jmdict/j_jmdict.html), copyright James William Breen and EDRDG, CC BY-SA 4.0. [Modifications, sources, licence and update information](native/control-language-structure/assets/JMDICT-SOURCES.md).

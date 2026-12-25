@@ -376,7 +376,7 @@ public final class ControlCognitiveStore {
                     if(!row.optBoolean("active",true)||"experience".equals(row.optString("category")))continue;
                     // Discourse cursors and neural weights are host state,
                     // not free-text memories to surface in other conversations.
-                    if("native_semantic_context".equals(row.optString("predicate"))||"native_source_semantic_learning".equals(row.optString("predicate"))||"native_source_competence_repertoire".equals(row.optString("predicate"))||"native_source_component_succession".equals(row.optString("predicate")))continue;
+                    if("native_semantic_context".equals(row.optString("predicate"))||"native_source_semantic_learning".equals(row.optString("predicate"))||"native_source_competence_repertoire".equals(row.optString("predicate"))||"native_source_architecture_competence".equals(row.optString("predicate"))||"native_source_component_succession".equals(row.optString("predicate")))continue;
                     String scope=row.optString("scope");
                     if(!conversation.isEmpty()&&scope.startsWith("conversation:")&&
                         (!scope.equals("conversation:"+conversation)||!project.equals(row.optString("project","General"))))continue;

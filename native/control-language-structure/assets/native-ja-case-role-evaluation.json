@@ -1,0 +1,26 @@
+{
+  "externalModel": false,
+  "generalLanguageQualified": false,
+  "heldoutBareTransitiveRootFrames": 10,
+  "heldoutCanonicalUnmarkedRootFrames": 2,
+  "heldoutCanonicalUnmarkedRootSourceAttested": 2,
+  "heldoutObservedRoleSupported": 60,
+  "heldoutOriginalBareFormSourceAttested": 8,
+  "heldoutOriginalSentences": 543,
+  "heldoutParametersUpdated": false,
+  "heldoutRootDirectCaseMarkers": 60,
+  "heldoutUniquelyHighRoleEvidence": 37,
+  "originalHeldoutSha256": "5f50ee6ed45c7ebda3787e593eaf5e9a225f25e53f6b4b32df778031862c843f",
+  "originalHeldoutSource": {
+    "commit": "c662dc96ed5ee5ac0fc8b5e44261557e431f50e6",
+    "license": "CC-BY-SA-4.0",
+    "originalFullSha256": "5f50ee6ed45c7ebda3787e593eaf5e9a225f25e53f6b4b32df778031862c843f",
+    "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-GSD/c662dc96ed5ee5ac0fc8b5e44261557e431f50e6/ja_gsd-ud-test.conllu"
+  },
+  "schema": "asterion.control.native-case-role-independent-evaluation/1",
+  "sourceProfileRevision": "93995fa1335fed24f2bb664e3a1b8b6f04bb64234cafb523581c135800d21852",
+  "unsupportedOrRareOriginalShapes": {
+    "unseen-root-form:委ねる:ゆだね": 1,
+    "unseen-root-form:裂く:割い": 1
+  }
+}

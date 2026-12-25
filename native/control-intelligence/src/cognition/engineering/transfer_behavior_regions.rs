@@ -9,7 +9,9 @@ use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 #[derive(Clone)]struct Observation{input:Value,expected:bool,original:bool,id:Value,paired:bool}
 #[derive(Clone)]struct Term{native:Value,positive:BTreeSet<usize>,exclude:BTreeSet<usize>}
 #[derive(Clone)]struct Region{native:Value,positive:BTreeSet<usize>,terms:usize}
-fn scalar(ty:&str,v:&Value)->bool{match ty{"Str"=>v.is_string(),"Bool"=>v.is_boolean(),"I64"=>v.as_i64().is_some(),"U64"=>v.as_u64().is_some(),"I32"=>v.as_i64().is_some_and(|x|i32::try_from(x).is_ok()),"U32"=>v.as_u64().is_some_and(|x|u32::try_from(x).is_ok()),"Usize"=>v.as_u64().is_some_and(|x|u32::try_from(x).is_ok()),_=>false}}
+fn scalar(ty:&str,v:&Value)->bool{
+    crate::control_share_d3c77a5d43c9::shared_d3c77a5d43c9(ty, v)
+}
 fn input(name:&str)->Value{json!({"op":"input","path":format!("/{name}")})}
 fn equal(a:Value,b:Value,same:bool)->Value{let eq=json!({"op":"compare","operator":"in","args":[a,{"op":"array","items":[b]}]});if same{eq}else{json!({"op":"not","value":eq})}}
 fn integer(v:&Value)->Option<i128>{v.as_i64().map(i128::from).or_else(||v.as_u64().map(i128::from))}

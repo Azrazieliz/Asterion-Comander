@@ -12,7 +12,7 @@ public final class ScreenEvidenceHarness {
             if("cognition.interact".equals(op))q.put("sourceId","utterance:fixture-screen-observation").put("objectiveAnalysisAuthorized",true);
             JSONObject grant=new JSONObject().put("memoryBytes",768L<<20).put("steps",50000).put("work",50000).put("transitions",16);
             for(int i=0;i<200;i++){
-                writer.write(q.put("grant",grant).toString());writer.newLine();writer.flush();
+                writer.write(("cognition.vision.temporal.compare".equals(op)&&q.has("grant")?q:q.put("grant",grant)).toString());writer.newLine();writer.flush();
                 JSONObject response=new JSONObject(reader.readLine());if(!response.getBoolean("ok"))throw new IllegalStateException(response.toString());
                 JSONObject d=response.getJSONObject("result");if(!"suspended".equals(d.optString("state"))&&!"in_progress".equals(d.optString("state")))return d;
                 q=new JSONObject().put("operation",op).put("checkpoint",d.getJSONObject("checkpoint"));

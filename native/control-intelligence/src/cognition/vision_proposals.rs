@@ -111,7 +111,7 @@ fn ranked(candidates:&[Candidate],weight:f64,limit:usize,c:&AtomicBool)->Result<
   let Some((i,_))=best else{break;};next=i;
  }Ok(result)
 }
-pub(super) fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: original RGB raster")?;
  if rgb.len()!=PIXELS*3{return Err("E_VISUAL_INPUT: 96x96 original RGB raster required".into())}
  let weights=q["weights"].as_array().filter(|v|!v.is_empty()).ok_or("E_VISUAL_INPUT: region proposal ranking profiles")?.iter().map(|v|v.as_f64().filter(|w|w.is_finite()&&*w>=0.&&*w<=1.).ok_or("E_VISUAL_INPUT: profile weight in [0,1]")).collect::<Result<Vec<_>,_>>()?;

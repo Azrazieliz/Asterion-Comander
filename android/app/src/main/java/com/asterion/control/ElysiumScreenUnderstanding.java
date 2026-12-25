@@ -89,15 +89,23 @@ final class ElysiumScreenUnderstanding {
         }
         JSONObject ask(String question,BooleanSupplier cancelled,Engine engine)throws Exception{
             if(question==null||question.isBlank()||question.length()>6000)throw new IllegalArgumentException("elysium_screen_question");
-            check(cancelled);if(temporalObjective(question))return compareCurrent(cancelled);JSONObject source;
+            check(cancelled);JSONObject source;JSONArray sources=new JSONArray();
             synchronized(this){source=reviewed;}
-            // Analyze the actual frozen pixels, not the current dialog,
-            // not accessibility text, and never an unseen full-resolution frame.
-            if(source==null){source=inspect(question,cancelled);synchronized(this){check(cancelled);reviewed=source;}}
+            if(temporalObjective(question)){
+                // The exact authorized original preview pair is evidence for
+                // the shared native reasoner, not a separate fixed-answer path.
+                JSONObject pair=compareCurrent(cancelled);check(cancelled);
+                sources.put(ControlVisualTemporalEvidence.reviewedSource(pair));
+                if(source!=null)sources.put(source);
+            }else{
+                // Analyze the actual frozen pixels, not the current dialog.
+                if(source==null){source=inspect(question,cancelled);synchronized(this){check(cancelled);reviewed=source;}}
+                sources.put(source);
+            }
             String invocation="elysium-screen-"+UUID.randomUUID();
             JSONObject request=new JSONObject().put("operation","cognition.interact").put("objectiveId",invocation).put("requestId",invocation)
                 .put("text",question).put("language","auto").put("project","Control")
-                .put("conversation_id","elysium-screen:"+frameIdentity).put("reviewedSources",new JSONArray().put(source));
+                .put("conversation_id","elysium-screen:"+frameIdentity).put("reviewedSources",sources);
             JSONObject result=engine.ask(request,()->cancelled.getAsBoolean()||!current());check(cancelled);
             // The transient engine has no action resolver. A hypothesis about
             // an operation is not an observed action or a world effect.

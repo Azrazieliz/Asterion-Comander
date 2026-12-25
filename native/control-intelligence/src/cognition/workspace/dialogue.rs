@@ -744,12 +744,12 @@ pub(super) fn select_option(text:&str,options:&[Value])->Option<usize>{
     };
     options.get(at)?.as_str()?;Some(at)
 }
-fn clarification(s:&Interaction)->Option<(String,Value)>{
+fn clarification(s:&Interaction,selected:Option<(usize,Value)>)->Option<(String,Value)>{
     let pending=&s.discourse["clarification"];
     let options=pending["detail"]["options"].as_array()?;
-    let at=select_option(&s.text,options)?;
+    let (at,evidence)=selected.or_else(||select_option(&s.text,options).map(|a|(a,Value::Null)))?;
     let value=options.get(at)?.as_str()?;
-    Some((pending["text"].as_str()?.to_owned(),json!({"value":value,
+    Some((pending["text"].as_str()?.to_owned(),json!({"value":value,"evidenceReferenceSelection":evidence,
         "slot":pending["detail"]["slot"],"kind":pending["detail"]["kind"],"surface":pending["detail"]["surface"],"mention":pending["detail"]["mention"],"source":pending.get("requestSource").unwrap_or(&pending["source"])})))
 }
 
@@ -855,11 +855,29 @@ fn original_discourse_retained(current:&Value,base:&Value,text:&str)->bool{
         form["text"].as_str().is_some_and(|surface|exact_surface_in(&raw,surface))){return false;}}
     true
 }
-pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,String>{
+/// Pure existing dialogue composition for source assertions only. The semantic
+/// arguments must cover literal original argument spans in order: contextual
+/// pronoun resolution, injected speaker identities, commands, coordination,
+/// modality and unconsumed qualifiers do not pass this fallback.
+pub(super) fn document_grounded_statement(s:&Interaction,text:&str,cancel:&AtomicBool)->Result<Option<Value>,String>{
+    let original=text.trim();
+    if original.is_empty()||original.ends_with('?')||!original_discourse_retained(&s.model,&language::bootstrap_model(cancel)?,original){return Ok(None);}
+    let Ok(m)=compose(s,original,0)else{return Ok(None);};
+    if m["act"]!="assert"||m["composition"]!="relational-discourse/1"||m.as_object().is_none_or(|o|o.keys().any(|k|!matches!(k.as_str(),"act"|"composition"|"atoms"))){return Ok(None);}
+    let Some(atoms)=m["atoms"].as_array()else{return Ok(None);};let [v]=atoms.as_slice()else{return Ok(None);};let a:Atom=decode(v,"original dialogue proposition")?;a.validate(true)?;
+    let [left,right]=a.arguments.as_slice()else{return Ok(None);};let (Some(left),Some(right))=(left.as_str(),right.as_str())else{return Ok(None);};
+    let ground=original.trim_end_matches('.').trim().to_lowercase();let subject=left.split_whitespace().collect::<Vec<_>>();let object=right.split_whitespace().collect::<Vec<_>>();let words=ground.split_whitespace().collect::<Vec<_>>();
+    if subject.is_empty()||object.is_empty()||words.len()<=subject.len()+object.len()||!words.starts_with(&subject)||!words.ends_with(&object){return Ok(None);}
+    let middle=&words[subject.len()..words.len()-object.len()];let ok=if a.negative{match middle{[v] if v.ends_with("n't")=>relation(v)==Some(a.predicate.as_str()),[v,"not"]=>relation(v)==Some(a.predicate.as_str()),["do"|"does"|"did","not",v]=>relation(v)==Some(a.predicate.as_str()),_=>false}}else{matches!(middle,[v] if relation(v)==Some(a.predicate.as_str()))};
+    if !ok{return Ok(None);}
+    Ok(Some(json!({"meaning":{"act":"assert","atoms":atoms},"sourceRoleEvidence":{"basis":"pure-shared-dialogue-composition-and-exact-original-argument-and-predicate-coverage","originalText":original,"observedPredicateSurface":middle,"attributedSubject":left,"attributedObject":right},"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
+}
+pub(super) fn interpret(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     if !matches!(s.language.as_str(),"en"|"auto")||!original_discourse_retained(&s.model,&language::bootstrap_model(cancel)?,&s.text){return Ok(false);}
     if adaptation::instruction(s)?{return Ok(true);}
     if let Some(object)=s.discourse.as_object_mut(){object.remove("namedReferences");}
-    let resolving=clarification(s);
+    let semantic=if contrastive_dialogue::pending(s){let answer=contrastive_dialogue::answer(s,grant,cancel)?;if s.phase=="blocked"{return Ok(true);}if answer.is_none(){reject(s,"reference-resolution",json!({"detail":"The evidence behind that clarification changed. Please identify the one you mean by name."}));return Ok(true);}answer}else{None};
+    let resolving=clarification(s,semantic);
     let mut text=s.text.clone();
     // Choices belong only to the suspended request. Recheck every choice
     // against the current candidate set when resolving a second collision.
@@ -883,6 +901,7 @@ pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,Stri
     let origin=resolving.as_ref().and_then(|(_,choice)|choice["source"].as_str()).unwrap_or(&s.source).to_owned();
     let mut reference_sources=named.values().filter_map(|row|row["choiceSource"].as_str())
         .map(str::to_owned).collect::<BTreeSet<_>>();
+    if resolving.is_some(){reference_sources.extend(super::reference_sources(&s.discourse["clarification"]).map(str::to_owned));}
     reference_sources.insert(origin.clone());
     reference_sources.insert(s.source.clone());
     if let Some(labels)=s.discourse["source"].as_str(){reference_sources.insert(labels.to_owned());}
@@ -897,9 +916,10 @@ pub(super) fn interpret(s:&mut Interaction,cancel:&AtomicBool)->Result<bool,Stri
             s.meaning=meaning;s.language="en".into();s.phase="interpret".into();s.blocker=Value::Null;
             experience(s,"semantic.discourse",1,Some(true),Value::Null);
         },
-        Err(detail) if !detail.is_null()=>{
+        Err(mut detail) if !detail.is_null()=>{
             if detail["options"].as_array().is_some_and(|xs|!xs.is_empty()){
                 if !s.discourse.is_object(){s.discourse=json!({});}
+                if let Some(record)=contrastive_dialogue::offer(s,&detail,grant,cancel)?{s.responses.push(json!({"state":"clarification","text":record["question"]}));contrastive_dialogue::put(&mut detail,&record);reference_sources.extend(contrastive_dialogue::roots(&detail).map(str::to_owned));}
                 s.discourse["clarification"]=json!({"text":text,"source":s.source,"requestSource":origin,
                     "detail":detail,"namedReferences":named,"referenceSources":reference_sources});
             }
@@ -1166,3 +1186,11 @@ pub(super) fn interlingual_class_first(s:&mut Interaction,grant:&Value,cancel:&A
 pub(super) fn interlingual_taxonomy_prepare(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_class::prepare(s,grant,cancel)}
 pub(super) fn interlingual_class_reply(s:&Interaction)->Option<String>{interlingual_class::reply(s)}
 pub(super) fn interlingual_class_conditional_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_class::conditional_query(s,grant,cancel)}
+
+mod automatic_language;
+mod japanese_roles;
+pub(super) fn japanese_case_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{japanese_roles::begin(s,grant,cancel)}
+pub(super) fn japanese_case_reply(s:&Interaction)->Option<String>{japanese_roles::reply(s)}
+
+mod contrastive_dialogue;
+pub(super) fn contrastive_pending(s:&Interaction)->bool{contrastive_dialogue::pending(s)}

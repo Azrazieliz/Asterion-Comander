@@ -73,5 +73,7 @@
     "unlabeledAttachmentRecall": 0.6655382532159784
   },
   "generalLanguageQualified": false,
-  "externalModelUsed": false
+  "externalModelUsed": false,
+  "finiteSpellingListSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "finiteSpellingCount": 0
 }

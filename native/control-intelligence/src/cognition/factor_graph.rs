@@ -30,7 +30,7 @@ mod finite_or_impossible{
  }
 }
 #[derive(Serialize,Deserialize)]
-pub(super) struct Factor{pub variables:Vec<usize>,#[serde(with="finite_or_impossible")]pub log_scores:Vec<f64>}
+pub struct Factor{pub variables:Vec<usize>,#[serde(with="finite_or_impossible")]pub log_scores:Vec<f64>}
 #[derive(Serialize,Deserialize)]
 struct Decision{variable:usize,context:Vec<usize>,argmax:Vec<usize>}
 #[derive(Serialize,Deserialize)]
@@ -38,7 +38,7 @@ struct PendingFactor{variable:usize,context:Vec<usize>,rows:usize,row:usize,valu
 #[derive(Serialize,Deserialize)]
 struct FactorCursor{schema:String,input_digest:String,domains:Vec<usize>,factors:Vec<Factor>,decisions:Vec<Decision>,remaining:BTreeSet<usize>,order:Vec<usize>,largest:usize,attempts:u64,pending:Option<PendingFactor>}
 const CURSOR_SCHEMA:&str="asterion.control.exact-factor-cursor/2";
-pub(super) struct Maximum{pub assignment:Vec<usize>,pub log_score:f64,pub elimination_order:Vec<usize>,pub largest_factor_entries:usize}
+pub struct Maximum{pub assignment:Vec<usize>,pub log_score:f64,pub elimination_order:Vec<usize>,pub largest_factor_entries:usize}
 fn cancelled(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: exact discrete hypothesis inference".into())}else{Ok(())}}
 fn extent(domains:&[usize],vars:&[usize])->Result<usize,String>{
  vars.iter().try_fold(1usize,|n,&v|n.checked_mul(domains[v]).ok_or("E_RESOURCE: exact factor table address extent".into()))
@@ -64,7 +64,7 @@ fn validate_factors(domains:&[usize],factors:&[Factor])->Result<(),String>{
   }
  }Ok(())
 }
-pub(super) fn maximize(domains:&[usize],mut factors:Vec<Factor>,memory:u64,c:&AtomicBool)->Result<Option<Maximum>,String>{
+pub fn maximize(domains:&[usize],mut factors:Vec<Factor>,memory:u64,c:&AtomicBool)->Result<Option<Maximum>,String>{
  cancelled(c)?;
  validate_factors(domains,&factors)?;
  let reserve=(domains.len()as u64).saturating_mul(128).saturating_add(1<<20);
@@ -148,7 +148,7 @@ fn validate_cursor(s:&FactorCursor)->Result<(),String>{
  }
  Ok(())
 }
-pub(super) fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
  let input_need=super::engineering::resident_bytes(&q["factors"])?.saturating_mul(2).saturating_add(super::engineering::resident_bytes(&q["domainCardinalities"])?).saturating_add(super::engineering::resident_bytes(&q["checkpoint"])?.saturating_mul(2)).saturating_add(1<<20);
  if input_need>memory{

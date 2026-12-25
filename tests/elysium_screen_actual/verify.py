@@ -1,8 +1,9 @@
 """Compile real screen understanding and visual analysis against platform
 fixture doubles. The native kernel is actual; no device/real screen accessed."""
-import pathlib,subprocess,sys,tempfile
+import pathlib,subprocess,sys,tempfile,os
 repo=pathlib.Path(__file__).resolve().parents[2];kernel=pathlib.Path(sys.argv[1]).resolve();raster=pathlib.Path(sys.argv[2]).resolve();out=pathlib.Path(sys.argv[3]).resolve();jar=pathlib.Path(sys.argv[4]).resolve();harness=sys.argv[5] if len(sys.argv)>5 else 'ScreenEvidenceHarness'
-source=repo/'android/app/src/main/java/com/asterion/control'
+source_root=pathlib.Path(os.environ.get('CONTROL_SOURCE_ROOT',str(repo))).resolve()
+source=source_root/'android/app/src/main/java/com/asterion/control'
 with tempfile.TemporaryDirectory() as root:
  p=pathlib.Path(root)
  files={
@@ -18,6 +19,17 @@ with tempfile.TemporaryDirectory() as root:
  'com/asterion/control/ControlScreenContext.java':'''package com.asterion.control; final class ControlScreenContext {static final long FRESH_MS=2500;static final class Session{}}''',
  'com/asterion/control/CaptureService.java':'''package com.asterion.control; final class CaptureService {static Frame frame;static long active,clock;static ControlScreenContext.Session session;static class Frame{final byte[] jpeg;final int width,height,nativeWidth,nativeHeight;final long generation=1,capturedElapsedMs;Frame(byte[] b,int w,int h){jpeg=b;width=nativeWidth=w;height=nativeHeight=h;capturedElapsedMs=++clock;}}static void publish(byte[] b,int w,int h){frame=new Frame(b,w,h);active=1;session=new ControlScreenContext.Session();}static void advance(byte[] b,int w,int h){if(active==0||session==null)throw new IllegalStateException();frame=new Frame(b,w,h);}static void revoke(){frame=null;active=0;session=null;}static Frame currentFrame(long a){return frame;}static long activeSession(){return active;}static ControlScreenContext.Session observationSession(Frame f){return f==frame?session:null;}}''',
  'com/asterion/control/NativeControlKernel.java':'''package com.asterion.control; final class NativeControlKernel {static org.json.JSONObject call(org.json.JSONObject q)throws Exception{return ScreenEvidenceHarness.kernel(q);}}'''}
+ # Compile the actual canonical request identity implementation used by
+ # production temporal source projection, without stubbing its hash.
+ task_source=(source/'ControlCognitiveTasks.java').read_text()
+ start=task_source.index('    public static String requestSha256(JSONObject request)')
+ end=task_source.index('    private static final String DEDUCE=',start)
+ hexline=next(x for x in task_source.splitlines()if x.strip().startswith('private static String hex(byte[] value)'))
+ files['com/asterion/control/ControlCognitiveTasks.java']='package com.asterion.control; import org.json.*; import java.security.MessageDigest; import java.nio.charset.StandardCharsets; import java.util.*; final class ControlCognitiveTasks {\n'+task_source[start:end]+'\n'+hexline+'\n}'
+ if harness=="PageTranslationHarness":
+  files["android/graphics/Typeface.java"]="""package android.graphics; public class Typeface {public static final int NORMAL=0,BOLD=1;final String family;final int style;private Typeface(String p,int s){family=p;style=s;}public static Typeface create(String p,int s){return new Typeface(p,s);} java.awt.Font font(float size){String f=switch(family){case "serif"->"Liberation Serif";case "monospace"->"Liberation Mono";case "sans-serif-condensed"->"DejaVu Sans Condensed";case "sans-serif-medium"->"Liberation Sans";default->"DejaVu Sans";};return new java.awt.Font(f,style==BOLD?java.awt.Font.BOLD:java.awt.Font.PLAIN,Math.round(size));}}"""
+  files["android/graphics/Paint.java"]="""package android.graphics; public class Paint {public static int ANTI_ALIAS_FLAG=1,SUBPIXEL_TEXT_FLAG=2;private Typeface face=Typeface.create("sans-serif",0);private float size=24;int color=0xff000000;public Paint(int f){}public void setTypeface(Typeface t){face=t;}public void setTextSize(float s){size=s;}public void setColor(int c){color=c;}java.awt.Font font(){return face.font(size);}public boolean hasGlyph(String t){return font().canDisplayUpTo(t)<0;}public void getTextBounds(String t,int a,int b,Rect r){java.awt.font.FontRenderContext ctx=new java.awt.font.FontRenderContext(null,true,true);java.awt.Rectangle bounds=font().createGlyphVector(ctx,t.substring(a,b)).getPixelBounds(ctx,0,0);r.left=bounds.x;r.top=bounds.y;r.right=bounds.x+bounds.width;r.bottom=bounds.y+bounds.height;}}"""
+  files["android/graphics/Canvas.java"]="""package android.graphics; public class Canvas {private final Bitmap target;public Canvas(Bitmap b){target=b;}public void drawColor(int c){var g=target.b.createGraphics();g.setColor(new java.awt.Color(c,true));g.fillRect(0,0,target.b.getWidth(),target.b.getHeight());g.dispose();}public void drawText(String t,float x,float y,Paint p){var g=target.b.createGraphics();g.setColor(new java.awt.Color(p.color,true));g.setFont(p.font());g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);g.drawString(t,x,y);g.dispose();}}"""
  for name,text in files.items():
   f=p/name;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(text)
  classes=['ElysiumScreenUnderstanding','ControlVisualInterfaceEvidence','ControlImageMeasurements','ControlImageEvidence','ControlImageTextRecognition','ControlVisualTableRefinement','ControlVisualTemporalEvidence','ControlVisualTextLines','ControlVisualGlyphModel','ControlVisualRaster','ControlVisualIconRecognition','ControlVisualIconAsset','ControlVisualLayoutModel','ControlVisualLayoutAsset','ControlVisualChartAnalysis','ControlVisualDiagramAnalysis','ControlVisualDiagramPaths','ControlVisualSceneEvidence']

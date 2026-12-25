@@ -12,23 +12,24 @@ mod neural_pair_query;
 mod expert_arbitration_query;
 pub mod science;
 pub mod semantic;
-mod factor_graph;
+use control_perception_core::factor_graph;
 mod compositional_entailment;
 pub mod planning;
 pub mod workspace;
-pub mod vision;
-pub mod vision_narrative;
-mod vision_proposals;
-mod vision_hierarchy;
-mod vision_spatial_context;
-mod vision_grounding;
-mod vision_relation_grounding;
-mod vision_table;
+pub use control_perception_core::vision;
+pub use control_perception_core::vision_narrative;
+use control_perception_core::vision_proposals;
+use control_perception_core::vision_hierarchy;
+use control_perception_core::vision_localization_learning;
+use control_perception_core::vision_spatial_context;
+use control_perception_core::vision_grounding;
+use control_perception_core::vision_relation_grounding;
+use control_perception_core::vision_table;
 mod vision_ocr_lexical;
-mod vision_active_perception;
-mod vision_temporal;
-mod vision_raw_encoder;
-pub mod vision_metric;
+use control_perception_core::vision_active_perception;
+use control_perception_core::vision_temporal;
+use control_perception_core::vision_raw_encoder;
+pub use control_perception_core::vision_metric;
 pub mod context_reference;
 pub mod context_copy_edit;
 
@@ -72,6 +73,9 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.dense_spatial_fit"{return vision_spatial_context::fit(request,cancel);}
     if op=="cognition.vision.dense_spatial_assess"{return vision_spatial_context::assess(request,cancel);}
     if op=="cognition.vision.dense_spatial_context"{return vision_spatial_context::query(request,cancel);}
+    if op=="cognition.vision.localization.extract"{return vision_localization_learning::extract(request,cancel);}
+    if op=="cognition.vision.localization.fit"{return vision_localization_learning::fit(request,cancel);}
+    if op=="cognition.vision.localization.infer"{return vision_localization_learning::infer(request,cancel);}
     if op=="cognition.vision.hierarchical_proposals"{return vision_hierarchy::query(request,cancel);}
     if op=="cognition.vision.hierarchical_select"{return vision_hierarchy::select(request,cancel);}
     if op=="cognition.vision.supervised_rank"{return vision_metric::supervised_rank_query(request,cancel);}

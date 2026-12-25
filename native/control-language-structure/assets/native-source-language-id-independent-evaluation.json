@@ -1,0 +1,402 @@
+{
+  "externalModel": false,
+  "generalLanguageIdentificationQualified": false,
+  "heldoutParametersUpdated": false,
+  "results": {
+    "de": {
+      "metrics": {
+        "full": {
+          "accepted": 905,
+          "acceptedAccuracy": 1.0,
+          "acceptedCorrect": 905,
+          "coverage": 0.905,
+          "totalOriginalUtterances": 1000,
+          "unconditionalBestCorrect": 1000,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-medium": {
+          "accepted": 1091,
+          "acceptedAccuracy": 0.997250229147571,
+          "acceptedCorrect": 1088,
+          "coverage": 0.85234375,
+          "totalOriginalUtterances": 1280,
+          "unconditionalBestCorrect": 1271,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-short": {
+          "accepted": 1425,
+          "acceptedAccuracy": 0.9964912280701754,
+          "acceptedCorrect": 1420,
+          "coverage": 0.7881637168141593,
+          "totalOriginalUtterances": 1808,
+          "unconditionalBestCorrect": 1727,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-very-short": {
+          "accepted": 601,
+          "acceptedAccuracy": 0.9883527454242929,
+          "acceptedCorrect": 594,
+          "coverage": 0.6730123180291153,
+          "totalOriginalUtterances": 893,
+          "unconditionalBestCorrect": 810,
+          "unsupportedLanguageFalseAccepts": null
+        }
+      },
+      "originalIndependentSource": {
+        "independentDifferentSourceFromFit": true,
+        "license": "CC BY-SA 4.0",
+        "officialOriginalPudSource": "control-parallel-original-corpus/de-pud.conllu",
+        "sourceNotUsedToFit": true
+      },
+      "originalSourceSha256": "ddb5869a9ea750fffcc1f8f4ce1fbddc4ab51d5c200443b7be066b984db43338",
+      "sourceLanguageInFit": true
+    },
+    "en": {
+      "metrics": {
+        "full": {
+          "accepted": 789,
+          "acceptedAccuracy": 1.0,
+          "acceptedCorrect": 789,
+          "coverage": 0.789,
+          "totalOriginalUtterances": 1000,
+          "unconditionalBestCorrect": 998,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-medium": {
+          "accepted": 890,
+          "acceptedAccuracy": 0.9808988764044944,
+          "acceptedCorrect": 873,
+          "coverage": 0.8452041785375118,
+          "totalOriginalUtterances": 1053,
+          "unconditionalBestCorrect": 977,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-short": {
+          "accepted": 1206,
+          "acceptedAccuracy": 0.988391376451078,
+          "acceptedCorrect": 1192,
+          "coverage": 0.6143657666836475,
+          "totalOriginalUtterances": 1963,
+          "unconditionalBestCorrect": 1711,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-very-short": {
+          "accepted": 605,
+          "acceptedAccuracy": 0.9801652892561984,
+          "acceptedCorrect": 593,
+          "coverage": 0.6269430051813472,
+          "totalOriginalUtterances": 965,
+          "unconditionalBestCorrect": 785,
+          "unsupportedLanguageFalseAccepts": null
+        }
+      },
+      "originalIndependentSource": {
+        "independentDifferentSourceFromFit": true,
+        "license": "CC BY-SA 4.0",
+        "officialOriginalPudSource": "control-parallel-original-corpus/en-pud.conllu",
+        "sourceNotUsedToFit": true
+      },
+      "originalSourceSha256": "befc5e901b58732f2308b1aac5cdd804d938362ab31c9fe400c61c28e8e155d8",
+      "sourceLanguageInFit": true
+    },
+    "es": {
+      "metrics": {
+        "full": {
+          "accepted": 1,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.001,
+          "totalOriginalUtterances": 1000,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 1
+        },
+        "prefix-medium": {
+          "accepted": 49,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.046313799621928164,
+          "totalOriginalUtterances": 1058,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 49
+        },
+        "prefix-short": {
+          "accepted": 183,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.09521331945889698,
+          "totalOriginalUtterances": 1922,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 183
+        },
+        "prefix-very-short": {
+          "accepted": 311,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.31162324649298595,
+          "totalOriginalUtterances": 998,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 311
+        }
+      },
+      "originalIndependentSource": {
+        "independentDifferentSourceFromFit": true,
+        "license": "CC BY-SA 4.0",
+        "officialOriginalPudSource": "control-native-language-id-source/es-pud.conllu",
+        "sourceNotUsedToFit": true
+      },
+      "originalSourceSha256": "542ab95a9240fb66ade9d3d234fc34dfd0d5b041bdd304f005ce3573d93418c7",
+      "sourceLanguageInFit": false
+    },
+    "fr": {
+      "metrics": {
+        "full": {
+          "accepted": 923,
+          "acceptedAccuracy": 1.0,
+          "acceptedCorrect": 923,
+          "coverage": 0.923,
+          "totalOriginalUtterances": 1000,
+          "unconditionalBestCorrect": 1000,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-medium": {
+          "accepted": 974,
+          "acceptedAccuracy": 0.9969199178644764,
+          "acceptedCorrect": 971,
+          "coverage": 0.8854545454545455,
+          "totalOriginalUtterances": 1100,
+          "unconditionalBestCorrect": 1095,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-short": {
+          "accepted": 1594,
+          "acceptedAccuracy": 0.9956085319949812,
+          "acceptedCorrect": 1587,
+          "coverage": 0.8433862433862434,
+          "totalOriginalUtterances": 1890,
+          "unconditionalBestCorrect": 1815,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-very-short": {
+          "accepted": 746,
+          "acceptedAccuracy": 0.9879356568364611,
+          "acceptedCorrect": 737,
+          "coverage": 0.7505030181086519,
+          "totalOriginalUtterances": 994,
+          "unconditionalBestCorrect": 897,
+          "unsupportedLanguageFalseAccepts": null
+        }
+      },
+      "originalIndependentSource": {
+        "independentDifferentSourceFromFit": true,
+        "license": "CC BY-SA 4.0",
+        "officialOriginalPudSource": "control-parallel-original-corpus/fr-pud.conllu",
+        "sourceNotUsedToFit": true
+      },
+      "originalSourceSha256": "ba05186d6b61fdf13ac08293ced11dcfdd7721cc570150eecc6b681179f14e23",
+      "sourceLanguageInFit": true
+    },
+    "it": {
+      "metrics": {
+        "full": {
+          "accepted": 0,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.0,
+          "totalOriginalUtterances": 1000,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 0
+        },
+        "prefix-medium": {
+          "accepted": 43,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.03653355989804588,
+          "totalOriginalUtterances": 1177,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 43
+        },
+        "prefix-short": {
+          "accepted": 110,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.05777310924369748,
+          "totalOriginalUtterances": 1904,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 110
+        },
+        "prefix-very-short": {
+          "accepted": 238,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.265625,
+          "totalOriginalUtterances": 896,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 238
+        }
+      },
+      "originalIndependentSource": {
+        "independentDifferentSourceFromFit": true,
+        "license": "CC BY-SA 4.0",
+        "officialOriginalPudSource": "control-native-language-id-source/it-pud.conllu",
+        "sourceNotUsedToFit": true
+      },
+      "originalSourceSha256": "769d9774908d9e19f4bd296a0a7e93b4153ad2b60b25112555b96246d2b38f07",
+      "sourceLanguageInFit": false
+    },
+    "ja": {
+      "metrics": {
+        "full": {
+          "accepted": 952,
+          "acceptedAccuracy": 1.0,
+          "acceptedCorrect": 952,
+          "coverage": 0.952,
+          "totalOriginalUtterances": 1000,
+          "unconditionalBestCorrect": 991,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-long": {
+          "accepted": 1,
+          "acceptedAccuracy": 1.0,
+          "acceptedCorrect": 1,
+          "coverage": 0.3333333333333333,
+          "totalOriginalUtterances": 3,
+          "unconditionalBestCorrect": 1,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-medium": {
+          "accepted": 724,
+          "acceptedAccuracy": 1.0,
+          "acceptedCorrect": 724,
+          "coverage": 0.836027713625866,
+          "totalOriginalUtterances": 866,
+          "unconditionalBestCorrect": 846,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-short": {
+          "accepted": 773,
+          "acceptedAccuracy": 0.9948253557567918,
+          "acceptedCorrect": 769,
+          "coverage": 0.7571008814887366,
+          "totalOriginalUtterances": 1021,
+          "unconditionalBestCorrect": 997,
+          "unsupportedLanguageFalseAccepts": null
+        },
+        "prefix-very-short": {
+          "accepted": 1202,
+          "acceptedAccuracy": 0.9983361064891847,
+          "acceptedCorrect": 1200,
+          "coverage": 0.6104621635347892,
+          "totalOriginalUtterances": 1969,
+          "unconditionalBestCorrect": 1797,
+          "unsupportedLanguageFalseAccepts": null
+        }
+      },
+      "originalIndependentSource": {
+        "independentDifferentSourceFromFit": true,
+        "license": "CC BY-SA 4.0",
+        "officialOriginalPudSource": "control-parallel-original-corpus/ja-pud.conllu",
+        "sourceNotUsedToFit": true
+      },
+      "originalSourceSha256": "7ac51383189bdf5513102f9f8ac7ee1b967d5449f8c2dc1a9108fa21a8f1a688",
+      "sourceLanguageInFit": true
+    },
+    "nl": {
+      "metrics": {
+        "full": {
+          "accepted": 31,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.017603634298693924,
+          "totalOriginalUtterances": 1761,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 31
+        },
+        "prefix-medium": {
+          "accepted": 111,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.06946182728410513,
+          "totalOriginalUtterances": 1598,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 111
+        },
+        "prefix-short": {
+          "accepted": 198,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.06606606606606606,
+          "totalOriginalUtterances": 2997,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 198
+        },
+        "prefix-very-short": {
+          "accepted": 112,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.0656891495601173,
+          "totalOriginalUtterances": 1705,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 112
+        }
+      },
+      "originalIndependentSource": {
+        "independentDifferentSourceFromFit": true,
+        "license": "CC BY-SA 4.0",
+        "officialOriginalPudSource": "control-native-language-id-source/nl-lassysmall-test.conllu",
+        "sourceNotUsedToFit": true
+      },
+      "originalSourceSha256": "a52efa0878331f1d49f6350ee95f86d1f6dc8578fcf90c652ce5764d486ad4cf",
+      "sourceLanguageInFit": false
+    },
+    "pt": {
+      "metrics": {
+        "full": {
+          "accepted": 1,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.001,
+          "totalOriginalUtterances": 1000,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 1
+        },
+        "prefix-medium": {
+          "accepted": 16,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.015458937198067632,
+          "totalOriginalUtterances": 1035,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 16
+        },
+        "prefix-short": {
+          "accepted": 78,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.04077365394668061,
+          "totalOriginalUtterances": 1913,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 78
+        },
+        "prefix-very-short": {
+          "accepted": 103,
+          "acceptedAccuracy": null,
+          "acceptedCorrect": 0,
+          "coverage": 0.1,
+          "totalOriginalUtterances": 1030,
+          "unconditionalBestCorrect": 0,
+          "unsupportedLanguageFalseAccepts": 103
+        }
+      },
+      "originalIndependentSource": {
+        "independentDifferentSourceFromFit": true,
+        "license": "CC BY-SA 4.0",
+        "officialOriginalPudSource": "control-native-language-id-source/pt-pud.conllu",
+        "sourceNotUsedToFit": true
+      },
+      "originalSourceSha256": "876a701d49fcee4f329361a216ab0517de6dd9fd967dce497ab58c58c8c77420",
+      "sourceLanguageInFit": false
+    }
+  },
+  "schema": "asterion.control.native-source-language-identification-independent-evaluation/1",
+  "sourceModelRevision": "8df85eb2ff532c7e30c07c744b85c14bec34ca9c280d9d0365ea0ba9058187cf"
+}

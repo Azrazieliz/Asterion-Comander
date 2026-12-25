@@ -1,0 +1,20 @@
+{
+  "schema": "asterion.control.native-case-role-embedded/1",
+  "language": "ja",
+  "sourceProfileRevision": "93995fa1335fed24f2bb664e3a1b8b6f04bb64234cafb523581c135800d21852",
+  "originalSource": {
+    "commit": "c662dc96ed5ee5ac0fc8b5e44261557e431f50e6",
+    "license": "CC-BY-SA-4.0",
+    "originalFullSha256": "99f67fd88257e7cfe81d81c4b8ee98aff85fc22bb525d907475a2856c8cfa9f3",
+    "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Japanese-GSD/c662dc96ed5ee5ac0fc8b5e44261557e431f50e6/ja_gsd-ud-train.conllu"
+  },
+  "sourceSha256": "99f67fd88257e7cfe81d81c4b8ee98aff85fc22bb525d907475a2856c8cfa9f3",
+  "decodedBytes": 1095498,
+  "decodedSha256": "4705b502c7945bcf51023d4b2d0a580bf487f87df65410e7cf8cd83827cd7f14",
+  "packedBytes": 192186,
+  "packedSha256": "e50d8c6fc3254e215a29298c784aa7c8380af75cc4624b1640a0d4d6579355c8",
+  "independentEvaluationSha256": "dd88bee0c395320cabeed96e72af864d391ffc2e180beac356c58e484b58e6c5",
+  "externalModel": false,
+  "originalLicense": "CC-BY-SA-4.0",
+  "originalLicenseAsset": "multilingual-ja-LICENSE.txt"
+}

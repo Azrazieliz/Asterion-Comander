@@ -1,0 +1,105 @@
+{
+  "schema": "asterion.control.integrated-build22-original-cpp-qualification/1",
+  "originalRepositoryHeader": "android/app/src/main/cpp/context_pack.h",
+  "originalRepositoryHeaderSha256": "84fdc7b0282a0c211d32110168009736df385d6a07f0d050c723101982eaedd0",
+  "originalRepositoryTestSource": "tests/native/context_pack_test.cpp",
+  "originalRepositoryTestSourceSha256": "1fd779fa573b999c0614bef125cc6c684a80d3884f855a9a46793be8d4bea3d0",
+  "actualOriginalRepositoryTestsCompiledAndExecuted": true,
+  "originalRepositoryTestStdout": "Context pack behavior passed",
+  "actualIndependentOriginalFunctionCases": 24,
+  "actualOriginalInlineCallbackSourceEvidence": {
+    "actualCompilerTemplateSpecializationPending": true,
+    "captureCount": 0,
+    "endByte": 640,
+    "invocationEndByte": 645,
+    "invocationStartByte": 560,
+    "originalCallableParameter": "fits",
+    "originalLambdaBodyRestrictedToExactReturn": true,
+    "sourceCallbackExecutionByAmbientHost": false,
+    "sourceOriginalInlineArgument": true,
+    "sourcePath": "tests/native/context_pack_test.cpp",
+    "sourceSha256": "1fd779fa573b999c0614bef125cc6c684a80d3884f855a9a46793be8d4bea3d0",
+    "startByte": 592,
+    "templatePath": "android/app/src/main/cpp/context_pack.h",
+    "templateSymbol": "pack_context",
+    "templateTypeParameter": "Fits"
+  },
+  "originalOutputWriteOnlyProjection": "write-only full owned record assignment; unchanged output expressed as written:false and null value, no input reference identity fabricated",
+  "originalFiniteLoopProofs": [
+    {
+      "originalContainerUnchangedByBody": true,
+      "originalContinueSkipsRemainingCurrentBody": true,
+      "originalIteratorValueReadOnly": true,
+      "originalLoopCarriesOnlyOwnedLocalState": true,
+      "originalMutableLocals": [
+        "result"
+      ],
+      "originalRangeForIteration": true,
+      "sourcePath": "android/app/src/main/cpp/context_pack.h"
+    },
+    {
+      "arbitraryIterationLimit": false,
+      "conflictingStorageOrAncestorWritesExcluded": true,
+      "firstFalseTestDisablesLaterIterations": true,
+      "maximumDerivedFromOriginalInitialValueAndBound": true,
+      "originalDirection": "-",
+      "originalInclusiveBound": true,
+      "originalInvariantBound": 2,
+      "originalNonWrappingProgressBound": true,
+      "originalPositiveStep": 2,
+      "originalProgressFields": [
+        "first_message"
+      ],
+      "originalProgressLocal": "result",
+      "originalProgressType": "I32",
+      "originalSingleUnconditionalProgressWrite": true,
+      "originalWhile": true,
+      "sourcePath": "android/app/src/main/cpp/context_pack.h"
+    }
+  ],
+  "exactNativeProgramDigest": "3b30d8cc6eeaa99bc9c89e6b3122b518835689b8dc6c90fe0703be0721b581fd",
+  "actualHostCompilerVersion": "g++ (Debian 14.2.0-19) 14.2.0",
+  "fullCurrentNativeRepositoryIntegrated": true,
+  "actualPreviousNativeSemanticsExecutedForExactNewSourceCompiler": false,
+  "originalSnapshotModified": false,
+  "namedOriginalLambdaSpecializationQualified": false,
+  "generalCPlusPlusQualified": false,
+  "publicationAuthorized": false,
+  "exactNativeHostKernelSha256": "05b0b579506c80a871ddebd575568b142a8f48e9f29440ad55506ed82af4339a",
+  "actualIndependentGppCasesMatchingIntegratedNative": 24,
+  "noOwnerEntrypointSelectedFromOriginalObjective": {
+    "actualSelectedEntries": [
+      {
+        "diagnosticExceptionalContracts": true,
+        "discoveredSourceRoleTokens": [
+          "android",
+          "app",
+          "context",
+          "cpp",
+          "h",
+          "main",
+          "pack",
+          "src"
+        ],
+        "language": "cpp",
+        "path": "android/app/src/main/cpp/context_pack.h",
+        "symbol": "pack_context"
+      }
+    ],
+    "nativeSelectionCheckpointDigest": "5a14390979fe2f2a205277d780683bfeab4fd44c75361f68ded057aecd1c9e0b",
+    "naturalOriginalObjective": "Investigate context pack behavior.",
+    "sourceEntriesInRequest": false,
+    "originalUnknownDomainProbeCompletionClaimed": false
+  },
+  "developmentImplemented": "General bounded C++ template/source-lambda specialization, string/aggregate values, field access, proof-carrying finite loops, write-only aggregate reference results and lexical header discovery. Existing native continuation reused.",
+  "controlDerived": "Selected the existing function from source and natural-language role, discovered inline callback and produced closed native program from original function/caller source; original function itself not invented by Control.",
+  "independentlyAuthoredEvaluation": "Developer-authored independent differential input suite plus unmodified preexisting repository author test, both using actual G++. Generated control program compared with original host behavior for 24 independent inputs; not blind task selection.",
+  "evidenceLimits": [
+    "Five-file focused source snapshot, not autonomous repair of the whole application",
+    "Broad generated unknown-domain probe not completed; native selection checkpoint used before independent workflow execution",
+    "Original named/capturing production callbacks not qualified",
+    "Android device and UI not exercised"
+  ],
+  "reproduction": "python3 tests/cpp_existing_context_pack_actual/verify.py <repository> <exact-B22-control-kernel> <output>",
+  "assessmentReceiptSha256": "d610eee4bc3e342ec02964934db579bea6270de1f5684e27d72448a0aad8e668"
+}

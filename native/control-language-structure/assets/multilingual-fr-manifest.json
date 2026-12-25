@@ -5,7 +5,7 @@
   "gzipBytes": 16078150,
   "decodedBytes": 44177586,
   "residentBytes": 27898035,
-  "surfaceRevision": "2a64ab50b288f4e5b4d1cee3e0eb5970f23bee6b90b55c8a1021eebee35e9823",
+  "surfaceRevision": "4987130abbcd0568c44422a01c22128962a73eff1d189991b868148f88576a7f",
   "fitSha256": "d7806ef36cb14893c691beb873657c552ac956687ca2c1805a43bfc2ac53d0f8",
   "nativeSourceTrained": true,
   "generalLanguageQualified": false,
@@ -20,5 +20,25 @@
     "multilingual-fr-structure-007.gzpart"
   ],
   "receipt": "multilingual-fr-source-receipt.json",
-  "surface": "multilingual-fr-surface-inventory.json"
+  "surface": "multilingual-fr-surface-inventory.json",
+  "surfaceFitSha256": "867e8f3a47f0ebf06eb6c3f1b5ae3e0672c54cda7da4ee867e2ec44e1461ab78",
+  "surfacePackedSha256": "a56cb0747db870256b43eaf16a48c9b37c87ed171a986b21b93df9ebc962cfd7",
+  "surfaceDecodedBytes": 338258,
+  "surfacePackedBytes": 28181,
+  "surfaceSourceManifest": {
+    "originalFitCorpusUrl": "https://raw.githubusercontent.com/UniversalDependencies/UD_French-GSD/7110d4660ba088b630eb5928a6a1d35523898e05/fr_gsd-ud-train.conllu",
+    "originalCompleteSha256": "3071c358be75f8c8c05cc3e676555d2307c2ecca710e4d35174a3d3bcb14d8b2",
+    "originalCommit": "7110d4660ba088b630eb5928a6a1d35523898e05",
+    "originalDevelopmentExcludedByteRange": [
+      4277124,
+      5373963
+    ],
+    "originalDevelopmentExcludedSha256": "e5bcd18aae017d0c821a56cce865cc7e9b490872dad857d7fc90db9ab11d0808",
+    "originalIndependentTestUsed": false,
+    "originalRetainedFitSha256": "867e8f3a47f0ebf06eb6c3f1b5ae3e0672c54cda7da4ee867e2ec44e1461ab78",
+    "sourceLicense": "CC-BY-SA-4.0",
+    "fitIsSeparateFromStructuralParserTraining": true
+  },
+  "finiteSpellingListSha256": "d5c269cd3e8083640b70a2b4fbda337a450a485c515a4ca141041f888499b356",
+  "finiteSpellingCount": 3051
 }

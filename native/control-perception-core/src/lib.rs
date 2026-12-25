@@ -1,0 +1,32 @@
+//! Owned native perception, exact factor reasoning and resource primitives.
+ //! This is a compilation boundary, not a second intelligence or provider.
+pub mod resource;
+mod engineering {pub use crate::resource::{digest,resident_bytes,encode};}
+#[path="../../control-intelligence/src/cognition/factor_graph.rs"]
+pub mod factor_graph;
+#[path="../../control-intelligence/src/cognition/vision.rs"]
+pub mod vision;
+#[path="../../control-intelligence/src/cognition/vision_narrative.rs"]
+pub mod vision_narrative;
+#[path="../../control-intelligence/src/cognition/vision_proposals.rs"]
+pub mod vision_proposals;
+#[path="../../control-intelligence/src/cognition/vision_hierarchy.rs"]
+pub mod vision_hierarchy;
+#[path="../../control-intelligence/src/cognition/vision_localization_learning.rs"]
+pub mod vision_localization_learning;
+#[path="../../control-intelligence/src/cognition/vision_spatial_context.rs"]
+pub mod vision_spatial_context;
+#[path="../../control-intelligence/src/cognition/vision_grounding.rs"]
+pub mod vision_grounding;
+#[path="../../control-intelligence/src/cognition/vision_relation_grounding.rs"]
+pub mod vision_relation_grounding;
+#[path="../../control-intelligence/src/cognition/vision_table.rs"]
+pub mod vision_table;
+#[path="../../control-intelligence/src/cognition/vision_active_perception.rs"]
+pub mod vision_active_perception;
+#[path="../../control-intelligence/src/cognition/vision_temporal.rs"]
+pub mod vision_temporal;
+#[path="../../control-intelligence/src/cognition/vision_raw_encoder.rs"]
+pub mod vision_raw_encoder;
+#[path="../../control-intelligence/src/cognition/vision_metric.rs"]
+pub mod vision_metric;

@@ -8,7 +8,9 @@ use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 #[derive(Clone)]struct Row{input:Value,expected:Value,paired:bool,id:Value}
 #[derive(Clone)]struct Feature{native:Value,yes:BTreeSet<usize>}
-fn scalar(ty:&str,v:&Value)->bool{match ty{"Str"=>v.is_string(),"Bool"=>v.is_boolean(),"I64"=>v.as_i64().is_some(),"U64"=>v.as_u64().is_some(),"I32"=>v.as_i64().is_some_and(|x|i32::try_from(x).is_ok()),"U32"=>v.as_u64().is_some_and(|x|u32::try_from(x).is_ok()),"Usize"=>v.as_u64().is_some_and(|x|u32::try_from(x).is_ok()),_=>false}}
+fn scalar(ty:&str,v:&Value)->bool{
+    crate::control_share_d3c77a5d43c9::shared_d3c77a5d43c9(ty, v)
+}
 fn int(v:&Value)->Option<i128>{v.as_i64().map(i128::from).or_else(||v.as_u64().map(i128::from))}
 fn order(a:&Value,b:&Value,op:&str)->bool{let Some((a,b))=int(a).zip(int(b))else{return false;};match op{"lt"=>a<b,"le"=>a<=b,"gt"=>a>b,"ge"=>a>=b,_=>false}}
 fn input(name:&str)->Value{json!({"op":"input","path":format!("/{name}")})}

@@ -259,7 +259,14 @@ impl<'a> Compiler<'a>{
         match node{
             Expr::Path(p) if p.qself.is_none()=>self.types.get(&path(&p.path)).copied(),
             Expr::Lit(l)=>match &l.lit{syn::Lit::Bool(_)=>Some(Projection::Bool),syn::Lit::Str(_)=>Some(Projection::Str),syn::Lit::Int(i)=>Projection::from_suffix(i.suffix()).filter(|ty|ty.integer()&&integer_literal_fits(node,*ty)),_=>None},
-            Expr::Paren(p)=>self.expression_type(&p.expr),Expr::Group(p)=>self.expression_type(&p.expr),Expr::Macro(m) if self.json_macro(&m.mac.path)=>Some(Projection::Value),Expr::Macro(m) if self.format_macro(&m.mac.path)=>Some(Projection::String),
+            Expr::Paren(p)=>self.expression_type(&p.expr),Expr::Group(p)=>self.expression_type(&p.expr),
+            // An immutable typed local may be initialized by an exact
+            // conditional value. Establish branch-tail projection before
+            // lowering either branch; retain the existing typed control-flow
+            // semantics and decline unresolved branch-local inference.
+            Expr::Block(b)if b.label.is_none()=>{let [Stmt::Expr(tail,None)]=b.block.stmts.as_slice()else{return None;};self.expression_type(tail)},
+            Expr::If(i)=>{if self.expression_type(&i.cond)!=Some(Projection::Bool){return None;}let [Stmt::Expr(tail,None)]=i.then_branch.stmts.as_slice()else{return None;};let yes=self.expression_type(tail)?;let no=self.expression_type(&i.else_branch.as_ref()?.1)?;if yes==no{Some(yes)}else{None}},
+            Expr::Macro(m) if self.json_macro(&m.mac.path)=>Some(Projection::Value),Expr::Macro(m) if self.format_macro(&m.mac.path)=>Some(Projection::String),
             Expr::Unary(u)=>match u.op{syn::UnOp::Not(_) if self.expression_type(&u.expr)==Some(Projection::Bool)=>Some(Projection::Bool),syn::UnOp::Neg(_)=>if let Expr::Lit(l)=u.expr.as_ref(){if let syn::Lit::Int(i)=&l.lit{Projection::from_suffix(i.suffix()).filter(|ty|ty.integer()&&integer_literal_fits(node,*ty))}else{None}}else{None},_=>None},
             Expr::Binary(b) if matches!(b.op,syn::BinOp::Eq(_)|syn::BinOp::Ne(_)|syn::BinOp::And(_)|syn::BinOp::Or(_)|syn::BinOp::Lt(_)|syn::BinOp::Le(_)|syn::BinOp::Gt(_)|syn::BinOp::Ge(_))=>Some(Projection::Bool),
             Expr::Call(call)=>{let Expr::Path(callee)=call.func.as_ref()else{return None;};if let Some(kind)=self.exact_variant(&callee.path){return match(kind,self.output){("Ok"|"Err",Some(t))if t.result_sum()=>Some(t),("Some",Some(t))if t.option_sum()=>Some(t),_=>None};}
