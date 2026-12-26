@@ -74,13 +74,23 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
  // Keep the original utterance's exact authorized source evidence, with
  // independent query cursors and no reacquisition or new authority.
  let Some(child_evidence)=s.evidence.conversational_child_scope()else{return Ok(None);};c.evidence=child_evidence;if let Some(pin)=s.input_bindings.get("reviewedSources"){c.input_bindings.insert("reviewedSources".into(),pin.clone());}
- if span.independent_question_arm{if !source_revision_discourse::begin(&mut c,grant,cancel,true)?&&!modal_context::begin(&mut c,grant,cancel)?&&!event_reasoning::begin_scoped_question(&mut c,grant,cancel)?&&!open_dialogue::independent_question_arm(&mut c,grant,cancel)?&&!super::super::document_question_dialogue::answer_scoped_question(&mut c,grant,cancel)?{return Ok(None);}c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"externalEffectsAuthorized":false}]);return Ok(Some(c));}
+ let dispatch=discourse_plan::arm(&c,grant,cancel,span.independent_question_arm)?;
+ if span.independent_question_arm{
+  // Resolve source-bound prior objectives before attempting unrelated
+  // open predicates. Independent modal/correction and exact proof routes
+  // still validate their own meaning and preserve the ordinary fallback.
+  let context=dispatch["tryContextFirst"]==true&&intent_context::resume(&mut c,grant,cancel)?;
+  if !context&&!source_revision_discourse::begin(&mut c,grant,cancel,true)?&&!modal_context::begin(&mut c,grant,cancel)?&&!event_reasoning::begin_scoped_question(&mut c,grant,cancel)?&&!open_dialogue::independent_question_arm(&mut c,grant,cancel)?&&!super::super::document_question_dialogue::answer_scoped_question(&mut c,grant,cancel)?{return Ok(None);}
+  c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"requestLocalDiscoursePlan":dispatch,"externalEffectsAuthorized":false}]);return Ok(Some(c));
+ }
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  // Reuse all native independent language routes; no manual relation or
  // question answer is supplied to the child. Admission is checked before
  // any semantic state update or evaluation step.
  let selected=conversation_graph::choose(&mut c)?||foreign_roles::choose_reference(&mut c,grant,cancel)?||intent_context::choose_resume(&mut c,grant,cancel)?||intent_context::choose_review(&mut c,grant,cancel)?||cross_context_correction_first(&mut c,grant,cancel)?||explanation_purpose_first(&mut c)?||semantic_choice::choose(&mut c,grant)?||open_dialogue::choose(&mut c)?;
- let acquired=selected||modal_context::predicative_foreign_first(&mut c,grant,cancel)?||conversation_graph::begin_foreign(&mut c,grant,cancel)?||japanese_case_first(&mut c,grant,cancel)?||foreign_first(&mut c,grant,cancel)?||narrative_first(&mut c,grant,cancel)?||pragmatic_first(&mut c,grant,cancel)?||goal_deliberation_first(&mut c,grant,cancel)?||source_revision_discourse::begin(&mut c,grant,cancel,false)?||intent_context::resume(&mut c,grant,cancel)?||concept_context::begin(&mut c,grant,cancel)?||source_lexeme_context::begin(&mut c,grant,cancel)?||intent_context::review(&mut c,grant,cancel)?||author_adaptation_first(&mut c,grant,cancel)?||judgment_first(&mut c,grant,cancel)?||structural_analogy::begin(&mut c,grant,cancel)?||scenario_first(&mut c,grant,cancel)?||event_reasoning::begin(&mut c,grant,cancel)?||super::super::document_question_dialogue::answer(&mut c,grant,cancel,true)?||concept_induction_first(&mut c)?||topic_first(&mut c)?||pattern_first(&mut c)?||general_hypothesis_first(&mut c,grant,cancel)?||long_form_first(&mut c,grant,cancel)?||conversation_graph::begin(&mut c,grant,cancel)?||open_dialogue::scoped_query_first(&mut c,grant,cancel)?||modal_context::begin(&mut c,grant,cancel)?||
+ let context_attempt=dispatch["tryContextFirst"]==true;let modal_attempt=dispatch["tryModalFirst"]==true;
+ let prioritized=if selected{true}else if context_attempt{intent_context::resume(&mut c,grant,cancel)?}else if modal_attempt{modal_context::begin(&mut c,grant,cancel)?}else{false};
+ let acquired=prioritized||modal_context::predicative_foreign_first(&mut c,grant,cancel)?||conversation_graph::begin_foreign(&mut c,grant,cancel)?||japanese_case_first(&mut c,grant,cancel)?||foreign_first(&mut c,grant,cancel)?||narrative_first(&mut c,grant,cancel)?||pragmatic_first(&mut c,grant,cancel)?||goal_deliberation_first(&mut c,grant,cancel)?||source_revision_discourse::begin(&mut c,grant,cancel,false)?||!context_attempt&&intent_context::resume(&mut c,grant,cancel)?||concept_context::begin(&mut c,grant,cancel)?||source_lexeme_context::begin(&mut c,grant,cancel)?||intent_context::review(&mut c,grant,cancel)?||author_adaptation_first(&mut c,grant,cancel)?||judgment_first(&mut c,grant,cancel)?||structural_analogy::begin(&mut c,grant,cancel)?||scenario_first(&mut c,grant,cancel)?||event_reasoning::begin(&mut c,grant,cancel)?||super::super::document_question_dialogue::answer(&mut c,grant,cancel,true)?||concept_induction_first(&mut c)?||topic_first(&mut c)?||pattern_first(&mut c)?||general_hypothesis_first(&mut c,grant,cancel)?||long_form_first(&mut c,grant,cancel)?||conversation_graph::begin(&mut c,grant,cancel)?||open_dialogue::scoped_query_first(&mut c,grant,cancel)?||!modal_attempt&&modal_context::begin(&mut c,grant,cancel)?||
   open_dialogue::rule_first(&mut c,grant,cancel)?||open_dialogue::structural_priority(&mut c,grant,cancel)?||
   open_dialogue::elliptical_query(&mut c)?;
  let mut acquired=acquired;
@@ -109,12 +119,25 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
  // Child admissions are exact span readings; every durable assertion uses
  // the original owner's utterance identity, so deleting that utterance
  // withdraws all its dependent clauses together.
- c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"externalEffectsAuthorized":false}]);
+ c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"requestLocalDiscoursePlan":dispatch,"externalEffectsAuthorized":false}]);
  Ok(Some(c))
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let (spans,boundary_evidence)=if let Some(spans)=segments(&s.text){(spans,json!({"explicitSourcePunctuationBoundary":true}))}else if let Some((spans,evidence))=interrogative_coordination(&s.text,memory,cancel){(spans,evidence)}else if matches!(s.language.as_str(),"en"|"auto") {if let Some((spans,evidence))=coordination::split(&s.text,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);}}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);};
+ admit(s,grant,cancel,spans,boundary_evidence)
+}
+/// Only explicit independent inquiries enter this early read-only route.
+/// Ambiguous coordinated utterances, pending choices, assertions and action
+/// requests remain on the existing ordinary semantic admission ladder.
+pub(super) fn begin_planned(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja")||s.discourse["clarification"].is_object(){return Ok(false);}
+ let Some(spans)=segments(&s.text)else{return Ok(false);};
+ if !spans.iter().all(|span|span.text.ends_with(['?','？'])){return Ok(false);}
+ admit(s,grant,cancel,spans,json!({"explicitSourcePunctuationBoundary":true,"independentOriginalQuestionForce":true,"sourceDiscoursePlanBeforeSingleActRoutes":true}))
+}
+fn admit(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,spans:Vec<Span>,boundary_evidence:Value)->Result<bool,String>{
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  let held=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);
  if held>=memory{return Ok(false);}
  let mut child_grant=grant.clone();child_grant["memoryBytes"]=json!(memory-held);

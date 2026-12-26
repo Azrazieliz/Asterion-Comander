@@ -79,24 +79,25 @@ fn capture(s:&Interaction)->Result<Option<Value>,String>{
 /// witness conjunction. Preserve each exact sentence span and its independently
 /// admitted (possibly source-role projected) query.
 fn capture_compound(s:&Interaction)->Result<Vec<Value>,String>{
- if s.phase!="done"||s.answers["status"]!="compound-answered"||!registered_utterance(&s.source)||!s.knowledge.complete(){return Ok(vec![]);}
+ if s.phase!="done"||!matches!(s.answers["status"].as_str(),Some("compound-answered"|"conversation-sequence-complete"))||!registered_utterance(&s.source)||!s.knowledge.complete(){return Ok(vec![]);}
  let mut records=vec![];
  for row in s.answers["clauses"].as_array().into_iter().flatten().take(8){
-  let clause=&row["clause"];let meaning=&row["meaning"];
-  if clause["verifiedSingleMeaning"]!=true||read_only_context(meaning){continue;}
-  let Some((start,end))=clause["startByte"].as_u64().zip(clause["endByte"].as_u64()).and_then(|(a,b)|usize::try_from(a).ok().zip(usize::try_from(b).ok()))else{continue;};
-  let Some(text)=s.text.get(start..end).filter(|v|Some(*v)==clause["text"].as_str())else{continue;};
-  if meaning["act"]=="scoped-quantified-query"{if let Some(r)=capture_scoped(s,meaning,&row["answer"],text,json!([start,end]))?{records.push(r);}continue;}
+  let clause=&row["clause"];let meaning=&row["meaning"];let sequence=s.answers["status"]=="conversation-sequence-complete";
+  if read_only_context(meaning)||if sequence{row["answered"]!=true||row["externalEffectsAuthorized"]!=false}else{clause["verifiedSingleMeaning"]!=true}{continue;}
+  let (a,b,original,answer)=if sequence{(&row["sourceSpan"][0],&row["sourceSpan"][1],&row["originalText"],&row["answerReceipt"])}else{(&clause["startByte"],&clause["endByte"],&clause["text"],&row["answer"])};
+  let Some((start,end))=a.as_u64().zip(b.as_u64()).and_then(|(a,b)|usize::try_from(a).ok().zip(usize::try_from(b).ok()))else{continue;};
+  let Some(text)=s.text.get(start..end).filter(|v|Some(*v)==original.as_str())else{continue;};
+  if meaning["act"]=="scoped-quantified-query"{if let Some(r)=capture_scoped(s,meaning,answer,text,json!([start,end]))?{records.push(r);}continue;}
   let Some(act)=meaning["act"].as_str().filter(|v|projection(v).is_some())else{continue;};
-  let Some(previous)=outcome(&row["answer"])else{continue;};
+  let Some(previous)=outcome(answer)else{continue;};
   let Ok(queries)=decode::<Vec<Atom>>(&meaning["atoms"],"original compound question scope")else{continue;};
   if queries.is_empty()||queries.len()>8||queries.iter().any(|q|q.validate(false).is_err()){continue;}
   if query::validate_exclusion(&queries,meaning.get("excludedBinding")).is_err(){continue;}
   let query=json!({"act":act,"atoms":queries,"excludedBinding":meaning["excludedBinding"]});
   let id=digest("control.dialogue-purpose-query",&json!([query,s.time,start,end]))?;
   let mut roots=BTreeSet::from([s.source.clone()]);roots.extend(evidence_roots(meaning));roots.extend(evidence_roots(&clause["interpretations"]));
-  let proven=evidence_roots(&row["answer"]);if roots.len()>96||proven.len()>256{continue;}
-  let record=pin(json!({"schema":SCHEMA,"queryIdentity":id,"originalSource":s.source,"originalText":text,"originalSourceSpan":[start,end],"originalLanguage":s.language,"originalTime":s.time,"query":query,"meaningRoots":roots,"proofRoots":proven,"lastOutcome":previous,"lastEvaluatedRevision":s.knowledge.revision,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
+  let proven=evidence_roots(answer);if roots.len()>96||proven.len()>256{continue;}
+  let record=pin(json!({"schema":SCHEMA,"queryIdentity":id,"originalSource":s.source,"originalText":text,"originalSourceSpan":[start,end],"originalLanguage":row["answerLanguage"].as_str().unwrap_or(&s.language),"originalTime":s.time,"query":query,"meaningRoots":roots,"proofRoots":proven,"lastOutcome":previous,"lastEvaluatedRevision":s.knowledge.revision,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
   if valid(&record){records.push(record);}
  }
  Ok(records)

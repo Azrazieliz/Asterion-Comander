@@ -1082,6 +1082,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::foreign_reference_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::intent_context_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::context_resume_choose(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::planned_sequence_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::role_equivalence_teach(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::interlingual_class_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::contrastive_pending(s)&&dialogue::interpret(s,grant,cancel)?{return Ok(());}

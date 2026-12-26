@@ -1326,6 +1326,8 @@ pub(super) fn pattern_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBoo
 }
 
 mod interaction_sequence;
+mod discourse_plan;
+pub(super) fn planned_sequence_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interaction_sequence::begin_planned(s,grant,cancel)}
 pub(super) fn sequence_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interaction_sequence::begin(s,grant,cancel)}
 pub(super) fn sequence_advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{interaction_sequence::advance(s,grant,cancel)}
 

@@ -208,6 +208,11 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
  let edges=graph_links(&records);let stack=s.discourse[FIELD]["topicStack"].as_array().into_iter().flatten().filter(|v|roots(v).is_disjoint(removed)&&records.iter().any(|r|r["identity"]==v["identity"])).cloned().collect::<Vec<_>>();json!({"schema":SCHEMA,"nodes":records,"edges":edges,"topicStack":stack,"originalObjectivesPreserved":true,"externalEffectsAuthorized":false})
 }
 
+/// Compact validated original topic candidates for request-local dispatch.
+pub(super) fn planning_references(s:&Interaction)->Vec<Value>{
+ let active=&s.discourse[FIELD]["currentIntentIdentities"];
+ rows(s).into_iter().map(|r|json!({"identity":r["identity"],"kind":r["kind"],"originalSource":r["originalSource"],"entities":r["entities"],"sourceRoots":r["sourceRoots"],"active":active.as_array().is_some_and(|a|a.contains(&r["identity"]))})).collect()
+}
 /// Resolve a source-intent participant only within the latest explicitly
 /// active objective, never from an unrelated old project or by recency
 /// alone. The receipt is reference evidence, not proof of its condition.

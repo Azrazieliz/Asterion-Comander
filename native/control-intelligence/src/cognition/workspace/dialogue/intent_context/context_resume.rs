@@ -111,7 +111,10 @@ fn candidates(s:&Interaction,witness:&Value,english:&mut control_language_struct
  // Task and goal may be two views of the same original source. Prefer the
  // goal's actual native transition route when the requested operation is
  // deliberation, rather than inventing a duplicate project.
- result.sort_by_key(|r|(r["record"]["kind"]!="goal",r["record"]["originalSource"].to_string()));result.dedup_by(|a,b|a["record"]["originalSource"]==b["record"]["originalSource"]);Ok(result)
+ result.sort_by_key(|r|(r["record"]["kind"]!="goal",r["record"]["originalSource"].to_string(),r["record"]["identity"].to_string()));
+ // Sibling questions in one utterance have independent semantic scope;
+ // only duplicate task/goal views of the same original command coalesce.
+ result.dedup_by(|a,b|a["record"]["identity"]==b["record"]["identity"]||a["record"]["originalSource"]==b["record"]["originalSource"]&&[&a["record"]["kind"],&b["record"]["kind"]].into_iter().all(|k|matches!(k.as_str(),Some("task"|"goal"))));Ok(result)
 }
 fn replay(s:&mut Interaction,row:&Value,witness:&Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let Some(identity)=row["identity"].as_str()else{return Ok(false);};let language=witness["sourceLanguage"].as_str().unwrap_or("en");let op=witness["operation"].as_str().unwrap_or("");
