@@ -26,6 +26,7 @@ pub mod discourse;
 pub mod embedded_boundary;
 pub mod morphology;
 pub mod lexical_knowledge;
+mod shared_source_shard_cache;
 pub mod contextual_sense;
 pub mod neural_pair;
 pub mod causal_sequence;

@@ -24,7 +24,7 @@ fn norm(text:&str)->String{text.replace('_'," ").split_whitespace().map(str::to_
 fn terms(text:&str)->BTreeSet<String>{text.split(|c:char|!c.is_alphabetic()).filter(|s|!s.is_empty()).map(str::to_lowercase).collect()}
 fn bucket(key:&str)->usize{Sha256::digest(key.as_bytes())[0]as usize%64}
 fn cancelled(cancel:&AtomicBool)->Result<()>{if cancel.load(Ordering::Acquire){Err("E_CANCELLED: original lexical source".into())}else{Ok(())}}
-struct Cached{value:Value,estimated:u64,age:u64}
+struct Cached{value:std::sync::Arc<Value>,estimated:u64,age:u64}
 /// Each shard is decoded independently and can be evicted. The source bank
 /// is not inflated in full at app startup or under a narrow phone grant.
 pub struct Bank{memory:u64,used:u64,age:u64,cache:BTreeMap<String,Cached>}
@@ -47,10 +47,14 @@ impl Bank{
             }
             let compressed=packed::PARTS.get(part).and_then(|p|p.get(start..start.checked_add(bytes)?)).ok_or("E_INTEGRITY: lexical shard bytes")?;
             if row["sha256"]!=hash(compressed){return Err("E_INTEGRITY: original lexical source shard changed".into());}
-            let mut plain=Vec::with_capacity(raw);flate2::read::GzDecoder::new(compressed).take(raw as u64+1).read_to_end(&mut plain).map_err(|e|format!("E_LEXICAL_SOURCE: {e}"))?;
-            if plain.len()!=raw{return Err("E_INTEGRITY: original lexical decoded extent".into());}
-            let value:Value=serde_json::from_slice(&plain).map_err(|e|format!("E_LEXICAL_SOURCE: {e}"))?;
-            if !value.is_object(){return Err("E_INTEGRITY: original lexical shard object".into());}
+            let digest=row["sha256"].as_str().ok_or("E_INTEGRITY: original lexical shard digest")?;
+            let value=crate::shared_source_shard_cache::original_asset(digest,raw,estimate,self.memory,cancel,||{
+                let mut plain=Vec::with_capacity(raw);flate2::read::GzDecoder::new(compressed).take(raw as u64+1).read_to_end(&mut plain).map_err(|e|format!("E_LEXICAL_SOURCE: {e}"))?;
+                if plain.len()!=raw{return Err("E_INTEGRITY: original lexical decoded extent".into());}
+                let value:Value=serde_json::from_slice(&plain).map_err(|e|format!("E_LEXICAL_SOURCE: {e}"))?;
+                if !value.is_object(){return Err("E_INTEGRITY: original lexical shard object".into());}
+                Ok(value)
+            })?;
             self.used=self.used.saturating_add(estimate);
             self.cache.insert(id.clone(),Cached{value,estimated:estimate,age:self.age});
         }
