@@ -1,0 +1,43 @@
+{
+  "schema": "asterion.control.interconnected-self-evolution-source-tranche/1",
+  "sourceImplementationCompleted": true,
+  "actualNativeCompilationOrExecutionQualified": false,
+  "actualControlProductionKernelSourceUpgradeQualifiedByThisTranche": false,
+  "priorActualControlSelfArchitectureEvidence": "docs/control-native-actual-full-successor-self-architecture-b22-20261225.json",
+  "actualControlArchitectureDeficienciesAddressedInSource": [
+    "Previous invention proposals did not reopen exact linked source closure ownership or verify actual cross-component call-argument interactions against original repository snapshots.",
+    "Previous whole component qualification and isolated source system invention did not coordinate independent repair of multiple component sources into a replacement system with an independently evaluated durable migration path.",
+    "Previous Work review for source invention did not materialize qualified source successor overlays as the next isolated evolution original."
+  ],
+  "newMechanisms": [
+    "Actual source-deficiency repair using independent reference or documented objective contracts; exact source transactions and divided aggregate work grant.",
+    "Re-link predecessor and successor source closures from original snapshots, verify exact actual function maps and actual cross-component dataflow.",
+    "Preserve non-state public input/output interface; require independent source migration system for changed durable representation.",
+    "Require independent multi-step predecessor/successor workflow assessment, original behavior preservation, and actual improvement before seal.",
+    "Exact isolated rollback verifies original state digest and predecessor original acceptance, no production effects.",
+    "Reviewed project-scoped Work admission and bounded repeated isolated evolution lineage, exact overlay pre/post manifest validation and revocation."
+  ],
+  "sourcePins": [
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/self_evolution_bundle.rs",
+      "sha256": "d6b3bc6223e7238f32b364ddbd5588da80b5190f1882bc574586bf73d0c3af70"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/repository_system_invention.rs",
+      "sha256": "0a73a62fc181b8f700aab41877482b82a6d4ae2a7980f9887c3a59594cb8fcec"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlSelfEvolutionBundle.java",
+      "sha256": "98c9c95ee8af67d2cddf1aec299a254d78d0b3fdfa1b85ccfeb855535139ead4"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlCognitionRuntime.java",
+      "sha256": "ee2e0eaafbdb34f56006397007086989b611a4a2d47a7568c205834a5fb1a9e5"
+    }
+  ],
+  "remaining": [
+    "Consolidated native and Android compile, proof with actual supported Control source modules, complex unfamiliar source projects and state migration across distinct schemas, runtime owner-reviewed rollback action, durable isolated Work evidence requalification across verifier revisions."
+  ],
+  "publicationAuthorized": false,
+  "productionKernelActivated": false
+}

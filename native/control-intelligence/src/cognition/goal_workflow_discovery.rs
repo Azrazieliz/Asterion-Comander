@@ -84,6 +84,9 @@ fn evidence(q:&Value,c:&AtomicBool)->R<Vec<Evidence>>{
         }
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original structured evidence document")?;
         if !doc.is_object(){return Err("E_TYPE: original structured source object".into());}
+        // A selected original interface definition describes possible future
+        // observations. It is not itself an observation of its response fields.
+        if doc["openapi"].is_string()&&doc["paths"].is_object(){continue;}
         let source=Evidence{source:id.into(),kind:kind.into(),scope:scope.into(),sha:digest.into(),path:String::new(),value:Value::Null};
         if let Some(paths)=x.get("selectedPointers"){
             let paths=paths.as_array().filter(|v|!v.is_empty()&&v.len()<=64).ok_or("E_SCOPE: exact selected source field pointers")?;

@@ -47,3 +47,7 @@ mod visual_active_context;
 pub mod scene_continuity;
 
 pub mod open_visual_concepts;
+
+pub mod visual_source_memory;
+
+pub mod document_visual_panels;

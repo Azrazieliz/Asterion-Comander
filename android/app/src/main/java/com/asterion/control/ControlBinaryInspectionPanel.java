@@ -26,6 +26,7 @@ final class ControlBinaryInspectionPanel {
     private int pending=-1;
     private boolean compare,busy;
     private Uri baseline;
+    private String originalObjective="";
     private volatile boolean cancelled;
     private volatile String requestId;
     ControlBinaryInspectionPanel(Activity owner,ExecutorService work,IntSupplier allocate,BooleanSupplier active,Consumer<String> notice,Result result){
@@ -35,9 +36,10 @@ final class ControlBinaryInspectionPanel {
     void start(){
         if(pending())return;
         if(!NativeControlKernel.available()){notice.accept("The native analysis engine is unavailable.");return;}
-        new AlertDialog.Builder(owner).setTitle("Inspect software").setMessage("Read and compare software you choose: ELF, Windows PE, DEX or APK/ZIP. Static evidence only; files remain unchanged.")
-            .setNegativeButton("Cancel",null).setNeutralButton("Compare two files",(d,w)->{compare=true;baseline=null;pick();})
-            .setPositiveButton("Inspect one file",(d,w)->{compare=false;baseline=null;pick();}).show();
+        android.widget.EditText objective=new android.widget.EditText(owner);objective.setHint("What do you want to understand? (optional)");
+        new AlertDialog.Builder(owner).setTitle("Inspect software").setMessage("Read and compare software you choose: ELF, Windows PE, DEX or APK/ZIP. Static evidence only; files remain unchanged.").setView(objective)
+            .setNegativeButton("Cancel",null).setNeutralButton("Compare two files",(d,w)->{originalObjective=objective.getText().toString();compare=true;baseline=null;pick();})
+            .setPositiveButton("Inspect one file",(d,w)->{originalObjective=objective.getText().toString();compare=false;baseline=null;pick();}).show();
     }
     private void pick(){
         try{
@@ -65,7 +67,7 @@ final class ControlBinaryInspectionPanel {
         }
     }
     private void inspect(Uri first,Uri second){
-        busy=true;cancelled=false;
+        busy=true;cancelled=false;String goal=originalObjective;originalObjective="";
         notice.accept("Inspecting original software bytes…");
         try{work.execute(()->{
             byte[] a=null,b=null;String id="binary-"+UUID.randomUUID();
@@ -78,7 +80,7 @@ final class ControlBinaryInspectionPanel {
                 NativeControlKernel.call(new JSONObject().put("operation","foundation.prepare").put("requestId",id));
                 requestId=id;
                 if(cancelled||Thread.currentThread().isInterrupted())throw new InterruptedException();
-                JSONObject report=NativeControlKernel.callArtifactHost(a,ap,b,bp,id);
+                JSONObject report=NativeControlKernel.callArtifactHost(a,ap,b,bp,goal,id);
                 if(cancelled||!ap.equals(report.opt("originalSha256"))||b!=null&&!bp.equals(report.opt("candidateSha256"))
                     ||!Boolean.FALSE.equals(report.opt("executed"))||!Boolean.FALSE.equals(report.opt("externalEffectsAuthorized")))
                     throw new IllegalStateException("Exact original analysis was not established.");
@@ -107,6 +109,17 @@ final class ControlBinaryInspectionPanel {
                 }
             }
         }
+        JSONObject goal=report.optJSONObject(compare?"originalGoalEvidence":"goalEvidence");
+        if(goal!=null){
+            text.append("\nRelevant source observations for: ").append(goal.optString("originalObjective")).append('\n');
+            org.json.JSONArray candidates=goal.optJSONArray("rankedCandidates");
+            if(candidates!=null)for(int i=0;i<Math.min(candidates.length(),12);i++){
+                JSONObject row=candidates.optJSONObject(i);if(row==null)continue;
+                text.append("• ").append(row.optString("name")).append(" · ").append(row.optString("kind")).append('\n');
+            }
+            org.json.JSONArray unresolved=goal.optJSONArray("unrepresentedObjectiveTerms");
+            if(unresolved!=null&&unresolved.length()>0)text.append("Remaining unresolved objective terms: ").append(unresolved.toString()).append('\n');
+        }
         text.append("\nStatic observations are not proof of runtime behavior or compatibility.\nOriginal SHA-256: ").append(report.optString("originalSha256"));
         if(compare)text.append("\nCandidate SHA-256: ").append(report.optString("candidateSha256"));
         return text.toString();
@@ -121,5 +134,5 @@ final class ControlBinaryInspectionPanel {
     void suspendActive(){if(pending<0&&busy)stop();}
     void close(){stop();pending=-1;baseline=null;}
     private void stop(){cancelled=true;String id=requestId;if(id!=null)try{NativeControlKernel.call(new JSONObject().put("operation","foundation.cancel").put("requestId",id));}catch(Exception ignored){}}
-    private void retire(){pending=-1;baseline=null;busy=false;cancelled=true;}
+    private void retire(){pending=-1;baseline=null;originalObjective="";busy=false;cancelled=true;}
 }

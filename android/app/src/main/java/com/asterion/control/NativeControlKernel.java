@@ -14,7 +14,7 @@ public final class NativeControlKernel {
     }
     private NativeControlKernel(){}
     private static native String invoke(String request);
-    private static native String invokeArtifactHost(byte[] original,String originalSha,byte[] candidate,String candidateSha,String requestId);
+    private static native String invokeArtifactHost(byte[] original,String originalSha,byte[] candidate,String candidateSha,String objective,String requestId);
     private static native String invokeVoiceHost(String request);
     private static native String invokeAuthenticatedContinuation(String request);
     public static boolean available(){return AVAILABLE;}
@@ -77,9 +77,9 @@ public final class NativeControlKernel {
         if(!AVAILABLE)throw new IllegalStateException("native_voice_runtime_unavailable");
         return result(invokeVoiceHost(request.toString()));
     }
-    static JSONObject callArtifactHost(byte[] original,String originalSha,byte[] candidate,String candidateSha,String requestId)throws Exception{
+    static JSONObject callArtifactHost(byte[] original,String originalSha,byte[] candidate,String candidateSha,String objective,String requestId)throws Exception{
         if(!AVAILABLE)throw new IllegalStateException("native_runtime_unavailable");
-        return result(invokeArtifactHost(original,originalSha,candidate,candidateSha,requestId));
+        return result(invokeArtifactHost(original,originalSha,candidate,candidateSha,objective,requestId));
     }
     private static JSONObject result(String encoded)throws Exception{
         JSONObject envelope=new JSONObject(encoded);

@@ -263,7 +263,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
          Ok(p)if p["schema"]=="asterion.control.source-input-projection/1"=>{
           let mut contracts=repository_probe_objective::derive(objective,entry,&p)?;
           if let Some(shape)=linked["originalEntryBinding"]["returnProjection"].get("shape"){contracts.retain(|rule|repository_probe_objective::expected_matches_shape(rule,shape));}
-          else if entry["language"]=="rust"{let shape=if linked["originalEntryBinding"]["returnProjection"]=="boolean"{json!({"kind":"boolean"})}else{json!({"kind":"any"})};contracts.retain(|rule|repository_probe_objective::expected_matches_shape(rule,&shape));}
+          else if entry["language"]=="rust"{let declared=&linked["originalEntryBinding"]["originalDeclaredValueSignature"]["returnProjection"]["shape"];let shape=if declared.is_object(){declared.clone()}else if linked["originalEntryBinding"]["returnProjection"]=="boolean"{json!({"kind":"boolean"})}else{json!({"kind":"any"})};contracts.retain(|rule|repository_probe_objective::expected_matches_shape(rule,&shape));}
           else if entry["language"]=="java"{let ty=linked["originalEntryBinding"]["returnType"].as_str().unwrap_or("");let shape=match ty{"boolean"=>json!({"kind":"boolean"}),"String"=>json!({"kind":"string"}),"int"=>json!({"kind":"integer","minimum":i32::MIN,"maximum":i32::MAX}),_=>Value::Null};contracts.retain(|rule|!shape.is_null()&&repository_probe_objective::expected_matches_shape(rule,&shape));}
 
           assessed["status"]=json!(if broad{"source-behavior-role-candidate"}else if contracts.is_empty(){"no-explicit-typed-objective-binding"}else{"source-role-candidate"});

@@ -25,7 +25,7 @@ fn graphs(s:&Interaction)->Vec<Graph>{
     }
   }}
   for(panel,nodes)in panels{
-   let mut g=Graph{root:root.into(),panel,nodes,labels:BTreeMap::new(),directed:BTreeMap::new(),undirected:BTreeMap::new()};
+   let mut g=Graph{root:root.into(),panel,nodes,labels:BTreeMap::new(),directed:BTreeMap::new(),undirected:BTreeMap::new(),source_connector_receipts:BTreeMap::new()};
    for f in &rows{if f.epistemic!=Epistemic::Hypothesis{continue;}let a=&f.atom.arguments;
     let(Some(left),Some(right))=(a.first().and_then(Value::as_str),a.get(1).and_then(Value::as_str))else{continue;};
     if !g.nodes.contains(left){continue;}

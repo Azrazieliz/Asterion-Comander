@@ -44,8 +44,7 @@ fn condition(s:&Interaction,atom:Atom,kind:&str,source:Value,cancel:&AtomicBool)
 fn add_condition(out:&mut Vec<Value>,seen:&mut BTreeSet<String>,row:Value){let key=json!([row["atom"],row["kind"],row["originalSourceEvidence"]["source"]]).to_string();if out.len()<32&&seen.insert(key){out.push(row);}}
 fn original_spans(text:&str)->Vec<(usize,usize)>{
  let mut spans=vec![];let mut start=0;
- for(i,c)in text.char_indices(){if !matches!(c,'.'|';'|'
-'){continue;}let end=i+c.len_utf8();
+ for(i,c)in text.char_indices(){if !matches!(c,'.'|';'|'\n'){continue;}let end=i+c.len_utf8();
   if c=='.'&&text.get(end..).and_then(|v|v.chars().next()).is_some_and(|v|!v.is_whitespace()){continue;}
   let raw=text.get(start..end).unwrap_or_default();let trimmed=raw.trim();let a=start+raw.find(trimmed).unwrap_or_default();
   if !trimmed.is_empty(){spans.push((a,a+trimmed.len()));}

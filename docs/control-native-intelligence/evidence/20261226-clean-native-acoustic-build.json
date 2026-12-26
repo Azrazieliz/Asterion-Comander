@@ -1,0 +1,13 @@
+{
+  "schema": "asterion.control.clean-offline-acoustic-build/1",
+  "exactCommittedNativeSource": "a06900bcee18541ce7819cea1c577ffb562086c4",
+  "explicitSourceIdentityBuild": true,
+  "actualCompilationCompleted": true,
+  "actualNativeFitPlanCreated": true,
+  "actualTrainingCompleted": false,
+  "targetDeviceQualified": false,
+  "binaries": {
+    "control-voice-prepare": "dafed384da32223a4b0ca1acb14d9abb3376a95c1c9964798de2e5c6af553aef",
+    "control-voice-source-hmm": "24856d93fc75058da1d33d61c8231ece9a5d6ab9d32c36dfb1aea5703af03f26"
+  }
+}

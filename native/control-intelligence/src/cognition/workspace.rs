@@ -972,10 +972,12 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::scenario_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pattern_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::narrative_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::author_adaptation_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pragmatic_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::goal_deliberation_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::judgment_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::concept_induction_first(s)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::long_form_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::topic_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::sequence_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::structural_priority(s,grant,cancel)?{return Ok(());}
@@ -1461,7 +1463,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 },
                 "goal"=>{let requested=atoms(&s.meaning)?;if evidence::project_image_relations(s,&requested,grant,cancel)?&&selection::ground_goal(s,grant,time,cancel)?{s.meaning["utteranceSource"]=json!(s.source);s.phase="reason".into();}},
                 "query"|"count-query"|"alternative-query"=>{let requested=atoms(&s.meaning)?;if evidence::project_image_relations(s,&requested,grant,cancel)?{s.phase="reason".into();}},
-                "topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"|"goal-deliberation"|"scoped-quantified-query"=>s.phase="reason".into(),
+                "topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"|"goal-deliberation"|"scoped-quantified-query"|"semantic-long-form-synthesis"=>s.phase="reason".into(),
                 "concept-catalog"=>s.phase="concept-catalog".into(),
                 "apply-concept"=>{match concept_input::prepare(s,grant,cancel){
                     Ok(true)=>match concept_reference(&s.model,&s.meaning,false){Ok(_)=>s.phase="grounded-concept".into(),Err(e)=>reject(s,"operational-concept-evidence",json!({"detail":e}))},
@@ -1680,6 +1682,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if s.meaning["act"]=="concept-induction"{return dialogue::concept_induction_finish(s,grant,cancel);}
             if s.meaning["act"]=="pattern-discovery"{return dialogue::pattern_finish(s,grant,cancel);}
             if s.meaning["act"]=="topic-summary"{return dialogue::topic_finish(s,grant,cancel);}
+            if s.meaning["act"]=="semantic-long-form-synthesis"{return dialogue::long_form_finish(s,grant,cancel);}
             if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();experience(s,"semantic.rule-retention",1,Some(true),Value::Null);return Ok(());}
             let queries=atoms(&s.meaning)?;
             let projection=match s.meaning["act"].as_str(){
@@ -2087,6 +2090,8 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let purpose_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::conversation_purpose_observe(&mut s,&grant,purpose_budget,cancel);
     let goal_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::goal_agenda_observe(&mut s,goal_budget,cancel);
     let task_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::task_continuity_observe(&mut s,&grant,task_budget,cancel);
+    dialogue::author_adaptation_observe(&mut s);
+    let synthesis_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::long_form_observe(&mut s,synthesis_budget,cancel);
     dialogue::conversational_gap(&mut s);
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
     if s.phase=="done"{
@@ -2184,7 +2189,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(candidate)=s.discourse.get("originalConstructionAcquisition"){body.entry("originalConstructionAcquisition").or_insert_with(||candidate.clone());}
         // Ordinary conversation must never erase the owned project or its
         // separately acquired source history when the immediate focus changes.
-        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning","sourceRoleProjectionState","nativeClassTaxonomy","activeSourceInvestigation","nativeConceptHypotheses","nativeCommunicationPreferences","nativeCommunicationStrategy","lastOwnerReportedState","lastOperationalSelfObservation","activeSourceGoalDeliberation","sourceGoalAgenda","sourceGoalAgendaGraph","pendingSourceGoalSelection","pendingCrossContextCorrection","sourceSemanticTaskContinuity"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
+        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning","sourceRoleProjectionState","nativeClassTaxonomy","activeSourceInvestigation","nativeConceptHypotheses","nativeCommunicationPreferences","nativeCommunicationStrategy","lastOwnerReportedState","lastOperationalSelfObservation","activeSourceGoalDeliberation","sourceGoalAgenda","sourceGoalAgendaGraph","pendingSourceGoalSelection","pendingCrossContextCorrection","sourceSemanticTaskContinuity","sourceAuthorDecisionModel","sourceAuthorDecisionGraph","sourceLongFormSyntheses"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
         if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
             body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
         }

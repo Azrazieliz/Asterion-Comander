@@ -23,7 +23,7 @@ fn page_selector(query:&[String])->Option<u64>{query.windows(2).find_map(|p|if p
 pub(super) fn source(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<(String,Value)>,String>{
  let q=words(&s.text);let has=|ws:&[&str]|q.iter().any(|w|ws.contains(&w.as_str()));
  let create=q.iter().take(3).any(|w|matches!(w.as_str(),"make"|"design"|"redesign"|"create"|"compose"|"recompose"|"draw"|"format"|"visualize"|"visualise"|"illustrate"));
- if !create||!has(&["visual","diagram","poster","layout","redesign","composition","editorial","infographic","illustration","map","interface","prototype","screen","screens"])||
+ if !create||!has(&["visual","diagram","poster","layout","redesign","composition","editorial","infographic","illustration","map","interface","prototype","screen","screens","artwork","metaphor"])||
   !has(&["reviewed","selected","original","source","image","images","screenshot","diagram","document","scene","photo","picture"])||has(&["chart","bars","traces","trajectories"]){return Ok(None);}
  if !(has(&["reviewed","selected","original","source","this","these","my"])&&has(&["image","images","screenshot","diagram","document","scene","photo","picture","layout"])){return Ok(None);}
  // An explicit request to choose named original PNGs belongs to the source
@@ -65,6 +65,23 @@ pub(super) fn source(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<(
     }
     if !ids.is_empty(){groups.push(json!({"id":group,"sourceRoot":root,"sourcePage":p,"kind":"document-page","originalExtent":[w,h]}));used=true;}
    }
+  }
+  if used{continue;}
+  // New independently learned open visual concepts map exact original crop
+  // and fit-exemplar witness pins into the same reusable design component
+  // graph. A fit-supported label still remains a conditional concept reading.
+  for f in &facts{if f.epistemic!=Epistemic::Hypothesis||f.atom.predicate!="image_open_visual_concept_ranking"||f.atom.arguments.first().and_then(Value::as_str)!=Some(root){continue;}
+   let Some(body)=f.atom.arguments.get(1)else{continue;};if body["schema"]!="asterion.control.native-open-concept-source-ranking/1"||body["physicalIdentityEstablished"]!=false||body["externalModel"]!=false{continue;}
+   let group=format!("{root}:learned-concept-design");let mut count=0;
+   for(i,r)in body["currentSourceRegionHypotheses"].as_array().into_iter().flatten().enumerate(){check(c)?;let Some(b)=rect(&r["sourceBox"]).and_then(|b|norm(b,1.,1.))else{continue;};let rank=&r["openConceptRanking"];
+    let Some(top)=rank["sourceConceptAlternatives"].as_array().and_then(|v|v.first())else{continue;};let Some(label)=top["sourceSuppliedConceptLabel"].as_str().filter(|v|!v.is_empty()&&v.len()<=128)else{continue;};
+    let id=format!("{root}:open-concept-region:{i}");let qualified=rank["fitOnlyAcceptanceAndSeparationSatisfied"]==true;
+    let labels=json!([{"text":label,"epistemic":"conditional-class-hypothesis","alternatives":rank["sourceConceptAlternatives"].as_array().into_iter().flatten().take(5).filter_map(|a|a["sourceSuppliedConceptLabel"].as_str()).collect::<Vec<_>>(),"fitOnlyAcceptanceAndSeparationSatisfied":qualified}]);
+    let witness=json!({"actualOriginalRasterSha256":body["actualOriginalRasterSha256"],"actualCurrentOriginalCropSha256":r["actualCurrentOriginalCropSha256"],"sourceOpenConceptModelDigest":body["sourceModelDigest"],"sourceConceptAlternatives":rank["sourceConceptAlternatives"],"fitOnlyAcceptanceAndSeparationSatisfied":qualified,"physicalIdentityEstablished":false});
+    nodes.push(source_node(&id,root,&group,b,labels,"conditional-learned-concept-region",json!([f.id]),witness));count+=1;
+    if !qualified{unresolved.push(json!({"sourceRoot":root,"sourceRegion":id,"sourceFactIds":[f.id],"reason":"Original crop did not establish a fit-supported unique learned concept reading"}));}
+   }
+   if count>0{groups.push(json!({"id":group,"sourceRoot":root,"kind":"learned-concept-ranking","originalExtent":[1,1],"sourceModelDigest":body["sourceModelDigest"]}));used=true;}
   }
   if used{continue;}
   // Existing jointly consistent image-scene hypotheses may supply spatial

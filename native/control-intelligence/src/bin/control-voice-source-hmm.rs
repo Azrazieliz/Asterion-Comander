@@ -55,19 +55,80 @@ fn dist<T:Eq>(a:&[T],b:&[T])->u64{let mut p=(0..=b.len()as u64).collect::<Vec<_>
 fn export_conv_features(plan_path:&Path,permissions:&Path,feature_path:&Path,manifest_path:&Path)->Result<()>{
  use control_intelligence::voice::source_temporal_conv as conv;
  use sha2::{Sha256,Digest};
+ use std::io::{Read,Seek,SeekFrom};
  let(plan,pin)=load_plan(plan_path,permissions)?;let root=base(plan_path)?;
- let mut dest=OpenOptions::new().create_new(true).write(true).open(feature_path).map_err(|e|e.to_string())?;
- let mut digest=Sha256::new();let mut offset=0usize;let mut rows=vec![];
- for row in &plan.fit{
+ if manifest_path.exists(){return Err("E_FEATURE_EXPORT: final native feature manifest already exists".into());}
+ let progress=manifest_path.with_extension("progress.json");
+ let mut digest=Sha256::new();let mut offset=0usize;let mut rows=vec![];let mut resumed=0usize;
+ let empty_unsealed=feature_path.exists()&&!progress.exists()&&!feature_path.is_symlink()&&fs::metadata(feature_path).map_err(|e|e.to_string())?.len()==0;
+ let mut dest=if empty_unsealed{OpenOptions::new().read(true).write(true).open(feature_path).map_err(|e|e.to_string())?}
+ else if feature_path.exists()||progress.exists(){
+  if feature_path.is_symlink()||progress.is_symlink(){return Err("E_FEATURE_EXPORT: nonlocal progress file".into());}
+  let saved:Value=parse(&read_bounded(&progress,MAX_PLAN)?)?;
+  if saved["schema"]!="asterion.control.original-acoustic-feature-progress/1"||saved["fitPlanSha256"]!=pin||saved["nativeInputsSha256"]!=BUILD||
+   saved["featureContract"]!=conv::feature_contract()||saved["heldEvaluationOpened"]!=false||saved["heldCalibrationOpened"]!=false{
+   return Err("E_FEATURE_EXPORT: exact cohort/native feature progress changed".into());
+  }
+  rows=saved["rows"].as_array().ok_or("E_FEATURE_EXPORT: progress rows")?.clone();
+  if rows.len()>plan.fit.len(){return Err("E_FEATURE_EXPORT: progress exceeds original cohort".into());}
+  let mut file=OpenOptions::new().read(true).write(true).open(feature_path).map_err(|e|e.to_string())?;
+  for(i,row)in rows.iter().enumerate(){
+   let e=plan.fit[i].evidence.analysis();let text=row["text"].as_str().ok_or("E_FEATURE_EXPORT: original transcript")?;
+   if row["id"]!=e.id||row["sourceSha256"]!=e.source_sha256||row["transcriptSha256"]!=e.transcript_sha256||
+      row["sourcePcmSha256"]!=plan.fit[i].evidence.source_pcm_sha256()||sha256(text.as_bytes())!=e.transcript_sha256||
+      row["phoneLabels"]!=conv::label_phones(text)?||row["offset"].as_u64()!=Some(offset as u64){
+    return Err("E_FEATURE_EXPORT: resumed row no longer matches exact original source".into());
+   }
+   let frames=row["frames"].as_u64().filter(|n|*n>0&&*n<=1500).ok_or("E_FEATURE_EXPORT: observed native frame extent")?as usize;
+   let mut bytes=vec![0u8;frames*99];file.read_exact(&mut bytes).map_err(|e|e.to_string())?;
+   if row["featureSha256"]!=sha256(&bytes){return Err("E_FEATURE_EXPORT: changed native feature prefix bytes".into());}
+   digest.update(&bytes);offset+=bytes.len();
+  }
+  if saved["featurePrefixSha256"]!=format!("{:x}",digest.clone().finalize())||saved["featureBytes"].as_u64()!=Some(offset as u64){
+   return Err("E_FEATURE_EXPORT: incomplete or changed exact progress prefix".into());
+  }
+  // Recover only the last durable feature prefix. An interrupted unsealed
+  // tail cannot be presented as an original completed feature record.
+  file.set_len(offset as u64).map_err(|e|e.to_string())?;
+  file.seek(SeekFrom::Start(offset as u64)).map_err(|e|e.to_string())?;resumed=rows.len();file
+ }else{OpenOptions::new().create_new(true).read(true).write(true).open(feature_path).map_err(|e|e.to_string())?};
+ let publish=|dest:&mut std::fs::File,rows:&[Value],digest:&Sha256,offset:usize|->Result<()>{
+  dest.sync_data().map_err(|e|e.to_string())?;
+  let record=json!({"schema":"asterion.control.original-acoustic-feature-progress/1","fitPlanSha256":pin,"nativeInputsSha256":BUILD,
+   "featureContract":conv::feature_contract(),"featurePrefixSha256":format!("{:x}",digest.clone().finalize()),"featureBytes":offset,"rows":rows,
+   "heldEvaluationOpened":false,"heldCalibrationOpened":false,"candidateActivationAuthorized":false});
+  let nonce=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e|e.to_string())?.as_nanos();let tmp=progress.with_extension(format!("next-{}-{nonce}",std::process::id()));
+  write_new(&tmp,&record)?;fs::rename(&tmp,&progress).map_err(|e|e.to_string())?;Ok(())
+ };
+ if rows.is_empty(){publish(&mut dest,&rows,&digest,offset)?;}
+ let extract=|row:&FitRow|->Result<(Vec<u8>,Value)>{
   let r=plan.load_record(&root,row)?;let(pcm,_)=r.evidence.prepare(plan.spec.audio_profile,r.pcm,&r.transcript)?;
   let raw=conv::features(&pcm)?;let labels=conv::label_phones(&r.transcript)?;
   let bytes=raw.iter().map(|v|*v as u8).collect::<Vec<_>>();let source=r.evidence.analysis();
-  dest.write_all(&bytes).map_err(|e|e.to_string())?;digest.update(&bytes);
-  rows.push(json!({"id":source.id,"sourceSha256":source.source_sha256,"transcriptSha256":source.transcript_sha256,"sourcePcmSha256":r.evidence.source_pcm_sha256(),"featureSha256":sha256(&bytes),"offset":offset,"frames":raw.len()/99,"text":r.transcript,"phoneLabels":labels}));
-  offset+=bytes.len();
+  let meta=json!({"id":source.id,"sourceSha256":source.source_sha256,"transcriptSha256":source.transcript_sha256,
+   "sourcePcmSha256":r.evidence.source_pcm_sha256(),"featureSha256":sha256(&bytes),"frames":raw.len()/99,"text":r.transcript,"phoneLabels":labels});
+  Ok((bytes,meta))
+ };
+ // Inference of each recording's actual deterministic features is independent.
+ // Workers never change corpus membership or model weights, and the sole
+ // writer publishes in original fit order. A checkpoint spans a bounded batch.
+ let workers=std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1).min(4);
+ let remaining=&plan.fit[rows.len()..];
+ for chunk in remaining.chunks(workers){
+  let finished=std::thread::scope(|scope|->Result<Vec<(Vec<u8>,Value)>>{
+   let handles=chunk.iter().map(|row|{let extract=&extract;scope.spawn(move||extract(row))}).collect::<Vec<_>>();
+   handles.into_iter().map(|h|h.join().map_err(|_|"E_FEATURE_EXPORT: native feature worker failed".to_owned())?).collect()
+  })?;
+  for(bytes,mut meta)in finished{
+   meta["offset"]=json!(offset);dest.write_all(&bytes).map_err(|e|e.to_string())?;digest.update(&bytes);offset+=bytes.len();rows.push(meta);
+  }
+  if rows.len()%32<workers||rows.len()==plan.fit.len(){publish(&mut dest,&rows,&digest,offset)?;}
  }
  dest.sync_all().map_err(|e|e.to_string())?;let artifact=format!("{:x}",digest.finalize());
- let manifest=json!({"schema":"asterion.control.original-dual-temporal-conv-fit-export/1","fitPlanSha256":pin,"featureSha256":artifact,"featureBytes":offset,"nativeInputsSha256":BUILD,"featureContract":conv::feature_contract(),"actualOriginalSourceRows":rows.len(),"rows":rows,"heldEvaluationOpened":false,"heldCalibrationOpened":false,"recognitionAcquired":false});
+ let manifest=json!({"schema":"asterion.control.original-dual-temporal-conv-fit-export/1","fitPlanSha256":pin,"featureSha256":artifact,"featureBytes":offset,
+  "nativeInputsSha256":BUILD,"featureContract":conv::feature_contract(),"actualOriginalSourceRows":rows.len(),"rows":rows,
+  "resumedExactLocalFeaturePrefixRows":resumed,"resumedPrefixRecomputed":resumed==0,"parallelOriginalFeatureWorkers":workers,
+  "heldEvaluationOpened":false,"heldCalibrationOpened":false,"recognitionAcquired":false});
  let receipt=write_new(manifest_path,&manifest)?;
  println!("{}",json!({"state":"exact_fit_feature_export_complete","manifestSha256":receipt,"featureSha256":artifact,"bytes":offset,"actualSourceRows":plan.fit.len(),"recognitionAcquired":false}));Ok(())
 }

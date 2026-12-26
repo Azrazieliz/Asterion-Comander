@@ -36,6 +36,8 @@ pub struct SpectralFrontend {
     config: SpectralConfig,
     fft_size: usize,
     window: Vec<f64>,
+    fft_plan:FftPlan,
+    power_normalization:f64,
     filters: Vec<Vec<(usize,f64)>>,
 }
 impl SpectralFrontend {
@@ -68,7 +70,8 @@ impl SpectralFrontend {
             if weights.is_empty(){return Err("E_ACOUSTIC_RESOLUTION: mel bands exceed actual frame frequency resolution".into());}
             filters.push(weights);
         }
-        Ok(Self{config,fft_size,window,filters})
+        let power_normalization=window.iter().map(|x|x*x).sum::<f64>()*fft_size as f64;
+        Ok(Self{config,fft_size,fft_plan:FftPlan::new(fft_size),window,power_normalization,filters})
     }
     pub fn extract(&self, frame:&AudioFrame) -> Result<AcousticFeatures,String> {
         if frame.samples.len()!=self.config.frame_samples || !frame.complete
@@ -79,8 +82,8 @@ impl SpectralFrontend {
         let mean=frame.samples.iter().map(|x|*x as f64).sum::<f64>()/frame.samples.len()as f64;
         let mut real=vec![0.0;self.fft_size];let mut imaginary=vec![0.0;self.fft_size];
         for(i,sample)in frame.samples.iter().enumerate(){real[i]=(*sample as f64-mean)*self.window[i];}
-        fft(&mut real,&mut imaginary);
-        let norm=self.window.iter().map(|x|x*x).sum::<f64>()*self.fft_size as f64;
+        self.fft_plan.apply(&mut real,&mut imaginary);
+        let norm=self.power_normalization;
         let power:Vec<f64>=(0..=self.fft_size/2).map(|i|{
             let multiplier=if i==0||i==self.fft_size/2{1.0}else{2.0};
             (real[i]*real[i]+imaginary[i]*imaginary[i])*multiplier/norm
@@ -96,27 +99,40 @@ impl SpectralFrontend {
             power,log_mel,spectral_flatness:flatness.clamp(0.0,1.0)})
     }
 }
-/// In-place radix-two DFT. This mathematical primitive contains no acquired intelligence.
-fn fft(real:&mut[f64],imaginary:&mut[f64]){
-    let n=real.len();let mut j=0;
-    for i in 1..n {
-        let mut bit=n>>1;while j&bit!=0{j^=bit;bit>>=1;}j^=bit;
-        if i<j{real.swap(i,j);imaginary.swap(i,j);}
+/// Reusable native radix-two transform schedule. The old front end derived
+/// identical permutations and twiddle recurrences for every observed frame.
+/// The plan stores precisely those operations, with the same multiplication
+/// order and frame/window dimensions; no acoustic evidence is substituted.
+struct FftPlan{swaps:Vec<(usize,usize)>,stages:Vec<Vec<(f64,f64)>>}
+impl FftPlan{
+ fn new(n:usize)->Self{
+  let mut swaps=Vec::new();let mut j=0;
+  for i in 1..n{let mut bit=n>>1;while j&bit!=0{j^=bit;bit>>=1;}j^=bit;if i<j{swaps.push((i,j));}}
+  let mut stages=Vec::new();let mut width=2;
+  while width<=n{
+   let angle=-2.0*std::f64::consts::PI/width as f64;let(cos,sin)=(angle.cos(),angle.sin());
+   let(mut wr,mut wi)=(1.0,0.0);let mut stage=Vec::with_capacity(width/2);
+   for _ in 0..width/2{stage.push((wr,wi));let next=wr*cos-wi*sin;wi=wr*sin+wi*cos;wr=next;}
+   stages.push(stage);width*=2;
+  }
+  Self{swaps,stages}
+ }
+ fn apply(&self,real:&mut[f64],imaginary:&mut[f64]){
+  for &(i,j)in &self.swaps{real.swap(i,j);imaginary.swap(i,j);}
+  for stage in &self.stages{
+   let half=stage.len();let width=half*2;
+   for (re,im) in real.chunks_exact_mut(width).zip(imaginary.chunks_exact_mut(width)){
+    let (a,b)=re.split_at_mut(half);let (c,d)=im.split_at_mut(half);
+    for (((x,y),(u,v)),&(wr,wi))in a.iter_mut().zip(b).zip(c.iter_mut().zip(d)).zip(stage){
+     let tr=wr * *y-wi * *v;let ti=wr * *v+wi * *y;
+     *y=*x-tr;*v=*u-ti;*x+=tr;*u+=ti;
     }
-    let mut width=2;while width<=n {
-        let angle=-2.0*std::f64::consts::PI/width as f64;let(cos,sin)=(angle.cos(),angle.sin());
-        for start in(0..n).step_by(width){
-            let(mut wr,mut wi)=(1.0,0.0);
-            for offset in 0..width/2{
-                let even=start+offset;let odd=even+width/2;
-                let tr=wr*real[odd]-wi*imaginary[odd];let ti=wr*imaginary[odd]+wi*real[odd];
-                real[odd]=real[even]-tr;imaginary[odd]=imaginary[even]-ti;
-                real[even]+=tr;imaginary[even]+=ti;
-                let next=wr*cos-wi*sin;wi=wr*sin+wi*cos;wr=next;
-            }
-        }width*=2;
-    }
+   }
+  }
+ }
 }
+#[cfg(test)]
+fn fft(real:&mut[f64],imaginary:&mut[f64]){FftPlan::new(real.len()).apply(real,imaginary)}
 
 /// The byte decoder is intentionally strict: unsupported compressed/float WAVE,
 /// missing channel frames and truncated RIFF data are never invented or padded.

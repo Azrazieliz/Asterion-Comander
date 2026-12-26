@@ -1,0 +1,272 @@
+// Invent an original visual language for an unfamiliar concept graph. A
+// concept is not a named object template: geometry is synthesized from visual
+// descriptors, functional role, spatial constraints and optional source
+// observations. Symbolic forms never assert a figurative likeness.
+const CVConceptual=(()=>{
+ const P=192,TAU=Math.PI*2,NS='http://www.w3.org/2000/svg',cl=(v,a,b)=>Math.max(a,Math.min(b,v)),
+  el=(t,a={},v)=>{const n=document.createElementNS(NS,t);for(const[k,x]of Object.entries(a))n.setAttribute(k,String(x));if(v!==undefined)n.textContent=v;return n;},
+  words=s=>(s.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]);
+ const hash=s=>{let h=2166136261;for(const c of s){h=Math.imul(h^c.codePointAt(0),16777619)>>>0;}return h;};
+ const hsl=(h,s,l)=>'hsl('+Math.round((h+360)%360)+','+Math.round(s)+'%,'+Math.round(l)+'%)';
+ const colors={red:4,coral:13,orange:27,copper:30,gold:46,yellow:53,green:135,teal:173,turquoise:180,cyan:190,blue:216,indigo:244,purple:279,violet:268,rose:340,pink:331};
+ const visualModifiers=/\b(?:dark|bright|light|luminous|glowing|transparent|translucent|glass|metallic|soft|matte|large|small|tiny|tall|short|wide|narrow|slender|elongated|round|rounded|circular|oval|elliptical|angular|faceted|sharp|polygonal|fragmented|layered|hollow|open|solid|smooth|curved|symmetric|asymmetric|radial|linear|vertical|horizontal|red|coral|orange|copper|gold|yellow|green|teal|turquoise|cyan|blue|indigo|purple|violet|rose|pink)\b/gi;
+ const relationPatterns=[
+  ['contain',/\b(?:contains?|encloses?|surrounds?|encircles?|holds? within)\b/i],
+  ['inside',/\b(?:inside|within|nested in|in the aperture of)\b/i],
+  ['left',/\b(?:left of|to the left of|west of)\b/i],['right',/\b(?:right of|to the right of|east of)\b/i],
+  ['above',/\b(?:above|overhead|north of)\b/i],['below',/\b(?:below|beneath|south of)\b/i],
+  ['behind',/\b(?:behind|underlapping)\b/i],['front',/\b(?:in front of|covering part of)\b/i],['overlap',/\b(?:overlaps?|intersects?)\b/i],
+  ['larger',/\b(?:larger than|bigger than)\b/i],['smaller',/\b(?:smaller than)\b/i],['adjacent',/\b(?:beside|next to|adjacent to|near)\b/i],
+  ['flow',/\b(?:flows? to|flows? toward|feeds?|sends? to|channels? to|delivers? to|passes? to|transfers? to)\b/i],
+  ['collect',/\b(?:collects?|receives?|gathers?|absorbs?|draws? from)\b/i],
+  ['transform',/\b(?:transforms? into|converts? into|becomes?|evolves? into)\b/i],
+  ['connect',/\b(?:connects? to|links? to|bridges? to|joins?)\b/i],
+  ['support',/\b(?:supports?|balances?|stabilizes?|protects?)\b/i],['split',/\b(?:divides?|separates?|distributes?)\b/i]
+ ];
+ const relationMatch=t=>{let options=[];for(const [kind,re]of relationPatterns){const m=t.match(re);if(m)options.push({kind,text:m[0],index:m.index});}return options.sort((a,b)=>a.index-b.index||b.text.length-a.text.length)[0]||null;};
+ function strip(s){return s.trim().replace(/^(?:draw|show|create|make|depict|illustrate|place|add|form)\s+/i,'').replace(/^(?:a|an|the|one)\s+/i,'').replace(/\s+(?:is|are|should be|must be)$/i,'').replace(/^["“]|["”]$/g,'').trim();}
+ function descriptor(phrase){
+  let p=strip(phrase);const mods=(p.match(visualModifiers)||[]).map(v=>v.toLowerCase()),semantic=p.replace(visualModifiers,' ').replace(/\b(?:a|an|the|with|of|made of|like)\b/gi,' ').replace(/\s+/g,' ').trim();
+  const normalized=(semantic||p).toLowerCase(),label=semantic||p,aliases=[normalized,words(normalized).at(-1)].filter(Boolean);
+  return{label,normalized,aliases,phrase:p,modifiers:[...new Set(mods)]};
+ }
+ function shapeMeaning(node,model){
+  const t=node.descriptions.map(x=>x.text).join(' ').toLowerCase(),m=new Set(node.modifiers),has=(...v)=>v.some(x=>m.has(x));
+  const hueWord=Object.keys(colors).find(v=>m.has(v)),refs=node.referenceAnchors||[],
+   degree=model.relations.filter(r=>r.a===node.id||r.b===node.id),
+   incoming=degree.filter(r=>r.b===node.id&&['flow','transform','connect'].includes(r.kind)||r.a===node.id&&r.kind==='collect').length,
+   outgoing=degree.filter(r=>r.a===node.id&&['flow','transform','connect','split'].includes(r.kind)||r.b===node.id&&r.kind==='collect').length,
+   contained=degree.filter(r=>r.a===node.id&&r.kind==='contain'||r.b===node.id&&r.kind==='inside'),contains=contained.length>0;
+  let aspect=has('tall','slender','vertical')?.62:has('wide','horizontal')?1.65:1;
+  if(!has('tall','slender','vertical','wide','horizontal')&&refs.length){const b=refs[0].normalizedSourceBounds;aspect=cl((b[2]-b[0])/Math.max(.02,b[3]-b[1]),.6,1.7);}
+  const geometry=/\b(?:triangle|triangular)\b/.test(t)?'triangle':/\b(?:rectangle|rectangular|square|box)\b/.test(t)?'quadrilateral':/\b(?:diamond|rhombus)\b/.test(t)?'diamond':/\b(?:disk|disc|circle|circular|sphere|orb|oval|ellipse|elliptical|ring|annulus)\b/.test(t)?'radial':has('angular','faceted','sharp','polygonal')?'faceted':'invented-contour',
+   hollow=contains||has('hollow','open')||/\b(?:ring|annulus|aperture)\b/.test(t),
+   explicitSolid=has('solid')||/\bno (?:hole|aperture|opening)s?\b/.test(t),
+   reflection=!has('asymmetric'),explicitSymmetry=has('symmetric'),fractured=has('fragmented'),layers=has('layered')?3:has('glass','translucent','metallic')?2:1;
+  if(hollow&&explicitSolid)throw Error(node.label+': required containment/hollow geometry contradicts an explicitly solid or aperture-free form.');
+  return{geometry,aspect,hollow,explicitSolid,apertureCount:hollow?Math.max(1,contained.length):0,reflection,explicitSymmetry,fractured,layers,incoming,outgoing,contains,explicitColor:hueWord||null,
+   sizeIntent:has('large','tall','wide')?'large':has('small','tiny')?'small':'unspecified',material:has('glass','transparent','translucent')?'translucent':has('metallic')?'metallic':has('matte','soft')?'matte':'unspecified',
+   referenceAspectUsed:refs.length>0&&aspect!==1};
+ }
+ function model(input,changes={}){
+  const source=input.source,body=source.prose,clauses=CVObjective.clauses(body),nodes=[],relations=[],unknown=[],aliases=new Map();
+  if(clauses.length>48)throw Error('Use a bounded conceptual illustration objective.');
+  const register=(phrase,sourcePart,descriptorOnly=false)=>{
+   const d=descriptor(phrase);if(!d.label||d.label.length>100||words(d.label).length>9)return null;
+   let node=nodes.find(x=>x.normalized===d.normalized);
+   if(!node&&!descriptorOnly){const candidates=nodes.filter(x=>x.aliases.includes(d.normalized));if(candidates.length>1)return null;if(candidates.length===1)node=candidates[0];}
+   if(!node){node={id:'concept-'+(nodes.length+1),label:d.label,normalized:d.normalized,aliases:d.aliases,modifiers:[],descriptions:[],referenceAnchors:[]};nodes.push(node);if(nodes.length>6)throw Error('This independent composition currently supports at most six distinct original concepts.');}
+   node.modifiers=[...new Set([...node.modifiers,...d.modifiers])];node.descriptions.push(sourcePart);return node;
+  };
+  for(const clause of clauses){
+   const text=clause.text,r=relationMatch(text);
+   if(r){
+    const pre=text.slice(0,r.index),post=text.slice(r.index+r.text.length),negative=/\b(?:not|never|no|without|avoid|except)\s*(?:be|is|are)?\s*$/i.test(pre);
+    if(negative){unknown.push({source:clause,reason:'Negated relation must be expressed as a positive separation/absence constraint before construction'});continue;}
+    const left=CVObjective.span(body,clause.start,clause.start+r.index),right=CVObjective.span(body,clause.start+r.index+r.text.length,clause.end);
+    // Multiple unexplained conjunctions are not silently reduced to one relation.
+    if(relationMatch(post)||/\b(?:and|or|but)\b/i.test(left.text)||/\b(?:and|or|but)\b/i.test(right.text)){unknown.push({source:clause,reason:'Multiple relation operands need separate clauses for unambiguous binding'});continue;}
+    const a=register(pre,left),b=register(post,right);
+    if(!a||!b||a.id===b.id){unknown.push({source:clause,reason:'Relation endpoint is ambiguous or absent'});continue;}
+    relations.push({id:'relation-'+(relations.length+1),a:a.id,b:b.id,kind:r.kind,originalPredicate:r.text,source:clause,predicateSpan:[clause.start+r.index,clause.start+r.index+r.text.length],origin:'original-objective',conditional:false});
+   }else{
+    const attr=text.match(/^(.+?)\s+(?:is|are|should be|must be)\s+(.+)$/i);
+    if(attr){const a=descriptor(attr[1]),n=nodes.find(x=>x.normalized===a.normalized||x.aliases.includes(a.normalized))||register(attr[1],CVObjective.span(body,clause.start,clause.end-attr[2].length-3));if(!n){unknown.push({source:clause,reason:'Attribute subject unresolved'});continue;}
+     if(/\b(?:not|without|no)\b/i.test(attr[2])&&!/\bno (?:hole|aperture|opening)s?\b/i.test(attr[2])){unknown.push({source:clause,reason:'Unresolved visual attribute negation'});continue;}
+     n.descriptions.push(clause);n.modifiers=[...new Set([...n.modifiers,...((attr[2].match(visualModifiers)||[]).map(v=>v.toLowerCase()))])];
+    }else if(/^(?:draw|show|create|make|depict|illustrate|place|add|form)\b/i.test(text)){if(!register(text,clause))unknown.push({source:clause,reason:'Unresolved concept'});}
+    else if(/\b(?:composition|background|palette|style|lighting|negative space|visual identity)\b/i.test(text)||source.reference&&/^(?:use|retain|reference|adapt)\s+(?:the\s+)?(?:reviewed|selected|original)\s+(?:source|image|scene|arrangement|document|diagram)/i.test(text)){/* style constraints handled below */}
+    else unknown.push({source:clause,reason:'No supported visual relation or concept declaration'});
+   }
+  }
+  const reference=source.reference,shared=source.sharedVisualGoalEvidence;
+  if(reference?.kind==='reviewed-visual-design'&&reference.worldTruthEstablished===false&&reference.newImageRead===false){
+   const available=reference.sourceNodes||[],eligible=new Set((shared?.candidateVisualGoalGroundings||[]).filter(v=>v.semanticAlignmentAloneNotSourceTruth===true).map(v=>v.sourceNode?.id));
+   for(const node of nodes){const nt=new Set(words(node.label)),candidates=available.filter(n=>n.originalLabels?.some(l=>{const t=words(l.text);return t.length&&t.every(v=>nt.has(v))||eligible.has(n.id)&&t.some(v=>nt.has(v));}));
+    if(candidates.length===1&&(candidates[0].componentKind!=='conditional-learned-concept-region'||candidates[0].originalWitness?.fitOnlyAcceptanceAndSeparationSatisfied===true))node.referenceAnchors=[candidates[0]];
+    else if(candidates.length===1)node.referenceAmbiguity=[candidates[0].id];
+    else if(candidates.length>1)node.referenceAmbiguity=candidates.map(n=>n.id);
+   }
+   if(!nodes.length&&/\b(?:reviewed|source|original)\b/i.test(input.brief)){
+    for(const n of available.slice(0,6)){const label=n.originalLabels?.[0]?.text||'Source region '+(nodes.length+1),node=register(label,{text:label,start:null,end:null,sourceNodeId:n.id},true);if(node)node.referenceAnchors=[n];}
+    for(const e of reference.sourceRelations||[]){const a=nodes.find(n=>n.referenceAnchors.some(v=>v.id===e.from)),b=nodes.find(n=>n.referenceAnchors.some(v=>v.id===e.to));if(a&&b&&a!==b)relations.push({id:'relation-'+(relations.length+1),a:a.id,b:b.id,kind:'connect',originalPredicate:e.originalRelationLabel,origin:'conditional-reviewed-source',conditional:true,sourceFactIds:e.sourceFactIds,source:e.originalWitness});}
+   }
+  }
+  if(!nodes.length)throw Error('The original objective did not establish concepts to visualize.');
+  const styleText=input.brief+' · '+clauses.filter(c=>/\b(?:composition|background|palette|style|lighting|negative space|visual identity)\b/i.test(c.text)).map(c=>c.text).join(' · ');
+  const style=CVObjective.qualifiers(styleText,{ground:{dark:/\b(dark|midnight|nocturnal)\b/i,light:/\b(light|bright|ivory)\b/i},tone:{warm:/\b(warm|amber|copper)\b/i,cool:/\b(cool|icy|glacial)\b/i},structure:{faceted:/\b(faceted|angular|geometric)\b/i,fluid:/\b(fluid|organic|flowing)\b/i},orientation:{portrait:/\b(portrait|vertical poster)\b/i,landscape:/\b(landscape|horizontal)\b/i,square:/\b(square|album cover)\b/i}});
+  if(style.conflicts.length)unknown.push({source:{text:styleText,start:null,end:null},reason:'Conflicting global visual attributes',conflicts:style.conflicts});
+  const author=source.authorVisualPreferenceEvidence||null,appliedAuthorOrders=[];
+  const preference=(domain,values,fallback)=>{const explicit=style.requirements.some(r=>r.domain===domain);if(explicit)return style.choose(domain,fallback);
+   for(const order of author?.orders||[]){const chosen=Object.entries(values).find(([_,v])=>v===order.preferredFeature),other=Object.entries(values).find(([_,v])=>v===order.otherFeature);
+    if(chosen&&other){appliedAuthorOrders.push({...order,visualDomain:domain,selectedDefault:chosen[0],originalObjectiveNotOverridden:true});return chosen[0];}}
+   return style.choose(domain,fallback);
+  };
+  const p={ground:preference('ground',{dark:'dark background',light:'light background'},'dark'),tone:preference('tone',{warm:'warm palette',cool:'cool palette'},'cool'),
+   structure:preference('structure',{faceted:'angular forms',fluid:'smooth forms'},'fluid'),orientation:style.choose('orientation','landscape'),
+   labels:/\b(?:labelled|labeled|labels|diagram|explain|educational)\b/i.test(input.brief),reserve:styleText.match(/\b(?:negative space|empty space|blank space|breathing room)(?:\s+\w+){0,4}?\s+(left|right|top|bottom)\b/i)?.[1]?.toLowerCase()||null,...changes.style,sourceAttributeConstraints:style.requirements};
+  p.toneConstrained=style.requirements.some(r=>r.domain==='tone')||appliedAuthorOrders.some(r=>r.visualDomain==='tone')||changes.style?.tone!==undefined;
+  const m={nodes,relations,unknown,source:body,brief:input.brief,title:source.title||'Original conceptual composition',p,referenceRoots:reference?.sourceRoots||[],
+   sourceReferenceOpenQuestions:shared?.independentOpenEvidenceQuestions||[],authorEvidence:author,appliedAuthorOrders,symbolicOnly:true};
+  for(const n of nodes){n.meaning={...shapeMeaning(n,m),...(changes.geometry?.[n.id]||{})};
+   const explicitLayers=n.modifiers.some(v=>['layered','matte','glass','translucent','metallic'].includes(v))||changes.geometry?.[n.id]?.layers!==undefined;
+   if(!explicitLayers){const pref=author?.orders?.find(v=>['layered forms','restrained forms'].includes(v.preferredFeature)&&['layered forms','restrained forms'].includes(v.otherFeature));if(pref){n.meaning.layers=pref.preferredFeature==='layered forms'?3:1;appliedAuthorOrders.push({...pref,visualDomain:'material-layers',conceptId:n.id,selectedDefault:n.meaning.layers,originalObjectiveNotOverridden:true});}}
+   if(n.meaning.fractured)m.unknown.push({source:n.descriptions[0],reason:'Disconnected fragmented silhouettes are not represented by this coherent contour program'});}
+  return m;
+ }
+ // Original glyph synthesis: a continuous radial contour evolves from
+ // structural role and descriptive constraints. It is not a lookup of icons.
+ function vertices(n,profile){
+  const m=n.meaning,geometry=m.geometry,points=geometry==='triangle'?3:geometry==='quadrilateral'||geometry==='diamond'?4:geometry==='faceted'?profile.lobes*2:72,
+   result=[],w=profile.size*Math.min(1,m.aspect),h=profile.size*Math.min(1,1/m.aspect),theta0=geometry==='quadrilateral'?Math.PI/4:-Math.PI/2;
+  for(let i=0;i<points;i++){
+   const a=theta0+TAU*i/points,roleWave=.025*(m.incoming-m.outgoing)*Math.cos(a),
+    pulse=geometry==='invented-contour'?profile.amplitude*Math.cos(profile.lobes*a)+roleWave:geometry==='faceted'?profile.amplitude*(i%2?-.4:1):0,
+    symmetry=m.reflection?0:.04*Math.sin(3*a+profile.phase),r=1+pulse+symmetry;
+   result.push([96+Math.cos(a)*w*.5*r,96+Math.sin(a)*h*.5*r]);
+  }return result;
+ }
+ function trace(ctx,pts){ctx.beginPath();for(let i=0;i<pts.length;i++)i?ctx.lineTo(...pts[i]):ctx.moveTo(...pts[i]);ctx.closePath();}
+ function maskTopology(bytes){const mask=Uint8Array.from({length:P*P},(_,i)=>bytes[i*4+3]>100?1:0),seen=new Uint8Array(mask.length);let positive=0,holes=0,count=0,diff=0,union=0;
+  for(let i=0;i<mask.length;i++){if(mask[i])count++;const x=i%P,y=(i-x)/P,j=y*P+P-1-x;diff+=mask[i]!==mask[j];union+=mask[i]||mask[j];if(seen[i])continue;
+   const lane=[i],v=mask[i];seen[i]=1;let border=false;for(let k=0;k<lane.length;k++){const a=lane[k],x=a%P,y=(a-x)/P;border||=x===0||x===P-1||y===0||y===P-1;for(const b of [x?a-1:-1,x+1<P?a+1:-1,y?a-P:-1,y+1<P?a+P:-1])if(b>=0&&!seen[b]&&mask[b]===v){seen[b]=1;lane.push(b);}}
+   if(v)positive++;else if(!border)holes++;
+  }return{components:positive,holes,areaFraction:count/(P*P),reflectionMismatch:diff/Math.max(1,union),actualRasterTopologyObserved:true};
+ }
+ function glyph(n,global,learned=null){
+  const m=n.meaning,seed=hash(n.label),learnedPigment=learned?.samples?.[seed%learned.samples.length]?.pigments?.[0],rgb=learnedPigment?[1,3,5].map(i=>parseInt(learnedPigment.slice(i,i+2),16)/255):null,hi=rgb?Math.max(...rgb):0,lo=rgb?Math.min(...rgb):0,d=hi-lo,learnedHue=rgb&&d>0?((hi===rgb[0]?(rgb[1]-rgb[2])/d:hi===rgb[1]?(rgb[2]-rgb[0])/d+2:(rgb[0]-rgb[1])/d+4)*60+360)%360:null,baseHue=m.explicitColor?colors[m.explicitColor]:global.toneConstrained?((global.tone==='warm'?25:193)+(seed%5-2)*18):learnedHue??((global.tone==='warm'?25:193)+(seed%5-2)*23),
+   ink=hsl(baseHue,m.material==='matte'?39:66,global.ground==='dark'?58:43),attempts=[];let best=null;
+  for(let i=0;i<9;i++){
+   const profile={size:116+(i%3)*10,lobes:3+(seed+i)%4,amplitude:global.structure==='faceted'?.11+i*.006:.035+i*.009,phase:(seed%360)*Math.PI/180,aperture:.38+(i%3)*.10},
+    scene=document.createElement('canvas');scene.width=scene.height=P;const c=scene.getContext('2d',{willReadFrequently:true}),points=vertices(n,profile);c.fillStyle=ink;trace(c,points);c.fill();
+   if(m.hollow){c.globalCompositeOperation='destination-out';
+    if(m.apertureCount===1){const inner=points.map(([x,y])=>[96+(x-96)*profile.aperture,96+(y-96)*profile.aperture]);trace(c,inner);c.fill();}
+    else{const rx=profile.size*Math.min(1,m.aspect)*.24,ry=profile.size*Math.min(1,1/m.aspect)*.24,scale=Math.min(.18,.50/m.apertureCount)*(.85+i%3*.15);
+     for(let j=0;j<m.apertureCount;j++){const a=j*TAU/m.apertureCount-Math.PI/2,inner=points.map(([x,y])=>[96+rx*Math.cos(a)+(x-96)*scale,96+ry*Math.sin(a)+(y-96)*scale]);trace(c,inner);c.fill();}}
+    c.globalCompositeOperation='source-over';}
+   const measured=maskTopology(c.getImageData(0,0,P,P).data),loss=7*Math.abs(measured.components-1)+6*Math.abs(measured.holes-m.apertureCount)+(m.reflection?measured.reflectionMismatch*.5:0)+Math.abs(.3-measured.areaFraction)*.6,
+    pass=measured.components===1&&measured.holes===m.apertureCount&&measured.areaFraction>.04&&(!m.explicitSymmetry||measured.reflectionMismatch<.16);
+   attempts.push({profile,measured,loss,pass});
+   if(!best||pass&&!best.pass||pass===best.pass&&loss<best.loss)best={scene,points,profile,measured,loss,pass,index:i,ink,baseHue};
+  }
+  if(!best.pass)throw Error(n.label+': no raster-qualified symbolic contour was synthesized.');
+  return{asset:{name:n.id,png:best.scene.toDataURL('image/png').split(',')[1]},program:{id:n.id,label:n.label,meaning:n.meaning,selected:best.index,profile:best.profile,actualTopology:best.measured,attempts,ink:best.ink,baseHue:best.baseHue,
+   contourPoints:best.points,learnedContourOperatorsUsed:false,learnedPaletteBasis:learnedPigment||null,learnedModelDigest:learned?.digest||null,generatedOriginalProgram:true,realWorldLikenessEstablished:false}};
+ }
+ function spatialPlan(m){
+  const idx=id=>m.nodes.findIndex(n=>n.id===id),constraints=[],evidence=[],spatial=new Set(['contain','inside','left','right','above','below','behind','front','overlap','larger','smaller']);
+  const add=(a,b,op,source,origin)=>{const x=idx(a),y=idx(b);if(x<0||y<0||x===y)return;if(!constraints.some(c=>c.x===x&&c.y===y&&c.op===op)){constraints.push({x,y,op,source});evidence.push({x,y,op,origin,source});}};
+  for(const r of m.relations.filter(r=>spatial.has(r.kind))){
+   let a=r.a,b=r.b,op=r.kind;
+   if(op==='contain'){[a,b]=[b,a];op='inside-aperture';}
+   else if(op==='inside')op='inside-aperture';
+   else if(['right','below','front','smaller'].includes(op)){[a,b]=[b,a];op={right:'left',below:'above',front:'behind',smaller:'larger'}[op];}
+   add(a,b,op,r.originalPredicate,'original-spatial-objective');
+  }
+  // Design conventions for functional relations are deliberately separate
+  // from the owner's actual spatial constraints. Keep only cycle-free ranks.
+  for(const a of m.nodes.filter(n=>n.meaning.sizeIntent==='large'))for(const b of m.nodes.filter(n=>n.meaning.sizeIntent==='small'))add(a.id,b.id,'larger','relative size adjective convention','inferred-size-convention');
+  const functional=m.relations.filter(r=>!spatial.has(r.kind)&&!r.conditional),axis=m.p.orientation==='portrait'?'above':'left';
+  const can=(a,b,op)=>{const x=idx(a),y=idx(b),queue=[y],seen=new Set();while(queue.length){const v=queue.pop();if(v===x)return false;if(seen.has(v))continue;seen.add(v);for(const r of constraints)if(r.op===op&&r.x===v)queue.push(r.y);}return true;};
+  for(const r of functional){let a=r.a,b=r.b;if(r.kind==='collect')[a,b]=[b,a];if(r.kind==='adjacent')continue;
+   if(!constraints.some(c=>(c.x===idx(a)&&c.y===idx(b)||c.x===idx(b)&&c.y===idx(a))&&['left','above','inside-aperture','overlap','behind'].includes(c.op))&&can(a,b,axis))add(a,b,axis,'visual flow convention for '+r.id,'inferred-design-convention');
+  }
+  // Give otherwise unconnected concepts a deterministic, explicitly inferred
+  // ordering so the visual composer has a starting spatial structure.
+  if(m.nodes.length>1&&!constraints.length)for(let i=1;i<m.nodes.length;i++)add(m.nodes[i-1].id,m.nodes[i].id,axis,'independent concept ordering','inferred-design-convention');
+  // Explicit adjacency has no direction; the visual route must evaluate the
+  // relation as proximity rather than turning it into an asserted direction.
+  return{constraints,evidence};
+ }
+ function rgb(hex){return[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));}
+ function luminance(c){return rgb(c).map(n=>n/255).map(t=>t<=.04045?t/12.92:Math.pow((t+.055)/1.055,2.4)).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);}
+ function contrast(a,b){const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
+ function decorate(scene,m,programs){
+  const svg=scene.svg,view=svg.viewBox.baseVal,w=view.width,h=view.height,defs=el('defs'),bg=svg.querySelector(':scope > rect')?.getAttribute('fill')||'#172129',marks=scene.report.realRasterObservation,relationProof=[];
+  svg.prepend(defs);
+  // Color and material are synthesized as role-based gradients on the exact
+  // vectorized foreground contours; no added layer may break tested topology.
+  for(const p of programs){const g=svg.querySelector('g[data-subject="'+p.id+'"]');if(!g)continue;
+   g.dataset.concept=p.id;g.setAttribute('aria-label',p.label);g.querySelector('title').textContent=p.label;
+   for(const [j,path]of [...g.querySelectorAll('path')].entries()){
+    const color=path.getAttribute('fill'),grad=el('linearGradient',{id:'paint-'+p.id+'-'+j,x1:'0%',y1:'0%',x2:'100%',y2:'100%'});
+    grad.append(el('stop',{offset:'0%','stop-color':color}),el('stop',{offset:'52%','stop-color':color}),el('stop',{offset:'100%','stop-color':color}));
+    // Maintain contrast using the acquired pigment as the base; a subtle
+    // translucent authored highlight encodes material without changing masks.
+    const cv=document.createElement('canvas').getContext('2d'),safeColor=raw=>{cv.fillStyle=raw;const candidate=cv.fillStyle;return /^#[0-9a-f]{6}$/i.test(candidate)&&/^#[0-9a-f]{6}$/i.test(bg)&&contrast(candidate,bg)>=1.9?candidate:color;};
+    grad.children[0].setAttribute('stop-color',safeColor(hsl(p.baseHue,p.meaning.material==='matte'?36:60,m.p.ground==='dark'?72:54)));
+    grad.children[2].setAttribute('stop-color',safeColor(hsl(p.baseHue,p.meaning.material==='metallic'?38:70,m.p.ground==='dark'?44:31)));
+    defs.append(grad);path.setAttribute('fill','url(#paint-'+p.id+'-'+j+')');
+    if(p.meaning.layers>1){
+     const clip=el('clipPath',{id:'layer-clip-'+p.id+'-'+j,clipPathUnits:'userSpaceOnUse'});clip.append(el('path',{d:path.getAttribute('d'),'clip-rule':'evenodd'}));defs.append(clip);
+     const layer=el('g',{'clip-path':'url(#layer-clip-'+p.id+'-'+j+')','data-material-layers':p.meaning.layers});
+     for(let k=1;k<p.meaning.layers;k++){const sc=1-k*.13,delta=96*(1-sc);layer.append(el('path',{d:path.getAttribute('d'),transform:'translate('+delta+' '+delta+') scale('+sc+')',fill:'none',stroke:safeColor(hsl(p.baseHue,35,m.p.ground==='dark'?83:25)),'stroke-width':1.7,'stroke-opacity':.6}));}g.append(layer);
+    }
+   }
+  }
+  const dark=m.p.ground==='dark',edge=dark?'#b4d7d4':'#345c61',layer=el('g',{'data-conceptual-connections':'true'});
+  const subjects=[...svg.querySelectorAll('g[data-subject]')];svg.insertBefore(layer,subjects[0]||null);
+  const mark=id=>marks[m.nodes.findIndex(n=>n.id===id)];
+  const point=(a,b,at)=>{const dx=b.cx-a.cx,dy=b.cy-a.cy,f=Math.min(Math.abs((dx>0?a.right-a.cx:a.left-a.cx)/(dx||1e-6)),Math.abs((dy>0?a.bottom-a.cy:a.top-a.cy)/(dy||1e-6)));return{x:(a.cx+dx*Math.max(0,Math.min(1,f))*at)*w,y:(a.cy+dy*Math.max(0,Math.min(1,f))*at)*h};};
+  const functional=new Set(['flow','collect','transform','connect','support','split','adjacent']);
+  for(const r of m.relations.filter(r=>functional.has(r.kind))){
+   const a=mark(r.a),b=mark(r.b);if(!a||!b)continue;const proximity=Math.hypot(a.cx-b.cx,a.cy-b.cy);
+   if(r.kind==='adjacent'){relationProof.push({id:r.id,kind:r.kind,normalizedCenterDistance:proximity,established:proximity<=.52,measurement:'measured raster subject centers'});continue;}
+   const rev=r.kind==='collect',from=rev?b:a,to=rev?a:b,start=point(from,to,.98),end=point(to,from,.98),dx=end.x-start.x,dy=end.y-start.y,l=Math.hypot(dx,dy)||1;
+   let best=null;for(const bend of [0,.12,-.12,.24,-.24]){
+    const p={x:start.x+dx*.5-dy*bend,y:start.y+dy*.5+dx*bend};let hit=0;
+    for(let i=1;i<20;i++){const t=i/20,x=((1-t)**2*start.x+2*t*(1-t)*p.x+t*t*end.x)/w,y=((1-t)**2*start.y+2*t*(1-t)*p.y+t*t*end.y)/h;
+     for(const other of m.nodes.filter(v=>v.id!==r.a&&v.id!==r.b)){const o=mark(other.id);if(x>o.left&&x<o.right&&y>o.top&&y<o.bottom)hit++;}
+    }const loss=hit*100+Math.abs(bend);if(!best||loss<best.loss)best={p,hit,loss};
+   }
+   const g=el('g',{'data-conceptual-relation':r.id});g.append(el('title',{},r.originalPredicate+(r.conditional?' · conditional reviewed source':'')));
+   const path=el('path',{d:'M '+start.x+' '+start.y+' Q '+best.p.x+' '+best.p.y+' '+end.x+' '+end.y,fill:'none',stroke:edge,'stroke-width':Math.max(1.7,w*.004),'stroke-linecap':'round','stroke-dasharray':r.conditional?'5 4':r.kind==='transform'?'2 4':'none'});g.append(path);
+   if(['flow','collect','transform','split'].includes(r.kind)){const vx=end.x-best.p.x,vy=end.y-best.p.y,d=Math.hypot(vx,vy)||1,ux=vx/d,uy=vy/d,k=Math.max(6,w*.012);
+    g.append(el('path',{d:'M '+(end.x-k*ux+k*.55*uy)+' '+(end.y-k*uy-k*.55*ux)+' L '+end.x+' '+end.y+' L '+(end.x-k*ux-k*.55*uy)+' '+(end.y-k*uy+k*.55*ux),stroke:edge,fill:'none','stroke-width':Math.max(1.5,w*.003)}));}
+   layer.append(g);relationProof.push({id:r.id,kind:r.kind,conditional:r.conditional,computedConnectorBoundingBoxInterferenceSamples:best.hit,visibleConnectorAuthored:true,established:best.hit===0,worldRelationshipEstablished:false});
+  }
+  const labelPlacementProof=[];
+  if(m.p.labels){const labels=el('g',{'data-concept-labels':'true'});svg.append(labels);const used=[],size=Math.max(12,w*.019);
+   for(const n of m.nodes){const o=mark(n.id),t=el('text',{'text-anchor':'middle','font-size':size,'font-weight':600,'font-family':'sans-serif',fill:dark?'#e1efec':'#174449','data-concept-label':n.id},n.label);labels.append(t);let best=null;
+    for(const [x,y,anchor]of [[o.cx*w,o.bottom*h+size*1.25,'middle'],[o.cx*w,o.top*h-size*.45,'middle'],[o.right*w+size*.5,o.cy*h,'start'],[o.left*w-size*.5,o.cy*h,'end']]){
+     t.setAttribute('x',x);t.setAttribute('y',y);t.setAttribute('text-anchor',anchor);const b=t.getBBox();let hits=0;
+     for(const a of used)if(Math.min(a.x+a.width,b.x+b.width)>Math.max(a.x,b.x)&&Math.min(a.y+a.height,b.y+b.height)>Math.max(a.y,b.y))hits++;
+     for(const a of marks)if(Math.min(a.right*w,b.x+b.width)>Math.max(a.left*w,b.x)&&Math.min(a.bottom*h,b.y+b.height)>Math.max(a.top*h,b.y))hits++;
+     const clipped=b.x<0||b.y<0||b.x+b.width>w||b.y+b.height>h,loss=(clipped?100:0)+hits*10;if(!best||loss<best.loss)best={x,y,anchor,b,hits,clipped,loss};
+    }t.setAttribute('x',best.x);t.setAttribute('y',best.y);t.setAttribute('text-anchor',best.anchor);used.push(best.b);labelPlacementProof.push({id:n.id,subjectOrLabelIntersections:best.hits,clipped:best.clipped});
+   }}
+  let reservedRegionEvidence=null;if(m.p.reserve){
+   const wrapper=el('g',{'data-reserved-space-composition':'true'}),scale=.69,dx=m.p.reserve==='left'?w*.29:m.p.reserve==='right'?w*.02:w*.155,dy=m.p.reserve==='top'?h*.29:m.p.reserve==='bottom'?h*.02:h*.155;
+   wrapper.setAttribute('transform','translate('+dx+' '+dy+') scale('+scale+')');
+   for(const g of [...svg.querySelectorAll(':scope > g')])wrapper.append(g);svg.append(wrapper);
+   const b=wrapper.getBoundingClientRect(),v=svg.getBoundingClientRect(),margin=m.p.reserve==='left'?(b.left-v.left)/v.width:m.p.reserve==='right'?(v.right-b.right)/v.width:m.p.reserve==='top'?(b.top-v.top)/v.height:(v.bottom-b.bottom)/v.height;
+   reservedRegionEvidence={side:m.p.reserve,actualGeometryReservationFraction:margin,uniformTransformPreservesRelativeGeometry:true,established:margin>=.23};
+  }
+  svg.querySelector('title').textContent=m.title;svg.querySelector('desc').textContent='Original symbolic visual composition. '+m.brief+' · '+m.source;
+  return{relationProof,background:bg,labelPlacementProof,reservedRegionEvidence};
+ }
+ async function compose(input,stage,{width,changes={},prior=null,learnedVocabulary=null,sourceFilesObservedThisOpen=false}){
+  const m=model(input,changes);if(m.unknown.length)throw Error('Unresolved conceptual objective: '+m.unknown.map(v=>v.reason+' ('+v.source.text+')').join(' · '));
+  const requiresLearned=input.source.kind==='learned-conceptual-illustration'||input.source.kind==='reviewed-learned-conceptual-illustration';
+  if(requiresLearned&&!learnedVocabulary)throw Error('Select original visual forms or a previously induced data-only contour model.');
+  const constructed=m.nodes.map(n=>{
+   const canInventFromLearned=learnedVocabulary&&['invented-contour','faceted'].includes(n.meaning.geometry);
+   if(canInventFromLearned){const result=CVLearnedGeometry.synthesize(n,m.p,learnedVocabulary,m.authorEvidence,n.meaning.explicitColor?colors[n.meaning.explicitColor]:null);if(result)return result;}
+   const fallback=glyph(n,m.p,learnedVocabulary);if(learnedVocabulary)fallback.program.learnedOperatorFallbackReason=canInventFromLearned?'No novel qualified silhouette satisfied all original geometry constraints':'Explicit primitive geometry retained; acquired palette used where applicable';return fallback;
+  }),learnedCount=constructed.filter(v=>v.program.learnedContourOperatorsUsed).length,plan=spatialPlan(m),data={brief:m.brief+' '+m.p.ground+' '+m.p.orientation,source:{title:m.title,kind:'source-illustration',assets:constructed.map(v=>v.asset)}};
+  // The shared aperture/mask solver validates real transformed raster
+  // contours from invented glyph programs, not nominal object rectangles.
+  const scene=await CVAssembly.compose(data,stage,{width,revision:{constraints:plan.constraints,locked:[],affected:m.nodes.map((_,i)=>i),removed:[],added:plan.constraints,survivors:[],original:'derived conceptual composition'}});
+  const decoration=decorate(scene,m,constructed.map(v=>v.program)),labelBoxes=[];let clipped=0,overlap=0;
+  for(const t of scene.svg.querySelectorAll('[data-concept-label]')){const b=t.getBBox();if(b.x<0||b.y<0||b.x+b.width>scene.svg.viewBox.baseVal.width||b.y+b.height>scene.svg.viewBox.baseVal.height)clipped++;for(const a of labelBoxes)if(Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)>.7&&Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>.7)overlap++;labelBoxes.push(b);}
+  const report={kind:'invented-conceptual-visual-language',originalObjective:input.brief,originalConceptProse:input.source.prose,
+   conceptBindings:m.nodes.map(n=>({id:n.id,label:n.label,descriptionSpans:n.descriptions,meaning:n.meaning,referenceAnchorIds:n.referenceAnchors.map(a=>a.id),referenceAmbiguity:n.referenceAmbiguity||[]})),
+   originalRelations:m.relations,derivedSpatialPlan:plan.evidence,generatedGeometryPrograms:constructed.map(v=>v.program),originalStyleObjective:m.p,
+   actualRasterSceneEvidence:scene.report,decorativeRelationEvidence:decoration.relationProof,actualLabelPlacement:decoration.labelPlacementProof,reservedRegionEvidence:decoration.reservedRegionEvidence,actualLabelBounds:{checked:labelBoxes.length,clipped,overlap},
+   sourceReferenceRoots:m.referenceRoots,sourceReferenceOpenQuestions:m.sourceReferenceOpenQuestions,authorPreferenceEvidence:m.authorEvidence,appliedAuthorPreferenceDefaults:m.appliedAuthorOrders,learnedVisualOperatorEvidence:learnedVocabulary?{modelDigest:learnedVocabulary.digest,sourceFilesObservedThisOpen,sourceReferencePins:learnedVocabulary.samples.map(a=>a.originalPngSha256),operatorSynthesizedConceptCount:learnedCount,originalFilesReopenedDuringRevision:false,sourceObservationAuthorshipReestablished:sourceFilesObservedThisOpen}:null,objectiveInterpretationEstablished:true,
+   passMeasuredConstraints:(!requiresLearned||learnedCount>0)&&scene.report.passMeasuredConstraints&&!clipped&&!overlap&&decoration.relationProof.every(v=>v.established)&&decoration.labelPlacementProof.every(v=>!v.clipped&&!v.subjectOrLabelIntersections)&&(!decoration.reservedRegionEvidence||decoration.reservedRegionEvidence.established),
+   originalSymbolicGeometryInvented:true,figurativeIdentityEstablished:false,sourceWorldTruthEstablished:false,professionalQualityEstablished:false,externalModelUsed:false,externalEffectsAuthorized:false,editablePrograms:true};
+  return{svg:scene.svg,model:m,report};
+ }
+ return{model,spatialPlan,compose};
+})();

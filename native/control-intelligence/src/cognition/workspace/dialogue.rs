@@ -1179,6 +1179,10 @@ pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
 }
 
 mod topic_synthesis;
+mod long_form_synthesis;
+pub(super) fn long_form_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{long_form_synthesis::begin(s,grant,cancel)}
+pub(super) fn long_form_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{long_form_synthesis::finish(s,grant,cancel)}
+pub(super) fn long_form_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool){if let Err(detail)=long_form_synthesis::observe(s,budget,cancel){if s.answers.is_object(){s.answers["longFormReassessmentError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 pub(super) fn topic_first(s:&mut Interaction)->Result<bool,String>{topic_synthesis::begin(s)}
 pub(super) fn topic_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{topic_synthesis::finish(s,grant,cancel)}
 
@@ -1206,7 +1210,7 @@ pub(super) fn pattern_first(s:&mut Interaction)->Result<bool,String>{pattern_dis
 pub(super) fn pattern_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{pattern_discovery::finish(s,grant,cancel)}
 
 mod discourse_dependencies;
-pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots.extend(goal_deliberation::roots(s));roots.extend(cross_context_correction::roots(s));roots.extend(task_continuity::roots(s));roots}
+pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots.extend(goal_deliberation::roots(s));roots.extend(cross_context_correction::roots(s));roots.extend(task_continuity::roots(s));roots.extend(author_adaptation::roots(s));roots.extend(long_form_synthesis::roots(s));roots}
 
 mod pattern_feedback;
 pub(super) fn pattern_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){
@@ -1260,13 +1264,17 @@ pub(super) fn judgment_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool
 
 /// Preserve independent acquired reasoning records across unrelated source
 /// deletion, while removing dependent definitions/investigations/feedback.
-pub(super) fn learned_reasoning_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut out=json!({});let concepts=concept_induction::retained_after_retraction(s,removed);if concepts.is_object(){out["nativeConceptHypotheses"]=concepts;}let evidence=evidence_dialogue::retained_after_retraction(s,removed);if evidence.is_object(){out["activeSourceInvestigation"]=evidence;}out["sourceSemanticTaskContinuity"]=task_continuity::surviving(s,removed);let mapping=role_equivalence_learning::retained_after_retraction(s,removed);if mapping.is_object(){out["roleEquivalenceLearning"]=mapping;}let deliberation=goal_deliberation::retained_after_retraction(s,removed);if let Some(fields)=deliberation.as_object(){for(k,v)in fields{out[k]=v.clone();}}out}
+pub(super) fn learned_reasoning_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut out=json!({});let concepts=concept_induction::retained_after_retraction(s,removed);if concepts.is_object(){out["nativeConceptHypotheses"]=concepts;}let evidence=evidence_dialogue::retained_after_retraction(s,removed);if evidence.is_object(){out["activeSourceInvestigation"]=evidence;}out["sourceSemanticTaskContinuity"]=task_continuity::surviving(s,removed);out["sourceLongFormSyntheses"]=long_form_synthesis::surviving(s,removed);let author=author_adaptation::surviving(s,removed);if let Some(fields)=author.as_object(){for(k,v)in fields{out[k]=v.clone();}}let mapping=role_equivalence_learning::retained_after_retraction(s,removed);if mapping.is_object(){out["roleEquivalenceLearning"]=mapping;}let deliberation=goal_deliberation::retained_after_retraction(s,removed);if let Some(fields)=deliberation.as_object(){for(k,v)in fields{out[k]=v.clone();}}out}
 
 mod narrative_dialogue;
 pub(super) fn narrative_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{narrative_dialogue::begin(s,grant,cancel)}
 
 mod goal_deliberation;
 mod task_continuity;
+mod author_adaptation;
+pub(super) fn author_visual_nominal_orders(s:&Interaction,features:&[String])->Value{author_adaptation::nominal_orders(s,features)}
+pub(super) fn author_adaptation_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{author_adaptation::begin(s,grant,cancel)}
+pub(super) fn author_adaptation_observe(s:&mut Interaction){if let Err(detail)=author_adaptation::observe_product(s).and_then(|_|author_adaptation::attach_task_context(s)){if s.answers.is_object(){s.answers["authorDecisionObservationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 pub(super) fn task_continuity_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=task_continuity::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["semanticTaskContinuityError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 mod cross_context_correction;
 pub(super) fn cross_context_correction_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{cross_context_correction::begin(s,grant,cancel)}

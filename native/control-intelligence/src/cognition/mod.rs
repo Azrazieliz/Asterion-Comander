@@ -40,6 +40,9 @@ use std::sync::atomic::AtomicBool;
 
 pub(crate) mod integration;
 pub(crate) mod binary_compatibility;
+mod source_visual_objective;
+mod binary_flow;
+mod binary_objective;
 mod integration_report;
 mod contract_source;
 mod contract_evidence_document;
@@ -61,6 +64,8 @@ mod native_skill_observation;
 mod hybrid_workflow;
 mod goal_workflow_discovery;
 mod goal_workflow_adapter;
+mod goal_competence_acquisition;
+mod goal_source_discovery;
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;
     if op=="cognition.inspect"{
@@ -75,6 +80,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if matches!(op,"cognition.reverse.inspect"|"cognition.reverse.compare"){return binary_compatibility::execute(request,cancel);}
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
     if op=="cognition.vision.original_scene_motion"{return control_perception_core::original_scene_motion::run(request,cancel);}
+    if op=="cognition.vision.resolve_source_objective"{return source_visual_objective::resolve(request,cancel);}
     if op=="cognition.vision.autonomous_scene_events"{return control_perception_core::autonomous_scene_events::run(request,cancel);}
     if op=="cognition.vision.autonomous_scene_continuity"{return control_perception_core::scene_continuity::run(request,cancel);}
     if op=="cognition.vision.original_motion_boundary_proposals"{return control_perception_core::original_scene_motion::discover_motion_boundary_regions(request,cancel);}
@@ -86,9 +92,12 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.open_concept_revise"{return control_perception_core::open_visual_concepts::revise(request,cancel);}
     if op=="cognition.vision.open_concept_rank"{return control_perception_core::open_visual_concepts::rank(request,cancel);}
     if op=="cognition.vision.open_concept_assess"{return control_perception_core::open_visual_concepts::assess(request,cancel);}
+    if op=="cognition.vision.encode_visual_source_memory"{return control_perception_core::visual_source_memory::encode_source(request,cancel);}
+    if op=="cognition.vision.relate_visual_source_memories"{return control_perception_core::visual_source_memory::relate_sources(request,cancel);}
     if op=="cognition.vision.document_viewport"{return control_perception_core::document_viewport::run(request,cancel);}
     if op=="cognition.vision.document_layout"{return control_perception_core::document_layout::analyze(request,cancel);}
     if op=="cognition.vision.document_diagram_topology"{return control_perception_core::document_diagram::analyze(request,cancel);}
+    if op=="cognition.vision.document_visual_panels"{return control_perception_core::document_visual_panels::analyze(request,cancel);}
     if op=="cognition.vision.objective_relevance"{return vision::objective_relevance(request,cancel);}
     if op=="cognition.vision.narrative_rank"{return vision_narrative::execute_cancelable(request,cancel);}
     if op=="cognition.vision.source_analogues"{return vision_narrative::analogue_query(request,cancel);}

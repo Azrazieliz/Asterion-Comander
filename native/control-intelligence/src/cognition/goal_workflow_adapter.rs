@@ -62,7 +62,8 @@ pub(super) fn discover(q:&Value,c:&AtomicBool,allow_local_compile:bool)->R<Value
         // Exact typed output-role witnesses still allow a reviewable proposal.
         Err(_)=>Value::Null,
     };
-    let draft=discovery::synthesize(&input,&caps,c)?;
+    let mut draft=discovery::synthesize(&input,&caps,c)?;
+    super::goal_source_discovery::attach(&input,&mut draft,c)?;
     let graph=materialize(&draft,&skills)?;
     let ready=draft["state"]=="review-source-derived-workflow";
     let reviewed=q["reviewedDraftDigest"].as_str()==draft["digest"].as_str();

@@ -120,4 +120,67 @@ final class ControlGoalWorkflowSynthesis {
         return result.put("sourceDependencies",selected.sourceDependencies).put("hostEvidenceTaskDependencies",selected.evidenceDependencies)
             .put("hostSelectedOriginalSourcesRevalidated",true).put("executionAuthorized",false);
     }
+    /** Acquire one genuinely missing typed role from separate exact labeled
+     * source sets. Every quantum reconfirms original documents/Work and the
+     * current retained operator corpus. A returned skill is a candidate until
+     * an explicitly authorized registry/retention path admits it. */
+    static JSONObject acquireCompetence(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            String project,String conversation,JSONObject goalDraft,JSONObject selectedGap,JSONArray selectedSources,
+            JSONArray fitSourceIds,JSONArray evaluationSourceIds,String scopeDigest,String mappingDigest,JSONObject checkpoint,
+            ControlNativeCognition.Kernel call)throws Exception{
+        if(project.isBlank()||conversation.isBlank())throw new SecurityException("Exact acquisition project conversation required.");
+        JSONObject context=cognition.reviewedContext(project,conversation);
+        JSONObject discourse=context==null?null:context.optJSONObject("discourse");
+        JSONObject skills=discourse==null?null:discourse.optJSONObject("nativeComputationSkillCatalog");
+        if(skills==null)skills=new JSONObject();
+        Selected selected=select(app,ts,store,project,conversation,selectedSources,call,true);
+        JSONObject q=new JSONObject().put("operation","cognition.integration.hybrid_workflow.acquire_competence")
+            .put("goalDraft",goalDraft).put("skills",skills).put("sourceObservations",selected.observations)
+            .put("fitSourceIds",fitSourceIds).put("evaluationSourceIds",evaluationSourceIds)
+            .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
+        if(selectedGap!=null)q.put("selectedGap",selectedGap);
+        if(scopeDigest!=null&&!scopeDigest.isBlank()){
+            if(mappingDigest==null||!scopeDigest.matches("[0-9a-f]{64}")||!mappingDigest.matches("[0-9a-f]{64}"))
+                throw new SecurityException("Exact original source-role mapping review required.");
+            q.put("scopeDigest",scopeDigest).put("selectedMappingDigest",mappingDigest);
+        }
+        if(checkpoint!=null)q.put("checkpoint",checkpoint);
+        JSONObject result=call.call(q);
+        Selected current=select(app,ts,store,project,conversation,selectedSources,call,false);
+        JSONObject now=cognition.reviewedContext(project,conversation);
+        JSONObject next=now==null?null:now.optJSONObject("discourse");
+        JSONObject currentSkills=next==null?null:next.optJSONObject("nativeComputationSkillCatalog");
+        if(currentSkills==null)currentSkills=new JSONObject();
+        if(!pin(skills).equals(pin(currentSkills))||!selected.observations.toString().equals(current.observations.toString())
+            ||!selected.scopes.toString().equals(current.scopes.toString())||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))
+            ||!Boolean.FALSE.equals(result.opt("activationAuthorized")))
+            throw new SecurityException("Original acquisition source or retained operator corpus changed.");
+        return result.put("sourceDependencies",selected.sourceDependencies).put("hostEvidenceTaskDependencies",selected.evidenceDependencies)
+            .put("hostSelectedOriginalSourcesRevalidated",true).put("executionAuthorized",false);
+    }
+
+    /** Resolve an actually discovered symbolic service graph from current
+     * source bytes and explicitly public arguments; return the first exact
+     * concrete GET for the existing per-read approval path. No fetch here. */
+    static JSONObject prepareDiscoveredRead(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,String project,String conversation,
+            JSONObject goalDraft,String candidateDigest,JSONObject selectedDocument,JSONObject publicInputs,ControlNativeCognition.Kernel call)throws Exception{
+        JSONArray refs=new JSONArray().put(new JSONObject().put("kind","document").put("source",selectedDocument));
+        Selected selected=select(app,ts,store,project,conversation,refs,call,false);
+        if(selected.observations.length()!=1)throw new SecurityException("Select the entire exact original service definition.");
+        JSONObject source=selected.observations.getJSONObject(0);
+        JSONObject reviewed=call.call(new JSONObject().put("operation","cognition.integration.hybrid_workflow.review_discovered_read")
+            .put("goalDraft",goalDraft).put("candidateDigest",candidateDigest).put("originalSource",source)
+            .put("publicInputs",publicInputs).put("publicInputsDeclared",true));
+        if(!"review-discovered-original-service-definition".equals(reviewed.optString("state"))
+            ||!source.getString("sourceId").equals(reviewed.optString("sourceId"))
+            ||!Boolean.TRUE.equals(reviewed.opt("requiresSeparateConcreteReadApproval"))
+            ||!Boolean.FALSE.equals(reviewed.opt("actualNetworkReadAuthorized"))
+            ||!Boolean.FALSE.equals(reviewed.opt("externalEffectsAuthorized")))
+            throw new SecurityException("No exact current discovered original service graph.");
+        JSONObject purpose=ControlContractWork.original(store,project,source.getString("sourceId"),source.getString("sourceSha256"),
+            reviewed.getString("objective"),publicInputs,true);
+        return ControlContractWork.next(app,ts,store,purpose,reviewed.getJSONObject("definition"),new JSONArray(),
+            ControlIntegrationServices.pairedScope(app),call);
+    }
+
 }

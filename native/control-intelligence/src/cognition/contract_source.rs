@@ -35,6 +35,7 @@ const MAX_GRAPH_EDGES: usize = 24;
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 enum Binding {
     PublicInput(String),
+    MissingPublicInput(String),
     Response { operation: usize, pointer: String },
 }
 struct Planner<'a> {
@@ -45,7 +46,7 @@ struct Planner<'a> {
     bindings: Vec<Vec<Option<Binding>>>,
 }
 impl<'a> Planner<'a> {
-    fn new(input: &'a Inputs, ops: &'a [Get], c: &AtomicBool) -> R<Self> {
+    fn new(input: &'a Inputs, ops: &'a [Get], allow_missing_public_inputs:bool, c: &AtomicBool) -> R<Self> {
         let mut bindings = Vec::new();
         for (next_ix, next) in ops.iter().enumerate() {
             if c.load(Ordering::Acquire) { return Err("E_CANCELLED: contract dependency planning".into()); }
@@ -69,6 +70,7 @@ impl<'a> Planner<'a> {
                 let selected = match (candidates.len(), input.data.get(&p.key)) {
                     (0, Some(v)) if scalar(v, &p.typ) => Some(Binding::PublicInput(p.key.clone())),
                     (1, None) => candidates.into_iter().next(),
+                    (0, None) if allow_missing_public_inputs => Some(Binding::MissingPublicInput(p.key.clone())),
                     _ => None,
                 };
                 ports.push(selected);
@@ -86,7 +88,7 @@ impl<'a> Planner<'a> {
         }
         for b in &self.bindings[ix] {
             match b {
-                Some(Binding::PublicInput(_)) => {}
+                Some(Binding::PublicInput(_)|Binding::MissingPublicInput(_)) => {}
                 Some(Binding::Response { operation, .. }) => {
                     *edge_count += 1;
                     if *edge_count > MAX_GRAPH_EDGES || !self.visit(*operation, active, order, edge_count, c)? { return Ok(false); }
@@ -116,6 +118,9 @@ impl<'a> Planner<'a> {
                         used_inputs.insert(k.clone());
                         json!({"source":"publicInput","key":k,"type":p.typ})
                     }
+                    Some(Binding::MissingPublicInput(k)) => {
+                        json!({"source":"requiredOwnerPublicInput","key":k,"type":p.typ})
+                    }
                     Some(Binding::Response { operation, pointer }) => {
                         let source_position = positions.get(operation).ok_or("E_INTEGRITY: dependency order")?;
                         json!({"source":"response","step":source_position,"pointer":pointer,"type":p.typ})
@@ -132,7 +137,7 @@ impl<'a> Planner<'a> {
     }
 }
 fn choices(x: &Inputs, ops: &[Get], c: &AtomicBool) -> R<Vec<Value>> {
-    let planner = Planner::new(x, ops, c)?;
+    let planner = Planner::new(x, ops, false, c)?;
     let terms = tokens(&x.objective);
     let mut out = Vec::new();
     for (ix, g) in ops.iter().enumerate() {
@@ -189,6 +194,46 @@ fn choices(x: &Inputs, ops: &[Get], c: &AtomicBool) -> R<Vec<Value>> {
     }
     out.sort_by(|a,b| b.0.cmp(&a.0).then_with(|| a.1["definitionDigest"].as_str().cmp(&b.1["definitionDigest"].as_str())));
     Ok(out.into_iter().take(16).map(|p| p.1).collect())
+}
+/// Discover actual read graphs for a missing goal role without inventing
+/// public arguments or granting a read. Symbolic plans are descriptive only;
+/// the existing concrete planner must be rerun after owner supplies the exact
+/// required public inputs, and every URI still has its own approval.
+pub(super) fn symbolic_requirements(q:&Value,c:&AtomicBool)->R<Value>{
+    let x=inputs(q)?;
+    let ops=operations(&x)?;
+    let planner=Planner::new(&x,&ops,true,c)?;
+    let goal_tokens=tokens(&x.objective);
+    let mut ranked=Vec::new();
+    for (ix,op) in ops.iter().enumerate(){
+        let relevant:Vec<_>=op.fields.iter().filter_map(|f|{
+            let ft=tokens(&format!("{} {}",f.name,f.hint));
+            let hit=ft.intersection(&goal_tokens).count();(hit>0).then_some((f,hit))
+        }).collect();
+        if relevant.is_empty(){continue;}
+        let Some((steps,_))=planner.steps_for(&[ix],c)? else{continue};
+        let mut missing=BTreeMap::new();
+        let mut conflict=false;
+        for s in &steps{
+            for p in s["parameters"].as_object().into_iter().flatten().map(|(_,v)|v){
+                if p["source"]!="requiredOwnerPublicInput"{continue;}
+                let key=st(p,"key")?;
+                if missing.insert(key,p["type"].clone()).is_some_and(|prior|prior!=p["type"]){conflict=true;break;}
+            }
+        }
+        if conflict{continue;}
+        for (f,hit) in relevant{
+            let mut view=json!({"schema":"asterion.control.symbolic-original-get-requirements/1",
+                "steps":steps,"output":{"fieldName":f.name,"pointer":f.path,"type":f.typ},
+                "requiredOwnerPublicInputs":missing,"sourceContractSha256":hash(&x.d.to_string()),"origin":x.origin,
+                "concreteReadDefinition":false,"actualNetworkReadAuthorized":false,"externalEffectsAuthorized":false});
+            view["requirementsDigest"]=json!(hash(&view.to_string()));
+            ranked.push((hit*10,steps.len()+missing.len(),view));
+        }
+    }
+    ranked.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1.cmp(&b.1)));
+    Ok(json!({"state":"review-symbolic-original-read-requirements","choices":ranked.into_iter().take(16).map(|p|p.2).collect::<Vec<_>>(),
+        "externalEffectsAuthorized":false,"actualNetworkReadAuthorized":false}))
 }
 fn enc(v:&Value)->R<String>{let s=match v{Value::String(s)=>s.clone(),Value::Number(n)=>n.to_string(),Value::Bool(b)=>b.to_string(),_=>return Err("E_TYPE: public argument".into())};if s=="."||s==".."||s.contains(['\\','/'])||s.contains('%'){return Err("E_SCOPE: unambiguous single public argument required".into())}let mut x=String::new();for b in s.bytes(){if b.is_ascii_alphanumeric()||b"-._~".contains(&b){x.push(b as char)}else{x.push_str(&format!("%{b:02X}"))}}Ok(x)}
 fn concrete(x:&Inputs,g:&Get,step:&Value,previous:&[Value])->R<Value>{let mut path=g.path.clone();let mut query=Vec::new();let mut exact=BTreeMap::new();for p in &g.ports{let b=&step["parameters"][&p.key];let v=if b["source"]=="publicInput"{x.data.get(&p.key)}else{b["step"].as_u64().and_then(|i|previous.get(i as usize)).and_then(|o|b["pointer"].as_str().and_then(|ptr|o.pointer(ptr)))}.filter(|v|scalar(v,&p.typ)).ok_or("E_EVIDENCE: selected response did not supply the typed next argument")?;let u=enc(v)?;if p.loc=="path"{path=path.replace(&format!("{{{}}}",p.key),&u)}else{query.push(format!("{}={}",p.key,u))}exact.insert(&p.key,v);}let mut url=format!("{}{path}",x.base);if !query.is_empty(){url.push('?');url.push_str(&query.join("&"));}if url.len()>2048{return Err("E_RESOURCE: concrete GET too long".into())}Ok(json!({"method":"GET","url":url,"same_origin":x.origin,"request_digest":hash(&format!("GET\n{}\n{}",x.origin,url)),"disclosedArguments":exact,"operationId":g.id,"requiresSeparateOwnerApproval":true,"robotsPolicyReadAtSameOrigin":true,"credentialsSent":false,"redirectsFollowed":false,"externalEffectsAuthorized":false}))}

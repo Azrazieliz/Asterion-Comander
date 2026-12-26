@@ -25,7 +25,7 @@ fn artifact(q:&Value)->Result<Vec<u8>,String>{
 fn section_view(s:&Section)->Value{json!({"name":s.name,"virtualAddress":s.address,"sourceOffset":s.offset,"fileBytes":s.size,"kind":s.kind,"flags":s.flags})}
 fn sign_extend(v:u32,bits:u32)->i64{((v as i64)<<(64-bits))>>(64-bits)}
 fn aarch64_control(b:&[u8],sections:&[Section],symbols:&[Value],le:bool,c:&AtomicBool)->Result<Value,String>{
- let mut functions=vec![];let mut total=0usize;
+ let mut functions=vec![];let mut total=0usize;let mut flow_budget=32768usize;let symbol_index=super::binary_flow::symbol_index(symbols);
  for sym in symbols.iter().filter(|x|x["symbolType"]==2).take(4096){
   check(c)?;let index=us(sym["sectionIndex"].as_u64().unwrap_or(u64::MAX))?;let Some(section)=sections.get(index)else{continue;};
   let addr=sym["virtualAddress"].as_u64().unwrap_or(0);let n=us(sym["declaredBytes"].as_u64().unwrap_or(0))?;
@@ -48,7 +48,9 @@ fn aarch64_control(b:&[u8],sections:&[Section],symbols:&[Value],le:bool,c:&Atomi
     if let Some(kind)=kind{if kind=="indirect-call"&&j+4<n{leaders.insert(pc+4);}if edges.len()<MAX_NAMES{edges.push(json!({"sourceAddress":pc,"sourceOffset":start+j,"instructionWord":w,"kind":kind,"directTargetAddress":null,"register":(w>>5)&31,"dynamicTargetEstablished":false}));}}
    }
   }
-  functions.push(json!({"symbol":sym["name"],"originalFunctionAddress":addr,"sourceOffset":start,"declaredBytes":n,"candidateBasicBlockStarts":leaders,"observedControlTransferInstructions":edges,"allDeclaredInstructionWordsVisited":true,"dataInExecutableSectionRuledOut":false}));
+  let words=span(b,start,n)?.chunks_exact(4).map(|x|if le{u32::from_le_bytes(x.try_into().unwrap())}else{u32::from_be_bytes(x.try_into().unwrap())}).collect::<Vec<_>>();
+  let structural_flow=super::binary_flow::function(&words,addr,start,&symbol_index,&mut flow_budget,c)?;
+  functions.push(json!({"symbol":sym["name"],"originalFunctionAddress":addr,"sourceOffset":start,"declaredBytes":n,"candidateBasicBlockStarts":leaders,"observedControlTransferInstructions":edges,"allDeclaredInstructionWordsVisited":true,"dataInExecutableSectionRuledOut":false,"sourceStructuralFlow":structural_flow}));
  }
  Ok(json!({"architecture":"AArch64","actualFunctionSymbolRangesAnalyzed":functions.len(),"actualFixedWidthInstructionWordsVisited":total,"functionControlFlow":functions,"dynamicTargetsResolved":false,"decompiledSemanticsEstablished":false}))
 }
@@ -156,7 +158,7 @@ fn dex(b:&[u8],c:&AtomicBool)->Result<Value,String>{
    let mut at=0;let mut complete=true;while at<n{check(c)?;let Some(w)=dex_width(&ins,at)else{complete=false;break;};if w==0||at.checked_add(w).is_none_or(|v|v>n){complete=false;break;}
     let op=ins[at]as u8;if matches!(op,0x6e..=0x72|0x74..=0x78|0xfa|0xfb)&&calls.len()<MAX_NAMES{let target=ins[at+1]as usize;if target<mn{calls.push(json!({"callerMethod":mid,"referencedMethod":target,"opcode":op,"sourceOffset":off+16+at*2,"edgeKind":"observed-static-invoke-reference-not-resolved-dispatch"}));}}at+=w;
    }
-   if code.len()<MAX_NAMES{code.push(json!({"methodIndex":mid,"flags":flags,"codeSourceOffset":off,"declaredCodeUnits":n,"registerCount":r(off,2)?,"instructionBoundaryCoverageComplete":complete}));}
+   if code.len()<MAX_NAMES{code.push(json!({"methodIndex":mid,"flags":flags,"codeSourceOffset":off,"declaredCodeUnits":n,"originalInstructionBytesSha256":pin(span(b,off+16,mul(n,2)?)?),"registerCount":r(off,2)?,"instructionBoundaryCoverageComplete":complete}));}
   }}
  }
  Ok(json!({"format":"DEX","version":String::from_utf8_lossy(&b[4..7]),"classCount":cn,"methodReferenceCount":mn,"classes":classes,"reportedMethodReferenceCount":methods.len(),"methods":methods,"definedCodeItems":code,"staticInvokeReferences":calls,"dynamicDispatchResolved":false,"semanticBehaviorEstablished":false}))
@@ -220,24 +222,45 @@ fn archive(b:&[u8],c:&AtomicBool)->Result<Value,String>{
 }
 fn compare(a:&Value,b:&Value)->Value{
  fn names(v:&Value,key:&str)->BTreeSet<String>{v[key].as_array().into_iter().flatten().filter_map(|x|x.as_str().or_else(||x["name"].as_str())).map(str::to_owned).collect()}
+ fn signatures(v:&Value)->BTreeMap<String,BTreeSet<String>>{
+  let mut out=BTreeMap::<String,BTreeSet<String>>::new();
+  for f in v["sourceBoundControlTransferDecode"]["functionControlFlow"].as_array().into_iter().flatten(){
+   if let(Some(name),Some(hash))=(f["symbol"].as_str(),f["sourceStructuralFlow"]["originalInstructionWordSha256"].as_str()){
+    out.entry(name.into()).or_default().insert(hash.into());}
+  }
+  let methods=v["methods"].as_array().into_iter().flatten().filter_map(|m|m["methodIndex"].as_u64().map(|i|(i,json!([m["owner"],m["name"],m["prototype"]]).to_string()))).collect::<BTreeMap<_,_>>();
+  for code in v["definedCodeItems"].as_array().into_iter().flatten(){if let(Some(name),Some(hash))=(code["methodIndex"].as_u64().and_then(|i|methods.get(&i)),code["originalInstructionBytesSha256"].as_str()){
+   out.entry(name.clone()).or_default().insert(hash.into());}}
+  out
+ }
  let mut delta=BTreeMap::new();for key in ["imports","exports","linkedLibraries","sections","classes"]{let x=names(a,key);let y=names(b,key);delta.insert(key,json!({"removedOriginalNames":x.difference(&y).collect::<Vec<_>>(),"addedOriginalNames":y.difference(&x).collect::<Vec<_>>()}));}
- json!({"formatChanged":a["format"]!=b["format"],"machineCodeChanged":a["machineCode"]!=b["machineCode"],"observedInterfaceChanges":delta,"behavioralCompatibilityEstablished":false})
+ let x=signatures(a);let y=signatures(b);let mut removed=vec![];let mut added=vec![];let mut changed=vec![];let mut equal=0usize;
+ for(name,old)in &x{if let Some(new)=y.get(name){if old!=new{changed.push(json!({"sharedObservedName":name,"originalWordOrCodeHashes":old,"candidateWordOrCodeHashes":new,"ambiguousMultipleDefinitions":old.len()>1||new.len()>1}));}else{equal+=1;}}else{removed.push(name);}}
+ for name in y.keys(){if !x.contains_key(name){added.push(name);}}
+ let nested_index=|v:&Value|->BTreeMap<String,Value>{v["boundedNestedAnalysis"].as_array().into_iter().flatten().filter_map(|r|r["name"].as_str().map(|n|(n.to_owned(),r.clone()))).collect()};
+ let old=nested_index(a);let new=nested_index(b);let mut nested=vec![];
+ for (n,x) in &old{if let Some(y)=new.get(n){if x["originalEntrySha256"]!=y["originalEntrySha256"]{nested.push(json!({"name":n,"originalEntrySha256":x["originalEntrySha256"],"candidateEntrySha256":y["originalEntrySha256"],"nestedObservedChanges":compare(&x["analysis"],&y["analysis"])}));}}else{nested.push(json!({"name":n,"state":"not-observed-in-candidate-bounded-analysis"}));}}
+ for n in new.keys(){if !old.contains_key(n){nested.push(json!({"name":n,"state":"not-observed-in-original-bounded-analysis"}));}}
+ json!({"formatChanged":a["format"]!=b["format"],"machineCodeChanged":a["machineCode"]!=b["machineCode"],"observedInterfaceChanges":delta,
+  "sourceBoundCodeChanges":{"originalNamedFunctionsOrMethodsObserved":x.len(),"candidateNamedFunctionsOrMethodsObserved":y.len(),"sameObservedInstructionFingerprints":equal,"removedObservedNames":removed,"addedObservedNames":added,"changedObservedInstructionFingerprints":changed},
+  "boundedNestedArtifactChanges":nested,"sameFingerprintEstablishesRuntimeBehavior":false,"behavioralCompatibilityEstablished":false})
 }
-pub(crate) fn execute_original(a:&[u8],expected:&str,other:Option<(&[u8],&str)>,c:&AtomicBool)->Result<Value,String>{
+pub(crate) fn execute_original(a:&[u8],expected:&str,other:Option<(&[u8],&str)>,objective:&str,c:&AtomicBool)->Result<Value,String>{
  if a.is_empty()||a.len()>MAX_BYTES{return Err("E_RESOURCE: bounded static original artifact extent".into());}
  let pa=pin(a);if pa!=expected{return Err("E_EVIDENCE: original artifact identity changed".into());}
- let result=analyze(a,c)?;
+ if objective.len()>16384{return Err("E_RESOURCE: original artifact objective extent".into());}
+ let result=analyze(a,c)?;let goal=super::binary_objective::evidence(&result,&pa,objective);check(c)?;
  if let Some((b,expected))=other{
   if b.is_empty()||b.len()>MAX_BYTES{return Err("E_RESOURCE: bounded static candidate extent".into());}
   let pb=pin(b);if pb!=expected{return Err("E_EVIDENCE: candidate artifact identity changed".into());}
   let second=analyze(b,c)?;
-  Ok(json!({"schema":"asterion.control.static-artifact-compatibility/1","originalSha256":pa,"candidateSha256":pb,"original":result,"candidate":second,"observedCompatibility":compare(&result,&second),"executed":false,"externalEffectsAuthorized":false}))
- }else{Ok(json!({"schema":"asterion.control.static-artifact-analysis/1","originalSha256":pa,"originalBytes":a.len(),"analysis":result,"observedFromOriginalBytes":true,"executed":false,"externalEffectsAuthorized":false}))}
+  Ok(json!({"schema":"asterion.control.static-artifact-compatibility/1","originalSha256":pa,"candidateSha256":pb,"original":result,"candidate":second,"observedCompatibility":compare(&result,&second),"originalGoalEvidence":goal,"candidateGoalEvidence":super::binary_objective::evidence(&second,&pb,objective),"executed":false,"externalEffectsAuthorized":false}))
+ }else{Ok(json!({"schema":"asterion.control.static-artifact-analysis/1","originalSha256":pa,"originalBytes":a.len(),"analysis":result,"goalEvidence":goal,"observedFromOriginalBytes":true,"executed":false,"externalEffectsAuthorized":false}))}
 }
 pub(super) fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let a=artifact(q)?;
  if q["operation"]=="cognition.reverse.compare"{
   let other=q.get("candidate").ok_or("E_INPUT: exact candidate artifact descriptor")?;let b=artifact(other)?;
-  execute_original(&a,q["artifactSha256"].as_str().unwrap_or(""),Some((&b,other["artifactSha256"].as_str().unwrap_or(""))),c)
- }else{execute_original(&a,q["artifactSha256"].as_str().unwrap_or(""),None,c)}
+  execute_original(&a,q["artifactSha256"].as_str().unwrap_or(""),Some((&b,other["artifactSha256"].as_str().unwrap_or(""))),q["objective"].as_str().unwrap_or(""),c)
+ }else{execute_original(&a,q["artifactSha256"].as_str().unwrap_or(""),None,q["objective"].as_str().unwrap_or(""),c)}
 }

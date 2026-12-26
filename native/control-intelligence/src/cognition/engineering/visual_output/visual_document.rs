@@ -4,10 +4,12 @@
 use serde_json::{json,Value};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{digest,resident_bytes};
+const CONCEPTUAL:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_conceptual_page.js"));
+const CONCEPTUAL_HASH:&str="lfYWjN9k0xTSVeRivr9AFzXsQNEM69yP2/iqn1yc3ss=";
 const INTERFACE:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_interface_goal.js"),"\n",include_str!("visual_interface_runtime.js"),"\n",include_str!("visual_interface_page.js"));
 const INTERFACE_HASH:&str="WZLVSbpTfvt7U5budYRwz2z7pKmr/qFNMVE3tKkCz0s=";
 const REVIEWED_DESIGN:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_reviewed_design.js"),"\n",include_str!("visual_reviewed_design_page.js"));
-const REVIEWED_DESIGN_HASH:&str="ZkLxjeYnwD1eprXxadXw74ESSKx9Z2rgRsdTyyRo8b8=";
+const REVIEWED_DESIGN_HASH:&str="ORBIr8/v5h4bHtdH2UmAn+d4FHs8sap7U1AcFmdyqKU=";
 const EDITORIAL:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_editorial.js"),"\n",include_str!("visual_editorial_page.js"));
 const EDITORIAL_HASH:&str="/1oJ7KERRBHQWAkOk4w2cqZDWa2Zz6H5HvY8+UIkXsY=";
 const CONSTRUCT:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_constructive.js"),"\n",include_str!("visual_edit.js"),"\n",include_str!("visual_page.js"));
@@ -28,12 +30,16 @@ const FIGURE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!
 const FIGURE_HASH:&str="Giu57z+tGNenlqmvX/E6e8yEzL5paYyifze7GuWiYUg=";
 const ARGUMENT:&str=concat!(include_str!("visual_argument.js"),"\n",include_str!("visual_page.js"));
 const ARGUMENT_HASH:&str="Dafxvk33fhodnjyxwiWe2poUOecUX4v87zrlAxmrUzU=";
-fn executable(kind:&str)->(&'static str,&'static str){match kind{"interaction-design"|"reviewed-interaction-design"=>(INTERFACE,INTERFACE_HASH),"reviewed-visual-design"=>(REVIEWED_DESIGN,REVIEWED_DESIGN_HASH),"editorial-design"=>(EDITORIAL,EDITORIAL_HASH),"constructive-illustration"=>(CONSTRUCT,CONSTRUCT_HASH),"notation-scene"=>(RECOMPOSE,RECOMPOSE_HASH),"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
+fn executable(kind:&str)->(&'static str,&'static str){match kind{"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"=>(CONCEPTUAL,CONCEPTUAL_HASH),"interaction-design"|"reviewed-interaction-design"=>(INTERFACE,INTERFACE_HASH),"reviewed-visual-design"=>(REVIEWED_DESIGN,REVIEWED_DESIGN_HASH),"editorial-design"=>(EDITORIAL,EDITORIAL_HASH),"constructive-illustration"=>(CONSTRUCT,CONSTRUCT_HASH),"notation-scene"=>(RECOMPOSE,RECOMPOSE_HASH),"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
 fn bounded_text(v:&Value,max:usize)->bool{v.as_str().is_some_and(|s|s.len()<=max&&!s.contains('\0'))}
 fn safe_number(v:&Value)->bool{v.as_f64().is_some_and(|x|x.is_finite()&&x.abs()<=9_007_199_254_740_991.0)}
 fn err(s:&str)->String{format!("E_INPUT: visual document: {s}")}
 fn validate(s:&Value)->Result<(&'static str,usize),String>{
  let obj=s.as_object().ok_or_else(||err("expected original records, relationships or an abstract art brief"))?;
+ if s["kind"]=="conceptual-illustration"||s["kind"]=="learned-conceptual-illustration"{
+   if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&s["title"],180){return Err(err("bounded original conceptual illustration objective required"));}
+   return Ok((if s["kind"]=="learned-conceptual-illustration"{"learned-conceptual-illustration"}else{"conceptual-illustration"},s["prose"].as_str().unwrap().len()/8+1));
+ }
  if s["kind"]=="interaction-design"{
    if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&s["title"],180){return Err(err("bounded original interaction objectives and title required"));}
    return Ok(("interaction-design",s["prose"].as_str().unwrap().len()/8+1));
@@ -116,18 +122,20 @@ fn validate(s:&Value)->Result<(&'static str,usize),String>{
  }
 }
 fn script_data(s:&str)->String{let mut o=String::with_capacity(s.len());for ch in s.chars(){match ch{'<'=>o.push_str("\\u003c"),'>'=>o.push_str("\\u003e"),'&'=>o.push_str("\\u0026"),'\u{2028}'=>o.push_str("\\u2028"),'\u{2029}'=>o.push_str("\\u2029"),_=>o.push(ch)}}o}
-pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,false)}
-pub(crate) fn compose_reviewed(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,true)}
-fn package(q:&Value,cancel:&AtomicBool,reviewed:bool)->Result<Value,String>{
+pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,false,None)}
+pub(crate) fn compose_reviewed(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,true,None)}
+/// Only the native dialogue route supplies authenticated, scope-qualified owner decisions.
+pub(crate) fn compose_author(q:&Value,cancel:&AtomicBool,reviewed:bool,author:&Value)->Result<Value,String>{package(q,cancel,reviewed,Some(author))}
+fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>)->Result<Value,String>{
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: visual document".into());}
  let brief=q["objective"].as_str().filter(|s|!s.trim().is_empty()&&s.len()<=4096).ok_or_else(||err("bounded original visual objective required"))?;
  let root=q["sourceRoot"].as_str().filter(|s|!s.is_empty()&&s.len()<=512).ok_or_else(||err("original source root absent"))?;
  let source=&q["source"];let (kind,cells,source_work)=if reviewed{
-  let interaction=source["kind"]=="reviewed-interaction-design";
-  let reference=if interaction{&source["reference"]}else{source};
+  let interaction=source["kind"]=="reviewed-interaction-design";let conceptual=source["kind"]=="reviewed-conceptual-illustration"||source["kind"]=="reviewed-learned-conceptual-illustration";let learned=source["kind"]=="reviewed-learned-conceptual-illustration";
+  let reference=if interaction||conceptual{&source["reference"]}else{source};
   if reference["kind"]=="reviewed-visual-design"{
-   if interaction&&(!bounded_text(&source["prose"],16_384)||source["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&source["title"],180)){return Err("E_EVIDENCE: reviewed interface objective".into());}
-   if interaction&&!source["sharedVisualGoalEvidence"].is_null()&&(source["sharedVisualGoalEvidence"]["sourceTruthOrObjectiveFulfillmentEstablished"]!=false||source["sharedVisualGoalEvidence"]["externalActionOrExtraCaptureAuthorized"]!=false){return Err("E_EVIDENCE: visual goal evidence authority changed".into());}
+   if (interaction||conceptual)&&(!bounded_text(&source["prose"],16_384)||source["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&source["title"],180)){return Err("E_EVIDENCE: reviewed interface objective".into());}
+   if (interaction||conceptual)&&!source["sharedVisualGoalEvidence"].is_null()&&(source["sharedVisualGoalEvidence"]["sourceTruthOrObjectiveFulfillmentEstablished"]!=false||source["sharedVisualGoalEvidence"]["externalActionOrExtraCaptureAuthorized"]!=false){return Err("E_EVIDENCE: visual goal evidence authority changed".into());}
    let source=reference;
    if source["newImageRead"]!=false||source["pixelReconstructionAuthorized"]!=false||source["worldTruthEstablished"]!=false||source["originalEvidenceModified"]!=false||source["externalEffectsAuthorized"]!=false{return Err("E_EVIDENCE: reviewed design lacks grounded provenance".into());}
    let roots=source["sourceRoots"].as_array().filter(|v|!v.is_empty()&&v.len()<=3).ok_or("E_EVIDENCE: reviewed design roots")?;
@@ -141,7 +149,7 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool)->Result<Value,String>{
      !groups.iter().any(|g|g["id"]==n["sourceGroup"]&&g["sourceRoot"]==source_root){return Err("E_EVIDENCE: component source lineage".into());}
    }
    for e in edges{if e["semanticDependencyEstablished"]!=false||e["from"].as_str().is_none_or(|v|!ids.contains(v))||e["to"].as_str().is_none_or(|v|!ids.contains(v))||e["sourceFactIds"].as_array().is_none_or(|v|v.is_empty()){return Err("E_EVIDENCE: source relation lineage".into());}}
-   (if interaction{"reviewed-interaction-design"}else{"reviewed-visual-design"},nodes.len()+edges.len(),source["sourceScanWork"].as_u64().ok_or("E_RESOURCE: original source scan work")?)
+   (if interaction{"reviewed-interaction-design"}else if learned{"reviewed-learned-conceptual-illustration"}else if conceptual{"reviewed-conceptual-illustration"}else{"reviewed-visual-design"},nodes.len()+edges.len(),source["sourceScanWork"].as_u64().ok_or("E_RESOURCE: original source scan work")?)
   }else{
    if source["kind"]!="reviewed-visual-argument"||source["newImageRead"]!=false||source["pixelReconstructionAuthorized"]!=false||source["projection"]["worldTruthEstablished"]!=false||source["projection"]["sourceRoot"]!=source["originalImage"]{return Err("E_EVIDENCE: reviewed source argument lacks grounded provenance".into());}
    let evidence=source["witnesses"].as_array().filter(|w|!w.is_empty()&&w.len()<=1024).ok_or("E_EVIDENCE: bounded original measurement witnesses required")?;("reviewed-visual-argument",evidence.len(),source["sourceScanWork"].as_u64().ok_or("E_RESOURCE: original source scan work")?)
@@ -150,7 +158,11 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool)->Result<Value,String>{
  if source_mem>6<<20||source_mem.saturating_mul(8).saturating_add(((script.len()+PAGE.len())*10)as u64)>memory{
   return Err("E_RESOURCE: visual source and closed document do not fit memory grant".into());}
  if kind=="abstract"&&!brief.to_ascii_lowercase().split(|c:char|!c.is_alphabetic()).any(|w|matches!(w,"abstract"|"nonfigurative"|"nonrepresentational")){return Err(err("only explicitly abstract original illustration is currently established"));}
- let input=json!({"brief":brief,"source":source});
+ let mut projected_source=source.clone();if let Some(author)=author.filter(|_|matches!(kind,"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration")){
+  if resident_bytes(author)?>128<<10{return Err("E_RESOURCE: owner visual decision projection exceeds admitted bounds".into());}
+  projected_source["authorVisualPreferenceEvidence"]=author.clone();
+ }
+ let input=json!({"brief":brief,"source":projected_source});
  let parser_primitives=if kind=="narrative-figure"{(source["prose"].as_str().unwrap().len() as u64).saturating_mul(384)}else{0};
  if parser_primitives>q["grant"]["primitiveWork"].as_u64().unwrap_or(1_000_000){return Ok(json!({"state":"suspended","blocker":{"kind":"primitive-grant","requestedPrimitiveWork":parser_primitives+((script.len()+PAGE.len()) as u64)*12},"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
  let projected=if kind=="narrative-figure"{Some(json!({"brief":brief,"source":narrative::project(source,cancel)?}))}else{None};
@@ -168,7 +180,7 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool)->Result<Value,String>{
  let sha=asterion_store::persistence::hash(html.as_bytes());let origin=digest("control.visual.original-brief-and-source",&input)?;
  Ok(json!({"schema":"asterion.control.local-visual-document/1","state":"native-visual-document-source-created","sourceRoot":root,"originalObjective":brief,"originalInputDigest":origin,"sourceKind":kind,"sourceCells":cells,"complete":true,
  "generatedFiles":[{"path":"visual.html","mime":"text/html","source":html,"sha256":sha}],"workspaceWorkCharged":work,"primitiveWorkAdmission":primitive,
- "actualDocumentSourceCreated":true,"originalImageSelectionRequired":matches!(kind,"selected-illustration"|"learned-mark-sheet"),"originalNotationSelectionRequired":matches!(kind,"apply-mark-sheet"|"notation-scene"),"originalSceneSelectionRequired":kind=="notation-scene","includedLocalProgramBytes":script.len(),"includedLocalProgramCspHash":static_hash,"renderOnExplicitLocalOpen":true,"actualVisualRenderedInThisRequest":false,"userFacingProfessionalQualityEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"originalSnapshotModified":false}))
+ "actualDocumentSourceCreated":true,"originalImageSelectionRequired":matches!(kind,"selected-illustration"|"learned-mark-sheet"),"learnedVisualModelOrReferencesRequired":matches!(kind,"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"),"originalNotationSelectionRequired":matches!(kind,"apply-mark-sheet"|"notation-scene"),"originalSceneSelectionRequired":kind=="notation-scene","includedLocalProgramBytes":script.len(),"includedLocalProgramCspHash":static_hash,"renderOnExplicitLocalOpen":true,"actualVisualRenderedInThisRequest":false,"userFacingProfessionalQualityEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"originalSnapshotModified":false}))
 }
 fn visual_words(text:&str)->Vec<String>{text.to_ascii_lowercase().split(|c:char|!c.is_alphabetic()).filter(|s|!s.is_empty()).map(str::to_owned).collect()}
 fn cell(text:&str)->Value{
@@ -186,6 +198,18 @@ fn table(text:&str)->Result<Option<Value>,String>{let lines=text.lines().map(str
  let mut records=vec![];for (i,line)in lines.iter().skip(1).enumerate(){let v=split(line,sep)?;if i==0&&sep=='|'&&v.len()==cols.len()&&v.iter().all(|c|{let s=c.trim_matches(':');s.len()>=3&&s.bytes().all(|b|b==b'-')}){continue;}
   if v.len()!=cols.len(){return Err(err("mismatched columns in original table"));}records.push(Value::Object(cols.iter().zip(v.iter()).map(|(k,v)|(k.clone(),cell(v))).collect()));}
  Ok(Some(json!({"rows":records})))
+}
+/// A novel symbolic illustration can invent geometry from an original
+/// concept and relational objective instead of requiring named primitives.
+pub(crate) fn conceptual_from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
+ let stripped=text.trim();if stripped.is_empty()||stripped.len()>16_384{return Ok(None);}
+ let (lead,body)=stripped.split_once([':', '\n']).map(|(a,b)|(a.trim(),b.trim())).unwrap_or((stripped,stripped));
+ let words=visual_words(lead);let requests=words.iter().take(3).any(|w|matches!(w.as_str(),"design"|"invent"|"create"|"compose"|"draw"|"illustrate"|"make"|"visualize"|"visualise"));
+ let learned=words.iter().any(|w|matches!(w.as_str(),"learned"|"learn"|"induced"|"vocabulary"))&&words.iter().any(|w|matches!(w.as_str(),"style"|"reference"|"references"|"glyphs"|"vocabulary"|"operators"|"forms"));
+ let kind=(learned||words.iter().any(|w|matches!(w.as_str(),"conceptual"|"symbolic"|"metaphor"|"diagrammatic")))&&words.iter().any(|w|matches!(w.as_str(),"illustration"|"composition"|"artwork"|"visual"|"art"|"metaphor"));
+ if !requests||!kind||lead.len()>4096||body.is_empty(){return Ok(None);}
+ let title=lead.split('"').nth(1).filter(|v|!v.trim().is_empty()&&v.len()<=180).unwrap_or("Original conceptual composition");
+ let value=json!({"kind":if learned{"learned-conceptual-illustration"}else{"conceptual-illustration"},"title":title,"prose":body});validate(&value)?;Ok(Some((lead.to_owned(),value)))
 }
 /// Recognize a visual/interaction design objective, not a request for a
 /// deployed native application. The local prototype cannot create external effects.

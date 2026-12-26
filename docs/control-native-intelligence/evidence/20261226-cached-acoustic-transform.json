@@ -1,0 +1,11 @@
+{
+  "actualFrames": 4000,
+  "bitExactAgainstPreviousNativeFFT": true,
+  "previousSeconds": 0.179453631,
+  "plannedSeconds": 0.055833551,
+  "speedRatio": 3.214082353458049,
+  "deviceQualified": false,
+  "schema": "asterion.control.native-cached-fft-focused-proof/1",
+  "sourceSha256": "8294f6cbbff57e88f736e3992f1c748b5c0d3142ceea4795f911d10d35c8b8c0",
+  "scope": "actual optimized host execution of exact current plan and previous transform, controlled deterministic input; no hardware claim"
+}
