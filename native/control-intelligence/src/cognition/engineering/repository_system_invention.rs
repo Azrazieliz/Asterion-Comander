@@ -124,6 +124,7 @@ fn main(){let result=(||->Result<serde_json::Value,String>{let mut raw=String::n
  Ok(vec![file("Cargo.toml","[package]\nname = \"invented-source-system\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nserde_json = \"1\"\n".into()),file("src/engine.rs",engine),file("src/interfaces.rs",interface.into()),file("src/lib.rs",boundary),file("src/store.rs",state_module),file("src/main.rs",cli.into()),file("README.md",readme)])
 }
 #[path="source_system_packages.rs"] mod packages;
+#[path="repository_goal_architecture.rs"] mod goal_architecture;
 // Derive interface adapters from the acquired type, never from output labels
 // or domain-specific field names. A port can require a record not present in
 // any original input: search its fields recursively and retain each wiring.
@@ -308,7 +309,8 @@ fn composite_abstractions(p:&Value,donors:&[Donor],fit:&[Example],independent:&[
  Ok(retained)
 }
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
- let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;let mut b=Budget::new(q)?;b.memory(q)?;let fit=examples(&objective)?;if fit.len()<3{return Err("E_EVIDENCE: original natural-language objective must contain at least three distinct complete input/output examples".into());}if q.get("histories").is_some()||q.get("program").is_some()||q.get("operators").is_some()||q.get("stateField").is_some(){return Err("E_SCOPE: source invention derives wiring and state roles independently".into());}
+ let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;let mut b=Budget::new(q)?;b.memory(q)?;let fit=examples(&objective)?;if q.get("histories").is_some()||q.get("program").is_some()||q.get("operators").is_some()||q.get("stateField").is_some(){return Err("E_SCOPE: source invention derives wiring and state roles independently".into());}
+ if fit.len()<3{let donors=acquire(q,&mut b,c)?;return goal_architecture::discover(q,&objective,&root,&fit,&donors,&mut b,c);}
  let inputs=fit.iter().map(|e|e.input.clone()).collect::<Vec<_>>();let outputs=fit.iter().map(|e|e.output.clone()).collect::<Vec<_>>();let input_shape=shape(&inputs);let output_shape=shape(&outputs);if input_shape["kind"]!="record"||output_shape["kind"]!="record"{return Err("E_SCOPE: stable original public record examples required".into());}
  let donors=acquire(q,&mut b,c)?;let mut total_assignments=0;
  let operation_goal=objective.split('{').next().unwrap_or(&objective).to_ascii_lowercase();let explicit_operations=operation_goal.split(|c:char|!c.is_alphabetic()).any(|x|matches!(x,"operations"|"commands"|"actions"|"workflows"));

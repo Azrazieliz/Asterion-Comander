@@ -195,6 +195,23 @@ fn capsule(report:&Value)->Value{
  }
  let body=json!({"schema":"asterion.control.portable-observed-principle-capsule/1","rules":rules,"sourceDependencies":dependencies.into_values().collect::<Vec<_>>(),"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false});json!({"body":body,"digest":sha(&body.to_string())})
 }
+fn table_for(tables:&[Table],role:&Value)->Option<usize>{tables.iter().position(|t|role["sourceId"]==t.source&&role["sourceSha256"]==t.pin&&role["sourceScopeDigest"]==t.scope&&role["collectionPointer"]==t.path)}
+fn fresh_assessment(tables:&[Table],family:&str,relation:&str,m:&[Value])->Option<Value>{
+ let first=table_for(tables,m.first()?)?;let second=table_for(tables,m.get(1)?)?;let a=m[0]["currentRolePointer"].as_str()?;let b=m[1]["currentRolePointer"].as_str()?;
+ let evidence=match family{
+  "binary" if first==second=>{let op=*OPS.iter().find(|x|**x==relation)?;pair_evidence(&tables[first],&Rule{a:String::new(),b:String::new(),op},a,b)?},
+  "conditional" if first==second&&table_for(tables,m.get(2)?)?==first=>conditional_evidence(&tables[first],&(a.into(),b.into(),m[2]["currentRolePointer"].as_str()?.into()))?,
+  "graph"=>{let relation=match relation{"reference-resolution"=>"reference-resolution","reversible-correspondence"=>"reversible-correspondence",_=>return None};graph_evidence(tables,&GraphMapping{from_table:first,to_table:second,from_role:a.into(),to_role:b.into()},&GraphRule{from:String::new(),to:String::new(),relation})},_=>return None};
+ let status=match family{
+ "binary" if evidence["contradicted"].as_u64().unwrap_or(0)>0=>"contradicted-on-current-observations",
+ "binary" if evidence["varyingRoles"]==true=>"supported-on-current-observations",
+ "conditional" if evidence["contradictedContextGroups"].as_u64().unwrap_or(0)>0=>"contradicted-on-current-observations",
+ "conditional" if evidence["allObservedContextGroupsSupported"]==true=>"supported-on-current-observations",
+ "graph" if evidence["relationObserved"]==true=>"supported-on-current-observations",
+ "graph" if evidence["unresolvedReferenceCount"].as_u64().unwrap_or(0)>0||relation=="reversible-correspondence"&&evidence["reversibleMappingEstablished"]==false=>"contradicted-on-current-observations",
+ _=>"insufficient-current-observation-variation"};
+ Some(json!({"state":status,"actualCurrentObservationRelationAssessment":evidence,"freshSourceRelationEstablishedOnlyForObservedCases":status=="supported-on-current-observations","generalizationBeyondObservedCasesEstablished":false,"historicalValuesReused":false}))
+}
 /// Apply previously qualified descriptors to current structural observations.
 /// The result is a planning check list with actual role candidates, not an
 /// execution receipt or an answer. Mapping never tests its proposed relation.
@@ -204,7 +221,9 @@ pub(in crate::cognition) fn apply_principle_capsule(cap:&Value,q:&Value,current:
  let b=&cap["body"];if cap["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.portable-observed-principle-capsule/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||b["activationAuthorized"]!=false{return Err("E_INTEGRITY: portable observed principle capsule changed".into());}
  let rules=b["rules"].as_array().filter(|v|v.len()<=256).ok_or("E_SCOPE: portable principle extent")?;
  let history=b["sourceDependencies"].as_array().ok_or("E_SCOPE: portable principle source lineage")?.iter().filter_map(|x|x["sourceSha256"].as_str()).collect::<BTreeSet<_>>();
- let current_tables=tables(q,current,c)?.into_iter().filter(|t|!history.contains(t.pin.as_str())).collect::<Vec<_>>();
+ let historical_ids=b["sourceDependencies"].as_array().into_iter().flatten().filter_map(|x|x["sourceId"].as_str()).collect::<BTreeSet<_>>();
+ let admissible=q["sourceObservations"].as_array().into_iter().flatten().filter(|row|row["providerReportedOnly"]!=true&&row["sourceKind"]!="reviewed-partner-outcome-observation"&&row["sourceId"].as_str().is_some_and(|id|!historical_ids.contains(id))&&row["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|p|!history.contains(p))).cloned().collect::<Vec<_>>();
+ let current_tables=tables(&json!({"sourceObservations":admissible}),current,c)?.into_iter().filter(|t|!history.contains(t.pin.as_str())).collect::<Vec<_>>();
  let graph=graph_mappings(&current_tables);let conditioned=current_tables.iter().map(conditional_maps).collect::<Vec<_>>();let mut checks=Vec::new();let mut edges=Vec::<(Value,Value,String,String)>::new();
  for p in rules{stop(c)?;let r=&p["body"];if p["digest"].as_str()!=Some(sha(&r.to_string()).as_str())||r["qualifiedOnObservedSourceDisjointCases"]!=true||r["sourcePins"].as_array().is_none_or(|a|a.len()<3||a.iter().any(|id|!id.as_str().is_some_and(|id|history.contains(id)))){return Err("E_INTEGRITY: portable principle rule provenance changed".into());}
   let relation=st(r,"relation")?;let family=st(r,"family")?;let roles=r["roles"].as_array().ok_or("E_SCOPE: abstract roles")?;let role=|i:usize|roles.get(i).and_then(Value::as_str).map(str::to_owned).ok_or("E_TYPE: abstract role".to_owned());
@@ -215,14 +234,18 @@ pub(in crate::cognition) fn apply_principle_capsule(cap:&Value,q:&Value,current:
    "graph"=>{let relation=match relation{"reference-resolution"=>"reference-resolution","reversible-correspondence"=>"reversible-correspondence",_=>return Err("E_TYPE: portable graph relation".into())};let rule=GraphRule{from:role(0)?,to:role(1)?,relation};for m in graph.get(&rule).into_iter().flatten(){matches.push(vec![node(&current_tables[m.from_table],&m.from_role),node(&current_tables[m.to_table],&m.to_role)]);}},
    _=>return Err("E_TYPE: portable principle family".into())
   }
-  let unique=matches.len()==1;let digest=st(p,"digest")?;
+  let mut by_source=BTreeMap::<String,Vec<&Vec<Value>>>::new();for m in &matches{if let Some(pin)=m[0]["sourceSha256"].as_str(){by_source.entry(pin.to_owned()).or_default().push(m);}}
+  let unique=!matches.is_empty()&&by_source.values().all(|v|v.len()==1);let digest=st(p,"digest")?;
+  let mut assessments=Vec::new();for group in by_source.values(){if group.len()!=1{continue;}if let Some(e)=fresh_assessment(&current_tables,family,relation,group[0]){assessments.push(e);}}
+  let supported=assessments.iter().filter(|a|a["state"]=="supported-on-current-observations").count();let contradicted=assessments.iter().filter(|a|a["state"]=="contradicted-on-current-observations").count();
   if unique&&matches!(relation,"identity"|"strict-order"|"reference-resolution"|"reversible-correspondence"){
-   let m=&matches[0];edges.push((m[0].clone(),m[1].clone(),relation.to_owned(),digest.to_owned()));if matches!(relation,"identity"|"reversible-correspondence"){edges.push((m[1].clone(),m[0].clone(),relation.to_owned(),digest.to_owned()));}
+   for m in &matches{if fresh_assessment(&current_tables,family,relation,m).is_none_or(|a|a["state"]!="supported-on-current-observations"){continue;}edges.push((m[0].clone(),m[1].clone(),relation.to_owned(),digest.to_owned()));if matches!(relation,"identity"|"reversible-correspondence"){edges.push((m[1].clone(),m[0].clone(),relation.to_owned(),digest.to_owned()));}}
   }
-  checks.push(json!({"ruleDigest":digest,"relation":relation,"currentRoleMappings":matches,"state":if unique{"current-relation-check-proposed"}else if matches.is_empty(){"current-structural-observation-needed"}else{"current-role-disambiguation-needed"},"freshRelationEstablished":false,"reverseDirectionPermittedAsHypothesis":matches!(relation,"identity"|"reversible-correspondence"),"historicalValuesReused":false}));
+  checks.push(json!({"ruleDigest":digest,"relation":relation,"currentRoleMappings":matches,"state":if unique{"current-relation-check-proposed"}else if matches.is_empty(){"current-structural-observation-needed"}else{"current-role-disambiguation-needed"},"freshRelationEstablished":false,"currentRelationAssessments":assessments,"supportedIndependentCurrentSources":supported,"contradictingIndependentCurrentSources":contradicted,"reverseDirectionPermittedAsHypothesis":matches!(relation,"identity"|"reversible-correspondence"),"historicalValuesReused":false}));
  }
  let mut compositions=Vec::new();for(a,b,ar,ad)in &edges{for(x,z,zr,zd)in &edges{if b!=x||a==z||ar!=zr{continue;}if !matches!(ar.as_str(),"identity"|"strict-order"|"reversible-correspondence"){continue;}
-  compositions.push(json!({"relation":ar,"from":a,"sharedIntermediateRole":b,"to":z,"componentPrinciples":[ad,zd],"state":"fresh-composite-relation-check-proposed","freshRelationEstablished":false}));if compositions.len()>=128{break;}}
+  let family=if ar=="reversible-correspondence"{"graph"}else{"binary"};let assessment=fresh_assessment(&current_tables,family,ar,&[a.clone(),z.clone()]);
+  compositions.push(json!({"relation":ar,"from":a,"sharedIntermediateRole":b,"to":z,"componentPrinciples":[ad,zd],"state":if assessment.as_ref().is_some_and(|e|e["state"]=="supported-on-current-observations"){"fresh-composite-relation-observed"}else{"fresh-composite-relation-check-proposed"},"freshRelationEstablished":false,"componentRelationsObserved":true,"directCurrentCompositeAssessment":assessment}));if compositions.len()>=128{break;}}
  if compositions.len()>=128{break;}}
  let body=json!({"schema":"asterion.control.fresh-principle-planning-obligations/1","originalCapsuleDigest":cap["digest"],"currentRoleChecks":checks,"compositeChecks":compositions,"historicalValuesReused":false,"freshOutcomeEstablished":false,"externalEffectsAuthorized":false});Ok(json!({"body":body,"digest":sha(&body.to_string())}))
 }
@@ -287,7 +310,7 @@ mod tests {
   let f=BTreeSet::from(["code".to_owned(),"document".to_owned()]);let h=BTreeSet::from(["vision".to_owned()]);let q=json!({"sourceObservations":[source("code",("member","container"),false),source("document",("word","phrase"),false),source("vision",("object","region"),false)]});let c=AtomicBool::new(false);
   let studied=study(&q,&f,&h,&c).unwrap();let cap=&studied["portablePrincipleCapsule"];
   let fresh=json!({"sourceObservations":[source("new",("item","collection"),true)]});let a=apply_principle_capsule(cap,&fresh,&BTreeSet::from(["new".into()]),&c).unwrap();
-  assert!(a["body"]["currentRoleChecks"].as_array().unwrap().iter().any(|r|r["relation"]=="membership"&&r["state"]=="current-relation-check-proposed"&&r["freshRelationEstablished"]==false));
+  assert!(a["body"]["currentRoleChecks"].as_array().unwrap().iter().any(|r|r["relation"]=="membership"&&r["state"]=="current-relation-check-proposed"&&r["freshRelationEstablished"]==false&&r["contradictingIndependentCurrentSources"]==1&&r["currentRelationAssessments"][0]["state"]=="contradicted-on-current-observations"));
   let overlap=apply_principle_capsule(cap,&q,&h,&c).unwrap();assert!(overlap["body"]["currentRoleChecks"].as_array().unwrap().iter().all(|r|r["state"]=="current-structural-observation-needed"));
   assert!(!cap.to_string().contains("code-0"));
  }

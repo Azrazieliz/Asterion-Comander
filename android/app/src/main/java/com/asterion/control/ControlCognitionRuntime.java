@@ -510,7 +510,16 @@ public final class ControlCognitionRuntime {
         return admission;
     }
     ControlWorkEvidence.Admission reviewedWork(String project,String conversation,String task,String digest)throws Exception{
-        return ControlWorkEvidence.open(tasks,cognition,project,conversation,task,digest);
+        ControlWorkEvidence.Admission admission=ControlWorkEvidence.open(tasks,cognition,project,conversation,task,digest);
+        JSONObject attachment=ControlGoalLearningCycleWork.reviewedPrincipleAttachment(app,tasks,cognition,nativeCognition,admission.lease(),this::cognitiveQuantum);
+        if(attachment==null)return admission;
+        JSONObject row=new JSONObject(admission.evidence().toString());attachment.put("sourceRoot",row.getString("sourceRoot"));String text=attachment.toString();
+        row.put("text",text).put("sourceSha256",NexusLibraryProtocol.hash(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        return new ControlWorkEvidence.Admission(admission.lease(),row);
+    }
+    boolean reviewedPrincipleWorkCurrent(ControlWorkEvidence.Lease lease)throws Exception{
+        if(!ControlGoalLearningCycleWork.OP.equals(lease.request().opt("operation")))return true;
+        ControlGoalLearningCycleWork.reviewedPrincipleAttachment(app,tasks,cognition,nativeCognition,lease,this::cognitiveQuantum);return lease.current();
     }
     JSONArray reviewedNativeModelChoices(String project,String conversation)throws Exception{
         JSONArray choices=new JSONArray(),rows=repositoryGroundingBases(project);

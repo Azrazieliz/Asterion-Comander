@@ -172,9 +172,15 @@ const CVInterfaceGoal=(()=>{
   if(visual.conflicts.length)unresolved.push({source:{text:input.brief,start:0,end:input.brief.length},reason:'Conflicting visual interface attributes',conflicts:visual.conflicts});
   const style={theme:visual.choose('theme','light'),density:visual.choose('density',appearance.inferredReferenceDensity||'balanced'),
    navigation:visual.choose('navigation',appearance.referenceNavigationHypothesis||(routes.length>3?'side':'top')),appearance,sourceAttributeConstraints:visual.requirements};
+  const taskComposition=CVInteractionPlan.derive(entities,relations,routes,components,input.brief);
+  routes.splice(0,routes.length,...taskComposition.routes);components.splice(0,components.length,...taskComposition.components);
+  for(const u of taskComposition.unresolved)unresolved.push({reason:u.reason,entity:u.entity});
   const coverage=requirements.map(r=>({...r,derivedRouteIds:routes.filter(v=>v.entity===r.target).map(v=>v.id),derivedComponentIds:components.filter(v=>v.requirements.includes(r.id)||['entity','field','relationship'].includes(r.kind)&&routes.some(route=>route.id===v.route&&route.entity===r.target)).map(v=>v.id),intentionallyExcluded:r.kind==='excluded-operation'}));
+  const presentation=CVSemanticPresentation.derive(input.brief,routes.map(r=>({id:r.id,label:r.label,aliases:r.role==='collection'?[entities.find(e=>e.id===r.entity)?.name]:[]})),relations.map(v=>({a:routes.find(r=>r.entity===v.from&&r.role==='collection')?.id,b:routes.find(r=>r.entity===v.to&&r.role==='collection')?.id,kind:'source-reference-dependency',source:v.source})).concat(taskComposition.workflowEdges.map(v=>({a:v.from,b:v.to,kind:v.kind,source:v.sourceRequirements}))));
+  const rank=new Map(presentation.selectedPresentationOrder.map((id,i)=>[id,i]));routes.sort((a,b)=>rank.get(a.id)-rank.get(b.id));
+  for(const u of presentation.unresolved)unresolved.push({reason:'Conflicting explicit workflow presentation order',source:u.sourceRelations});
   return{state:unresolved.length?'partially-interpreted':'interpreted',source:raw,originalObjective:input.brief,title:input.source.title||'Local interaction design',
-   entities,relations,routes,components,requirements:coverage,unresolved,style,localOnly:true,externalEffectsAuthorized:false,sourceRecordsSynthesized:0};
+   entities,relations,routes,components,requirements:coverage,unresolved,style,presentation,taskComposition,localOnly:true,externalEffectsAuthorized:false,sourceRecordsSynthesized:0};
  }
  return{compile,display,key};
 })();

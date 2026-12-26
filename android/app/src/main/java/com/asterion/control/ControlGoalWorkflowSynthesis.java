@@ -507,6 +507,22 @@ final class ControlGoalWorkflowSynthesis {
             String project,String conversation,String objective,JSONArray selectedSources,ControlNativeCognition.Kernel call,boolean replayContracts)throws Exception{
         return goalLearningInputs(app,ts,store,cognition,project,conversation,objective,selectedSources,call,replayContracts).basis;
     }
+    /** Exact selected study observations for explicit Work attachment. Only
+     * the original fit and whole-goal outcome roles are reopened. */
+    static JSONObject principleAttachmentInputs(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            JSONObject scope,ControlNativeCognition.Kernel call)throws Exception{
+        GoalLearningInputs actual=goalLearningInputs(app,ts,store,cognition,scope.getString("project"),scope.getString("conversation"),scope.getString("originalObjective"),scope.getJSONArray("reviewedSourceRefs"),call,false);
+        JSONObject partition=scope.getJSONObject("studyPartitions");
+        if(!scope.getString("sourceAndSkillBasisDigest").equals(actual.basis.getString("sourceAndSkillBasisDigest"))||
+            !ControlGoalLearningCycleWork.partitions(actual.basis,partition).toString().equals(partition.toString()))throw new SecurityException("Portable principle original source scope changed.");
+        java.util.HashSet<String> selected=new java.util.HashSet<>();for(String role:new String[]{"fitSourceIds","wholeGoalEvaluationSourceIds"}){
+            JSONArray ids=partition.getJSONArray(role);for(int i=0;i<ids.length();i++)selected.add(ids.getString(i));}
+        JSONArray observations=new JSONArray(),scopes=new JSONArray();long bytes=0;
+        for(int i=0;i<actual.originals.observations.length();i++){JSONObject row=actual.originals.observations.getJSONObject(i);if(selected.contains(row.getString("sourceId"))){observations.put(row);bytes+=row.toString().getBytes(StandardCharsets.UTF_8).length;}}
+        for(int i=0;i<actual.originals.scopes.length();i++){JSONObject row=actual.originals.scopes.getJSONObject(i);if(selected.contains(row.getString("sourceId")))scopes.put(row);}
+        if(observations.length()!=selected.size()||scopes.length()!=selected.size()||bytes>2L*1024*1024)throw new SecurityException("Exact portable principle source observations exceed attachment scope.");
+        return new JSONObject().put("basis",actual.basis).put("sourceObservations",observations).put("sourceScopes",scopes);
+    }
     static JSONObject goalLearningQuantum(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
             JSONObject scope,JSONObject checkpoint,JSONObject grant,ControlNativeCognition.Kernel call)throws Exception{
         String project=scope.getString("project"),conversation=scope.getString("conversation"),objective=scope.getString("originalObjective");

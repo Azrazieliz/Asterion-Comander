@@ -124,6 +124,7 @@ final class ControlReviewedEvidence {
                 for(ControlWorkEvidence.StatusLease state:statuses)if(!state.current())return false;
                 for(ControlWorkEvidence.Lease item:work){
                     if(!item.current())return false;
+                    if(ControlGoalLearningCycleWork.OP.equals(item.request().opt("operation"))&&!ControlCognitionRuntime.get(app).reviewedPrincipleWorkCurrent(item))return false;
                     if(automaticWork.contains(item.id())){
                         JSONObject choice=item.tasks().automaticWorkChoice(item.id(),item.project(),item.conversation());
                         if(choice==null||!item.digest().equals(choice.opt("resultDigest")))return false;

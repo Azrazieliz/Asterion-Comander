@@ -346,6 +346,19 @@ impl Evidence{
         }
         Ok((json!(observations),json!(scopes)))
     }
+    pub(super) fn reviewed_work_principle_attachments(&self)->Result<Vec<Value>,String>{
+        let mut out=Vec::new();for source in &self.sources{if source.kind!="typed-observation"||!source.source_root.starts_with("reviewed-work:")||!source.text.starts_with('{'){continue;}
+            let Ok(a)=serde_json::from_str::<Value>(&source.text)else{continue;};if a["schema"]!="asterion.control.reviewed-work-principle-attachment/1"{continue;}
+            let pin=|v:&Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));
+            if !pin(&a["resultDigest"])||a["resultDigest"]!=source.source_revision||a["sourceRoot"]!=source.source_root||
+             source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes())||a["taskId"].as_str().is_none_or(str::is_empty)||
+             a["hostSelectedOriginalSourcesRevalidated"]!=true||a["historicalValuesAreNotInvocationDefaults"]!=true||a["externalEffectsAuthorized"]!=false||a["activationAuthorized"]!=false||
+             !source.rules.is_empty()||source.text.len()>3*1024*1024{return Err("E_EVIDENCE: reviewed Work principle attachment changed".into());}
+            let expected=format!("reviewed-work:{}",asterion_store::persistence::hash(json!({"id":a["taskId"],"digest":a["resultDigest"]}).to_string().as_bytes()));
+            if source.source_root!=expected{return Err("E_INTEGRITY: exact reviewed Work principle identity changed".into());}
+            out.push(a);
+        }Ok(out)
+    }
     pub(super) fn actual_selected_pdf_text_sources(&self)->impl Iterator<Item=(&str,&str,&str,&str)>{self.sources.iter().filter(|s|s.kind=="document"&&s.source_root.starts_with("reviewed-selected-pdf-text:")).map(|s|(s.source_root.as_str(),s.source_revision.as_str(),s.source_sha256.as_str(),s.text.as_str()))}
     pub(super) fn original_visual_facts(&self)->impl Iterator<Item=(&str,&[Fact])>{self.sources.iter().filter(|s|matches!(s.kind.as_str(),"local-image-measurement"|"local-video-measurement"|"local-preview-temporal-measurement")).map(|s|(s.source_root.as_str(),s.facts.as_slice()))}
     pub(super) fn screen_sample(&self)->Option<(&str,&str)>{
@@ -702,12 +715,18 @@ fn interpret_visual_text(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Re
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     if s.evidence.cursor>=s.evidence.sources.len(){
-        if link_reviewed_code(s,grant,cancel)?&&repository_compare::advance(s,grant,cancel)?&&interpret_visual_text(s,grant,cancel)?{s.phase="parse-native".into();s.blocker=Value::Null;}
+        if link_reviewed_code(s,grant,cancel)?&&repository_compare::advance(s,grant,cancel)?&&interpret_visual_text(s,grant,cancel)?{let _=goal_learning_profile::ingest_reviewed_principle_attachments(s,cancel)?;s.phase="parse-native".into();s.blocker=Value::Null;}
         return Ok(());
     }
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: reviewed source integration".into());}
     let source=&s.evidence.sources[s.evidence.cursor];
     let (root,revision,sha,kind)=(source.source_root.clone(),source.source_revision.clone(),source.source_sha256.clone(),source.kind.clone());
+    if kind=="typed-observation"&&root.starts_with("reviewed-work:")&&source.text.starts_with('{')&&serde_json::from_str::<Value>(&source.text).is_ok_and(|v|v["schema"]=="asterion.control.reviewed-work-principle-attachment/1"){
+        // This is a bounded selected source study. It is not natural-language
+        // text for adaptation or a direct world assertion. Replay separately.
+        s.evidence.receipts.push(json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,"assertionCount":0,"basis":"exact selected source principle study; pending local replay","sourceTruthIndependentlyEstablished":false}));
+        s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);return Ok(());
+    }
     if kind==screen_scene::KIND || kind=="retained-conditional-document"||kind=="reviewed-transition-work"||!source.facts.is_empty()||!source.rules.is_empty(){
         let facts=source.facts.clone();let rules=source.rules.clone();let (nf,nr)=(facts.len(),rules.len());
         let unresolved=source.unresolved_spans;

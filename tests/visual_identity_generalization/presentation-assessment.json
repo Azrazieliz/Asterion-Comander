@@ -1,0 +1,84 @@
+{
+  "schema": "asterion.control.semantic-presentation-unit-assessment/1",
+  "actualSourcePlannerExecuted": true,
+  "syntheticObservedBindingsOnly": true,
+  "results": [
+    {
+      "names": [
+        "Archive",
+        "Review",
+        "Release"
+      ],
+      "sourceObjective": "Prioritize Release. Release before Archive. Archive then Review.",
+      "appOrder": [
+        "2",
+        "0",
+        "1"
+      ],
+      "documentOrder": [
+        "0",
+        "1",
+        "2"
+      ],
+      "actualGoalFailures": 0
+    },
+    {
+      "names": [
+        "Reservoir",
+        "Experiment",
+        "Observation"
+      ],
+      "sourceObjective": "Prioritize Observation. Observation before Reservoir. Reservoir then Experiment.",
+      "appOrder": [
+        "2",
+        "0",
+        "1"
+      ],
+      "documentOrder": [
+        "0",
+        "1",
+        "2"
+      ],
+      "actualGoalFailures": 0
+    },
+    {
+      "names": [
+        "Invoice",
+        "Approval",
+        "Fulfillment"
+      ],
+      "sourceObjective": "Prioritize Fulfillment. Fulfillment before Invoice. Invoice then Approval.",
+      "appOrder": [
+        "2",
+        "0",
+        "1"
+      ],
+      "documentOrder": [
+        "0",
+        "1",
+        "2"
+      ],
+      "actualGoalFailures": 0
+    },
+    {
+      "names": [
+        "Species",
+        "Habitat",
+        "Survey"
+      ],
+      "sourceObjective": "Prioritize Survey. Survey before Species. Species then Habitat.",
+      "appOrder": [
+        "2",
+        "0",
+        "1"
+      ],
+      "documentOrder": [
+        "0",
+        "1",
+        "2"
+      ],
+      "actualGoalFailures": 0
+    }
+  ],
+  "cycleDetected": true
+}

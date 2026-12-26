@@ -1,0 +1,208 @@
+{
+  "schema": "asterion.control.task-composition-source-runtime-assessment/1",
+  "sourceCompilerAndActualLocalRuntimeExecuted": true,
+  "browserRenderEstablished": false,
+  "syntheticUserInputRecordsOnly": true,
+  "cases": [
+    {
+      "originalSource": "Record Specimens with name required, condition (good, poor), notes. Collections have name required. Each Specimen belongs to Collection. Browse Specimens. Browse Collections. Create Collections.",
+      "sourceCompilerInterpreted": true,
+      "derivedRoutes": [
+        {
+          "id": "view-specimen",
+          "role": "collection"
+        },
+        {
+          "id": "view-collection",
+          "role": "collection"
+        },
+        {
+          "id": "capture-specimen",
+          "role": "capture"
+        },
+        {
+          "id": "relation-specimen-collection-reference",
+          "role": "relationship"
+        }
+      ],
+      "actualLocalStateTransitionReceipts": [
+        {
+          "kind": "create",
+          "entity": "collection",
+          "id": "collection-1",
+          "validatedFields": [
+            "name"
+          ],
+          "revision": 1,
+          "externalEffectsExecuted": false
+        },
+        {
+          "kind": "create",
+          "entity": "specimen",
+          "id": "specimen-2",
+          "validatedFields": [
+            "name",
+            "condition",
+            "notes",
+            "collection-reference"
+          ],
+          "revision": 2,
+          "externalEffectsExecuted": false
+        }
+      ],
+      "unresolvedReferenceRejected": true,
+      "actualLiveGroupCount": 1,
+      "actualRelatedItemCount": 1
+    },
+    {
+      "originalSource": "Record Invoices with name required, condition (good, poor), notes. Accounts have name required. Each Invoice belongs to Account. Browse Invoices. Browse Accounts. Create Accounts.",
+      "sourceCompilerInterpreted": true,
+      "derivedRoutes": [
+        {
+          "id": "view-invoice",
+          "role": "collection"
+        },
+        {
+          "id": "view-account",
+          "role": "collection"
+        },
+        {
+          "id": "capture-invoice",
+          "role": "capture"
+        },
+        {
+          "id": "relation-invoice-account-reference",
+          "role": "relationship"
+        }
+      ],
+      "actualLocalStateTransitionReceipts": [
+        {
+          "kind": "create",
+          "entity": "account",
+          "id": "account-1",
+          "validatedFields": [
+            "name"
+          ],
+          "revision": 1,
+          "externalEffectsExecuted": false
+        },
+        {
+          "kind": "create",
+          "entity": "invoice",
+          "id": "invoice-2",
+          "validatedFields": [
+            "name",
+            "condition",
+            "notes",
+            "account-reference"
+          ],
+          "revision": 2,
+          "externalEffectsExecuted": false
+        }
+      ],
+      "unresolvedReferenceRejected": true,
+      "actualLiveGroupCount": 1,
+      "actualRelatedItemCount": 1
+    },
+    {
+      "originalSource": "Record Incidents with name required, condition (good, poor), notes. Facilitys have name required. Each Incident belongs to Facility. Browse Incidents. Browse Facilitys. Create Facilitys.",
+      "sourceCompilerInterpreted": true,
+      "derivedRoutes": [
+        {
+          "id": "view-incident",
+          "role": "collection"
+        },
+        {
+          "id": "view-facility",
+          "role": "collection"
+        },
+        {
+          "id": "capture-incident",
+          "role": "capture"
+        },
+        {
+          "id": "relation-incident-facility-reference",
+          "role": "relationship"
+        }
+      ],
+      "actualLocalStateTransitionReceipts": [
+        {
+          "kind": "create",
+          "entity": "facility",
+          "id": "facility-1",
+          "validatedFields": [
+            "name"
+          ],
+          "revision": 1,
+          "externalEffectsExecuted": false
+        },
+        {
+          "kind": "create",
+          "entity": "incident",
+          "id": "incident-2",
+          "validatedFields": [
+            "name",
+            "condition",
+            "notes",
+            "facility-reference"
+          ],
+          "revision": 2,
+          "externalEffectsExecuted": false
+        }
+      ],
+      "unresolvedReferenceRejected": true,
+      "actualLiveGroupCount": 1,
+      "actualRelatedItemCount": 1
+    },
+    {
+      "originalSource": "Record Manuscripts with name required, condition (good, poor), notes. Editions have name required. Each Manuscript belongs to Edition. Browse Manuscripts. Browse Editions. Create Editions.",
+      "sourceCompilerInterpreted": true,
+      "derivedRoutes": [
+        {
+          "id": "view-manuscript",
+          "role": "collection"
+        },
+        {
+          "id": "view-edition",
+          "role": "collection"
+        },
+        {
+          "id": "capture-manuscript",
+          "role": "capture"
+        },
+        {
+          "id": "relation-manuscript-edition-reference",
+          "role": "relationship"
+        }
+      ],
+      "actualLocalStateTransitionReceipts": [
+        {
+          "kind": "create",
+          "entity": "edition",
+          "id": "edition-1",
+          "validatedFields": [
+            "name"
+          ],
+          "revision": 1,
+          "externalEffectsExecuted": false
+        },
+        {
+          "kind": "create",
+          "entity": "manuscript",
+          "id": "manuscript-2",
+          "validatedFields": [
+            "name",
+            "condition",
+            "notes",
+            "edition-reference"
+          ],
+          "revision": 2,
+          "externalEffectsExecuted": false
+        }
+      ],
+      "unresolvedReferenceRejected": true,
+      "actualLiveGroupCount": 1,
+      "actualRelatedItemCount": 1
+    }
+  ]
+}

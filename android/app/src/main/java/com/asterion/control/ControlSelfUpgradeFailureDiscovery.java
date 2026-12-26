@@ -64,7 +64,14 @@ final class ControlSelfUpgradeFailureDiscovery {
                 for(int i=0;ccRows!=null&&i<ccRows.length();i++){JSONObject c=ccRows.getJSONObject(i);if(!c.optBoolean("registeredOrdinaryUtteranceIdentities",false))continue;continuity.put(new JSONObject().put("caseId",c.getString("caseId")).put("actualOriginalPrefixContextSha256",c.getString("actualOriginalPrefixContextSha256")).put("exactOriginalFinalTurnSha256",c.getString("exactOriginalFinalTurnSha256")).put("candidateContinuedOriginalContext",c.getBoolean("candidateContinuedOriginalContext")));}
             }
             JSONArray coverage=o.assessment.optJSONArray("actualOutstandingAddedSourceCoverage");for(int i=0;coverage!=null&&i<coverage.length();i++){JSONObject c=coverage.getJSONObject(i);added.put(new JSONObject().put("path",c.getString("path")).put("actualCompilerDependencyObservationUnavailable",c.optBoolean("actualCompilerDependencyObservationUnavailable",false)));}
-            row.put("profiles",profiles).put("cases",cases).put("continuity",continuity).put("addedSourceCoverageFailures",added);
+            // Retain the exact source changes of each actually assessed
+            // candidate relative to the same installed baseline. Hashes only:
+            // a differential lineage must not leak the independent oracle.
+            JSONObject changePins=new JSONObject();JSONArray transaction=tx.getJSONArray("exactChangedFileTransaction");
+            for(int i=0;i<transaction.length();i++){JSONObject file=transaction.getJSONObject(i);String path=file.getString("path"),after=file.getString("afterSha256");Object before=file.opt("beforeSha256");
+                if(changePins.has(path)||!NexusLibraryProtocol.sha(after)||before!=JSONObject.NULL&&(!(before instanceof String b)||!NexusLibraryProtocol.sha(b)))throw new SecurityException("Exact prior source-change identity changed.");
+                changePins.put(path,new JSONObject().put("beforeSha256",before).put("afterSha256",after));}
+            row.put("actualCandidateChangedSourcePins",changePins).put("profiles",profiles).put("cases",cases).put("continuity",continuity).put("addedSourceCoverageFailures",added);
             chain.put(row);JSONObject prior=originalScope.optJSONObject("upgradeRevisionBasis");
             if(prior==null){rootObjective=originalScope.getString("originalObjective");break;}
             if(!tx.optString("priorCandidateTransport").equals(prior.getString("priorCandidateTransport")))throw new SecurityException("Evolution edge failed exact source transport binding.");

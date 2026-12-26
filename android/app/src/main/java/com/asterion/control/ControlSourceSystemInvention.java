@@ -141,6 +141,7 @@ final class ControlSourceSystemInvention {
             boolean valid=switch(language){case "rust"->paths.contains("Cargo.toml")&&paths.contains("src/lib.rs")&&paths.contains("src/main.rs");
                 case "python"->paths.contains("pyproject.toml")&&paths.contains("system.py")&&paths.contains("cli.py");
                 case "javascript"->paths.contains("package.json")&&paths.contains("system.js")&&paths.contains("cli.js");
+                case "polyglot-local"->paths.contains("boundary_manifest.json")&&paths.contains("pyproject.toml")&&paths.contains("engine.py")&&paths.contains("system.py")&&paths.contains("cli.py")&&paths.stream().anyMatch(x->x.startsWith("workers/")&&x.endsWith("/cli.py"))&&paths.stream().anyMatch(x->x.startsWith("workers/")&&x.endsWith("/cli.js"));
                 case "android-kotlin","android-java"->paths.contains("settings.gradle")&&paths.contains("app/build.gradle")&&paths.contains("app/src/main/AndroidManifest.xml")&&paths.contains("app/src/main/assets/interface-plan.json")&&paths.stream().anyMatch(x->x.endsWith("/MainActivity.java"))&&paths.stream().anyMatch(x->x.endsWith("/MechanismEngine.java")||x.endsWith("/MechanismEngine.kt"));default->false;};
             if(!valid)throw new SecurityException("Generated target language package entry points missing.");
         }

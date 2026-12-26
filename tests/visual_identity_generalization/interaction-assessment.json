@@ -1,0 +1,59 @@
+{
+  "schema": "asterion.control.interaction-composition-unit-assessment/1",
+  "actualSourcePlannerExecuted": true,
+  "syntheticLocalRecordFixturesOnly": true,
+  "results": [
+    {
+      "a": "Specimen",
+      "b": "Collection",
+      "routeRoles": [
+        "collection",
+        "collection",
+        "capture",
+        "relationship"
+      ],
+      "sourceFieldsRetained": true,
+      "liveIdentityRetained": true,
+      "permissionBoundaryPreserved": true
+    },
+    {
+      "a": "Invoice",
+      "b": "Account",
+      "routeRoles": [
+        "collection",
+        "collection",
+        "capture",
+        "relationship"
+      ],
+      "sourceFieldsRetained": true,
+      "liveIdentityRetained": true,
+      "permissionBoundaryPreserved": true
+    },
+    {
+      "a": "Incident",
+      "b": "Facility",
+      "routeRoles": [
+        "collection",
+        "collection",
+        "capture",
+        "relationship"
+      ],
+      "sourceFieldsRetained": true,
+      "liveIdentityRetained": true,
+      "permissionBoundaryPreserved": true
+    },
+    {
+      "a": "Manuscript",
+      "b": "Edition",
+      "routeRoles": [
+        "collection",
+        "collection",
+        "capture",
+        "relationship"
+      ],
+      "sourceFieldsRetained": true,
+      "liveIdentityRetained": true,
+      "permissionBoundaryPreserved": true
+    }
+  ]
+}

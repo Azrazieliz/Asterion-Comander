@@ -121,10 +121,8 @@ final class ControlGoalLearningCycleWork {
         JSONObject partitions=scope.getJSONObject("studyPartitions");
         if(!partitions.getJSONArray("fitSourceIds").toString().equals(report.getJSONArray("fitSourceIds").toString())||
             !partitions.getJSONArray("wholeGoalEvaluationSourceIds").toString().equals(report.getJSONArray("independentEvaluationSourceIds").toString()))throw new SecurityException("Portable principle partitions changed.");
-        JSONObject fresh=review(app,tasks,store,engine,scope.getString("project"),scope.getString("conversation"),scope.getString("originalObjective"),
-            scope.getJSONArray("reviewedSourceRefs"),partitions,call);
-        if(!pin(fresh).equals(pin(scope)))throw new SecurityException("Portable principle original reviewed source basis is no longer current.");
-        JSONObject basis=choices(app,tasks,store,engine,scope.getString("project"),scope.getString("conversation"),scope.getString("originalObjective"),scope.getJSONArray("reviewedSourceRefs"),call);
+        JSONObject originalInputs=ControlGoalWorkflowSynthesis.principleAttachmentInputs(app,tasks,store,engine,scope,call);
+        JSONObject basis=originalInputs.getJSONObject("basis");
         HashMap<String,JSONObject> byId=new HashMap<>();JSONArray original=basis.getJSONArray("actualOriginalStudySources");
         for(int i=0;i<original.length();i++){JSONObject source=original.getJSONObject(i);byId.put(source.getString("sourceId"),source);}
         HashSet<String> fit=new HashSet<>(),heldout=new HashSet<>();for(int i=0;i<partitions.getJSONArray("fitSourceIds").length();i++)fit.add(partitions.getJSONArray("fitSourceIds").getString(i));
@@ -140,7 +138,9 @@ final class ControlGoalLearningCycleWork {
         if(!lease.current())throw new SecurityException("Selected original principle Work changed during revalidation.");
         return new JSONObject().put("schema","asterion.control.reviewed-work-principle-attachment/1").put("taskId",lease.id()).put("resultDigest",lease.digest())
             .put("originalStudyDigest",study.getString("digest")).put("reviewedOriginalStudyScopeDigest",scope.getString("reviewDigest"))
-            .put("portablePrincipleCapsule",capsule).put("sourceDependencies",scope.getJSONArray("sourceDependencies"))
+            .put("portablePrincipleCapsule",capsule).put("studyPartitions",partitions)
+            .put("sourceObservations",originalInputs.getJSONArray("sourceObservations")).put("sourceScopes",originalInputs.getJSONArray("sourceScopes"))
+            .put("sourceDependencies",scope.getJSONArray("sourceDependencies"))
             .put("hostSelectedOriginalSourcesRevalidated",true).put("historicalValuesAreNotInvocationDefaults",true)
             .put("externalEffectsAuthorized",false).put("activationAuthorized",false);
     }

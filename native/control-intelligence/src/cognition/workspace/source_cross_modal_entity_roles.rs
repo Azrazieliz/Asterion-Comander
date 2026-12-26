@@ -138,3 +138,69 @@ pub(super) fn analyze(g:&Graph,objective:&str,grant:&Value,c:&AtomicBool)->Resul
  pairs.sort_by_key(|x|std::cmp::Reverse(x.0));let mut out=Vec::new();for(_,i,j)in pairs.into_iter().take(4){stop(c)?;if let Some(v)=group_pair(&groups[i].1,&groups[j].1,objective,g,grant,c)?{out.push(v);}}
  Ok(json!({"schema":"asterion.control.cross-media-source-entity-role-correspondence/1","originalObjective":objective,"actualCrossModalSourceEntityRoleComparisons":out,"sourceTimelineOrDocumentOrderNeverTreatedAsCommonPhysicalClock":true,"sourceRoleCorrespondenceNotEntityIdentityOrSourceExecutionAuthority":true,"newCaptureAuthorized":false}))
 }
+
+fn entity_from_node<'a>(n:&'a Node,g:&'a Graph)->Option<Entity<'a>>{
+ let spatial=n.measurements.iter().find(|m|m["kind"]=="source-relative-image-region-box");
+ let clock=n.measurements.iter().find(|m|m["kind"]=="source-presentation-time-interval-us"||m["kind"]=="actual-original-recording-visual-text-candidate");
+ let ordinal=n.measurements.iter().find(|m|m["kind"]=="source-supported-temporal-interval");
+ let document=n.measurements.iter().find(|m|m["kind"]=="actual-original-selected-pdf-text-span"||m["kind"]=="original-document-text-line-geometry");
+ if spatial.is_none()&&clock.is_none()&&ordinal.is_none()&&document.is_none(){return None;}
+ let text=role_text(n);let terms=role_terms(&text);if terms.is_empty(){return None;}
+ Some(Entity{node:n,text,terms,media:media(&n.source),spatial,clock,ordinal,document,source_role_relations:g.links.iter().filter(|l|source_relation(l,g)&&(l.from==n.id||l.to==n.id)).take(12).collect()})
+}
+fn preferred_mapping(q:&[String],prior:&Value)->Option<usize>{
+ if prior["schema"]!="asterion.control.cross-media-source-role-dialogue-context/1"||!q.iter().any(|w|matches!(w.as_str(),"mapping"|"correspondence"|"assignment"|"match"|"alternative"|"interpretation"|"correspondance")){return None;}
+ let count=prior["candidateConditionalMappings"].as_array()?.len();
+ let ordinal=|w:&str|match w{"first"|"one"|"1"|"premier"|"première"=>Some(0),"second"|"two"|"2"|"deuxième"=>Some(1),"third"|"three"|"3"|"troisième"=>Some(2),"fourth"|"four"|"4"=>Some(3),_=>None};
+ let mut candidates=BTreeSet::new();for(i,w)in q.iter().enumerate(){if let Some(n)=ordinal(w){let negated=q[..i].iter().rev().take(2).any(|s|matches!(s.as_str(),"not"|"no"|"pas"));if !negated{candidates.insert(n);}}}
+ let index=if candidates.len()==1{*candidates.iter().next()?}else if candidates.is_empty()&&count==2&&q.iter().any(|w|w=="other"||w=="autre"){1-prior["lastSelectedMappingIndex"].as_u64().unwrap_or(0).min(1)as usize}else{return None;};
+ (index<count).then_some(index)
+}
+fn selected_receipt(g:&Graph,selection:&Value,objective:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ let Some(a_root)=selection["firstActualSourceRoot"].as_str()else{return Ok(None);};let Some(b_root)=selection["secondActualSourceRoot"].as_str()else{return Ok(None);};
+ if !g.source_roots.contains(a_root)||!g.source_roots.contains(b_root)||a_root==b_root{return Ok(None);}
+ let mut pairs=Vec::new();let mut used_a=BTreeSet::new();let mut used_b=BTreeSet::new();
+ for row in selection["conditionalReferenceNodePairs"].as_array().into_iter().flatten(){stop(c)?;let(Some(a),Some(b))=(row["firstActualSourceEntityNode"].as_str(),row["secondActualSourceEntityNode"].as_str())else{return Ok(None);};let(Some(x),Some(y))=(g.nodes.get(a),g.nodes.get(b))else{return Ok(None);};
+  if x.source!=a_root||y.source!=b_root||!used_a.insert(a)||!used_b.insert(b){return Ok(None);}
+  let(Some(x),Some(y))=(entity_from_node(x,g),entity_from_node(y,g))else{return Ok(None);};if !actual_distinct_observations(&x,&y){return Ok(None);}pairs.push((x,y));
+ }
+ if pairs.is_empty()||pairs.len()>10{return Ok(None);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut actual_roles=Vec::new();let mut actual_roots=BTreeSet::from([a_root.to_owned(),b_root.to_owned()]);let mut relation_rows=Vec::new();let mut agree=0;let mut disagree=0;
+ for(i,(a,b))in pairs.iter().enumerate(){stop(c)?;let sa=local_role(a,g);let sb=local_role(b,g);for r in sa.1.iter().chain(sb.1.iter()){if let Some(root)=r["actualNeighborSourceRoot"].as_str().filter(|v|g.source_roots.contains(*v)){actual_roots.insert(root.to_owned());}}let semantic=if memory>=192<<20{match control_perception_core::vision_narrative::source_goal_language_alignment(&a.text,&[b.text.clone(),objective.to_owned()],memory/2,c){Ok(v)=>v["candidateAlignments"].clone(),Err(e)if e.starts_with("E_CANCELLED:")=>return Err(e),Err(_)=>Value::Null}}else{Value::Null};
+  for(x,y)in pairs.iter().skip(i+1){let ra=pair_relations(a,x,g);let rb=pair_relations(b,y,g);let(s,d,rows)=relation_compare(&ra,&rb,true);agree+=s;disagree+=d;relation_rows.extend(rows);}
+  actual_roles.push(json!({"firstActualSourceEntityReference":witness(a),"secondActualSourceEntityReference":witness(b),"actualSourceEntityDescriptorTokenOverlap":a.terms.intersection(&b.terms).count(),"freshSeparateNativeSemanticRoleAndObjectiveAlignment":semantic,"firstActualSourceNeighborhoodRoleReceipts":sa.1,"secondActualSourceNeighborhoodRoleReceipts":sb.1,"ownerSelectionNotIndependentPhysicalIdentityEvidence":true}));
+ }
+ Ok(Some(json!({"schema":"asterion.control.selected-cross-media-source-role-recomparison/1","originalNaturalLanguageObjective":objective,"actualOriginalSourceRoots":actual_roots,"actualFreshSourceRoleCandidateComparisons":actual_roles,"actualFreshSourceRelativeRelationComparisons":relation_rows.into_iter().take(24).collect::<Vec<_>>(),"actualFreshCompatibleRelationCount":agree,"actualFreshIncompatibleRelationCount":disagree,"ownerSelectionOnlyConditionalReferenceMapping":true,"physicalIdentityOrIndependentObjectiveFulfillmentEstablished":false,"externalActionAuthorized":false})))
+}
+fn finish(s:&mut Interaction,answer:Value,text:String,roots:Value,kind:&str){
+ s.meaning=json!({"act":kind,"utteranceSource":s.source,"operandSources":roots});s.answers=answer;s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;experience(s,"vision.cross-media-source-role-correspondence",1,Some(true),Value::Null);
+}
+pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ let q=token(&s.text);let prior=s.discourse["sourceCrossModalEntityRoleDialogueContext"].clone();
+ if let Some(index)=preferred_mapping(&q,&prior){
+  let selected=prior["candidateConditionalMappings"].as_array().and_then(|v|v.get(index)).cloned().unwrap_or_default();
+  let objective=prior["originalObjective"].as_str().unwrap_or(&s.text).to_owned();
+  let Some(g)=build(s,grant,c)?else{finish(s,json!({"state":"original-role-mapping-sources-no-longer-available","physicalIdentityEstablished":false}),"I understand that mapping selection, but the original visual sources are no longer available. I cannot re-evaluate it or establish object identity.".into(),Value::Null,"selected-cross-media-role-reference-unavailable");return Ok(true);};
+  let Some(rechecked)=selected_receipt(&g,&selected,&objective,grant,c)?else{finish(s,json!({"state":"selected-original-reference-receipts-no-longer-current","physicalIdentityEstablished":false}),"Some of the original source references for that mapping are no longer available. Your selection remains a reference choice, not a new independent observation.".into(),Value::Null,"selected-cross-media-role-reference-unavailable");return Ok(true);};
+  let n=rechecked["actualFreshSourceRoleCandidateComparisons"].as_array().map_or(0,Vec::len);let a=rechecked["actualFreshCompatibleRelationCount"].as_u64().unwrap_or(0);let b=rechecked["actualFreshIncompatibleRelationCount"].as_u64().unwrap_or(0);
+  let mut text=format!("I re-evaluated your selected conditional mapping against the originally reviewed source evidence still available: {n} source-role pairings, {a} compatible and {b} incompatible source-relative relationship comparisons.");
+  for r in rechecked["actualFreshSourceRoleCandidateComparisons"].as_array().into_iter().flatten().take(4){let a=r["firstActualSourceEntityReference"]["actualOrConditionalSourceEntityDescriptors"].as_str().unwrap_or("first reference");let b=r["secondActualSourceEntityReference"]["actualOrConditionalSourceEntityDescriptors"].as_str().unwrap_or("second reference");text.push_str(&format!("\n‘{a}’ ↔ ‘{b}’ remains a conditional correspondence."));}
+  text.push_str("\nThe source descriptions, measured local relationships and your selected reference mapping do not establish the same physical object, event or cause.");let roots=rechecked["actualOriginalSourceRoots"].clone();s.discourse["sourceCrossModalEntityRoleDialogueContext"]["lastSelectedMappingIndex"]=json!(index);finish(s,rechecked,text,roots,"selected-cross-media-source-role-recomparison");return Ok(true);
+ }
+ let compare=q.iter().any(|w|matches!(w.as_str(),"correspond"|"corresponds"|"correspondence"|"same"|"match"|"matches"|"identity"|"identical"|"compare"|"related"));
+ let role=q.iter().any(|w|matches!(w.as_str(),"object"|"objects"|"entity"|"entities"|"role"|"roles"|"reference"|"references"|"subject"|"subjects"|"mapping"|"represent"));
+ if !compare||!role||q.iter().any(|w|matches!(w.as_str(),"generate"|"create"|"draw"|"design"|"edit"|"remove"|"count"))||q.iter().any(|w|w=="and"||w=="also")&&q.iter().any(|w|matches!(w.as_str(),"when"|"why"|"how"|"describe"|"timeline"|"speech"|"caption"|"duration"|"value"|"explain")){return Ok(false);}
+ let Some(g)=build(s,grant,c)?else{return Ok(false);};let result=analyze(&g,&s.text,grant,c)?;let Some(row)=result["actualCrossModalSourceEntityRoleComparisons"].as_array().and_then(|v|v.first())else{return Ok(false);};
+ let mut candidates=Vec::new();let mut source_roots=BTreeSet::new();for k in ["firstActualSourceRoot","secondActualSourceRoot"]{if let Some(root)=row[k].as_str(){source_roots.insert(root.to_owned());}}let mut text=String::from("I found conditional source-role correspondences between the separately reviewed media, not independently verified physical identity.");
+ for(index,alt)in row["conditionalCrossObservationEntityRoleAlternatives"].as_array().into_iter().flatten().take(3).enumerate(){let mut pairs=Vec::new();let descriptors=alt["conditionalOneToOneCrossObservationRoleAssignments"].as_array().into_iter().flatten().collect::<Vec<_>>();
+  for p in &descriptors{for k in ["firstActualSourceNeighborhoodRoleReceipts","secondActualSourceNeighborhoodRoleReceipts"]{for rel in p[k].as_array().into_iter().flatten(){if let Some(root)=rel["actualNeighborSourceRoot"].as_str().filter(|v|g.source_roots.contains(*v)){source_roots.insert(root.to_owned());}}}let(Some(a),Some(b))=(p["firstActualSourceEntityReference"]["actualSourceEntityReferenceNode"].as_str(),p["secondActualSourceEntityReference"]["actualSourceEntityReferenceNode"].as_str())else{continue;};pairs.push(json!({"firstActualSourceEntityNode":a,"secondActualSourceEntityNode":b}));}
+  candidates.push(json!({"firstActualSourceRoot":row["firstActualSourceRoot"],"secondActualSourceRoot":row["secondActualSourceRoot"],"conditionalReferenceNodePairs":pairs}));
+  if index<3{let n=descriptors.len();let a=alt["actualReservedRelationAgreementCount"].as_u64().unwrap_or(0);let b=alt["actualReservedRelationDisagreementCount"].as_u64().unwrap_or(0);text.push_str(&format!("\nMapping {}: {n} source-role pairings, {a} reserved relation agreements and {b} disagreements.",index+1));for p in descriptors.iter().take(2){let a=p["firstActualSourceEntityReference"]["actualOrConditionalSourceEntityDescriptors"].as_str().unwrap_or("first source reference");let b=p["secondActualSourceEntityReference"]["actualOrConditionalSourceEntityDescriptors"].as_str().unwrap_or("second source reference");text.push_str(&format!(" ‘{a}’ ↔ ‘{b}’."));}}
+ }
+ if candidates.is_empty(){return Ok(false);}
+ if candidates.len()>1{text.push_str(if candidates.len()==2{"\nYou can refer to the first or second mapping to recompare the original references while those sources remain available."}else{"\nYou can refer to the first, second or third mapping to recompare the original references while those sources remain available."});}
+ text.push_str("\nMatching labels, local role relationships and source order do not establish that the referenced physical objects or events are the same.");
+ let roots=json!(source_roots);if s.discourse.is_null(){s.discourse=json!({});}
+ s.discourse["sourceCrossModalEntityRoleDialogueContext"]=json!({"schema":"asterion.control.cross-media-source-role-dialogue-context/1","actualOriginalSourceRoots":roots,"originalObjective":s.text,"candidateConditionalMappings":candidates,"lastSelectedMappingIndex":0,"ownerReferenceSelectionOnlyNotWorldTruth":true});
+ let mut displayed=row.clone();displayed["conditionalCrossObservationEntityRoleAlternatives"]=json!(row["conditionalCrossObservationEntityRoleAlternatives"].as_array().into_iter().flatten().take(3).cloned().collect::<Vec<_>>());let bounded_answer=json!({"schema":"asterion.control.cross-media-source-role-dialogue-answer/1","originalObjective":s.text,"actualSourceRoots":roots,"actualSelectedCrossMediaSourceRoleComparison":displayed,"physicalIdentityEstablished":false});finish(s,bounded_answer,text,roots,"native-cross-media-source-role-correspondence");Ok(true)
+}

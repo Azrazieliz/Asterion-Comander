@@ -582,6 +582,12 @@ pub(crate) fn compile(
     binding: &Value,
     program: &Value,
 ) -> Result<(String, String), String> {
+    compile_with_ports(source,binding,program,&BTreeMap::new())
+}
+/// Package-only lowering of already derived, fixed source boundaries. The
+/// native function identity remains exact; generated coordinator calls its
+/// own local typed subprocess adapter rather than evaluating a duplicate.
+pub(crate) fn compile_with_ports(source:&str,binding:&Value,program:&Value,ports:&BTreeMap<String,String>)->Result<(String,String),String>{
     analysis::pure_closed(program)?;
     let mut counter = 0u64;
     let prefix = loop {
@@ -687,7 +693,10 @@ pub(crate) fn compile(
             backend.inputs.insert(key, alias.clone());
             args.push(alias);
         }
-        let body = backend.expr(&function["body"], &scope, 0)?;
+        let body = if let Some(port)=ports.get(name){
+            if args.len()!=1||!port.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'_'){return Err("E_SCOPE: generated local source boundary must bind exactly one typed record".into());}
+            format!("_asterion_local_port({}, {})",json!(port),args[0])
+        }else{backend.expr(&function["body"], &scope, 0)?};
         prelude.push_str(&format!(
             "def {}({}):\n    return {body}\n\n",
             names[name],

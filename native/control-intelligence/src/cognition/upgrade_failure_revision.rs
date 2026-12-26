@@ -64,6 +64,54 @@ fn observations(row:&Value)->R<BTreeMap<String,(String,bool)>>{
     }
     Ok(out)
 }
+/// Compare actual source-change edges with the exact same independent
+/// behavior observed at both endpoints. A changed path co-occurring with a
+/// regression is a diagnostic hypothesis, not a causal proof. Control
+/// compares all cochanged files and unchanged-outcome controls before
+/// suggesting a genuinely differential next investigation.
+fn source_outcome_associations(rows:&[Value],maps:&[BTreeMap<String,(String,bool)>],c:&AtomicBool)->R<Value>{
+    type State=Option<String>;
+    fn pins(row:&Value)->R<Option<BTreeMap<String,(State,String)>>>{
+        let Some(p)=row.get("actualCandidateChangedSourcePins")else{return Ok(None);};let p=p.as_object().ok_or("E_SCOPE: exact assessed source change pins")?;
+        if p.len()>1024{return Err("E_RESOURCE: assessed source change extent".into());}
+        let mut out=BTreeMap::new();for(path,entry)in p{
+            let hex=|s:&str|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit());
+            if path.is_empty()||path.len()>512||path.starts_with('/')||path.split('/').any(|p|matches!(p,""|"."|"..")){return Err("E_SCOPE: assessed source path".into());}
+            let after=st(entry,"afterSha256")?;let before=entry["beforeSha256"].as_str().map(str::to_owned);
+            if !hex(after)||(!entry["beforeSha256"].is_null()&&before.as_ref().is_none_or(|p|!hex(p))){return Err("E_INTEGRITY: assessed source change pin".into());}
+            out.insert(path.clone(),(before,after.to_owned()));
+        }Ok(Some(out))
+    }
+    let mut images=Vec::new();for r in rows{images.push(pins(r)?);}
+    let mut edges=Vec::new();let mut hypotheses=BTreeMap::<(String,String),(usize,usize,usize,usize,BTreeSet<usize>)>::new();
+    for i in 0..rows.len().saturating_sub(1){stop(c)?;
+        let(Some(new),Some(old))=(&images[i],&images[i+1])else{continue;};
+        let union=new.keys().chain(old.keys()).cloned().collect::<BTreeSet<_>>();
+        let mut delta=BTreeSet::new();for path in union{
+            let a=new.get(&path);let b=old.get(&path);
+            if a.zip(b).is_some_and(|(x,y)|x.0!=y.0){return Err("E_INTEGRITY: assessed original source baseline changed".into());}
+            let current=a.map(|x|Some(x.1.clone())).unwrap_or_else(||b.and_then(|x|x.0.clone()));
+            let prior=b.map(|x|Some(x.1.clone())).unwrap_or_else(||a.and_then(|x|x.0.clone()));
+            if current!=prior{delta.insert(path);}
+        }
+        let mut differences=Vec::new();
+        for(key,(label,pass))in &maps[i]{let Some((_,previous))=maps[i+1].get(key)else{continue;};
+            let changed=*pass!=*previous;if changed{differences.push(json!({"exactObservation":key,"label":label,"olderPassed":previous,"newerPassed":pass}));}
+            for path in &delta{let item=hypotheses.entry((key.clone(),path.clone())).or_default();item.4.insert(i);
+                match (*previous,*pass){(true,false)=>{item.0+=1;if delta.len()==1{item.3+=1;}},(false,true)=>item.1+=1,_=>item.2+=1}
+            }
+        }
+        edges.push(json!({"newerCandidateTransport":rows[i]["candidateTransport"],"olderCandidateTransport":rows[i+1]["candidateTransport"],"exactDifferingSourcePaths":delta,"sameOriginalObservationOutcomeChanges":differences,"unmatchedObservationsExcluded":true}));
+    }
+    let mut candidates=Vec::new();for((key,path),(regressed,improved,stable,isolated,edge_ids))in hypotheses{
+        let Some((label,false))=maps.first().and_then(|m|m.get(&key))else{continue;};
+        if regressed==0{continue;}
+        let controls=edges.len().saturating_sub(edge_ids.len());
+        candidates.push((isolated,regressed,stable, path.clone(),json!({"actualOriginalObservationIdentity":key,"originalObservationLabel":label,"candidateSourcePath":path,"observedRegressionWhileChanged":regressed,"observedImprovementWhileChanged":improved,"observedStableOutcomeWhileChanged":stable,"singleChangedPathRegressionTransitions":isolated,"otherObservedSourceTransitions":controls,"independentCausalDefectEstablished":false,"freshDifferentialSourceInvestigationRequired":true})));
+    }
+    candidates.sort_by(|a,b|b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
+    Ok(json!({"actualComparedAdjacentSourceTransitions":edges,"leadingCurrentRegressionSourceHypotheses":candidates.into_iter().take(32).map(|p|p.4).collect::<Vec<_>>(),"sourceChangeIsNotEstablishedCausality":true,"independentOracleValuesCopied":false}))
+}
 fn longitudinal(q:&Value,a:&Value,c:&AtomicBool)->R<(String,Value)>{
     let Some(history)=q.get("actualEvolutionLineage")else{return Ok((st(a,"originalObjective")?.to_owned(),Value::Null));};
     if history["schema"]!="asterion.control.actual-source-upgrade-lineage/1"||history["allLinkedActualRecordsRevalidated"]!=true||history["actualOriginalBuiltSourceIdentity"]!=a["actualBuiltSourceIdentity"]{return Err("E_SCOPE: actual reviewed evolution ancestry required".into());}
@@ -78,7 +126,8 @@ fn longitudinal(q:&Value,a:&Value,c:&AtomicBool)->R<(String,Value)>{
         let old=previous.map(|(_,v)|*v);comparisons.push(json!({"exactComparableObservationIdentity":k,"originalObservationLabel":label,"latestActualOutcomePassed":current,"priorActualComparableOutcomePassed":old,"consecutiveActuallyObservedFailures":consecutive_failures,"actualPreviouslyObservedImprovement":old==Some(false)&&*current,"actualPreviouslyObservedRegression":old==Some(true)&&!*current}));
     }
     let repeated=rows.iter().skip(1).any(|row|row["candidateTransport"]==newest["candidateTransport"]);
-    Ok((st(history,"originalOwnerObjective")?.to_owned(),json!({"schema":"asterion.control.longitudinal-source-evolution-observations/1","exactActualEvolutionLineageDigest":history["digest"],"actualLinkedRevisionAssessments":rows.len(),"actualComparablePriorOutcomes":comparisons,"identicalFailedCandidateTransportPreviouslyObserved":repeated,"missingObservationsAreUnknown":true,"independentOracleValuesCopied":false})))
+    let source_associations=source_outcome_associations(rows,&maps,c)?;
+    Ok((st(history,"originalOwnerObjective")?.to_owned(),json!({"schema":"asterion.control.longitudinal-source-evolution-observations/1","exactActualEvolutionLineageDigest":history["digest"],"actualLinkedRevisionAssessments":rows.len(),"actualComparablePriorOutcomes":comparisons,"actualSourceChangeOutcomeAssociations":source_associations,"identicalFailedCandidateTransportPreviouslyObserved":repeated,"missingObservationsAreUnknown":true,"independentOracleValuesCopied":false})))
 }
 pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let a=&q["actualAssessment"];let tx=&q["candidateTransaction"];let t=&tx["body"];
@@ -178,6 +227,11 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
             let label=r["originalObservationLabel"].as_str().unwrap_or("independent observation");
             if r["actualPreviouslyObservedRegression"]==true{repair_objective.push_str(&format!("Recover previously actually correct behavior in {label} without losing other verified improvements. "));}
             else{repair_objective.push_str(&format!("{label} remained incorrect in {} consecutive actually observed source candidates. Investigate the shared representation, dependency architecture or execution mechanism; derive a different source approach rather than repeating the previous revision. ",r["consecutiveActuallyObservedFailures"]));}
+        }
+    }
+    for row in longitudinal["actualSourceChangeOutcomeAssociations"]["leadingCurrentRegressionSourceHypotheses"].as_array().into_iter().flatten().take(8){
+        if row["singleChangedPathRegressionTransitions"].as_u64().unwrap_or(0)>0||row["observedRegressionWhileChanged"].as_u64().unwrap_or(0)>1{
+            repair_objective.push_str(&format!("Investigate the differential source change {} against the original comparable behavior {}; this source changed during observed regression, but causality requires independent investigation. Preserve other verified mechanisms. ",row["candidateSourcePath"].as_str().unwrap_or("original source"),row["originalObservationLabel"].as_str().unwrap_or("original behavior")));
         }
     }
     if longitudinal["identicalFailedCandidateTransportPreviouslyObserved"]==true{repair_objective.push_str("This exact failed source candidate has already been observed. Derive a materially different source solution. ");}
