@@ -436,6 +436,20 @@ final class ControlReviewedEvidence {
             imageEvidence+=" Additional native semantic evidence is based on selected actual decoded source windows, not every full-resolution frame.";if(result.optBoolean("audioAnalyzed",false))imageEvidence+=" Bounded actual original decoded audio supports conditional coarse acoustic change and source-clock relationships, not spoken words or verified cause.";
         }
     }
+    boolean hasExactImage(String shapedRasterPin){return roots.contains("reviewed-image:"+shapedRasterPin);}
+    boolean mergeIndependentVisualAttachment(ControlReviewedEvidence attachment)throws Exception{
+        if(attachment==null||attachment.sources.length()==0)return false;String original=attachment.sources.getJSONObject(0).getString("sourceRoot");
+        if(!original.startsWith("reviewed-image:")||roots.contains(original))return false;
+        for(int i=0;i<attachment.sources.length();i++){JSONObject source=attachment.sources.getJSONObject(i);if(!"local-image-measurement".equals(source.optString("kind")))throw new SecurityException("selected_image_comparison_source_scope");}
+        for(int i=0;i<attachment.sources.length();i++){JSONObject source=attachment.sources.getJSONObject(i);if(roots.add(source.getString("sourceRoot")))sources.put(source);}
+        return true;
+    }
+    void selectedImageComparisonSummary(int selected,java.util.List<String> summaries,java.util.List<String> sourceEvidence,java.util.List<String> unresolved){
+        StringBuilder text=new StringBuilder("Selected original image comparison: ").append(summaries.size()).append(" distinct decoded visual source(s) out of ").append(selected).append(" selected.");
+        for(String summary:summaries)text.append("\n\n").append(summary.length()>3600?summary.substring(0,3600):summary);
+        if(!unresolved.isEmpty())text.append("\n\nUnresolved or duplicate selected sources: ").append(String.join("; ",unresolved));
+        imageSummary=text.toString();imageEvidence=String.join("\n",sourceEvidence)+"\nIndependent original images remain separate source scopes. Matching visual labels alone do not establish physical identity.";
+    }
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured)throws Exception{image(frame,measured,null);}
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition)throws Exception{image(frame,measured,recognition,null);}
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition,ControlVisualIconRecognition.Result icons)throws Exception{image(frame,measured,recognition,icons,null);}

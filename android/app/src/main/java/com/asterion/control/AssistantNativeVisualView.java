@@ -33,6 +33,7 @@ final class AssistantNativeVisualView {
             case "relationship-diagram" -> graph(c,work,r,text,muted,panel,true);
             case "ordered-sequence" -> sequence(c,work,r,text,muted,panel);
             case "evidence-comparison" -> matrix(c,work,r,text,muted,panel);
+            case "source-evidence-atlas" -> AssistantSourceAtlasView.render(c,work,r,text,muted,panel);
         }};
         presentation.run();
         if("quantitative-comparison".equals(kind)||"relationship-diagram".equals(kind)){

@@ -11,6 +11,19 @@ import org.json.JSONObject;
 final class ControlSelfSourceWork {
     static final String OP="cognition.integration.self_source_objective.work",AUTH="asterion.control.owner-reviewed-built-source-objective/1";
     private static String pin(JSONObject v)throws Exception{return ControlCognitiveTasks.requestSha256(v);}
+    /** Additions are ordinary owned source modules, not build/assessment
+     * authority. The isolated worker additionally proves absence from the
+     * complete original Git tree, including files outside the built archive. */
+    static String additionalLanguage(String path)throws Exception{
+        if(path==null||path.length()>512||!path.matches("[A-Za-z0-9_./-]+")||path.startsWith("/")||path.contains("//")||java.util.Arrays.stream(path.split("/")).anyMatch(x->x.equals(".")||x.equals("..")||x.equalsIgnoreCase(".git")||x.equals("tests")||x.equals("test")||x.equals("androidTest")))
+            throw new SecurityException("Invalid new owned intelligence source path.");
+        if(path.startsWith("native/control-")&&path.contains("/src/")&&path.endsWith(".rs")&&!path.endsWith("/independent_intelligence_suite.rs"))return "rust";
+        if(path.startsWith("android/app/src/main/")&&path.endsWith(".java"))return "java";
+        if(path.startsWith("android/app/src/main/")&&path.endsWith(".kt"))return "kotlin";
+        if(path.startsWith("android/app/src/main/")&&path.endsWith(".xml"))return "xml";
+        throw new SecurityException("New source module outside owned implementation surface.");
+    }
+
     static JSONObject review(Context app,String objective,boolean authoredEvidence)throws Exception{
         if(objective==null||objective.isBlank())throw new IllegalArgumentException("Original self-improvement objective required.");JSONObject archive=ControlSelfSource.scope(app);long bytes=archive.getLong("selectedPrimarySourceBytes");
         long memory=Math.max(192L<<20,Math.multiplyExact(bytes,12L));JSONObject budget=new JSONObject().put("memoryBytes",memory).put("work",64).put("steps",4000000).put("primitiveWork",150000000);
@@ -46,34 +59,48 @@ final class ControlSelfSourceWork {
      * This is a ready isolated worker handoff, never a build or installation. */
     private static JSONObject reversibleCandidate(JSONObject result,JSONObject snapshot,JSONObject currentSnapshot)throws Exception{
         JSONArray edits=null;JSONObject transaction=result.optJSONObject("actualSourceTransaction"),artifact=result.optJSONObject("editableCandidateArtifact"),candidate=result.optJSONObject("candidate");
-        if(transaction!=null)edits=transaction.optJSONArray("sourceEdits");if(edits==null&&artifact!=null)edits=artifact.optJSONArray("sourceEdits");if(edits==null&&candidate!=null){edits=candidate.optJSONArray("sourceEdits");if(edits==null&&candidate.has("sourcePath")&&candidate.has("replacementSource")&&candidate.has("beforeSha256")&&candidate.has("afterSha256"))edits=new JSONArray().put(new JSONObject().put("path",candidate.getString("sourcePath")).put("replacementSource",candidate.getString("replacementSource")).put("beforeSha256",candidate.getString("beforeSha256")).put("afterSha256",candidate.getString("afterSha256")));}
+        if(transaction==null)transaction=result.optJSONObject("isolatedSourceTransaction");if(transaction!=null)edits=transaction.optJSONArray("sourceEdits");if(edits==null&&artifact!=null)edits=artifact.optJSONArray("sourceEdits");if(edits==null&&candidate!=null){edits=candidate.optJSONArray("sourceEdits");if(edits==null&&candidate.has("sourcePath")&&candidate.has("replacementSource")&&candidate.has("beforeSha256")&&candidate.has("afterSha256"))edits=new JSONArray().put(new JSONObject().put("path",candidate.getString("sourcePath")).put("replacementSource",candidate.getString("replacementSource")).put("beforeSha256",candidate.getString("beforeSha256")).put("afterSha256",candidate.getString("afterSha256")));}
         if(edits==null||edits.length()==0)return null;
         java.util.HashMap<String,JSONObject> byPath=new java.util.HashMap<>(),currentByPath=new java.util.HashMap<>();JSONArray original=snapshot.getJSONArray("files"),current=currentSnapshot.getJSONArray("files");
         for(int i=0;i<original.length();i++){JSONObject row=original.getJSONObject(i);byPath.put(row.getString("path"),row);}
         for(int i=0;i<current.length();i++){JSONObject row=current.getJSONObject(i);currentByPath.put(row.getString("path"),row);}
-        if(!byPath.keySet().equals(currentByPath.keySet()))throw new SecurityException("Original and candidate built source inventories differ.");
+        if(!currentByPath.keySet().containsAll(byPath.keySet()))throw new SecurityException("Previous candidate removed original built source.");
         java.util.TreeMap<String,String> allPins=new java.util.TreeMap<>(),changedPins=new java.util.TreeMap<>(),finalSources=new java.util.TreeMap<>();
         for(var entry:byPath.entrySet()){String path=entry.getKey(),originalPin=entry.getValue().getString("sha256");allPins.put(path,originalPin);JSONObject row=currentByPath.get(path);if(!originalPin.equals(row.getString("sha256")))finalSources.put(path,row.getString("source"));}
+        for(var entry:currentByPath.entrySet())if(!byPath.containsKey(entry.getKey())){
+            additionalLanguage(entry.getKey());JSONObject added=entry.getValue();String content=added.getString("source");
+            if(!NexusLibraryProtocol.hash(content.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(added.getString("sha256")))throw new SecurityException("Previous additional source module changed.");
+            finalSources.put(entry.getKey(),content);
+        }
         java.util.HashSet<String> seen=new java.util.HashSet<>();
         for(int i=0;i<edits.length();i++){
-            JSONObject row=edits.getJSONObject(i);String path=row.getString("path"),before=row.getString("beforeSha256"),after=row.getString("afterSha256"),replacement=row.optString("afterSource",row.optString("replacementSource",""));JSONObject old=currentByPath.get(path);
-            if(old==null||!seen.add(path)||!old.getString("sha256").equals(before)||!NexusLibraryProtocol.hash(replacement.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(after)||before.equals(after)||row.has("beforeSource")&&!old.getString("source").equals(row.optString("beforeSource")))throw new SecurityException("Self-evolution source transaction does not match exact actual candidate preimage and proposed bytes.");
+            JSONObject row=edits.getJSONObject(i);String path=row.getString("path"),after=row.getString("afterSha256"),replacement=row.has("afterSource")?row.getString("afterSource"):row.getString("replacementSource");JSONObject old=currentByPath.get(path);
+            Object before=row.opt("beforeSha256");
+            if(!seen.add(path)||!NexusLibraryProtocol.hash(replacement.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(after))throw new SecurityException("Self-evolution proposed source bytes changed.");
+            if(old==null){
+                additionalLanguage(path);
+                if(!row.has("beforeSha256")||before!=JSONObject.NULL||row.has("beforeSource")&&!row.isNull("beforeSource"))throw new SecurityException("Explicit original source absence required for a new module.");
+            }else if(!old.getString("sha256").equals(before)||after.equals(before)||row.has("beforeSource")&&!old.getString("source").equals(row.opt("beforeSource")))
+                throw new SecurityException("Self-evolution source transaction does not match exact actual candidate preimage.");
             finalSources.put(path,replacement);
         }
         JSONArray forward=new JSONArray();java.util.TreeSet<String> targets=new java.util.TreeSet<>();
         for(var e:finalSources.entrySet()){
-            String path=e.getKey(),replacement=e.getValue(),before=allPins.get(path),after=NexusLibraryProtocol.hash(replacement.getBytes(java.nio.charset.StandardCharsets.UTF_8)),base=byPath.get(path).getString("source");
-            if(!NexusLibraryProtocol.hash(base.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(before))throw new SecurityException("Original source preimage changed.");if(before.equals(after))continue;
-            forward.put(new JSONObject().put("path",path).put("beforeSha256",before).put("afterSha256",after).put("beforeSource",base).put("afterSource",replacement));changedPins.put(path,after);
+            String path=e.getKey(),replacement=e.getValue(),before=allPins.get(path),after=NexusLibraryProtocol.hash(replacement.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            JSONObject baseRow=byPath.get(path);String base=baseRow==null?null:baseRow.getString("source");
+            if(baseRow==null){additionalLanguage(path);if(before!=null)throw new SecurityException("Original source absence changed.");}
+            else if(!NexusLibraryProtocol.hash(base.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(before))throw new SecurityException("Original source preimage changed.");
+            if(after.equals(before))continue;
+            forward.put(new JSONObject().put("path",path).put("beforeSha256",before==null?JSONObject.NULL:before).put("afterSha256",after).put("beforeSource",base==null?JSONObject.NULL:base).put("afterSource",replacement));changedPins.put(path,after);
             if(path.startsWith("native/")){String[] parts=path.split("/",3);if(parts.length>=2)targets.add(parts[0]+"/"+parts[1]);}else if(path.startsWith("android/"))targets.add("android");
         }
         if(forward.length()==0)return null;
         StringBuilder transport=new StringBuilder("control-self-upgrade-transport/1\n").append(snapshot.getString("revision")).append('\n');
         for(var e:allPins.entrySet())transport.append("o ").append(NexusLibraryProtocol.hash(e.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8))).append(' ').append(e.getValue()).append('\n');
-        for(var e:changedPins.entrySet())transport.append("c ").append(NexusLibraryProtocol.hash(e.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8))).append(' ').append(allPins.get(e.getKey())).append(' ').append(e.getValue()).append('\n');
+        for(var e:changedPins.entrySet())transport.append("c ").append(NexusLibraryProtocol.hash(e.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8))).append(' ').append(allPins.getOrDefault(e.getKey(),"absent")).append(' ').append(e.getValue()).append('\n');
         JSONObject body=new JSONObject().put("schema","asterion.control.reversible-built-intelligence-source-candidate/1").put("actualBaseBuiltSourceIdentity",snapshot.getString("revision")).put("exactChangedFileTransaction",forward)
             .put("originalBuiltSourcePins",new JSONObject(allPins)).put("transportBindingSha256",NexusLibraryProtocol.hash(transport.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8))).put("actualSourceAssessmentState",result.optString("state")).put("priorCandidateTransport",currentSnapshot.optString("priorCandidateTransport","")).put("revisionRecomposedFromExactOriginalBaseline",currentSnapshot!=snapshot)
-            .put("actualSourcePreimagesRevalidated",true).put("exactReversibleSourceImagesRetained",true).put("affectedBuildTargets",new JSONArray(targets)).put("originalLocalSourceModified",false)
+            .put("actualSourcePreimagesRevalidated",true).put("additionalSourcePathsRequireOriginalTreeAbsenceVerification",true).put("exactReversibleSourceImagesRetained",true).put("affectedBuildTargets",new JSONArray(targets)).put("originalLocalSourceModified",false)
             .put("candidateWholeBuildEstablished",false).put("independentWholeIntelligenceBehaviorEstablished",false).put("productionActivationAuthorized",false).put("externalEffectsAuthorized",false);
         return new JSONObject().put("body",body).put("digest",pin(body));
     }

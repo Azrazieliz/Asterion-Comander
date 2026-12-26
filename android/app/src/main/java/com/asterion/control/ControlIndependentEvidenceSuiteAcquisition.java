@@ -48,7 +48,7 @@ final class ControlIndependentEvidenceSuiteAcquisition {
                 // Include every changed preimage and successor source pin,
                 // regardless of the path or which declaration was repaired.
                 addPin(hashes,change.opt("beforeSha256"));addPin(hashes,change.opt("afterSha256"));
-                if(!sha(change.optString("beforeSource")).equals(change.optString("beforeSha256"))||
+                if(!(change.has("beforeSource")&&change.isNull("beforeSource")&&change.has("beforeSha256")&&change.isNull("beforeSha256")&&!body.getJSONObject("originalBuiltSourcePins").has(change.getString("path")))&&!sha(change.optString("beforeSource")).equals(change.optString("beforeSha256"))||
                     !sha(change.optString("afterSource")).equals(change.optString("afterSha256")))complete=false;
             }
         }

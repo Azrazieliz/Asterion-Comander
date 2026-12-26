@@ -18,8 +18,9 @@ import java.util.function.BooleanSupplier;
  */
 final class ControlSourceVisualObjectiveEvidence {
     record Frame(long ordinal,long presentationUs,int width,int height,byte[] rgb,String sha){}
-    record Result(List<JSONObject> sources,String provisionalSummary,JSONObject sameDecodedRaster){
-        Result(List<JSONObject> sources,String provisionalSummary){this(sources,provisionalSummary,null);}
+    record Result(List<JSONObject> sources,String provisionalSummary,JSONObject sameDecodedRaster,JSONObject ephemeralMemoryCandidate){
+        Result(List<JSONObject> sources,String provisionalSummary){this(sources,provisionalSummary,null,null);}
+        Result(List<JSONObject> sources,String provisionalSummary,JSONObject sameDecodedRaster){this(sources,provisionalSummary,sameDecodedRaster,null);}
     }
     static boolean transientSourceRoot(String root){return root!=null&&(root.startsWith("reviewed-image:")||root.startsWith("reviewed-recording:")||root.startsWith("reviewed-preview:")||root.startsWith("reviewed-visual-language:")||root.startsWith("reviewed-scene-continuity:")||root.startsWith("reviewed-highres-projected-video:")||root.startsWith("reviewed-source-visibility:")||root.startsWith("reviewed-source-articulated-motion:")||root.startsWith("reviewed-stereo-visual-odometry:")||root.startsWith("reviewed-stereo-source-depth:")||root.startsWith("reviewed-audiovisual-source-context:")||root.startsWith("reviewed-document-visual-panels:")||root.startsWith("reviewed-document-diagram:")||root.startsWith("reviewed-original-document-layout:")||root.startsWith("reviewed-selected-pdf-text:")||root.startsWith("reviewed-open-visual-concepts:")||root.startsWith("reviewed-visual-source-memory:")||root.startsWith("reviewed-visual-memory-analogy:"));}
     private ControlSourceVisualObjectiveEvidence(){}
@@ -36,10 +37,19 @@ final class ControlSourceVisualObjectiveEvidence {
     private static boolean rasters(JSONArray rows,String ordinal,String key,Map<Long,String> actual){
         if(rows==null||rows.length()==0)return false;for(int i=0;i<rows.length();i++)if(!raster(rows.optJSONObject(i),ordinal,key,actual))return false;return true;
     }
-    private static boolean bodyMatches(JSONObject b,String root,String revision,Map<Long,String> actual,String sourceId){return bodyMatches(b,root,revision,actual,sourceId,null);}
-    private static boolean bodyMatches(JSONObject b,String root,String revision,Map<Long,String> actual,String sourceId,ControlRecordingAudioSource.Evidence audio){
+    private static boolean bodyMatches(JSONObject b,String root,String revision,Map<Long,String> actual,String sourceId){return bodyMatches(b,root,revision,actual,sourceId,null,List.of());}
+    private static boolean bodyMatches(JSONObject b,String root,String revision,Map<Long,String> actual,String sourceId,ControlRecordingAudioSource.Evidence audio,List<JSONObject> previousMemory){
         String schema=b.optString("schema"),expectedPrefix;boolean confirmed;
         switch(schema){
+            case "asterion.control.source-visual-memory-evidence/1":
+                expectedPrefix="reviewed-visual-source-memory:";confirmed=sourceId.equals(b.optString("originalSourceId"))&&actual.containsValue(b.optString("originalRasterSha256"))&&pin(b.optString("sourceMemoryDigest"));break;
+            case "asterion.control.original-visual-source-memory-analogy/1":
+                expectedPrefix="reviewed-visual-memory-analogy:";JSONObject current=b.optJSONObject("currentSourceEvidence");JSONArray alternatives=b.optJSONArray("priorAuthorizedCandidateMemoryAnalogies");
+                confirmed=current!=null&&sourceId.equals(current.optString("originalSourceId"))&&actual.containsValue(current.optString("originalRasterSha256"))&&alternatives!=null&&!previousMemory.isEmpty();
+                if(confirmed)for(int j=0;j<alternatives.length();j++){JSONObject relation=alternatives.optJSONObject(j),prior=relation==null?null:relation.optJSONObject("priorSourceEvidence");boolean exact=false;
+                    if(prior!=null)for(JSONObject earlier:previousMemory){JSONObject memory=earlier.optJSONObject("sourceMemory");if(memory!=null&&earlier.optString("sourceMemoryDigest").equals(relation.optString("priorSourceMemoryDigest"))
+                        &&earlier.optString("sourceMemoryDigest").equals(prior.optString("sourceMemoryDigest"))&&memory.optString("originalRasterSha256").equals(prior.optString("originalRasterSha256"))&&memory.optString("sourceId").equals(prior.optString("originalSourceId"))){exact=true;break;}}
+                    if(!exact){confirmed=false;break;}}break;
             case "asterion.control.open-source-visual-language-context/1":
                 expectedPrefix="reviewed-visual-language:";confirmed=rasters(b.optJSONArray("sourceViewReceipts"),"sourceOrdinal","originalSourceRasterSha256",actual);break;
             case "asterion.control.automatic-original-scene-hypotheses/1":
@@ -71,11 +81,15 @@ final class ControlSourceVisualObjectiveEvidence {
     static Result inspectStill(OnDeviceVisionImage source,String objective,BooleanSupplier stop)throws Exception{
         return inspectDecoded(source.rgb,source.width,source.height,source.sha256,objective,stop);
     }
-    static Result inspectDecoded(byte[] rgb,int width,int height,String shapedPin,String objective,BooleanSupplier stop)throws Exception{
+    static Result inspectStillComparison(OnDeviceVisionImage source,String objective,List<JSONObject> prior,BooleanSupplier stop)throws Exception{
+        return inspectDecoded(source.rgb,source.width,source.height,source.sha256,objective,prior,true,stop);
+    }
+    static Result inspectDecoded(byte[] rgb,int width,int height,String shapedPin,String objective,BooleanSupplier stop)throws Exception{return inspectDecoded(rgb,width,height,shapedPin,objective,List.of(),false,stop);}
+    private static Result inspectDecoded(byte[] rgb,int width,int height,String shapedPin,String objective,List<JSONObject> prior,boolean comparison,BooleanSupplier stop)throws Exception{
         MessageDigest shaped=MessageDigest.getInstance("SHA-256");shaped.update(java.nio.ByteBuffer.allocate(8).putInt(width).putInt(height).array());
         require(shapedPin.equals(hex(shaped.digest(rgb))),"native_visual_original_working_raster_changed");
-        String raw=digest(rgb);Result result=inspect(List.of(new Frame(0,0,width,height,rgb,raw)),"reviewed-image:"+shapedPin,objective,stop);
-        return new Result(result.sources,result.provisionalSummary,new JSONObject().put("reviewedShapeBoundRasterRoot","reviewed-image:"+shapedPin).put("actualNativeRawRasterSha256",raw).put("exactDecodedWidth",width).put("exactDecodedHeight",height));
+        String raw=digest(rgb);Result result=inspect(List.of(new Frame(0,0,width,height,rgb,raw)),"reviewed-image:"+shapedPin,objective,null,prior,comparison,stop);
+        return new Result(result.sources,result.provisionalSummary,new JSONObject().put("reviewedShapeBoundRasterRoot","reviewed-image:"+shapedPin).put("actualNativeRawRasterSha256",raw).put("exactDecodedWidth",width).put("exactDecodedHeight",height),result.ephemeralMemoryCandidate);
     }
     static void bindSameRaster(JSONObject original,JSONObject sameRaster,java.util.Collection<JSONObject> projections)throws Exception{
         if(sameRaster==null||projections.isEmpty())return;
@@ -107,7 +121,8 @@ final class ControlSourceVisualObjectiveEvidence {
         JSONArray facts=projection.getJSONArray("facts");if(facts.length()==0||facts.length()>256||projection.has("rules")&&projection.getJSONArray("rules").length()!=0)return false;for(int j=0;j<facts.length();j++){JSONObject f=facts.getJSONObject(j),atom=f.getJSONObject("atom");JSONArray sources=f.getJSONArray("sources"),args=atom.getJSONArray("arguments");if(!"hypothesis".equals(f.optString("epistemic"))||!Boolean.FALSE.equals(atom.opt("negative"))||sources.length()!=1||!root.equals(sources.optString(0))||!root.equals(args.optString(0))||!f.optString("id").startsWith(root+":"))return false;}return true;
     }
     static Result inspect(List<Frame> selected,String sourceId,String objective,BooleanSupplier stop)throws Exception{return inspect(selected,sourceId,objective,null,stop);}
-    static Result inspect(List<Frame> selected,String sourceId,String objective,ControlRecordingAudioSource.Evidence audio,BooleanSupplier stop)throws Exception{
+    static Result inspect(List<Frame> selected,String sourceId,String objective,ControlRecordingAudioSource.Evidence audio,BooleanSupplier stop)throws Exception{return inspect(selected,sourceId,objective,audio,List.of(),false,stop);}
+    private static Result inspect(List<Frame> selected,String sourceId,String objective,ControlRecordingAudioSource.Evidence audio,List<JSONObject> previousMemory,boolean comparison,BooleanSupplier stop)throws Exception{
         check(stop);if(selected.isEmpty()||selected.size()>16||objective==null||objective.isBlank())return new Result(List.of(),"");
         Frame first=selected.get(0);if(first.width<64||first.height<64)return new Result(List.of(),"");
         long inputBytes=0,last=-1;Map<Long,String> actual=new LinkedHashMap<>();Map<Long,Long> actualTimes=new LinkedHashMap<>();
@@ -123,8 +138,9 @@ final class ControlSourceVisualObjectiveEvidence {
         if(audio!=null)nativeSource.put("audioSource",audio.source());
         JSONObject request=new JSONObject().put("operation","cognition.vision.resolve_source_objective").put("objective",prompt)
             .put("source",nativeSource)
-            .put("grant",new JSONObject().put("memoryBytes",grant).put("sourceAnalysisLimit",selected.size()==1?3:4)
+            .put("grant",new JSONObject().put("memoryBytes",grant).put("sourceAnalysisLimit",selected.size()==1?(comparison?4:3):4)
                 .put("sourceFrameSampleLimit",selected.size()==1?1:4).put("sourceLocalRegionLimit",2).put("work",10000));
+        ArrayList<JSONObject> forwardedMemory=new ArrayList<>();if(comparison){request.put("inSessionVisualSourceMemoryRequested",true);JSONArray prior=new JSONArray();long bytes=0;for(JSONObject candidate:previousMemory){if(!Boolean.TRUE.equals(candidate.opt("currentAuthorizedComparisonOnly"))||!Boolean.TRUE.equals(candidate.opt("ownerOrHostRetentionAuthorityNotGranted"))||candidate.optJSONObject("sourceMemory")==null||!pin(candidate.optString("sourceMemoryDigest")))throw new SecurityException("selected_comparison_memory_scope");bytes+=candidate.toString().length()*2L;if(bytes>8L<<20||prior.length()>=7)break;prior.put(candidate);forwardedMemory.add(candidate);}if(prior.length()>0)request.put("sourceMemoryCandidates",prior);}
         JSONObject result=NativeControlKernel.call(request);check(stop);
         require("asterion.control.native-source-visual-objective-resolution/1".equals(result.optString("schema"))&&prompt.equals(result.optString("originalObjective"))
                 &&Boolean.TRUE.equals(result.opt("existingHostSourceReviewRequiredBeforeSharedGoalDialogueAdmission"))
@@ -135,7 +151,7 @@ final class ControlSourceVisualObjectiveEvidence {
             check(stop);JSONObject projection=candidates.getJSONObject(i);String root=projection.getString("sourceRoot"),revision=projection.getString("sourceRevision"),hash=projection.getString("sourceSha256"),content=projection.getString("text");
             if(content.getBytes(StandardCharsets.UTF_8).length>3L<<20)continue;
             require(pin(revision)&&pin(hash)&&hash.equals(digest(content.getBytes(StandardCharsets.UTF_8)))&&roots.add(root),"native_visual_projection_revision");
-            JSONObject body=new JSONObject(content);if(!bodyMatches(body,root,revision,actual,sourceId,audio))continue;if("asterion.control.original-multimodal-source-event-context/1".equals(body.optString("schema"))){JSONArray timed=body.getJSONObject("actualSourceTimelineReceipt").getJSONArray("originalVisualPresentationSampleReceipts");for(int j=0;j<timed.length();j++){JSONObject t=timed.getJSONObject(j);Long pts=actualTimes.get(t.getLong("ordinal"));require(pts!=null&&pts==t.getLong("sourcePresentationTimeUs"),"native_visual_original_presentation_clock_changed");}}
+            JSONObject body=new JSONObject(content);if(!bodyMatches(body,root,revision,actual,sourceId,audio,forwardedMemory))continue;if("asterion.control.original-multimodal-source-event-context/1".equals(body.optString("schema"))){JSONArray timed=body.getJSONObject("actualSourceTimelineReceipt").getJSONArray("originalVisualPresentationSampleReceipts");for(int j=0;j<timed.length();j++){JSONObject t=timed.getJSONObject(j);Long pts=actualTimes.get(t.getLong("ordinal"));require(pts!=null&&pts==t.getLong("sourcePresentationTimeUs"),"native_visual_original_presentation_clock_changed");}}
             String kind=projection.getString("kind");require(kind.equals("local-image-measurement")||kind.equals("local-video-measurement"),"native_visual_projection_kind");
             JSONArray facts=projection.getJSONArray("facts");require(facts.length()>0&&facts.length()<=256,"native_visual_projection_fact_scope");
             for(int j=0;j<facts.length();j++){JSONObject f=facts.getJSONObject(j),atom=f.getJSONObject("atom");JSONArray sources=f.getJSONArray("sources"),args=atom.getJSONArray("arguments");require("hypothesis".equals(f.optString("epistemic"))&&Boolean.FALSE.equals(atom.opt("negative"))&&sources.length()==1&&root.equals(sources.optString(0))&&root.equals(args.optString(0))&&f.optString("id").startsWith(root+":"),"native_visual_projection_fact_authority");}
@@ -147,6 +163,11 @@ final class ControlSourceVisualObjectiveEvidence {
         JSONObject interpretation=result.optJSONObject("provisionalSharedNativeSourceInterpretation");
         String summary=interpretation!=null&&Boolean.TRUE.equals(interpretation.opt("existingHostSourceReviewRequiredBeforeSharedGoalDialogueAdmission"))?interpretation.optString("answerText",""):"";
         if(admitted.size()!=candidates.length())summary="";
-        return new Result(List.copyOf(admitted),summary.length()>4000?summary.substring(0,4000):summary);
+        JSONObject memoryCandidate=comparison?result.optJSONObject("ephemeralInSessionVisualMemoryCandidate"):null;
+        if(memoryCandidate!=null){JSONObject m=memoryCandidate.optJSONObject("sourceMemory");String md=memoryCandidate.optString("sourceMemoryDigest");boolean bound=false;
+            if(m!=null&&pin(md)&&sourceId.equals(m.optString("sourceId"))&&actual.containsValue(m.optString("originalRasterSha256"))&&Boolean.TRUE.equals(memoryCandidate.opt("ownerOrHostRetentionAuthorityNotGranted"))&&Boolean.TRUE.equals(memoryCandidate.opt("currentAuthorizedComparisonOnly"))&&Boolean.FALSE.equals(result.opt("ephemeralVisualMemoryPersistenceAuthorized")))for(JSONObject p:admitted){JSONObject b=new JSONObject(p.getString("text"));JSONObject current=b.optJSONObject("currentSourceEvidence");if(current==null)current=b;if(md.equals(current.optString("sourceMemoryDigest"))){bound=true;break;}}
+            if(!bound)memoryCandidate=null;
+        }
+        return new Result(List.copyOf(admitted),summary.length()>4000?summary.substring(0,4000):summary,null,memoryCandidate);
     }
 }

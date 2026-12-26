@@ -406,10 +406,62 @@ final class AssistantSession {
         String draft=admitted.owner.draft();boolean consume=!draft.isBlank()&&draft.strip().equals(prompt)&&draft.trim().equals(prompt);
         return send(context,consume?draft:prompt,"",uri,consume,true);
     }
+    boolean sendMultipleImages(Context context,AssistantSourceIntake.Attempt admitted,String prompt,java.util.List<android.net.Uri> images){
+        if(admitted==null||busy()||images==null||images.size()<2||images.size()>8||!admitted.takeAdmission(AssistantSourceIntake.Kind.IMAGE,conversation))return false;
+        java.util.List<android.net.Uri> sources=java.util.List.copyOf(images);String draft=admitted.owner.draft();boolean consume=!draft.isBlank()&&draft.strip().equals(prompt)&&draft.trim().equals(prompt);
+        return send(context,consume?draft:prompt,"",sources.get(0),consume,false,false,sources);
+    }
     boolean sendVisualPdf(Context context,AssistantSourceIntake.Attempt admitted,String prompt,android.net.Uri uri){
         if(admitted==null||busy()||!admitted.takeAdmission(AssistantSourceIntake.Kind.IMAGE,conversation))return false;
         String draft=admitted.owner.draft();boolean consume=!draft.isBlank()&&draft.strip().equals(prompt)&&draft.trim().equals(prompt);
         return send(context,consume?draft:prompt,"",uri,consume,false,true);
+    }
+    private ControlImageMeasurements.Result collectReviewedImage(Context app,android.net.Uri image,String admittedPrompt,InferenceGate.Request request,ControlReviewedEvidence evidence,ControlReviewedEvidence duplicateAgainst,java.util.List<JSONObject> previousVisualMemory,java.util.List<JSONObject> producedVisualMemory)throws Exception{
+        ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
+        try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,request)){
+            if(duplicateAgainst!=null&&duplicateAgainst.hasExactImage(frame.sha256))return null;
+            ControlImageMeasurements.Result measurement=ControlImageMeasurements.inspect(admittedPrompt,frame.originalWidth,frame.originalHeight,
+                frame.width,frame.height,frame.rgb,request::isCancelled);
+            ControlVisualTextLines.Result recognition;
+            try{recognition=ControlImageTextRecognition.inspect(frame.width,frame.height,frame.rgb,request::isCancelled);}
+            catch(InterruptedException stopped){throw stopped;}
+            catch(OutOfMemoryError unavailable){recognition=new ControlVisualTextLines.Result(java.util.List.of(),null,"",false);}
+            catch(RuntimeException unavailable){recognition=null;}
+            ControlVisualIconRecognition.Result icons=null;
+            try{icons=ControlVisualIconAsset.inspect(app,frame.width,frame.height,frame.rgb,recognition,request::isCancelled);}
+            catch(InterruptedException stopped){throw stopped;}
+            catch(OutOfMemoryError unavailable){icons=null;}
+            catch(Exception unavailable){icons=null;}
+            ControlVisualLayoutModel.Result layout=null;
+            try{layout=ControlVisualLayoutAsset.inspect(app,frame.width,frame.height,frame.rgb,measurement,recognition,request::isCancelled);}
+            catch(InterruptedException stopped){throw stopped;}
+            catch(OutOfMemoryError unavailable){layout=null;}
+            catch(Exception unavailable){layout=null;}
+            try{recognition=ControlImageTextRecognition.refineDiagramNodes(frame.width,frame.height,frame.rgb,layout,recognition,request::isCancelled);}
+            catch(InterruptedException stopped){throw stopped;}
+            catch(OutOfMemoryError unavailable){/* Preserve original global recognition. */}
+            catch(RuntimeException unavailable){/* Preserve original global recognition. */}
+            try{recognition=ControlImageTextRecognition.refineTable(frame.width,frame.height,frame.rgb,recognition,admittedPrompt,request::isCancelled);}
+            catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve independent global OCR. */}
+            evidence.image(frame,measurement,recognition,icons,layout);
+            try{evidence.visualInterfaceFeedback(frame,measurement,admittedPrompt,request::isCancelled);}
+            catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve other exact image evidence. */}
+            boolean integratedVisual=false;
+            try{ControlSourceVisualObjectiveEvidence.Result actual=previousVisualMemory==null?ControlSourceVisualObjectiveEvidence.inspectStill(frame,admittedPrompt,request::isCancelled):
+                ControlSourceVisualObjectiveEvidence.inspectStillComparison(frame,admittedPrompt,previousVisualMemory,request::isCancelled);
+                integratedVisual=evidence.visualSourceObjective(actual);
+                if(integratedVisual&&producedVisualMemory!=null&&actual.ephemeralMemoryCandidate()!=null)producedVisualMemory.add(actual.ephemeralMemoryCandidate());}
+            catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve exact measurements and existing narrow visual observers. */}
+            if(!integratedVisual)try{evidence.visualNarrativeAnalogues(ControlVisualNarrativeEvidence.inspect(frame.width,frame.height,frame.rgb,admittedPrompt,request::isCancelled));}
+            catch(InterruptedException stopped){throw stopped;}
+            catch(OutOfMemoryError unavailable){/* Preserve measured evidence without learned analogue retrieval. */}
+            catch(Exception unavailable){/* Unsupported or unavailable native model does not erase existing image evidence. */}
+            if(!integratedVisual&&ControlVisualSceneEvidence.applicable(layout,admittedPrompt))try{evidence.visualSceneGraph(ControlVisualSceneEvidence.inspect(frame.width,frame.height,frame.rgb,request::isCancelled));}
+            catch(InterruptedException stopped){throw stopped;}
+            catch(OutOfMemoryError unavailable){/* Keep verified measurements and narrower source hypotheses. */}
+            catch(Exception unavailable){/* Preserve other original image evidence. */}
+            return measurement;
+        }
     }
     private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft){
         return send(context,prompt,responseLocale,image,consumeDraft,false);
@@ -418,6 +470,9 @@ final class AssistantSession {
         return send(context,prompt,responseLocale,image,consumeDraft,recording,false);
     }
     private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft,boolean recording,boolean visualPdf){
+        return send(context,prompt,responseLocale,image,consumeDraft,recording,visualPdf,null);
+    }
+    private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft,boolean recording,boolean visualPdf,java.util.List<android.net.Uri> multipleImages){
 
         if(busy())return false;
         Context app=context.getApplicationContext();
@@ -599,52 +654,30 @@ final class AssistantSession {
                     if(connection!=null)evidence.automaticConnection(project,target.id,connection);
                     if(reviewedFollowup&&priorCurrent)evidence.reopenConditionalWitnesses(admittedPrior,request::isCancelled);
                     ControlImageMeasurements.Result measurement=null;
-                    if(image!=null&&visualPdf){
+                    if(multipleImages!=null){
+                        java.util.ArrayList<String> summaries=new java.util.ArrayList<>(),pins=new java.util.ArrayList<>(),unresolved=new java.util.ArrayList<>();java.util.ArrayList<JSONObject> inSessionVisualMemory=new java.util.ArrayList<>();java.util.ArrayList<android.net.Uri> admittedImageUris=new java.util.ArrayList<>();
+                        for(int i=0;i<multipleImages.size();i++){if(request.isCancelled())throw new InterruptedException("selected_image_comparison_cancelled");android.net.Uri uri=multipleImages.get(i);
+                            if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){unresolved.add("image "+(i+1)+": original read grant revoked");continue;}
+                            ControlReviewedEvidence attachment=new ControlReviewedEvidence(app);java.util.ArrayList<JSONObject> producedVisualMemory=new java.util.ArrayList<>();
+                            for(android.net.Uri prior:admittedImageUris)if(app.checkUriPermission(prior,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)throw new SecurityException("selected_comparison_previous_source_grant_revoked");
+                            try{ControlImageMeasurements.Result observed=collectReviewedImage(app,uri,admittedPrompt,request,attachment,evidence,inSessionVisualMemory,producedVisualMemory);
+                                if(observed==null){unresolved.add("image "+(i+1)+": identical decoded source already present");continue;}
+                                if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){unresolved.add("image "+(i+1)+": original read grant changed before source admission");continue;}
+                                if(evidence.mergeIndependentVisualAttachment(attachment)){summaries.add("Original selected image "+(i+1)+": "+attachment.imageSummary());pins.add("Image "+(i+1)+": "+attachment.imageEvidence());admittedImageUris.add(uri);inSessionVisualMemory.addAll(producedVisualMemory);}
+                                else unresolved.add("image "+(i+1)+": duplicate or unresolved source");
+                            }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){unresolved.add("image "+(i+1)+": actual source inspection unavailable");}
+                        }
+                        if(summaries.isEmpty())throw new IllegalStateException("selected_image_comparison_no_original_sources");
+                        for(android.net.Uri prior:admittedImageUris)if(app.checkUriPermission(prior,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)throw new SecurityException("selected_comparison_source_grant_revoked");
+                        inSessionVisualMemory.clear();
+                        evidence.selectedImageComparisonSummary(multipleImages.size(),summaries,pins,unresolved);
+                    }else if(image!=null&&visualPdf){
                         evidence.visualDocument(ControlPdfVisualSourceEvidence.inspect(app,image,admittedPrompt,request::isCancelled));
                     }else if(image!=null&&recording){
                         JSONObject temporal=ControlVideoRecordingEvidence.analyze(app,image,admittedPrompt,request::isCancelled);
                         evidence.recording(temporal);
                     }else if(image!=null){
-                        ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
-                        try(OnDeviceVisionImage frame=OnDeviceVisionImage.read(app,image,ControlImageMeasurements.MAX_SIDE,request)){
-                            measurement=ControlImageMeasurements.inspect(admittedPrompt,frame.originalWidth,frame.originalHeight,
-                                frame.width,frame.height,frame.rgb,request::isCancelled);
-                            ControlVisualTextLines.Result recognition;
-                            try{recognition=ControlImageTextRecognition.inspect(frame.width,frame.height,frame.rgb,request::isCancelled);}
-                            catch(InterruptedException stopped){throw stopped;}
-                            catch(OutOfMemoryError unavailable){recognition=new ControlVisualTextLines.Result(java.util.List.of(),null,"",false);}
-                            catch(RuntimeException unavailable){recognition=null;}
-                            ControlVisualIconRecognition.Result icons=null;
-                            try{icons=ControlVisualIconAsset.inspect(app,frame.width,frame.height,frame.rgb,recognition,request::isCancelled);}
-                            catch(InterruptedException stopped){throw stopped;}
-                            catch(OutOfMemoryError unavailable){icons=null;}
-                            catch(Exception unavailable){icons=null;}
-                            ControlVisualLayoutModel.Result layout=null;
-                            try{layout=ControlVisualLayoutAsset.inspect(app,frame.width,frame.height,frame.rgb,measurement,recognition,request::isCancelled);}
-                            catch(InterruptedException stopped){throw stopped;}
-                            catch(OutOfMemoryError unavailable){layout=null;}
-                            catch(Exception unavailable){layout=null;}
-                            try{recognition=ControlImageTextRecognition.refineDiagramNodes(frame.width,frame.height,frame.rgb,layout,recognition,request::isCancelled);}
-                            catch(InterruptedException stopped){throw stopped;}
-                            catch(OutOfMemoryError unavailable){/* Preserve original global recognition. */}
-                            catch(RuntimeException unavailable){/* Preserve original global recognition. */}
-                            try{recognition=ControlImageTextRecognition.refineTable(frame.width,frame.height,frame.rgb,recognition,admittedPrompt,request::isCancelled);}
-                            catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve independent global OCR. */}
-                            evidence.image(frame,measurement,recognition,icons,layout);
-                            try{evidence.visualInterfaceFeedback(frame,measurement,admittedPrompt,request::isCancelled);}
-                            catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve other exact image evidence. */}
-                            boolean integratedVisual=false;
-                            try{integratedVisual=evidence.visualSourceObjective(ControlSourceVisualObjectiveEvidence.inspectStill(frame,admittedPrompt,request::isCancelled));}
-                            catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve exact measurements and existing narrow visual observers. */}
-                            if(!integratedVisual)try{evidence.visualNarrativeAnalogues(ControlVisualNarrativeEvidence.inspect(frame.width,frame.height,frame.rgb,admittedPrompt,request::isCancelled));}
-                            catch(InterruptedException stopped){throw stopped;}
-                            catch(OutOfMemoryError unavailable){/* Preserve measured evidence without learned analogue retrieval. */}
-                            catch(Exception unavailable){/* Unsupported or unavailable native model does not erase existing image evidence. */}
-                            if(!integratedVisual&&ControlVisualSceneEvidence.applicable(layout,admittedPrompt))try{evidence.visualSceneGraph(ControlVisualSceneEvidence.inspect(frame.width,frame.height,frame.rgb,request::isCancelled));}
-                            catch(InterruptedException stopped){throw stopped;}
-                            catch(OutOfMemoryError unavailable){/* Keep verified measurements and narrower source hypotheses. */}
-                            catch(Exception unavailable){/* Preserve other original image evidence. */}
-                        }
+                        measurement=collectReviewedImage(app,image,admittedPrompt,request,evidence,null,null,null);
                     }
                     evidence.requireCurrent();
                     JSONObject computation=new JSONObject().put("operation",ControlNativeCognition.OPERATION)
@@ -658,7 +691,7 @@ final class AssistantSession {
                     catch(Exception unavailable){
                         // Preserve the established local measurement, even when
                         // the general reasoning engine cannot admit this turn.
-                        if(!initialSpecialistImageOnly||measurement==null||request.isCancelled())throw unavailable;
+                        if(!initialSpecialistImageOnly||(measurement==null&&evidence.imageSummary().isBlank())||request.isCancelled())throw unavailable;
                         result=null;
                     }
                     java.util.ArrayList<ControlAssistantMemory.ProjectPassage> combinedPassages=new java.util.ArrayList<>(initialPassages);
@@ -771,7 +804,7 @@ final class AssistantSession {
                                     " · Windows worker: not measured."+(connection.stateCurrent()?"":" (state changed after observation)");
                             }
                             if(incompleteWorkRecall)answer+="\n\nWork recall was incomplete this turn.";
-                            if(!measured.isEmpty())answer+="\n\nObserved image measurements (not object recognition):\n"+measured;
+                            if(!measured.isEmpty())answer+="\n\nSource-grounded visual observations and conditional interpretations:\n"+measured;
                         }
                         // A direct, explicitly requested pixel measurement is
                         // itself a specialist result. General reasoning or a

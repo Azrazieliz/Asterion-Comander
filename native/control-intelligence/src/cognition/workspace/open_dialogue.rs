@@ -14,8 +14,9 @@ pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{s.discourse[PENDIN
 fn accepted_subtree(nodes:&[Value],root:u64,words:&mut BTreeSet<u64>)->bool{
  if !words.insert(root){return false;}
  for child in nodes.iter().filter(|n|n["head"].as_u64()==Some(root)){
-  let relation=child["relation"].as_str().unwrap_or("").split(':').next().unwrap_or("");
-  if !matches!(relation,"compound"|"flat"|"fixed"|"det"|"amod"|"nummod"|"punct"){return false;}
+  let original_relation=child["relation"].as_str().unwrap_or("");let relation=original_relation.split(':').next().unwrap_or("");
+  let possessive=original_relation=="nmod:poss"||relation=="nmod"&&child["tag"].as_str().is_some_and(|t|t.contains("Poss=Yes"));
+  if !possessive&&!matches!(relation,"compound"|"flat"|"fixed"|"det"|"amod"|"nummod"|"punct"){return false;}
   let Some(id)=child["id"].as_u64()else{return false;};if !accepted_subtree(nodes,id,words){return false;}
  }true
 }
@@ -86,6 +87,11 @@ fn interrogative_role(node:&Value,phrase:&str,ask:bool)->bool{
  let tag=node["tag"].as_str().unwrap_or("");
  tag.contains("PronType=Int")||tag.contains("PronType=Rel")&&matches!(node["partOfSpeech"].as_str(),Some("PRON"|"ADV"))&&matches!(phrase.to_ascii_lowercase().as_str(),"who"|"whom"|"what"|"which"|"where"|"when"|"whose")
 }
+fn participant_witness(nodes:&[Value],head:u64,span:&Value,value:&Value,role:&str)->Value{
+ let node=nodes.iter().find(|n|n["id"].as_u64()==Some(head));let mut descendants=BTreeSet::from([head]);for _ in 0..16{let before=descendants.clone();descendants.extend(nodes.iter().filter(|n|n["head"].as_u64().is_some_and(|h|before.contains(&h))).filter_map(|n|n["id"].as_u64()));if before==descendants{break;}}
+ let possessives=nodes.iter().filter(|n|n["id"].as_u64().is_some_and(|id|descendants.contains(&id))&&(n["relation"]=="nmod:poss"||n["tag"].as_str().is_some_and(|t|t.contains("Poss=Yes")))).map(|n|json!({"surface":n["surface"],"sourceSpan":n["byteSpan"],"tag":n["tag"],"sourceRole":n["relation"]})).collect::<Vec<_>>();
+ json!({"role":role,"entity":value,"originalSourceSpan":span,"sourceHeadTag":node.map(|n|n["tag"].clone()),"sourceHeadSurface":node.map(|n|n["surface"].clone()),"sourcePossessiveMarkers":possessives,"grammaticalRoleNotWorldFact":true})
+}
 fn derive(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{derive_with_mode(s,model,graph,rank,memory,s.text.trim_end().ends_with('?'),cancel,lex)}
 fn derive_with_mode(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{derive_scoped(s,model,graph,rank,memory,ask,false,cancel,lex)}
 fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,preserve_reference:bool,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
@@ -127,7 +133,7 @@ fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureMode
  let lexical=lex.verbs(model,surface,memory,cancel)?;let mut out=vec![];
  for evidence in lexical{let predicate=evidence["lemma"].as_str().unwrap_or("");
   let atom=Atom{predicate:predicate.into(),arguments:vec![a_term.clone(),b_term.clone()],negative};if atom.validate(!ask).is_err(){continue;}
-  let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA});
+  let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"sourceRoleParticipants":[participant_witness(nodes,left,&ap,&a_term,"subject"),participant_witness(nodes,right,&bp,&b_term,"object")]});
   if correction{
    // Explicit correction must target one actual prior focused owner fact.
    // It cannot silently replace multiple statements sharing a predicate.
@@ -217,7 +223,7 @@ fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureM
   // Do not collapse indirect objects and prepositional roles without
   // a separately acquired semantic equivalence.
   roles.push(json!({"role":role,"value":value,"originalSourceText":original,"sourceSpan":span,
-     "grammaticalRelation":rel,"sourceCaseTokens":case_ids}));
+     "grammaticalRelation":rel,"sourceCaseTokens":case_ids,"sourceParticipantWitness":participant_witness(nodes,id,&span,&value,&role)}));
  }
  if nodes.iter().any(|n|n["id"].as_u64().is_none_or(|v|!covered.contains(&v))){return Ok(vec![]);}
  let has=|role:&str|roles.iter().any(|r|r["role"]==role);
@@ -259,7 +265,7 @@ fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureM
   }
   if atoms.iter().any(|a|a.validate(!ask).is_err()){continue;}
   let spans=|role:&str|roles.iter().find(|r|r["role"]==role).map(|r|r["sourceSpan"].clone()).unwrap_or(Value::Null);
-  let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":atoms,"composition":SCHEMA,"openEventFrame":{"predicate":lemma,"roles":roles,"event":event,"grammaticalTense":tense,"retrieveAttributedEvent":narrative}});
+  let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":atoms,"composition":SCHEMA,"sourceRoleParticipants":roles.iter().map(|r|&r["sourceParticipantWitness"]).collect::<Vec<_>>(),"openEventFrame":{"predicate":lemma,"roles":roles,"event":event,"grammaticalTense":tense,"retrieveAttributedEvent":narrative}});
   if correction{let Some(revision)=prior_event_revision(s,lemma,&roles)else{continue;};meaning["eventCorrection"]=revision;}
   out.push(json!({"meaning":meaning,
      "completeSourceCoverage":true,"sourceTokensCovered":covered,"sourceRoles":{"subjectSpan":spans("subject"),"objectSpan":spans("object"),"predicateSpan":verb["byteSpan"]},
@@ -628,6 +634,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  if proposals.is_empty(){proposals.extend(contextual_event_attachment(s,model,baseline,0,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(recurrent_coordination::read(s,model,baseline,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(segment_coordination(s,model,baseline,memory,cancel,&mut lex)?);}
+ if proposals.is_empty(){for g in std::iter::once(baseline).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).take(4){proposals.extend(linear_role_recovery::candidates(s,model,g,memory,cancel,&mut lex,s.text.trim_end().ends_with('?'))?);}}
  if proposals.is_empty(){proposals.extend(lexical_role_search(s,model,baseline,s.text.trim_end().ends_with('?'),memory,cancel,&mut lex)?);}
  if proposals.is_empty()&&s.text.trim_end().ends_with('?')&&reference_suspension::offer(s,model,baseline,lattice,memory,cancel,&mut lex,None)?{return Ok(true);}
  // Independent structural alternatives share the same source identity,
@@ -658,7 +665,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  // The same complete proposition may be reached by several structural
  // alternatives; retain its strongest (earliest) source interpretation.
  if correction_requested(s){proposals.retain(|p|p["meaning"]["supersedesFact"].is_string()||p["meaning"]["eventCorrection"].is_object());}
- proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));let mut seen=BTreeSet::new();proposals.retain(|p|seen.insert(p["meaning"].to_string()));
+ proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));let mut seen=BTreeSet::new();proposals.retain(|p|{let mut meaning=p["meaning"].clone();meaning.as_object_mut().map(|m|m.remove("sourceRoleParticipants"));seen.insert(meaning.to_string())});
  if proposals.is_empty(){return Ok(false);}
  // A complete, unique source-covered utterance is an ordinary attributed
  // owner statement or read-only question. Do not turn every understood
@@ -783,6 +790,21 @@ pub(super) fn render_scoped_atom(s:&Interaction,atom:&Value,grant:&Value,cancel:
 /// dependency lattice and lexical recovery bank. A relative clause and a
 /// finite attributed proposition may use the same connective; independently
 /// valid conflicting readings are surfaced rather than winning by route order.
+/// Force a question arm only from the actual original interrogative
+/// coordination witness (each arm independently carries a WH slot).
+/// Shared surface punctuation does not turn two answer sets into one
+/// contradictory conjunction or a common variable binding.
+pub(super) fn independent_question_arm(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
+ let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
+ let mut lex=LexicalRecovery::new(memory);let mut rows=vec![];
+ for (rank,g) in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){rows.extend(derive_with_mode(s,model,g,rank,memory,true,cancel,&mut lex)?);}
+ if rows.is_empty(){for g in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).take(4){rows.extend(linear_role_recovery::candidates(s,model,g,memory,cancel,&mut lex,true)?);}}
+ let mut seen=BTreeSet::new();rows.retain(|r|structurally_admitted(r)&&r["meaning"]["atoms"].as_array().is_some_and(|v|v.len()==1&&v[0]["arguments"].as_array().is_some_and(|args|args.iter().filter(|a|a["var"]=="answer").count()==1))&&seen.insert(r["meaning"]["atoms"].to_string()));
+ if rows.len()>1{let known=rows.iter().filter(|r|r["knownPredicateInConversation"]==true).cloned().collect::<Vec<_>>();if known.len()==1{rows=known;}}
+ let [r]=rows.as_slice()else{return Ok(false);};s.meaning=r["meaning"].clone();s.meaning["independentCoordinatedQuestionArm"]=json!(true);s.meaning["openSourceAdmission"]=json!({"originalUtteranceSource":s.source,"completeSourceCoverage":true,"independentStructuralWitness":true,"uniqueInterpretableProposition":true,"separateAnswerVariableScope":true,"externalEffectsAuthorized":false});
+ s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":r,"questionForceInheritedFromOriginalCoordination":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();Ok(true)
+}
 pub(super) fn structural_priority(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
  let scoped=s.text.split_whitespace().any(|w|w.eq_ignore_ascii_case("that"));
@@ -809,6 +831,7 @@ pub(super) fn structural_priority(s:&mut Interaction,grant:&Value,cancel:&Atomic
 }
 
 mod role_shapes;
+mod linear_role_recovery;
 
 mod reference_suspension;
 pub(super) use reference_suspension::revalidate as revalidate_source_reference;

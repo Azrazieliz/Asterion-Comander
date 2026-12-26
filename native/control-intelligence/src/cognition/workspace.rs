@@ -49,6 +49,7 @@ mod research_explanatory_dialogue;
 mod operational_self_dialogue;
 mod visual_page_translation;
 mod visual_augmentation;
+mod visual_source_atlas;
 mod semantic_publication;
 mod visual_artifact_dialogue;
 mod visual_semantic_discourse;
@@ -1735,6 +1736,8 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if result["complete"]==true{
                 s.answers=result["answer"].clone();s.pending=None;
                 if dialogue::purpose_explanation_finish(s)?{return Ok(());}
+                let mut lexical_grant=grant.clone();lexical_grant["work"]=json!(grant["work"].as_u64().unwrap_or(0).saturating_sub(result["progress"]["workThisGrant"].as_u64().unwrap_or(0)));
+                if dialogue::lexical_relation_explain(s,&lexical_grant,cancel)?{return Ok(());}
                 if projection==query::Projection::GroundedAlternatives{
                     if let Some(reply)=dialogue::verified_alternative_reply(s){
                         s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;

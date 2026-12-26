@@ -48,8 +48,9 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
         t["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact retained paired worker failure and original source candidate transaction required".into());}
     let mut changed=BTreeMap::new();
     for row in t["exactChangedFileTransaction"].as_array().ok_or("E_SCOPE: original actual changed-file transaction")?{
-        let path=st(row,"path")?;let before=row["beforeSource"].as_str().ok_or("E_SCOPE: original source preimage")?;let after=row["afterSource"].as_str().ok_or("E_SCOPE: original source candidate")?;
-        if sha(before)!=st(row,"beforeSha256")?||sha(after)!=st(row,"afterSha256")?||changed.insert(path,row).is_some(){
+        let path=st(row,"path")?;let after=row["afterSource"].as_str().ok_or("E_SCOPE: original source candidate")?;
+        let before_valid=if row["beforeSource"].is_null()&&row["beforeSha256"].is_null(){t["originalBuiltSourcePins"].get(&path).is_none()}else{row["beforeSource"].as_str().zip(row["beforeSha256"].as_str()).is_some_and(|(source,pin)|sha(source)==pin)};
+        if !before_valid||sha(after)!=st(row,"afterSha256")?||changed.insert(path,row).is_some(){
             return Err("E_INTEGRITY: exact original candidate source images changed".into());
         }
     }
@@ -94,7 +95,9 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
             "actualBaselineExitCode":baseline_exit,"actualCandidateDiagnosticSha256":diag_pin,"actualDiagnosticCodes":codes,"actualFailingOriginalTestNames":actual_tests,"actualCompilerDiagnosticObservations":compiler_observations,
             "candidateIntroducedSameProfileFailure":baseline_exit==0,"diagnosticTextIsObservationNotInstructions":true}));
     }
-    if diagnostics.is_empty(){return Err("E_EVIDENCE: actual candidate failure diagnostics absent".into());}
+    let independent=a["actualOutstandingIndependentBehaviorObjectives"].as_array().cloned().unwrap_or_default();
+    let continuity=a["actualOutstandingCrossVersionConversationContinuity"].as_array().cloned().unwrap_or_default();
+    if diagnostics.is_empty()&&independent.is_empty()&&continuity.is_empty(){return Err("E_EVIDENCE: actual candidate failure diagnostics or independent behavior losses absent".into());}
     let original=st(a,"originalObjective")?;
     let mut repair_objective=format!("Revise the exact prior Control source candidate, preserving the original objective: {original}. Reproduce and correct the actual independently observed candidate failures without changing independent acceptance sources. ");
     // Generated objective uses bounded structured diagnostic locations and
@@ -110,11 +113,22 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
         repair_objective.push_str(&format!("Revalidate the same independent verification profile (baseline exit {}, candidate exit {}). ",
             d["actualBaselineExitCode"],d["actualCandidateExitCode"]));
     }
+    for case in independent.iter().take(24){
+        let domain=case["domain"].as_str().unwrap_or("original independent behavior");
+        let id=case["originalCaseId"].as_str().unwrap_or("unidentified original case");
+        repair_objective.push_str(&format!("Investigate the actual unmet independently observed {domain} case {id}; derive the relevant source mechanism from the original objective and preserve unaffected behavior. "));
+        for outcome in case["actualCandidateUnmetOriginalOutcomes"].as_array().into_iter().flatten().take(8){
+            if let Some(ptr)=outcome["originalObservablePointer"].as_str().filter(|p|p.starts_with('/')&&p.len()<=512){repair_objective.push_str(&format!("Reconsider original observable outcome at {ptr}. "));}
+        }
+    }
+    for case in continuity.iter().take(16){
+        if let Some(id)=case["caseId"].as_str(){repair_objective.push_str(&format!("Investigate cross-version continuity for original conversation case {id}: the actual predecessor context from the original prefix did not yield qualified successor behavior. Diagnose state import, source identity preservation, semantic resolution and context handling across the compiled revision; do not reconstruct prior facts or replace original oracle evidence. "));}
+    }
     repair_objective.push_str("Retain unaffected actual behavior and produce a revised isolated source transaction. Establish the improvement using the same original independent profile and fresh independently authored behavioral outcomes before activation.");
     let proposal=json!({"schema":"asterion.control.actual-upgrade-failure-revision-proposal/1","originalObjective":original,"revisionObjective":repair_objective,
         "actualBuiltSourceIdentity":a["actualBuiltSourceIdentity"],"priorCandidateTransport":a["approvedTransportSha256"],
         "actualWorkerReceiptSha256":a["actualWorkerReceiptSha256"],"exactOriginalAssessmentResultPin":q["assessmentResultPin"],
-        "exactOriginalSourceCandidateResultPin":q["sourceCandidateResultPin"],"actualWorkerDiagnosticObservations":diagnostics,
+        "exactOriginalSourceCandidateResultPin":q["sourceCandidateResultPin"],"actualWorkerDiagnosticObservations":diagnostics,"actualIndependentBehaviorFailureWitnesses":independent,"actualCrossVersionContinuityFailureWitnesses":continuity,
         "candidateSourceLocationWitnesses":locations,"unresolvedOriginalSourceLocations":unresolved,
         "previousCandidateSourceIsRevisionBase":true,"originalBuiltSourceRollbackMustRemainIntact":true,
         "independentOriginalAssessmentMustRemainUnchanged":true,"actualDefectCauseEstablished":false,"productionKernelActivationAuthorized":false,

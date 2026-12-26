@@ -46,6 +46,7 @@ final class AssistantNativeVisual {
             JSONArray trace=valid.getJSONArray("sourceTrace");
             for(int i=0;i<trace.length();i++){JSONObject row=trace.getJSONObject(i);
                 if(!row.has("originalValue")||!exact(resolve(original,row.getString("pointer")),row.opt("originalValue")))return null;}
+            if("source-evidence-atlas".equals(valid.getJSONObject("selectedRepresentation").optString("kind"))&&!verifyAtlasTrace(valid.getJSONObject("selectedRepresentation"),trace))return null;
             return valid;
         }catch(Exception invalid){return null;}
     }
@@ -78,8 +79,53 @@ final class AssistantNativeVisual {
             }else if("evidence-comparison".equals(k)){
                 if(rows==null||rows.length()<2||rows.length()>16||!no(r,"sourceTruthEstablished"))return null;
                 for(int i=0;i<rows.length();i++){JSONObject a=rows.optJSONObject(i);if(a==null||!text(a.opt("label"),220)||a.optInt("support",-1)<0||a.optInt("oppose",-1)<0)return null;}
+            }else if("source-evidence-atlas".equals(k)){
+                if(!validateAtlas(r))return null;
             }else return null;
             return new JSONObject(v.toString());
         }catch(Exception invalid){return null;}
+    }
+    private static String atlasCleanLabel(String s){StringBuilder b=new StringBuilder();for(int i=0,n=0;i<s.length()&&n<160;){int cp=s.codePointAt(i);i+=Character.charCount(cp);if(!Character.isISOControl(cp)){b.appendCodePoint(cp);n++;}}return b.toString();}
+    private static boolean coordinateBounds(JSONArray b){
+        if(b==null||b.length()!=4)return false;
+        for(int i=0;i<4;i++){Object v=b.opt(i);if(!finite(v)||b.optDouble(i)<0||b.optDouble(i)>1)return false;}
+        return b.optDouble(0)<b.optDouble(2)&&b.optDouble(1)<b.optDouble(3);
+    }
+    private static boolean validateAtlas(JSONObject r){
+        if(!yes(r,"originalSourceRepresentationOnly")||!no(r,"originalSourcePixelsIncluded")||!no(r,"physicalIdentityOrCauseEstablished"))return false;
+        JSONArray spatial=r.optJSONArray("spatialPanels"),temporal=r.optJSONArray("temporalPanels");if(spatial==null||temporal==null||spatial.length()>4||temporal.length()>3||spatial.length()+temporal.length()==0)return false;
+        for(int i=0;i<spatial.length();i++){JSONObject p=spatial.optJSONObject(i);if(p==null||!text(p.opt("coordinateSpace"),1800)||!yes(p,"schematicNormalizedSourceCoordinates")||!no(p,"sourceRasterPixelsIncluded"))return false;JSONArray rows=p.optJSONArray("regions");if(rows==null||rows.length()<2||rows.length()>6)return false;Set<String> ids=new HashSet<>();
+            for(int j=0;j<rows.length();j++){JSONObject a=rows.optJSONObject(j);if(a==null||!text(a.opt("id"),512)||!ids.add(a.optString("id"))||!text(a.opt("label"),180)||!text(a.opt("sourceRoot"),512)||a.optInt("ordinal")!=j+1||!coordinateBounds(a.optJSONArray("normalizedBounds"))||!(a.opt("conditionalLabel") instanceof Boolean)||!no(a,"physicalObjectExtentEstablished"))return false;}
+        }
+        for(int i=0;i<temporal.length();i++){JSONObject p=temporal.optJSONObject(i);if(p==null||!text(p.opt("coordinateSpace"),1800)||!yes(p,"unobservedTimeNotInterpolated")||!("microseconds".equals(p.optString("unit"))||"source sample ordinal".equals(p.optString("unit"))))return false;JSONArray rows=p.optJSONArray("intervals");if(rows==null||rows.length()<2||rows.length()>8)return false;Set<String> ids=new HashSet<>();
+            for(int j=0;j<rows.length();j++){JSONObject a=rows.optJSONObject(j);if(a==null||!text(a.opt("id"),512)||!ids.add(a.optString("id"))||!text(a.opt("label"),180)||!text(a.opt("sourceRoot"),512)||!finite(a.opt("start"))||!finite(a.opt("end"))||!finite(a.opt("guard"))||a.optLong("start")>=a.optLong("end")||a.optLong("guard")<0||a.optLong("guard")>1000000000000L||!(a.opt("conditionalLabel") instanceof Boolean)||!no(a,"physicalOrCausalEventEstablished"))return false;}
+        }return true;
+    }
+    private static boolean verifyAtlasTrace(JSONObject r,JSONArray traces){
+        try{
+            java.util.Map<String,Object> map=new java.util.HashMap<>();
+            for(int i=0;i<traces.length();i++){JSONObject t=traces.getJSONObject(i);map.put(t.getString("pointer"),t.get("originalValue"));}
+            for(String section:new String[]{"spatialPanels","temporalPanels"}){
+                JSONArray panels=r.getJSONArray(section);boolean spatial=section.equals("spatialPanels");
+                for(int i=0;i<panels.length();i++){JSONObject panel=panels.getJSONObject(i);JSONArray rows=panel.getJSONArray(spatial?"regions":"intervals");String coordinate=panel.getString("coordinateSpace");
+                    for(int j=0;j<rows.length();j++){JSONObject a=rows.getJSONObject(j);boolean matched=false;
+                        for(var entry:map.entrySet()){String path=entry.getKey();if(!path.endsWith("/id")&&!path.endsWith("/eventKey"))continue;if(!a.getString("id").equals(entry.getValue()))continue;
+                            String base=path.substring(0,path.lastIndexOf('/'));
+                            if(path.endsWith("/eventKey")){if(spatial||!coordinate.equals("event-ordinal:"+a.getString("sourceRoot"))||!a.getString("sourceRoot").equals(map.get(base+"/sourceRoot"))||!exact(a.opt("start"),map.get(base+"/sourceStartOrdinal"))||!exact(a.opt("end"),map.get(base+"/sourceEndOrdinal"))||a.optLong("guard")!=0||!yes(a,"conditionalLabel")||!map.containsKey(base+"/originalSourceEventWitness/actualSupportingFramePins"))continue;String kind=String.valueOf(map.get(base+"/projectedEventKind")).replace('-', ' ');Object rawLabels=map.get(base+"/conditionalSourceRoleLabels");StringBuilder name=new StringBuilder(kind).append(' ');if(rawLabels instanceof JSONArray labels){for(int k=0;k<Math.min(2,labels.length());k++){if(k>0)name.append(" / ");name.append(labels.optString(k));}}String exactLabel=atlasCleanLabel(name.toString());if(!exactLabel.equals(a.getString("label")))continue;matched=true;break;}
+                            if(!a.getString("sourceRoot").equals(map.get(base+"/source")))continue;boolean hasLabel=false;
+                            for(var label:map.entrySet())if(label.getKey().startsWith(base+"/labels/")&&label.getKey().endsWith("/value")&&label.getValue() instanceof String original&&atlasCleanLabel(original).equals(a.getString("label"))){Object rawKind=map.get(label.getKey().substring(0,label.getKey().length()-6)+"/kind");if(rawKind instanceof String labelKind){boolean originalLabel=labelKind.startsWith("exact-original-")||labelKind.equals("observed-candidate-receipt")||labelKind.equals("original-document-text-geometry");if(a.optBoolean("conditionalLabel")==!originalLabel)hasLabel=true;}}
+                            if(!hasLabel)continue;
+                            for(var m:map.entrySet()){if(!m.getKey().startsWith(base+"/measurements/")||!(m.getValue() instanceof JSONObject proof))continue;String kind=proof.optString("kind");
+                                if(spatial&&kind.equals("source-relative-image-region-box")&&exact(a.opt("normalizedBounds"),proof.opt("normalizedBounds"))){
+                                    String expected=proof.optString("exactHostDecodedRasterCoordinateIdentity").isBlank()?"raster:"+a.getString("sourceRoot")+":"+proof.optString("actualOriginalRasterSha256")+":"+proof.optString("sourceCoordinateSpace"):"decoded:"+proof.optString("actualCommonDecodedRasterRawSha256")+":"+proof.optString("exactHostDecodedRasterCoordinateIdentity");
+                                    if(expected.equals(coordinate)){matched=true;break;}
+                                }else if(!spatial&&kind.equals("source-presentation-time-interval-us")&&coordinate.equals("clock:"+a.getString("sourceRoot")+":"+proof.optString("sourceTimelineReceiptSha256"))&&exact(a.opt("start"),proof.opt("sourceStartUs"))&&exact(a.opt("end"),proof.opt("sourceEndUs"))&&exact(a.opt("guard"),proof.opt("sourceTimingGuardUs"))){matched=true;break;}
+                                else if(!spatial&&kind.equals("source-supported-temporal-interval")&&coordinate.equals("ordinal:"+a.getString("sourceRoot")+":"+proof.optString("sourceTemporalCoordinateSpace"))&&exact(a.opt("start"),proof.opt("firstOrdinal"))&&exact(a.opt("end"),proof.opt("lastOrdinal"))&&a.optLong("guard")==0){matched=true;break;}
+                            }if(matched)break;
+                        }if(!matched)return false;
+                    }
+                }
+            }return true;
+        }catch(Exception invalid){return false;}
     }
 }

@@ -140,7 +140,10 @@ pub(super) fn admitted_original_declarations(objective:&str)->bool{parse(objecti
 fn actual_import(snapshot:&Value,entry:&Value,memory:u64,c:&AtomicBool)->Result<Value,String>{if entry["language"]=="rust"{super::rust_linker::import(snapshot,&nonempty(entry,"path")?,&nonempty(entry,"symbol")?,memory,c)}else{repository::import(&json!({"snapshot":snapshot,"entry":entry,"grant":{"memoryBytes":memory}}),c)}}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;let mut budget=Budget::new(q)?;budget.memory(q)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
- let (fs,unresolved,clauses)=parse(&objective)?;let prose=objective.to_ascii_lowercase();
+ let (fs,unresolved,clauses)=match parse(&objective){Ok(v)=>v,Err(original_error)=>{
+   use control_language_structure::{embedded,embedded_boundary,embedded_semantic,objective as language};let m=embedded::model(memory)?;let sem=embedded_semantic::model(m,memory)?;let bd=embedded_boundary::model(memory)?;let contract=language::source_contract(m,Some(sem),Some(bd),&objective,memory,c)?;
+   if let Some(project)=super::plain_goal_lifecycle_source::run(q,&objective,&contract,&mut budget,c)?{return Ok(project);}return Err(original_error);
+ }};let prose=objective.to_ascii_lowercase();
  let mut assignment=BTreeMap::<String,String>::new();for row in &clauses{if let Some(language)=row["explicitSourceLanguage"].as_str(){let m=nonempty(row,"module")?;if assignment.insert(m,language.into()).is_some(){return Err("E_SCOPE: repeated original source language ownership".into());}}}
  let mixed=assignment.values().collect::<BTreeSet<_>>().len()>1;
  if mixed&&(q["snapshot"]["files"].as_array().is_some_and(|x|!x.is_empty())||q["targetLanguage"].as_str().is_some()){return Err("E_SCOPE: original mixed language partition must not overwrite existing source or a separately selected single-language target".into());}

@@ -1747,7 +1747,7 @@ public final class AssistantActivity extends Activity {
     private void chooseImage(){
         if(!idle())return;
         try{
-            openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*","application/pdf"})
+            openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*","application/pdf"}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
                 .addCategory(Intent.CATEGORY_OPENABLE));
         }catch(Exception unavailable){notice("Image picker unavailable.");}
     }
@@ -2298,8 +2298,18 @@ public final class AssistantActivity extends Activity {
     private void acceptSelectedSource(int code,int result,Intent data){
         AssistantSourceIntake.Attempt attempt=sourceIntake.pendingPicker(code);
         if(attempt==null){if(result==RESULT_OK)notice("Source selection expired. Nothing was imported or sent.");return;}
-        if(result!=RESULT_OK||data==null||data.getData()==null){sourceIntake.cancel(attempt);return;}
-        android.net.Uri uri=data.getData();
+        if(result!=RESULT_OK||data==null){sourceIntake.cancel(attempt);return;}
+        java.util.LinkedHashSet<android.net.Uri> selected=new java.util.LinkedHashSet<>();android.content.ClipData clip=data.getClipData();
+        if(clip!=null)for(int i=0;i<clip.getItemCount();i++){android.net.Uri item=clip.getItemAt(i).getUri();if(item!=null)selected.add(item);}
+        if(data.getData()!=null)selected.add(data.getData());if(selected.isEmpty()){sourceIntake.cancel(attempt);return;}
+        if(attempt.kind==AssistantSourceIntake.Kind.IMAGE&&selected.size()>1){
+            if(selected.size()>8){sourceIntake.cancel(attempt);notice("Select a smaller set for this on-device comparison, then add another set if needed.");return;}
+            for(android.net.Uri item:selected){String mime=getContentResolver().getType(item);if(mime==null||!mime.startsWith("image/")||!hasSourceDocumentGrant(item)){sourceIntake.cancel(attempt);notice("For a multiple-source visual comparison, select readable images only. Open a recording or PDF individually.");return;}}
+            if(!sourceIntake.enterReview(attempt,session.conversation,alive&&!session.busy())){notice("Source selection expired. Nothing was sent.");return;}
+            reviewMultipleImageSources(attempt,java.util.List.copyOf(selected));return;
+        }
+        if(selected.size()!=1){sourceIntake.cancel(attempt);notice("Choose one file for this source selection.");return;}
+        android.net.Uri uri=selected.iterator().next();
         if(!sourceIntake.enterReview(attempt,session.conversation,alive&&!session.busy()&&hasSourceDocumentGrant(uri))){
             notice("Source not opened. The original conversation or document grant changed.");return;
         }
@@ -2328,6 +2338,22 @@ public final class AssistantActivity extends Activity {
                 if(!sent)notice("Recording analysis was not admitted. No draft was cleared.");
                 else if(composerOwner==attempt.owner&&attempt.owner.draft().isEmpty()&&composer.getText().toString().equals(originalDraft))composer.setText("");
             }review.dismiss();
+        }));review.show();
+    }
+    private void reviewMultipleImageSources(AssistantSourceIntake.Attempt attempt,java.util.List<android.net.Uri> images){
+        EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
+        if(question.length()==0)question.setText("Compare these selected images and explain the most important visual similarities and differences.");
+        LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
+        fields.addView(label("Compare "+images.size()+" explicitly selected images using the same local perception engine. Each original source is analyzed independently; identical decoded images are not counted as separate evidence. Only these files are authorized, and original images are not retained.",14,DesignSystem.MUTED,false));fields.addView(question);
+        AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected images").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
+        review.setOnDismissListener(d->sourceIntake.cancel(attempt));
+        review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String prompt=question.getText().toString().strip();if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>8192){question.setError("Enter a question up to 8192 UTF-8 bytes");return;}
+            String originalDraft=attempt.owner.draft();boolean current=alive&&!session.busy();for(android.net.Uri item:images)current&=hasSourceDocumentGrant(item);
+            if(sourceIntake.admit(attempt,session.conversation,current)){boolean sent=false;try{sent=session.sendMultipleImages(this,attempt,prompt,images);}catch(RuntimeException unavailable){notice("Image comparison could not start.");}
+                if(!sent)notice("Selected image comparison was not admitted. No draft was cleared.");
+                else if(composerOwner==attempt.owner&&attempt.owner.draft().isEmpty()&&composer.getText().toString().equals(originalDraft))composer.setText("");
+            }else notice("Selected image permission or conversation changed. Nothing was sent.");review.dismiss();
         }));review.show();
     }
     private void reviewVisualPdfSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){

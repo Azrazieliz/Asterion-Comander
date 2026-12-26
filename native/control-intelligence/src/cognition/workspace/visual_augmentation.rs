@@ -129,6 +129,7 @@ fn claim_candidate(root:&Value,s:&Interaction)->Option<Candidate>{
 fn xml(s:&str)->String{s.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;").replace('"',"&quot;").replace('\'',"&apos;")}
 fn short(v:&Value,k:&str)->String{xml(&clean(v[k].as_str().unwrap_or(""),100))}
 fn editable_svg(r:&Value)->Option<String>{
+ if r["kind"]=="source-evidence-atlas"{return super::visual_source_atlas::svg(r);}
  let w=960u32;let mut body=String::new();let title=short(r,"title");body.push_str(&format!("<text x=\"32\" y=\"45\" font-size=\"26\" font-weight=\"650\" fill=\"#193d40\">{title}</text>"));
  let mut y=82u32;let ink="#1e3e42";let sub="#51716e";let accent="#28796e";
  match r["kind"].as_str()?{
@@ -155,15 +156,17 @@ fn build(s:&Interaction,mut budget:u64,c:&AtomicBool)->Option<(Value,u64)>{
  if matches!(s.answers["status"].as_str(),Some("original-native-document-created"|"original-native-source-constructed"|"source-author-preference-retained"|"open-dialogue-clarification"|"translated"|"learning-updated")){return None;}
  if !s.plan.is_object()&&!s.answers.as_object().is_some_and(|o|o.values().any(|v|v.is_array()||v.is_object())){return None;}
  let words=words(&s.text);let before=budget;let root=json!({"answers":s.answers,"meaning":s.meaning,"plan":s.plan,"capabilityPlans":s.capability_plans});
- let mut candidates=numeric_candidates(&root,&words,s,&mut budget,c);
- if let Some(v)=relation_candidate(&root,s,&words,&mut budget,c){candidates.push(v);}if let Some(v)=sequence_candidate(&root,s,&words){candidates.push(v);}if let Some(v)=claim_candidate(&root,s){candidates.push(v);}
+ let mut candidates=Vec::new();let mut atlas_budget=budget.saturating_sub(32).min(1024);let initial_atlas_budget=atlas_budget;
+ if let Some((representation,trace,score))=super::visual_source_atlas::derive(&root,&s.text,&mut atlas_budget,c){candidates.push(Candidate{kind:"source-evidence-atlas",score,reason:"The actual semantic answer contains source-coordinate or source-clock evidence suitable for a faithful schematic map rather than reconstructed pixels.".into(),representation,trace});}budget=budget.saturating_sub(initial_atlas_budget.saturating_sub(atlas_budget));
+ let mut numeric_budget=budget.saturating_sub(32).min(1536);let initial_numeric_budget=numeric_budget;candidates.extend(numeric_candidates(&root,&words,s,&mut numeric_budget,c));budget=budget.saturating_sub(initial_numeric_budget.saturating_sub(numeric_budget));
+ let mut relation_budget=budget.saturating_sub(32);let initial_relation_budget=relation_budget;if let Some(v)=relation_candidate(&root,s,&words,&mut relation_budget,c){candidates.push(v);}budget=budget.saturating_sub(initial_relation_budget.saturating_sub(relation_budget));if let Some(v)=sequence_candidate(&root,s,&words){candidates.push(v);}if let Some(v)=claim_candidate(&root,s){candidates.push(v);}
  candidates.retain(|v|v.score.is_finite()&&v.score>=4.7&&valid_trace(&root,&v.trace));
  if candidates.is_empty()||c.load(Ordering::Acquire){return None;}
- let features=["visual explanation","text explanation","quantitative chart","relationship diagram","ordered sequence","comparison matrix"].iter().map(|v|v.to_string()).collect::<Vec<_>>();
+ let features=["visual explanation","text explanation","quantitative chart","relationship diagram","ordered sequence","comparison matrix","source evidence map"].iter().map(|v|v.to_string()).collect::<Vec<_>>();
  let author=super::dialogue::author_visual_nominal_orders(s,&features);
  let orders=author["orders"].as_array().cloned().unwrap_or_default();
  if orders.iter().any(|v|v["preferredFeature"]=="text explanation"&&v["otherFeature"]=="visual explanation"){return None;}
- let feature=|k:&str|match k{"quantitative-comparison"=>"quantitative chart","relationship-diagram"=>"relationship diagram","ordered-sequence"=>"ordered sequence",_=>"comparison matrix"};
+ let feature=|k:&str|match k{"quantitative-comparison"=>"quantitative chart","relationship-diagram"=>"relationship diagram","ordered-sequence"=>"ordered sequence","source-evidence-atlas"=>"source evidence map",_=>"comparison matrix"};
  let preference_delta=|v:&Candidate|orders.iter().map(|r|if r["preferredFeature"]==feature(v.kind){0.55}else if r["otherFeature"]==feature(v.kind){-0.55}else{0.}).sum::<f64>();
  candidates.sort_by(|a,b|(b.score+preference_delta(b)).total_cmp(&(a.score+preference_delta(a))));
  let winner=&candidates[0];let svg=editable_svg(&winner.representation)?;

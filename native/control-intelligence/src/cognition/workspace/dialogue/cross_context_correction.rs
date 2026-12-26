@@ -70,6 +70,39 @@ fn read_marker(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Va
  }
  if candidates.len()==1{Ok(candidates.pop())}else{Ok(None)}
 }
+// Cross-lingual nominal identity is a source-backed *proposal*: lexical
+// class overlap is not equality between real individuals. Restrict candidates
+// to the actual roles of a prior owner statement, including exact polarity.
+fn nominal_equivalence(language:&str,foreign:&str,canonical:&str,inter:&mut control_language_structure::interlingual_bank::Bank,english:&mut control_language_structure::lexical_knowledge::Bank,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if foreign.eq_ignore_ascii_case(canonical){return Ok(Some(json!({"exactSourceLabel":true,"foreign":foreign,"canonical":canonical})));}
+ let mut forms=foreign.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();if forms.len()>1{forms.push(forms.join(" "));}
+ let mut names=canonical.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();if names.len()>1{names.push(names.join(" "));}
+ let mut evidence=vec![];
+ for f in &forms{let mut sf=BTreeSet::from([f.clone()]);if f.ends_with('s')&&f.len()>2{sf.insert(f[..f.len()-1].to_owned());}
+  for form in sf{let original=inter.english_senses(language,&form,Some("NOUN"),cancel)?;
+   for n in &names{let mut nf=BTreeSet::from([n.clone()]);if n.ends_with('s')&&n.len()>2{nf.insert(n[..n.len()-1].to_owned());}
+    for nm in nf{let synsets=english.original_candidates(&nm,"n",cancel)?.into_keys().collect::<BTreeSet<_>>();
+     for row in original.iter().filter(|r|r["englishSourceSynset"].as_str().is_some_and(|v|synsets.contains(v))){evidence.push(json!({"foreignSourceWord":form,"canonicalSourceWord":nm,"originalSharedIli":row,"roleLexicalEquivalenceNotReferentIdentity":true}));}
+    }
+   }
+  }
+ }
+ if evidence.is_empty(){Ok(None)}else{Ok(Some(json!({"foreign":foreign,"canonical":canonical,"actualOriginalLexicalOverlap":evidence,"ownerConfirmationRequired":true})))}
+}
+fn cross_nominal_proposals(s:&Interaction,original:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let Some((language,lemma))=original.predicate.split_once(':').filter(|(l,w)|matches!(*l,"fr"|"de")&&!w.contains(':'))else{return Ok(vec![]);};let [a,b]=original.arguments.as_slice()else{return Ok(vec![]);};let(Some(a),Some(b))=(a.as_str(),b.as_str())else{return Ok(vec![]);};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(vec![]);}
+ let mut inter=control_language_structure::interlingual_bank::Bank::new(memory/2);let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let senses=inter.english_senses(language,lemma,Some("VERB"),cancel)?;
+ let mut out=vec![];
+ for fact in s.knowledge.bases.iter().filter(|f|owner_target(f,s)&&f.atom.negative!=original.negative&&f.atom.arguments.len()==2).take(128){
+  let [x,y]=fact.atom.arguments.as_slice()else{continue;};let(Some(x),Some(y))=(x.as_str(),y.as_str())else{continue;};
+  let mut predicates=vec![];for sense in &senses{if let Some(role)=super::interlingual_dialogue::english_role_witness(&mut english,&fact.atom.predicate,sense["englishSourceSynset"].as_str().unwrap_or(""),cancel)?{predicates.push(json!({"originalForeignSense":sense,"canonicalRoleWitness":role}));}}
+  if predicates.is_empty(){continue;}
+  let Some(subject)=nominal_equivalence(language,a,x,&mut inter,&mut english,cancel)?else{continue;};let Some(object)=nominal_equivalence(language,b,y,&mut inter,&mut english,cancel)?else{continue;};
+  let replacement=fact.atom.opposite();out.push(json!({"priorFactId":fact.id,"priorAtom":fact.atom,"priorSources":fact.sources,"replacementAtom":replacement,"sourceLexicalMapping":{"originalForeignAtom":original,"predicateWitnesses":predicates,"nominalRoleWitnesses":[subject,object],"independentRoleMappingEstablished":false,"requiresOwnerConfirmation":true},"sourceDisjointValidated":false}));
+ }
+ Ok(out)
+}
 fn lexical_proposals(s:&Interaction,original:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let Some((language,lemma))=original.predicate.split_once(':').filter(|(l,w)|matches!(*l,"fr"|"de")&&!w.contains(':'))else{return Ok(vec![]);};
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let min=control_language_structure::lexical_knowledge::minimum_verification_memory()?;if memory/4<min{return Ok(vec![]);}
@@ -94,7 +127,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  if let Some(record)=s.discourse.get(FIELD).filter(|v|v["schema"]==SCHEMA).cloned(){
   let rows=record["choices"].as_array().cloned().unwrap_or_default();
   let labels=rows.iter().map(|r|json!(label(r))).collect::<Vec<_>>();
-  if let Some(i)=select_option(&s.text,&labels){if let Some(row)=rows.get(i){return choose(s,&record,row,true);}}
+  let yes=rows.len()==1&&matches!(s.text.trim().trim_end_matches(['.','!']).to_lowercase().as_str(),"yes"|"oui"|"ja"|"はい");if let Some(i)=if yes{Some(0)}else{select_option(&s.text,&labels)}{if let Some(row)=rows.get(i){return choose(s,&record,row,true);}}
  }
  let Some(record)=read_marker(s,grant,cancel)?else{return Ok(false);};
  let atoms=decode::<Vec<Atom>>(&record["foreignMeaning"]["atoms"],"multilingual correction source")?;
@@ -111,7 +144,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let mut seen=BTreeSet::new();rows.retain(|v|seen.insert(json!([v["priorFactId"],v["replacementAtom"]]).to_string()));
  if rows.len()==1{return choose(s,&record,&rows[0],false);}
  if rows.len()>1{return offer(s,record,rows.into_iter().take(12).collect());}
- let proposals=lexical_proposals(s,original,grant,cancel)?;
+ let mut proposals=lexical_proposals(s,original,grant,cancel)?;proposals.extend(cross_nominal_proposals(s,original,grant,cancel)?);let mut seen=BTreeSet::new();proposals.retain(|v|seen.insert(json!([v["priorFactId"],v["replacementAtom"]]).to_string()));
  if !proposals.is_empty(){return offer(s,record,proposals);}
  // Do not let a recognized explicit repair become an unrelated new fact.
  s.responses.push(json!({"text":"I understood that you intended a correction, but could not uniquely connect it to an earlier attributed statement. I have kept the earlier information unchanged."}));

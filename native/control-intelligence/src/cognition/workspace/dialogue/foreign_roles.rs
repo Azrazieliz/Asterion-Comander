@@ -98,6 +98,23 @@ fn interrogative_role_projection(s:&Interaction,text:&str,language:&str,pack:&co
  }
  out
 }
+fn source_additive_readings(s:&Interaction,text:&str,language:&str,pack:&control_language_structure::multilingual_pack::Pack,graphs:&[&Value],memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(vec![]);}
+ let mut lex=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut inter=control_language_structure::interlingual_bank::Bank::new(memory/2);
+ let mut additive=BTreeSet::new();for lemma in ["also","too","as well"]{additive.extend(lex.original_candidates(lemma,"r",cancel)?.into_keys());}
+ let mut out=vec![];
+ for(rank,g)in graphs.iter().enumerate(){let Some(nodes)=g["tokens"].as_array()else{continue;};let Some(root)=nodes.iter().find(|n|n["head"]==0&&n["partOfSpeech"]=="VERB").and_then(|n|n["id"].as_u64())else{continue;};
+  let mut skip=BTreeSet::new();let mut markers=vec![];
+  for n in nodes.iter().filter(|n|n["head"]==root&&n["relation"]=="advmod"&&n["partOfSpeech"]=="ADV"){
+   let Some(id)=n["id"].as_u64()else{continue;};if nodes.iter().any(|v|v["head"]==id){continue;}
+   let marker=n["surface"].as_str().unwrap_or("").to_lowercase();let senses=inter.english_senses(language,&marker,Some("ADV"),cancel)?;let witnesses=senses.into_iter().filter(|r|r["englishSourceSynset"].as_str().is_some_and(|v|additive.contains(v))).collect::<Vec<_>>();
+   if witnesses.is_empty(){continue;}skip.insert(id);markers.push(json!({"sourceMarkerSpan":n["byteSpan"],"originalText":marker,"originalAdditiveSynsetWitnesses":witnesses,"additiveAlternativePresuppositionNotAsserted":true}));
+  }
+  if skip.is_empty(){continue;}let mut projected=(*g).clone();projected["tokens"]=json!(nodes.iter().filter(|n|!n["id"].as_u64().is_some_and(|v|skip.contains(&v))).collect::<Vec<_>>());
+  for mut r in derive(s,text,language,pack,&projected,rank){let mut source=r["sourceEvidence"].clone();let mut covered=source["sourceTokensCovered"].as_array().cloned().unwrap_or_default();covered.extend(skip.iter().map(|v|json!(v)));source["sourceTokensCovered"]=json!(covered);source["additiveScopeMarkers"]=json!(markers);source["sourceAdditiveFocusAmbiguous"]=json!(true);r["sourceEvidence"]=source.clone();r["meaning"]["foreignRoleShape"]=source;r["meaning"]["sourceAdditiveScope"]=json!({"actualSourceMarkers":markers,"assertedPropositionPreserved":true,"otherAlternativesNotInferred":true});out.push(r);}
+ }
+ Ok(out)
+}
 pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let newly_loaded=!control_language_structure::multilingual_pack::loaded(language);let pack=match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(p))=>p,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let available=if newly_loaded{memory.saturating_sub(pack.manifest["residentBytes"].as_u64().unwrap_or(0))}else{memory};
@@ -105,7 +122,7 @@ pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&A
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,available/4,cancel)?;
  let mut rows=derive(s,text,language,pack,&graph,0);
  for (i,p) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){rows.extend(derive(s,text,language,pack,&p["graph"],i+1));}
- if rows.is_empty(){let graphs=std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).collect::<Vec<_>>();rows=interrogative_role_projection(s,text,language,pack,&graphs);}
+ if rows.is_empty(){let graphs=std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).collect::<Vec<_>>();rows=interrogative_role_projection(s,text,language,pack,&graphs);if rows.is_empty(){rows=source_additive_readings(s,text,language,pack,&graphs,available,cancel)?;}}
  // An explicitly delimited clause (e.g. a teaching pair's source span) may
  // omit terminal punctuation. The original structural corpora mostly mark
  // sentence boundaries, so an otherwise unparsed clause can be reconsidered

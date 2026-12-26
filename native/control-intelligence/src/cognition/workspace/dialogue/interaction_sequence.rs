@@ -7,7 +7,7 @@
 use super::*;
 const SCHEMA:&str="asterion.control.conversational-sequence/1";
 #[derive(Clone,Serialize,Deserialize)]
-struct Span{start:usize,end:usize,text:String}
+struct Span{start:usize,end:usize,text:String,#[serde(default)] independent_question_arm:bool}
 #[derive(Clone,Serialize,Deserialize)]
 struct Cursor{spans:Vec<Span>,position:usize,child:Option<Value>,results:Vec<Value>,source:String}
 fn segments(source:&str)->Option<Vec<Span>>{
@@ -18,28 +18,48 @@ fn segments(source:&str)->Option<Vec<Span>>{
   let end=i+c.len_utf8();
   if matches!(c,'.'|'?'|'!')&&source.get(end..)?.chars().next().is_some_and(|c|!c.is_whitespace()){continue;}
   let raw=source.get(pos..end)?;let text=raw.trim();let start=pos+raw.len()-raw.trim_start().len();
-  if text.is_empty(){return None;}result.push(Span{start,end,text:text.into()});pos=end;
+  if text.is_empty(){return None;}result.push(Span{start,end,text:text.into(),independent_question_arm:false});pos=end;
  }
  if quoted||nesting!=0{return None;}
- let raw=source.get(pos..)?;let text=raw.trim();if !text.is_empty(){let start=pos+raw.len()-raw.trim_start().len();result.push(Span{start,end:start+text.len(),text:text.into()});}
+ let raw=source.get(pos..)?;let text=raw.trim();if !text.is_empty(){let start=pos+raw.len()-raw.trim_start().len();result.push(Span{start,end:start+text.len(),text:text.into(),independent_question_arm:false});}
  if !(2..=16).contains(&result.len()){return None;}Some(result)
 }
 fn acquired_segments(source:&str,memory:u64,cancel:&AtomicBool)->Option<(Vec<Span>,Value)>{
  let boundary=control_language_structure::embedded_boundary::model(memory/4).ok()?;
  let rows=control_language_structure::boundary::segments(boundary,source,cancel).ok()?;let mut spans=vec![];let mut end=0;
  for row in &rows{let a=row["byteSpan"][0].as_u64()?as usize;let b=row["byteSpan"][1].as_u64()?as usize;let raw=source.get(a..b)?;if a!=end||row["originalText"]!=raw{return None;}end=b;
-  if row["kind"]=="sentence-hypothesis"{let text=raw.trim();let start=a+raw.find(text)?;if !text.is_empty(){spans.push(Span{start,end:start+text.len(),text:text.into()});}}
+  if row["kind"]=="sentence-hypothesis"{let text=raw.trim();let start=a+raw.find(text)?;if !text.is_empty(){spans.push(Span{start,end:start+text.len(),text:text.into(),independent_question_arm:false});}}
   else if !raw.trim().is_empty(){return None;}
  }
  if end!=source.len()||!(2..=16).contains(&spans.len()){return None;}
  Some((spans,json!({"acquiredBoundaryRevision":boundary.revision,"sourceSegments":rows,"allOriginalBytesPreserved":true})))
 }
+fn interrogative_coordination(source:&str,memory:u64,cancel:&AtomicBool)->Option<(Vec<Span>,Value)>{
+ if !source.trim_end().ends_with('?'){return None;}let model=control_language_structure::embedded::model(memory).ok()?;let graph=control_language_structure::analyze(model,source,memory,cancel).ok()?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,source,6,8,memory/4,cancel).ok()?;
+ let mut readings=BTreeMap::<String,(Vec<Span>,Value)>::new();
+ for g in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])){
+  let Some(nodes)=g["tokens"].as_array()else{continue;};let connectors=nodes.iter().filter(|n|n["partOfSpeech"]=="CCONJ"&&n["relation"]=="cc"&&n["surface"].as_str().is_some_and(|w|w.eq_ignore_ascii_case("and"))).collect::<Vec<_>>();
+  if connectors.is_empty()||connectors.len()>5{continue;}
+  let mut spans=vec![];let mut witnesses=vec![];let mut start=0;let mut valid=true;
+  let bounds=connectors.iter().filter_map(|n|Some((n["byteSpan"][0].as_u64()?as usize,n["byteSpan"][1].as_u64()?as usize))).chain(std::iter::once((source.len(),source.len()))).collect::<Vec<_>>();
+  for (a,b) in bounds{let Some(raw)=source.get(start..a)else{valid=false;break;};let text=raw.trim();let lo=start+raw.find(text).unwrap_or(0);let hi=lo+text.len();start=b;
+   let local=nodes.iter().filter(|n|n["byteSpan"][0].as_u64().is_some_and(|v|v>=lo as u64)&&n["byteSpan"][1].as_u64().is_some_and(|v|v<=hi as u64)).collect::<Vec<_>>();
+   let wh=local.iter().filter(|n|n["tag"].as_str().is_some_and(|v|v.contains("PronType=Int")||v.contains("PronType=Rel"))&&matches!(n["partOfSpeech"].as_str(),Some("PRON"|"ADV"|"DET"))).collect::<Vec<_>>();
+   if text.is_empty()||wh.len()!=1||!local.iter().any(|n|n["partOfSpeech"]=="VERB"){valid=false;break;}
+   witnesses.push(json!({"sourceSpan":[lo,hi],"originalInterrogativeSpan":wh[0]["byteSpan"],"independentAnswerVariableScope":true}));
+   spans.push(Span{start:lo,end:hi,text:text.into(),independent_question_arm:true});
+  }
+  if valid&&spans.len()>=2{readings.entry(json!(spans).to_string()).or_insert((spans,json!({"originalInterrogativeCoordination":witnesses,"sourceConnectives":connectors,"sourceDependencyGraph":g,"sharedTerminalQuestionForce":true,"noSyntheticPunctuation":true,"separateAnswerSets":true})));}
+ }
+ if readings.len()==1{readings.into_values().next()}else{None}
+}
 fn allowed(act:&Value)->bool{
  matches!(act.as_str(),Some("assert"|"query"|"rule"|"count-query"|"alternative-query"|"counterfactual-query"|"topic-summary"|"pattern-discovery"|"concept-induction"|"source-social-act"|"communication-preference"|"owner-reported-state"|"judgment-comparison"|"goal-deliberation"|"creative-narrative"|"quantified-existence-attributed"|"semantic-long-form-synthesis"|"general-hypothesis-formation"|"scoped-quantified-query"|"source-context-review"|"source-conceptual-conversation"|"source-conversation-clarification"|"source-event-relation-query"|"source-context-comparison"))
 }
 fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Option<Interaction>,String>{
- let q=json!({"text":span.text,"sourceId":s.source,"language":s.language,"model":s.model,"knowledge":s.knowledge,"discourse":s.discourse,"nativeLearning":s.learning,"selfModel":s.experiences,"operators":s.operators,"time":s.time,"objectiveAnalysisAuthorized":false});
+ let q=json!({"text":span.text,"sourceId":s.source,"projectIntentContinuity":s.project_intent_continuity,"language":s.language,"model":s.model,"knowledge":s.knowledge,"discourse":s.discourse,"nativeLearning":s.learning,"selfModel":s.experiences,"operators":s.operators,"time":s.time,"objectiveAnalysisAuthorized":false});
  let mut c=open(&q,cancel)?;
+ if span.independent_question_arm{if !open_dialogue::independent_question_arm(&mut c,grant,cancel)?{return Ok(None);}c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"externalEffectsAuthorized":false}]);return Ok(Some(c));}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  // Reuse all native independent language routes; no manual relation or
  // question answer is supplied to the child. Admission is checked before
@@ -78,7 +98,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){return Ok(false);}
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let (spans,boundary_evidence)=if let Some(spans)=segments(&s.text){(spans,json!({"explicitSourcePunctuationBoundary":true}))}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let (spans,boundary_evidence)=if let Some(spans)=segments(&s.text){(spans,json!({"explicitSourcePunctuationBoundary":true}))}else if let Some((spans,evidence))=interrogative_coordination(&s.text,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);};
  let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
  if held>=memory{return Ok(false);}
  let mut child_grant=grant.clone();child_grant["memoryBytes"]=json!(memory-held);

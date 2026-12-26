@@ -98,9 +98,12 @@ final class ControlSelfUpgradeFailureDiscovery {
         for(int i=0;i<changes.length();i++){
             JSONObject change=changes.getJSONObject(i);String path=change.getString("path");JSONObject file=byPath.get(path);
             String after=change.getString("afterSource");
-            if(file==null||!seen.add(path)||!file.getString("sha256").equals(change.getString("beforeSha256"))||
-                !file.getString("source").equals(change.getString("beforeSource"))||!sha(after).equals(change.getString("afterSha256")))
-                throw new SecurityException("Original prior source candidate transaction changed.");
+            if(!seen.add(path)||!sha(after).equals(change.getString("afterSha256")))throw new SecurityException("Original prior source candidate transaction changed.");
+            if(file==null){
+                String language=ControlSelfSourceWork.additionalLanguage(path);
+                if(!change.has("beforeSha256")||!change.isNull("beforeSha256")||!change.has("beforeSource")||!change.isNull("beforeSource")||pins.has(path))throw new SecurityException("Original new module absence changed.");
+                file=new JSONObject().put("path",path).put("language",language);byPath.put(path,file);files.put(file);
+            }else if(!file.getString("sha256").equals(change.opt("beforeSha256"))||!file.getString("source").equals(change.opt("beforeSource")))throw new SecurityException("Original prior source module preimage changed.");
             file.put("source",after).put("sha256",change.getString("afterSha256"));
         }
         // Keep original revision identity for eventual rollback; separately
