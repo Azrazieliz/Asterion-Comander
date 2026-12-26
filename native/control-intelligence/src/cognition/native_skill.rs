@@ -224,7 +224,59 @@ pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
     }
     let links=b["links"].as_array().ok_or("E_TYPE: native skill links")?;validate_links(stages,links)?;
     if b["externalInputShape"]!=derived_inputs(stages,links)?||b["outputShape"]!=json!({"kind":"record","fields":stages.iter().map(|s|(s["id"].as_str().unwrap().to_owned(),s["outputShape"].clone())).collect::<BTreeMap<_,_>>()}){return Err("E_INTEGRITY: native skill derived input/output contract changed".into());}
+    if let Some(interface)=b.get("originalObservedTransitionInterface"){validate_transition_interface(b,interface)?;}
     Ok(())
+}
+/// A transferable recurrent role contract is derived only after the actual
+/// frozen local transition passed separately observed original transition
+/// inputs. This is immutable capability metadata, not a fold template or
+/// authority to run new sources. The host still authenticates the exact
+/// original independent assessment before retaining the capsule.
+fn transition_roles(body:&Value)->Result<Option<Value>,String>{
+ let Some([stage])=body["stages"].as_array().map(Vec::as_slice)else{return Ok(None);};
+ if body["links"].as_array().is_none_or(|a|!a.is_empty()){return Ok(None);}
+ let Some(inputs)=stage["inputShape"]["fields"].as_object()else{return Ok(None);};
+ let Some(outputs)=stage["outputShape"]["fields"].as_object()else{return Ok(None);};
+ let (Some(state),Some(event),Some(next))=(inputs.get("state"),inputs.get("event"),outputs.get("state"))else{return Ok(None);};
+ if outputs.len()!=1||!compatible(next,state)||inputs.keys().any(|k|!matches!(k.as_str(),"state"|"event"|"index"|"prefix"|"context"))||
+    state["optional"]==true||event["optional"]==true{return Ok(None);}
+ if inputs.get("index").is_some_and(|s|s["kind"]!="integer")||inputs.get("prefix").is_some_and(|s|s["kind"]!="array"||!compatible(event,&s["item"]))||
+    inputs.get("context").is_some_and(|s|s["kind"]!="record"){return Ok(None);}
+ let path=|n:&str|if inputs.contains_key(n){json!(format!("/step1/{n}"))}else{Value::Null};
+ Ok(Some(json!({"stateInputPath":"/step1/state","stateOutputPath":"/step1/state","orderedElementInputPath":"/step1/event",
+  "sequenceIndexInputPath":path("index"),"precedingSequenceInputPath":path("prefix"),"unchangedContextInputPath":path("context"),
+  "stateInputShape":state,"stateOutputShape":next,"orderedElementInputShape":event})))
+}
+fn transition_program_digest(body:&Value)->RTransition<String>{
+ let stage=&body["stages"][0];let mut program=stage["program"].clone();
+ if program["body"]["op"]!="record"||program["body"]["fields"].as_object().is_none_or(|f|f.len()!=1||!f.contains_key("state")){return Err("E_INTEGRITY: original single transition program output wrapper".into());}
+ let source=program["body"]["fields"]["state"].take();program["body"]=source;engineering::digest("control.engineering.source",&program)
+}
+type RTransition<T>=Result<T,String>;
+fn validate_transition_interface(body:&Value,proof:&Value)->Result<(),String>{
+ let p=&proof["body"];let Some(roles)=transition_roles(body)?else{return Err("E_INTEGRITY: original transition interface no longer composable".into());};
+ let hex=|v:&Value|v.as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()));
+ if proof["digest"]!=pin("control.native-skill.original-observed-transition-interface",p)?||p["schema"]!="asterion.control.original-observed-transition-interface/1"||p["roles"]!=roles||
+    p["stageProgramDigest"]!=body["stages"][0]["programDigest"]||p["actualFrozenLocalProgramDigest"]!=transition_program_digest(body)?||
+    !hex(&p["originalObservedAlignmentDigest"])||!hex(&p["actualIndependentLocalEvidenceDigest"])||!hex(&p["actualIndependentLocalResultDigest"])||
+    p["actualFreshIndependentTransitionCount"].as_u64().is_none_or(|n|n<2)||p["actualIndependentOriginalTransitionsPassed"]!=true||
+    p["freshDestinationSequenceOutcomeEstablished"]!=false||p["externalEffectsAuthorized"]!=false||
+    body["stages"][0]["originalEvidenceSources"].as_array().is_none_or(|a|!a.iter().any(|r|r["supportKind"]=="independent-assessment")){
+      return Err("E_INTEGRITY: original observed transition qualification identity changed".into());}
+ Ok(())
+}
+pub(super) fn with_observed_transition_interface(cap:&Value,alignment:&Value,assessment:&Value)->Result<Value,String>{
+ validate_capsule(cap)?;let mut body=cap["body"].clone();let Some(roles)=transition_roles(&body)?else{return Ok(cap.clone());};
+ if assessment["state"]!="evaluated"||assessment["passed"]!=true||assessment["programDigest"]!=transition_program_digest(&body)?||
+   assessment["results"].as_array().is_none_or(|a|a.len()<2||a.iter().any(|r|r["partition"]!="evaluation"||r["passed"]!=true)){
+      return Err("E_EVIDENCE: exact original local transition assessment required".into());}
+ let p=json!({"schema":"asterion.control.original-observed-transition-interface/1","roles":roles,"stageProgramDigest":body["stages"][0]["programDigest"],
+   "actualFrozenLocalProgramDigest":assessment["programDigest"],"originalObservedAlignmentDigest":alignment,
+   "actualIndependentLocalEvidenceDigest":assessment["evidenceDigest"],"actualIndependentLocalResultDigest":assessment["resultDigest"],
+   "actualFreshIndependentTransitionCount":assessment["results"].as_array().unwrap().len(),"actualIndependentOriginalTransitionsPassed":true,
+   "freshDestinationSequenceOutcomeEstablished":false,"externalEffectsAuthorized":false});
+ body["originalObservedTransitionInterface"]=json!({"body":p,"digest":pin("control.native-skill.original-observed-transition-interface",&p)?});
+ let result=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&result)?;Ok(result)
 }
 /// Attach only the independent whole-graph assessment identity to the
 /// otherwise unchanged portable program. Stage qualification is not implied.

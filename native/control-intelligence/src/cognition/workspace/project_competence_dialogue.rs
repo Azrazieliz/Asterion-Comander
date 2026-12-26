@@ -147,8 +147,42 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
    "actualGoalDraftDigest":draft["digest"],"valueFreeGoalProfileCandidate":profile,"externalEffectsAuthorized":false});
  s.pending=Some(start["checkpoint"].clone());s.phase="project-competence-workflow".into();s.blocker=Value::Null;Ok(true)
 }
+/// A source-scoped owner-retained successor can replace the exact failed
+/// incumbent only where its independently assessed improvement is the
+/// actual one recorded by the live host catalog. Shape similarity alone
+/// never authorizes speculative recovery.
+fn current_recovery_successor(s:&Interaction,failed:&Value)->Option<(Value,Value,Value)>{
+ let old=failed["actualNativeBlocker"]["skillDigest"].as_str()?;let mut found=Vec::new();
+ for desc in s.project_competence_catalog["descriptors"].as_array().into_iter().flatten(){
+  if desc["artifactKind"]!="native-computation"||desc["currentProjectScoped"]!=true||desc["externalEffectsAuthorized"]!=false||
+     desc["exactImprovedIncumbentCapsuleDigest"]!=old||desc["actualFreshIndependentPredecessorImprovement"]!=true||
+     desc["freshIncumbentCompetitionDisposition"]!="replace-exact-incumbent-after-owner-review"||
+     desc["actualFreshIncumbentCompetitionReceiptPin"].as_str().is_none_or(|p|p.len()!=64||!p.bytes().all(|b|b.is_ascii_hexdigit())){continue;}
+  let Some(alias)=desc["alias"].as_str()else{continue;};
+  let Some(cap)=s.project_competence_catalog["capsules"].get(format!("project:{alias}"))else{continue;};
+  if cap["digest"]!=desc["artifactDigest"]||native_skill::validate_capsule(cap).is_err(){continue;}
+  let identity=&desc["sourceWorkIdentity"];let Some(pin)=s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten().find(|p|*p==identity&&p["artifactDigest"]==cap["digest"])else{continue;};
+  if pin["sourceDependencies"].as_array().is_none_or(|a|a.is_empty()){continue;}
+  let proof=json!({"schema":"asterion.control.current-qualified-incumbent-recovery-binding/1","exactCurrentOwnerRetainedSourceScope":true,
+    "actualFreshIndependentPredecessorImprovement":true,"exactPredecessorCapsuleDigest":old,"exactCurrentSuccessorCapsuleDigest":cap["digest"],
+    "exactCurrentRetainedWorkPin":pin,"actualFreshIncumbentCompetitionReceiptPin":desc["actualFreshIncumbentCompetitionReceiptPin"],"externalEffectsAuthorized":false});
+  found.push((cap.clone(),pin.clone(),proof));
+ }
+ if found.len()==1{found.pop()}else{None}
+}
+fn remember_recovery_binding(s:&mut Interaction,cap:&Value,pin:&Value,recovery:&Value,definition_digest:&Value)->Result<(),String>{
+ goal_learning_profile::revise_after_pure_recovery(s,recovery,cap,pin,definition_digest)?;
+ let mut pins=s.answers["projectCompetenceBinding"]["selectedProjectCapsulePins"].as_array().cloned().unwrap_or_default();if !pins.contains(pin){pins.push(pin.clone());}
+ let mut roots=s.answers["projectCompetenceBinding"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ roots.extend(pin["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+ s.answers["projectCompetenceBinding"]["selectedProjectCapsulePins"]=json!(pins);s.answers["projectCompetenceBinding"]["sourceDependencies"]=json!(roots);
+ let mut operands=s.meaning["operandSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ operands.extend(roots);s.meaning["operandSources"]=json!(operands);
+ let mut history=s.answers["actualPureRecoveryHistory"].as_array().cloned().unwrap_or_default();history.push(recovery.clone());s.answers["actualPureRecoveryHistory"]=json!(history);
+ s.answers["status"]=json!("project-competence-native-goal-recovering");Ok(())
+}
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
- let cursor=s.pending.as_ref().ok_or("E_CONTINUATION: exact project competence graph cursor")?;
+ let cursor=s.pending.as_ref().ok_or("E_CONTINUATION: exact project competence graph cursor")?.clone();
  let before=cursor["body"]["totalNativeWork"].as_u64().unwrap_or(0);
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
  let Some(available)=memory.checked_sub(held).filter(|m|*m>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
@@ -177,10 +211,22 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
    s.phase="done".into();s.pending=None;s.blocker=Value::Null;
   }
   Some("blocked")=>{
-   experience(s,"integration.project-competence-goal",0,Some(false),child.clone());
+   let failed_work=child["actualNativeBlocker"]["stepsThisGrant"].as_u64().unwrap_or(0);
+   if failed_work>work{return Err("E_RESOURCE: actual failed project computation exceeded original grant".into());}
+   experience(s,"integration.project-competence-goal",failed_work,Some(false),child.clone());
    match goal_learning_profile::record_strategy(s,&child){Ok(profile)if !profile.is_null()=>s.answers["actualValueFreeStrategyExperience"]=profile,Err(error)=>s.answers["strategyExperienceLearningDeferred"]=json!({"actualDiagnostic":error,"profileRetained":false}),_=>{}}
-   s.answers["status"]=json!("project-competence-native-goal-blocked");s.answers["actualNativeGraphExecution"]=child;
-   s.responses.push(json!({"text":"The retained project computation could not complete using the current inputs. Its actual blocker is available; no result was invented."}));
+   if let Some((cap,pin,authority))=current_recovery_successor(s,&child){
+    match hybrid_workflow::recover_original_pure_graph(&cursor,&child,&cap,&authority,&json!({"memoryBytes":available,"work":work}),cancel){
+     Ok(Some(recovered))=>{
+      let recovery=&recovered["actualPureRecovery"];let checkpoint=&recovered["checkpoint"];
+      remember_recovery_binding(s,&cap,&pin,recovery,&checkpoint["body"]["definition"]["digest"])?;
+      s.pending=Some(checkpoint.clone());s.blocker=Value::Null;return Ok(());
+     },Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{s.answers["pureRecoveryDeferred"]=json!({"actualDiagnostic":e,"externalEffectsAuthorized":false});},Err(e)=>return Err(e)
+    }
+   }
+   let remembered=autonomous_goal_dialogue::remember_actual_blocked_goal(s,&child).is_ok();
+   s.answers["status"]=json!("project-competence-native-goal-blocked");s.answers["actualNativeGraphExecution"]=child;s.answers["actualOriginalGoalRecoveryRetained"]=json!(remembered);
+   s.responses.push(json!({"text":if remembered{"The retained project computation could not complete with these inputs. I kept its actual blocker and original objective. Add corrected evidence or an independently qualified replacement and say ‘continue the objective’; I will replan rather than repeat the same failed inputs."}else{"The retained project computation could not complete with these inputs. Its actual blocker is available; provide the corrected original input or independently qualified replacement before trying again."}}));
    s.phase="done".into();s.pending=None;s.blocker=Value::Null;
   }
   _=>return Err("E_SCOPE: project learned graph attempted an unreviewed external mechanism".into())

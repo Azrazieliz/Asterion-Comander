@@ -159,9 +159,50 @@ fn validate_cursor(v:&Value)->Result<(),String>{
  else if r["receipt"]["state"]!="completed"||r["receipt"]["results"]!=*out||r["receipt"]["skillDigest"]!=n["capsule"]["digest"]||r["receipt"]["executionEstablished"]!=true||r["receipt"]["requestId"]!=request_id(field(v,"run")?,key,&inputs)?{return Err("E_INTEGRITY: retained workflow native execution changed".into());}}
  Ok(())
 }
+/// Reopen an actual blocked pure-only graph at the exact failed stage.
+/// Caller must establish the replacement's live owner-retained independent
+/// predecessor comparison. Completed prefix nodes, actual input pins and
+/// receipts remain unchanged; no connector/activity can be recovered here.
+pub(super) fn recover_original_pure_graph(old:&Value,blocked:&Value,replacement:&Value,authority:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ stop(cancel)?;let mut v=verify("control.hybrid-workflow.cursor",old)?.clone();validate_cursor(&v)?;
+ if authority["schema"]!="asterion.control.current-qualified-incumbent-recovery-binding/1"||authority["externalEffectsAuthorized"]!=false||
+    authority["exactCurrentOwnerRetainedSourceScope"]!=true||authority["actualFreshIndependentPredecessorImprovement"]!=true{return Ok(None);}
+ let mut body=v["definition"]["body"].clone();let ns=nodes(&body)?;let at=v["next"].as_u64().unwrap_or(u64::MAX)as usize;
+ let Some(failed)=ns.get(at)else{return Ok(None);};let node=field(failed,"id")?.to_owned();let old_digest=field(&failed["capsule"],"digest")?.to_owned();
+ if ns.iter().any(|n|n["kind"]!="native")||failed["kind"]!="native"||authority["exactPredecessorCapsuleDigest"]!=old_digest||
+    blocked["state"]!="blocked"||blocked["node"]!=node||blocked["externalEffectsAuthorized"]!=false||blocked["completedReceipts"]!=v["receipts"]||
+    blocked["actualNativeBlocker"]["state"]!="blocked"||blocked["actualNativeBlocker"]["executionEstablished"]!=false||blocked["actualNativeBlocker"]["externalEffectsAuthorized"]!=false||
+    blocked["actualNativeBlocker"]["skillDigest"]!=old_digest{return Ok(None);}
+ let inputs=input(&body,&v["outputs"],failed)?;
+ if blocked["actualNativeBlocker"]["requestId"]!=request_id(field(&v,"run")?,&node,&inputs)?{return Err("E_INTEGRITY: actual blocked native stage input identity changed".into());}
+ native_skill::validate_capsule(replacement)?;
+ if replacement["digest"]!=authority["exactCurrentSuccessorCapsuleDigest"]||replacement["digest"]==old_digest||
+    replacement["body"]["externalInputShape"]!=failed["capsule"]["body"]["externalInputShape"]||replacement["body"]["outputShape"]!=failed["capsule"]["body"]["outputShape"]{return Ok(None);}
+ let mut history=v["actualPureRecoveryHistory"].as_array().cloned().unwrap_or_default();
+ if history.len()>=2||history.iter().any(|r|r["replacementCapsuleDigest"]==replacement["digest"]||r["failedCapsuleDigest"]==replacement["digest"]){return Ok(None);}
+ let mut changed=Vec::new();for n in body["nodes"].as_array_mut().ok_or("E_INTEGRITY: original pure recovery nodes")?.iter_mut().skip(at){
+  if n["capsule"]["digest"]==old_digest{changed.push(n["id"].clone());n["capsule"]=replacement.clone();}
+ }
+ if changed.is_empty(){return Ok(None);}
+ let recovery=json!({"schema":"asterion.control.actual-pure-graph-incumbent-recovery/1","originalFailedDefinitionDigest":v["definition"]["digest"],
+  "actualBlockedNode":node,"failedCapsuleDigest":old_digest,"replacementCapsuleDigest":replacement["digest"],"recoveredRemainingNodeIds":changed,
+  "actualBlockedReceiptDigest":pin("control.hybrid-workflow.actual-blocked-native-receipt",blocked)?,"actualCurrentBlockedInputDigest":pin("control.hybrid-workflow.node-input",&inputs)?,
+  "unchangedCompletedPrefixReceiptDigest":pin("control.hybrid-workflow.recovery-prefix",&v["receipts"])?,"unchangedCompletedPrefixCount":at,
+  "liveReplacementQualification":authority,"historicalSourceValuesUsedAsDefaults":false,"freshObjectiveOutcomeEstablished":false,"externalEffectsAuthorized":false});
+ history.push(recovery.clone());body["actualPureRecoveryHistory"]=json!(history);checked_graph(&body)?;
+ let definition=seal("control.hybrid-workflow.definition",body)?;
+ v["definition"]=definition;v["nativeCursor"]=Value::Null;v["pending"]=Value::Null;v["actualPureRecoveryHistory"]=json!(history);
+ let used=blocked["actualNativeBlocker"]["stepsThisGrant"].as_u64().unwrap_or(0);
+ if used>grant["work"].as_u64().or_else(||grant["steps"].as_u64()).unwrap_or(10000){return Err("E_RESOURCE: actual failed native stage work exceeded grant".into());}
+ v["totalNativeWork"]=json!(v["totalNativeWork"].as_u64().unwrap_or(0).saturating_add(used));
+ validate_cursor(&v)?;
+ let checkpoint=checkpoint(v)?;bound(&checkpoint,memory(&json!({"grant":grant})))?;
+ Ok(Some(json!({"state":"suspended","checkpoint":checkpoint,"actualPureRecovery":recovery,"failedNativeWorkThisGrant":used,
+  "externalEffectsAuthorized":false})))
+}
 pub(crate) fn advance(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
  stop(cancel)?;let m=memory(q);bound(q,m)?;let mut v=verify("control.hybrid-workflow.cursor",&q["checkpoint"])?.clone();validate_cursor(&v)?;
- let body=v["definition"]["body"].clone();let ns=nodes(&body)?;let at=v["next"].as_u64().unwrap()as usize;if at==ns.len(){if !q["observation"].is_null()||!q["observations"].is_null(){return Err("E_SCOPE: no pending connector request".into());}return Ok(json!({"state":"completed","workflowDigest":v["definition"]["digest"],"requestId":v["run"],"outputs":v["outputs"],"receipts":v["receipts"],"totalNativeWork":v["totalNativeWork"],"externalEffectsAuthorized":false,"worldTruthIndependentlyEstablished":false}));}
+ let body=v["definition"]["body"].clone();let ns=nodes(&body)?;let at=v["next"].as_u64().unwrap()as usize;if at==ns.len(){if !q["observation"].is_null()||!q["observations"].is_null(){return Err("E_SCOPE: no pending connector request".into());}return Ok(json!({"state":"completed","workflowDigest":v["definition"]["digest"],"requestId":v["run"],"outputs":v["outputs"],"receipts":v["receipts"],"totalNativeWork":v["totalNativeWork"],"actualPureRecoveryHistory":v["actualPureRecoveryHistory"],"externalEffectsAuthorized":false,"worldTruthIndependentlyEstablished":false}));}
  let node=&ns[at];if !q["collectionClarification"].is_null()&&node["kind"]!="foreach"{return Err("E_SCOPE: collection clarification cannot enter other workflow stage".into());}let inputs=input(&body,&v["outputs"],node)?;let run=field(&v,"run")?.to_owned();
  if node["kind"]=="read"&&body.get("executionFrontiers").is_some(){
   let ready=hybrid_workflow_scheduling::ready_reads(ns,body["links"].as_array().unwrap(),at,&v["outputs"])?;

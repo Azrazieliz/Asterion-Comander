@@ -1324,6 +1324,7 @@ mod intent_context;
 pub(super) fn project_intent_projection(v:Option<&Value>)->Result<Value,String>{intent_context::project_projection(v)}
 pub(super) fn project_intent_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::project_first(s,grant,cancel)}
 pub(super) fn context_resume_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::resume(s,grant,cancel)}
+pub(super) fn document_context_resume_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::resume_document_reference(s,grant,cancel)}
 pub(super) fn context_resume_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::choose_resume(s,grant,cancel)}
 pub(super) fn intent_context_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::choose_review(s,grant,cancel)}
 pub(super) fn intent_context_review(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::review(s,grant,cancel)}

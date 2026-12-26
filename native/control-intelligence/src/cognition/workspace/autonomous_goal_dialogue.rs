@@ -56,10 +56,11 @@ fn exact_pure_candidate(goal:&Value)->bool{
   .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true)&&
  b["sharedObjectiveAnalysis"]["constraintClauses"].as_array().is_none_or(Vec::is_empty)
 }
-pub(super) fn original_permitted_pure_plan(goal:&Value)->bool{source_relevant(goal)&&exact_pure_candidate(goal)}
+pub(super) fn original_permitted_pure_plan(goal:&Value)->bool{source_relevant(goal)&&exact_pure_candidate(goal)&&goal["body"]["originalObservedTransitionRecurrence"].is_null()}
 pub(super) fn semantic_pure_candidate(goal:&Value)->bool{
  let witness=&goal["body"]["selectedGoal"]["selectionWitness"];
- exact_pure_candidate(goal)&&witness["sharedLanguageCapabilityWitness"].as_array().is_some_and(|v|!v.is_empty())&&
+ exact_pure_candidate(goal)&&(witness["sharedLanguageCapabilityWitness"].as_array().is_some_and(|v|!v.is_empty())||
+   goal["body"]["originalObservedTransitionRecurrence"]["requiresExactMeaningConfirmation"]==true&&source_relevant(goal))&&
  witness["matchedIntentTerms"].as_array().is_some_and(|v|!v.is_empty())
 }
 fn confirmation(text:&str)->bool{matches!(text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase().as_str(),"confirm objective"|"confirm the computation"|"run the proposed computation")}
@@ -107,7 +108,8 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
  // synonym. The same sealed pure candidate and its current sources must
  // be reconstructed after an explicit confirmation; changed evidence
  // simply earns a new focused review.
- if semantic&&!strong&&!reviewed{
+ let recurrence=&goal["body"]["originalObservedTransitionRecurrence"];
+ if semantic&&(!strong||recurrence["requiresExactMeaningConfirmation"]==true)&&!reviewed{
    let binding=project_binding(s,goal);let mut roots=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
    roots.extend(binding["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
    let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"exactPureSourceCandidateDigest":goal["digest"],"exactPureProjectCapsulePins":binding["selectedProjectCapsulePins"],"selectedOriginalSourcePins":source_review_pins,"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
@@ -115,7 +117,10 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
    let role=goal["body"]["selectedGoal"]["outputPath"].as_str().unwrap_or("original result").rsplit('/').next().unwrap_or("original result").replace('~',"");
    s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-meaning-review/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
    s.answers=json!({"status":"source-grounded-original-computation-confirmation-required","actualNativeGoalPlan":discovery,"projectCompetenceBinding":binding,"exactSourceCandidateDigest":goal["digest"],"currentSourceScopeValidated":true,"externalEffectsAuthorized":false});
-   s.responses.push(json!({"text":format!("I can compute the {role} result using the selected original evidence and retained native computation. Is that the result you mean? Say ‘confirm the computation’ to run only this closed local computation.")}));
+   let reply=if recurrence["requiresExactMeaningConfirmation"]==true{
+    format!("I can apply the independently assessed transition to all {} selected {} items in their original order, passing each actual state result into the next step. Is the final {role} the intended result? Say ‘confirm the computation’ to run only this local sequence.",recurrence["originalSequenceCount"].as_u64().unwrap_or(0),recurrence["originalSequenceRole"].as_str().unwrap_or("source"))
+   }else{format!("I can compute the {role} result using the selected original evidence and retained native computation. Is that the result you mean? Say ‘confirm the computation’ to run only this closed local computation.")};
+   s.responses.push(json!({"text":reply}));
    s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);
  }
  // Existing original-source authority is sufficient for a completely bound
@@ -176,6 +181,35 @@ pub(super) fn consider(s:&mut Interaction,analysis:&Value,grant:&Value,c:&Atomic
  let objective=s.text.clone();let root=s.source.clone();
  plan(s,&objective,&root,Some(analysis),None,grant,c)
 }
+/// A failed pure graph is actual experience, not a result or a standing
+/// permission to retry it. Preserve only current evidence/capability identity
+/// pins and the original objective; a new turn must reopen the actual sources.
+fn recovery_scope_stamp(s:&Interaction)->R<Value>{
+ let (observations,scopes)=actual_original_observations(s)?;let documents=s.evidence.explanatory_documents()?;let skills=project_competence_dialogue::skills(s);
+ let mut sources=observations.as_array().into_iter().flatten().chain(documents.as_array().into_iter().flatten()).map(|r|json!({
+  "sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]
+ })).collect::<Vec<_>>();sources.sort_by_key(Value::to_string);
+ let skill_pins=skills.as_object().into_iter().flatten().map(|(name,cap)|json!({"role":name,"capsuleDigest":cap["digest"]})).collect::<Vec<_>>();
+ Ok(json!({"currentOriginalSourcePins":sources,"currentSelectedSourceScopeDigest":sha(&scopes.to_string()),"currentNativeCapabilityPins":skill_pins,
+  "hostCurrentProjectCapabilityPins":s.project_competence_catalog["capsulePins"],"historicalValuesRetained":false,"externalEffectsAuthorized":false}))
+}
+pub(super) fn remember_actual_blocked_goal(s:&mut Interaction,actual:&Value)->R<()>{
+ if actual["state"]!="blocked"||actual["externalEffectsAuthorized"]!=false||actual["actualNativeBlocker"]["executionEstablished"]!=false{return Err("E_EVIDENCE: actual blocked pure source goal required".into());}
+ let profile=s.answers["valueFreeGoalProfileCandidate"].clone();let b=&profile["body"];
+ if profile["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["historicalInputOrOutputValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: original blocked goal profile changed".into());}
+ let objective=b["originalObjective"].as_str().ok_or("E_SCOPE: original blocked objective")?;
+ let root=b["originalSource"].as_str().ok_or("E_SCOPE: original blocked objective source")?;
+ let stamp=recovery_scope_stamp(s)?;
+ let mut roots=b["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ roots.extend(stamp["currentOriginalSourcePins"].as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));roots.insert(root.to_owned());
+ let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),
+  "currentGoalDraftDigest":b["originalGoalDraftDigest"],"sourceDependencies":roots,
+  "selectedOriginalSourcePins":stamp["currentOriginalSourcePins"],"originalObjectiveAnalysis":if s.objective_analysis["originalObjective"]==objective{s.objective_analysis.clone()}else{Value::Null},
+  "actualBlockedRecovery":{"actualBlockedReceiptDigest":sha(&actual.to_string()),"actualBlockedNode":actual["node"],"actualFailedCapabilityDigest":actual["actualNativeBlocker"]["skillDigest"],
+   "actualCompletedPrefixReceiptDigest":sha(&actual["completedReceipts"].to_string()),"originalUnchangedRecoveryScopeDigest":sha(&stamp.to_string()),"sameFailedInputsMayNotBeReplayed":true},
+  "historicalValuesRetained":false,"externalEffectsAuthorized":false});
+ if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});Ok(())
+}
 pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  if !(cue(&s.text)||confirmation(&s.text))||!s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}
  let prior=s.discourse[KEY].clone();let b=&prior["body"];if b.is_null(){return Ok(false);}
@@ -187,6 +221,15 @@ pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  // evidence source cannot restore old input values; goal discovery recomputes.
  let confirm=confirmation(&s.text);
  if confirm&&b["exactPureSourceCandidateDigest"].is_null(){return Ok(false);}
+ if b["actualBlockedRecovery"].is_object(){
+  let current=recovery_scope_stamp(s)?;
+  if b["actualBlockedRecovery"]["originalUnchangedRecoveryScopeDigest"].as_str()==Some(sha(&current.to_string()).as_str()){
+   s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"actual-blocked-source-goal-unchanged-recovery/1","utteranceSource":s.source,"originalGoalSource":root,"operandSources":b["sourceDependencies"]});
+   s.answers=json!({"status":"source-grounded-original-goal-unchanged-blocker","actualPriorBlockedRecovery":b["actualBlockedRecovery"],"unchangedFailedInputsReplayed":false,"externalEffectsAuthorized":false});
+   s.responses.push(json!({"text":"The original source and retained capability identities are unchanged since the actual failed computation. I have not repeated it. Supply the corrected original input or a newly qualified mechanism, and I can reconsider the objective."}));
+   s.phase="done".into();s.pending=None;s.blocker=Value::Null;return Ok(true);
+  }
+ }
  let original_analysis=b.get("originalObjectiveAnalysis").filter(|r|r.is_object());
  plan(s,&objective,&root,original_analysis,if confirm{Some(b)}else{None},grant,c)
 }

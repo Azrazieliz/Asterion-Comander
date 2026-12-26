@@ -19,6 +19,7 @@ fn original(p:&Value,v:&Value,g:&Value,remaining:&mut u64,meter:&mut super::reac
     let r=meter.run(p,v,g,cancel,executor)?;
     if r["state"]!="completed"{return Err("E_SOURCE: original source did not complete; cannot assume interaction semantics".into());}Ok(r["result"].clone())
 }
+pub(super) fn bind_original_goal(objective:&str,states:&[&Value])->Result<(Value,Value),String>{goal_language::bind(objective,states)}
 pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{acquire_with(q,cancel,&mut Immediate)}
 pub(super) fn acquire_with(q:&Value,cancel:&AtomicBool,executor:&mut dyn Executor)->Result<Value,String>{
     let project=&q["project"];let p=&project["program"];super::validate_owned_execution(p)?;

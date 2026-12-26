@@ -163,9 +163,11 @@ pub(super) fn synthesize(q:&Value,objective:&str,discovery:&Value,cancel:&Atomic
   for e in held{if fit.iter().any(|f|f.input==e.input){return Err("E_PROVENANCE: independent original interaction input repeats fit".into());}
    let r=b.run(&candidate["program"],&e.input,cancel)?;let matched=r["output"]==e.output;all&=matched;
    let module=if candidate["synthesizedSourceModuleGraph"]["moduleReassembledNativeProgram"].is_object(){let m=b.run(&candidate["synthesizedSourceModuleGraph"]["moduleReassembledNativeProgram"],&e.input,cancel)?;let equal=m["output"]==e.output;all&=equal;json!({"actual":m["output"],"matched":equal,"receipt":m["receipt"]})}else{Value::Null};
-   actual.push(json!({"actual":r["output"],"expected":e.output,"matched":matched,"originalIndependentSourceSpan":[e.span.0,e.span.1],"receipt":r["receipt"],"actualIndependentReassembledModuleReplay":module}));}
+   let ui=super::super::repository_system_invention::replay_synthesized_ui_action(&candidate["synthesizedInteractionNavigation"],&e.input,&e.output,&mut b,cancel)?;
+   actual.push(json!({"actual":r["output"],"expected":e.output,"matched":matched,"originalIndependentSourceSpan":[e.span.0,e.span.1],"receipt":r["receipt"],"actualIndependentReassembledModuleReplay":module,"actualIndependentSynthesizedUiActionAdapterReplay":ui}));}
   candidate["independentFrozenInteractionReplay"]=json!({"originalSourceRoot":r,"originalSourceSha256":pin,"actualObservations":actual,"allMatched":all,"receipt":b.receipt()});
   candidate["actualIndependentNativeInteractionBehaviorEstablished"]=json!(all&&actual.len()>=2);
+  if candidate["synthesizedInteractionNavigation"].is_object(){let ok=actual.len()>=2&&actual.iter().all(|r|r["actualIndependentSynthesizedUiActionAdapterReplay"]["matched"]==true);candidate["actualIndependentSynthesizedUiAdapterBehaviorEstablished"]=json!(ok);if !ok{if let Some(files)=candidate["generatedFiles"].as_array_mut(){files.retain(|f|!f["path"].as_str().is_some_and(|p|p.starts_with("interaction_ui/")));}candidate["actualInteractionUiSourceGenerated"]=json!(false);}}
   if !all{candidate["generatedFiles"]=json!([]);candidate["state"]=json!("native-frozen-interaction-candidate-failed-independent-original-evaluation");}
  }
  candidate["originalInteractionContractDiscovery"]=discovery.clone();candidate["actualExternalEffectsEstablished"]=json!(false);candidate["actualWholeOriginalObjectiveFulfillmentEstablished"]=json!(false);Ok(Some(candidate))

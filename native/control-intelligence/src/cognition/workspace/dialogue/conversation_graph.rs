@@ -59,11 +59,39 @@ fn discourse_matrix(nodes:&[Value],root:u64,embedded:u64,roles:&BTreeMap<String,
   "punct"=>{covered.insert(i);},_=>return None,
  }for q in children(nodes,i){if language!="en"&&rel(q)=="case"&&inventory["caseForms"].get(&word(q).to_lowercase()).is_some()&&children(nodes,id(q)?).next().is_none(){covered.insert(id(q)?);}else{return None;}}}
  let imperative=n["tag"].as_str().is_some_and(|v|v.contains("Mood=Imp"))||(!owner&&!assistant&&pos(n)=="VERB");
- let incoming=roles.contains_key("inquiry")&&owner||roles.contains_key("communication")&&(imperative||assistant&&(question||modal))||
+ let incoming=roles.contains_key("inquiry")&&(owner||inherited_request)||roles.contains_key("communication")&&(imperative||assistant&&(question||modal))||
   roles.contains_key("cognition")&&(assistant&&question||inherited_request)||roles.contains_key("communication")&&inherited_request||roles.contains_key("desire")&&owner;
  let topical=roles.contains_key("creative")&&(imperative||assistant&&(question||modal)||owner&&question||inherited_request);
  if !incoming&&!topical{return None;}
  Some(json!({"matrixRoot":root,"speechActLexicalRoles":roles,"ownerSubject":owner,"assistantSubject":assistant,"modal":modal,"imperative":imperative,"matrixInterrogative":interrogative,"receivers":receivers,"matrixTokenIds":covered,"contentIsAssertion":false,"creativeIntent":topical,"volitionalMatrix":roles.contains_key("desire")&&owner,"inheritedExplicitRequest":inherited_request}))
+}
+/// A bounded matrix chain is formed from actual nested information-seeking
+/// roles, not an enumerated list of request prefixes. Each layer has its own
+/// independently covered speaker/recipient, modal and speech-act evidence.
+fn matrix_paths<F>(nodes:&[Value],root:u64,roles:&BTreeMap<String,Value>,question:bool,language:&str,inventory:&Value,lookup:&mut F)->Result<Vec<(u64,Value)>,String>
+where F:FnMut(&Value)->Result<BTreeMap<String,Value>,String>{
+ fn walk<F>(nodes:&[Value],root:u64,roles:&BTreeMap<String,Value>,question:bool,language:&str,inventory:&Value,lookup:&mut F,chain:&[Value],seen:&BTreeSet<u64>,out:&mut Vec<(u64,Value)>)->Result<(),String>
+ where F:FnMut(&Value)->Result<BTreeMap<String,Value>,String>{
+  if chain.len()>=4||seen.contains(&root)||out.len()>=16{return Ok(());}let mut seen=seen.clone();seen.insert(root);
+  for child in children(nodes,root).filter(|n|matches!(rel(n),"ccomp"|"xcomp")&&pos(n)=="VERB"){
+   let Some(cid)=id(child)else{continue;};if seen.contains(&cid){continue;}
+   let Some(matrix)=discourse_matrix(nodes,root,cid,roles,question||!chain.is_empty(),!chain.is_empty(),language,inventory)else{continue;};if matrix["creativeIntent"]==true{continue;}
+   let mut path=chain.to_vec();path.push(matrix);let volitional=path.iter().any(|m|m["volitionalMatrix"]==true);
+   // A bare desired event is not an information request. Continue through
+   // independently acquired cognition/communication/inquiry matrices only.
+   if path.last().is_some_and(|m|m["volitionalMatrix"]!=true){
+    let ids=path.iter().flat_map(|m|m["matrixTokenIds"].as_array().into_iter().flatten().filter_map(Value::as_u64)).collect::<Vec<_>>();
+    let unique=ids.iter().copied().collect::<BTreeSet<_>>();if ids.len()==unique.len(){
+     let scope=if path.len()==1{path[0].clone()}else{json!({"matrixRoot":path[0]["matrixRoot"],"matrixChain":path,"matrixTokenIds":ids,"volitionalInformationRequest":volitional,"contentIsAssertion":false,"independentMatrixScopesPreserved":true})};
+     out.push((cid,scope));
+    }
+   }
+   if path.len()<4&&children(nodes,cid).any(|n|matches!(rel(n),"ccomp"|"xcomp")&&pos(n)=="VERB"){
+    let inner=lookup(child)?;if inner.contains_key("cognition")||inner.contains_key("communication")||inner.contains_key("inquiry")||inner.contains_key("desire"){walk(nodes,cid,&inner,true,language,inventory,lookup,&path,&seen,out)?;}
+   }
+  }Ok(())
+ }
+ let mut result=vec![];walk(nodes,root,roles,question,language,inventory,lookup,&[],&BTreeSet::new(),&mut result)?;Ok(result)
 }
 fn projected_graph(graph:&Value,root:u64,ids:&BTreeSet<u64>,removed:&BTreeSet<u64>)->Value{
  let mut g=graph.clone();let mut ns=graph["tokens"].as_array().into_iter().flatten().filter(|n|id(n).is_some_and(|i|ids.contains(&i)&&!removed.contains(&i))).cloned().collect::<Vec<_>>();
@@ -72,27 +100,11 @@ fn projected_graph(graph:&Value,root:u64,ids:&BTreeSet<u64>,removed:&BTreeSet<u6
 }
 fn read_embedded(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,rank:usize,bank:&mut control_language_structure::lexical_knowledge::Bank,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let Some(nodes)=g["tokens"].as_array()else{return Ok(vec![]);};let Some(root)=nodes.iter().find(|n|n["head"]==0&&pos(n)=="VERB")else{return Ok(vec![]);};let Some(rid)=id(root)else{return Ok(vec![]);};
+ if !children(nodes,rid).any(|n|matches!(rel(n),"ccomp"|"xcomp")&&pos(n)=="VERB"){return Ok(vec![]);}
  let roles=lexical(model,root,bank,cancel)?;if roles.is_empty(){return Ok(vec![]);}
  let mut result=vec![];
- for first in children(nodes,rid).filter(|n|matches!(rel(n),"ccomp"|"xcomp")&&pos(n)=="VERB"){
-  let Some(first_id)=id(first)else{continue;};
-  let Some(outer)=discourse_matrix(nodes,rid,first_id,&roles,s.text.trim_end().ends_with('?'),false,"en",&Value::Null)else{continue;};
-  if outer["creativeIntent"]==true{continue;}
-  let mut paths=vec![];
-  if outer["volitionalMatrix"]==true{
-   // A volitional request embeds an actual information-seeking verb. The
-   // owner's desire for some unrelated event is not a question.
-   let inner_roles=lexical(model,first,bank,cancel)?;
-   if !inner_roles.contains_key("cognition")&&!inner_roles.contains_key("communication")&&!inner_roles.contains_key("inquiry"){continue;}
-   for h in children(nodes,first_id).filter(|n|matches!(rel(n),"ccomp"|"xcomp")&&pos(n)=="VERB"){
-    let Some(hid)=id(h)else{continue;};if let Some(inner)=discourse_matrix(nodes,first_id,hid,&inner_roles,true,true,"en",&Value::Null){
-     let matrix_ids=outer["matrixTokenIds"].as_array().into_iter().flatten().chain(inner["matrixTokenIds"].as_array().into_iter().flatten()).cloned().collect::<Vec<_>>();
-     let matrix=json!({"matrixRoot":rid,"matrixChain":[outer,inner],"matrixTokenIds":matrix_ids,"volitionalInformationRequest":true,"contentIsAssertion":false});
-     paths.push((hid,matrix));
-    }
-   }
-  }else{paths.push((first_id,outer));}
-  for(hid,mut matrix)in paths{
+ let paths=matrix_paths(nodes,rid,&roles,s.text.trim_end().ends_with('?'),"en",&Value::Null,&mut |n|lexical(model,n,bank,cancel))?;
+ for(hid,mut matrix)in paths{
    let ids=subtree(nodes,hid);let Some((a,b))=span(nodes,&ids,&s.text)else{continue;};
    let mut excluded=BTreeSet::new();let mut question_marker=false;let mut explanatory=false;
    for n in children(nodes,hid){let w=word(n).to_ascii_lowercase();if rel(n)=="mark"&&matches!(w.as_str(),"if"|"whether"){if let Some(i)=id(n){excluded.insert(i);question_marker=true;}}
@@ -107,7 +119,6 @@ fn read_embedded(s:&Interaction,model:&control_language_structure::StructureMode
     let mut meaning=row["meaning"].clone();if explanatory{meaning["explain"]=json!(true);}meaning["conversationIntent"]=matrix.clone();meaning["originalUtteranceSource"]=json!(s.source);meaning["sourceObligationContract"]=control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null);
     result.push(json!({"meaning":meaning,"sourceContentWitness":row,"originalStructureRank":rank,"originalMatrixGraph":g,"projectedContentGraph":projected}));
    }
-  }
  }
  Ok(result)
 }
@@ -137,18 +148,10 @@ fn foreign_marker(node:&Value,language:&str,pack:&control_language_structure::mu
 }
 fn foreign_read(s:&Interaction,language:&str,pack:&control_language_structure::multilingual_pack::Pack,g:&Value,rank:usize,english:&mut control_language_structure::lexical_knowledge::Bank,dictionary:&mut control_language_structure::interlingual_bank::Bank,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let Some(nodes)=g["tokens"].as_array()else{return Ok(vec![]);};let Some(root)=nodes.iter().find(|n|n["head"]==0&&pos(n)=="VERB")else{return Ok(vec![]);};let Some(rid)=id(root)else{return Ok(vec![]);};
+ if !children(nodes,rid).any(|n|matches!(rel(n),"ccomp"|"xcomp")&&pos(n)=="VERB"){return Ok(vec![]);}
  let roles=foreign_lexical(language,pack,root,english,dictionary,cancel)?;if roles.is_empty(){return Ok(vec![]);}let question=s.text.trim_end().ends_with(['?','？']);let mut result=vec![];
- for first in children(nodes,rid).filter(|n|matches!(rel(n),"ccomp"|"xcomp")&&pos(n)=="VERB"){
-  let Some(fid)=id(first)else{continue;};let Some(outer)=discourse_matrix(nodes,rid,fid,&roles,question,false,language,&pack.surface)else{continue;};if outer["creativeIntent"]==true{continue;}
-  let mut paths=vec![];
-  if outer["volitionalMatrix"]==true{
-   let inner=foreign_lexical(language,pack,first,english,dictionary,cancel)?;if !inner.contains_key("cognition")&&!inner.contains_key("communication")&&!inner.contains_key("inquiry"){continue;}
-   for h in children(nodes,fid).filter(|n|matches!(rel(n),"ccomp"|"xcomp")&&pos(n)=="VERB"){let Some(hid)=id(h)else{continue;};if let Some(inner)=discourse_matrix(nodes,fid,hid,&inner,true,true,language,&pack.surface){
-    let ids=outer["matrixTokenIds"].as_array().into_iter().flatten().chain(inner["matrixTokenIds"].as_array().into_iter().flatten()).cloned().collect::<Vec<_>>();
-    paths.push((hid,json!({"matrixRoot":rid,"matrixChain":[outer,inner],"matrixTokenIds":ids,"volitionalInformationRequest":true,"contentIsAssertion":false})));
-   }}
-  }else{paths.push((fid,outer));}
-  for(hid,mut matrix)in paths{
+ let paths=matrix_paths(nodes,rid,&roles,question,language,&pack.surface,&mut |n|foreign_lexical(language,pack,n,english,dictionary,cancel))?;
+ for(hid,mut matrix)in paths{
    let ids=subtree(nodes,hid);let Some((a,b))=span(nodes,&ids,&s.text)else{continue;};let mut excluded=BTreeSet::new();let mut explicit=false;let mut explanatory=false;
    for n in nodes.iter().filter(|n|id(n).is_some_and(|i|ids.contains(&i))){if foreign_marker(n,language,pack,dictionary,cancel)?{explicit=true;if n["head"].as_u64()==Some(hid)&&rel(n)=="mark"{excluded.insert(id(n).unwrap_or(0));}
     if n["head"].as_u64()==Some(hid)&&rel(n)=="advmod"&&pos(n)=="ADV"{
@@ -163,7 +166,6 @@ fn foreign_read(s:&Interaction,language:&str,pack:&control_language_structure::m
     let mut meaning=row["meaning"].clone();if explanatory{meaning["explain"]=json!(true);}meaning["conversationIntent"]=matrix.clone();meaning["originalUtteranceSource"]=json!(s.source);meaning["sourceObligationContract"]=control_language_structure::objective::source_contract_from_graph(&pack.model,&s.text,g,&Value::Null).unwrap_or(Value::Null);
     result.push(json!({"meaning":meaning,"sourceContentWitness":row,"originalStructureRank":rank,"originalMatrixGraph":g,"projectedContentGraph":projected,"sourceLanguage":language}));
    }
-  }
  }Ok(result)
 }
 pub(super) fn begin_foreign(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
@@ -254,22 +256,38 @@ pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
  meaning["clarifiedBy"]=json!({"source":source,"choiceSource":s.source,"referenceSources":[source,s.source],"originalSourceText":pending["originalText"],"selectedAlternative":n});
  s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"sourceConversationWitness":row,"originalUtteranceSource":source}]);s.discourse.as_object_mut().map(|o|o.remove("pendingConversationIntent"));s.phase="interpret".into();s.pending=None;s.blocker=Value::Null;s.language="en".into();Ok(true)
 }
+/// Keep actual source meaning even when complete downstream proofs are too
+/// large for a durable discourse row. A compact view retains exact original
+/// source terms/spans and the full receipt digest; omissions stay explicit.
+fn compact_field(v:&Value,limit:u64)->Value{
+ if crate::cognition::workspace::serialized_extent(v).is_ok_and(|n|n<=limit){return v.clone();}
+ let candidates=v["candidateObligations"].as_array().into_iter().flatten().take(24).map(|r|json!({"clauseId":r["clauseId"],"predicateSpan":r["predicateSpan"],"originalPredicate":r["originalPredicate"],"originalArgumentRoles":r["originalArgumentRoles"].as_array().into_iter().flatten().take(8).map(|a|json!({"originalSpan":a["originalSpan"],"originalText":a["originalText"],"role":a["role"]})).collect::<Vec<_>>(),"parentRelation":r["parentRelation"],"directiveMorphology":r["directiveMorphology"],"negativeDirectiveSignal":r["negativeDirectiveSignal"],"meaningEstablished":false})).collect::<Vec<_>>();
+ json!({"compactSourceView":true,"fullOriginalReceiptDigest":digest("control.source-conversation-large-field",v).ok(),"originalSha256":v["originalSha256"],"sourceStructureRevision":v["sourceStructureRevision"],"candidateObligations":candidates,"originalCandidateObligationCount":v["candidateObligations"].as_array().map(Vec::len),"originalPriorAtom":v["priorAtom"],"actualReplacementAtoms":v["replacementAtoms"],"sourceRoots":root_set(v),"originalScopeNotCompletelyCopied":true,"originalMeaningNotReconstructed":true})
+}
+fn semantic_participants(atoms:&[Atom])->BTreeSet<String>{let mut out=BTreeSet::new();for a in atoms{for(i,v)in a.arguments.iter().enumerate(){if a.predicate=="be"&&i>0||a.predicate=="event_argument"&&i!=2||matches!(a.predicate.as_str(),"event_relation"|"event_grammatical_tense"|"event_source_statement"){continue;}if let Some(v)=v.as_str().filter(|v|!matches!(*v,"i"|"me"|"you"|"we"|"us")){out.insert(v.into());}}}out}
 /// A single, source-indexed conversation graph records actual admitted acts
 /// from every native route. Prior question, topic, goal, correction and
 /// response receipts are links, not copied world knowledge.
 pub(super) fn observe(s:&mut Interaction)->Result<(),String>{
- if !matches!(s.phase.as_str(),"done"|"blocked")||!registered_utterance(&s.source)||s.meaning["act"].is_null()||s.text.len()>8192{return Ok(());}
+ if !matches!(s.phase.as_str(),"done"|"blocked")||!registered_utterance(&s.source)||s.text.len()>8192{return Ok(());}
  let mut rows=entries(s);let mut roots=root_set(&s.meaning);roots.insert(s.source.clone());let proof_roots=root_set(&s.answers);roots.extend(proof_roots.iter().cloned());
- let mut links=vec![];let atoms=atoms(&s.meaning).unwrap_or_default();let source_span=json!([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)]);
- let clauses=s.answers["clauses"].as_array().into_iter().flatten().filter(|r|r["meaning"]["act"].is_string()).map(|r|json!({"sourceSpan":r.get("sourceSpan").cloned().unwrap_or_else(||json!([r["clause"]["startByte"],r["clause"]["endByte"]])),"originalText":r.get("originalText").cloned().unwrap_or_else(||r["clause"]["text"].clone()),"admittedAct":r["meaning"]["act"],"atoms":r["meaning"]["atoms"],"intent":r["meaning"]["conversationIntent"],"answered":r["answered"],"sourceScopedOnly":true})).collect::<Vec<_>>();
+ let mut links=vec![];let atoms=atoms(&s.meaning).unwrap_or_default();let members=semantic_participants(&atoms);let source_span=json!([s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)]);
+ let clauses=s.answers["clauses"].as_array().into_iter().flatten().take(16).filter_map(|r|{
+  let act=r["meaning"]["act"].as_str()?;let span=r.get("sourceSpan").cloned().unwrap_or_else(||json!([r["clause"]["startByte"],r["clause"]["endByte"]]));let (a,b)=span[0].as_u64().zip(span[1].as_u64())?;let original=s.text.get(a as usize..b as usize)?;if original!=r.get("originalText").or_else(||r["clause"].get("text"))?.as_str()?{return None;}
+  Some(json!({"sourceSpan":[s.source_text_origin_offset.saturating_add(a),s.source_text_origin_offset.saturating_add(b)],"originalText":original,"admittedAct":act,"atoms":compact_field(&r["meaning"]["atoms"],8<<10),"intent":compact_field(&r["meaning"]["conversationIntent"],8<<10),"answered":r["answered"],"sourceScopedOnly":true}))
+ }).collect::<Vec<_>>();
  let keys=atoms.iter().map(Atom::key).collect::<BTreeSet<_>>();
  for old in &rows{let Some(src)=old["originalSource"].as_str()else{continue;};if src==s.source{if old["originalUtteranceByteSpan"]!=source_span&&old["originalUtteranceByteSpan"][1].as_u64().is_some_and(|end|end<=s.source_text_origin_offset){links.push(json!({"source":src,"sourceSpan":old["originalUtteranceByteSpan"],"relation":"preceding-independent-clause-in-same-utterance","actualAdmittedAct":old["actualAdmittedAct"],"sequenceNotNewProof":true}));}continue;}
   if roots.contains(src){links.push(json!({"source":src,"relation":"explicit-source-dependency"}));continue;}
   let old_atoms=decode::<Vec<Atom>>(&old["semanticAtoms"],"prior admitted discourse atoms").unwrap_or_default();
-  let common=old_atoms.iter().map(Atom::key).filter(|k|keys.contains(k)).collect::<Vec<_>>();if !common.is_empty(){links.push(json!({"source":src,"relation":"shared-exact-semantic-content","atomKeys":common,"sharedContentIsNotNewProof":true}));}
+  let common=old_atoms.iter().map(Atom::key).filter(|k|keys.contains(k)).collect::<Vec<_>>();if !common.is_empty(){links.push(json!({"source":src,"relation":"shared-exact-semantic-content","atomKeys":common,"sharedContentIsNotNewProof":true}));continue;}
+  let old_members=semantic_participants(&old_atoms);let shared=members.intersection(&old_members).cloned().collect::<Vec<_>>();if !shared.is_empty(){links.push(json!({"source":src,"relation":"shared-exact-source-role-participant","actualParticipantValues":shared,"topicAffinityOnly":true,"notNewProof":true}));}
  }
- let row=seal(json!({"schema":SCHEMA,"originalSource":s.source,"originalText":s.text,"originalUtteranceByteSpan":source_span,"actualAdmittedAct":s.meaning["act"],"semanticAtoms":atoms,"independentClauseActs":clauses,"crossClauseConjunctionAssumed":false,"sourceSpeechIntent":s.meaning["conversationIntent"],"sourceSynthesisIntent":s.meaning["acquiredIntent"],"originalSourceObligationContract":s.meaning["sourceObligationContract"],"sourceRoots":roots,"priorTurnLinks":links,"verifiedAnswerStatus":s.answers["status"],"correctionReceipt":s.revision_receipt,"responseDigest":digest("control.conversation-response",&json!(s.responses))?,"effectAuthorityChanged":false}))?;
- if serde_json::to_vec(&row).is_ok_and(|v|v.len()<=128<<10){rows.retain(|r|r["originalSource"]!=s.source||r["originalUtteranceByteSpan"]!=source_span);rows.insert(0,row.clone());rows.truncate(24);s.discourse[FIELD]=json!(rows);if s.answers.is_object(){s.answers["sourceConversationIntent"]=json!({"source":s.source,"admittedAct":row["actualAdmittedAct"],"priorTurnLinks":links,"matrixIntent":row["sourceSpeechIntent"],"originalContentPreserved":true});}}
+ let mut row=seal(json!({"schema":SCHEMA,"originalSource":s.source,"originalText":s.text,"originalUtteranceByteSpan":source_span,"actualAdmittedAct":s.meaning["act"],"sourceOnlyUnresolvedTurn":s.meaning["act"].is_null(),"semanticAtoms":atoms,"actualSourceRoleParticipants":members,"independentClauseActs":clauses,"crossClauseConjunctionAssumed":false,"sourceSpeechIntent":compact_field(&s.meaning["conversationIntent"],12<<10),"sourceSynthesisIntent":compact_field(&s.meaning["acquiredIntent"],12<<10),"originalSourceObligationContract":compact_field(&s.meaning["sourceObligationContract"],32<<10),"sourceRoots":roots,"priorTurnLinks":links,"verifiedAnswerStatus":s.answers["status"],"correctionReceipt":compact_field(&s.revision_receipt,16<<10),"responseDigest":digest("control.conversation-response",&json!(s.responses))?,"effectAuthorityChanged":false}))?;
+ if crate::cognition::workspace::serialized_extent(&row).is_ok_and(|n|n>128<<10){
+  row=seal(json!({"schema":SCHEMA,"originalSource":s.source,"originalText":s.text,"originalUtteranceByteSpan":source_span,"actualAdmittedAct":s.meaning["act"],"sourceOnlyUnresolvedTurn":s.meaning["act"].is_null(),"semanticAtoms":atoms.iter().take(24).collect::<Vec<_>>(),"originalSemanticAtomCount":atoms.len(),"actualSourceRoleParticipants":members,"sourceRoots":roots,"priorTurnLinks":links.iter().take(16).collect::<Vec<_>>(),"verifiedAnswerStatus":s.answers["status"],"responseDigest":digest("control.conversation-response",&json!(s.responses))?,"fullSourceTurnReceiptDigest":row["digest"],"boundedSourceMeaningView":true,"omittedStructuresNotReconstructed":true,"effectAuthorityChanged":false}))?;
+ }
+ if crate::cognition::workspace::serialized_extent(&row).is_ok_and(|n|n<=128<<10){rows.retain(|r|r["originalSource"]!=s.source||r["originalUtteranceByteSpan"]!=source_span);rows.insert(0,row.clone());rows.truncate(24);s.discourse[FIELD]=json!(rows);if s.answers.is_object(){s.answers["sourceConversationIntent"]=json!({"source":s.source,"admittedAct":row["actualAdmittedAct"],"priorTurnLinks":links,"matrixIntent":row["sourceSpeechIntent"],"originalContentPreserved":true});}}
  Ok(())
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut r=entries(s).iter().flat_map(|v|root_set(v)).collect::<BTreeSet<_>>();r.extend(root_set(&s.discourse["pendingConversationIntent"]));r}

@@ -280,7 +280,10 @@ final class ControlProjectCompetence {
             if(chosenComponent!=null||chosenLocal!=null)descriptor.put("componentOnly",true).put("wholeOriginalGoalQualificationImplied",false);
             if(selectedAcquisition!=null&&Boolean.TRUE.equals(selectedAcquisition.opt("singleStateTransitionCompetence")))descriptor.put("singleStateTransitionCompetence",true);
             if(competition!=null){descriptor.put("freshIncumbentCompetitionDisposition",competition.getString("recommendedRetention"));
-                if("reuse-existing-equally-qualified-incumbent".equals(competition.opt("recommendedRetention")))descriptor.put("preferredExistingCompetenceDigest",competition.getString("preferredExistingCompetenceDigest"));}
+                if("reuse-existing-equally-qualified-incumbent".equals(competition.opt("recommendedRetention")))descriptor.put("preferredExistingCompetenceDigest",competition.getString("preferredExistingCompetenceDigest"));
+                else if("replace-exact-incumbent-after-owner-review".equals(competition.opt("recommendedRetention")))descriptor.put("exactImprovedIncumbentCapsuleDigest",competition.getString("exactImprovedIncumbentCapsuleDigest"))
+                    .put("actualFreshIncumbentCompetitionReceiptPin",pin(competition)).put("actualFreshIndependentPredecessorImprovement",true);}
+
         }else{
             JSONObject body=artifact.getJSONObject("body");
             descriptor.put("originalObjective",body.optString("originalObjective",row.optString("objective")))

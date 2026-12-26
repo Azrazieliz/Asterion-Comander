@@ -15,7 +15,7 @@ fn subtree(nodes:&[Value],root:u64)->BTreeSet<u64>{let mut ids=BTreeSet::from([r
 fn span(nodes:&[Value],ids:&BTreeSet<u64>,text:&str)->Option<(usize,usize)>{
  let mut spans=nodes.iter().filter(|n|id(n).is_some_and(|i|ids.contains(&i))).map(|n|Some((n["byteSpan"][0].as_u64()?as usize,n["byteSpan"][1].as_u64()?as usize))).collect::<Option<Vec<_>>>()?;spans.sort();if spans.windows(2).any(|p|text.get(p[0].1..p[1].0).is_none_or(|v|!v.chars().all(char::is_whitespace))){return None;}let a=spans.first()?.0;let b=spans.last()?.1;text.get(a..b)?;Some((a,b))
 }
-const OPS:[(&str,&[&str]);9]=[("explain",&["explain","clarify","justify","reason","explanation"]),("reconsider",&["reconsider","reassess","review","revisit","reevaluate","evaluate","update","check"]),("continue",&["continue","resume","proceed","advance","progress","remaining","remain"]),("compare",&["compare","contrast","difference","different","similarity"]),("refer",&["answer","question","goal","objective","project","task","issue","scenario","assumption","topic"]),("prior-reference",&["earlier","prior","former","preceding"]),("previous-reference",&["previous","preceding"]),("latest-reference",&["latest","recent","most recent"]),("current-reference",&["current","present","ongoing"])];
+const OPS:[(&str,&[&str]);9]=[("explain",&["explain","clarify","justify","reason","explanation"]),("reconsider",&["reconsider","reassess","review","revisit","reevaluate","evaluate","update","check"]),("continue",&["continue","resume","proceed","advance","progress","remaining","remain"]),("compare",&["compare","contrast","difference","different","similarity"]),("refer",&["answer","question","goal","objective","project","task","issue","scenario","assumption","topic","report","document","source","specification"]),("prior-reference",&["earlier","prior","former","preceding"]),("previous-reference",&["previous","preceding"]),("latest-reference",&["latest","recent","most recent"]),("current-reference",&["current","present","ongoing"])];
 fn lexical_senses(language:&str,form:&str,pos:&str,english:&mut control_language_structure::lexical_knowledge::Bank,dictionary:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeSet<String>,String>{
  if language=="en"{return Ok(english.original_candidates(form,pos,cancel)?.into_keys().collect());}
  let part=match pos{"v"=>"VERB","a"=>"ADJ","r"=>"ADV",_=>"NOUN"};
@@ -72,18 +72,19 @@ fn source_reading(s:&Interaction,language:&str,model:&control_language_structure
   }
  }
  let prior=temporal_qualifiers.contains_key("prior-reference")||temporal_qualifiers.contains_key("previous-reference");let latest=temporal_qualifiers.contains_key("latest-reference");let current=temporal_qualifiers.contains_key("current-reference");if [prior,latest,current].into_iter().filter(|x|*x).count()>1{return Ok(None);}let temporal=if temporal_qualifiers.contains_key("previous-reference"){"previous"}else if prior{"prior"}else if latest{"latest"}else if current{"current"}else{"unspecified"};
- if operators.is_empty()&&conditional.is_null(){return Ok(None);}if operators.len()>1&&conditional.is_null(){return Ok(None);}
+ let referential_fragment=operators.is_empty()&&conditional.is_null()&&question&&(deictic||explicit_previous||temporal!="unspecified")&&!reference_tokens.is_empty()&&!nodes.iter().any(|n|pos(n)=="VERB"&&n["tag"].as_str().is_some_and(|t|t.contains("VerbForm=Fin")))&&matches!(pos(root),"NOUN"|"PROPN"|"PRON"|"ADV"|"ADJ");
+ if operators.is_empty()&&conditional.is_null()&&!referential_fragment{return Ok(None);}if operators.len()>1&&conditional.is_null(){return Ok(None);}
  // Existing bare queries and actual new objectives stay on their ordinary
  // routes; continuation must contain acquired reference or explicit context.
  if !deictic&&!explicit_previous&&reference_tokens.is_empty(){return Ok(None);}
  if conditional.is_null()&&nodes.iter().any(|n|n["head"].as_u64()==Some(rid)&&matches!(rel(n),"advcl"|"ccomp"|"xcomp")&&pos(n)=="VERB"){return Ok(None);}
  let op=if !conditional.is_null(){"hypothetical-reconsideration"}else if operators.contains_key("compare"){"compare"}else if operators.contains_key("explain"){"explain"}else if operators.contains_key("reconsider"){"reconsider"}else{"continue"};
- Ok(Some(json!({"operation":op,"sourceLanguage":language,"acquiredOperationWitnesses":operators,"sourceReferenceTokens":reference_tokens,"sourceDeicticReference":deictic,"explicitPriorReference":explicit_previous,"temporalReferenceScope":temporal,"acquiredTemporalReferenceWitnesses":temporal_qualifiers,"sourceNominalSpans":nominal_spans,"conditional":conditional,"originalStructure":g,"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null),"wholeOriginalMeaningNotAssumed":true})))
+ Ok(Some(json!({"operation":op,"sourceLanguage":language,"acquiredOperationWitnesses":operators,"sourceReferenceTokens":reference_tokens,"sourceDeicticReference":deictic,"explicitPriorReference":explicit_previous,"temporalReferenceScope":temporal,"acquiredTemporalReferenceWitnesses":temporal_qualifiers,"sourceNominalSpans":nominal_spans,"conditional":conditional,"originalStructure":g,"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null),"sourceReferentialFragment":referential_fragment,"wholeOriginalMeaningNotAssumed":true})))
 }
-fn eligibility(op:&str,row:&Value)->bool{match op{"explain"|"hypothetical-reconsideration"=>row["kind"]=="question"||op=="explain"&&row["kind"]=="goal","compare"=>matches!(row["kind"].as_str(),Some("question"|"goal"|"task"|"scenario")),_=>matches!(row["kind"].as_str(),Some("question"|"goal"|"task"))}}
+fn eligibility(op:&str,row:&Value)->bool{if row["kind"]=="document-question"{return matches!(op,"explain"|"reconsider"|"continue");}match op{"explain"|"hypothetical-reconsideration"=>row["kind"]=="question"||op=="explain"&&row["kind"]=="goal","compare"=>matches!(row["kind"].as_str(),Some("question"|"goal"|"task"|"scenario")),_=>matches!(row["kind"].as_str(),Some("question"|"goal"|"task"))}}
 fn candidates(s:&Interaction,witness:&Value,english:&mut control_language_structure::lexical_knowledge::Bank,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let op=witness["operation"].as_str().unwrap_or("");let raw=normalize(&s.text);let tokens=raw.split_whitespace().collect::<Vec<_>>();let active=s.discourse[FIELD]["currentIntentIdentities"].as_array().cloned().unwrap_or_default();
- let stack=s.discourse[FIELD]["topicStack"].as_array().cloned().unwrap_or_default();let chronology=super::super::conversation_graph::retained_source_order(s);let temporal=witness["temporalReferenceScope"].as_str().unwrap_or("unspecified");let active_positions=rows(s).iter().filter(|r|active.contains(&r["identity"])).filter_map(|r|r["originalSource"].as_str().and_then(|src|chronology.iter().position(|v|v==src))).collect::<Vec<_>>();let anchor=active_positions.iter().copied().min();let mut exact=vec![];let mut recent=vec![];let mut prior=vec![];let mut lexical_proposals=vec![];
+ let stack=s.discourse[FIELD]["topicStack"].as_array().cloned().unwrap_or_default();let chronology=super::super::conversation_graph::retained_source_order(s);let temporal=witness["temporalReferenceScope"].as_str().unwrap_or("unspecified");let active_positions=rows(s).iter().filter(|r|active.contains(&r["identity"])).filter_map(|r|r["originalSource"].as_str().and_then(|src|chronology.iter().position(|v|v==src))).collect::<Vec<_>>();let anchor=active_positions.iter().copied().min().or_else(||(!chronology.is_empty()).then_some(0));let mut exact=vec![];let mut recent=vec![];let mut prior=vec![];let mut lexical_proposals=vec![];
  for row in rows(s).into_iter().filter(|r|eligibility(op,r)){
   let entities=row["entities"].as_array().into_iter().flatten().filter_map(Value::as_str).map(normalize).filter(|v|!v.is_empty()).collect::<Vec<_>>();
   let overlap=entities.iter().filter(|name|{let words=name.split_whitespace().collect::<Vec<_>>();!words.is_empty()&&tokens.windows(words.len()).any(|w|w==words.as_slice())}).cloned().collect::<Vec<_>>();
@@ -94,9 +95,9 @@ fn candidates(s:&Interaction,witness:&Value,english:&mut control_language_struct
   // chronology from lexical affinity, task identity or hash ordering.
   let eligible_time=match temporal{"current"=>current,"prior"|"previous"=>!current&&position.is_some_and(|p|anchor.is_some_and(|a|p>a)),"latest"=>position.is_some(),_=>true};if !eligible_time{continue;}
   let topic=stack.iter().any(|v|v["identity"]==row["identity"]);
-  let scope=label.split_whitespace().collect::<BTreeSet<_>>();let mut new_nominal=vec![];let mut lexical_matches=vec![];
+  let scope=label.split_whitespace().collect::<BTreeSet<_>>();let mut new_nominal=vec![];let mut lexical_matches=vec![];let mut exact_document_topics=vec![];
   for n in witness["sourceNominalSpans"].as_array().into_iter().flatten().filter(|n|n["genericContextReference"]!=true){
-   let head=normalize(n["head"].as_str().unwrap_or(""));if head.is_empty()||scope.contains(head.as_str())||entities.iter().any(|e|e.split_whitespace().any(|v|v==head)){continue;}
+   let head=normalize(n["head"].as_str().unwrap_or(""));if head.is_empty(){continue;}if scope.contains(head.as_str())||entities.iter().any(|e|e.split_whitespace().any(|v|v==head)){if row["kind"]=="document-question"&&scope.contains(head.as_str()){exact_document_topics.push(json!({"originalReference":n,"exactPriorOriginalQuestionHead":head,"notEntityIdentity":true}));}continue;}
    // A new hypothetical clause is represented separately, not silently
    // consumed as a qualifier of the earlier objective.
    if witness["operation"]=="hypothetical-reconsideration"&&n["sourceSpan"][0].as_u64().unwrap_or(0)>=witness["conditional"]["originalSourceSpan"][0].as_u64().unwrap_or(u64::MAX){continue;}
@@ -105,8 +106,8 @@ fn candidates(s:&Interaction,witness:&Value,english:&mut control_language_struct
    if mapped.is_empty(){new_nominal.push(n.clone());}else{lexical_matches.extend(mapped);}
   }
   if !new_nominal.is_empty()&&op!="compare"{continue;}
-  let evidence=json!({"record":row,"exactSourceEntityReferences":overlap,"exactPriorOriginalText":named,"currentSelectedTopic":current,"previouslySelectedTopic":topic,"sourceLexicalTopicProposals":lexical_matches,"actualRetainedConversationPosition":position,"temporalReferenceScope":temporal,"activeAnchorPosition":anchor,"conversationOrderNotWorldEventChronology":true,"lexicalSimilarityNotIdentity":true});
-  if !lexical_matches.is_empty(){lexical_proposals.push(evidence);}else if named||!overlap.is_empty(){exact.push(evidence);}else if current&&(witness["sourceDeicticReference"]==true||temporal=="current"){recent.push(evidence);}else if topic||witness["explicitPriorReference"]==true||temporal=="latest"{prior.push(evidence);}
+  let evidence=json!({"record":row,"exactSourceEntityReferences":overlap,"exactPriorOriginalText":named,"exactDocumentQuestionTopicReferences":exact_document_topics,"currentSelectedTopic":current,"previouslySelectedTopic":topic,"sourceLexicalTopicProposals":lexical_matches,"actualRetainedConversationPosition":position,"temporalReferenceScope":temporal,"activeAnchorPosition":anchor,"conversationOrderNotWorldEventChronology":true,"lexicalSimilarityNotIdentity":true});
+  if !lexical_matches.is_empty(){lexical_proposals.push(evidence);}else if named||!overlap.is_empty()||!exact_document_topics.is_empty(){exact.push(evidence);}else if current&&(witness["sourceDeicticReference"]==true||temporal=="current"){recent.push(evidence);}else if topic||witness["explicitPriorReference"]==true||temporal=="latest"{prior.push(evidence);}
  }
  let mut result=if !exact.is_empty(){exact}else if !recent.is_empty(){recent}else if !lexical_proposals.is_empty(){lexical_proposals}else if witness["explicitPriorReference"]==true||temporal=="latest"{prior}else{vec![]};
  if matches!(temporal,"previous"|"latest")&&op!="compare"{if let Some(nearest)=result.iter().filter_map(|r|r["actualRetainedConversationPosition"].as_u64()).min(){result.retain(|r|r["actualRetainedConversationPosition"].as_u64()==Some(nearest));}}
@@ -150,6 +151,7 @@ fn replay(s:&mut Interaction,row:&Value,witness:&Value,grant:&Value,cancel:&Atom
   Some("question")=>discourse_purpose::resume_identity(s,identity,op=="explain",language,witness),
   Some("goal")=>goal_deliberation::resume_identity(s,identity,witness),
   Some("task")=>finish_review(s,row,witness.clone(),language,grant,cancel),
+  Some("document-question")=>super::super::super::document_question_dialogue::resume_original(s,&row["actualOrigin"]["documentFocus"],identity,witness,grant,cancel),
   _=>Ok(false)
  }
 }
@@ -205,7 +207,21 @@ pub(super) fn choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  let Some(record)=rows(s).into_iter().find(|r|r["identity"]==chosen["identity"]&&r["originalSource"]==chosen["originalSource"])else{return Ok(false);};let mut witness=pending["sourceWitness"].clone();witness["originalContinuationSource"]=json!(source);witness["ownerSelectionSource"]=json!(s.source);witness["sourceIntentRevalidated"]=json!(true);
  s.discourse.as_object_mut().map(|o|o.remove(PENDING));replay(s,&record,&witness,grant,cancel)
 }
-pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{begin_mode(s,grant,cancel,false)}
+/// Prefer exact prior-document continuation before unrelated document
+/// retrieval only for actual contextual grammar or original temporal
+/// lexical evidence. Ordinary new source questions keep their direct path.
+pub(super) fn begin_document_reference(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if s.text.len()>512||!s.text.trim_end().ends_with(['?','？'])||!rows(s).iter().any(|r|r["kind"]=="document-question"){return Ok(false);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let language=if s.language=="auto"{automatic_language::candidates(s,grant)?.languages.first().cloned().unwrap_or_else(||"en".into())}else{s.language.clone()};
+ let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(&language,memory)?};let model=if let Some(pack)=pack{&pack.model}else if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}}else{return Ok(false);};
+ let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let mut contextual=graph["tokens"].as_array().into_iter().flatten().any(|n|n["tag"].as_str().is_some_and(|t|t.contains("PronType=Dem")||t.contains("PronType=Prs")&&t.contains("Person=3")));
+ if !contextual&&memory/4>=control_language_structure::lexical_knowledge::minimum_verification_memory()?{let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut dictionary=control_language_structure::interlingual_bank::Bank::new(memory/2);
+  for n in graph["tokens"].as_array().into_iter().flatten().filter(|n|matches!(pos(n),"ADJ"|"ADV")).take(4){let roles=concepts(&language,model,n,&mut english,&mut dictionary,cancel)?;if ["prior-reference","previous-reference","latest-reference","current-reference"].iter().any(|k|roles.contains_key(*k)){contextual=true;break;}}
+ }
+ if !contextual{return Ok(false);}begin_mode(s,grant,cancel,true)
+}
+fn begin_mode(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,document_only:bool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null()||s.text.len()>1024||rows(s).is_empty(){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
  let language=if matches!(s.language.as_str(),"fr"|"de"|"ja"){s.language.clone()}else if s.language=="auto"{automatic_language::candidates(s,grant)?.languages.first().cloned().unwrap_or_else(||"en".into())}else{"en".into()};
@@ -214,7 +230,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let Some(first)=source_reading(s,&language,model,&graph,&mut english,&mut dictionary,memory,cancel)?else{return Ok(false);};let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
  let key=|v:&Value|json!([v["operation"],v["conditional"]["assumptions"],v["temporalReferenceScope"],v["sourceNominalSpans"].as_array().into_iter().flatten().filter(|r|r["genericContextReference"]!=true).map(|r|&r["sourceSpan"]).collect::<Vec<_>>()]).to_string();let mut readings=BTreeMap::from([(key(&first),first)]);
  for row in lattice["hypotheses"].as_array().into_iter().flatten(){if let Some(r)=source_reading(s,&language,model,&row["graph"],&mut english,&mut dictionary,memory,cancel)?{readings.entry(key(&r)).or_insert(r);}}
- if readings.len()!=1{return Ok(false);}let witness=readings.into_values().next().unwrap();let choices=candidates(s,&witness,&mut english,cancel)?;if choices.is_empty(){return Ok(false);}
+ if readings.len()!=1{return Ok(false);}let witness=readings.into_values().next().unwrap();let choices=candidates(s,&witness,&mut english,cancel)?;if choices.is_empty()||document_only&&choices.iter().any(|r|r["record"]["kind"]!="document-question"){return Ok(false);}
  if witness["operation"]=="compare"&&choices.len()==2{return compare(s,&choices.iter().map(|r|r["record"].clone()).collect::<Vec<_>>(),&witness,grant,cancel);}
  if choices.len()==1&&choices[0]["sourceLexicalTopicProposals"].as_array().is_none_or(|v|v.is_empty()){return replay(s,&choices[0]["record"],&witness,grant,cancel);}
  offer(s,witness,choices)

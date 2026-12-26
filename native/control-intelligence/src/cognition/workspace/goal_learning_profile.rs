@@ -42,6 +42,42 @@ pub(super) fn candidate(s:&Interaction,goal:&Value,objective:&str,root:&str,obse
   "sourceDependencies":roots,"historicalInputOrOutputValuesRetained":false,"actualExecutionEstablished":false,"externalEffectsAuthorized":false});
  Ok(json!({"body":payload,"digest":sha(&payload.to_string())}))
 }
+/// Rebind only the exact actually recovered remaining graph nodes to the
+/// qualified successor. Completed prefix roles and original source scope
+/// stay intact. Retain the actual failure and revised definition identities,
+/// not a made-up new original objective or old source values.
+pub(super) fn revise_after_pure_recovery(s:&mut Interaction,recovery:&Value,cap:&Value,source_pin:&Value,definition_digest:&Value)->R<()>{
+ let before=s.answers["valueFreeGoalProfileCandidate"].clone();let mut b=before["body"].clone();
+ if b.is_null(){return Ok(());}
+ if before["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.original-goal-execution-role-profile-candidate/1"||
+    b["externalEffectsAuthorized"]!=false||recovery["schema"]!="asterion.control.actual-pure-graph-incumbent-recovery/1"||recovery["externalEffectsAuthorized"]!=false||
+    recovery["replacementCapsuleDigest"]!=cap["digest"]||source_pin["artifactDigest"]!=cap["digest"]{return Err("E_INTEGRITY: original native recovery profile identity changed".into());}
+ let old=recovery["failedCapsuleDigest"].as_str().ok_or("E_SCOPE: original blocked native capability")?;
+ let new=cap["digest"].as_str().ok_or("E_SCOPE: current qualified recovery capability")?;
+ let changed=recovery["recoveredRemainingNodeIds"].as_array().ok_or("E_SCOPE: original recovered graph roles")?.iter().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let mut nodes=BTreeMap::new();let mut covered=BTreeSet::new();
+ for stage in b["actualStageRoles"].as_array_mut().ok_or("E_SCOPE: original native recovery stage roles")?{
+  let id=stage["nodeId"].as_str().ok_or("E_INTEGRITY: native recovery stage identity")?.to_owned();
+  if changed.contains(id.as_str()){
+   if stage["capabilityDigest"]!=old{return Err("E_INTEGRITY: original recovery stage capability changed".into());}
+   stage["capabilityDigest"]=json!(new);covered.insert(id.clone());
+  }
+  nodes.insert(id,stage["capabilityDigest"].as_str().ok_or("E_INTEGRITY: native recovery capability identity")?.to_owned());
+ }
+ if covered.len()!=changed.len(){return Err("E_INTEGRITY: original recovered graph role omitted".into());}
+ if let Some(selected)=b["originalSelectedNode"].as_str().and_then(|id|nodes.get(id)){b["selectedCapabilityDigest"]=json!(selected);}
+ let mut contracts=b["actualCapabilityContracts"].as_array().cloned().unwrap_or_default();
+ if !contracts.iter().any(|r|r["capabilityDigest"]==new){contracts.push(json!({"capabilityDigest":new,"externalInputShape":cap["body"]["externalInputShape"],"outputShape":cap["body"]["outputShape"]}));}
+ b["actualCapabilityContracts"]=json!(contracts);b["actualGraphCapabilityDigests"]=json!(nodes.values().collect::<BTreeSet<_>>());
+ b["typedGoalDependencyRoles"]=json!(b["originalTypedStageLinks"].as_array().into_iter().flatten().map(|l|{
+  let producer=l["fromNode"].as_str().and_then(|id|nodes.get(id));let consumer=l["toNode"].as_str().and_then(|id|nodes.get(id));
+  json!({"producerCapabilityDigest":producer,"producerOutputRole":l["fromPath"],"consumerCapabilityDigest":consumer,"consumerInputRole":l["toPath"]})
+ }).collect::<Vec<_>>());
+ let mut roots=b["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ roots.extend(source_pin["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));b["sourceDependencies"]=json!(roots);
+ b["originalPreRecoveryProfileDigest"]=before["digest"].clone();b["actualRecoveredDefinitionDigest"]=definition_digest.clone();b["actualPureRecoveryEvidenceDigest"]=json!(sha(&recovery.to_string()));
+ s.answers["valueFreeGoalProfileCandidate"]=json!({"body":b,"digest":sha(&b.to_string())});Ok(())
+}
 pub(super) fn record(s:&mut Interaction,actual:&Value,output:&Value)->R<()>{
  let profile=&s.answers["valueFreeGoalProfileCandidate"];let b=&profile["body"];
  if b.is_null(){return Ok(());}

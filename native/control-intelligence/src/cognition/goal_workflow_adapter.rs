@@ -65,6 +65,7 @@ pub(super) fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Valu
     let explicit=if q["publicInputsDeclared"]==true&&q["publicInputs"].is_object(){q["publicInputs"].clone()}
         else if let Some((_,tail))=objective.rsplit_once(" with "){serde_json::from_str::<Value>(tail.trim()).unwrap_or(json!({}))}
         else{json!({})};
+    discovery::recurrence::validate_plan(q,draft,&graph,&explicit)?;
     let mut bound=std::collections::BTreeSet::new();
     for binding in body["inputBindings"].as_array().ok_or("E_TYPE: exact workflow input witnesses")?{
         let node=st(binding,"node")?;let path=st(binding,"inputPath")?;
@@ -97,6 +98,10 @@ pub(super) fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Valu
             if explicit.get(st(binding,"inputKey")?)!=Some(actual)||sha(&actual.to_string())!=st(binding,"valueSha256")?{
                 return Err("E_SCOPE: exact original explicit input changed".into());
             }
+        }else if binding["kind"]=="exact-original-sequence-derived-input"{
+            // The complete recurrence witness above revalidated every
+            // actual original item/index/prefix and its exact stage edge.
+            if body["originalObservedTransitionRecurrence"].is_null(){return Err("E_SCOPE: unreviewed recurrence-derived input".into());}
         }else{return Err("E_SCOPE: unknown discovered input provenance".into());}
     }
     // No embedded data leaf may appear without an exact selected input
@@ -161,7 +166,7 @@ fn discover_inner(q:&Value,c:&AtomicBool,allow_local_compile:bool,existing:Optio
     let unrepresented_hard_modifiers=literal_review["candidateUnrepresentedModifierSignals"].as_array().into_iter().flatten()
         .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true);
     let unresolved_constraints=input["nativeObjectiveAnalysis"]["constraintClauses"].as_array().is_some_and(|a|!a.is_empty())||unrepresented_hard_modifiers;
-    if ready&&(reviewed||allow_local_compile&&!actual_sources&&!unresolved_constraints){
+    if ready&&(reviewed||allow_local_compile&&!actual_sources&&!unresolved_constraints&&draft["body"]["originalObservedTransitionRecurrence"].is_null()){
         if unresolved_constraints&&q["originalObjectiveConstraintsReviewed"]!=true{
             return Ok(json!({"state":"workflow-original-constraints-review-required","draft":draft,"partialGraph":graph,
                 "unresolvedClauses":input["nativeObjectiveAnalysis"]["constraintClauses"],"externalEffectsAuthorized":false}));

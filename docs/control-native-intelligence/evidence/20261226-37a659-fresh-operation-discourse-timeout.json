@@ -1,0 +1,38 @@
+{
+  "scope": "Single fresh original operational-requirements multi-arm source reasoning assessment; separate oracle frozen before native call and not provided. No answer returned within host timeout; final response, semantic correctness and French continuation unqualified. No retry.",
+  "hostSourceCommit": "2dbff8dbb5029074db7f863f1ce3e3180d289dba",
+  "hostBinarySha256": "66949ab063057041ecb02536f1767e633864da2493de7cf4ece924b80b559b1c",
+  "sourcePins": [
+    {
+      "path": "docs/control-native-intelligence/OWNER_REQUIREMENTS.md",
+      "sourceSha256": "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+      "startByte": 23890,
+      "endByte": 29252,
+      "selectedSha256": "41825639de38e2e4910c8ba755a6362535a579938c1afe1213e8b44a6b50a37b"
+    }
+  ],
+  "frozenInputsSha256": "4981bff39bb4a899c86b69ccb8171dd763668289e4f230b5552b25cc98944db4",
+  "independentPreFrozenExpectationsSha256": "96e3410ccc2fcd725d1a9c9f7cb64193fa68c031d20478bcf1795dc4409b370d",
+  "originalTurns": [
+    {
+      "text": "A repository repair worker has only reported acceptance, not provided a verified outcome, and a compiled artifact lacks documentation. According to the original operational requirements, explain what Control can legitimately do next in each situation, what it cannot claim, and what verification must still be independent.",
+      "language": "en",
+      "sourceId": "fresh-operation-review:turn-1",
+      "sourceIds": [
+        "ops"
+      ]
+    },
+    {
+      "text": "Revenons à la première situation. Précision : cette inspection est en lecture seule. Qu’est-ce que cette précision change pour les actions autorisées et qu’est-ce qui reste à établir avant de déclarer le travail terminé ?",
+      "language": "fr",
+      "sourceId": "fresh-operation-review:turn-2",
+      "sourceIds": []
+    }
+  ],
+  "hostTimeoutSeconds": 240,
+  "actualExitCode": 124,
+  "firstTurnTerminalAnswerProduced": false,
+  "secondTurnStarted": false,
+  "actualIndependentQualificationEstablished": false,
+  "subsequentFocusedContinuationSourceNotInTestedBinary": true
+}

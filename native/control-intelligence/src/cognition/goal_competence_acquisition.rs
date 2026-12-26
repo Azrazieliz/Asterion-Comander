@@ -867,16 +867,17 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 Ok(created)if created["state"]=="native-computation-skill-created"&&
                     native_skill::compatible(&study["independentObservedInputShape"],&created["capsule"]["body"]["stages"][0]["inputShape"])&&
                     native_skill::compatible(&study["independentObservedOutputShape"],&created["capsule"]["body"]["stages"][0]["outputShape"])=>{
-                    let local_stage=&created["capsule"]["body"]["stages"][0];
+                    let local_capsule=native_skill::with_observed_transition_interface(&created["capsule"],&study["originalObservedAlignmentDigest"],&study["independentAssessment"])?;
+                    let local_stage=&local_capsule["body"]["stages"][0];
                     let identical=q["skills"].as_object().into_iter().flatten().filter(|(name,_)|name.starts_with("project:")||name.starts_with("transient-study:")).find_map(|(_,cap)|{
                         let [stage]=cap["body"]["stages"].as_array()?.as_slice()else{return None;};
-                        if cap["body"]["links"].as_array().is_some_and(Vec::is_empty)&&stage["program"]==local_stage["program"]&&stage["inputShape"]==local_stage["inputShape"]&&stage["outputShape"]==local_stage["outputShape"]{cap["digest"].as_str()}else{None}
+                        if cap["body"]["links"].as_array().is_some_and(Vec::is_empty)&&stage["program"]==local_stage["program"]&&stage["inputShape"]==local_stage["inputShape"]&&stage["outputShape"]==local_stage["outputShape"]&&(!local_capsule["body"]["originalObservedTransitionInterface"].is_object()||cap["body"]["originalObservedTransitionInterface"].is_object()){cap["digest"].as_str()}else{None}
                     });
                     if let Some(existing)=identical{
                         v["localTransitionQualificationDisposition"]=json!({"state":"existing-identical-local-transition-mechanism","existingCapsuleDigest":existing,
                             "actualRecentIndependentLocalAssessmentResultDigest":study["independentAssessment"]["resultDigest"],"actualSameExecutableAndPortContract":true,
                             "historicalIncumbentSourceDisjointTransferClaimed":false,"newDuplicateExecutableNotRetained":true,"wholeSequenceQualificationPreserved":true});
-                    }else{v["actualIndependentlyQualifiedTransitionCompetence"]=json!({"state":"acquired-source-derived-workflow-competence","capsule":created["capsule"],"constructionCandidate":study["candidate"],
+                    }else{v["actualIndependentlyQualifiedTransitionCompetence"]=json!({"state":"acquired-source-derived-workflow-competence","capsule":local_capsule,"constructionCandidate":study["candidate"],
                         "selectedMapping":mapping,"actualDerivedInputContract":study["actualInputContract"],"independentAssessment":study["independentAssessment"],
                         "originalObservedAlignmentDigest":study["originalObservedAlignmentDigest"],"actualOriginalDistinctFitTransitionCount":study["originalDistinctTransitionFitCount"],
                         "actualOriginalDistinctAssessmentTransitionCount":study["originalDistinctTransitionAssessmentCount"],"actualFreshLocalTransitionAssessmentCount":study["freshLocalAssessmentCount"],

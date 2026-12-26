@@ -44,7 +44,23 @@ pub(super) fn applicable_role_corrections(s:&Interaction)->Vec<Value>{
   if historical["actualAdjacentOriginalMessageIndexesRevalidated"]==true&&historical["conditionalCorrectionOnly"]==true{for change in historical["changes"].as_array().into_iter().flatten(){let t=&change["exactSourceRoleWitness"];if t["originalCurrentAtom"].is_object()&&t["replacementAtom"].is_object()&&t["onlyLocalMeaningAlignment"]==true&&t["uniqueRetainedReferentTuple"]==true{result.push(json!({"foreignAtom":t["originalCurrentAtom"],"targetAtom":t["replacementAtom"],"originalRoleEvidence":t,"sourceRoots":record["sourceRoots"],"revisionSource":record["revisionSource"],"historicalConditionalOnly":true}));}}}
  }result
 }
-fn operation_graph(s:&Interaction,language:&str,model:&control_language_structure::StructureModel,graph:&Value,memory:u64,english:&mut control_language_structure::lexical_knowledge::Bank,foreign:&mut control_language_structure::interlingual_bank::Bank,anchors:&BTreeSet<String>,cancel:&AtomicBool,forced_question:bool)->Result<Option<Value>,String>{
+/// Request-local lexical evidence cache shared by every competing source
+/// dependency graph. Exact original concept candidates are unchanged.
+struct RevisionLexicalIndex{forms:BTreeMap<String,BTreeSet<String>>,senses:BTreeMap<(String,String),BTreeSet<String>>,morphology:Option<std::sync::Arc<control_language_structure::morphology::Morphology>>}
+impl RevisionLexicalIndex{
+ fn new(model:&control_language_structure::StructureModel,memory:u64,cancel:&AtomicBool)->Result<Self,String>{let morphology=if let Some(space)=model.semantic.as_ref().filter(|v|control_language_structure::morphology::required_bytes(v)<=memory/2){Some(control_language_structure::morphology::owned(space,cancel)?)}else{None};Ok(Self{forms:BTreeMap::new(),senses:BTreeMap::new(),morphology})}
+ fn forms(&mut self,model:&control_language_structure::StructureModel,raw:&str,cancel:&AtomicBool)->Result<BTreeSet<String>,String>{let key=raw.to_lowercase();if let Some(v)=self.forms.get(&key){return Ok(v.clone());}
+  let mut forms=BTreeSet::from([key.clone()]);if let Some(space)=&model.semantic{forms.extend(space.lemmas(raw));}
+  if let Some(m)=&self.morphology{let mut alternatives=m.infer_with_membership(raw,|_|true,cancel)?;alternatives.sort_by_key(|r|(std::cmp::Reverse(r.1),std::cmp::Reverse(r.2)));for(f,_,_)in alternatives.into_iter().take(6){forms.insert(f);}}
+  self.forms.insert(key,forms.clone());Ok(forms)
+ }
+ fn senses(&mut self,language:&str,model:&control_language_structure::StructureModel,raw:&str,part:&str,english:&mut control_language_structure::lexical_knowledge::Bank,foreign:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeSet<String>,String>{
+  let key=(raw.to_lowercase(),part.to_owned());if let Some(v)=self.senses.get(&key){return Ok(v.clone());}
+  let forms=self.forms(model,raw,cancel)?;let mut result=BTreeSet::new();for f in &forms{if language=="en"{for p in [part,"v","n"]{result.extend(english.original_candidates(f,p,cancel)?.into_keys());}}else{result.extend(foreign.english_senses(language,f,Some(part),cancel)?.iter().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)));}}
+  self.senses.insert(key,result.clone());Ok(result)
+ }
+}
+fn operation_graph(s:&Interaction,language:&str,model:&control_language_structure::StructureModel,graph:&Value,memory:u64,english:&mut control_language_structure::lexical_knowledge::Bank,foreign:&mut control_language_structure::interlingual_bank::Bank,anchors:&BTreeSet<String>,lexical:&mut RevisionLexicalIndex,cancel:&AtomicBool,forced_question:bool)->Result<Option<Value>,String>{
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(None);};let Some(root)=nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64())else{return Ok(None);};
  let question=forced_question||s.text.trim_end().ends_with(['?','？'])||nodes.iter().any(|n|n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int")));
  if !question{return Ok(None);}
@@ -53,9 +69,7 @@ fn operation_graph(s:&Interaction,language:&str,model:&control_language_structur
   let pos=n["partOfSpeech"].as_str().unwrap_or("");let tag=n["tag"].as_str().unwrap_or("");let raw=n["surface"].as_str().unwrap_or("");
   deictic|=tag.contains("PronType=Dem")||pos=="PRON"&&tag.contains("Person=3")||tag.contains("Poss=Yes")||matches!(raw.to_lowercase().as_str(),"our"|"my"|"now"|"it"|"this"|"that");
   let part=match pos{"VERB"=>"v","NOUN"=>"n","ADJ"=>"a","ADV"=>"r","PROPN"=>{references.push(json!({"surface":raw,"forms":[raw.to_lowercase()],"sourceSpan":n["byteSpan"],"originalPartOfSpeech":pos,"originalDependencyRole":n["relation"],"synsets":[]}));continue;},_=>continue};
-  let mut forms=BTreeSet::from([raw.to_lowercase()]);if let Some(space)=&model.semantic{forms.extend(space.lemmas(raw));if control_language_structure::morphology::required_bytes(space)<=memory/2{let m=control_language_structure::morphology::owned(space,cancel)?;let mut alternatives=m.infer_with_membership(raw,|_|true,cancel)?;alternatives.sort_by_key(|r|(std::cmp::Reverse(r.1),std::cmp::Reverse(r.2)));for(f,_,_)in alternatives.into_iter().take(6){forms.insert(f);}}}
-  let mut senses=BTreeSet::new();
-  for f in &forms{if language=="en"{for p in [part,"v","n"]{senses.extend(english.original_candidates(f,p,cancel)?.into_keys());}}else{senses.extend(foreign.english_senses(language,f,Some(pos),cancel)?.iter().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)));}}
+  let forms=lexical.forms(model,raw,cancel)?;let senses=lexical.senses(language,model,raw,part,english,foreign,cancel)?;
   let overlap=senses.intersection(anchors).cloned().collect::<Vec<_>>();let operator=!overlap.is_empty()&&(n["id"]==root||n["head"]==root&&matches!(n["relation"].as_str(),Some("obj"|"nsubj"|"advmod"|"amod")));
   if operator{witnesses.push(json!({"sourceSpan":n["byteSpan"],"originalSourceText":raw,"sourceChangeSynsets":overlap}));}
   else if matches!(pos,"NOUN"|"PROPN"|"VERB"|"ADJ"){references.push(json!({"surface":raw,"forms":forms,"sourceSpan":n["byteSpan"],"originalPartOfSpeech":pos,"originalDependencyRole":n["relation"],"synsets":senses}));}
@@ -68,10 +82,15 @@ fn operation(s:&Interaction,grant:&Value,cancel:&AtomicBool,forced_question:bool
  let model=if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)}}else{let Some(p)=control_language_structure::multilingual_pack::get(&language,memory)?else{return Ok(None);}; &p.model};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;
  let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut foreign=control_language_structure::interlingual_bank::Bank::new(memory/2);
- let mut anchors=BTreeSet::new();for(w,p)in [("change","v"),("change","n"),("revise","v"),("revision","n"),("correction","n"),("correct","v"),("difference","n"),("different","a"),("modify","v"),("update","v")]{anchors.extend(english.original_candidates(w,p,cancel)?.into_keys());}
- if let Some(first)=operation_graph(s,&language,model,&graph,memory,&mut english,&mut foreign,&anchors,cancel,forced_question)?{return Ok(Some(first));}
+ let mut lexical=RevisionLexicalIndex::new(model,memory,cancel)?;let mut anchors=BTreeSet::new();for(w,p)in [("change","v"),("change","n"),("revise","v"),("revision","n"),("correction","n"),("correct","v"),("difference","n"),("different","a"),("modify","v"),("update","v")]{anchors.extend(english.original_candidates(w,p,cancel)?.into_keys());}
+ if let Some(first)=operation_graph(s,&language,model,&graph,memory,&mut english,&mut foreign,&anchors,&mut lexical,cancel,forced_question)?{return Ok(Some(first));}
+ // The lattice can change role/attachment, not the original exact source
+ // lexical evidence. Look across all original content POS candidates
+ // before paying for it; no positive candidate is narrowed here.
+ let mut possible=false;for n in graph["tokens"].as_array().into_iter().flatten(){let Some(raw)=n["surface"].as_str().filter(|v|v.chars().any(char::is_alphabetic))else{continue;};for part in ["v","n","a","r"]{if !lexical.senses(&language,model,raw,part,&mut english,&mut foreign,cancel)?.is_disjoint(&anchors){possible=true;break;}}if possible{break;}}
+ if !possible{return Ok(None);}
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;let mut candidates=BTreeMap::new();
- for row in lattice["hypotheses"].as_array().into_iter().flatten().take(6){if let Some(r)=operation_graph(s,&language,model,&row["graph"],memory,&mut english,&mut foreign,&anchors,cancel,forced_question)?{
+ for row in lattice["hypotheses"].as_array().into_iter().flatten().take(6){if let Some(r)=operation_graph(s,&language,model,&row["graph"],memory,&mut english,&mut foreign,&anchors,&mut lexical,cancel,forced_question)?{
   let key=json!([r["sourceChangeInquiryWitnesses"].as_array().into_iter().flatten().map(|x|&x["sourceSpan"]).collect::<Vec<_>>(),r["sourceReferences"].as_array().into_iter().flatten().map(|x|&x["sourceSpan"]).collect::<Vec<_>>()]).to_string();candidates.entry(key).or_insert(r);
  }}
  if candidates.len()==1{Ok(candidates.into_values().next())}else{Ok(None)}

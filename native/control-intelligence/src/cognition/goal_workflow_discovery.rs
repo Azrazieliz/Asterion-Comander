@@ -5,6 +5,7 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 type R<T>=Result<T,String>;
+#[path="goal_transition_recurrence.rs"] pub(super) mod recurrence;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: goal dependency {k}"))}
 fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
@@ -425,5 +426,10 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         "sharedObjectiveAnalysis":{"primaryClauses":q["nativeObjectiveAnalysis"]["primaryClauses"],"constraintClauses":q["nativeObjectiveAnalysis"]["constraintClauses"],"modelRevision":q["nativeObjectiveAnalysis"]["modelRevision"]},
         "userSuppliedGraph":false,"noValuesInvented":true,
         "objectiveSemanticEquivalenceIndependentlyEstablished":false,"actualExecutionEstablished":false,"externalEffectsAuthorized":false,"ownerReviewRequired":true});
+    if status!="review-source-derived-workflow"{
+        if let Some(recurrent)=recurrence::propose(q,caps,&observed,&inputs,&body,c)?{
+            return Ok(json!({"state":"review-source-derived-workflow","body":recurrent,"digest":sha(&recurrent.to_string()),"externalEffectsAuthorized":false}));
+        }
+    }
     Ok(json!({"state":status,"body":body,"digest":sha(&body.to_string()),"externalEffectsAuthorized":false}))
 }

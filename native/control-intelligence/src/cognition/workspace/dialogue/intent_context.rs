@@ -12,6 +12,7 @@ mod project_revision;
 pub(super) fn project_projection(v:Option<&Value>)->Result<Value,String>{project_work::projection(v)}
 pub(super) fn project_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{project_work::begin(s,grant,cancel)}
 pub(super) fn resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::begin(s,grant,cancel)}
+pub(super) fn resume_document_reference(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::begin_document_reference(s,grant,cancel)}
 pub(super) fn choose_resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::choose(s,grant,cancel)}
 pub(super) fn surviving_resume(s:&Interaction,removed:&BTreeSet<String>)->Value{context_resume::surviving(s,removed)}
 fn roots(v:&Value)->BTreeSet<String>{let mut o=BTreeSet::new();fn walk(v:&Value,o:&mut BTreeSet<String>,d:usize){if d>12||o.len()>256{return;}match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"source"|"originalSource"|"utteranceSource"|"taskSource"|"goalSource"|"scenarioSource"|"originalGoalSource"|"originalQuestionSource"){if let Some(id)=v.as_str().filter(|v|!v.is_empty()){o.insert(id.into());}}else if matches!(k.as_str(),"sources"|"sourceRoots"|"meaningRoots"|"proofRoots"|"referenceSources"|"sourceDependencies"){o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else if !matches!(k.as_str(),"generatedFiles"|"code"|"program"|"response"){walk(v,o,d+1);}},Value::Array(a)=>for v in a.iter().take(64){walk(v,o,d+1)},_=>{}}}walk(v,&mut o,0);o}
@@ -80,10 +81,18 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
   let text=old.iter().find(|r|r["kind"]=="scenario"&&r["identity"]==src).and_then(|r|r["originalText"].as_str()).unwrap_or(&s.text);
   ingest(&mut out,old,"scenario",src,src,text,c,&s.meaning["sourceObligationContract"],roots(&s.meaning),json!({"queryStatus":s.answers["status"],"factualContextUnmodified":true}))?;
  }
+ // Document questions have original scope, not necessarily native
+ // propositional atoms. Keep the actual exact source selection and request
+ // identity so topic return can re-read the same currently granted sources.
+ if let Some(focus)=super::super::document_question_dialogue::current_document_objective(s){
+  let identity=digest("control.original-document-question-intent",&json!([s.source,s.source_text_origin_offset,s.text,focus["originalAdmittedSourcePins"]]))?;
+  let mut dependencies=BTreeSet::from([s.source.clone()]);dependencies.extend(focus["originalAdmittedSourcePins"].as_array().into_iter().flatten().filter_map(|p|p["sourceRoot"].as_str()).map(str::to_owned));
+  ingest(&mut out,old,"document-question",&s.source,&identity,&s.text,vec![],&s.meaning["sourceObligationContract"],dependencies,json!({"documentFocus":focus,"actualAnswerStatus":s.answers["status"],"sourceCoverageComplete":s.answers["sourceCoverageComplete"],"documentTruthNotEstablished":true,"readOnlyObjective":true}))?;
+ }
  // Retain original scenarios and unresolved readings even after an unrelated
  // topic. Task and goal identities are independently rebuilt from live records.
- for r in old.iter().filter(|r|matches!(r["kind"].as_str(),Some("scenario"|"competing-interpretations"))){let key=format!("{}:{}",r["kind"].as_str().unwrap_or(""),r["identity"].as_str().unwrap_or(""));out.entry(key).or_insert(r.clone());}
- let mut all=out.into_values().collect::<Vec<_>>();all.sort_by_key(|r|(r["originalSource"]!=s.source,if r["kind"]=="task"||r["kind"]=="goal"{0}else if r["kind"]=="scenario"{1}else{2}));all.truncate(MAX);Ok(all)
+ for r in old.iter().filter(|r|matches!(r["kind"].as_str(),Some("scenario"|"competing-interpretations"|"document-question"))){let key=format!("{}:{}",r["kind"].as_str().unwrap_or(""),r["identity"].as_str().unwrap_or(""));out.entry(key).or_insert(r.clone());}
+ let mut all=out.into_values().collect::<Vec<_>>();let chronology=conversation_graph::retained_source_order(s);all.sort_by_key(|r|(r["originalSource"]!=s.source,if r["kind"]=="task"||r["kind"]=="goal"{0}else if r["kind"]=="scenario"{1}else{2},r["originalSource"].as_str().and_then(|id|chronology.iter().position(|v|v==id)).unwrap_or(usize::MAX)));all.truncate(MAX);Ok(all)
 }
 fn relation_key(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())}
 fn changed(s:&Interaction)->BTreeSet<(String,usize)>{
@@ -203,7 +212,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
 pub(super) fn source_roots(s:&Interaction)->BTreeSet<String>{let mut r=rows(s).iter().flat_map(roots).collect::<BTreeSet<_>>();r.extend(roots(&s.discourse["pendingSharedIntentReview"]));r.extend(context_resume::roots_pending(s));r}
 pub(super) fn surviving_review(s:&Interaction,removed:&BTreeSet<String>)->Value{let pending=&s.discourse["pendingSharedIntentReview"];if roots(pending).is_disjoint(removed){pending.clone()}else{Value::Null}}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
- let mut records=rows(s);records.retain(|r|r["originalSource"].as_str().is_some_and(|id|!removed.contains(id)));
+ let mut records=rows(s);records.retain(|r|r["originalSource"].as_str().is_some_and(|id|!removed.contains(id))&&(r["kind"]!="document-question"||roots(r).is_disjoint(removed)));
  for r in &mut records{if !roots(r).is_disjoint(removed){r["conditions"].as_array_mut().map(|c|c.retain(|v|roots(&v["originalSourceEvidence"]).is_disjoint(removed)));if let Some(c)=r["conditions"].as_array_mut(){for v in c{v["actualStatus"]=json!("unassessed");v["lastObservedProofRoots"]=Value::Null;v["lastAssessedRevision"]=Value::Null;}}r["actualOrigin"]["evaluation"]=Value::Null;r["lastReassessment"]=json!({"sourceWithdrawalRequiresReassessment":true});r["sourceRoots"]=json!(roots(r).difference(removed).cloned().collect::<BTreeSet<_>>());if let Ok(updated)=seal(r.clone()){*r=updated;}}}
  let edges=graph_links(&records);let stack=s.discourse[FIELD]["topicStack"].as_array().into_iter().flatten().filter(|v|roots(v).is_disjoint(removed)&&records.iter().any(|r|r["identity"]==v["identity"])).cloned().collect::<Vec<_>>();json!({"schema":SCHEMA,"nodes":records,"edges":edges,"topicStack":stack,"originalObjectivesPreserved":true,"externalEffectsAuthorized":false})
 }

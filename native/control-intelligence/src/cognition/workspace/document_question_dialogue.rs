@@ -13,7 +13,40 @@ fn normative_question(text:&str)->bool{
 fn explicit_source_question(text:&str)->bool{let lower=text.to_lowercase();let q=lower.split(|c:char|!c.is_alphanumeric()).collect::<BTreeSet<_>>();q.iter().any(|w|matches!(*w,"document"|"manual"|"report"|"source"|"policy"|"specification"|"file"|"pdf"|"notes"|"attachment"|"caption"|"figure"|"diagram"|"screenshot"))||lower.contains("according to")}
 const DOCUMENT_FOCUS:&str="sourceDocumentDiscourseFocus";
 fn remember_source_scope(s:&mut Interaction,roots:&BTreeSet<String>,terms:&BTreeSet<String>)->Result<(),String>{
- let docs=s.evidence.explanatory_documents()?;let selected=docs.as_array().into_iter().flatten().filter(|d|d["sourceId"].as_str().is_some_and(|id|roots.contains(id))).map(|d|json!({"sourceRoot":d["sourceId"],"sourceSha256":d["sourceSha256"],"sourceScopeDigest":d["sourceScopeDigest"]})).collect::<Vec<_>>();if selected.is_empty(){return Ok(());}let record=json!({"schema":"asterion.control.source-document-discourse-focus/1","originalOwnerSource":s.source,"originalRequestText":s.text,"originalQueryEvidenceTerms":terms,"selectedSourcePins":selected,"originalDocumentBytesNotPersisted":true,"sourcePermissionNotInferredFromHistory":true});if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[DOCUMENT_FOCUS]=record;Ok(())
+ let docs=s.evidence.explanatory_documents()?;let selected=docs.as_array().into_iter().flatten().filter(|d|d["sourceId"].as_str().is_some_and(|id|roots.contains(id))).map(|d|json!({"sourceRoot":d["sourceId"],"sourceSha256":d["sourceSha256"],"sourceScopeDigest":d["sourceScopeDigest"]})).collect::<Vec<_>>();if selected.is_empty(){return Ok(());}let record=json!({"schema":"asterion.control.source-document-discourse-focus/1","originalOwnerSource":s.source,"originalRequestText":s.text,"originalRequestLanguage":s.language,"originalQueryEvidenceTerms":terms,"selectedSourcePins":selected,"originalAdmittedSourcePins":docs.as_array().into_iter().flatten().map(|d|json!({"sourceRoot":d["sourceId"],"sourceSha256":d["sourceSha256"],"sourceScopeDigest":d["sourceScopeDigest"]})).collect::<Vec<_>>(),"originalDocumentBytesNotPersisted":true,"sourcePermissionNotInferredFromHistory":true});if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[DOCUMENT_FOCUS]=record;Ok(())
+}
+/// Exact retained original document question metadata; no document bytes
+/// or authority are copied into the shared intent graph.
+pub(super) fn current_document_objective(s:&Interaction)->Option<Value>{
+ let focus=&s.discourse[DOCUMENT_FOCUS];
+ (s.meaning["act"]=="source-grounded-document-explanation"&&focus["schema"]=="asterion.control.source-document-discourse-focus/1"&&focus["originalOwnerSource"]==s.source&&focus["originalRequestText"]==s.text&&focus["originalAdmittedSourcePins"].as_array().is_some_and(|p|!p.is_empty())).then(||focus.clone())
+}
+fn exact_pins(s:&Interaction,focus:&Value)->Result<bool,String>{
+ let docs=s.evidence.explanatory_documents()?;let Some(pins)=focus["originalAdmittedSourcePins"].as_array().filter(|p|!p.is_empty())else{return Ok(false);};let Some(current)=docs.as_array()else{return Ok(false);};
+ Ok(pins.len()==current.len()&&pins.iter().all(|p|current.iter().any(|d|d["sourceId"]==p["sourceRoot"]&&d["sourceSha256"]==p["sourceSha256"]&&d["sourceScopeDigest"]==p["sourceScopeDigest"])))
+}
+/// Explicit contextual continuation of an already admitted read-only source
+/// question. Re-read only with the same exact currently granted originals.
+pub(super) fn resume_original(s:&mut Interaction,focus:&Value,identity:&str,witness:&Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ let Some(raw)=focus["originalRequestText"].as_str().filter(|v|!v.is_empty()&&v.len()<=4096)else{return Ok(false);};let Some(source)=focus["originalOwnerSource"].as_str().filter(|id|registered_utterance(id))else{return Ok(false);};
+ let language=witness["sourceLanguage"].as_str().unwrap_or(&s.language).to_owned();
+ if !exact_pins(s,focus)?{
+  let text=match language.as_str(){"fr"=>"Je retrouve la question précédente, mais les documents d’origine ne sont pas tous actuellement autorisés dans leur version exacte.","de"=>"Ich habe die frühere Frage gefunden, aber nicht alle Originaldokumente liegen aktuell in der exakt autorisierten Fassung vor.","ja"=>"以前の質問は確認できましたが、元の資料の同一版への現在の許可を確認できません。",_=>"I found the earlier question, but I don't currently have authorization for the exact same original documents."};
+  s.meaning=json!({"act":"source-context-review","selectedIntentIdentity":identity,"originalQuestionSource":source,"contextualResumeWitness":witness,"sourcePermissionNotInferredFromHistory":true,"externalEffectsAuthorized":false});
+  s.answers=json!({"status":"original-document-scope-unavailable","originalQuestionSource":source,"currentExactSourceRevalidation":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.language=language;s.phase="done".into();s.pending=None;s.blocker=Value::Null;return Ok(true);
+ }
+ let original_language=focus["originalRequestLanguage"].as_str().filter(|v|matches!(*v,"en"|"fr"|"de"|"ja")).unwrap_or("en").to_owned();
+ let current_text=std::mem::replace(&mut s.text,raw.to_owned());let current_language=std::mem::replace(&mut s.language,original_language.clone());
+ let result=answer(s,grant,c,false);s.text=current_text;s.language=current_language;let answered=result?;if !answered{return Ok(false);}
+ // Replayed source reading is not another owner utterance. Keep the
+ // original objective identity and distinguish current reference text.
+ s.meaning["selectedIntentIdentity"]=json!(identity);s.meaning["originalReplayedDocumentQuestion"]=json!({"source":source,"originalText":raw,"exactSourceScopeRevalidated":true,"currentOwnerReferenceSource":s.source,"originalQuestionNotReauthored":true});s.meaning["contextualResumeWitness"]=witness.clone();
+ s.answers["originalDocumentQuestionReplayed"]=s.meaning["originalReplayedDocumentQuestion"].clone();
+ // Native answer uses the original source question language; never claim
+ // it was translated to the new reference language automatically.
+ s.language=original_language;
+ s.discourse[DOCUMENT_FOCUS]=focus.clone();
+ Ok(true)
 }
 /// A contextual retrieval hint is available only when the immediate prior
 /// original request and every selected exact document scope are still
@@ -35,8 +68,17 @@ fn finish_structured(s:&mut Interaction,reading:Value,grant:&Value,c:&AtomicBool
  let visual_created=!candidate.is_null();s.meaning=json!({"act":"source-grounded-document-explanation","composition":"original-structured-document-observation/1","utteranceSource":s.source,"operandSources":roots,"sourceCoverageComplete":false,"externalEffectsAuthorized":false});s.answers=json!({"status":if visual_created{"original-native-document-created"}else{"source-grounded-original-structured-document-observation"},"actualStructuredSourceObservation":reading,"candidate":candidate,"sourceTruthIndependentlyEstablished":false,"actualBoundedExactSourceFastPathUsed":true,"sourceCoverageComplete":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":if visual_created{format!("{answer}\nI also created an editable local visual document from the exact selected fields. Open visual.html to inspect the output; the render has not yet been observed.")}else{answer},"basis":"exact-original-structured-document-fields-and-measured-format"}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;Ok(true)}
 fn structured_answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{let mut docs=s.evidence.explanatory_documents()?;let(raw,_)=s.evidence.goal_workflow_sources()?;if let Some(a)=docs.as_array_mut(){for d in raw.as_array().into_iter().flatten().filter(|v|v["sourceKind"]=="reviewed-original-document").take(4){if let Some(t)=d["sourceJson"].as_str().filter(|t|t.trim_start().starts_with('[')){let mut p=d.clone();p["originalText"]=json!(t);a.push(p);}}}if let Some(reading)=document_structured_observation::read(&docs,&s.text,c)?{finish_structured(s,reading,grant,c)}else{Ok(false)}}
 fn complex_request(text:&str)->bool{text.split_whitespace().count()>26||text.contains(';')||text.char_indices().filter(|(_,c)|matches!(c,'.'|'?'|'!'|'。'|'？')).count()>1}
-pub(super) fn fast_answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{if !s.meaning.is_null(){return Ok(false);}let question=s.text.trim_end().ends_with(['?','？']);let eligible=normative_question(&s.text)||explicit_source_question(&s.text)||contextual_source_focus(s)?.is_some();if question&&!eligible{return Ok(false);}if structured_answer(s,grant,c)?{return Ok(true);}if !question||complex_request(&s.text){if let Some(plan)=document_role_relevance::scoped_discourse(s,grant,c,false)?{let all_recovered=plan["omittedFacetCount"]==0&&plan["actualRequestFacets"].as_array().is_some_and(|facets|!facets.is_empty()&&facets.iter().all(|r|r["sourceCoverageState"]=="candidate-source-passages-recovered"));if all_recovered{return finish_scoped(s,plan,grant,c);} // deeper focused original acquisition handles uncovered facets
- }if !question||complex_request(&s.text){return Ok(false);}}let Some(reading)=document_role_relevance::fast(s,c)?else{return Ok(false);};finish_roles(s,reading)}
+pub(super) fn fast_answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if !s.meaning.is_null(){return Ok(false);}
+ let question=s.text.trim_end().ends_with(['?','？']);let eligible=normative_question(&s.text)||explicit_source_question(&s.text)||contextual_source_focus(s)?.is_some();if question&&!eligible{return Ok(false);}
+ if structured_answer(s,grant,c)?{return Ok(true);}
+ // Compound/contextual source discourse is not a cheap exact excerpt
+ // lookup. Its focused semantic continuation is admitted separately and
+ // never waits for whole-document interpretation just to yield the first
+ // reviewed source passages.
+ if !question||complex_request(&s.text){return Ok(false);}
+ let Some(reading)=document_role_relevance::fast(s,c)?else{return Ok(false);};finish_roles(s,reading)
+}
 /// Fast mixed-source reading is reserved for an explicitly attributed
 /// original-document question. A general world-state question, comparison
 /// across sources, or compound objective uses the normal semantic path.
@@ -48,12 +90,63 @@ pub(super) fn mixed_source_fast_answer(s:&mut Interaction,grant:&Value,c:&Atomic
  // scope, not combine it with another source or live-world comparator.
  let Some(scope)=scope else{return Ok(false);};let tokens=scope.split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).collect::<BTreeSet<_>>();if tokens.iter().any(|v|matches!(*v,"and"|"or"|"et"|"ou"|"und"|"oder"))||!explicit_source_question(scope){return Ok(false);}fast_answer(s,grant,c)
 }
+pub(super) fn advance_deferred(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<(),String>{
+ let mut cursor=s.document_semantic_cursor.take().ok_or("E_INTEGRITY: document semantic continuation absent")?;
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let result=(||->Result<Option<Value>,String>{
+   if cursor["schema"]!="asterion.control.deferred-original-document-semantic-reading/1"||cursor["originalQuestionSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||cursor["originalOwnerSource"]!=s.source{return Err("E_INTEGRITY: document semantic continuation scope changed".into());}
+   let next=cursor["next"].as_u64().ok_or("E_INTEGRITY: source semantic continuation position")? as usize;
+   let mut cache: BTreeMap<String,Value>=serde_json::from_value(cursor["semanticCache"].clone()).map_err(|_|"E_INTEGRITY: exact source semantic continuation cache")?;
+   if let Some(next)=document_role_relevance::advance_deferred(s,&mut cursor["plan"],next,&mut cache,memory,c)?{
+      cursor["next"]=json!(next);cursor["semanticCache"]=json!(cache);
+      let total=cursor["plan"]["deferredOriginalSemanticAcquisitionPlan"].as_array().map(Vec::len).unwrap_or(0);
+      s.answers=json!({"status":"source-passages-found-semantic-reading-in-progress","actualSelectedSemanticClauseCount":total,"completedSemanticClauseCount":next,"sourceClaimTruthEstablished":false,"externalEffectsAuthorized":false});
+      // One actual selected original clause evaluation constitutes progress;
+      // elapsed time is reported separately, never equated to primitive work.
+      s.total_work=s.total_work.saturating_add(1);return Ok(None);
+   }
+   document_role_relevance::complete_deferred(s,cursor["plan"].clone(),&cache,c).map(Some)
+ })();
+ match result{
+   Ok(Some(plan))=>{s.responses.retain(|row|row["basis"]!="deferred-source-provisional-evidence");if !finish_scoped(s,plan,grant,c)?{return Err("E_INTEGRITY: completed original source plan lost coverage".into());}Ok(())},
+   Ok(None)=>{s.document_semantic_cursor=Some(cursor);Ok(())},
+   Err(e)=>{s.document_semantic_cursor=Some(cursor);Err(e)}
+ }
+}
+/// Admit an explicitly source-scoped explanatory/read-only objective without
+/// first acquiring every unrelated sentence of the original document. The
+/// learned source contract still has to support the request; an unresolved or
+/// operational objective stays on the ordinary acquisition path.
+pub(super) fn deferred_source_scope(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if !s.meaning.is_null()||s.text.trim_end().ends_with(['?','？'])&&!complex_request(&s.text)||!(explicit_source_question(&s.text)||normative_question(&s.text)){return Ok(false);}
+ let Some(plan)=document_role_relevance::scoped_discourse(s,grant,c,false,true)?else{return Ok(false);};
+ begin_deferred_plan(s,plan,grant,c)
+}
+fn begin_deferred_plan(s:&mut Interaction,plan:Value,grant:&Value,c:&AtomicBool)->Result<bool,String>{
+ if plan["deferredOriginalSemanticAcquisitionPlan"].as_array().is_some_and(|rows|!rows.is_empty()){
+      let count=plan["deferredOriginalSemanticAcquisitionPlan"].as_array().unwrap().len();
+      let mut seen=BTreeSet::new();let mut excerpts=Vec::new();
+      for facet in plan["actualRequestFacets"].as_array().into_iter().flatten(){
+        if let Some(row)=facet["actualRelevantOriginalSources"].as_array().and_then(|a|a.first()){
+          let source=&row["actualOriginalSourceWitness"];let id=json!([row["sourceRoot"],source["exactOriginalByteSpan"]]).to_string();
+          if seen.insert(id){if let Some(text)=source["exactOriginalText"].as_str(){excerpts.push(format!("• {text}"));}}
+        }
+      }
+      let intro=match s.language.as_str(){"fr"=>"J’ai retrouvé ces passages originaux pertinents. L’analyse des conditions et des relations entre les sources continue.","de"=>"Diese relevanten Originalpassagen habe ich gefunden. Die Untersuchung ihrer Bedingungen und Beziehungen läuft noch.","ja"=>"関連する原文を確認しました。条件と関係の分析は続けています。",_=>"I found these relevant original source passages. I am still checking their conditions and relationships."};
+      if !excerpts.is_empty(){s.responses.push(json!({"text":format!("{intro}\n{}",excerpts.join("\n")),"basis":"deferred-source-provisional-evidence","finalAnswerEstablished":false}));}
+      s.document_semantic_cursor=Some(json!({"schema":"asterion.control.deferred-original-document-semantic-reading/1","originalQuestionSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalOwnerSource":s.source,"plan":plan,"next":0,"semanticCache":{}}));
+      s.answers=json!({"status":"source-passages-found-semantic-reading-in-progress","actualSelectedSemanticClauseCount":count,"completedSemanticClauseCount":0,"sourceClaimTruthEstablished":false,"externalEffectsAuthorized":false});
+      s.phase="document-semantic-pending".into();s.blocker=Value::Null;return Ok(true);
+   }return finish_scoped(s,plan,grant,c);
+}
 pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool,require_normative:bool)->Result<bool,String>{answer_mode(s,grant,c,require_normative,false)}
 pub(super) fn answer_scoped_question(s:&mut Interaction,grant:&Value,c:&AtomicBool)->Result<bool,String>{answer_mode(s,grant,c,false,true)}
 fn answer_mode(s:&mut Interaction,grant:&Value,c:&AtomicBool,require_normative:bool,forced_question:bool)->Result<bool,String>{
- if !s.meaning.is_null(){return Ok(false);}let question=forced_question||s.text.trim_end().ends_with(['?','？']);let eligible=normative_question(&s.text)||explicit_source_question(&s.text)||contextual_source_focus(s)?.is_some();if question&&require_normative&&!eligible{return Ok(false);}
+ if !s.meaning.is_null(){return Ok(false);}if require_normative&&!forced_question&&dialogue::document_context_resume_first(s,grant,c)?{return Ok(true);}let question=forced_question||s.text.trim_end().ends_with(['?','？']);let eligible=normative_question(&s.text)||explicit_source_question(&s.text)||contextual_source_focus(s)?.is_some();if question&&require_normative&&!eligible{return Ok(false);}
  if structured_answer(s,grant,c)?{return Ok(true);}
- if !question||forced_question||complex_request(&s.text){if let Some(plan)=document_role_relevance::scoped_discourse(s,grant,c,forced_question)?{return finish_scoped(s,plan,grant,c);}if !question{return Ok(false);}}
+ if !question||forced_question||complex_request(&s.text){if let Some(plan)=document_role_relevance::scoped_discourse(s,grant,c,forced_question,require_normative&&!forced_question)?{
+   return begin_deferred_plan(s,plan,grant,c);
+ }if !question{return Ok(false);}}
  if let Some(reading)=document_role_relevance::analyze(s,grant,c)?{if finish_roles(s,reading)?{return Ok(true);}}
  let documents=s.evidence.explanatory_documents()?;if documents.as_array().is_none_or(Vec::is_empty){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(128<<20);
@@ -67,6 +160,7 @@ fn answer_mode(s:&mut Interaction,grant:&Value,c:&AtomicBool,require_normative:b
  if excerpts.is_empty(){return Ok(false);}
  excerpts.sort_by(|a,b|b["retrievalWitness"]["actualRetrievalScore"].as_f64().unwrap_or(0.).total_cmp(&a["retrievalWitness"]["actualRetrievalScore"].as_f64().unwrap_or(0.)));
  excerpts.truncate(3);let roots=excerpts.iter().filter_map(|r|r["sourceRoot"].as_str()).collect::<BTreeSet<_>>();
+ let terms=s.text.split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2).map(str::to_lowercase).collect::<BTreeSet<_>>();remember_source_scope(s,&roots,&terms)?;
  let source_text=excerpts.iter().filter_map(|r|r["exactOriginalText"].as_str()).map(|v|format!("• {}",v)).collect::<Vec<_>>().join("\n");
  let reply=format!("The relevant passages in your selected source are:\n{}\nThese are the source's requirements or statements. I haven't established an independent implementation outcome from them.",source_text);
  s.meaning=json!({"act":"source-grounded-document-explanation","composition":"exact-relevant-original-document-passages/1","utteranceSource":s.source,"operandSources":roots,"sourceCoverageComplete":false,"externalEffectsAuthorized":false});

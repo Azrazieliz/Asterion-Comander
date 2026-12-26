@@ -810,6 +810,17 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         // passages must not be silently omitted from a cross-source question.
         let exact_selected=mixed_conditional&&originals.iter().all(|v|v.source_revision==v.source_sha256&&v.source_root.starts_with("reviewed-project:")&&v.label.as_deref().is_none_or(|x|!x.contains(" | source UTF-16 ["))&&v.facts.is_empty()&&v.rules.is_empty());
         let fast=if bounded&&!historical&&only_documents{super::document_question_dialogue::fast_answer(s,grant,cancel)?}else if bounded&&!historical&&exact_selected{super::document_question_dialogue::mixed_source_fast_answer(s,grant,cancel)?}else{false};
+        if !fast&&bounded&&!historical&&(only_documents||exact_selected)&&originals.iter().all(|v|v.facts.is_empty()&&v.rules.is_empty()){
+            let originals_receipts=originals.iter().map(|source|json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"kind":"document","assertionCount":0,"ruleCount":0,"basis":"exact selected original prose admitted for focused read-only clause analysis","fullOriginalDocumentSemanticsEagerlyAcquired":false,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false})).collect::<Vec<_>>();
+            if super::document_question_dialogue::deferred_source_scope(s,grant,cancel)?{
+                if mixed_conditional{
+                    let typed=s.evidence.sources.iter().filter(|v|v.kind=="retained-conditional-document").map(|v|(v.source_root.clone(),v.facts.clone(),v.rules.clone())).collect::<Vec<_>>();
+                    for (root,facts,rules) in typed{let(nf,nr)=(facts.len(),rules.len());integrate(s,facts,rules)?;s.evidence.receipts.push(json!({"sourceRoot":root,"actualConditionalFactCount":nf,"actualConditionalRuleCount":nr,"ordinaryNativeIntegrationUsed":true,"conditionalClaimsPromotedToObservedTruth":false}));}
+                }
+                s.evidence.receipts.extend(originals_receipts);s.evidence.cursor=s.evidence.sources.len();
+                s.total_work=s.total_work.saturating_add(1);return Ok(());
+            }
+        }
         if fast{
             let mut retained_receipts=vec![];
             if mixed_conditional{
