@@ -59,6 +59,8 @@ mod plain_goal_lifecycle_source;
 pub(crate) mod plain_goal_dataflow_source;
 mod natural_requirement_frames;
 pub(crate) mod plain_goal_state_architecture;
+mod plain_state_android_source;
+mod plain_source_task_project;
 mod compiler_diagnostic_adapter;
 mod compiler_source_repair;
 mod compiler_repair_continuation;

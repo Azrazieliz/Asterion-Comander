@@ -34,6 +34,11 @@ fn source_catalog(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<(Vec<Owned>,Vec<
  let (declared,inventory)=ranked_declarations(snapshot,q,b,c)?;unsupported.push(json!({"sourceRoot":root,"sourceInventoryCoverage":inventory}));for declaration in declared{if catalog.len()>=64{unsupported.push(json!({"sourceRoot":root,"entry":declaration.entry,"unresolved":"shared relevant original source role linking bound"}));continue;}match source_port_inventory::link(snapshot,&declaration,&q["grant"],b,c){Ok(port)=>{catalog.push(Owned{root:root.clone(),port});},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>unsupported.push(json!({"sourceRoot":root,"entry":declaration.entry,"unresolved":e}))}}}
  Ok((catalog,unsupported))
 }
+pub(super) fn direct_background_source_project(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
+ if !super::plain_source_task_project::requested(q,objective){return Ok(None);}
+ let(catalog,_)=source_catalog(q,b,c)?;
+ super::plain_source_task_project::run(q,objective,obligations,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),b,c)
+}
 fn evidence_text(clause:&Value,objective:&str)->String{
  let mut ss=vec![];for v in clause["sourceSpans"].as_array().into_iter().flatten(){if let Some((a,z))=span(v,objective){ss.push(&objective[a..z]);}}
  if ss.is_empty(){if let Some((a,z))=span(&clause["predicateSpan"],objective){ss.push(&objective[a..z]);}}
@@ -167,6 +172,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let direct=super::natural_source_project::admitted_original_declarations(&objective);
  let mut route_results=vec![];
  if let Some(project)=super::typed_program_source_lifting::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"actual-original-source-type-directed-language-transfer","result":project}));}
+ else if let Some(project)=super::plain_source_task_project::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"original-source-background-task-project","result":project}));}
  else if let Some(project)=super::multi_resource_source_architecture::run(q,&objective,&contract,&mut budget,c)?{route_results.push(json!({"route":"plain-original-goal-direct-multi-resource-source-project","result":project}));}
  else if direct{let mut task=q.clone();task["operation"]=json!("cognition.engineering.project.construct_ordinary_source");match super::natural_source_project::run(&task,c){Ok(r)=>route_results.push(json!({"route":"direct-ordinary-source","result":r})),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>route_results.push(json!({"route":"direct-ordinary-source","unresolved":e}))}}
  else if q["snapshot"]["files"].as_array().is_some_and(|x|!x.is_empty())&&super::repository_semantic_search::documented::eligible(q){let mut task=q.clone();task["probeObjective"]=json!(objective);task["operation"]=json!("cognition.engineering.repository.objective_repair");
@@ -174,6 +180,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  else if super::repository_system_invention::examples(&objective).is_ok_and(|r|r.len()>=3)&&(!q["reviewedSourceRepositories"].is_null()||!q["reviewedInventedAlgorithms"].is_null()){
  match super::repository_system_invention::run(q,c){Ok(r)=>route_results.push(json!({"route":"original-examples-source-system-invention","result":r})),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>route_results.push(json!({"route":"original-examples-source-system-invention","unresolved":e}))}}
  else if let Some(project)=super::plain_goal_dataflow_source::run(q,&objective,&contract,&mut budget,c)?{route_results.push(json!({"route":"plain-original-goal-typed-dataflow-source-project","result":project}));}
+ else if let Some(project)=super::plain_state_android_source::run(q,&objective,&contract,c)?{route_results.push(json!({"route":"plain-original-goal-state-android-source-project","result":project}));}
  else if let Some(project)=super::plain_goal_state_architecture::run(q,&objective,&contract,&mut budget,c)?{route_results.push(json!({"route":"plain-original-goal-direct-state-architecture-source-project","result":project}));}
  else if let Some(project)=super::plain_goal_lifecycle_source::run(q,&objective,&contract,&mut budget,c)?{route_results.push(json!({"route":"plain-original-goal-direct-lifecycle-source-project","result":project}));}
  else if let Some(workflow)=source_sequence(q,&objective,&stages,&catalog,&mut budget,c)?{route_results.push(json!({"route":"original-source-role-workflow","result":workflow}));}

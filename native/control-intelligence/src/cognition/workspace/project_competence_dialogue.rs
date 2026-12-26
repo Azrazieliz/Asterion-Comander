@@ -98,12 +98,13 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  if project.as_object().is_none_or(|m|m.is_empty())||!relevant(&s.text,project)?{return Ok(false);}
  let all=skills(s);
  let (values,witnesses)=named_literals(&s.text,&all)?;
- let (observations,source_scopes)=s.evidence.goal_workflow_sources()?;
+ let (observations,source_scopes)=autonomous_goal_dialogue::actual_original_observations(s)?;
+ let profiles=goal_learning_profile::priors(s,&s.text,&observations,&all);
  let mut q=json!({"objective":s.text,"skills":all,"catalog":s.integration_catalog,"sourceObservations":observations,"sourceScopes":source_scopes,"grant":grant});
  if values.as_object().is_some_and(|m|!m.is_empty())&&!s.text.rsplit_once(" with ").is_some_and(|(_,v)|v.trim_start().starts_with('{')){
   q["publicInputs"]=values;q["publicInputsDeclared"]=json!(true);
  }
- let result=goal_workflow_adapter::discover(&q,cancel,true)?;
+ let result=goal_workflow_adapter::discover_with_source_profiles(&q,cancel,true,&profiles)?;
  let draft=result.get("draft").or_else(||result.get("goalBackwardDraft")).or_else(||result["nativeObjectivePlan"].get("goalBackwardDraft")).unwrap_or(&Value::Null);
  let body=&draft["body"];
  if !body["nodes"].as_array().into_iter().flatten().any(|n|n["capabilityId"].as_str().is_some_and(|id|id.starts_with("project:"))){return Ok(false);}
@@ -125,8 +126,9 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  }
  let request=format!("project-competence-{}",&digest("control.project-competence.goal-run",&json!([s.source,def["digest"]]))?[..32]);
  let start=hybrid_workflow::start(&json!({"definition":def,"requestId":request,"grant":grant}),cancel)?;
+ let profile=goal_learning_profile::candidate(s,draft,&s.text,&s.source,&observations)?;
  s.answers=json!({"status":"project-competence-native-goal-running","selectedGoal":selected,"projectCompetenceBinding":binding,
-   "actualGoalDraftDigest":draft["digest"],"externalEffectsAuthorized":false});
+   "actualGoalDraftDigest":draft["digest"],"valueFreeGoalProfileCandidate":profile,"externalEffectsAuthorized":false});
  s.pending=Some(start["checkpoint"].clone());s.phase="project-competence-workflow".into();s.blocker=Value::Null;Ok(true)
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
@@ -151,6 +153,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
    let target=&s.answers["selectedGoal"];let node=target["node"].as_str().ok_or("E_INTEGRITY: original selected project output node")?;
    let ptr=target["outputPath"].as_str().ok_or("E_INTEGRITY: original selected project output path")?;
    let output=child["outputs"].get(node).and_then(|v|v.pointer(ptr)).ok_or("E_EVIDENCE: actual desired project computation output absent")?.clone();
+   if let Err(error)=goal_learning_profile::record(s,&child,&output){s.answers["executionProfileLearningDeferred"]=json!({"actualDiagnostic":error,"profileRetained":false});}
    s.answers["status"]=json!(if s.meaning["act"]=="source-grounded-native-goal"{"source-grounded-native-goal-completed"}else{"project-competence-native-goal-completed"});s.answers["actualRequestedOutput"]=output.clone();s.answers["actualNativeGraphExecution"]=child;
    let text=output.to_string();let display=text.chars().take(12000).collect::<String>();
    s.responses.push(json!({"text":format!("{}{}",display,if text.chars().count()>12000{" … (complete typed result retained in the execution receipt)"}else{""})}));

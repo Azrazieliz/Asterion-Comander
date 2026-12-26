@@ -314,6 +314,25 @@ final class ControlProjectCompetence {
             !v.getString("originResultPin").equals(basis.optString("originResultPin"))||!basis.optBoolean("originalProjectScopeApproved"))
             throw new SecurityException("Original project competence retention basis changed.");
     }
+    /** Exact source-content provenance for a retained method's transfer to
+     * fresh originals. This projects only source SHA identities; no archived
+     * original bodies or past result values are imported into chat. */
+    private static JSONArray methodOriginalContentPins(ControlCognitiveTasks tasks,ControlCognitiveStore store,Origin original)throws Exception{
+        LinkedHashSet<String> pins=new LinkedHashSet<>(),roots=new LinkedHashSet<>();
+        for(int i=0;i<original.sources.length();i++)roots.add(original.sources.getString(i));
+        JSONObject metadata=store.sourceMetadataFor(roots);
+        for(String root:roots){JSONObject row=metadata.optJSONObject(root);if(row!=null&&sha(row.optString("sha256")))pins.add(row.getString("sha256"));}
+        JSONObject artifactBody=original.artifact.getJSONObject("body");JSONArray inherited=artifactBody.optJSONArray("originalSourceContentPins");
+        if(inherited!=null)for(int i=0;i<inherited.length();i++){String p=inherited.getString(i);if(sha(p))pins.add(p);}
+        JSONObject full=tasks.task(original.task).getJSONObject("result"),result=full.optJSONObject("nativeContinuationResult");if(result==null)result=full;
+        JSONObject body=result.optJSONObject("body");if(body!=null){
+            JSONObject inventory=body.optJSONObject("sourceInventory");if(inventory!=null)for(var it=inventory.keys();it.hasNext();){JSONObject x=inventory.optJSONObject(it.next());if(x!=null&&sha(x.optString("sourceSha256")))pins.add(x.getString("sourceSha256"));}
+            for(String key:new String[]{"actualTypedFieldWitnesses","exactOriginalPassages"}){JSONArray rows=body.optJSONArray(key);if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject source=rows.getJSONObject(i).optJSONObject("source");if(source!=null&&sha(source.optString("sourceSha256")))pins.add(source.getString("sourceSha256"));}}
+        }
+        JSONObject lease=full.optJSONObject("crossProjectOriginLease");JSONArray old=lease==null?null:lease.optJSONArray("originOriginalContentPins");
+        if(old!=null)for(int i=0;i<old.length();i++){String p=old.getString(i);if(sha(p))pins.add(p);}
+        return new JSONArray(pins);
+    }
     private record Item(JSONObject record,Origin origin,int relevance){}
     private static int relevance(JSONObject descriptor,String alias,String objective){
         String lower=objective.toLowerCase(Locale.ROOT),body=(alias+" "+descriptor.optString("originalObjective")+" "+descriptor.optString("outputShape")).toLowerCase(Locale.ROOT);
@@ -343,6 +362,7 @@ final class ControlProjectCompetence {
             JSONObject identity=new JSONObject().put("recordId",item.record.getString("id")).put("recordPin",pin(item.record))
                 .put("originTaskId",original.task).put("originResultPin",original.resultPin).put("artifactDigest",original.artifact.getString("digest"))
                 .put("sourceDependencies",sourcePins);
+            if(!"native-computation".equals(original.kind))identity.put("originalSourceContentPins",methodOriginalContentPins(tasks,store,original));
             descriptors.put(new JSONObject(original.descriptor.toString()).put("alias",name).put("sourceWorkIdentity",identity)
                 .put("currentProjectScoped",true).put("externalEffectsAuthorized",false));
             long artifactBytes=original.artifact.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
@@ -372,7 +392,8 @@ final class ControlProjectCompetence {
             Origin o=live(tasks,store,project,r,call);JSONObject cap=("native-computation".equals(o.kind)?caps:methods).optJSONObject("project:"+r.getString("subject"));
             JSONArray support=new JSONArray(o.sources.toString()).put(r.getJSONObject("value").getString("ownerRetentionDecisionSource"));
             if(cap==null||!pin(cap).equals(pin(o.artifact))||!o.resultPin.equals(p.getString("originResultPin"))||
-                !support.toString().equals(p.getJSONArray("sourceDependencies").toString()))
+                !support.toString().equals(p.getJSONArray("sourceDependencies").toString())||
+                (!"native-computation".equals(o.kind)&&p.has("originalSourceContentPins")&&!methodOriginalContentPins(tasks,store,o).toString().equals(p.getJSONArray("originalSourceContentPins").toString())))
                 throw new SecurityException("Original exact project competence capsule changed.");
             for(int j=0;j<support.length();j++)roots.add(support.getString(j));
         }

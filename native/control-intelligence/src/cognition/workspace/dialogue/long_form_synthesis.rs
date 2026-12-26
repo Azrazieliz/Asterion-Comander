@@ -4,6 +4,7 @@
 //! explanations, then renders a multi-paragraph document through acquired
 //! language structure. Generated explanations are not observations.
 use super::*;
+mod revision_intent;
 use semantic::Belief;
 use super::super::query::{self,Projection};
 const SCHEMA:&str="asterion.control.semantic-long-form-synthesis/1";
@@ -109,9 +110,12 @@ fn revision(s:&Interaction)->Option<Value>{
  None
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
- let revision_mode=if normalized(&s.text).starts_with("expand "){"expanded-source-coverage"}else{"refresh-source-evidence"};
- let (intent,original,objective,parent)=if let Some(report)=revision(s){(report["meaning"]["acquiredIntent"].clone(),report["originalSource"].clone(),report["originalObjective"].clone(),report["digest"].clone())}
+ if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
+ let acquired_revision=revision_intent::acquire(s,grant,cancel)?;
+ let revision_mode=if acquired_revision.as_ref().is_some_and(|(_,w)|w["operation"]=="expand")||normalized(&s.text).starts_with("expand "){"expanded-source-coverage"}else{"refresh-source-evidence"};
+ let (intent,original,objective,parent)=if let Some((report,witness))=acquired_revision{let mut intent=report["meaning"]["acquiredIntent"].clone();intent["originalContextualRevisionWitness"]=witness;(intent,report["originalSource"].clone(),report["originalObjective"].clone(),report["digest"].clone())}
+ else if !matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
+ else if let Some(report)=revision(s){(report["meaning"]["acquiredIntent"].clone(),report["originalSource"].clone(),report["originalObjective"].clone(),report["digest"].clone())}
  else{let Some(intent)=source_intent(s,grant,cancel)?else{return Ok(false);};(intent,json!(s.source),json!(s.text),Value::Null)};
  s.meaning=json!({"act":"semantic-long-form-synthesis","composition":SCHEMA,"topics":intent["topics"],"explicitTargets":intent["explicitTargets"],"acquiredIntent":intent,"originalSource":original,"originalObjective":objective,"revisesReportDigest":parent,"revisionMode":revision_mode,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceScopedSynthesis":true}]);s.pending=None;s.blocker=Value::Null;s.phase="interpret".into();s.language="en".into();experience(s,"language.source-long-form-intent",1,Some(true),Value::Null);Ok(true)
@@ -230,6 +234,10 @@ fn finish_report(s:&mut Interaction,c:&Cursor,grant:&Value,cancel:&AtomicBool)->
   }
   sections.push(json!({"kind":"established-source-findings","title":format!("What is established about {}",labels.join(" and ")),"paragraphs":parts,"sourceClauseCount":c.rendered.len(),"nativeRealization":realization}));
  }
+ if let Some(narrative)=event_reasoning::topic_narrative(s,&topics,grant,cancel)?{
+  plan["connectedSourceEventNarrative"]=narrative.clone();
+  sections.push(json!({"kind":"connected-source-event-narrative","title":"Recorded events and their relationships","paragraphs":narrative["paragraphs"],"actualSourceNarrative":narrative,"causalIdentificationEstablished":false}));
+ }
  let supported=c.targets.iter().filter(|r|r["actualProof"]["status"]=="supported").collect::<Vec<_>>();
  if !supported.is_empty(){let mut paragraphs=vec![];for row in supported{if let Ok(atom)=decode::<Atom>(&row["atom"],"supported synthesis inquiry"){paragraphs.push(format!("The current proof establishes {}. This follows under the original source conditions; it does not establish an unrelated causal effect.",render(s,&atom,grant,cancel)?));}}
   if !paragraphs.is_empty(){sections.push(json!({"kind":"supported-objective-consequences","title":"Consequences for the stated objective","paragraphs":paragraphs}));}
@@ -260,11 +268,11 @@ fn finish_report(s:&mut Interaction,c:&Cursor,grant:&Value,cancel:&AtomicBool)->
  if let Some(argument)=super::argument_discourse::compose_with_claims(s,&witness_ids,&c.rendered,grant,cancel)?{plan["compositionalArgumentProof"]=argument.clone();let paragraphs=argument["rhetoricalMoves"].as_array().into_iter().flatten().filter(|r|matches!(r["operator"].as_str(),Some("logical-entailment"|"conditional-entailment"|"explicit-contrast"|"distinct-proof-routes"))).filter_map(|r|r["text"].as_str()).map(str::to_owned).collect::<Vec<_>>();if !paragraphs.is_empty(){sections.push(json!({"kind":"compositional-source-argument","title":"How the evidence supports these conclusions","paragraphs":paragraphs,"argumentProof":argument["actualProofGraph"],"causalIdentificationEstablished":false}));}}
  let mut gaps=vec![];
  for row in &c.targets{if row["actualProof"]["status"]!="supported"{if let Ok(atom)=decode::<Atom>(&row["atom"],"unresolved synthesis inquiry"){gaps.push(format!("The current evidence does not establish {}. The distinction between missing evidence and explicit contrary evidence remains important.",render(s,&atom,grant,cancel)?));}}}
- if c.rendered.is_empty(){gaps.push("The retained source record does not yet contain independently supported propositions about the requested topic.".into());}
+ if c.rendered.is_empty()&&plan["connectedSourceEventNarrative"].is_null(){gaps.push("The retained source record does not yet contain independently supported propositions about the requested topic.".into());}
  if c.omitted>0{gaps.push(format!("The synthesis reached its current coverage bound, leaving {} lower-ranked candidate relationships outside this document.",c.omitted));}
  if !gaps.is_empty(){sections.push(json!({"kind":"uncertainty-and-next-inquiry","title":"Limits of the present evidence","paragraphs":gaps}));}
  let text=sections.iter().map(|r|format!("{}\n{}",r["title"].as_str().unwrap_or_default(),r["paragraphs"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n\n"))).collect::<Vec<_>>().join("\n\n");
- let mut roots=source_roots(&plan);roots.retain(|v|!v.starts_with("synthesis-hypothesis:")&&!v.starts_with("hypothetical-assumption:"));if let Some(source)=s.meaning["originalSource"].as_str(){roots.insert(source.to_owned());}
+ let mut roots=source_roots(&plan);roots.retain(|v|!v.starts_with("synthesis-hypothesis:")&&!v.starts_with("hypothetical-assumption:"));if let Some(source)=s.meaning["originalSource"].as_str(){roots.insert(source.to_owned());}roots.insert(s.source.clone());
  let report=seal(json!({"schema":SCHEMA,"originalSource":s.meaning["originalSource"],"originalObjective":s.meaning["originalObjective"],"revisionSource":s.source,"priorReportDigest":s.meaning["revisesReportDigest"],"meaning":s.meaning,"sourceRoots":roots,"knowledgeRevision":s.knowledge.revision,"sections":sections,"claimDependencies":c.rendered.iter().map(|r|json!({"atom":r["atom"],"status":if r["contraryEvidence"].as_array().is_some_and(|v|!v.is_empty()){"inconsistent"}else{"supported"}})).collect::<Vec<_>>(),"targetDependencies":c.targets.iter().map(|r|json!({"atom":r["atom"],"status":r["actualProof"]["status"]})).collect::<Vec<_>>(),"externalEffectsAuthorized":false,"worldFactsAsserted":false,"originalObjectiveModified":false}))?;
  if valid(&report){let mut rows=reports(s);rows.retain(|r|r["originalSource"]!=report["originalSource"]);rows.insert(0,report.clone());rows.truncate(MAX_REPORTS);write(s,&rows);}
  s.answers=json!({"status":"source-grounded-long-form-synthesis","originalObjective":s.meaning["originalObjective"],"argumentPlan":plan,"sections":sections,"reportDigest":report["digest"],"actualEvidenceClosureVerified":true,"allHypothesesMarkedConditional":true,"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"nativeGeneralLanguageQualified":false});

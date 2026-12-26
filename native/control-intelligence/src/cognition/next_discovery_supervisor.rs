@@ -242,9 +242,11 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     let current_revision=revision(q,&goal,&research,&work);
     let mut proposals=BTreeMap::new();
     obligations(&mut proposals,gb,rb,objective);
+    let mut current_original_graph=Value::Null;
     if q["sourceObservations"].as_array().is_some_and(|r|!r.is_empty()){
         let mut graph_query=q.clone();graph_query["goalDraft"]=goal.clone();
-        let graph=super::research_evidence_graph::study(&graph_query,c)?;
+        current_original_graph=super::research_evidence_graph::study(&graph_query,c)?;
+        let graph=&current_original_graph;
         let graph_body=&graph["body"];
         if graph_body["attributedDirectedRelations"].as_array().is_some_and(|r|!r.is_empty()){
             offer(&mut proposals,"review-unified-knowledge-revision","Derive and assess transferable abstractions from actual source relation pathways",
@@ -313,7 +315,8 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     let mut current_knowledge=Value::Null;
     if q["sourceObservations"].as_array().is_some_and(|r|!r.is_empty())&&(!q["priorKnowledgeRevision"].is_null()||!q["knowledgeRevision"].is_null()){
         let mut current=q.clone();current["goalDraft"]=goal.clone();
-        let k=super::knowledge_revision::revise(&current,c)?;
+        let k=if current_original_graph.is_object(){super::knowledge_revision::revise_from_current_graph(&current,&current_original_graph,c)?}
+            else{super::knowledge_revision::revise(&current,c)?};
         current_knowledge=k.clone();
         offer(&mut proposals,"review-unified-knowledge-revision","Reassess source-backed abstractions and dependent native skills from current original evidence",
             json!({"knowledgeRevisionDigest":k["digest"],"nativeContinuation":"cognition.integration.hybrid_workflow.revise_knowledge"}),
@@ -366,7 +369,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
         "rankedActions":actions,"candidateOriginalGoalStrategies":strategies,"recommendedNextDiscovery":next,"unchangedPreviouslyPresentedActionDigests":old_actions,"selectedSettledWorkPins":work.iter().map(|w|json!({"taskId":w["taskId"],"resultPin":w["resultPin"]})).collect::<Vec<_>>(),
         "producerCompletionClaimsUsedAsOutcomeEvidence":false,"actualObjectiveFulfillmentEstablished":false,
         "automaticExternalExecutionAuthorized":false,"externalEffectsAuthorized":false});
-    Ok(json!({"state":"review-next-discovery-proposals","body":body,"digest":sha(&body.to_string()),"goalDraft":goal,"researchAgenda":research,"knowledgeRevision":current_knowledge,"externalEffectsAuthorized":false}))
+    Ok(json!({"state":"review-next-discovery-proposals","body":body,"digest":sha(&body.to_string()),"goalDraft":goal,"researchAgenda":research, "knowledgeRevision":current_knowledge,"currentOriginalEvidenceGraph":current_original_graph,"externalEffectsAuthorized":false}))
 }
 /// Invoke only a reviewed, currently source-bound, pure local continuation.
 /// External reads are returned for their existing exact-URI review, and

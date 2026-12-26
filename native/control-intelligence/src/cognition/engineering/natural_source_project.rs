@@ -183,8 +183,10 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;let mut budget=Budget::new(q)?;budget.memory(q)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
  let (fs,unresolved,clauses,records,variants)=match parse(&objective){Ok(v)=>v,Err(original_error)=>{
    use control_language_structure::{embedded,embedded_boundary,embedded_semantic,objective as language};let m=embedded::model(memory)?;let sem=embedded_semantic::model(m,memory)?;let bd=embedded_boundary::model(memory)?;let contract=language::source_contract(m,Some(sem),Some(bd),&objective,memory,c)?;
+   if let Some(project)=super::whole_project_goal::direct_background_source_project(q,&objective,&contract,&mut budget,c)?{return Ok(project);}
    if let Some(project)=super::multi_resource_source_architecture::run(q,&objective,&contract,&mut budget,c)?{return Ok(project);}
    if let Some(project)=super::plain_goal_dataflow_source::run(q,&objective,&contract,&mut budget,c)?{return Ok(project);}
+   if let Some(project)=super::plain_state_android_source::run(q,&objective,&contract,c)?{return Ok(project);}
    if let Some(project)=super::plain_goal_state_architecture::run(q,&objective,&contract,&mut budget,c)?{return Ok(project);}
    if let Some(project)=super::plain_goal_lifecycle_source::run(q,&objective,&contract,&mut budget,c)?{return Ok(project);}return Err(original_error);
  }};let prose=objective.to_ascii_lowercase();

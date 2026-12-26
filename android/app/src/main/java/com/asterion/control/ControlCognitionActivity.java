@@ -1796,7 +1796,8 @@ public final class ControlCognitionActivity extends Activity {
         }
         ElysiumContextReflection.Proposal reflection=contextReflection;
         if(reflection!=null&&suggestion==null&&!prefs.getBoolean("quiet",false)&&reflection.current(state)){
-            LinearLayout shared=card("Something worth checking","Two independently sourced observations in the same context differ. They may describe a change rather than a contradiction.");
+            boolean relevant="review-goal-connected-source-observations".equals(reflection.result().optString("kind"));
+            LinearLayout shared=card(relevant?"A connection to your current objective":"Something worth checking",relevant?"Two independently sourced observations share an original reference that may help with your current goal. Their relationship is worth examining, not assumed true.":"Two independently sourced observations in the same context differ. They may describe a change rather than a contradiction.");
             gap(shared,12);shared.addView(button("Review observations",()->reviewReflection(reflection,prefs,true)));
             gap(shared,8);shared.addView(button("Dismiss",()->reviewReflection(reflection,prefs,false)));card(shared);
         }
@@ -3421,12 +3422,7 @@ StringBuilder digest=new StringBuilder(64);
                         perform(()->runtime.reviewCrossProjectLearningStudy(origin,alias,record,destination,conversation,goal,refs,fit,eval),scope->{
                             if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
                             track(new AlertDialog.Builder(this).setTitle("Run the destination competence study?")
-                                .setMessage("Origin: "+origin+" / "+alias+"
-Destination: "+destination+"
-
-"+goal+"
-
-Control will requalify the actual retained computation or source method using fresh destination originals and separately selected evidence. No origin edits, historical examples, external effects or automatic activation. A successfully requalified skill can be retained separately in destination Work.")
+                                .setMessage("Origin: "+origin+" / "+alias+"\nDestination: "+destination+"\n\n"+goal+"\n\nControl will requalify the actual retained computation or source method using fresh destination originals and separately selected evidence. No origin edits, historical examples, external effects or automatic activation. A successfully requalified skill can be retained separately in destination Work.")
                                 .setNegativeButton("Cancel",null).setPositiveButton("Run locally",(dd,j)->{
                                     if(owner.current(state)&&evidenceDialogs.containsValue(sheet))perform(()->new JSONObject().put("id",runtime.submitCrossProjectLearningStudy(scope)),r->toast("Destination requalification queued in Work."));
                                 }).create(),sheet);

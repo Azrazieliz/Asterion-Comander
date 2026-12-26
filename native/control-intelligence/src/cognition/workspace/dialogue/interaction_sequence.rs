@@ -6,6 +6,7 @@
 //! are deliberately not admitted through this ordinary conversation path.
 use super::*;
 mod response_plan;
+mod coordination;
 const SCHEMA:&str="asterion.control.conversational-sequence/1";
 #[derive(Clone,Serialize,Deserialize)]
 struct Span{start:usize,end:usize,text:String,#[serde(default)] independent_question_arm:bool}
@@ -99,7 +100,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){return Ok(false);}
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let (spans,boundary_evidence)=if let Some(spans)=segments(&s.text){(spans,json!({"explicitSourcePunctuationBoundary":true}))}else if let Some((spans,evidence))=interrogative_coordination(&s.text,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let (spans,boundary_evidence)=if let Some(spans)=segments(&s.text){(spans,json!({"explicitSourcePunctuationBoundary":true}))}else if let Some((spans,evidence))=interrogative_coordination(&s.text,memory,cancel){(spans,evidence)}else if matches!(s.language.as_str(),"en"|"auto") {if let Some((spans,evidence))=coordination::split(&s.text,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);}}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);};
  let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
  if held>=memory{return Ok(false);}
  let mut child_grant=grant.clone();child_grant["memoryBytes"]=json!(memory-held);

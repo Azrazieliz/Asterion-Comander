@@ -13,6 +13,8 @@ fn pin(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||matches!(
 fn valid(s:&str,n:usize)->bool{!s.is_empty()&&s.len()<=n&&!s.chars().any(char::is_control)}
 fn terms(s:&str)->BTreeSet<String>{s.split(|c:char|!c.is_alphanumeric()).filter(|w|w.chars().count()>2).map(str::to_lowercase).collect()}
 fn words(r:&Record)->BTreeSet<String>{let mut a=terms(&r.subject);a.extend(terms(&r.predicate));if let Some(v)=r.value.as_str(){if v.len()<500{a.extend(terms(v));}}a}
+fn significant_terms(s:&str)->BTreeSet<String>{let mut out=terms(s);for token in ["the","and","with","from","for","into","about","this","that","these","those","your","their","our","have","will","can","should","what","how","when","where","which","want","need","please","use","using","work","goal","original","project","source"]{out.remove(token);}out}
+fn useful_epistemic(r:&Record)->bool{matches!(r.epistemic.as_str(),"observation"|"fact"|"inference"|"observed"|"asserted")}
 fn check(c:&AtomicBool)->Result<(),String>{if c.load(Ordering::Acquire){Err("E_CANCELLED: current shared context reflection".into())}else{Ok(())}}
 fn scal(v:&Value)->bool{v.is_number()||v.is_boolean()||v.as_str().is_some_and(|s|s.len()<=200)}
 fn witness(r:&Record)->Value{json!({"id":r.id,"digest":r.digest,"project":r.project,"scope":r.scope,"sourceIds":r.source_ids,"recordIds":r.record_ids})}
@@ -51,6 +53,35 @@ pub(super) fn reflect(q:&Value,c:&AtomicBool)->Result<Value,String>{
    candidates.push((priority,score,recent,proposal));
   }}
  }
+ // The same reviewed source graph can also expose a useful relationship
+ // to an active original objective, rather than only disputes. Compare
+ // independently sourced records connected by an exact shared entity or
+ // directed source-value/reference edge. Lexical goal relevance is retrieval
+ // evidence only; it is not automatic proof of a new fact or causal relation.
+ let mut relevant_goals=goals.iter().collect::<Vec<_>>();relevant_goals.sort_by(|a,b|b.priority.cmp(&a.priority).then(a.id.cmp(&b.id)));relevant_goals.truncate(24);
+ for goal in relevant_goals{
+  check(c)?;let goal_terms=significant_terms(&goal.text);if goal_terms.is_empty(){continue;}
+  let mut scoped=records.iter().filter(|r|r.project==goal.project&&r.scope==goal.scope&&scal(&r.value)&&useful_epistemic(r)).filter_map(|r|{
+    let mut t=significant_terms(&r.subject);t.extend(significant_terms(&r.predicate));if let Some(v)=r.value.as_str(){t.extend(significant_terms(v));}
+    let overlap=t.intersection(&goal_terms).cloned().collect::<BTreeSet<_>>();(!overlap.is_empty()).then_some((r,overlap))
+  }).collect::<Vec<_>>();scoped.sort_by(|(a,x),(b,y)|y.len().cmp(&x.len()).then(b.observed_ms.cmp(&a.observed_ms)).then(a.id.cmp(&b.id)));scoped.truncate(64);
+  for (i,(a,left)) in scoped.iter().enumerate(){for (b,right) in scoped.iter().skip(i+1){
+   check(c)?;if a.predicate==b.predicate&&a.subject==b.subject{continue;}
+   let relation=if a.subject.eq_ignore_ascii_case(&b.subject){"same-original-subject-different-observed-predicates"}
+      else if a.value.as_str().is_some_and(|s|s.eq_ignore_ascii_case(&b.subject)){"first-observed-value-matches-second-original-subject"}
+      else if b.value.as_str().is_some_and(|s|s.eq_ignore_ascii_case(&a.subject)){"second-observed-value-matches-first-original-subject"}else{continue;};
+   if !support(a).is_disjoint(&support(b)){continue;}
+   let union=left.union(right).cloned().collect::<BTreeSet<_>>();if union.len()<2{continue;}
+   let pair=if a.digest<b.digest{format!("{}:{}",a.digest,b.digest)}else{format!("{}:{}",b.digest,a.digest)};
+   if dismissed.contains(pair.as_str()){continue;}
+   let mut proof=vec![witness(a),witness(b)];proof.sort_by(|a,b|a["id"].as_str().cmp(&b["id"].as_str()));
+   let proposal=json!({"kind":"review-goal-connected-source-observations","pairPin":pair,"project":goal.project,"scope":goal.scope,
+    "subject":a.subject,"predicate":a.predicate,"witnesses":proof,"linkedGoal":{"id":goal.id,"digest":goal.digest,"sharedTerms":union.len()},
+    "actualReferenceConnection":{"relation":relation,"firstSourceRecordId":a.id,"secondSourceRecordId":b.id,"firstOriginalGoalTerms":left,"secondOriginalGoalTerms":right,"sourceRelationDoesNotEstablishCausalityOrNewFact":true},
+    "question":"These independently sourced observations connect to your current objective. Would examining their relationship help clarify the next step?","reviewOnly":true,"contradictionEstablished":false,"actualTimeDifferenceMs":a.observed_ms.abs_diff(b.observed_ms)});
+   candidates.push((goal.priority,union.len()as u64*24+goal.priority.max(0).min(100)as u64,a.observed_ms.max(b.observed_ms),proposal));
+  }}
+ }
  candidates.sort_by(|a,b|b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)).then(a.3.to_string().cmp(&b.3.to_string())));
- Ok(json!({"schema":"asterion.control.shared-presence-reflection/1","state":if candidates.is_empty(){"no-grounded-reflection"}else{"review-proposed"},"proposal":candidates.first().map(|r|&r.3),"competingReflectionCount":candidates.len(),"originalScopePreserved":true,"externalEffectsAuthorized":false,"sourceFactsChanged":false,"externalModel":false}))
+ Ok(json!({"schema":"asterion.control.shared-presence-reflection/1","state":if candidates.is_empty(){"no-grounded-reflection"}else{"review-proposed"},"proposal":candidates.first().map(|r|&r.3),"competingReflectionCount":candidates.iter().filter_map(|r|r.3["pairPin"].as_str()).collect::<BTreeSet<_>>().len(),"originalScopePreserved":true,"externalEffectsAuthorized":false,"sourceFactsChanged":false,"externalModel":false}))
 }

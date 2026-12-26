@@ -212,10 +212,17 @@ fn dependency_revision(q:&Value,inventory:&BTreeMap<String,Value>,graph:&Value)-
       "unselectedSourceIsNotDisproved":true,"noAutomaticMemoryDeletionOrActivation":true,"previousAuthorityNotCarriedForward":true}))
 }
 pub(super) fn revise(q:&Value,c:&AtomicBool)->R<Value>{
+    stop(c)?;let graph=super::research_evidence_graph::study(q,c)?;
+    revise_from_current_graph(q,&graph,c)
+}
+/// Use only the exact graph the shared original evidence engine just
+/// produced in the same source scope. Internal callers can compare roles
+/// and revalidate several methods without decoding the same sources again.
+pub(super) fn revise_from_current_graph(q:&Value,graph:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let objective=st(q,"objective")?;
     let inventory=source_inventory(q)?;
-    let graph=super::research_evidence_graph::study(q,c)?;
-    let body=exact(&graph,"asterion.control.original-evidence-graph/1")?;
+    let body=exact(graph,"asterion.control.original-evidence-graph/1")?;
+    if body["originalObjective"]!=objective||body["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: original current evidence graph objective changed".into());}
     let es=edges(body)?;
     let fit:BTreeSet<_>=q["fitSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
     let eval:BTreeSet<_>=q["evaluationSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();

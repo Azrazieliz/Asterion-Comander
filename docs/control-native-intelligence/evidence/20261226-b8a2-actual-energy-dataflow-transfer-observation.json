@@ -1,0 +1,123 @@
+{
+  "schema": "asterion.control.actual-unfamiliar-original-goal-software-transfer/1",
+  "compiledControlSourceCommit": "b8a2eb819eb34309f4efca860c09808fb986b58a",
+  "actualHostKernelSha256": "a68bda7b65adcc71736da5101a068e7918012d5e06b4eb33eb25d29191419cbd",
+  "originalPlainNaturalLanguageObjective": "Create a Python command-line application that imports a CSV of municipal energy meter readings. Each reading contains a building name as text, consumption as a number, billing rate as a number, and an active flag as boolean. Keep only readings where active is true. Calculate cost as consumption times billing rate. Group readings by building name. Sum cost as total cost. Sort by total cost descending. Export JSON. Reject malformed input and report useful errors.",
+  "actualGeneratedProjectArtifactFile": "20261226-b8a2-actual-native-generated-energy-dataflow-project.json",
+  "actualGeneratedProjectArtifactSha256": "9d4c4682cb1fac7bfd2050d73784f0de8029dee563a8d630a0f498ccef90002a",
+  "actualRawOriginalResponseSha256": "0507a29b0f4ab7a10adf2480c63d85b11586fafe827db6b6b50b0f45477ed55f",
+  "actualRawHostExecutionSha256": "e339eeaf4f2532f6956e0c886dd87b08f15b72f11bf9b7b5ad94c210cd4548fa",
+  "actualGeneratedSourceFileCount": 10,
+  "distinctArchitectureFamilyFromPriorLifecycleScenario": true,
+  "generalDataflowFamilyManuallyImplementedBeforeCandidateGeneration": true,
+  "domainSpecificMunicipalEnergyGeneratorUsed": false,
+  "actualOriginalGoalSourceProduced": true,
+  "actualOriginalScenarioExecution": {
+    "schema": "asterion.control.independently-authored-single-original-goal-host-execution/1",
+    "originalObjective": "Create a Python command-line application that imports a CSV of municipal energy meter readings. Each reading contains a building name as text, consumption as a number, billing rate as a number, and an active flag as boolean. Keep only readings where active is true. Calculate cost as consumption times billing rate. Group readings by building name. Sum cost as total cost. Sort by total cost descending. Export JSON. Reject malformed input and report useful errors.",
+    "candidateDigest": "a23e2d2fa3dfb9288a8ad759bb2de25a54f0f348fe67e6b96dfbf9e888519663",
+    "actualGeneratedFilePins": {
+      "control_app/__init__.py": "5425d61b1ac2d44fd78466e060728d6906f8be883204e17a444d1e4a81e08305",
+      "control_app/schema.py": "9cf4430a29cc1994af54d72ff3ac13e0af436c7c3480f5abd3416822d7e97c3b",
+      "control_app/stages.py": "855752a17eb6eeb9653ca73633e1a2788b1e9de290e0f113b2934b018643f480",
+      "control_app/pipeline.py": "1f6e78be621df15029cbfec9ea9114ca6ff5a4ed3edcc52ef08b5d82f1e3311d",
+      "control_app/validation.py": "e3e46501ac3378936f72d57e0273c8ad25037275bc2c98eca051be07be9f7fc6",
+      "control_app/ingestion.py": "1ede33ac5318003a242a1b076ef2c6c0ac09dbbd991f27b4145f94b7d64f6e89",
+      "control_app/output.py": "b5f2d5230b479e4599345bfe64c53d63282106079e9e5101cf5d9bda15a1673f",
+      "control_app/__main__.py": "6578dd0c74a4a6b6e50dd8ebd3d25e73ac0a310a090bf7524fd10f7236a552a9",
+      "pyproject.toml": "d389b2390ce88fb5b4477306398abdbfc1525c9dbe34945a98b2dd541eb1b3d4",
+      "README.md": "313a7dcfb2aa2ff3873089fb018de5265b710ff8372ededbd338ccaf5675f38d"
+    },
+    "actualCandidateSourceBytesModified": false,
+    "actualPythonSourceCompiled": true,
+    "actualObservedWorkflow": [
+      {
+        "originalObjectiveBehavior": "filter active, compute cost, group and sum by building, sort descending and export JSON",
+        "originalCsvSha256": "8e89911010db273fa07f0763d664bc0538c8c2640e74ff7d06e4253b1c711740",
+        "actualExit": 0,
+        "actualResponse": {
+          "ok": true,
+          "records": 3,
+          "output": "isolated project result file (temporary original path omitted)",
+          "format": "json"
+        },
+        "actualOutput": [
+          {
+            "building_name": "Pool",
+            "total_cost": 36.0
+          },
+          {
+            "building_name": "Library",
+            "total_cost": 25.0
+          },
+          {
+            "building_name": "Clinic",
+            "total_cost": 14.0
+          }
+        ],
+        "independentExpectedOutput": [
+          {
+            "building_name": "Pool",
+            "total_cost": 36.0
+          },
+          {
+            "building_name": "Library",
+            "total_cost": 25.0
+          },
+          {
+            "building_name": "Clinic",
+            "total_cost": 14.0
+          }
+        ],
+        "matched": true
+      },
+      {
+        "originalObjectiveBehavior": "reject malformed typed input and do not write partial output",
+        "actualExit": 1,
+        "actualResponse": {
+          "ok": false,
+          "error": "original input row 2: consumption: could not convert string to float: 'invalid'"
+        },
+        "actualOutputExists": false,
+        "matched": true
+      }
+    ],
+    "allOriginalScenarioOutcomesMatched": true,
+    "generatedCandidateSelfReportedPassUsed": false,
+    "broadGeneralSoftwareDevelopmentQualified": false,
+    "androidDeviceQualified": false,
+    "publicationAuthorized": false
+  },
+  "unresolvedOriginalRequirements": [
+    {
+      "originalText": "Create a Python command-line application",
+      "span": [
+        0,
+        40
+      ]
+    },
+    {
+      "originalText": "Each reading contains a building name as text, consumption as a number",
+      "span": [
+        96,
+        166
+      ]
+    },
+    {
+      "originalText": "billing rate as a number, and an active flag as boolean",
+      "span": [
+        168,
+        223
+      ]
+    },
+    {
+      "originalText": "Reject malformed input and report useful errors",
+      "span": [
+        417,
+        464
+      ]
+    }
+  ],
+  "generalProgrammingIntelligenceQualified": false,
+  "androidDeviceQualified": false
+}

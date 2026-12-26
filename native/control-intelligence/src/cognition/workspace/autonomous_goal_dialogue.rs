@@ -15,7 +15,7 @@ pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
   .chain(s.discourse[KEY]["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str))
 }
 pub(super) fn clear(s:&mut Interaction){if let Some(d)=s.discourse.as_object_mut(){d.remove(KEY);}}
-fn actual_original_observations(s:&Interaction)->R<(Value,Value)>{
+pub(super) fn actual_original_observations(s:&Interaction)->R<(Value,Value)>{
  let (mut original,mut scopes)=s.evidence.goal_workflow_sources()?;
  // An earlier authorized connector read already admitted its exact payload
  // and scoped native observed facts. Reuse that original, not a generated
@@ -68,11 +68,12 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
  let has_skills=skills.as_object().is_some_and(|m|!m.is_empty());
  let has_methods=s.project_competence_catalog["methods"].as_object().is_some_and(|m|!m.is_empty());
  if !has_sources&&!has_skills&&!has_methods{return Ok(false);}
+ let profiles=goal_learning_profile::priors(s,objective,&observations,&skills);
  let mut q=json!({"objective":objective,"skills":skills,"catalog":s.integration_catalog,"sourceObservations":observations,"sourceScopes":scopes,
     "originalExplanatoryDocuments":documents,"grant":grant,"externalEffectsAuthorized":false});
  let discovery=match analysis{
-  Some(a)=>goal_workflow_adapter::discover_from_understood_objective(&q,a,c)?,
-  None=>goal_workflow_adapter::discover(&q,c,false)?
+  Some(a)=>goal_workflow_adapter::discover_from_understood_objective(&q,a,&profiles,c)?,
+  None=>goal_workflow_adapter::discover_with_source_profiles(&q,c,false,&profiles)?
  };
  let goal=&discovery["draft"];if !goal["body"].is_object(){return Ok(false);}
  let strong=source_relevant(goal);
@@ -91,8 +92,9 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
    let mut operands=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
    operands.insert(root.to_owned());
    s.meaning=json!({"act":"source-grounded-native-goal","composition":"ordinary-original-source-pure-goal/1","utteranceSource":s.source,"operandSources":operands});
+   let profile=goal_learning_profile::candidate(s,goal,objective,root,&observations)?;
    s.answers=json!({"status":"source-grounded-native-goal-running","selectedGoal":selected,"projectCompetenceBinding":binding,"actualGoalDraftDigest":goal["digest"],
-     "actualOriginalObjective":objective,"externalEffectsAuthorized":false});
+     "actualOriginalObjective":objective,"valueFreeGoalProfileCandidate":profile,"externalEffectsAuthorized":false});
    clear(s);s.pending=Some(start["checkpoint"].clone());s.phase="project-competence-workflow".into();s.blocker=Value::Null;return Ok(true);
   }
  }

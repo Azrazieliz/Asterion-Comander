@@ -1,0 +1,246 @@
+{
+  "schema": "asterion.control.actual-native-original-generated-project-artifact-observation/1",
+  "compiledControlSourceCommit": "b8a2eb819eb34309f4efca860c09808fb986b58a",
+  "frozenSourceCorrectionDiffSha256": "4ad1a9dea65c8153130903f4b296fa4514cc1497cf83d82f0e52ee12fe25da92",
+  "actualHostKernelSha256": "a68bda7b65adcc71736da5101a068e7918012d5e06b4eb33eb25d29191419cbd",
+  "originalObjective": "Create a Python command-line application that imports a CSV of municipal energy meter readings. Each reading contains a building name as text, consumption as a number, billing rate as a number, and an active flag as boolean. Keep only readings where active is true. Calculate cost as consumption times billing rate. Group readings by building name. Sum cost as total cost. Sort by total cost descending. Export JSON. Reject malformed input and report useful errors.",
+  "actualNativeRoute": "plain-original-goal-typed-dataflow-source-project",
+  "actualGeneratedSourceCandidateDigest": "a23e2d2fa3dfb9288a8ad759bb2de25a54f0f348fe67e6b96dfbf9e888519663",
+  "actualGeneratedFiles": [
+    {
+      "path": "control_app/__init__.py",
+      "sha256": "5425d61b1ac2d44fd78466e060728d6906f8be883204e17a444d1e4a81e08305",
+      "source": "\"\"\"Original-purpose ordinary dataflow source project.\"\"\"\n"
+    },
+    {
+      "path": "control_app/schema.py",
+      "sha256": "9cf4430a29cc1994af54d72ff3ac13e0af436c7c3480f5abd3416822d7e97c3b",
+      "source": "import json\nSPEC = json.loads(\"{\\\"initialSource\\\":\\\"input\\\",\\\"originalRequirements\\\":[{\\\"originalSpan\\\":[41,94],\\\"originalText\\\":\\\"that imports a CSV of municipal energy meter readings\\\",\\\"source\\\":\\\"actual original local input operation\\\"},{\\\"originalSpan\\\":[225,264],\\\"originalText\\\":\\\"Keep only readings where active is true\\\",\\\"source\\\":\\\"actual original typed dataflow stage\\\"},{\\\"originalSpan\\\":[266,314],\\\"originalText\\\":\\\"Calculate cost as consumption times billing rate\\\",\\\"source\\\":\\\"actual original typed dataflow stage\\\"},{\\\"originalSpan\\\":[316,347],\\\"originalText\\\":\\\"Group readings by building name\\\",\\\"source\\\":\\\"actual original typed dataflow stage\\\"},{\\\"originalSpan\\\":[349,371],\\\"originalText\\\":\\\"Sum cost as total cost\\\",\\\"source\\\":\\\"actual original aggregate behavior\\\"},{\\\"originalSpan\\\":[373,402],\\\"originalText\\\":\\\"Sort by total cost descending\\\",\\\"source\\\":\\\"actual original typed dataflow stage\\\"},{\\\"originalSpan\\\":[404,415],\\\"originalText\\\":\\\"Export JSON\\\",\\\"source\\\":\\\"actual original output format\\\"}],\\\"outputFormat\\\":\\\"json\\\",\\\"sources\\\":{\\\"input\\\":{\\\"fields\\\":{\\\"active\\\":\\\"boolean\\\",\\\"billing_rate\\\":\\\"number\\\",\\\"building_name\\\":\\\"string\\\",\\\"consumption\\\":\\\"number\\\"},\\\"format\\\":\\\"csv\\\",\\\"reviewedOriginalContract\\\":false}},\\\"stages\\\":[{\\\"derivedMechanism\\\":{\\\"comparator\\\":\\\"eq\\\",\\\"exclude\\\":false,\\\"field\\\":\\\"active\\\",\\\"operation\\\":\\\"filter\\\",\\\"originalValue\\\":true},\\\"exactOriginalClause\\\":\\\"Keep only readings where active is true\\\",\\\"originalSourceSpan\\\":[225,264],\\\"typedInput\\\":{\\\"active\\\":\\\"boolean\\\",\\\"billing_rate\\\":\\\"number\\\",\\\"building_name\\\":\\\"string\\\",\\\"consumption\\\":\\\"number\\\"},\\\"typedOutput\\\":{\\\"active\\\":\\\"boolean\\\",\\\"billing_rate\\\":\\\"number\\\",\\\"building_name\\\":\\\"string\\\",\\\"consumption\\\":\\\"number\\\"}},{\\\"derivedMechanism\\\":{\\\"left\\\":{\\\"sourceField\\\":\\\"consumption\\\"},\\\"operation\\\":\\\"derive\\\",\\\"operator\\\":\\\"*\\\",\\\"right\\\":{\\\"sourceField\\\":\\\"billing_rate\\\"},\\\"targetField\\\":\\\"cost\\\"},\\\"exactOriginalClause\\\":\\\"Calculate cost as consumption times billing rate\\\",\\\"originalSourceSpan\\\":[266,314],\\\"typedInput\\\":{\\\"active\\\":\\\"boolean\\\",\\\"billing_rate\\\":\\\"number\\\",\\\"building_name\\\":\\\"string\\\",\\\"consumption\\\":\\\"number\\\"},\\\"typedOutput\\\":{\\\"active\\\":\\\"boolean\\\",\\\"billing_rate\\\":\\\"number\\\",\\\"building_name\\\":\\\"string\\\",\\\"consumption\\\":\\\"number\\\",\\\"cost\\\":\\\"number\\\"}},{\\\"derivedMechanism\\\":{\\\"aggregates\\\":[{\\\"inputField\\\":\\\"cost\\\",\\\"operation\\\":\\\"sum\\\",\\\"sourceSpan\\\":[349,371],\\\"targetField\\\":\\\"total_cost\\\"}],\\\"keys\\\":[\\\"building_name\\\"],\\\"operation\\\":\\\"group-and-aggregate\\\"},\\\"exactOriginalClause\\\":\\\"Group readings by building name\\\",\\\"originalSourceSpan\\\":[316,347],\\\"typedInput\\\":{\\\"active\\\":\\\"boolean\\\",\\\"billing_rate\\\":\\\"number\\\",\\\"building_name\\\":\\\"string\\\",\\\"consumption\\\":\\\"number\\\",\\\"cost\\\":\\\"number\\\"},\\\"typedOutput\\\":{\\\"building_name\\\":\\\"string\\\",\\\"total_cost\\\":\\\"number\\\"}},{\\\"derivedMechanism\\\":{\\\"descending\\\":true,\\\"keys\\\":[\\\"total_cost\\\"],\\\"operation\\\":\\\"sort\\\",\\\"stable\\\":true},\\\"exactOriginalClause\\\":\\\"Sort by total cost descending\\\",\\\"originalSourceSpan\\\":[373,402],\\\"typedInput\\\":{\\\"building_name\\\":\\\"string\\\",\\\"total_cost\\\":\\\"number\\\"},\\\"typedOutput\\\":{\\\"building_name\\\":\\\"string\\\",\\\"total_cost\\\":\\\"number\\\"}}],\\\"unresolvedOriginalRequirements\\\":[{\\\"originalText\\\":\\\"Create a Python command-line application\\\",\\\"span\\\":[0,40]},{\\\"originalText\\\":\\\"Each reading contains a building name as text, consumption as a number\\\",\\\"span\\\":[96,166]},{\\\"originalText\\\":\\\"billing rate as a number, and an active flag as boolean\\\",\\\"span\\\":[168,223]},{\\\"originalText\\\":\\\"Reject malformed input and report useful errors\\\",\\\"span\\\":[417,464]}]}\")\n"
+    },
+    {
+      "path": "control_app/stages.py",
+      "sha256": "855752a17eb6eeb9653ca73633e1a2788b1e9de290e0f113b2934b018643f480",
+      "source": "from .validation import checked_number\n\ndef stage_1_filter(rows: list[dict] ) -> list[dict]:\n    result = []\n    for row in rows:\n        if (row[\"active\"] == True):\n            result.append(dict(row))\n    return result\n\ndef stage_2_derive(rows: list[dict] ) -> list[dict]:\n    result = []\n    for row in rows:\n        updated = dict(row)\n        if \"cost\" in updated:\n            raise ValueError('derived field already present in original row')\n        updated[\"cost\"] = checked_number(row[\"consumption\"] * row[\"billing_rate\"], \"number\")\n        result.append(updated)\n    return result\n\ndef stage_3_aggregate(rows: list[dict] ) -> list[dict]:\n    groups = {}\n    for row in rows:\n        key = (row[\"building_name\"],)\n        groups.setdefault(key, []).append(row)\n    result = []\n    for key, group in groups.items():\n        record = {}\n        record[\"building_name\"] = key[0]\n        record[\"total_cost\"] = checked_number(sum(row[\"cost\"] for row in group), \"number\")\n        result.append(record)\n    return result\n\ndef stage_4_order(rows: list[dict] ) -> list[dict]:\n    return [dict(row) for row in sorted(rows, key=lambda row: (row[\"total_cost\"],), reverse=True)]\n\n"
+    },
+    {
+      "path": "control_app/pipeline.py",
+      "sha256": "1f6e78be621df15029cbfec9ea9114ca6ff5a4ed3edcc52ef08b5d82f1e3311d",
+      "source": "from pathlib import Path\nfrom . import stages\nfrom .ingestion import read_source\nfrom .output import write_output\nfrom .validation import validate_rows\nfrom .schema import SPEC\n\ndef run(inputs: dict[str, str], output: str, overwrite: bool = False) -> dict:\n    expected = set(SPEC['sources'])\n    if set(inputs) != expected:\n        raise ValueError('exact original named data source paths required')\n    if any(Path(output).resolve() == Path(path).resolve() for path in inputs.values()):\n        raise ValueError('output must not overwrite an original input source')\n    acquired = {name: read_source(path, SPEC['sources'][name]) for name, path in inputs.items()}\n    rows = acquired[SPEC['initialSource']]\n    rows = stages.stage_1_filter(rows)\n    validate_rows(rows, SPEC['stages'][0]['typedOutput'])\n    rows = stages.stage_2_derive(rows)\n    validate_rows(rows, SPEC['stages'][1]['typedOutput'])\n    rows = stages.stage_3_aggregate(rows)\n    validate_rows(rows, SPEC['stages'][2]['typedOutput'])\n    rows = stages.stage_4_order(rows)\n    validate_rows(rows, SPEC['stages'][3]['typedOutput'])\n    write_output(output, rows, SPEC['outputFormat'], SPEC['stages'][-1]['typedOutput'], overwrite)\n    return {'records': len(rows), 'output': output, 'format': SPEC['outputFormat']}\n"
+    },
+    {
+      "path": "control_app/validation.py",
+      "sha256": "e3e46501ac3378936f72d57e0273c8ad25037275bc2c98eca051be07be9f7fc6",
+      "source": "import math\n\ndef checked_number(value, kind):\n    if kind == \"integer\":\n        if type(value) is not int or not -(2**63) <= value <= 2**63 - 1:\n            raise ValueError(\"signed original integer extent exceeded\")\n        return value\n    if type(value) not in (int, float) or not math.isfinite(value):\n        raise ValueError(\"finite original numeric value required\")\n    return value\n\ndef normalize(value, kind, textual=False):\n    if kind.startswith(\"nullable-\"):\n        if value is None or textual and value == \"\":\n            return None\n        kind = kind.removeprefix(\"nullable-\")\n    if kind == \"string\":\n        if not isinstance(value, str):\n            raise ValueError(\"original string field required\")\n        return value\n    if kind == \"boolean\":\n        if textual and isinstance(value, str):\n            if value.lower() in (\"true\", \"1\"):\n                return True\n            if value.lower() in (\"false\", \"0\"):\n                return False\n        if type(value) is not bool:\n            raise ValueError(\"original boolean field required\")\n        return value\n    if kind == \"integer\":\n        if textual and isinstance(value, str):\n            value = int(value)\n        return checked_number(value, \"integer\")\n    if kind == \"number\":\n        if textual and isinstance(value, str):\n            value = float(value)\n        return checked_number(value, \"number\")\n    raise ValueError(\"unsupported original data field type\")\n\ndef normalize_row(row, fields, textual=False):\n    if not isinstance(row, dict):\n        raise ValueError(\"source record must be a named object\")\n    result = dict(row)\n    for name, kind in fields.items():\n        if name not in row:\n            raise ValueError(\"required original field missing: \" + name)\n        try:\n            result[name] = normalize(row[name], kind, textual)\n        except (ValueError, TypeError, OverflowError) as error:\n            raise ValueError(name + \": \" + str(error)) from error\n    return result\n\ndef validate_rows(rows, fields):\n    if not isinstance(rows, list):\n        raise ValueError(\"original stage output must be a record collection\")\n    for number, row in enumerate(rows, start=1):\n        try:\n            normalize_row(row, fields)\n        except ValueError as error:\n            raise ValueError(f\"stage output row {number}: {error}\") from error\n"
+    },
+    {
+      "path": "control_app/ingestion.py",
+      "sha256": "1ede33ac5318003a242a1b076ef2c6c0ac09dbbd991f27b4145f94b7d64f6e89",
+      "source": "import csv\nimport json\nfrom .validation import normalize_row\n\ndef unique_pairs(pairs):\n    result = {}\n    for key, value in pairs:\n        if key in result:\n            raise ValueError(\"duplicate original JSON field: \" + key)\n        result[key] = value\n    return result\n\ndef read_source(path, contract):\n    fmt = contract[\"format\"]\n    fields = contract[\"fields\"]\n    result = []\n    with open(path, \"r\", encoding=\"utf-8-sig\", newline=\"\") as stream:\n        if fmt == \"json\":\n            rows = json.load(stream, object_pairs_hook=unique_pairs, parse_constant=lambda _: (_ for _ in ()).throw(ValueError(\"nonfinite original number\")))\n            if not isinstance(rows, list):\n                raise ValueError(\"original JSON input must be an array of records\")\n            for number, row in enumerate(rows, start=1):\n                try:\n                    result.append(normalize_row(row, fields))\n                except ValueError as error:\n                    raise ValueError(f\"original input row {number}: {error}\") from error\n        elif fmt in (\"csv\", \"tsv\"):\n            reader = csv.reader(stream, delimiter=\",\" if fmt == \"csv\" else \"\\t\", strict=True)\n            header = next(reader, None)\n            if not header or any(not h for h in header) or len(set(header)) != len(header):\n                raise ValueError(\"original tabular header missing or duplicated\")\n            if not set(fields).issubset(header):\n                raise ValueError(\"original typed source header missing required fields\")\n            for number, values in enumerate(reader, start=2):\n                if len(values) != len(header):\n                    raise ValueError(f\"source row {number} has unexpected column count\")\n                try:\n                    result.append(normalize_row(dict(zip(header, values)), fields, textual=True))\n                except ValueError as error:\n                    raise ValueError(f\"original input row {number}: {error}\") from error\n        else:\n            raise ValueError(\"unsupported original local input format\")\n    return result\n"
+    },
+    {
+      "path": "control_app/output.py",
+      "sha256": "b5f2d5230b479e4599345bfe64c53d63282106079e9e5101cf5d9bda15a1673f",
+      "source": "import csv\nimport json\nimport os\nimport tempfile\nfrom pathlib import Path\n\ndef write_output(path, rows, fmt, schema, overwrite=False):\n    target = Path(path)\n    if target.exists() and not overwrite:\n        raise ValueError(\"output exists; choose a different path or explicitly allow overwrite\")\n    if not target.parent.is_dir():\n        raise ValueError(\"output directory does not exist\")\n    temporary = None\n    try:\n        with tempfile.NamedTemporaryFile(mode=\"w\", encoding=\"utf-8\", newline=\"\", dir=target.parent, prefix=\".derived-\", delete=False) as stream:\n            temporary = Path(stream.name)\n            if fmt == \"json\":\n                json.dump(rows, stream, ensure_ascii=False, allow_nan=False, indent=2)\n                stream.write(\"\\n\")\n            elif fmt in (\"csv\", \"tsv\"):\n                fields = list(schema)\n                fields.extend(sorted(set().union(*(row.keys() for row in rows)) - set(fields)))\n                if not fields:\n                    raise ValueError(\"original output record schema is empty\")\n                for row in rows:\n                    if any(isinstance(v, (dict, list)) for v in row.values()):\n                        raise ValueError(\"structured output fields require JSON output\")\n                writer = csv.DictWriter(stream, fieldnames=fields, delimiter=\",\" if fmt == \"csv\" else \"\\t\", extrasaction=\"raise\")\n                writer.writeheader()\n                writer.writerows(rows)\n            else:\n                raise ValueError(\"unsupported original output format\")\n            stream.flush()\n            os.fsync(stream.fileno())\n        if overwrite:\n            os.replace(temporary, target)\n            temporary = None\n        else:\n            # Atomically publish without clobbering a file created concurrently.\n            os.link(temporary, target)\n            temporary.unlink()\n            temporary = None\n    finally:\n        if temporary is not None:\n            temporary.unlink(missing_ok=True)\n"
+    },
+    {
+      "path": "control_app/__main__.py",
+      "sha256": "6578dd0c74a4a6b6e50dd8ebd3d25e73ac0a310a090bf7524fd10f7236a552a9",
+      "source": "import argparse\nimport csv\nimport json\nfrom pathlib import Path\nfrom .pipeline import run\nfrom .schema import SPEC\n\ndef main():\n    parser = argparse.ArgumentParser(description=\"Run the original-purpose typed dataflow source project.\")\n    parser.add_argument(\"--source\", action=\"append\", required=True, metavar=\"NAME=PATH\",\n                        help=\"Named original input source: \" + \", \".join(sorted(SPEC[\"sources\"])))\n    parser.add_argument(\"--output\", required=True)\n    parser.add_argument(\"--overwrite\", action=\"store_true\", help=\"Explicitly replace an existing output file.\")\n    args = parser.parse_args()\n    try:\n        inputs = {}\n        for item in args.source:\n            name, marker, path = item.partition(\"=\")\n            if not marker or not name or not path or name in inputs:\n                raise ValueError(\"each named source must be supplied exactly once\")\n            inputs[name] = path\n        output_path = Path(args.output).resolve()\n        if any(output_path == Path(path).resolve() for path in inputs.values()):\n            raise ValueError(\"output must not overwrite an original input source\")\n        result = run(inputs, args.output, args.overwrite)\n        print(json.dumps({\"ok\": True, **result}, ensure_ascii=False))\n        return 0\n    except (ValueError, OSError, TypeError, OverflowError, csv.Error) as error:\n        print(json.dumps({\"ok\": False, \"error\": str(error)}, ensure_ascii=False))\n        return 1\n\nif __name__ == \"__main__\":\n    raise SystemExit(main())\n"
+    },
+    {
+      "path": "pyproject.toml",
+      "sha256": "d389b2390ce88fb5b4477306398abdbfc1525c9dbe34945a98b2dd541eb1b3d4",
+      "source": "[project]\nname=\"control-derived-dataflow\"\nversion=\"0.1.0\"\nrequires-python=\">=3.10\"\ndependencies=[]\n[project.scripts]\ncontrol-derived-dataflow=\"control_app.__main__:main\"\n"
+    },
+    {
+      "path": "README.md",
+      "sha256": "313a7dcfb2aa2ff3873089fb018de5265b710ff8372ededbd338ccaf5675f38d",
+      "source": "Ordinary source project from original source requirements. Run python -m control_app --source NAME=PATH --output PATH (repeat --source per actual named input). Existing output is not overwritten unless explicitly requested. Unresolved original requirements and every typed dataflow stage are retained in the source specification.\n\n{\n  \"initialSource\": \"input\",\n  \"originalRequirements\": [\n    {\n      \"originalSpan\": [\n        41,\n        94\n      ],\n      \"originalText\": \"that imports a CSV of municipal energy meter readings\",\n      \"source\": \"actual original local input operation\"\n    },\n    {\n      \"originalSpan\": [\n        225,\n        264\n      ],\n      \"originalText\": \"Keep only readings where active is true\",\n      \"source\": \"actual original typed dataflow stage\"\n    },\n    {\n      \"originalSpan\": [\n        266,\n        314\n      ],\n      \"originalText\": \"Calculate cost as consumption times billing rate\",\n      \"source\": \"actual original typed dataflow stage\"\n    },\n    {\n      \"originalSpan\": [\n        316,\n        347\n      ],\n      \"originalText\": \"Group readings by building name\",\n      \"source\": \"actual original typed dataflow stage\"\n    },\n    {\n      \"originalSpan\": [\n        349,\n        371\n      ],\n      \"originalText\": \"Sum cost as total cost\",\n      \"source\": \"actual original aggregate behavior\"\n    },\n    {\n      \"originalSpan\": [\n        373,\n        402\n      ],\n      \"originalText\": \"Sort by total cost descending\",\n      \"source\": \"actual original typed dataflow stage\"\n    },\n    {\n      \"originalSpan\": [\n        404,\n        415\n      ],\n      \"originalText\": \"Export JSON\",\n      \"source\": \"actual original output format\"\n    }\n  ],\n  \"outputFormat\": \"json\",\n  \"sources\": {\n    \"input\": {\n      \"fields\": {\n        \"active\": \"boolean\",\n        \"billing_rate\": \"number\",\n        \"building_name\": \"string\",\n        \"consumption\": \"number\"\n      },\n      \"format\": \"csv\",\n      \"reviewedOriginalContract\": false\n    }\n  },\n  \"stages\": [\n    {\n      \"derivedMechanism\": {\n        \"comparator\": \"eq\",\n        \"exclude\": false,\n        \"field\": \"active\",\n        \"operation\": \"filter\",\n        \"originalValue\": true\n      },\n      \"exactOriginalClause\": \"Keep only readings where active is true\",\n      \"originalSourceSpan\": [\n        225,\n        264\n      ],\n      \"typedInput\": {\n        \"active\": \"boolean\",\n        \"billing_rate\": \"number\",\n        \"building_name\": \"string\",\n        \"consumption\": \"number\"\n      },\n      \"typedOutput\": {\n        \"active\": \"boolean\",\n        \"billing_rate\": \"number\",\n        \"building_name\": \"string\",\n        \"consumption\": \"number\"\n      }\n    },\n    {\n      \"derivedMechanism\": {\n        \"left\": {\n          \"sourceField\": \"consumption\"\n        },\n        \"operation\": \"derive\",\n        \"operator\": \"*\",\n        \"right\": {\n          \"sourceField\": \"billing_rate\"\n        },\n        \"targetField\": \"cost\"\n      },\n      \"exactOriginalClause\": \"Calculate cost as consumption times billing rate\",\n      \"originalSourceSpan\": [\n        266,\n        314\n      ],\n      \"typedInput\": {\n        \"active\": \"boolean\",\n        \"billing_rate\": \"number\",\n        \"building_name\": \"string\",\n        \"consumption\": \"number\"\n      },\n      \"typedOutput\": {\n        \"active\": \"boolean\",\n        \"billing_rate\": \"number\",\n        \"building_name\": \"string\",\n        \"consumption\": \"number\",\n        \"cost\": \"number\"\n      }\n    },\n    {\n      \"derivedMechanism\": {\n        \"aggregates\": [\n          {\n            \"inputField\": \"cost\",\n            \"operation\": \"sum\",\n            \"sourceSpan\": [\n              349,\n              371\n            ],\n            \"targetField\": \"total_cost\"\n          }\n        ],\n        \"keys\": [\n          \"building_name\"\n        ],\n        \"operation\": \"group-and-aggregate\"\n      },\n      \"exactOriginalClause\": \"Group readings by building name\",\n      \"originalSourceSpan\": [\n        316,\n        347\n      ],\n      \"typedInput\": {\n        \"active\": \"boolean\",\n        \"billing_rate\": \"number\",\n        \"building_name\": \"string\",\n        \"consumption\": \"number\",\n        \"cost\": \"number\"\n      },\n      \"typedOutput\": {\n        \"building_name\": \"string\",\n        \"total_cost\": \"number\"\n      }\n    },\n    {\n      \"derivedMechanism\": {\n        \"descending\": true,\n        \"keys\": [\n          \"total_cost\"\n        ],\n        \"operation\": \"sort\",\n        \"stable\": true\n      },\n      \"exactOriginalClause\": \"Sort by total cost descending\",\n      \"originalSourceSpan\": [\n        373,\n        402\n      ],\n      \"typedInput\": {\n        \"building_name\": \"string\",\n        \"total_cost\": \"number\"\n      },\n      \"typedOutput\": {\n        \"building_name\": \"string\",\n        \"total_cost\": \"number\"\n      }\n    }\n  ],\n  \"unresolvedOriginalRequirements\": [\n    {\n      \"originalText\": \"Create a Python command-line application\",\n      \"span\": [\n        0,\n        40\n      ]\n    },\n    {\n      \"originalText\": \"Each reading contains a building name as text, consumption as a number\",\n      \"span\": [\n        96,\n        166\n      ]\n    },\n    {\n      \"originalText\": \"billing rate as a number, and an active flag as boolean\",\n      \"span\": [\n        168,\n        223\n      ]\n    },\n    {\n      \"originalText\": \"Reject malformed input and report useful errors\",\n      \"span\": [\n        417,\n        464\n      ]\n    }\n  ]\n}\n"
+    }
+  ],
+  "actualSourceArchitecture": {
+    "initialSource": "input",
+    "originalNamedSources": {
+      "input": {
+        "fields": {
+          "active": "boolean",
+          "billing_rate": "number",
+          "building_name": "string",
+          "consumption": "number"
+        },
+        "format": "csv",
+        "ordinarySourceDeclaration": [
+          {
+            "field": "active",
+            "type": "bool"
+          },
+          {
+            "field": "billing_rate",
+            "type": "float"
+          },
+          {
+            "field": "building_name",
+            "type": "str"
+          },
+          {
+            "field": "consumption",
+            "type": "float"
+          }
+        ],
+        "reviewedOriginalContract": false
+      }
+    },
+    "originalOutputFormat": "json",
+    "stages": [
+      {
+        "derivedMechanism": {
+          "comparator": "eq",
+          "exclude": false,
+          "field": "active",
+          "operation": "filter",
+          "originalValue": true
+        },
+        "exactOriginalClause": "Keep only readings where active is true",
+        "originalSourceSpan": [
+          225,
+          264
+        ],
+        "typedInput": {
+          "active": "boolean",
+          "billing_rate": "number",
+          "building_name": "string",
+          "consumption": "number"
+        },
+        "typedOutput": {
+          "active": "boolean",
+          "billing_rate": "number",
+          "building_name": "string",
+          "consumption": "number"
+        }
+      },
+      {
+        "derivedMechanism": {
+          "left": {
+            "sourceField": "consumption"
+          },
+          "operation": "derive",
+          "operator": "*",
+          "right": {
+            "sourceField": "billing_rate"
+          },
+          "targetField": "cost"
+        },
+        "exactOriginalClause": "Calculate cost as consumption times billing rate",
+        "originalSourceSpan": [
+          266,
+          314
+        ],
+        "typedInput": {
+          "active": "boolean",
+          "billing_rate": "number",
+          "building_name": "string",
+          "consumption": "number"
+        },
+        "typedOutput": {
+          "active": "boolean",
+          "billing_rate": "number",
+          "building_name": "string",
+          "consumption": "number",
+          "cost": "number"
+        }
+      },
+      {
+        "derivedMechanism": {
+          "aggregates": [
+            {
+              "inputField": "cost",
+              "operation": "sum",
+              "sourceSpan": [
+                349,
+                371
+              ],
+              "targetField": "total_cost"
+            }
+          ],
+          "keys": [
+            "building_name"
+          ],
+          "operation": "group-and-aggregate"
+        },
+        "exactOriginalClause": "Group readings by building name",
+        "originalSourceSpan": [
+          316,
+          347
+        ],
+        "typedInput": {
+          "active": "boolean",
+          "billing_rate": "number",
+          "building_name": "string",
+          "consumption": "number",
+          "cost": "number"
+        },
+        "typedOutput": {
+          "building_name": "string",
+          "total_cost": "number"
+        }
+      },
+      {
+        "derivedMechanism": {
+          "descending": true,
+          "keys": [
+            "total_cost"
+          ],
+          "operation": "sort",
+          "stable": true
+        },
+        "exactOriginalClause": "Sort by total cost descending",
+        "originalSourceSpan": [
+          373,
+          402
+        ],
+        "typedInput": {
+          "building_name": "string",
+          "total_cost": "number"
+        },
+        "typedOutput": {
+          "building_name": "string",
+          "total_cost": "number"
+        }
+      }
+    ]
+  },
+  "unresolvedOriginalRequirements": [
+    {
+      "originalText": "Create a Python command-line application",
+      "span": [
+        0,
+        40
+      ]
+    },
+    {
+      "originalText": "Each reading contains a building name as text, consumption as a number",
+      "span": [
+        96,
+        166
+      ]
+    },
+    {
+      "originalText": "billing rate as a number, and an active flag as boolean",
+      "span": [
+        168,
+        223
+      ]
+    },
+    {
+      "originalText": "Reject malformed input and report useful errors",
+      "span": [
+        417,
+        464
+      ]
+    }
+  ],
+  "actualGeneratedSourceManuallyModified": false,
+  "originalProjectRawResponseSha256": "0507a29b0f4ab7a10adf2480c63d85b11586fafe827db6b6b50b0f45477ed55f",
+  "worldEffectsAuthorized": false,
+  "generalSoftwareDevelopmentQualified": false
+}

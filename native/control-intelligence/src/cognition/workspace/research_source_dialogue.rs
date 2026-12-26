@@ -312,11 +312,16 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  let memory=grant["memoryBytes"].as_u64().unwrap_or(128<<20);
  let contract=objective_contract(&objective,&s.objective_analysis["sourceObligationContract"],memory,c)?;
  let mut fields=Vec::new();observed_fields(s,&facets(&objective,&contract),&mut fields,c)?;
- let Some((body,roots))=build(&objective,&json!(s.source),contract,&original,&scopes,&docs,&s.model,&s.integration_catalog,&s.project_competence_catalog,fields,memory,c)?else{return Ok(false);};
- let answer=render(&body,&roots);
+ let Some((mut body,mut roots))=build(&objective,&json!(s.source),contract,&original,&scopes,&docs,&s.model,&s.integration_catalog,&s.project_competence_catalog,fields,memory,c)?else{return Ok(false);};
+ let (relation_observations,relation_scopes)=autonomous_goal_dialogue::actual_original_observations(s)?;
+ let relation=project_relational_knowledge_dialogue::evaluate(s,&objective,&relation_observations,&relation_scopes,grant,c)?;
+ if relation.as_array().is_some_and(|a|!a.is_empty()){roots.extend(relation_scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));}
+ body["currentFreshRetainedRelationMethodAssessment"]=relation.clone();
+ let mut answer=render(&body,&roots);answer.push_str(&project_relational_knowledge_dialogue::summary(&relation));
  s.meaning=json!({"act":"source-grounded-research-synthesis","composition":"original-objective-multisource-synthesis/1","utteranceSource":s.source,"operandSources":roots});
- let method_dependencies=body["actualProjectMethodReadingPriorTransfer"].as_array().into_iter().flatten()
-    .flat_map(|r|r["retainedMethodPin"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let mut method_dependencies=body["actualProjectMethodReadingPriorTransfer"].as_array().into_iter().flatten()
+    .flat_map(|r|r["retainedMethodPin"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+ method_dependencies.extend(project_relational_knowledge_dialogue::dependencies(&relation));
  s.answers=json!({"status":"source-grounded-research-synthesis","synthesis":{"body":body,"digest":sha(&body.to_string())},
     "projectCompetenceBinding":{"sourceDependencies":method_dependencies,"historicalValuesReused":false},"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":answer}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;

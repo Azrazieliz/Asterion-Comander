@@ -83,6 +83,22 @@ final class ElysiumInitiative {
             for(int i=0;i<routes.length();i++){JSONObject nested=routes.optJSONObject(i)==null?null:routes.optJSONObject(i).optJSONObject("result");candidate|=nested!=null&&(nested.optJSONObject("actualSourceTransaction")!=null||nested.optJSONObject("isolatedSourceTransaction")!=null||nested.optJSONArray("generatedFiles")!=null&&nested.optJSONArray("generatedFiles").length()>0);}
             if(candidate){title="Original software project source is ready for independent verification";detail="The original objective has a source candidate, not an installed application. I can freeze and review its exact compiler and separately authored behavior evidence.";}
             else{title="I found unresolved parts of your original software objective";detail="The original requirements, source structure and missing mechanisms remain distinct. Review the unresolved requirements rather than treating an incomplete architecture as finished.";}
+        }else if(Boolean.TRUE.equals(result.opt("hostWholeGoalLearningStudySourcePartitionsRevalidated"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&result.optJSONArray("actualOriginalGoalReplanningHistory")!=null){
+            if("unified-goal-learning-study-qualified".equals(state)&&Boolean.TRUE.equals(result.opt("wholeGoalSourceDisjointAssessmentPassed"))&&Boolean.TRUE.equals(result.opt("actualOriginalGoalExecutionEstablished"))){
+                title="I learned a missing capability and solved the selected local goal";
+                detail="The actual original inputs ran after separate source-disjoint evaluation of the resulting workflow. Review the observed result and retain the reusable competence only if appropriate.";
+            }else{
+                title="I found a remaining gap while learning for your objective";
+                detail="The original goal, actual source acquisition, replanning history and independent assessment remain available. I cannot yet establish that the complete original goal was solved.";
+            }
+        }else if(Boolean.TRUE.equals(result.opt("hostCrossProjectOriginRevalidated"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&result.optJSONObject("crossProjectOriginLease")!=null){
+            if(ControlProjectCompetence.supportsRetention(result)){
+                title="A capability transferred to a different project on fresh evidence";
+                detail="I used a previous reviewed method with new original destination sources and separate evaluation. The new method is not automatically activated; review the destination evidence.";
+            }else{
+                title="The previous capability does not yet resolve the new project";
+                detail="I compared its original mechanism with fresh destination sources. Review the unresolved role correspondence or evaluation results before reusing the method.";
+            }
         }else if(ControlProjectCompetence.supportsRetention(result)&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
             title="A reusable project capability is ready to review";
             detail="The original source or independently assessed computation can be retained as a live project capability. Future invocations require new inputs or fresh original evidence, not copied prior results.";

@@ -32,7 +32,7 @@ final class ElysiumContextReflection {
    JSONObject records=snapshot.getJSONObject("records");JSONArray values=new JSONArray(),witnesses=result.getJSONArray("witnesses");
    for(int i=0;i<witnesses.length();i++){JSONObject w=witnesses.getJSONObject(i),r=records.getJSONObject(w.getString("id"));
     values.put(new JSONObject().put("sourceRecord",w).put("observedAtMs",r.getLong("created_ms")).put("subject",r.getString("subject")).put("predicate",r.getString("predicate")).put("epistemic",r.getString("epistemic")).put("observedValue",r.get("value")));}
-   return new JSONObject().put("question",result.getString("question")).put("records",values).put("linkedGoal",result.opt("linkedGoal")).put("contradictionEstablished",false).put("externalEffectsAuthorized",false);
+   return new JSONObject().put("kind",result.optString("kind")).put("question",result.getString("question")).put("actualReferenceConnection",result.opt("actualReferenceConnection")).put("records",values).put("linkedGoal",result.opt("linkedGoal")).put("contradictionEstablished",false).put("externalEffectsAuthorized",false);
   }
  }
  private ElysiumContextReflection(){}
@@ -65,8 +65,9 @@ final class ElysiumContextReflection {
     descriptors.put(new JSONObject().put("id",r.getString("id")).put("digest",digest(r)).put("project",r.getString("project")).put("scope",r.getString("scope")).put("subject",r.getString("subject")).put("predicate",r.getString("predicate")).put("epistemic",r.getString("epistemic")).put("observedMs",r.getLong("created_ms")).put("value",r.get("value")).put("sourceIds",new JSONArray(roots)).put("recordIds",new JSONArray(parents)));
    }
    JSONArray tasks=snapshot.optJSONArray("tasks");
-   for(int i=0;tasks!=null&&i<tasks.length()&&goals.length()<64;i++){JSONObject t=tasks.optJSONObject(i);if(!ElysiumInitiative.visible(t)||!Set.of("queued","running","paused","blocked").contains(t.optString("status")))continue;JSONObject r=t.optJSONObject("request");if(r==null)continue;String conversation=r.optString("conversation_id",r.optString("conversationId",""));String text=r.optString("text",r.optString("objective",""));if(conversation.isEmpty()||text.isBlank()||text.length()>4096)continue;
-    goals.put(new JSONObject().put("id",t.getString("id")).put("digest",digest(t)).put("project",ElysiumInitiative.project(t)).put("scope","conversation:"+conversation).put("priority",t.optLong("priority",0)).put("text",text));}
+   for(int i=0;tasks!=null&&i<tasks.length()&&goals.length()<64;i++){JSONObject t=tasks.optJSONObject(i);if(!ElysiumInitiative.visible(t)||!Set.of("queued","running","paused","blocked").contains(t.optString("status")))continue;JSONObject r=t.optJSONObject("request");if(r==null)continue;String conversation=r.optString("conversation_id",r.optString("conversationId",""));String text=r.optString("text",r.optString("objective",t.optString("objective","")));if(text.isBlank()||text.length()>4096)continue;
+    String project=ElysiumInitiative.project(t),scope=conversation.isEmpty()?"project:"+project:"conversation:"+conversation;
+    goals.put(new JSONObject().put("id",t.getString("id")).put("digest",digest(t)).put("project",project).put("scope",scope).put("priority",t.optLong("priority",0)).put("text",text));}
    if(descriptors.length()<2)return null;
    JSONObject v=adapter.reflect(new JSONObject().put("operation","cognition.presence.reflect").put("quiet",false).put("observedAtMs",snapshot.optLong("observed_at_ms",System.currentTimeMillis())).put("records",descriptors).put("goals",goals).put("reviewedPairPins",reviewed==null?new JSONArray():reviewed));
    if(v==null||!"asterion.control.shared-presence-reflection/1".equals(v.optString("schema"))||!Boolean.FALSE.equals(v.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(v.opt("sourceFactsChanged")))return null;

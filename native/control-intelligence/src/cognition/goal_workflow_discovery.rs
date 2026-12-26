@@ -117,7 +117,8 @@ fn ev_ref(e:&Evidence)->Value{json!({"sourceId":e.source,"sourceKind":e.kind,"so
     "sourceSha256":e.sha,"originalPointer":e.path,"observedValueSha256":sha(&e.value.to_string()),"exactSourceBytesVerified":true,"externalTruthEstablished":false})}
 #[derive(Clone,Default)]
 struct Plan{nodes:BTreeMap<usize,Value>,order:Vec<usize>,links:Vec<Value>,bindings:Vec<Value>,missing:Vec<Value>,decisions:Vec<Value>}
-struct Search<'a>{caps:&'a [Capability],ev:&'a [Evidence],inputs:&'a Value,q:&'a Value,budget:usize,c:&'a AtomicBool}
+struct Search<'a>{caps:&'a [Capability],ev:&'a [Evidence],inputs:&'a Value,q:&'a Value,budget:usize,c:&'a AtomicBool,
+    prior_links:BTreeSet<(String,String,String,String)>}
 impl<'a> Search<'a>{
     fn node_id(&self,ix:usize)->String{format!("discovered-{}",ix+1)}
     fn acquisition(&self,port:&Port)->Vec<Value>{
@@ -189,6 +190,8 @@ impl<'a> Search<'a>{
             for(j,producer)in self.caps.iter().enumerate(){if active.contains(&j){continue;}
                 for output in &producer.outputs{if named_role(&output.path,&port.path)&&compatible(&output.shape,&port.shape,0){candidates.push((j,output.clone()));}}
             }
+            let prior=&self.prior_links;
+            candidates.sort_by_key(|(j,o)|std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))));
             let mut options=Vec::new();
             for(j,output)in candidates{
                 if let Some(next)=self.resolve(j,p.clone(),&mut active.clone())?{
@@ -196,10 +199,13 @@ impl<'a> Search<'a>{
                     options.push((cost,j,output,next));
                 }
             }
-            options.sort_by_key(|x|x.0);
+            options.sort_by_key(|x|(x.0,std::cmp::Reverse(self.prior_links.contains(&(self.caps[x.1].digest.clone(),x.2.path.clone(),cap.digest.clone(),port.path.clone())))));
+            // A prior actually executed graph orders candidate search only;
+            // it cannot turn equally feasible current producers into a
+            // uniquely established semantic or authorization decision.
             let established=options.first().is_some_and(|best|options.get(1).is_none_or(|other|other.0!=best.0));
             if established{
-                let alternatives=options.iter().map(|(cost,j,o,_)|json!({"capabilityId":self.caps[*j].id,"outputPath":o.path,"remainingEvidenceGaps":cost.0,"additionalNodes":cost.1})).collect::<Vec<_>>();
+                let alternatives=options.iter().map(|(cost,j,o,_)|json!({"capabilityId":self.caps[*j].id,"outputPath":o.path,"remainingEvidenceGaps":cost.0,"additionalNodes":cost.1,"priorActualExecutionRoleSeen":self.prior_links.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))})).collect::<Vec<_>>();
                 let(_,j,output,mut next)=options.remove(0);
                 next.links.push(json!({"fromNode":self.node_id(j),"fromPath":output.path,"toNode":self.node_id(ix),"toPath":port.path}));
                 next.decisions.push(json!({"targetNode":self.node_id(ix),"inputPath":port.path,"selectedProducer":self.caps[j].id,
@@ -207,7 +213,7 @@ impl<'a> Search<'a>{
                     "alternatives":alternatives}));
                 p=next;
             }else{
-                let alternatives=options.iter().map(|(cost,j,o,_)|json!({"capabilityId":self.caps[*j].id,"outputPath":o.path,"remainingEvidenceGaps":cost.0,"additionalNodes":cost.1})).collect();
+                let alternatives=options.iter().map(|(cost,j,o,_)|json!({"capabilityId":self.caps[*j].id,"outputPath":o.path,"remainingEvidenceGaps":cost.0,"additionalNodes":cost.1,"priorActualExecutionRoleSeen":self.prior_links.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))})).collect();
                 p.missing.push(self.missing(ix,port,if options.is_empty(){"no established producer or original observation"}else{"multiple equally supported typed producer closures"},alternatives));
             }
         }
@@ -300,8 +306,21 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
             old["body"]["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: prior goal draft changed".into());}
     }
     let observed=evidence(q,c)?;let inputs=explicit_inputs(q,objective)?;
-    let targets=target_scores(objective,caps,&q["nativeObjectiveAnalysis"]);
-    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:4096,c};
+    let mut targets=target_scores(objective,caps,&q["nativeObjectiveAnalysis"]);
+    let mut prior_links=BTreeSet::new();let mut prior_targets=BTreeSet::new();let mut prior_digests=Vec::new();
+    for p in q["priorGoalExecutionProfiles"].as_array().into_iter().flatten().take(8){
+        let b=&p["body"];if p["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.actual-native-goal-execution-role-profile/1"||
+            b["actualExecutionEstablished"]!=true||b["historicalInputOrOutputValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
+        if let (Some(d),Some(role))=(b["selectedCapabilityDigest"].as_str(),b["selectedOutputRole"].as_str()){prior_targets.insert((d.to_owned(),role.to_owned()));}
+        for e in b["typedGoalDependencyRoles"].as_array().into_iter().flatten(){
+            if let (Some(a),Some(ap),Some(z),Some(zp))=(e["producerCapabilityDigest"].as_str(),e["producerOutputRole"].as_str(),e["consumerCapabilityDigest"].as_str(),e["consumerInputRole"].as_str()){
+                prior_links.insert((a.to_owned(),ap.to_owned(),z.to_owned(),zp.to_owned()));
+            }
+        }
+        prior_digests.push(p["digest"].clone());
+    }
+    targets.sort_by_key(|(score,i,p,_)|(std::cmp::Reverse(*score),std::cmp::Reverse(prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone())))));
+    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:4096,c,prior_links};
     let mut alternatives=Vec::new();
     for(score,ix,port,witness)in targets.iter().take(16){
         if let Some(plan)=search.resolve(*ix,Plan::default(),&mut BTreeSet::new())?{
@@ -310,9 +329,10 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     }
     // A lower semantic score must not silently win because it is easier to
     // execute. Resolve the intended output first, then compare real closure.
-    alternatives.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.4.missing.len().cmp(&b.4.missing.len())).then_with(||a.4.nodes.len().cmp(&b.4.nodes.len())));
+    alternatives.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.4.missing.len().cmp(&b.4.missing.len())).then_with(||a.4.nodes.len().cmp(&b.4.nodes.len()))
+        .then_with(||prior_targets.contains(&(caps[b.1].digest.clone(),b.2.path.clone())).cmp(&prior_targets.contains(&(caps[a.1].digest.clone(),a.2.path.clone())))));
     let choices:Vec<_>=alternatives.iter().map(|(s,i,p,w,plan)|json!({"capabilityId":caps[*i].id,"outputPath":p.path,"intentScore":s,
-        "selectionWitness":w,"missingEvidenceCount":plan.missing.len(),"nodeCount":plan.nodes.len()})).collect();
+        "selectionWitness":w,"missingEvidenceCount":plan.missing.len(),"nodeCount":plan.nodes.len(),"priorActualExecutionRoleSeen":prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))})).collect();
     let unique=alternatives.first().is_some_and(|a|alternatives.get(1).is_none_or(|b|(a.0,a.4.missing.len(),a.4.nodes.len())!=(b.0,b.4.missing.len(),b.4.nodes.len())));
     let mut target=Value::Null;let mut nodes=Vec::new();let mut links=Vec::new();let mut missing=Vec::new();let mut bindings=Vec::new();let mut decisions=Vec::new();let mut evaluation=Vec::new();
     let status=if unique{
@@ -343,7 +363,8 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         "selectedGoal":target,"alternativeGoals":choices,"nodes":nodes,"links":links,
         "inputBindings":bindings,"dependencySelectionWitnesses":decisions,"missingEvidence":missing,
         "missingCompetence":if status=="workflow-competence-unresolved"{json!({"desiredOutcome":objective,"reason":"no actual available skill establishes requested output role","requiresNewSourceDerivedCapability":true})}else{Value::Null},
-        "evaluationPlan":evaluation,"revision":revision,
+        "evaluationPlan":evaluation,"revision":revision,"actualPriorExecutionStructureTransfer":{"profileDigests":prior_digests,
+          "currentTypedRoleAndOriginalObjectiveStillRequired":true,"historicalValuesOrAuthorityTransferred":false,"ambiguityResolvedByPriorOnly":false},
         "sourceObligationContract":contract,"originalSourceTrace":trace,"independentOriginalObjectiveCoverageReview":review,
         "sharedObjectiveAnalysis":{"primaryClauses":q["nativeObjectiveAnalysis"]["primaryClauses"],"constraintClauses":q["nativeObjectiveAnalysis"]["constraintClauses"],"modelRevision":q["nativeObjectiveAnalysis"]["modelRevision"]},
         "userSuppliedGraph":false,"noValuesInvented":true,

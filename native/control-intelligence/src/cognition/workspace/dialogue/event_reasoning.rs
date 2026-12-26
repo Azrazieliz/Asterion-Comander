@@ -6,6 +6,7 @@ use super::*;
 use std::collections::VecDeque;
 mod event_graph;
 mod causal_counterfactual;
+mod topic_narrative;
 const SCHEMA:&str="asterion.control.source-event-reasoning/1";
 const FIELD:&str="sourceEventConversationFocus";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
@@ -327,3 +328,5 @@ pub(super) fn perspective_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBo
 }
 
 pub(super) fn contextual_counterfactual(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{causal_counterfactual::compare(s,grant,cancel)}
+
+pub(super) fn topic_narrative(s:&Interaction,topics:&BTreeSet<String>,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{topic_narrative::compose(s,topics,grant,cancel)}

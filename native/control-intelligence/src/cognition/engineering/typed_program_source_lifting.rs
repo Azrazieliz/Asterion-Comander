@@ -152,8 +152,8 @@ impl<'a> Emitter<'a>{
 fn original_parameter_order(p:&source_port_inventory::Port,keys:&BTreeSet<String>)->(Vec<String>,bool){let b=&p.actual_source_binding["originalEntryBinding"];let list=b["parameters"].as_array().or_else(||b["originalDeclaredValueSignature"]["parameters"].as_array());
  if let Some(list)=list{if let Some(order)=list.iter().map(|x|x.as_str().or_else(||x["name"].as_str()).map(str::to_owned)).collect::<Option<Vec<_>>>(){if order.iter().cloned().collect::<BTreeSet<_>>()==*keys&&order.len()==keys.len(){return (order,true);}}}(keys.iter().cloned().collect(),false)}
 fn module_name(p:&source_port_inventory::Port,i:usize)->String{let path=p.declaration.entry["path"].as_str().unwrap_or("source");let stem=path.rsplit('/').next().unwrap_or("source").split('.').next().unwrap_or("source");format!("source_{}_{}",safe_name(stem),i)}
-struct Lifted{module:String,name:String,text:String,interfaces:Value}
-fn lift_port(p:&source_port_inventory::Port,i:usize,python:bool)->Result<Lifted,String>{
+pub(super) struct Lifted{pub module:String,pub name:String,pub text:String,pub interfaces:Value}
+pub(super) fn lift_port(p:&source_port_inventory::Port,i:usize,python:bool)->Result<Lifted,String>{
  let input=&p.signature["inputProjection"]["shape"];let output=&p.signature["returnProjection"]["shape"];let solver=Solver::solve(&p.program,input,output)?;
  let Form::Record(fields,_)=solver.form(solver.input)else{return Err("E_TYPE: actual original named source interface required".into());};let keys=fields.keys().cloned().collect::<BTreeSet<_>>();let (order,original_order)=original_parameter_order(p,&keys);let inputs=order.iter().map(|k|(k.clone(),fields[k])).collect::<Vec<_>>();
  let module=module_name(p,i);let name=safe_name(&nonempty(&p.declaration.entry,"symbol")?);let functions=p.program["functions"].as_object().ok_or("E_SCOPE: original callable source graph")?;let mut names=BTreeMap::new();for(j,k)in functions.keys().enumerate(){names.insert(k.clone(),format!("{}_helper_{j}",module));}

@@ -135,7 +135,7 @@ fn term(s:&Interaction,words:&[&str],slot:usize,site:Mention)->Result<Value,Valu
 pub(super) fn open_frame_term(s:&Interaction,phrase:&str,slot:usize,ask:bool)->Result<Value,Value>{
     let lower=phrase.to_lowercase();let words=lower.split_whitespace().collect::<Vec<_>>();
     let site=Mention{alternative:0,clause:0};
-    if let [word]=words.as_slice(){if let Some(row)=role_discourse::resolve(s,word,slot,ask){return Ok(row["entity"].clone());}}
+    if let [word]=words.as_slice(){if let Some(row)=role_discourse::pronoun_resolution(s,word,slot,ask){return row.map(|r|r["entity"].clone());}}
     if let Some(result)=role_discourse::nominal_resolution(s,&lower,slot,ask){return result.map(|row|row["entity"].clone());}
     if matches!(words.as_slice(),["he"|"she"|"him"|"her"]){return pronoun(s,slot,site);}
     if ask{query_term(s,&words,slot,site)}else{term(s,&words,slot,site)}
