@@ -51,21 +51,21 @@ fn offer(s:&mut Interaction,mut record:Value,rows:Vec<Value>)->Result<bool,Strin
  reject(s,"cross-context-correction-selection",json!({"options":labels,"earlierFactsPreserved":true}));Ok(true)
 }
 fn read_marker(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
- let raw=s.text.trim();let Some(delimiter)=raw.find([',',':'])else{return Ok(None);};
- let prefix=raw[..delimiter].trim();let clause=raw[delimiter+1..].trim();
- if prefix.is_empty()||prefix.chars().count()>40||prefix.split_whitespace().count()>4||clause.is_empty()||clause.ends_with('?'){return Ok(None);}
+ let raw=s.text.trim();let Some(delimiter)=raw.find([',',':','、','：'])else{return Ok(None);};
+ let prefix=raw[..delimiter].trim();let delimiter_len=raw[delimiter..].chars().next().map(char::len_utf8).unwrap_or(1);let clause=raw[delimiter+delimiter_len..].trim();
+ if prefix.is_empty()||prefix.chars().count()>40||prefix.split_whitespace().count()>4||clause.is_empty()||clause.ends_with(['?','？']){return Ok(None);}
  let selection=automatic_language::candidates(s,grant)?;
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let min=control_language_structure::lexical_knowledge::minimum_verification_memory()?;if memory/4<min{return Ok(None);}
  let mut bank=control_language_structure::interlingual_bank::Bank::new(memory/2);
  let mut candidates=vec![];
- for language in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de")){
+ for language in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de"|"ja")){
   let senses=bank.english_senses(language,&prefix.to_lowercase(),None,cancel)?;
   let witnesses=senses.into_iter().filter(marker).collect::<Vec<_>>();if witnesses.is_empty(){continue;}
-  let reading=foreign_roles::read(s,clause,language,grant,cancel)?;
+  let reading=if language=="ja"{japanese_roles::read(s,clause,grant,cancel)?}else{foreign_roles::read(s,clause,language,grant,cancel)?};
   let Some(row)=reading else{continue;};if row["meaning"]["act"]!="assert"||row["sourceEvidence"]["completeSourceCoverage"]!=true{continue;}
   let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or_default();
   let Some(language_evidence)=automatic_language::lexical_witness(&selection,language,lemma,"VERB",grant,cancel)?else{continue;};
-  let start=s.text.find(raw).unwrap_or(0)+raw[delimiter+1..].find(clause).unwrap_or(0)+delimiter+1;
+  let start=s.text.find(raw).unwrap_or(0)+raw[delimiter+delimiter_len..].find(clause).unwrap_or(0)+delimiter+delimiter_len;
   candidates.push(json!({"schema":SCHEMA,"originalSource":s.source,"originalText":s.text,"language":language,"foreignMeaning":row["meaning"],"markerEvidence":{"originalMarkerText":prefix,"originalSourceLexicalSenses":witnesses,"delimitedRepairMarker":true,"languageEvidence":language_evidence,"sourceSenseIsNotRoleEquivalence":true},"clauseSpan":[start,start+clause.len()]}));
  }
  if candidates.len()==1{Ok(candidates.pop())}else{Ok(None)}

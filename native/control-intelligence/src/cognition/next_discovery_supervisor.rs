@@ -243,6 +243,13 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
         }
     }
     if gb["status"]=="review-source-derived-workflow"{
+        if gb["nodes"].as_array().is_some_and(|n|n.len()>=2){
+            offer(&mut proposals,"acquire-portable-composite-goal-skill","Learn a reusable composition of the independently derived goal graph",
+                json!({"goalDraftDigest":goal["digest"],"nativeContinuation":"cognition.integration.hybrid_workflow.acquire_composite_skill",
+                    "originalValuesEmbeddedInSkill":false,"freshIndependentAssessmentRequired":true}),
+                objective,gb["nodes"].as_array().unwrap().len(),83,5,true);
+        }
+
         offer(&mut proposals,"review-complete-typed-workflow","Compile the currently complete typed source-derived workflow for exact review",
             json!({"goalDraftDigest":goal["digest"],"nativeContinuation":"cognition.integration.hybrid_workflow.compile_reviewed_goal",
                 "actualExecutionEstablished":false}),objective,gb["nodes"].as_array().map(Vec::len).unwrap_or(1),83,10,true);
@@ -302,6 +309,11 @@ pub(super) fn advance(q:&Value,c:&AtomicBool)->R<Value>{
     let scope=&action["exactScope"];
     let result=match action["kind"].as_str(){
         Some("review-complete-typed-workflow")=>goal_workflow_adapter::compile_reviewed_goal(q,goal,c)?,
+        Some("acquire-portable-composite-goal-skill")=>{
+            let mut acquisition=q.clone();acquisition["goalDraft"]=goal.clone();acquisition["reviewedGoalDraftDigest"]=goal["digest"].clone();
+            super::goal_composite_skill::acquire(&acquisition,c)?
+        },
+
         Some("review-native-original-project-construction")=>{
             let mut request=scope["sourceConstructionRequest"].clone();
             if scope["constructionRequestDigest"]!=sha(&request.to_string())||request["externalEffectsAuthorized"]!=false||request["publicationAuthorized"]!=false{

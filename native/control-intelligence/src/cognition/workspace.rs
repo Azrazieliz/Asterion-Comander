@@ -49,6 +49,7 @@ mod research_explanatory_dialogue;
 mod operational_self_dialogue;
 mod visual_page_translation;
 mod visual_augmentation;
+mod semantic_publication;
 mod research_compare;
 mod original_construction;
 mod paraphrase_feedback;
@@ -970,11 +971,13 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_choose(s)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::foreign_reference_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::role_equivalence_teach(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::interlingual_class_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::contrastive_pending(s)&&dialogue::interpret(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::japanese_case_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::cross_context_correction_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::conversation_graph_foreign_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::scoped_query_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::scenario_first(s,grant,cancel)?{return Ok(());}
@@ -2108,9 +2111,12 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let hypothesis_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::general_hypothesis_observe(&mut s,hypothesis_budget,cancel);
     let portfolio_budget=limit.saturating_sub(s.total_work-before).min(32768);dialogue::portfolio_observe(&mut s,&grant,portfolio_budget,cancel);
     dialogue::conversation_graph_observe(&mut s);
+    let argument_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::argument_discourse_observe(&mut s,&grant,argument_budget,cancel);
     dialogue::conversational_gap(&mut s);
     let visual_budget=limit.saturating_sub(s.total_work-before).min(4096);visual_augmentation::observe(&mut s,visual_budget,cancel);
+    let publication_budget=limit.saturating_sub(s.total_work-before).min(32768);semantic_publication::observe(&mut s,&grant,publication_budget,cancel);
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+    if s.meaning["explain"]==true||s.meaning["purposeExplanation"].is_object()||s.meaning["conversationIntent"]["explanatoryPurpose"]==true||s.answers["status"]=="causal-model-evaluated"{if let Some(text)=s.answers["argumentDiscourse"]["text"].as_str().filter(|v|!v.is_empty()){answer=text.to_owned();}}
     if s.phase=="done"{
         if let Some(summary)=s.answers["purposeExplanation"]["summary"].as_str(){
             let note=if s.answers["purposeExplanation"]["allWitnessesSelected"]==false{" The following proof shows a bounded selection of the available witnesses."}else{""};

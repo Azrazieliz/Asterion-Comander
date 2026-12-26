@@ -11,12 +11,12 @@ final class AssistantArtifactExport {
         final AssistantArtifact artifact;
         private final AssistantConversation owner;
         private final AssistantConversation.Message source;
-        private final String sourceText,sourceVisualReceipt;
+        private final String sourceText,sourceVisualReceipt,sourcePublicationReceipt;
         Attempt(int requestCode,AssistantConversation owner,AssistantConversation.Message source,AssistantArtifact artifact){
-            this.requestCode=requestCode;this.owner=owner;this.source=source;this.artifact=artifact;this.sourceText=source.text;this.sourceVisualReceipt=source.nativeVisual==null?"":source.nativeVisual.toString();
+            this.requestCode=requestCode;this.owner=owner;this.source=source;this.artifact=artifact;this.sourceText=source.text;this.sourceVisualReceipt=source.nativeVisual==null?"":source.nativeVisual.toString();this.sourcePublicationReceipt=source.nativePublication==null?"":source.nativePublication.toString();
         }
         boolean belongsTo(AssistantConversation visible){
-            return owner==visible&&visible.messages.contains(source)&&"completed".equals(source.state)&&sourceText.equals(source.text)&&sourceVisualReceipt.equals(source.nativeVisual==null?"":source.nativeVisual.toString());
+            return owner==visible&&visible.messages.contains(source)&&"completed".equals(source.state)&&sourceText.equals(source.text)&&sourceVisualReceipt.equals(source.nativeVisual==null?"":source.nativeVisual.toString())&&sourcePublicationReceipt.equals(source.nativePublication==null?"":source.nativePublication.toString());
         }
     }
     private Attempt active;

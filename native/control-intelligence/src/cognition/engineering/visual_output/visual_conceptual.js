@@ -273,6 +273,13 @@ const CVConceptual=(()=>{
    sourceReferenceRoots:m.referenceRoots,sourceReferenceOpenQuestions:m.sourceReferenceOpenQuestions,conditionalSourceLayoutTransfers:m.conditionalSourceLayoutTransfers,authorPreferenceEvidence:m.authorEvidence,appliedAuthorPreferenceDefaults:m.appliedAuthorOrders,learnedVisualOperatorEvidence:learnedVocabulary?{modelDigest:learnedVocabulary.digest,sourceFilesObservedThisOpen,sourceReferencePins:learnedVocabulary.samples.map(a=>a.originalPngSha256),operatorSynthesizedConceptCount:learnedCount,originalFilesReopenedDuringRevision:false,sourceObservationAuthorshipReestablished:sourceFilesObservedThisOpen}:null,objectiveInterpretationEstablished:true,
    passMeasuredConstraints:(!requiresLearned||learnedCount>0)&&scene.report.passMeasuredConstraints&&!clipped&&!overlap&&decoration.relationProof.every(v=>v.established)&&decoration.labelPlacementProof.every(v=>!v.clipped&&!v.subjectOrLabelIntersections)&&(!decoration.reservedRegionEvidence||decoration.reservedRegionEvidence.established),
    originalSymbolicGeometryInvented:true,figurativeIdentityEstablished:false,sourceWorldTruthEstablished:false,professionalQualityEstablished:false,externalModelUsed:false,externalEffectsAuthorized:false,editablePrograms:true};
+  // Independently measure actual painted output; only single-view artwork may
+  // reframe because projected atlas views share a fixed visual registration.
+  if(typeof CVCompositionCritique!=='undefined'){
+   try{const critique=await CVCompositionCritique.refine(scene.svg,m,{allow:!viewModel&&!viewSemantics&&report.passMeasuredConstraints});
+    report.independentPaintedComposition=critique.report;if(critique.svg!==scene.svg){scene.svg.replaceWith(critique.svg);scene.svg=critique.svg;}
+   }catch(e){report.independentPaintedComposition={state:'raster-critique-unavailable',reason:String(e.message||e),professionalQualityEstablished:false};}
+  }
   return{svg:scene.svg,model:m,report};
  }
  async function compose(input,stage,options={}){const prepared=await prepare(input,options);return renderPrepared(prepared,stage,options);}

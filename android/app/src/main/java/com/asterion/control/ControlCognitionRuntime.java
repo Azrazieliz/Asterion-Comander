@@ -1255,6 +1255,15 @@ public final class ControlCognitionRuntime {
         return ControlGoalWorkflowSynthesis.nextDiscovery(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,selectedWork,
             goalDraft,researchAgenda,priorDiscovery,reviewedDiscovery,selectedActionDigest,continuationInputs,this::cognitiveQuantum);
     }
+    JSONObject reviewTypedPartnerOutcome(String project,String conversation,String pkg,String requestId)throws Exception{
+        return ControlTypedToolEvidence.review(app,project,conversation,pkg,requestId,this::cognitiveQuantum);
+    }
+    JSONObject selectTypedPartnerOutcome(String project,String conversation,JSONObject selection)throws Exception{
+        return ControlTypedToolEvidence.select(app,project,conversation,selection,this::cognitiveQuantum);
+    }
+    JSONObject prepareTypedPartnerFollowUp(String project,String conversation,JSONObject selection)throws Exception{
+        return ControlTypedToolEvidence.followUp(app,project,conversation,selection,this::cognitiveQuantum);
+    }
     JSONObject discoverGoalWorkflow(String project,String conversation,String objective,JSONArray selectedSources,JSONObject priorDraft,String reviewedDraftDigest,boolean originalConstraintsReviewed)throws Exception{
         return ControlGoalWorkflowSynthesis.discover(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,priorDraft,reviewedDraftDigest,originalConstraintsReviewed,this::cognitiveQuantum);
     }
@@ -1277,6 +1286,7 @@ public final class ControlCognitionRuntime {
     JSONArray sourceSystemInventionChoices(String project)throws Exception{return ControlSourceSystemInvention.choices(cognition,project);}
     JSONObject reviewSourceSystemInvention(String project,String objective,JSONArray selected,JSONObject independent)throws Exception{return ControlSourceSystemInvention.review(cognition,project,objective,selected,independent);}
     JSONObject reviewSourceSystemInventionWithEffects(String project,String objective,JSONArray selected,JSONObject independent,JSONObject service,JSONObject workflow)throws Exception{return ControlSourceSystemInvention.reviewWithEffects(cognition,project,objective,selected,independent,service,workflow);}
+    JSONObject reviewSourceSystemInventionWithAlgorithms(String project,String objective,JSONArray selected,JSONObject independent,JSONObject service,JSONObject effects,JSONArray algorithms,JSONObject stateWorkflow)throws Exception{return ControlSourceSystemInvention.reviewWithAlgorithms(cognition,project,objective,selected,independent,service,effects,algorithms,stateWorkflow);}
     String submitSourceSystemInvention(JSONObject scope)throws Exception{JSONObject r=ControlSourceSystemInvention.admit(cognition,scope);return submit(new JSONObject().put("objective",scope.getString("objective")).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.SOURCE_SYSTEM_INVENTION);}
     JSONObject reviewDocumentedCandidateArtifact(String id,String digest)throws Exception{return ControlRepositoryAcquisition.reviewedDocumentedCandidateArtifact(tasks,cognition,id,digest);}
     JSONArray differentialRepositoryChoices(String project)throws Exception{return ControlRepositoryDifferentialStudy.choices(cognition,project);}
@@ -2321,6 +2331,33 @@ public final class ControlCognitionRuntime {
     // action resolver, looking up personal memory or retaining the prompt.
     JSONObject answerTextJob(JSONObject original,java.util.function.BooleanSupplier cancelled)throws Exception{
         return transientInteraction(original,null,cancelled,this::cognitiveQuantum);
+    }
+    /** A volatile dialogue grounded in the explicitly frozen visual lease.
+     * Only the lease-produced source receipts and prior turn identities can
+     * enter the shared cognition engine; no other conversation or action grant. */
+    JSONObject answerElysiumVisualJob(JSONObject original,JSONObject context,java.util.Set<String> priorTurns,java.util.function.BooleanSupplier cancelled)throws Exception{
+        if(original==null||priorTurns==null||cancelled==null||!"cognition.interact".equals(original.opt("operation"))||!"Control".equals(original.opt("project"))||!original.optString("conversation_id").matches("elysium-screen:[0-9a-f-]{36}"))throw new SecurityException("elysium_visual_dialogue_scope");
+        JSONArray sources=original.getJSONArray("reviewedSources");java.util.HashSet<String> roots=new java.util.HashSet<>();boolean image=false;
+        for(int i=0;i<sources.length();i++){
+            JSONObject source=sources.getJSONObject(i);String root=source.getString("sourceRoot"),revision=source.getString("sourceRevision"),kind=source.getString("kind");
+            boolean raster="local-image-measurement".equals(kind)&&root.equals("reviewed-image:"+revision),pair="local-preview-temporal-measurement".equals(kind)&&root.equals("reviewed-preview:"+revision);
+            if((!raster&&!pair)||!revision.matches("[0-9a-f]{64}")||!roots.add(root)||!NexusLibraryProtocol.hash(source.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(source.opt("sourceSha256")))throw new SecurityException("elysium_visual_original_source_changed");
+            if(raster){if(image)throw new SecurityException("elysium_visual_mixed_capture_scope");image=true;}
+        }
+        if(!image||!validElysiumVisualContext(context,roots,priorTurns))throw new SecurityException("elysium_visual_context_changed");
+        if(cancelled.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
+        JSONObject result=transientInteraction(original,context,cancelled,this::cognitiveQuantum);
+        if(cancelled.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
+        java.util.HashSet<String> currentTurns=new java.util.HashSet<>(priorTurns);currentTurns.add(ControlNativeCognition.transientSourceIdentity(original));
+        if(!validElysiumVisualContext(result.optJSONObject("context"),roots,currentTurns))throw new SecurityException("elysium_visual_return_source_changed");
+        return result;
+    }
+    private static boolean validElysiumVisualContext(JSONObject context,java.util.Set<String> roots,java.util.Set<String> turns){
+        if(context==null)return true;
+        for(String k:new String[]{"reviewedCanonicalRecord","reviewedProjectClaimPins","projectKnowledgePins","reviewedNativeModelTaskId","screenLanguagePin","model","reviewedSourcePins"})if(context.has(k))return false;
+        JSONArray deps=context.optJSONArray("sourceDependencies");if(deps==null)return false;
+        for(int i=0;i<deps.length();i++){Object value=deps.opt(i);if(!(value instanceof String id)||id.startsWith("reviewed-")&&!roots.contains(id)||id.startsWith("transient:")&&!turns.contains(id))return false;}
+        return context.optJSONObject("knowledge")!=null&&context.optJSONObject("selfModel")!=null;
     }
     /** Continuation of one explicitly selected accessible screen sample.
      * Never enter the saved conversation or host action resolver. */

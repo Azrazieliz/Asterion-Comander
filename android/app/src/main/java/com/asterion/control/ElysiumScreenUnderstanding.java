@@ -10,6 +10,9 @@ import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.UUID;
+import java.util.LinkedHashMap;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.function.BooleanSupplier;
 
 /** One explicitly frozen, consent-bound screen preview. Elysium uses Control's
@@ -18,7 +21,7 @@ import java.util.function.BooleanSupplier;
  * The raster and derived source are destroyed when the overlay dialog retires. */
 final class ElysiumScreenUnderstanding {
     private ElysiumScreenUnderstanding(){}
-    interface Engine {JSONObject ask(JSONObject request,BooleanSupplier cancelled)throws Exception;}
+    interface Engine {JSONObject ask(JSONObject request,JSONObject context,Set<String> priorTurns,BooleanSupplier cancelled)throws Exception;}
     static final class Lease implements AutoCloseable {
         private final Context app;
         private final long captureSession,generation,frozenElapsed;
@@ -27,7 +30,9 @@ final class ElysiumScreenUnderstanding {
         private final String frameIdentity;
         private byte[] encoded;
         private volatile boolean closed;
-        private JSONObject reviewed;
+        private JSONObject reviewed,discourse;
+        private final LinkedHashMap<String,JSONObject> temporalSources=new LinkedHashMap<>();
+        private final HashSet<String> utteranceSources=new HashSet<>(),acquiredAnalyses=new HashSet<>();
         private Lease(Context app,CaptureService.Frame frame,ControlScreenContext.Session capture,long captureSession){
             this.app=app.getApplicationContext();this.capture=capture;this.captureSession=captureSession;generation=frame.generation;frozenElapsed=frame.capturedElapsedMs;
             originalWidth=frame.nativeWidth;originalHeight=frame.nativeHeight;expectedWidth=frame.width;expectedHeight=frame.height;
@@ -39,7 +44,7 @@ final class ElysiumScreenUnderstanding {
             return frame!=null&&frame.generation==generation&&CaptureService.observationSession(frame)==capture&&!closed;
         }
         @Override public synchronized void close(){
-            closed=true;if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}reviewed=null;
+            closed=true;if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}reviewed=null;discourse=null;temporalSources.clear();utteranceSources.clear();acquiredAnalyses.clear();
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
             if(cancelled.getAsBoolean()||!current())throw new InterruptedException("elysium_screen_observation_revoked");
@@ -62,7 +67,7 @@ final class ElysiumScreenUnderstanding {
                 MessageDigest hash=MessageDigest.getInstance("SHA-256");hash.update(ByteBuffer.allocate(8).putInt(w).putInt(h).array());
                 StringBuilder hex=new StringBuilder(64);for(byte b:hash.digest(rgb))hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
                 BooleanSupplier stop=()->cancelled.getAsBoolean()||!current();
-                ControlImageMeasurements.Result measurements=ControlImageMeasurements.inspect(question,originalWidth,originalHeight,w,h,rgb,stop);
+                ControlImageMeasurements.Result measurements=ControlImageMeasurements.inspect(ControlImageMeasurements.DEFAULT_QUESTION,originalWidth,originalHeight,w,h,rgb,stop);
                 ControlVisualTextLines.Result text=null;ControlVisualIconRecognition.Result icons=null;ControlVisualLayoutModel.Result layout=null;
                 try{text=ControlImageTextRecognition.inspect(w,h,rgb,stop);}catch(InterruptedException stopped){throw stopped;}catch(RuntimeException|OutOfMemoryError unavailable){}
                 try{icons=ControlVisualIconAsset.inspect(app,w,h,rgb,text,stop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
@@ -70,14 +75,37 @@ final class ElysiumScreenUnderstanding {
                 try{text=ControlImageTextRecognition.refineDiagramNodes(w,h,rgb,layout,text,stop);}catch(InterruptedException stopped){throw stopped;}catch(RuntimeException|OutOfMemoryError unavailable){}
                 try{text=ControlImageTextRecognition.refineTable(w,h,rgb,text,question,stop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 JSONObject source=ControlImageEvidence.source(hex.toString(),originalWidth,originalHeight,w,h,measurements,text,icons,layout);
-                if(ControlVisualInterfaceEvidence.applicable(question))try{ControlVisualInterfaceEvidence.append(source,w,h,rgb,measurements,stop);}
-                catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
-                // The same observed scene graph as Chat supplies geometric
-                // relationships and bounded, source-attributed hypotheses.
-                if(ControlVisualSceneEvidence.applicable(layout,question))try{
-                    ControlVisualSceneEvidence.appendToReviewedSource(source,ControlVisualSceneEvidence.inspect(w,h,rgb,stop));
-                }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 check(cancelled);return source;
+            }finally{Arrays.fill(jpeg,(byte)0);if(rgb!=null)Arrays.fill(rgb,(byte)0);if(row!=null)Arrays.fill(row,0);if(bitmap!=null)bitmap.recycle();}
+        }
+        private static void addFacts(JSONObject target,JSONObject added)throws Exception{
+            JSONArray facts=target.getJSONArray("facts"),newFacts=added.getJSONArray("facts");java.util.HashMap<String,String> seen=new java.util.HashMap<>();
+            for(int i=0;i<facts.length();i++){JSONObject f=facts.getJSONObject(i);seen.put(f.getString("id"),ControlCognitiveTasks.requestSha256(f));}
+            for(int i=0;i<newFacts.length();i++){
+                JSONObject f=newFacts.getJSONObject(i);String id=f.getString("id"),pin=ControlCognitiveTasks.requestSha256(f),old=seen.putIfAbsent(id,pin);
+                if(old==null)facts.put(f);else if(!old.equals(pin))throw new SecurityException("same_frozen_visual_observation_disagrees");
+            }
+        }
+        /** Acquire additional real measurements only when the new objective
+         * needs a previously unobserved mechanism, using the original pixels. */
+        private void enrich(String question,BooleanSupplier cancelled)throws Exception{
+            String pixelKey=ControlImageMeasurements.exactPixelObjective(question)?"pixel:"+question.strip().toLowerCase(java.util.Locale.ROOT):"";
+            boolean uiNeed=ControlVisualInterfaceEvidence.applicable(question),sceneNeed=ControlVisualSceneEvidence.applicable(null,question);
+            JSONObject original;boolean pixel,ui,scene;
+            synchronized(this){check(cancelled);original=reviewed;pixel=!pixelKey.isEmpty()&&!acquiredAnalyses.contains(pixelKey);ui=uiNeed&&!acquiredAnalyses.contains("interface");scene=sceneNeed&&!acquiredAnalyses.contains("scene");}
+            if(!pixel&&!ui&&!scene)return;
+            byte[] jpeg=copyFrame(cancelled),rgb=null;Bitmap bitmap=null;int[] row=null;
+            try{
+                bitmap=BitmapFactory.decodeByteArray(jpeg,0,jpeg.length);if(bitmap==null||bitmap.getWidth()!=expectedWidth||bitmap.getHeight()!=expectedHeight)throw new SecurityException("frozen_visual_raster_changed");
+                int w=expectedWidth,h=expectedHeight;rgb=new byte[w*h*3];row=new int[w];
+                for(int y=0;y<h;y++){check(cancelled);bitmap.getPixels(row,0,w,0,y,w,1);for(int x=0;x<w;x++){int v=row[x],i=(y*w+x)*3;rgb[i]=(byte)(v>>>16);rgb[i+1]=(byte)(v>>>8);rgb[i+2]=(byte)v;}}
+                MessageDigest hash=MessageDigest.getInstance("SHA-256");hash.update(ByteBuffer.allocate(8).putInt(w).putInt(h).array());StringBuilder hex=new StringBuilder();for(byte v:hash.digest(rgb))hex.append(String.format(java.util.Locale.ROOT,"%02x",v&255));
+                if(!original.getString("sourceRevision").equals(hex.toString()))throw new SecurityException("frozen_visual_raster_changed");
+                JSONObject enriched=new JSONObject(original.toString());BooleanSupplier stop=()->cancelled.getAsBoolean()||!current();Set<String> done=new HashSet<>();
+                if(pixel){var specific=ControlImageMeasurements.inspect(question,originalWidth,originalHeight,w,h,rgb,stop);addFacts(enriched,ControlImageEvidence.source(hex.toString(),originalWidth,originalHeight,w,h,specific));done.add(pixelKey);}
+                if(ui)try{var measurements=ControlImageMeasurements.inspect(ControlImageMeasurements.DEFAULT_QUESTION,originalWidth,originalHeight,w,h,rgb,stop);ControlVisualInterfaceEvidence.append(enriched,w,h,rgb,measurements,stop);done.add("interface");}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
+                if(scene)try{ControlVisualSceneEvidence.appendToReviewedSource(enriched,ControlVisualSceneEvidence.inspect(w,h,rgb,stop));done.add("scene");}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
+                synchronized(this){check(cancelled);reviewed=enriched;acquiredAnalyses.addAll(done);}
             }finally{Arrays.fill(jpeg,(byte)0);if(rgb!=null)Arrays.fill(rgb,(byte)0);if(row!=null)Arrays.fill(row,0);if(bitmap!=null)bitmap.recycle();}
         }
         private JSONObject compareCurrent(BooleanSupplier cancelled)throws Exception{
@@ -90,26 +118,28 @@ final class ElysiumScreenUnderstanding {
         JSONObject ask(String question,BooleanSupplier cancelled,Engine engine)throws Exception{
             if(question==null||question.isBlank()||question.length()>6000)throw new IllegalArgumentException("elysium_screen_question");
             check(cancelled);JSONObject source;JSONArray sources=new JSONArray();
+            // Every turn uses the same original frozen pixels. Independent
+            // comparison is added only when requested, not by pronoun follow-up.
             synchronized(this){source=reviewed;}
+            if(source==null){source=inspect(question,cancelled);synchronized(this){check(cancelled);reviewed=source;}}
+            enrich(question,cancelled);
             if(temporalObjective(question)){
-                // The exact authorized original preview pair is evidence for
-                // the shared native reasoner, not a separate fixed-answer path.
-                JSONObject pair=compareCurrent(cancelled);check(cancelled);
-                sources.put(ControlVisualTemporalEvidence.reviewedSource(pair));
-                if(source!=null)sources.put(source);
-            }else{
-                // Analyze the actual frozen pixels, not the current dialog.
-                if(source==null){source=inspect(question,cancelled);synchronized(this){check(cancelled);reviewed=source;}}
-                sources.put(source);
+                JSONObject pair=ControlVisualTemporalEvidence.reviewedSource(compareCurrent(cancelled));
+                synchronized(this){check(cancelled);temporalSources.put(pair.getString("sourceRoot"),pair);}
             }
+            JSONObject prior;Set<String> priorTurns;
+            synchronized(this){check(cancelled);sources.put(reviewed);for(JSONObject v:temporalSources.values())sources.put(v);
+                prior=discourse;priorTurns=Set.copyOf(utteranceSources);}
             String invocation="elysium-screen-"+UUID.randomUUID();
             JSONObject request=new JSONObject().put("operation","cognition.interact").put("objectiveId",invocation).put("requestId",invocation)
                 .put("text",question).put("language","auto").put("project","Control")
                 .put("conversation_id","elysium-screen:"+frameIdentity).put("reviewedSources",sources);
-            JSONObject result=engine.ask(request,()->cancelled.getAsBoolean()||!current());check(cancelled);
-            // The transient engine has no action resolver. A hypothesis about
-            // an operation is not an observed action or a world effect.
-            if(result==null||"awaiting-action".equals(result.opt("state")))return null;
+            JSONObject result=engine.ask(request,prior,priorTurns,()->cancelled.getAsBoolean()||!current());check(cancelled);
+            // No saved conversation, no action resolver, no imported memory:
+            // just the exact native context produced by this still-live lease.
+            if(result==null||"awaiting-action".equals(result.opt("phase"))||"awaiting-action".equals(result.opt("state")))return null;
+            JSONObject next=result.optJSONObject("context");
+            if(next!=null)synchronized(this){check(cancelled);discourse=next;utteranceSources.add(ControlNativeCognition.transientSourceIdentity(request));}
             return result;
         }
     }

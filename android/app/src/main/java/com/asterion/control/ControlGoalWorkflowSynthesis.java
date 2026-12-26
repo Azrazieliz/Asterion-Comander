@@ -70,6 +70,49 @@ final class ControlGoalWorkflowSynthesis {
                 }
                 roots.add(selected.getString("sourceRoot"));JSONArray lineage=selected.getJSONArray("originalReadTasks");
                 for(int j=0;j<lineage.length();j++)work.add(lineage.getJSONObject(j).getString("taskId"));
+            }else if("typed-partner-outcome".equals(kind)){
+                JSONObject projection=ControlTypedToolEvidence.select(app,project,conversation,ref,call);
+                String id=projection.getString("sourceRoot"),scope=projection.getString("projectionDigest");
+                if(!seen.add(id))throw new SecurityException("Duplicate original partner result.");
+                String text=projection.getString("selectedProjectionJson");
+                if(!projection.getString("selectedProjectionSha256").equals(sha(text)))
+                    throw new SecurityException("Original selected partner result bytes changed.");
+                JSONArray witnesses=projection.getJSONArray("selectedFieldWitnesses"),pointers=new JSONArray();
+                for(int j=0;j<witnesses.length();j++)pointers.put(witnesses.getJSONObject(j).getString("originalPointer"));
+                source(observations,scopes,id,"reviewed-partner-outcome-observation",scope,
+                    projection.getString("package")+" / "+projection.getString("action"),text,pointers);
+                observations.getJSONObject(observations.length()-1).put("providerReportedOnly",true)
+                    .put("independentOutcomeEvidenceEstablished",false)
+                    .put("originalProviderReceiptSha256",projection.getString("originalProviderReceiptSha256"));
+                extent+=text.length();
+            }else if("laboratory-work".equals(kind)){
+                String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");
+                if(!seen.add(id)||!ts.reviewedResultCurrent(id,resultPin,project,conversation))
+                    throw new SecurityException("Select the exact current original laboratory result.");
+                JSONObject r=ts.task(id).getJSONObject("result");
+                if(!pin(r).equals(resultPin)||!Boolean.FALSE.equals(r.opt("externalEffectsAuthorized")))
+                    throw new SecurityException("Original laboratory result changed.");
+                String pointer=ref.getString("originalPointer");
+                if(!pointer.startsWith("/")||pointer.length()>256)throw new SecurityException("Select the exact original laboratory evidence field.");
+                // The user selected this precise result field, not the whole
+                // Work payload or unrelated task metadata. Preserve its path
+                // as provenance while exposing only the selected object.
+                Object value=r;
+                for(String part:pointer.substring(1).split("/",-1)){
+                    String key=part.replace("~1","/").replace("~0","~");
+                    if(value instanceof JSONObject m)value=m.get(key);
+                    else if(value instanceof JSONArray a)value=a.get(Integer.parseInt(key));
+                    else throw new SecurityException("Original laboratory field is absent.");
+                }
+                if(!(value instanceof JSONObject)&&!(value instanceof JSONArray))
+                    throw new SecurityException("Choose a structured original laboratory observation or source program.");
+                String text=new JSONObject().put("selectedEvidence",value).toString();
+                String scope=pin(new JSONObject().put("taskId",id).put("resultPin",resultPin).put("originalPointer",pointer));
+                source(observations,scopes,"lab:"+id+":"+scope,"reviewed-laboratory-observation",scope,
+                    ts.task(id).optString("objective","Selected laboratory evidence"),text,new JSONArray().put("/selectedEvidence"));
+                observations.getJSONObject(observations.length()-1).put("originalLaboratoryResultPin",resultPin)
+                    .put("originalLaboratoryPointer",pointer).put("independentOutcomeEvidenceEstablished",false);
+                work.add(id);extent+=text.length();
             }else if("repository-work".equals(kind)){
                 String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");
                 if(!seen.add(id))throw new SecurityException("Duplicate selected repository evidence.");
@@ -328,10 +371,25 @@ final class ControlGoalWorkflowSynthesis {
             // live source records, current skills, catalog, objective, or
             // operation with JSON carried in a continuation.
             String[] allowed={"publicInputs","publicInputsDeclared","originalObjectiveConstraintsReviewed",
-                "connectorPublicInputs","connectorPublicInputsDeclared","fitSourceIds","evaluationSourceIds","scopeDigest","selectedMappingDigest",
-                "checkpoint","constructionCheckpoint","selectedStudy","researchSkill","selectedHypothesisSkills","priorAgenda","skillAssessmentCheckpoint"};
+                "connectorPublicInputs","connectorPublicInputsDeclared","fitSourceIds","evaluationSourceIds","operatorSourceIds","scopeDigest","selectedMappingDigest",
+                "checkpoint","constructionCheckpoint","priorFailureTaskId","priorFailureResultPin","previousFailureDiagnosticReviewed","selectedStudy","researchSkill","selectedHypothesisSkills","priorAgenda","skillAssessmentCheckpoint"};
             java.util.Set<String> accepted=java.util.Set.of(allowed);
             for(var keys=continuationInputs.keys();keys.hasNext();){String key=keys.next();if(!accepted.contains(key))throw new SecurityException("Unexpected discovery continuation field.");q.put(key,continuationInputs.get(key));}
+        }
+        if(continuationInputs!=null&&continuationInputs.has("priorFailureTaskId")){
+            String id=continuationInputs.getString("priorFailureTaskId"),resultPin=continuationInputs.getString("priorFailureResultPin");
+            boolean known=false;
+            for(int i=0;i<selectedWork.length();i++){
+                JSONObject row=selectedWork.getJSONObject(i);
+                if(id.equals(row.optString("taskId"))&&resultPin.equals(row.optString("resultPin")))known=true;
+            }
+            if(!known||!ts.reviewedResultCurrent(id,resultPin,project,conversation))
+                throw new SecurityException("Select the exact previous failed competence observation in current Work.");
+            JSONObject outcome=ts.task(id).getJSONObject("result");
+            JSONObject failure=outcome.optJSONObject("failureLearningReceipt");
+            if(failure==null||!"competence-independent-evaluation-failed".equals(outcome.optString("state")))
+                throw new SecurityException("Original Work did not establish the specified failed assessment.");
+            q.put("priorFailureLearningReceipt",failure).put("previousFailureDiagnosticReviewed",continuationInputs.optBoolean("previousFailureDiagnosticReviewed"));
         }
         JSONObject result=call.call(q);
         Selected current=select(app,ts,store,project,conversation,selectedSources,call,false);

@@ -581,6 +581,10 @@ public final class AssistantActivity extends Activity {
                     answer.addView(AssistantNativeVisualView.render(this,m.nativeVisual,text,muted,panel,
                         m.state.equals("completed")?artifact->exportArtifact(c,m,artifact):null));
                 }
+                if(!user&&m.state.equals("completed")&&m.nativePublication!=null){
+                    AssistantArtifact publication=AssistantNativePublication.artifact(m.nativePublication);
+                    if(publication!=null){android.widget.Button export=new android.widget.Button(this);export.setText("Save editable publication");export.setOnClickListener(v->exportArtifact(c,m,publication));answer.addView(export);}
+                }
                 if(!m.state.equals("running")){
                     LinearLayout tools=DesignSystem.horizontal(this);
                     java.util.List<TurnAction> secondary=new java.util.ArrayList<>();

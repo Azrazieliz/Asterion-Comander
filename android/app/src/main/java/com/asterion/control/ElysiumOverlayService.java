@@ -602,7 +602,7 @@ public final class ElysiumOverlayService extends Service {
         try{screenTranslationFuture=screenTranslationWork.submit(()->{
             String answer;
             try{
-                JSONObject result=lease.ask(question,()->screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this),runtime::answerTextJob);
+                JSONObject result=lease.ask(question,()->screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this),runtime::answerElysiumVisualJob);
                 answer=result==null?null:ControlCognitivePresentation.interaction(result).text();
             }catch(InterruptedException stopped){return;}
             catch(Exception unavailable){answer=null;}
@@ -614,7 +614,7 @@ public final class ElysiumOverlayService extends Service {
                 if(ready==null||ready.ticket()!=ticket||!screenTranslationReturn.compareAndSet(ready,null)||ticket!=screenTranslationEpoch.get()||!lease.current())return;
                 android.app.AlertDialog result=translationDialog().setTitle("About the visual screen")
                     .setMessage((ready.text()==null?"The local native engine could not establish a visual answer.":ready.text())+(ElysiumScreenUnderstanding.temporalObjective(question)?"\n\nBased on the frozen and later consented screen previews, not verified real-world events. No action was performed.":"\n\nBased on the original screen preview, not a new screenshot or verified real-world fact. No action was performed."))
-                    .setPositiveButton("Done",null).create();
+                    .setNeutralButton("Follow up",(dialog,which)->questionVisualScreen(ticket,lease)).setPositiveButton("Done",null).create();
                 if(!showVisualDialog(result,ticket,lease))retireScreenTranslation();
             });
             if(!posted)screenTranslationReturn.compareAndSet(returned,null);

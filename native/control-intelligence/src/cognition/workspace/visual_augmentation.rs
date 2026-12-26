@@ -176,7 +176,7 @@ fn build(s:&Interaction,mut budget:u64,c:&AtomicBool)->Option<(Value,u64)>{
  // Reuse an independently acquired source inventory where available. The
  // supplemental figure is not itself a fulfillment audit of the full answer.
  let contract=&s.objective_analysis["sourceObligationContract"];let inventory=if contract["schema"]=="asterion.control.original-objective-obligation-graph/1"&&contract["originalObjective"]==s.text{
-  let representation_words=words(&winner.representation.to_string());let mut trace=vec![];let mut start=None;
+  let representation_words=self::words(&winner.representation.to_string());let mut trace=vec![];let mut start=None;
   for(i,ch)in s.text.char_indices().chain(std::iter::once((s.text.len(),' '))){if ch.is_alphanumeric(){if start.is_none(){start=Some(i);}}else if let Some(a)=start.take(){let original=&s.text[a..i];let w=original.to_lowercase();if representation_words.contains(&w)||matches!(w.as_str(),"compare"|"comparison"|"explain"|"relationships"|"relation"|"sequence"|"steps"|"trend"|"diagram"|"chart"){trace.push(json!({"originalSpan":[a,i],"originalText":original}));}}}
   super::super::objective_audit::review_contract(&json!({"originalObjective":s.text,"originalSha256":objective_sha,"candidateOriginalObjective":s.text,"candidateTrace":trace,"producerClaimsObjectiveComplete":false}),contract,c).unwrap_or(Value::Null)
  }else{Value::Null};

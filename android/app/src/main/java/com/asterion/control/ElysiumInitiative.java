@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Comparator;
 import java.util.Set;
+import java.util.TreeSet;
 
 /** Propose review of a settled, actual cognitive outcome. This is presentation,
  * not authorization to run an action, accept a model, or publish a revision. */
@@ -25,7 +26,8 @@ final class ElysiumInitiative {
             &&row.optString("operation","").startsWith("cognition.");
     }
     private record Candidate(int index,String id,long created,int priority,long updated,String title,String detail,JSONObject result){}
-    record Proposal(int index,String id,long created,String digest,String title,String detail){
+    record Proposal(int index,String id,long created,String digest,String title,String detail,JSONObject linkedWork){
+        Proposal(int index,String id,long created,String digest,String title,String detail){this(index,id,created,digest,title,detail,null);}
         boolean current(JSONObject snapshot){
             if(snapshot==null||snapshot.has("error"))return false;
             JSONArray rows=snapshot.optJSONArray("tasks");
@@ -36,7 +38,7 @@ final class ElysiumInitiative {
             if(matches!=1)return false;
             Candidate candidate=candidate(index,row);
             if(candidate==null||!title.equals(candidate.title))return false;
-            try{return digest.equals(ControlCognitiveTasks.requestSha256(candidate.result));}
+            try{return digest.equals(ControlCognitiveTasks.requestSha256(candidate.result))&&(linkedWork==null||currentDependencyPath(snapshot,id,linkedWork));}
             catch(Exception unavailable){return false;}
         }
         JSONObject reviewed(JSONObject prior)throws Exception{
@@ -211,6 +213,43 @@ final class ElysiumInitiative {
     }
     @FunctionalInterface interface NativeSelector {JSONObject select(JSONObject request)throws Exception;}
     static String project(JSONObject task){JSONObject request=task.optJSONObject("request");return request==null?"General":request.optString("project","General");}
+    /** The native agenda ranks exact currently visible Work dependencies, not
+     * inferred relationships between superficially similar objective labels. */
+    private static JSONObject graphNode(JSONObject row)throws Exception{
+        if(!visible(row)||!Set.of("queued","running","paused","blocked","completed").contains(row.optString("status")))return null;
+        String id=row.optString("id"),project=project(row),objective=row.optString("objective","");JSONObject request=row.optJSONObject("request");
+        if(request!=null&&request.opt("objective") instanceof String original&&!original.isBlank())objective=original;
+        if(id.isBlank()||id.length()>200||project.isBlank()||project.length()>200||objective.isBlank()||objective.length()>4096)return null;
+        TreeSet<String> deps=new TreeSet<>();JSONArray declared=row.optJSONArray("dependencies"),evidence=request==null?null:request.optJSONArray("hostEvidenceTaskDependencies");
+        for(JSONArray source:new JSONArray[]{declared,evidence})for(int i=0;source!=null&&i<source.length();i++){
+            Object v=source.opt(i);if(!(v instanceof String dep)||dep.isBlank()||dep.length()>200)return null;deps.add(dep);
+        }
+        if(deps.size()>256)return null;
+        JSONObject descriptor=new JSONObject().put("id",id).put("project",project).put("objective",objective).put("status",row.getString("status"))
+            .put("priority",row.optLong("priority",0)).put("prerequisites",new JSONArray(deps));
+        // Bound to the current source identity + exact relevant graph fields.
+        String pin=ControlCognitiveTasks.requestSha256(new JSONObject(descriptor.toString()).put("createdAt",row.optLong("createdAt",-1)).put("updatedAt",row.optLong("updatedAt",-1)));
+        return descriptor.put("digest",pin);
+    }
+    private static JSONArray workGraph(JSONArray tasks)throws Exception{
+        JSONArray graph=new JSONArray();HashMap<String,Integer> counts=new HashMap<>();
+        for(int i=0;i<tasks.length();i++){JSONObject row=tasks.optJSONObject(i);if(row!=null)counts.merge(row.optString("id"),1,Integer::sum);}
+        int edges=0;
+        for(int i=0;i<tasks.length();i++){JSONObject node=graphNode(tasks.optJSONObject(i));if(node==null||counts.getOrDefault(node.getString("id"),0)!=1)continue;
+            edges+=node.getJSONArray("prerequisites").length();if(graph.length()>=2048||edges>32768)return new JSONArray();graph.put(node);
+        }return graph;
+    }
+    private static boolean currentDependencyPath(JSONObject snapshot,String origin,JSONObject link)throws Exception{
+        JSONArray path=link.optJSONArray("exactDependencyPath");if(path==null||path.length()<2||path.length()>2048||!origin.equals(path.getJSONObject(0).optString("taskId"))||!Boolean.FALSE.equals(link.opt("objectiveFulfillmentEstablished")))return false;
+        JSONArray rows=workGraph(snapshot.getJSONArray("tasks"));HashMap<String,JSONObject> byId=new HashMap<>();for(int i=0;i<rows.length();i++){JSONObject r=rows.getJSONObject(i);byId.put(r.getString("id"),r);}
+        JSONObject prior=null;Set<String> seen=new java.util.HashSet<>();
+        for(int i=0;i<path.length();i++){
+            JSONObject pin=path.getJSONObject(i),node=byId.get(pin.getString("taskId"));if(node==null||!seen.add(node.getString("id"))||!node.getString("digest").equals(pin.optString("taskDigest")))return false;
+            if(prior!=null){JSONArray deps=node.getJSONArray("prerequisites");boolean found=false;for(int j=0;j<deps.length();j++)if(prior.getString("id").equals(deps.getString(j)))found=true;if(!found)return false;}
+            prior=node;
+        }
+        return prior!=null&&!"completed".equals(prior.optString("status"))&&prior.getString("objective").equals(link.optString("objective"))&&prior.getString("project").equals(link.optString("project"))&&prior.getString("status").equals(link.optString("status"))&&prior.getLong("priority")==link.optLong("priority",Long.MIN_VALUE);
+    }
     /** All actual current candidate descriptors and all surviving explicit
      * owner review observations enter one shared native deliberation. No
      * separate Java preference decision or new action authorization. */
@@ -241,12 +280,17 @@ final class ElysiumInitiative {
             }
             JSONObject value=nativeSelector.select(new JSONObject().put("operation","cognition.presence.initiative")
                 .put("quiet",false).put("observedAtMs",snapshot.optLong("observed_at_ms",System.currentTimeMillis()))
-                .put("candidates",descriptors).put("feedback",feedback));
+                .put("candidates",descriptors).put("feedback",feedback).put("activeWorkGraph",workGraph(tasks)));
             if(value==null||!"asterion.control.native-presence-initiative-deliberation/1".equals(value.optString("schema"))
                 ||!Boolean.FALSE.equals(value.opt("externalEffectsAuthorized"))||!Boolean.TRUE.equals(value.opt("ownerPriorityPreserved")))return null;
             JSONObject selected=value.optJSONObject("proposal");if(selected==null||!Boolean.TRUE.equals(selected.opt("proposalOnly")))return null;
             Proposal proposal=actual.get(selected.getInt("index"));if(proposal==null||!proposal.id.equals(selected.optString("taskId"))
                 ||!proposal.digest.equals(selected.optString("resultDigest"))||!proposal.current(snapshot))return null;
+            JSONObject link=selected.optJSONObject("highestPriorityLinkedObjective");
+            if(link!=null&&currentDependencyPath(snapshot,proposal.id,link)){
+                String objective=link.getString("objective");if(objective.length()>180)objective=objective.substring(0,177)+"…";
+                proposal=new Proposal(proposal.index,proposal.id,proposal.created,proposal.digest,proposal.title,proposal.detail+" This result is linked by actual Work dependencies to your ongoing objective: "+objective,new JSONObject(link.toString()));
+            }
             return proposal;
         }catch(Exception unavailable){return null;}
     }

@@ -14,9 +14,9 @@ fn segments(source:&str)->Option<Vec<Span>>{
  let mut result=vec![];let mut pos=0;let mut quoted=false;let mut nesting=0usize;
  for (i,c) in source.char_indices(){
   match c{'"'=>quoted=!quoted,'('| '['|'{' if !quoted=>nesting=nesting.saturating_add(1),')'|']'|'}' if !quoted=>nesting=nesting.saturating_sub(1),_=>{}}
-  if quoted||nesting>0||!matches!(c,'.'|'?'|'!'){continue;}
+  if quoted||nesting>0||!matches!(c,'.'|'?'|'!'|'。'|'？'|'！'){continue;}
   let end=i+c.len_utf8();
-  if source.get(end..)?.chars().next().is_some_and(|c|!c.is_whitespace()){continue;}
+  if matches!(c,'.'|'?'|'!')&&source.get(end..)?.chars().next().is_some_and(|c|!c.is_whitespace()){continue;}
   let raw=source.get(pos..end)?;let text=raw.trim();let start=pos+raw.len()-raw.trim_start().len();
   if text.is_empty(){return None;}result.push(Span{start,end,text:text.into()});pos=end;
  }
@@ -34,7 +34,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
  // Reuse all native independent language routes; no manual relation or
  // question answer is supplied to the child. Admission is checked before
  // any semantic state update or evaluation step.
- let acquired=conversation_graph::choose(&mut c)?||foreign_first(&mut c,grant,cancel)?||narrative_first(&mut c,grant,cancel)?||pragmatic_first(&mut c,grant,cancel)?||goal_deliberation_first(&mut c,grant,cancel)?||judgment_first(&mut c,grant,cancel)?||scenario_first(&mut c,grant,cancel)?||concept_induction_first(&mut c)?||topic_first(&mut c)?||pattern_first(&mut c)?||general_hypothesis_first(&mut c,grant,cancel)?||long_form_first(&mut c,grant,cancel)?||conversation_graph::begin(&mut c,grant,cancel)?||open_dialogue::scoped_query_first(&mut c,grant,cancel)?||
+ let acquired=conversation_graph::choose(&mut c)?||conversation_graph::begin_foreign(&mut c,grant,cancel)?||japanese_case_first(&mut c,grant,cancel)?||foreign_first(&mut c,grant,cancel)?||narrative_first(&mut c,grant,cancel)?||pragmatic_first(&mut c,grant,cancel)?||goal_deliberation_first(&mut c,grant,cancel)?||judgment_first(&mut c,grant,cancel)?||scenario_first(&mut c,grant,cancel)?||concept_induction_first(&mut c)?||topic_first(&mut c)?||pattern_first(&mut c)?||general_hypothesis_first(&mut c,grant,cancel)?||long_form_first(&mut c,grant,cancel)?||conversation_graph::begin(&mut c,grant,cancel)?||open_dialogue::scoped_query_first(&mut c,grant,cancel)?||
   open_dialogue::rule_first(&mut c,grant,cancel)?||open_dialogue::structural_priority(&mut c,grant,cancel)?||
   open_dialogue::elliptical_query(&mut c)?||interpret(&mut c,grant,cancel)?;
  if !acquired&&c.meaning.is_null(){
@@ -52,7 +52,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
  Ok(Some(c))
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"){return Ok(false);}
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){return Ok(false);}
  let Some(spans)=segments(&s.text)else{return Ok(false);};
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
  if held>=memory{return Ok(false);}

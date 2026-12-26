@@ -743,6 +743,7 @@ final class ControlNativeActions {
         discourse.remove("lastValueSources");discourse.remove("lastGroundedValue");discourse.remove("exactValueSource");
         discourse.remove("lastValueConversation");discourse.remove("lastValueProject");
         boolean refresh=plan.optBoolean("refresh",false);
+        JSONObject typedReview=null;
         boolean observed=false,authorityUnavailable=false;
         String noUpdate="";
         if(refresh){
@@ -767,6 +768,11 @@ final class ControlNativeActions {
                     observations.put(next.requestId,partnerObservation(next));
                     discourse.put("partnerObservations",observations);
                     found=next;observed=true;
+                    JSONObject typedOutcome=latest.optJSONObject("typed_outcome");
+                    if(typedOutcome!=null)try{
+                        typedReview=ControlTypedToolEvidence.preview(typedOutcome,invoke);
+                    }catch(InterruptedException stopped){throw stopped;}catch(Exception invalidTypedResult){}
+
                 }else if("stale_or_conflicting_partner_observation".equals(latest.opt("reason")))
                     noUpdate="The plugin returned a status that conflicts with the saved receipt.";
                 else noUpdate="The plugin did not confirm a new status.";
@@ -810,6 +816,10 @@ final class ControlNativeActions {
             .put("answers",new JSONObject().put("status","provider-observation-unconfirmed")):
             delivered(result,"provider-observation",text.toString());
         answer.getJSONObject("answers").put("receipt",receipt);
+        if(typedReview!=null){
+            answer.getJSONObject("answers").put("typedOutcomeFieldReview",typedReview);
+            answer.put("answer",answer.getString("answer")+"\nDeclared typed result fields are available for explicit selection in further reasoning or follow-up work; no output was independently verified.");
+        }
         return answer;
     }
     private static void registerPartnerReceipt(java.util.LinkedHashMap<String,AssistantActionRecord> receipts,

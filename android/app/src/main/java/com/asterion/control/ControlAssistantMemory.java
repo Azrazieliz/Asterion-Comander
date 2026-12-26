@@ -565,6 +565,7 @@ final class ControlAssistantMemory {
                 if(m.reviewedSources!=null)entry.put("reviewed_sources",encodeReviewedSelection(m.reviewedSources));
                 if(m.interfaceState!=null)entry.put("interface_state",AssistantInterface.saveState(m.interfaceState));
                 JSONObject nativeVisual=AssistantNativeVisual.restore(m.nativeVisual);if(nativeVisual!=null)entry.put("native_visual",nativeVisual);
+                JSONObject publication=AssistantNativePublication.restore(m.nativePublication);if(publication!=null)entry.put("native_publication",publication);
                 AssistantActionRecord record=m.actionRecord;
                 if(record!=null)entry.put("action_receipt",new JSONObject().put("id",record.requestId)
                     .put("package",record.appPackage).put("action",record.action)
@@ -794,6 +795,7 @@ final class ControlAssistantMemory {
                     loaded.visual=m.optBoolean("visual",false);
                     loaded.visualEvidence=m.optString("visual_evidence","");
                     if("assistant".equals(loaded.role))loaded.nativeVisual=AssistantNativeVisual.restore(m.optJSONObject("native_visual"));
+                    if("assistant".equals(loaded.role))loaded.nativePublication=AssistantNativePublication.restore(m.optJSONObject("native_publication"));
                     loaded.nativeTaskId=m.optString("native_task_id","");
                     String localRoot=m.optString("reviewed_local_work_root","");
                     if(loaded.reviewedEvidence&&localRoot.matches("transient:[0-9a-f]{64}"))loaded.reviewedLocalWorkRoot=localRoot;

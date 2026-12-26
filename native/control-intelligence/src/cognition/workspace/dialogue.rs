@@ -7,7 +7,7 @@ mod discourse_history;
 pub(super) fn retain_history(s:&Interaction,discourse:&mut Value){discourse_history::retain(s,discourse);}
 pub(super) fn surviving_history(s:&Interaction,removed:&BTreeSet<String>)->Value{discourse_history::surviving(s,removed)}
 pub(super) fn annotate_history(s:&mut Interaction){let mut meaning=s.meaning.clone();discourse_history::annotate(s,&mut meaning);s.meaning=meaning;}
-pub(super) fn grounded_reference_sources(s:&Interaction)->BTreeSet<String>{discourse_history::reference_sources(&s.meaning)}
+pub(super) fn grounded_reference_sources(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_history::reference_sources(&s.meaning);roots.extend(multilingual_references::roots(&s.meaning));roots}
 
 pub(super) fn relation(word:&str)->Option<&'static str>{
     match word{
@@ -1179,6 +1179,8 @@ pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
 }
 
 mod topic_synthesis;
+mod argument_discourse;
+pub(super) fn argument_discourse_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=argument_discourse::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["argumentDiscourseError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 mod long_form_synthesis;
 pub(super) fn long_form_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{long_form_synthesis::begin(s,grant,cancel)}
 pub(super) fn long_form_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{long_form_synthesis::finish(s,grant,cancel)}
@@ -1210,12 +1212,14 @@ pub(super) fn pattern_first(s:&mut Interaction)->Result<bool,String>{pattern_dis
 pub(super) fn pattern_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{pattern_discovery::finish(s,grant,cancel)}
 
 mod discourse_dependencies;
-pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots.extend(goal_deliberation::roots(s));roots.extend(cross_context_correction::roots(s));roots.extend(task_continuity::roots(s));roots.extend(author_adaptation::roots(s));roots.extend(long_form_synthesis::roots(s));roots.extend(general_hypothesis::roots(s));roots.extend(portfolio_deliberation::roots(s));roots.extend(conversation_graph::roots(s));roots}
+pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots.extend(goal_deliberation::roots(s));roots.extend(cross_context_correction::roots(s));roots.extend(task_continuity::roots(s));roots.extend(author_adaptation::roots(s));roots.extend(long_form_synthesis::roots(s));roots.extend(general_hypothesis::roots(s));roots.extend(portfolio_deliberation::roots(s));roots.extend(conversation_graph::roots(s));roots.extend(foreign_roles::pending_reference_roots(s));roots}
 
 mod pattern_feedback;
+mod multilingual_references;
 mod conversation_graph;
 pub(super) fn conversation_graph_reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{conversation_graph::reply(s,grant,cancel)}
 pub(super) fn conversation_graph_choose(s:&mut Interaction)->Result<bool,String>{conversation_graph::choose(s)}
+pub(super) fn conversation_graph_foreign_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{conversation_graph::begin_foreign(s,grant,cancel)}
 pub(super) fn conversation_graph_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{conversation_graph::begin(s,grant,cancel)}
 pub(super) fn conversation_graph_observe(s:&mut Interaction){if let Err(detail)=conversation_graph::observe(s){if s.answers.is_object(){s.answers["conversationIntentObservationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 mod portfolio_deliberation;
@@ -1239,6 +1243,7 @@ pub(super) fn role_equivalence_roots(s:&Interaction)->BTreeSet<String>{role_equi
 pub(super) fn synchronize_role_projections(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{role_equivalence_learning::synchronize_projections(s,grant,cancel)}
 
 mod foreign_roles;
+pub(super) fn foreign_reference_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{foreign_roles::choose_reference(s,grant,cancel)}
 pub(super) fn foreign_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{foreign_roles::begin(s,grant,cancel)}
 pub(super) fn foreign_reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{foreign_roles::reply(s,grant,cancel)}
 pub(super) fn role_equivalence_reply(s:&Interaction)->Option<String>{role_equivalence_learning::reply(s)}
@@ -1275,7 +1280,7 @@ pub(super) fn judgment_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool
 
 /// Preserve independent acquired reasoning records across unrelated source
 /// deletion, while removing dependent definitions/investigations/feedback.
-pub(super) fn learned_reasoning_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut out=json!({});let concepts=concept_induction::retained_after_retraction(s,removed);if concepts.is_object(){out["nativeConceptHypotheses"]=concepts;}let evidence=evidence_dialogue::retained_after_retraction(s,removed);if evidence.is_object(){out["activeSourceInvestigation"]=evidence;}out["sourceSemanticTaskContinuity"]=task_continuity::surviving(s,removed);out["sourceLongFormSyntheses"]=long_form_synthesis::surviving(s,removed);out["sourceGeneralHypotheses"]=general_hypothesis::surviving(s,removed);out["sourceDeliberationPortfolios"]=portfolio_deliberation::surviving(s,removed);let conversations=conversation_graph::surviving(s,removed);if let Some(fields)=conversations.as_object(){for(k,v)in fields{out[k]=v.clone();}}let author=author_adaptation::surviving(s,removed);if let Some(fields)=author.as_object(){for(k,v)in fields{out[k]=v.clone();}}let mapping=role_equivalence_learning::retained_after_retraction(s,removed);if mapping.is_object(){out["roleEquivalenceLearning"]=mapping;}let deliberation=goal_deliberation::retained_after_retraction(s,removed);if let Some(fields)=deliberation.as_object(){for(k,v)in fields{out[k]=v.clone();}}out}
+pub(super) fn learned_reasoning_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut out=json!({});let concepts=concept_induction::retained_after_retraction(s,removed);if concepts.is_object(){out["nativeConceptHypotheses"]=concepts;}let evidence=evidence_dialogue::retained_after_retraction(s,removed);if evidence.is_object(){out["activeSourceInvestigation"]=evidence;}out["sourceSemanticTaskContinuity"]=task_continuity::surviving(s,removed);out["sourceLongFormSyntheses"]=long_form_synthesis::surviving(s,removed);out["sourceGeneralHypotheses"]=general_hypothesis::surviving(s,removed);out["sourceDeliberationPortfolios"]=portfolio_deliberation::surviving(s,removed);out["pendingMultilingualReferenceChoice"]=foreign_roles::surviving_reference(s,removed);let conversations=conversation_graph::surviving(s,removed);if let Some(fields)=conversations.as_object(){for(k,v)in fields{out[k]=v.clone();}}let author=author_adaptation::surviving(s,removed);if let Some(fields)=author.as_object(){for(k,v)in fields{out[k]=v.clone();}}let mapping=role_equivalence_learning::retained_after_retraction(s,removed);if mapping.is_object(){out["roleEquivalenceLearning"]=mapping;}let deliberation=goal_deliberation::retained_after_retraction(s,removed);if let Some(fields)=deliberation.as_object(){for(k,v)in fields{out[k]=v.clone();}}out}
 
 mod narrative_dialogue;
 pub(super) fn narrative_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{narrative_dialogue::begin(s,grant,cancel)}

@@ -93,10 +93,10 @@ fn compile_rule_delta(spec:&Spec,rule:&Rule,delta:Option<usize>)->Value{
  let head=spec.relations[&rule.head.relation].fields.iter().zip(&rule.head.args).map(|((field,_),var)|(field.clone(),g(v("bound"),var))).collect::<BTreeMap<_,_>>();
  map(bindings,"bound",json!({"op":"record","fields":head}))
 }
-fn build(spec:&Spec)->Result<Value,String>{
+fn build_at(spec:&Spec,prefix:&str)->Result<Value,String>{
  let mut functions=BTreeMap::new();for (i,rule)in spec.rules.iter().enumerate(){functions.insert(format!("inference_rule_{i}"),json!({"parameters":["facts"],"body":compile_rule(spec,rule)}));}
  let mut facts=BTreeMap::new();let mut domain=c(json!(0));
- for (name,r)in &spec.relations{if r.input{let input=json!({"op":"input","path":format!("/problem/{name}")});
+ for (name,r)in &spec.relations{if r.input{let input=json!({"op":"input","path":format!("{prefix}/{name}")});
    facts.insert(name.clone(),union(c(json!([])),input.clone(),"original_row","unique_rows"));
    // Count scalar occurrences rather than materializing a distinct domain.
    // This is a safe upper bound even across unlike typed scalar domains.
@@ -123,6 +123,17 @@ fn build(spec:&Spec)->Result<Value,String>{
  }
  let output=letv("final_facts",current,json!({"op":"record","fields":spec.returns.iter().map(|k|(k.clone(),g(v("final_facts"),k))).collect::<BTreeMap<_,_>>() }));
  let p=program(letv("domain_count",domain,output),&functions);analysis::pure_closed(&p)?;Ok(p)
+}
+fn build(spec:&Spec)->Result<Value,String>{build_at(spec,"/problem")}
+/// The observation-driven rule learner uses the same typed fixed-point
+/// lowering as explicit symbolic requirements, but derives the rule bodies
+/// itself. Direct public input records require no historical problem wrapper.
+pub(super) fn compile_inferred_rules(semantics:&Value)->Result<Value,String>{
+ let mut spec:Spec=serde_json::from_value(semantics.clone()).map_err(|e|e.to_string())?;
+ if spec.rules.is_empty()||spec.rules.len()>32||spec.relations.is_empty(){return Err("E_SCOPE: inferred finite rule inventory".into());}
+ for rule in &mut spec.rules{let mut types=BTreeMap::new();if rule.positive.is_empty()||rule.positive.iter().any(|a|!bind_types(a,&spec.relations,&mut types,true))||!bind_types(&rule.head,&spec.relations,&mut types,false)||spec.relations[&rule.head.relation].input||!rule.negative.is_empty()||rule.comparisons.iter().any(|c|types.get(&c.left).zip(types.get(&c.right)).is_none_or(|(a,b)|a!=b||!matches!(c.op.as_str(),"eq"|"ne")&&a!="integer")){return Err("E_TYPE: inferred recursive rule is not range restricted and typed".into());}rule.join_order=join_order(&rule.positive,&spec.relations);}
+ if spec.strata.len()!=spec.relations.len()||spec.strata.values().any(|s|*s!=0)||spec.returns.iter().any(|x|spec.relations.get(x).is_none_or(|r|r.input)){return Err("E_SCOPE: positive finite inferred relation program required".into());}
+ build_at(&spec,"")
 }
 fn oracle(spec:&Spec,input:&Value,cancel:&AtomicBool)->Result<Value,String>{
  let mut facts=BTreeMap::<String,Vec<Value>>::new();for(name,r)in &spec.relations{let mut rows=vec![];if r.input{for row in input[name].as_array().ok_or("E_TYPE: original facts collection")?{if !rows.contains(row){rows.push(row.clone());}}}facts.insert(name.clone(),rows);}

@@ -40,13 +40,13 @@ fn source_intent(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<
  // Speech-act eligibility uses actual source morphology and lexical
  // membership. These are discourse operators, not topic-specific answers.
  let lead=raw.split_whitespace().take(4).map(|w|w.trim_matches(|c:char|!c.is_alphabetic()).to_lowercase()).collect::<Vec<_>>();
- if !lead.iter().any(|w|matches!(w.as_str(),"write"|"compose"|"draft"|"analyze"|"analyse"|"explain"|"discuss"|"compare"|"synthesize"|"summarize"|"develop"|"outline")){return Ok(None);}
+ if !lead.iter().any(|w|matches!(w.as_str(),"write"|"compose"|"draft"|"create"|"make"|"prepare"|"produce"|"build"|"analyze"|"analyse"|"explain"|"discuss"|"compare"|"synthesize"|"summarize"|"develop"|"outline")){return Ok(None);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let min=control_language_structure::lexical_knowledge::minimum_verification_memory()?;if memory/2<min{return Ok(None);}
  let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory/2);
- let anchors=[("argument-analysis",&["analyze","analyse","explain","discuss","compare","synthesize","summarize"][..]),("document-composition",&["write","compose","draft","develop","outline"][..])];
+ let anchors=[("argument-analysis",&["analyze","analyse","explain","discuss","compare","synthesize","summarize"][..]),("document-composition",&["write","compose","draft","develop","outline","create","make","prepare","produce","build"][..])];
  let mut verb_ids=BTreeMap::new();for(kind,words)in anchors{let mut ids=BTreeSet::new();for word in words{ids.extend(bank.original_candidates(word,"v",cancel)?.into_keys());}verb_ids.insert(kind,ids);}
- let mut genre_ids=BTreeSet::new();for word in ["analysis","essay","report","argument","explanation","discussion","summary","proposal","outline"]{genre_ids.extend(bank.original_candidates(word,"n",cancel)?.into_keys());}
+ let mut genre_ids=BTreeSet::new();for word in ["analysis","essay","report","argument","explanation","discussion","summary","proposal","outline","document","presentation","deck","booklet","handbook","manual","guide","article","paper","brochure"]{genre_ids.extend(bank.original_candidates(word,"n",cancel)?.into_keys());}
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
  let known=s.knowledge.bases.iter().flat_map(|f|entity_mentions(&f.atom)).map(str::to_owned).collect::<BTreeSet<_>>();
  let mut candidates=BTreeMap::new();
@@ -256,6 +256,8 @@ fn finish_report(s:&mut Interaction,c:&Cursor,grant:&Value,cancel:&AtomicBool)->
   }
   sections.push(json!({"kind":"source-learned-mechanism-hypotheses","title":"Previously learned candidate mechanisms","paragraphs":paragraphs,"hypothesesNotUsedAsEstablishedFacts":true,"requiresIndependentTesting":true}));
  }
+ let witness_ids=c.rendered.iter().flat_map(|r|r["evidence"].as_array().into_iter().flatten()).filter_map(|r|r["belief"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>().into_iter().take(24).collect::<Vec<_>>();
+ if let Some(argument)=super::argument_discourse::compose_with_claims(s,&witness_ids,&c.rendered,grant,cancel)?{plan["compositionalArgumentProof"]=argument.clone();let paragraphs=argument["rhetoricalMoves"].as_array().into_iter().flatten().filter(|r|matches!(r["operator"].as_str(),Some("logical-entailment"|"conditional-entailment"|"explicit-contrast"|"distinct-proof-routes"))).filter_map(|r|r["text"].as_str()).map(str::to_owned).collect::<Vec<_>>();if !paragraphs.is_empty(){sections.push(json!({"kind":"compositional-source-argument","title":"How the evidence supports these conclusions","paragraphs":paragraphs,"argumentProof":argument["actualProofGraph"],"causalIdentificationEstablished":false}));}}
  let mut gaps=vec![];
  for row in &c.targets{if row["actualProof"]["status"]!="supported"{if let Ok(atom)=decode::<Atom>(&row["atom"],"unresolved synthesis inquiry"){gaps.push(format!("The current evidence does not establish {}. The distinction between missing evidence and explicit contrary evidence remains important.",render(s,&atom,grant,cancel)?));}}}
  if c.rendered.is_empty(){gaps.push("The retained source record does not yet contain independently supported propositions about the requested topic.".into());}

@@ -102,3 +102,8 @@ pub fn discover_motion_boundary_regions(q:&Value,c:&AtomicBool)->R<Value>{let mo
 
 #[path="stereo_depth.rs"]mod stereo_depth;
 pub fn reconstruct_source_stereo(q:&Value,c:&AtomicBool)->R<Value>{stereo_depth::run(q,c)}
+
+#[path="stereo_odometry.rs"]mod stereo_odometry;
+pub fn reconstruct_source_stereo_odometry(q:&Value,c:&AtomicBool)->R<Value>{stereo_odometry::run(q,c)}
+#[path="source_visibility.rs"]mod source_visibility;
+pub fn analyze_source_visibility(q:&Value,c:&AtomicBool)->R<Value>{source_visibility::run(q,c)}

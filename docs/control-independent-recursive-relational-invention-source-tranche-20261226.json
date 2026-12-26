@@ -1,0 +1,21 @@
+{
+  "schema": "asterion.control.source-tranche/1",
+  "route": "cognition.engineering.project.invent_relational_algorithm",
+  "source": {
+    "native/control-intelligence/src/cognition/engineering/relational_inductive_invention.rs": "777a6f490dbfa07525f3a63d6b2b39af6ac382bd676be759bf3038615e594388",
+    "native/control-intelligence/src/cognition/engineering/relational_fixed_point_invention.rs": "c8f20cd7c2bf2b58e8d4a083603a4e64616d7c16121201d49e7f793410480ca8",
+    "native/control-intelligence/src/cognition/engineering/android_inferred_acceptance_test.java": "ba39a7ec80270d9ffd5f7b1113294c32e4c19dcda81948b4145846cbc5de29bc",
+    "native/control-intelligence/src/cognition/engineering/project_debugging.rs": "2b705abf0bee3eb82a1cb1158ac1566c7e75190a784f26ae2179952f5a52ddcd"
+  },
+  "qualification": "source-only; no native relink or target build",
+  "newMechanism": "derive original typed input and derived relations, enumerate joined range-restricted rule variables and projections, including recursive and mutually recursive relations, reject overproducing rules against complete original observed facts, synthesize rule sets using closure from empty derived state, normalize alpha-equivalent conjunctions, generate unlabeled counterfactual ambiguity questions, freeze native fixed-point source and lower reusable full package",
+  "evaluation": "original authored examples re-executed via the native candidate, independent original acceptance document disjoint from discovery, deeper actual saturation tracked; original unordered semantics retained through Android instrumentation and project debugging; source obligation contract retains unproved claims",
+  "limits": [
+    "complete unordered typed original relation records required",
+    "positive finite rules only",
+    "observed public relations, no arbitrary invention of latent relation schema",
+    "bounded search, no global uniqueness proof",
+    "source changes not compiled or executed during this tranche",
+    "no deployment, publication, or external effects authorization"
+  ]
+}

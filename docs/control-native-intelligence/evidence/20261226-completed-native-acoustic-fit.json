@@ -1,0 +1,17 @@
+{
+  "schema": "asterion.control.completed-native-acoustic-fit/1",
+  "originalRecordings": 1438,
+  "actualSourceVisits": 14380,
+  "optimizerUpdates": 2400,
+  "completedEpochs": 10,
+  "nativeFeatureManifestSha256": "f87335d521afe19761e5ecece4752cf8835d09dda7804bf087d75caa2f2a9c82",
+  "candidateModelSha256": "8198153cad5b5271da17c489e03cbe167abf915d285fcfd96db3089b8eb517df",
+  "candidateModelBytes": 1182300,
+  "actualSameOriginalWordBoundaryVisits": 110840,
+  "actualFitCompleted": true,
+  "independentCalibrationExecuted": false,
+  "independentEvaluationExecuted": false,
+  "recognitionAcquired": false,
+  "activationAuthorized": false,
+  "furtherIntermediateTrainingPlanned": false
+}

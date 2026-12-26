@@ -47,7 +47,7 @@ fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
         stop(c)?;let id=st(r,"sourceId")?;let k=st(r,"sourceKind")?;let scope=st(r,"sourceScopeDigest")?;
         let raw=st(r,"sourceJson")?;let digest=st(r,"sourceSha256")?;
         if !ids.insert(id)||!hex(scope)||!hex(digest)||sha(raw)!=digest||raw.len()>512*1024||
-            !matches!(k,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation")||
+            !matches!(k,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation")||
             r["originalSourceSelected"]!=true||r["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact separately selected original observation bodies required".into());}
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: structured original research observation")?;
         if doc["openapi"].is_string()&&doc["paths"].is_object(){continue;} // possible source mechanism, not observation

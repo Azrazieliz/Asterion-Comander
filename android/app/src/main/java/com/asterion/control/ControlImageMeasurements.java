@@ -207,6 +207,11 @@ final class ControlImageMeasurements {
             return new Result(answer.toString(),evidence+" · 4-neighbor connected components · 16 levels per channel · source-bound region graph",true,observations);
         }finally{seen.clear();retained.clear();}
     }
+    static boolean exactPixelObjective(String prompt){
+        if(prompt==null)return false;
+        String question=prompt.strip().toLowerCase(Locale.ROOT).replaceAll("[.?!]+$","").strip();
+        return PIXEL.matcher(question).matches()&&(question.contains("(")==question.contains(")"));
+    }
     static Result inspect(String prompt,int originalWidth,int originalHeight,int width,int height,
                           byte[] rgb,BooleanSupplier cancelled)throws InterruptedException{
         if(width<1||height<1||width>MAX_SIDE||height>MAX_SIDE||originalWidth<width||originalHeight<height||

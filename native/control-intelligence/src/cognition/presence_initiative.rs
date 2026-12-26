@@ -27,6 +27,7 @@ pub(super) fn select(q:&Value,c:&AtomicBool)->Result<Value,String>{
  for v in &candidates{stop(c)?;if !valid(v,now)||!ids.insert(&v.id)||!row_indices.insert(v.index){return Err("E_EVIDENCE: current presentation candidate identity".into());}}
  let mut records=BTreeSet::new();let mut outcome=BTreeSet::new();let mut by= BTreeMap::<(&str,&str),Vec<&Feedback>>::new();
  for f in &feedback{stop(c)?;if !valid_feedback(f,now)||!records.insert(&f.record_id)||!outcome.insert((&f.task_id,&f.result_digest)){return Err("E_EVIDENCE: repeated or invalid owner review observation".into());}by.entry((&f.project,&f.operation)).or_default().push(f);}
+ let agenda=super::presence_agenda::Agenda::from_request(q)?;
  let mut ranked=vec![];
  for v in &candidates{
   stop(c)?;if outcome.contains(&(&v.id,&v.result_digest)){continue;}
@@ -39,9 +40,10 @@ pub(super) fn select(q:&Value,c:&AtomicBool)->Result<Value,String>{
   }
   let a=1.+opened;let b=1.+dismissed;let posterior=a/(a+b);let uncertainty=(a*b/((a+b)*(a+b)*(a+b+1.))).sqrt();
   let utility=posterior+0.30*uncertainty; // new outcome kinds remain explorable
-  ranked.push((v,utility,posterior,uncertainty,exact,related,witness));
+  let impact=agenda.impact(&v.id,c)?;
+  ranked.push((v,utility,posterior,uncertainty,exact,related,witness,impact));
  }
- ranked.sort_by(|a,b|b.0.priority.cmp(&a.0.priority).then(b.1.total_cmp(&a.1)).then(b.0.updated_ms.cmp(&a.0.updated_ms)).then(a.0.id.cmp(&b.0.id)));
- let show=|r:&(&Candidate,f64,f64,f64,u64,u64,Vec<&String>)|json!({"index":r.0.index,"taskId":r.0.id,"resultDigest":r.0.result_digest,"ownerPriority":r.0.priority,"sourceProject":r.0.project,"operation":r.0.operation,"status":r.0.status,"posteriorOpenFrequency":r.2,"posteriorUncertainty":r.3,"ordinalInitiativeUtility":r.1,"exactOperationOutcomeObservations":r.4,"relatedOperationObservations":r.5,"actualFeedbackRecordIds":r.6,"proposalOnly":true});
+ ranked.sort_by(|a,b|b.0.priority.cmp(&a.0.priority).then(b.7.highest_priority.cmp(&a.7.highest_priority)).then(b.7.count.cmp(&a.7.count)).then(b.1.total_cmp(&a.1)).then(b.0.updated_ms.cmp(&a.0.updated_ms)).then(a.0.id.cmp(&b.0.id)));
+ let show=|r:&(&Candidate,f64,f64,f64,u64,u64,Vec<&String>,super::presence_agenda::Impact)|json!({"index":r.0.index,"taskId":r.0.id,"resultDigest":r.0.result_digest,"ownerPriority":r.0.priority,"sourceProject":r.0.project,"operation":r.0.operation,"status":r.0.status,"posteriorOpenFrequency":r.2,"posteriorUncertainty":r.3,"ordinalInitiativeUtility":r.1,"exactOperationOutcomeObservations":r.4,"relatedOperationObservations":r.5,"actualFeedbackRecordIds":r.6,"proposalOnly":true,"unfinishedDependentObjectives":r.7.count,"highestPriorityLinkedObjective":r.7.witness,"dependencyCycleEncountered":r.7.unresolved_cycle});
  Ok(json!({"schema":"asterion.control.native-presence-initiative-deliberation/1","state":if ranked.is_empty(){"no-current-proposal"}else{"proposed"},"proposal":ranked.first().map(show),"competingCurrentCandidates":ranked.iter().take(16).map(show).collect::<Vec<_>>(),"actualAdmittedFeedbackCount":records.len(),"ownerPriorityPreserved":true,"ownerSatisfactionEstablished":false,"subjectiveConsciousnessClaimed":false,"externalEffectsAuthorized":false,"externalModel":false}))
 }

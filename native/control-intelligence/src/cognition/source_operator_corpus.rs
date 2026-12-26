@@ -1,0 +1,67 @@
+//! Discover native executable machinery in selected source documents,
+//! laboratory reports and reverse-engineering observations. A source
+//! projection is evidence of code, not permission to load remote code.
+//! Only the owned, pure reference language can enter the acquisition corpus.
+use serde_json::{json,Value};
+use std::collections::{BTreeMap,BTreeSet};
+use std::sync::atomic::{AtomicBool,Ordering};
+use super::engineering;
+type R<T>=Result<T,String>;
+fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_TYPE: operator source {k}"))}
+fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
+fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: original operator inventory".into())}else{Ok(())}}
+fn paths(v:&Value,p:&str,out:&mut Vec<(String,Value)>,d:u8,c:&AtomicBool)->R<()>{
+    stop(c)?;if d>16{return Ok(());}
+    if v["schema"]=="asterion.program/1"{
+        if engineering::validate_owned_execution(v).is_ok(){out.push((p.to_owned(),v.clone()));}
+        return Ok(());
+    }
+    if out.len()>96{return Err("E_RESOURCE: original source executable operator inventory".into());}
+    if let Some(m)=v.as_object(){for(k,v)in m{paths(v,&format!("{p}/{}",esc(k)),out,d+1,c)?;}}
+    if let Some(a)=v.as_array(){for(i,v)in a.iter().enumerate(){paths(v,&format!("{p}/{i}"),out,d+1,c)?;}}
+    Ok(())
+}
+/// Collect only explicitly selected exact original source projections. An
+/// evaluation source or its identical body cannot secretly contribute code.
+pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
+    let eval:BTreeSet<_>=q["evaluationSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let mut eval_hashes=BTreeSet::new();
+    let mut available=BTreeMap::new();
+    for r in q["sourceObservations"].as_array().into_iter().flatten(){
+        let id=st(r,"sourceId")?;
+        if available.insert(id,r).is_some(){return Err("E_SCOPE: duplicate original source identity".into());}
+        if eval.contains(id){eval_hashes.insert(st(r,"sourceSha256")?);}
+    }
+    let mut selected=BTreeSet::new();let mut result=Vec::new();
+    for id in q["operatorSourceIds"].as_array().into_iter().flatten(){
+        let id=id.as_str().ok_or("E_TYPE: selected original operator source")?;
+        if !selected.insert(id)||eval.contains(id){return Err("E_SCOPE: operator sources must not be independent evaluation sources".into());}
+        let row=available.get(id).ok_or("E_SCOPE: selected original operator source missing")?;
+        let raw=st(row,"sourceJson")?;let source_sha=st(row,"sourceSha256")?;let scope=st(row,"sourceScopeDigest")?;
+        if row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false||source_sha!=sha(raw)||scope.len()!=64||
+            eval_hashes.contains(source_sha)||raw.len()>512*1024{
+            return Err("E_SCOPE: exact separately selected original operator source required".into());
+        }
+        let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: structured original operator source")?;
+        let mut programs=Vec::new();
+        if let Some(p)=row.get("selectedPointers"){
+            for path in p.as_array().ok_or("E_SCOPE: original operator source pointers")?{
+                let p=path.as_str().ok_or("E_TYPE: original operator pointer")?;
+                paths(doc.pointer(p).ok_or("E_SCOPE: original operator pointer missing")?,p,&mut programs,0,c)?;
+            }
+        }else{paths(&doc,"",&mut programs,0,c)?;}
+        let mut seen=BTreeSet::new();
+        for(pointer,program) in programs{
+            let program_sha=sha(&program.to_string());
+            if !seen.insert(program_sha.clone()){continue;}
+            let key=sha(&json!([id,scope,source_sha,pointer,program_sha]).to_string());
+            result.push(json!({"sourceRoot":format!("source-operator:{key}"),"sourceLineage":[id],
+              "program":program,"sourceProgramWitness":{"sourceId":id,"sourceKind":row["sourceKind"],
+               "sourceScopeDigest":scope,"sourceSha256":source_sha,"programPointer":pointer,"programSha256":program_sha},
+              "originalCodeIsNotIndependentOutcomeEvidence":true,"externalEffectsAuthorized":false}));
+            if result.len()>64{return Err("E_RESOURCE: narrow selected original operator sources".into());}
+        }
+    }
+    Ok(result)
+}

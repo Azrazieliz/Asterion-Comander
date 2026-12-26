@@ -78,7 +78,7 @@ fn evidence(q:&Value,c:&AtomicBool)->R<Vec<Evidence>>{
         stop(c)?;let id=st(x,"sourceId")?;let kind=st(x,"sourceKind")?;let scope=st(x,"sourceScopeDigest")?;
         let raw=st(x,"sourceJson")?;let digest=st(x,"sourceSha256")?;
         if !seen.insert(id)||!hex(scope)||!hex(digest)||sha(raw)!=digest||raw.len()>512*1024||
-            !matches!(kind,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation")
+            !matches!(kind,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation")
             ||x["externalEffectsAuthorized"]!=false||x["originalSourceSelected"]!=true{
             return Err("E_SCOPE: exact separately selected structured original source evidence".into());
         }
@@ -125,7 +125,7 @@ impl<'a> Search<'a>{
         for s in self.q["sourceScopes"].as_array().into_iter().flatten(){
             if s["externalEffectsAuthorized"]!=false||s["ownerSelected"]!=true||!s["scopeDigest"].as_str().is_some_and(hex){continue;}
             let k=s["sourceKind"].as_str().unwrap_or("");
-            if !matches!(k,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"){continue;}
+            if !matches!(k,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation"){continue;}
             let scores=terms(&format!("{} {}",s["name"].as_str().unwrap_or(""),s["description"].as_str().unwrap_or("")));
             let score=overlap(&role,&scores);
             ranked.push((score,json!({"candidateKind":"reviewed-original-source","sourceId":s["sourceId"],"sourceKind":k,"scopeDigest":s["scopeDigest"],

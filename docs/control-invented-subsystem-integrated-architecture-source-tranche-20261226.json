@@ -1,0 +1,19 @@
+{
+  "schema": "asterion.control.source-tranche/1",
+  "route": "cognition.engineering.project.invent_source_system",
+  "source": {
+    "native/control-intelligence/src/cognition/engineering/repository_system_invention.rs": "09052813fea43101f38e4c6656de48afc64c476527aab2c063bd7a39478603f6",
+    "native/control-intelligence/src/cognition/engineering/inferred_algorithm_component.rs": "8d9840ad684cd92e7ca05a4b539d320f7a7ef12746a08d1027666efec131819d",
+    "native/control-intelligence/src/cognition/engineering/inferred_state_workflow.rs": "3631839b3ef4aebdbb47941b0124d59a8ad077af4b2c0ea393c8b976eaea4af3",
+    "android/app/src/main/java/com/asterion/control/ControlSourceSystemInvention.java": "c5dff3cd5f556388dd8d7c41f510d15c35b0278679a1e0f5119d77dbdfe0a97b"
+  },
+  "qualification": "source-only; no consolidated relink or host runtime executed",
+  "newMechanism": "reviewed originally invented sequence and recursive relation programs become namespaced callable components after replaying exact original and independently authored behavior; original system goals infer argument and result wiring across these and acquired original source closure mechanisms; original multi-operation goals can induce branch-specific architecture and reject unknown operation; independent consecutive native histories carry inferred durable state across operations, verify rejection preserves state, and re-open with original source evidence",
+  "host": "retained owner-reviewed exact artifact, original objective and independent acceptance source documents; separate state workflow, no caller raw source program, wiring or grant injection",
+  "limits": [
+    "inferred subsystem artifact source bytes reviewed, no claim of authenticated prior native discovery from document alone",
+    "requires original example groups and separately retained independent state histories for durable inferred dispatch",
+    "no host persistence restart, Android execution, compilation, arbitrary existing repository transplantation or whole-objective semantic closure proven",
+    "source-only no activation or effects"
+  ]
+}

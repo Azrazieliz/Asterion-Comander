@@ -12,12 +12,20 @@ import java.util.*;
 @RunWith(AndroidJUnit4.class)
 public final class OriginalAcceptanceTest {
     @SuppressWarnings("unchecked")
+    private static Map<String,Set<Object>> relationSets(Object value){
+        if(!(value instanceof Map<?,?>))throw new AssertionError("Expected relation map");
+        Map<String,Set<Object>> sets=new LinkedHashMap<>();
+        for(Map.Entry<?,?> entry:((Map<?,?>)value).entrySet()){
+            if(!(entry.getKey() instanceof String)||!(entry.getValue() instanceof List<?>))throw new AssertionError("Expected named relation list");
+            List<?> rows=(List<?>)entry.getValue();Set<Object> unique=new HashSet<>(rows);assertEquals("Duplicate relation fact",rows.size(),unique.size());sets.put((String)entry.getKey(),unique);
+        }return sets;
+    }
     @Test public void independentlyAuthoredOriginalRequirementsReachActualBackend()throws Exception{
         Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
         AppModel model=new AppModel(target);JSONArray original=new JSONArray(AppModel.read(InstrumentationRegistry.getInstrumentation().getContext().getAssets().open("independent-acceptance.json")));
         assertTrue("Independent original cases must be nonempty",original.length()>=2);
         for(int i=0;i<original.length();i++){JSONObject c=original.getJSONObject(i);Map<String,Object> input=(Map<String,Object>)AppModel.fromJson(c.get("input"));
-            Object expected=AppModel.fromJson(c.get("expected"));assertEquals("Independent original objective case "+i,expected,model.solve(input));}
+            Object expected=AppModel.fromJson(c.get("expected")),actual=model.solve(input);if("unordered-relation-sets".equals(c.optString("comparison")))assertEquals("Independent original unordered relation case "+i,relationSets(expected),relationSets(actual));else assertEquals("Independent original objective case "+i,expected,actual);}
     }
     @Test public void originalInputPortsHaveExactlyOneEditorRoute()throws Exception{
         AppModel model=new AppModel(InstrumentationRegistry.getInstrumentation().getTargetContext());Set<String> seen=new HashSet<>();JSONArray routes=model.plan.getJSONArray("routes");

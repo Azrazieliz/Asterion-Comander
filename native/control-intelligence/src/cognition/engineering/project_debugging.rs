@@ -29,23 +29,25 @@ fn invalid_variations(shape:&Value,input:&Value)->Vec<Value>{
  for v in [Value::Null,json!(""),json!([]),json!(false),json!({}),json!(0)]{if !source_projection::matches_value_shape(s,&v).unwrap_or(true){let mut x=obj.clone();x.insert(k.clone(),v);out.push(Value::Object(x));break;}}}
  }out
 }
+fn unordered_relation_sets(value:&Value)->Option<BTreeMap<String,BTreeSet<String>>>{let mut out=BTreeMap::new();for(k,v)in value.as_object()?{let rows=v.as_array()?;let set=rows.iter().map(Value::to_string).collect::<BTreeSet<_>>();if set.len()!=rows.len(){return None;}out.insert(k.clone(),set);}Some(out)}
+fn equivalent(kind:&str,a:&Value,b:&Value)->bool{if kind=="unordered-public-relation-sets"{unordered_relation_sets(a).zip(unordered_relation_sets(b)).is_some_and(|(a,b)|a==b)}else{a==b}}
 fn prepare(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  let a=&q["sourceSystem"];let objective=nonempty(a,"originalObjective")?;
- if !matches!(a["schema"].as_str(),Some("asterion.control.invented-source-system/1"|"asterion.control.independent-sequence-algorithm/1"))||a["completeTargetSourcePackage"]!=true||a["productionActivationAuthorized"]!=false||a["frozenProgramDigest"]!=digest("control.target-source-program",&a["program"])?{return Err("E_SCOPE: frozen isolated generated package required".into());}
+ if !matches!(a["schema"].as_str(),Some("asterion.control.invented-source-system/1"|"asterion.control.independent-sequence-algorithm/1"|"asterion.control.independent-relational-algorithm/1"))||a["completeTargetSourcePackage"]!=true||a["productionActivationAuthorized"]!=false||a["frozenProgramDigest"]!=digest("control.target-source-program",&a["program"])?{return Err("E_SCOPE: frozen isolated generated package required".into());}
  let source=files(&a["generatedFiles"])?;let target=files(&q["actualSourceFiles"])?;
- let mut probes=vec![];let mut earlier=BTreeSet::new();
+ let mut probes=vec![];let mut earlier=BTreeSet::new();let kind=if a["schema"]=="asterion.control.independent-relational-algorithm/1"{"unordered-public-relation-sets"}else{"public-complete-output"};
  let originals=super::repository_system_invention::examples(&objective)?;
  for r in a["objectiveExamples"].as_array().into_iter().flatten(){let x=&r["input"];let y=&r["output"];let span=&r["sourceSpan"];let (start,end)=span[0].as_u64().zip(span[1].as_u64()).ok_or("E_EVIDENCE: objective example span missing")?;
  let s=objective.get(start as usize..end as usize).ok_or("E_EVIDENCE: objective span invalid")?;
- if !s.contains('{')||!originals.iter().any(|e|e.span==(start as usize,end as usize)&&e.input==*x&&e.output==*y)||b.run(&a["program"],x,c)?["output"]!=*y{return Err("E_EVIDENCE: original source example differs from admitted semantics".into());}
- earlier.insert(x.to_string());add(&mut probes,"public-complete-output",x,y,"retained-original-objective-example")?;}
+ if !s.contains('{')||!originals.iter().any(|e|e.span==(start as usize,end as usize)&&e.input==*x&&e.output==*y)||!equivalent(kind,&b.run(&a["program"],x,c)?["output"],y){return Err("E_EVIDENCE: original source example differs from admitted semantics".into());}
+ earlier.insert(x.to_string());add(&mut probes,kind,x,y,"retained-original-objective-example")?;}
  let doc=&q["independentAcceptance"];
  if !doc.is_null(){let raw=nonempty(doc,"text")?;if doc["sha256"]!=hash(&raw)||doc["sha256"]==hash(&objective){return Err("E_PROVENANCE: frozen independent original acceptance document required".into());}
  let retained=super::repository_system_invention::examples(&raw)?;
  for row in a["independentFrozenObjectiveEvaluation"].as_array().into_iter().flatten(){let span=&row["sourceSpan"];let (x,y)=span[0].as_u64().zip(span[1].as_u64()).ok_or("E_EVIDENCE: independent source span absent")?;
  let text=raw.get(x as usize..y as usize).ok_or("E_EVIDENCE: independent source span invalid")?;
  if row["sourceSha256"]!=doc["sha256"]||!text.contains('{')||!retained.iter().any(|e|e.span==(x as usize,y as usize)&&e.input==row["input"]&&e.output==row["expected"])||earlier.contains(&row["input"].to_string()){return Err("E_PROVENANCE: independent acceptance overlap".into());}
- add(&mut probes,"public-complete-output",&row["input"],&row["expected"],"separately-authored-acceptance-retained-before-debugging")?;}
+ add(&mut probes,kind,&row["input"],&row["expected"],"separately-authored-acceptance-retained-before-debugging")?;}
  }
  if let Some(first)=a["objectiveExamples"].as_array().and_then(|v|v.first()){
  for x in invalid_variations(&a["derivedPublicInputInterface"],&first["input"]){if !source_projection::matches_value_shape(&a["derivedPublicInputInterface"],&x)?{add(&mut probes,"invalid-input-rejection",&x,&json!({"rejected":true,"persistedStateUnchanged":true}),"native-derived-public-interface-contract")?;}}
@@ -107,7 +109,7 @@ fn qualify(q:&Value)->Result<Value,String>{
  let p=open(PLAN,&q["plan"])?;let rev=open(REVISION,&q["revision"])?;if rev["planDigest"]!=q["plan"]["digest"]||rev["baselineObservationDigest"]!=q["baselineObservation"]["digest"]||json!(manifest(&files(&rev["candidateSourceFiles"])?))!=rev["candidateSourceManifest"]{return Err("E_INTEGRITY: candidate source or debugging lineage changed".into());}
  let prior=report(&q["baselineObservation"],&q["plan"]["digest"],&p["actualBaselineManifest"])?;let next=report(&q["candidateObservation"],&q["plan"]["digest"],&rev["candidateSourceManifest"])?;
  let old=observations(&prior["probeOutcomes"],p)?;let new=observations(&next["probeOutcomes"],p)?;let mut outcomes=vec![];let mut improved=0;let mut regressions=0;let mut missing=0;let mut failed=0;let mut independent=0;
- for probe in p["observationPlan"].as_array().into_iter().flatten(){let id=probe["id"].as_str().ok_or("E_INTEGRITY: probe id")?;let expected=&probe["body"]["expected"];let x=old.get(id);let y=new.get(id);let pass=y==Some(expected);if x==Some(expected)&&!pass{regressions+=1;}if x.is_some()&&x!=Some(expected)&&pass{improved+=1;}if y.is_none(){missing+=1;}else if !pass{failed+=1;}if pass&&probe["body"]["authority"]=="separately-authored-acceptance-retained-before-debugging"{independent+=1;}
+ for probe in p["observationPlan"].as_array().into_iter().flatten(){let id=probe["id"].as_str().ok_or("E_INTEGRITY: probe id")?;let expected=&probe["body"]["expected"];let x=old.get(id);let y=new.get(id);let kind=probe["body"]["kind"].as_str().unwrap_or("");let pass=y.is_some_and(|actual|equivalent(kind,actual,expected));let before=x.is_some_and(|actual|equivalent(kind,actual,expected));if before&&!pass{regressions+=1;}if x.is_some()&&!before&&pass{improved+=1;}if y.is_none(){missing+=1;}else if !pass{failed+=1;}if pass&&probe["body"]["authority"]=="separately-authored-acceptance-retained-before-debugging"{independent+=1;}
  outcomes.push(json!({"probeId":id,"expected":expected,"baselineReportedActual":x,"candidateReportedActual":y,"matched":pass}));}
  let build_recovered=prior["buildSucceeded"]==false&&next["buildSucceeded"]==true;
  let bounded=next["buildSucceeded"]==true&&regressions==0&&missing==0&&failed==0&&independent>=2&&(improved>0||build_recovered)&&rev["sourceTransactions"].as_array().is_some_and(|x|!x.is_empty());
