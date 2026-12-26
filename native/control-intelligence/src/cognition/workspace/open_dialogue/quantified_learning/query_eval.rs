@@ -132,8 +132,8 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  }
  let mut remaining=grant["work"].as_u64().unwrap_or(0).saturating_sub(r["progress"]["workThisGrant"].as_u64().unwrap_or(0)).min(8192);let before=remaining;
  let mut answer=r;answer.as_object_mut().map(|m|m.remove("checkpoint"));answer["closureComplete"]=json!(true);
- let status=answer["status"].as_str().unwrap_or("unknown");
- let mut text=match status{"supported"=>"Yes, that scoped conclusion is established by the current source evidence.","refuted"=>"No, the current evidence establishes the contrary scoped conclusion.","inconsistent"=>"The evidence is inconsistent within that scope; I cannot establish a single consistent answer.","ambiguous"=>"The original sentence has competing scope readings with different outcomes. I have not selected one by assuming the answer.",_=>"I cannot establish that quantified conclusion from the available evidence."}.to_owned();
+ let status=answer["status"].as_str().unwrap_or("unknown").to_owned();
+ let mut text=match status.as_str(){"supported"=>"Yes, that scoped conclusion is established by the current source evidence.","refuted"=>"No, the current evidence establishes the contrary scoped conclusion.","inconsistent"=>"The evidence is inconsistent within that scope; I cannot establish a single consistent answer.","ambiguous"=>"The original sentence has competing scope readings with different outcomes. I have not selected one by assuming the answer.",_=>"I cannot establish that quantified conclusion from the available evidence."}.to_owned();
  for row in answer["readings"].as_array().into_iter().flatten().take(4){
   if row["temporalScopeUnresolved"]==true{text.push_str(" The question refers to a past time, but no exact relevant observation time is established; I have not substituted present facts.");continue;}
   let n=row["knownDomainMembers"].as_array().map(Vec::len).unwrap_or(0);let yes=row["knownAffirmativeMembers"].as_array().map(Vec::len).unwrap_or(0);let no=row["knownContraryMembers"].as_array().map(Vec::len).unwrap_or(0);
@@ -151,6 +151,31 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  if let Some(original)=s.meaning["purposeExplanation"]["originalText"].as_str(){
   text=format!("For your earlier question, “{original}”: {text}");
   answer["quantifiedExplanation"]=json!({"originalQuestion":s.meaning["purposeExplanation"],"originalScopeReplayed":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ }
+ if matches!(s.language.as_str(),"fr"|"de"){
+  // Localized realization uses the same evaluated scope status and exact
+  // witness counts, with every alternative and uncertainty preserved.
+  let fr=s.language=="fr";
+  text=match(fr,status.as_str()){
+   (true,"supported")=>"Oui, les preuves actuelles établissent la conclusion dans cette portée.",
+   (true,"refuted")=>"Non, les preuves actuelles établissent la conclusion contraire.",
+   (true,"inconsistent")=>"Les preuves sont contradictoires dans cette portée.",
+   (true,"ambiguous")=>"Les interprétations de portée donnent des résultats différents.",
+   (true,_)=>"Les éléments disponibles ne suffisent pas à établir cette conclusion quantifiée.",
+   (false,"supported")=>"Ja, die aktuellen Belege bestätigen die Schlussfolgerung in diesem Geltungsbereich.",
+   (false,"refuted")=>"Nein, die aktuellen Belege bestätigen die gegenteilige Schlussfolgerung.",
+   (false,"inconsistent")=>"Die Belege in diesem Geltungsbereich sind widersprüchlich.",
+   (false,"ambiguous")=>"Die verschiedenen Geltungsbereiche ergeben unterschiedliche Ergebnisse.",
+   _=>"Die vorhandenen Belege reichen für diese quantifizierte Schlussfolgerung nicht aus."
+  }.to_owned();
+  for row in answer["readings"].as_array().into_iter().flatten().take(4){
+   if row["temporalScopeUnresolved"]==true{text.push_str(if fr{" La date pertinente n’est pas établie ; je n’ai pas substitué les faits actuels."}else{" Der relevante Zeitpunkt ist nicht belegt; aktuelle Tatsachen wurden nicht eingesetzt."});continue;}
+   let n=row["knownDomainMembers"].as_array().map(Vec::len).unwrap_or(0);let yes=row["knownAffirmativeMembers"].as_array().map(Vec::len).unwrap_or(0);let no=row["knownContraryMembers"].as_array().map(Vec::len).unwrap_or(0);
+   text.push_str(&if fr{format!(" Membres connus répondant aux restrictions : {n} ; témoins affirmatifs : {yes} ; témoins contraires : {no}.")}else{format!(" Bekannte Mitglieder im Geltungsbereich: {n}; bestätigende Beispiele: {yes}; Gegenbeispiele: {no}.")});
+   text.push_str(if row["symbolicEntailmentEstablished"]==true{if fr{" Une règle source établit également la conclusion pour un membre arbitraire de la classe restreinte."}else{" Eine Quellenregel belegt außerdem die Schlussfolgerung für ein beliebiges Mitglied der eingeschränkten Klasse."}}else if fr{" Les membres connus ne constituent pas une population exhaustive."}else{" Die bekannten Mitglieder bilden keine vollständige Population."});
+  }
+  if answer["sourceAttributedExistentialConsequence"].is_object(){text.push_str(if fr{" Une description existentielle antérieure fournit aussi des éléments conditionnels, sans témoin nommé."}else{" Eine frühere Existenzaussage liefert zudem bedingte Belege, ohne benannten Zeugen."});}
+  if let Some(original)=s.meaning["purposeExplanation"]["originalText"].as_str(){text=if fr{format!("Pour votre question précédente « {original} » : {text}")}else{format!("Zu deiner früheren Frage „{original}“: {text}")};}
  }
  s.answers=answer;s.responses.push(json!({"text":text,"basis":"scoped-quantifier-proof"}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;Ok(())
 }

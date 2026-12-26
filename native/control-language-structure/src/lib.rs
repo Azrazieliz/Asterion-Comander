@@ -132,8 +132,12 @@ pub struct SparseWeights{pub classes:usize,#[serde(default,skip_serializing_if="
 impl SparseWeights{
     pub fn coefficient_count(&self)->usize{self.weights.len()+self.narrow_weights.len()+self.values.values().map(Vec::len).sum::<usize>()}
     fn empty(classes:usize)->Self{Self{classes,values:BTreeMap::new(),keys:vec![],offsets:vec![],labels:vec![],weights:vec![],narrow_offsets:vec![],narrow_labels:vec![],narrow_weights:vec![]}}
+    fn accumulate_packed_row(&self,i:usize,scores:&mut[i64]){
+        if !self.narrow_offsets.is_empty(){let a=self.narrow_offsets[i]as usize;let b=self.narrow_offsets[i+1]as usize;for index in a..b{let label=self.narrow_labels[index]as usize;if let Some(score)=scores.get_mut(label){*score=(*score).saturating_add(i64::from(self.narrow_weights[index]));}}}
+        else{let a=self.offsets[i]as usize;let b=self.offsets[i+1]as usize;for index in a..b{let label=self.labels[index]as usize;if let Some(score)=scores.get_mut(label){*score=(*score).saturating_add(i64::from(self.weights[index]));}}}
+    }
     fn scores(&self,features:&[u64])->Vec<i64>{let mut scores=vec![0i64;self.classes];for id in features{
-        if !self.keys.is_empty(){if let Ok(i)=self.keys.binary_search(id){if !self.narrow_offsets.is_empty(){let a=self.narrow_offsets[i]as usize;let b=self.narrow_offsets[i+1]as usize;for index in a..b{let label=self.narrow_labels[index]as usize;if let Some(score)=scores.get_mut(label){*score=(*score).saturating_add(i64::from(self.narrow_weights[index]));}}}else{let a=self.offsets[i]as usize;let b=self.offsets[i+1]as usize;for index in a..b{let label=self.labels[index]as usize;if let Some(score)=scores.get_mut(label){*score=(*score).saturating_add(i64::from(self.weights[index]));}}}}}
+        if !self.keys.is_empty(){if let Ok(i)=self.keys.binary_search(id){self.accumulate_packed_row(i,&mut scores);}}
         else if let Some(row)=self.values.get(id){for &(label,weight)in row{if let Some(score)=scores.get_mut(label as usize){*score=(*score).saturating_add(i64::from(weight));}}}
     }scores}
     fn pack(&mut self){if !self.keys.is_empty(){return;}self.offsets.push(0);for(id,row)in std::mem::take(&mut self.values){self.keys.push(id);for(label,weight)in row{self.labels.push(label);self.weights.push(weight);}self.offsets.push(self.labels.len()as u64);}}

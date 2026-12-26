@@ -55,17 +55,38 @@ fn tag_lattice(model:&StructureModel,tokens:&[Token],width:usize,c:&AtomicBool)-
  for row in contrast{if beam.len()>=width.saturating_mul(2){break;}if known.insert(row.tags.clone()){beam.push(row);}}
  Ok((beam,lattice))
 }
-fn parse_for(model:&StructureModel,tokens:&[Token],tags:&[usize],width:usize,c:&AtomicBool)->Result<Vec<Parse>>{
+// Exact per-utterance packed feature index shared across grammatical
+// alternatives. Repeated features (including absent rows) avoid millions
+// of binary searches over the same immutable trained table, while scoring
+// still accumulates every original coefficient in its original order.
+struct PackedFeatureIndex{rows:std::collections::HashMap<u64,Option<usize>>,limit:usize,lookups:u64,reused:u64}
+impl PackedFeatureIndex{
+ fn new(limit:usize)->Self{Self{rows:std::collections::HashMap::new(),limit,lookups:0,reused:0}}
+ fn scores(&mut self,model:&SparseWeights,features:&[u64])->Vec<i64>{
+  if model.keys.is_empty()||self.limit==0{return model.scores(features);}
+  let mut scores=vec![0i64;model.classes];
+  for &id in features{
+    self.lookups=self.lookups.saturating_add(1);
+    let at=if let Some(row)=self.rows.get(&id){self.reused=self.reused.saturating_add(1);*row}
+    else{let row=model.keys.binary_search(&id).ok();if self.rows.len()<self.limit{self.rows.insert(id,row);}row};
+    if let Some(i)=at{model.accumulate_packed_row(i,&mut scores);}
+  }
+  scores
+ }
+}
+fn parse_for(model:&StructureModel,tokens:&[Token],tags:&[usize],width:usize,index:&mut PackedFeatureIndex,c:&AtomicBool)->Result<Vec<Parse>>{
  let root=model.relations.iter().position(|r|r=="root").ok_or("E_MODEL: dependency root relation")?;
  let mut beam=vec![Parse{state:State::new(tokens.len()),margins:vec![0;tokens.len()+1],score:0.,steps:0}];let mut finished=vec![];
  let limit=max_steps(tokens.len())?;
  for _ in 0..limit{cancelled(c)?;let mut next=vec![];
   for row in beam{if row.state.done(){finished.push(row);continue;}
-   let scores=model.parser.scores(&state_features(&row.state,tokens,tags,&model.tags,&model.relations));let allowed=(0..scores.len()).filter(|&i|row.state.legal(action(i),root)).collect::<Vec<_>>();
+   let scores=index.scores(&model.parser,&state_features(&row.state,tokens,tags,&model.tags,&model.relations));let allowed=(0..scores.len()).filter(|&i|row.state.legal(action(i),root)).collect::<Vec<_>>();
    if allowed.is_empty(){continue;}
    let mut ranked=log_weights(&scores,&allowed);ranked.sort_by(|a,b|b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+   let mut top:Option<(usize,i64)>=None;let mut next_score:Option<i64>=None;
+   for &i in &allowed{let v=scores[i];if top.is_none_or(|(_,old)|v>old){next_score=top.map(|(_,old)|old);top=Some((i,v));}else if next_score.is_none_or(|old|v>old){next_score=Some(v);}}
    for &(id,score) in ranked.iter().take(width){let mut child=row.clone();child.score+=score;child.steps+=1;
-    if let Some((_,token))=child.state.step(action(id)){let competing=allowed.iter().filter(|&&other|other!=id).map(|&other|scores[other]).max();child.margins[token]=competing.map_or(0,|v|scores[id].saturating_sub(v));}
+    if let Some((_,token))=child.state.step(action(id)){let competing=top.and_then(|(best,val)|if best==id{next_score}else{Some(val)});child.margins[token]=competing.map_or(0,|v|scores[id].saturating_sub(v));}
     next.push(child);
    }
   }
@@ -84,10 +105,13 @@ fn syntax_uncached(model:&StructureModel,text:&str,width:usize,maximum_graphs:us
  let per_state=(tokens.len()as u64).saturating_mul(192).saturating_add(4096);
  let minimum=per_state.saturating_mul(width as u64).saturating_mul(width as u64).saturating_add((tokens.len()as u64).saturating_mul(width as u64).saturating_mul(maximum_graphs as u64).saturating_mul(1024)).saturating_add(1<<20);
  if minimum>memory{return Err(format!("E_RESOURCE: joint syntax hypothesis workspace requires {minimum} bytes"));}
- reserve_syntax_workspace(memory,minimum);
+ let max_index_entries=(memory.saturating_sub(minimum)/128).min(32768) as usize;
+ let index_extent=(max_index_entries as u64).saturating_mul(128);
+ reserve_syntax_workspace(memory,minimum.saturating_add(index_extent));
+ let mut feature_index=PackedFeatureIndex::new(max_index_entries);
  let (tagged,lattice)=tag_lattice(model,&tokens,width,c)?;
  let mut candidates=vec![];let mut completed=0usize;
- for row in tagged.iter(){cancelled(c)?;for tree in parse_for(model,&tokens,&row.tags,width,c)?{completed+=1;let joint=row.score+tree.score;candidates.push((joint,row.score,tree.score,row.tags.clone(),tree));}}
+ for row in tagged.iter(){cancelled(c)?;for tree in parse_for(model,&tokens,&row.tags,width,&mut feature_index,c)?{completed+=1;let joint=row.score+tree.score;candidates.push((joint,row.score,tree.score,row.tags.clone(),tree));}}
  candidates.sort_by(|a,b|b.0.total_cmp(&a.0).then(a.3.cmp(&b.3)).then(a.4.state.heads.cmp(&b.4.state.heads)).then(a.4.state.relations.cmp(&b.4.state.relations)));
  // Preserve competing categorical analyses rather than returning eight
  // nearly identical dependency trees from the same initially wrong tag path.
@@ -101,7 +125,7 @@ fn syntax_uncached(model:&StructureModel,text:&str,width:usize,maximum_graphs:us
  for i in 0..candidates.len(){if selected.len()>=maximum_graphs{break;}if selected_indices.insert(i){selected.push(i);}}
  let mut hypotheses=vec![];for i in selected{let (joint,tag,structure,tags,tree)=&candidates[i];let graph=render_structure(model,text,&tokens,tags,&tree.state,&tree.margins,c)?;hypotheses.push(json!({"graph":graph,"tagLogScore":tag,"transitionLogScore":structure,"jointRelativeLogScore":joint,"transitionSteps":tree.steps,"originalJointRank":i,"coarsePosTopologyRetained":true,"meaningEstablished":false}));}
  let baseline=analyze(model,text,memory,c)?;
- Ok((json!({"schema":"asterion.control.joint-structure-hypotheses/1","modelRevision":model.revision,"originalSha256":hash(text.as_bytes()),"originalGreedyStructure":baseline,"tagLattice":lattice,"retainedTagAssignments":tagged.len(),"distinctCoarsePosAssignmentsRetained":coarse_paths.len(),"distinctRoleTopologiesRetained":role_paths.len(),"structuralDiversitySelection":true,"completeNativeStructuresScored":completed,"hypotheses":hypotheses,"exactWholeSearch":false,"candidateActivated":false,"externalModel":false,"meaningEstablished":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false}),minimum))
+ Ok((json!({"schema":"asterion.control.joint-structure-hypotheses/1","modelRevision":model.revision,"originalSha256":hash(text.as_bytes()),"originalGreedyStructure":baseline,"tagLattice":lattice,"retainedTagAssignments":tagged.len(),"distinctCoarsePosAssignmentsRetained":coarse_paths.len(),"distinctRoleTopologiesRetained":role_paths.len(),"structuralDiversitySelection":true,"completeNativeStructuresScored":completed,"exactPackedFeatureIndexLookups":feature_index.lookups,"exactPackedFeatureIndexReused":feature_index.reused,"hypotheses":hypotheses,"exactWholeSearch":false,"candidateActivated":false,"externalModel":false,"meaningEstablished":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false}),minimum))
 }
 fn cached_structure<F>(key:SyntaxKey,memory:u64,c:&AtomicBool,compute:F)->Result<(Value,u64)> where F:FnOnce()->Result<(Value,u64)>{
  if c.load(std::sync::atomic::Ordering::Acquire){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache.entries.clear();cache.bytes=0;});cancelled(c)?;}let budget=cache_budget(memory);

@@ -3,6 +3,8 @@
 //! cross-language equivalence is acquired by the same validated role mapping
 //! as monolingual wording, not a hardcoded translation dictionary.
 use super::*;
+mod quantified;
+pub(super) fn quantified_operator(n:&Value)->bool{quantified::operator(n).is_some()}
 const SCHEMA:&str="asterion.control.native-multilingual-role-frame/1";
 fn phrase(nodes:&[Value],root:u64,text:&str,excluded:&BTreeSet<u64>)->Option<(String,Value,BTreeSet<u64>)>{
  fn visit(nodes:&[Value],id:u64,excluded:&BTreeSet<u64>,seen:&mut BTreeSet<u64>)->Option<()>{
@@ -18,7 +20,7 @@ fn phrase(nodes:&[Value],root:u64,text:&str,excluded:&BTreeSet<u64>)->Option<(St
  if a>=b{return None;}Some((text.get(a..b)?.into(),json!([a,b]),seen))
 }
 fn term(s:&Interaction,nodes:&[Value],id:u64,text:&str,excluded:&BTreeSet<u64>,ask:bool,slot:usize,inventory:&Value)->Option<(Value,Value,BTreeSet<u64>,Value)>{
- let node=nodes.iter().find(|r|r["id"].as_u64()==Some(id))?;let (raw,span,ids)=phrase(nodes,id,text,excluded)?;
+ let node=nodes.iter().find(|r|r["id"].as_u64()==Some(id))?;let (raw,span,ids)=phrase(nodes,id,text,excluded)?;if nodes.iter().any(|n|n["id"].as_u64().is_some_and(|i|ids.contains(&i))&&quantified_operator(n)){return None;}
  let tag=node["tag"].as_str().unwrap_or("");let word=raw.to_lowercase();
  let interrogative=ask&&raw.split_whitespace().count()==1&&matches!(node["partOfSpeech"].as_str(),Some("PRON"|"DET"|"ADV"))&&
   (tag.contains("PronType=Int")||tag.contains("PronType=Rel")||inventory["interrogativeForms"].get(&word).is_some());
@@ -105,6 +107,7 @@ pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&A
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let newly_loaded=!control_language_structure::multilingual_pack::loaded(language);let pack=match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(p))=>p,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let available=if newly_loaded{memory.saturating_sub(pack.manifest["residentBytes"].as_u64().unwrap_or(0))}else{memory};
  let graph=control_language_structure::analyze(&pack.model,text,available,cancel)?;
+ if graph["tokens"].as_array().is_some_and(|v|v.iter().any(quantified_operator)){return Ok(None);}
  let mut rows=derive(s,text,language,pack,&graph,0);
  // A complete directly attested ordinary affirmative statement with a
  // decisive source transition margin need not pay for all alternate trees.
@@ -254,7 +257,7 @@ pub(super) fn choose_reference(s:&mut Interaction,grant:&Value,cancel:&AtomicBoo
 pub(super) fn pending_reference_roots(s:&Interaction)->BTreeSet<String>{let pending=&s.discourse[REFERENCE_PENDING];let mut roots=BTreeSet::new();if let Some(source)=pending["source"].as_str(){roots.insert(source.into());}for r in pending["choices"].as_array().into_iter().flatten(){roots.extend(multilingual_references::roots(&r["reading"]["meaning"]));}roots}
 pub(super) fn surviving_reference(s:&Interaction,removed:&BTreeSet<String>)->Value{if pending_reference_roots(s).is_disjoint(removed){s.discourse[REFERENCE_PENDING].clone()}else{Value::Null}}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let selection=automatic_language::candidates(s,grant)?;if compound_first(s,&selection,grant,cancel)?{return Ok(true);}let mut candidates=vec![];for selected in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de")){let Some(row)=read(s,&s.text,selected,grant,cancel)?else{continue;};let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or("");let Some(witness)=automatic_language::lexical_witness(&selection,selected,lemma,"VERB",grant,cancel)?else{continue;};candidates.push((selected.clone(),row,witness));}if candidates.is_empty(){return offer_reference(s,&selection,grant,cancel);}if candidates.len()!=1||automatic_language::english_source_conflict(s,&selection,grant,cancel)?{return Ok(false);}let (selected,row,witness)=candidates.pop().unwrap();
+ if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let selection=automatic_language::candidates(s,grant)?;if quantified::begin(s,&selection,grant,cancel)?{return Ok(true);}if compound_first(s,&selection,grant,cancel)?{return Ok(true);}let mut candidates=vec![];for selected in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de")){let Some(row)=read(s,&s.text,selected,grant,cancel)?else{continue;};let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or("");let Some(witness)=automatic_language::lexical_witness(&selection,selected,lemma,"VERB",grant,cancel)?else{continue;};candidates.push((selected.clone(),row,witness));}if candidates.is_empty(){return offer_reference(s,&selection,grant,cancel);}if candidates.len()!=1||automatic_language::english_source_conflict(s,&selection,grant,cancel)?{return Ok(false);}let (selected,row,witness)=candidates.pop().unwrap();
  s.meaning=row["meaning"].clone();s.meaning["sourceLanguageIdentification"]=witness;s.interpretations=json!([{"meaning":s.meaning,"originalForeignStructure":row,"originalUtteranceSource":s.source,"externalEffectsAuthorized":false}]);
  s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language=selected;experience(s,"language.native-multilingual-role-composition",1,Some(true),Value::Null);Ok(true)
 }

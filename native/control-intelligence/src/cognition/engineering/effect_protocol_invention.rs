@@ -166,7 +166,7 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,cance
  let reducer=&candidate["program"];analysis::pure_closed(reducer)?;
  let freeze=digest("control.original-effect-protocol.frozen",&json!({"contractSha256":pin,"reducer":reducer,"scheduler":scheduler,"receiptAdmission":admission}))?;
  let mut modules=vec![emitted(reducer,"transition.py")?,emitted(&scheduler,"schedule.py")?,emitted(&admission,"receipt_admission.py")?,interface_source(&contract,&caps)?];
- result["frozenArchitectureDigest"]=json!(freeze);result["transitionProgram"]=reducer.clone();result["scheduleProgram"]=scheduler.clone();result["receiptAdmissionProgram"]=admission.clone();result["actualTransitionSearch"]=candidate;
+ result["frozenArchitectureDigest"]=json!(freeze);result["transitionProgram"]=reducer.clone();result["scheduleProgram"]=scheduler.clone();result["receiptAdmissionProgram"]=admission.clone();
  // On original transition observations, compare generated scheduling IR
  // with a separately implemented conflict oracle. These are development
  // law replays, not independently authored original application evidence.
@@ -215,5 +215,5 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,cance
   let manifest=json!({"schema":"asterion.control.synthesized-effect-protocol-abi/1","frozenArchitectureDigest":freeze,"contract":contract,"moduleInterfaces":{"transition.py":"state/event -> next-state/intents","schedule.py":"running/queued -> selected/blocked","receipt_admission.py":"running/receipt -> operation, ticket and exact event response correlation-admitted boolean"},"generatedTypedInterfaceModule":"effect_interfaces.py","actualHostUseOfTypedInterfaceEstablished":false,"actualExternalEffectExecutionAuthorized":false,"actualHostRestartPersistenceEstablished":false});
   let source=manifest.to_string();modules.push(json!({"path":"effect_protocol.json","source":source,"sha256":sha(&source)}));result["generatedFiles"]=json!(modules);
  }
- result["receipt"]=b.receipt();Ok(Some(result))
+ result["actualTransitionSearch"]=candidate;result["receipt"]=b.receipt();Ok(Some(result))
 }

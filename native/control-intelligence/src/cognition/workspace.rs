@@ -1021,6 +1021,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&screen_scene::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_screen_tracking_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_elysium_av_context::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_context_graph::perceptual_concept_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_preview_continuity_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_preview_current_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_tracking_semantic_association::answer(s,grant,cancel)?{return Ok(());}
@@ -1622,6 +1623,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "reason"=>{
             dialogue::synchronize_role_projections(s,grant,cancel)?;
+            if s.meaning["act"]=="scoped-quantified-query"&&!dialogue::interlingual_taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if !s.meaning["purposeExplanation"].is_object()&&s.meaning["act"]!="scoped-quantified-query"{
             if !dialogue::taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if !dialogue::interlingual_taxonomy_prepare(s,grant,cancel)?{return Ok(());}
