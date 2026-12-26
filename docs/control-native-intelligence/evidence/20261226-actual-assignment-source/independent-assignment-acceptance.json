@@ -1,0 +1,392 @@
+{
+  "schema": "asterion.control.independent-source-project-acceptance/1",
+  "originalObjective": "Build a complete offline desktop application for field-service dispatch. Maintain technicians, work requests and assigned jobs as durable records. Every request has required skills, duration in minutes, priority, and travel cost for each technician. Each technician has a set of skills and a remaining daily capacity in minutes. Assign requests only to qualified technicians, assign each request at most once, and never exceed a technician’s capacity. Choose a feasible assignment that serves the maximum total priority, and among equally valuable assignments minimizes total travel cost. Let the dispatcher inspect proposed assignments, approve or revise them, track completed jobs, and recover the same state after the application restarts. Provide an ordinary user interface and a background calculation worker; do not make network requests.",
+  "cases": [
+    {
+      "module": "assignment_search",
+      "symbol": "solve",
+      "argumentMode": "record",
+      "returnMode": "complete-return-with-independent-projection",
+      "returnProjection": [
+        "/state",
+        "/objectiveValues",
+        "/optimalityEstablished"
+      ],
+      "input": {
+        "request": [
+          {
+            "id": "job1",
+            "required_skills": [
+              "electric"
+            ],
+            "duration": 50,
+            "priority": 9,
+            "travel_cost": {
+              "t1": 4,
+              "t2": 13,
+              "t3": 9,
+              "t4": 20
+            }
+          },
+          {
+            "id": "job2",
+            "required_skills": [
+              "mechanical"
+            ],
+            "duration": 35,
+            "priority": 7,
+            "travel_cost": {
+              "t1": 12,
+              "t2": 3,
+              "t3": 7,
+              "t4": 10
+            }
+          },
+          {
+            "id": "job3",
+            "required_skills": [
+              "electric",
+              "safety"
+            ],
+            "duration": 40,
+            "priority": 12,
+            "travel_cost": {
+              "t1": 3,
+              "t2": 10,
+              "t3": 6,
+              "t4": 40
+            }
+          },
+          {
+            "id": "job4",
+            "required_skills": [
+              "mechanical",
+              "safety"
+            ],
+            "duration": 45,
+            "priority": 11,
+            "travel_cost": {
+              "t1": 9,
+              "t2": 8,
+              "t3": 7,
+              "t4": 6
+            }
+          },
+          {
+            "id": "job5",
+            "required_skills": [
+              "electric",
+              "mechanical"
+            ],
+            "duration": 35,
+            "priority": 14,
+            "travel_cost": {
+              "t1": 8,
+              "t2": 7,
+              "t3": 2,
+              "t4": 14
+            }
+          },
+          {
+            "id": "job6",
+            "required_skills": [
+              "networking"
+            ],
+            "duration": 30,
+            "priority": 6,
+            "travel_cost": {
+              "t1": 8,
+              "t2": 9,
+              "t3": 5,
+              "t4": 4
+            }
+          },
+          {
+            "id": "job7",
+            "required_skills": [
+              "plumbing"
+            ],
+            "duration": 20,
+            "priority": 20,
+            "travel_cost": {
+              "t1": 1,
+              "t2": 1,
+              "t3": 1,
+              "t4": 1
+            }
+          }
+        ],
+        "technician": [
+          {
+            "id": "t1",
+            "skills": [
+              "electric",
+              "safety"
+            ],
+            "remaining_daily_capacity": 90
+          },
+          {
+            "id": "t2",
+            "skills": [
+              "mechanical",
+              "safety"
+            ],
+            "remaining_daily_capacity": 80
+          },
+          {
+            "id": "t3",
+            "skills": [
+              "electric",
+              "mechanical"
+            ],
+            "remaining_daily_capacity": 60
+          },
+          {
+            "id": "t4",
+            "skills": [
+              "networking"
+            ],
+            "remaining_daily_capacity": 45
+          }
+        ]
+      },
+      "expected": {
+        "/state": "optimal",
+        "/objectiveValues": [
+          59,
+          24
+        ],
+        "/optimalityEstablished": true
+      }
+    },
+    {
+      "module": "assignment_search",
+      "symbol": "solve",
+      "argumentMode": "record",
+      "returnMode": "complete-return-with-independent-projection",
+      "returnProjection": [
+        "/state",
+        "/objectiveValues",
+        "/optimalityEstablished"
+      ],
+      "input": {
+        "request": [
+          {
+            "id": "job1",
+            "required_skills": [
+              "electric"
+            ],
+            "duration": 50,
+            "priority": 9,
+            "travel_cost": {
+              "t1": 4,
+              "t2": 13
+            }
+          },
+          {
+            "id": "job2",
+            "required_skills": [
+              "mechanical"
+            ],
+            "duration": 35,
+            "priority": 7,
+            "travel_cost": {
+              "t1": 12,
+              "t2": 3
+            }
+          },
+          {
+            "id": "job3",
+            "required_skills": [
+              "electric",
+              "safety"
+            ],
+            "duration": 40,
+            "priority": 12,
+            "travel_cost": {
+              "t1": 3,
+              "t2": 10
+            }
+          },
+          {
+            "id": "job4",
+            "required_skills": [
+              "mechanical",
+              "safety"
+            ],
+            "duration": 45,
+            "priority": 11,
+            "travel_cost": {
+              "t1": 9,
+              "t2": 8
+            }
+          },
+          {
+            "id": "job5",
+            "required_skills": [
+              "electric",
+              "mechanical"
+            ],
+            "duration": 35,
+            "priority": 14,
+            "travel_cost": {
+              "t1": 8,
+              "t2": 7
+            }
+          }
+        ],
+        "technician": [
+          {
+            "id": "t1",
+            "skills": [
+              "electric",
+              "safety"
+            ],
+            "remaining_daily_capacity": 90
+          },
+          {
+            "id": "t2",
+            "skills": [
+              "mechanical",
+              "safety"
+            ],
+            "remaining_daily_capacity": 80
+          }
+        ]
+      },
+      "expected": {
+        "/state": "optimal",
+        "/objectiveValues": [
+          39,
+          18
+        ],
+        "/optimalityEstablished": true
+      }
+    },
+    {
+      "module": "assignment_search",
+      "symbol": "solve",
+      "argumentMode": "record",
+      "returnMode": "complete-return-with-independent-projection",
+      "returnProjection": [
+        "/state",
+        "/objectiveValues",
+        "/optimalityEstablished"
+      ],
+      "input": {
+        "request": [],
+        "technician": [
+          {
+            "id": "t1",
+            "skills": [
+              "electric",
+              "safety"
+            ],
+            "remaining_daily_capacity": 90
+          },
+          {
+            "id": "t2",
+            "skills": [
+              "mechanical",
+              "safety"
+            ],
+            "remaining_daily_capacity": 80
+          },
+          {
+            "id": "t3",
+            "skills": [
+              "electric",
+              "mechanical"
+            ],
+            "remaining_daily_capacity": 60
+          },
+          {
+            "id": "t4",
+            "skills": [
+              "networking"
+            ],
+            "remaining_daily_capacity": 45
+          }
+        ]
+      },
+      "expected": {
+        "/state": "optimal",
+        "/objectiveValues": [
+          0,
+          0
+        ],
+        "/optimalityEstablished": true
+      }
+    },
+    {
+      "module": "assignment_search",
+      "symbol": "solve",
+      "argumentMode": "record",
+      "returnMode": "complete-return-with-independent-projection",
+      "returnProjection": [
+        "/state",
+        "/objectiveValues",
+        "/optimalityEstablished"
+      ],
+      "input": {
+        "request": [
+          {
+            "id": "job7",
+            "required_skills": [
+              "plumbing"
+            ],
+            "duration": 20,
+            "priority": 20,
+            "travel_cost": {
+              "t1": 1,
+              "t2": 1,
+              "t3": 1,
+              "t4": 1
+            }
+          }
+        ],
+        "technician": [
+          {
+            "id": "t1",
+            "skills": [
+              "electric",
+              "safety"
+            ],
+            "remaining_daily_capacity": 90
+          },
+          {
+            "id": "t2",
+            "skills": [
+              "mechanical",
+              "safety"
+            ],
+            "remaining_daily_capacity": 80
+          },
+          {
+            "id": "t3",
+            "skills": [
+              "electric",
+              "mechanical"
+            ],
+            "remaining_daily_capacity": 60
+          },
+          {
+            "id": "t4",
+            "skills": [
+              "networking"
+            ],
+            "remaining_daily_capacity": 45
+          }
+        ]
+      },
+      "expected": {
+        "/state": "optimal",
+        "/objectiveValues": [
+          0,
+          0
+        ],
+        "/optimalityEstablished": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "schema": "asterion.control.local-independent-source-acquisition-evidence/1",
+  "originalObjective": "Build a complete offline desktop application for field-service dispatch. Maintain technicians, work requests and assigned jobs as durable records. Every request has required skills, duration in minutes, priority, and travel cost for each technician. Each technician has a set of skills and a remaining daily capacity in minutes. Assign requests only to qualified technicians, assign each request at most once, and never exceed a technician’s capacity. Choose a feasible assignment that serves the maximum total priority, and among equally valuable assignments minimizes total travel cost. Let the dispatcher inspect proposed assignments, approve or revise them, track completed jobs, and recover the same state after the application restarts. Provide an ordinary user interface and a background calculation worker; do not make network requests.",
+  "originalRequestSha256": "bca11b5f885220b93bb109ae171d1e897b4cb795443214fa64b168452fb118a1",
+  "exactHostKernelSha256": "119d113b96b4af335b2c32202396aa87640a632e968fb3142892cc18e7861a36",
+  "actualNativeResponseSha256": "74efb6d111967942b44448b80f50b6fe138f078b5a0451a39f12e0d202aebf30",
+  "actualCandidateDigest": "84eea0c82fe6ed73503f09cf7febd02488f0c44c525a355829e3e333f0ba3294",
+  "exactSourceManifest": {
+    "assignment-contract.json": "263f41fe6afa44eb6c74fd5df7b17c977840e005ce1b94c8fb8b322c45e55885",
+    "assignment_search.py": "96fd9f6a5c85aad28b98358714323856c8aceafb5856040e2014a12e087504e2",
+    "cli.py": "5a25d23ddd1b4e2ff706e5aaf8990d1bb140f44f694329df4d07b39750495074",
+    "natural_assignment_workflow.py": "760ba4c60058fe6cc3a87b9253a326625fce7f3a67973e0feba8431c6decee91",
+    "natural_assignment_ui.py": "68eb14154601aaf507039bd2f36a90aa629490164c73c148a128e5282faec876",
+    "README.md": "8e285c45d94949e09322ce1195df545123bad22dbdc8dff52e20acb1bfb99f19"
+  },
+  "originalLocalExecutionLogSha256": "86a0e95da3beca722a008184cf5622d4071ca618f31fc5e2f45b0d35ea0dad01",
+  "independentOriginalOptimizerValidatorSha256": "a4f3dadec67f2fd5c7658211fe80a7aadb7b891a28b3289b017a26054e5d8976",
+  "independentOriginalLifecycleValidatorSha256": "7e9086b71c94b10da0b29793956af00c0979730ec66f4ea391ab117ca445fd28",
+  "independentProjectedLabelDocumentSha256": "bd24db8b574d5bf0c345e58858dcf50a80158aa8a541c8c7b6c08f93d40a8cf7",
+  "futureIndependentAcceptanceSourcePins": {
+    "independent_assignment_acceptance.py": "dae1d650ee704ab0b0b8a8a3352e0344b44c1575028d7535acf1ead580985ecd"
+  },
+  "actualLocalExecutionObserved": true,
+  "actualPairedWorkerReceiptPresent": false,
+  "actualProductionWorkerReceiptPresent": false,
+  "retainedExecutedProcedureAlreadyAdmitted": false,
+  "futureExactWorkVerificationPlanRequired": true,
+  "futureOriginalDestinationBehaviorQualificationRequired": true,
+  "callableRoles": [
+    {
+      "module": "assignment_search",
+      "symbol": "solve",
+      "argumentMode": "record",
+      "inputContract": "assignment-contract.json exact source roles",
+      "output": "complete result including optimizer witness, objectively derived score vector, bounded search telemetry",
+      "independentQualifiedLocalOutcome": "four exhaustive optimum and witness checks",
+      "universalInputTypeEstablished": false
+    },
+    {
+      "module": "natural_assignment_workflow",
+      "symbol": "validate_proposal",
+      "argumentMode": "named-fields",
+      "inputContract": [
+        "payload",
+        "assignments"
+      ],
+      "output": [
+        "assignments",
+        "unassigned",
+        "objectiveValues"
+      ],
+      "independentQualifiedLocalOutcome": "actual approval/revision validation and recalculated score, not independent full direct-call qualification"
+    },
+    {
+      "module": "natural_assignment_workflow",
+      "symbol": "Workflow",
+      "argumentMode": "stateful-object",
+      "persistentState": "SQLite path; not yet portable through stateless callable ABI",
+      "localObservedLifecycle": "save,enqueue,claim,work_one,revise,approve,complete,restart,cancel,lease fencing"
+    }
+  ],
+  "sourceTransferBoundary": "Optimizer source reads assignment-contract.json; new objective must independently establish entity/constraint contract and assess any re-specialized source. No prior execution implies arbitrary future transfer authorization.",
+  "uiStatus": "emitted only, graphical interaction unqualified",
+  "futureWorkerHostProfileKind": "offline-python",
+  "externalEffectsAuthorized": false,
+  "publicationAuthorized": false
+}

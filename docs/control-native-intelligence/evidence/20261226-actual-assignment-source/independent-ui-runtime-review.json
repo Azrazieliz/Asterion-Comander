@@ -1,0 +1,143 @@
+{
+  "schema": "asterion.control.independent-ui-runtime-review-preparation/1",
+  "originalObjective": "Build a complete offline desktop application for field-service dispatch. Maintain technicians, work requests and assigned jobs as durable records. Every request has required skills, duration in minutes, priority, and travel cost for each technician. Each technician has a set of skills and a remaining daily capacity in minutes. Assign requests only to qualified technicians, assign each request at most once, and never exceed a technician\u2019s capacity. Choose a feasible assignment that serves the maximum total priority, and among equally valuable assignments minimizes total travel cost. Let the dispatcher inspect proposed assignments, approve or revise them, track completed jobs, and recover the same state after the application restarts. Provide an ordinary user interface and a background calculation worker; do not make network requests.",
+  "exactCandidateUiSourceSha256": "68eb14154601aaf507039bd2f36a90aa629490164c73c148a128e5282faec876",
+  "actualUiSourceFile": "natural_assignment_ui.py",
+  "actualWidgetRuntimeObserved": false,
+  "actualGraphicalLaunchPerformed": false,
+  "independentSourceReviewFlows": [
+    {
+      "originalRequirementRole": "maintain durable technician and request records",
+      "actualCallbackSourceLocations": [
+        {
+          "function": "entity_tab",
+          "line": 20
+        },
+        {
+          "function": "save_edit",
+          "line": 33
+        },
+        {
+          "function": "save",
+          "line": 49
+        }
+      ],
+      "interactionSteps": [
+        "Open both entity tabs. Enter records via fields and apply edit.",
+        "Save dataset revision. Close and reopen with same DB."
+      ],
+      "independentExpectedVisibleAndDurableOutcome": "Both record collections and saved revision remain visible; invalid fields must show error without overwriting prior revision.",
+      "actualGraphicalOutcomeObserved": false
+    },
+    {
+      "originalRequirementRole": "background optimization and responsiveness",
+      "actualCallbackSourceLocations": [
+        {
+          "function": "calculate",
+          "line": 68
+        },
+        {
+          "function": "start_worker",
+          "line": 73
+        },
+        {
+          "function": "poll",
+          "line": 117
+        },
+        {
+          "function": "show_plan",
+          "line": 88
+        }
+      ],
+      "interactionSteps": [
+        "Calculate using the existing independently authored original work records.",
+        "While worker runs, switch between record and review tabs; return to job list and select completed proposal."
+      ],
+      "independentExpectedVisibleAndDurableOutcome": "Window remains interactive; proposed score [59,24] and feasible witness agree with independent optimizer oracle.",
+      "actualGraphicalOutcomeObserved": false
+    },
+    {
+      "originalRequirementRole": "inspect, revise, and approve",
+      "actualCallbackSourceLocations": [
+        {
+          "function": "select_job",
+          "line": 86
+        },
+        {
+          "function": "show_plan",
+          "line": 88
+        },
+        {
+          "function": "revise",
+          "line": 97
+        },
+        {
+          "function": "approve",
+          "line": 105
+        }
+      ],
+      "interactionSteps": [
+        "Select a proposed request and invalid technician. Confirm visible rejection.",
+        "Choose independently known valid revised assignments; inspect changed score/version.",
+        "Cancel approval once; then approve exact changed proposal."
+      ],
+      "independentExpectedVisibleAndDurableOutcome": "Invalid revision does not alter version; valid one updates witness and score; cancel does not approve; confirmed exact version becomes approved.",
+      "actualGraphicalOutcomeObserved": false
+    },
+    {
+      "originalRequirementRole": "completion and restart",
+      "actualCallbackSourceLocations": [
+        {
+          "function": "complete",
+          "line": 111
+        },
+        {
+          "function": "refresh_jobs",
+          "line": 82
+        },
+        {
+          "function": "show_plan",
+          "line": 88
+        },
+        {
+          "function": "close",
+          "line": 120
+        }
+      ],
+      "interactionSteps": [
+        "Select an approved assignment; cancel complete confirmation once.",
+        "Confirm one completion, close and reopen with same database; finish remaining assignments."
+      ],
+      "independentExpectedVisibleAndDurableOutcome": "Partial completion and approved state persist across restart; completed assignment remains marked; final status reflects all approved jobs complete.",
+      "actualGraphicalOutcomeObserved": false
+    },
+    {
+      "originalRequirementRole": "stale proposal and error handling",
+      "actualCallbackSourceLocations": [
+        {
+          "function": "save",
+          "line": 49
+        },
+        {
+          "function": "approve",
+          "line": 105
+        },
+        {
+          "function": "show",
+          "line": 19
+        },
+        {
+          "function": "refresh_jobs",
+          "line": 82
+        }
+      ],
+      "interactionSteps": [
+        "Leave a proposal visible; save a newer dataset revision via record tab; attempt approval."
+      ],
+      "independentExpectedVisibleAndDurableOutcome": "Visible stale-plan error, no stale approval persists; refresh shows proposal remains unapproved.",
+      "actualGraphicalOutcomeObserved": false
+    }
+  ],
+  "workerPreparationOnly": true,
+  "noPriorCliEvidenceUsedAsGraphicalAcceptance": true
+}

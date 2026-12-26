@@ -29,6 +29,9 @@ _PROFILES = {
     "offline-c": {"cc", "gcc", "clang", "cmake"},
     "offline-cpp": {"c++", "g++", "clang++", "cmake"},
     "offline-gradle-android": {"gradle"},
+    "offline-direct-jvm-mixed": {"mvn"},
+    "offline-direct-cabi-mixed": {"cmake"},
+    "offline-direct-web-mixed": {"tsc"},
 }
 def sha(data):
     return hashlib.sha256(data).hexdigest()
@@ -129,7 +132,21 @@ class WholeProjectVerificationGate:
         if kind not in _PROFILES or not isinstance(image,str) or not _IMAGE.fullmatch(image):
             raise ValueError("owner_configured_pinned_offline_profile_required")
         self.kind=kind;self.image=image
-        self.compile_argv=trusted_argv(kind,self.profile.get("compileArgv"))
+        steps=self.profile.get("compileSteps")
+        if steps is None:
+            self.compile_steps=[trusted_argv(kind,self.profile.get("compileArgv"))]
+        else:
+            if kind!="offline-direct-cabi-mixed" or self.profile.get("compileArgv") is not None or not isinstance(steps,list) or len(steps)!=2:
+                raise ValueError("exact_mixed_cabi_configure_and_build_profile_required")
+            self.compile_steps=[trusted_argv(kind,step) for step in steps]
+        if kind=="offline-direct-cabi-mixed":
+            if len(self.compile_steps)!=2 or self.compile_steps[0][1:]!=["-S",".","-B","build"] or self.compile_steps[1][1:]!=["--build","build"]:
+                raise ValueError("exact_mixed_cabi_configure_and_build_profile_required")
+        if kind=="offline-direct-jvm-mixed" and self.compile_steps[0][1:]!=["-o","compile"]:
+            raise ValueError("exact_mixed_jvm_offline_compile_profile_required")
+        if kind=="offline-direct-web-mixed" and self.compile_steps[0][1:]!=["-p","tsconfig.json"]:
+            raise ValueError("exact_mixed_web_typescript_compile_profile_required")
+        self.compile_argv=self.compile_steps[0]
         self.acceptance_argv=trusted_argv(kind,self.profile["acceptanceArgv"],acceptance=True) if self.profile.get("acceptanceArgv") else None
         self.compiler=self.profile.get("compiler")
         if self.compiler not in {"cargo","rustc","python","javac","kotlinc","tsc","clang","clang++","gcc","g++","node","gradle","cmake","mvn"}:
@@ -141,6 +158,7 @@ class WholeProjectVerificationGate:
         if not 128<=self.memory<=8192:
             raise ValueError("trusted_offline_worker_memory")
         identity={"kind":self.kind,"image":self.image,"compiler":self.compiler,"compileArgv":self.compile_argv,"acceptanceArgv":self.acceptance_argv,"independentAcceptanceSourcePins":self.profile.get("independentAcceptanceSourcePins"),"timeoutSeconds":self.timeout,"memoryMiB":self.memory}
+        if steps is not None:identity["compileSteps"]=self.compile_steps
         derived=self.profile.get("candidateDerivedAssessmentArgv")
         self.derived_assessment_argv=None
         if derived is not None:
@@ -213,9 +231,13 @@ class WholeProjectVerificationGate:
                     acceptance_root.chmod(0o755)
                     for d in acceptance_root.rglob("*"):
                         if d.is_dir():d.chmod(0o755)
-            exit_code,raw=self._run(workspace,self.compile_argv)
-            compiler_output=receipt_output(raw)
-            self._unchanged(workspace,rows)
+            compile_observations=[]
+            for argv in self.compile_steps:
+                exit_code,raw=self._run(workspace,argv)
+                compiler_output=receipt_output(raw)
+                self._unchanged(workspace,rows)
+                compile_observations.append({"actualExitCode":exit_code,"actualOutputMetadata":{k:{n:v for n,v in row.items() if n!="retainedText"} for k,row in compiler_output.items()}})
+                if exit_code!=0:break
             derived_observation=None
             if exit_code==0 and self.derived_assessment_argv is not None:
                 derived_exit,derived_raw=self._run(workspace,self.derived_assessment_argv)
@@ -231,7 +253,7 @@ class WholeProjectVerificationGate:
             diagnostic_complete=len(diagnostic_text)==len(combined) and all(x["complete"] for x in compiler_output.values())
             compiler_metadata={k:{n:v for n,v in row.items() if n!="retainedText"} for k,row in compiler_output.items()}
             acceptance_metadata=None if acceptance_output is None else {k:{n:v for n,v in row.items() if n!="retainedText"} for k,row in acceptance_output.items()}
-            receipt={"schema":"asterion.control.isolated-project-verification-observation/1","approvedPlanSha256":approved_plan_sha256,"sourceManifest":approved_source_manifest,"workerProfileKind":self.kind,"workerImageDigest":self.image,"workerProfileSha256":self.profile_sha,"compiler":self.compiler,"runnerKind":"isolated_container","exitCode":exit_code,"diagnosticText":diagnostic_text,"diagnosticSha256":sha(diagnostic_text.encode("utf-8")),"diagnosticTranscriptComplete":diagnostic_complete,"compilerOutput":compiler_metadata,"candidateDerivedAssessmentObservation":derived_observation,"independentAcceptanceExitCode":independent_exit,"independentAcceptanceOutput":acceptance_metadata,"probeOutcomes":probes,"ownerReviewedIndependentAcceptanceSourcePins":self.profile.get("independentAcceptanceSourcePins") if acceptance_root else None,"originalRepositoryModified":False,"newBuildAuthorized":False,"externalEffectsAuthorized":False,"publicationAuthorized":False}
+            receipt={"schema":"asterion.control.isolated-project-verification-observation/1","approvedPlanSha256":approved_plan_sha256,"sourceManifest":approved_source_manifest,"workerProfileKind":self.kind,"workerImageDigest":self.image,"workerProfileSha256":self.profile_sha,"compiler":self.compiler,"runnerKind":"isolated_container","exitCode":exit_code,"diagnosticText":diagnostic_text,"diagnosticSha256":sha(diagnostic_text.encode("utf-8")),"diagnosticTranscriptComplete":diagnostic_complete,"compilerOutput":compiler_metadata,"actualCompilerStepObservations":compile_observations,"candidateDerivedAssessmentObservation":derived_observation,"independentAcceptanceExitCode":independent_exit,"independentAcceptanceOutput":acceptance_metadata,"probeOutcomes":probes,"ownerReviewedIndependentAcceptanceSourcePins":self.profile.get("independentAcceptanceSourcePins") if acceptance_root else None,"originalRepositoryModified":False,"newBuildAuthorized":False,"externalEffectsAuthorized":False,"publicationAuthorized":False}
             raw=canonical(receipt)
             envelope={"body":receipt,"receiptJson":raw.decode("utf-8"),"receiptSha256":sha(raw)}
             from .whole_project_verification_observations import record_if_enabled
