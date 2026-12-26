@@ -1,0 +1,315 @@
+{
+  "schema": "asterion.control.original-fresh-document-discourse-evidence/1",
+  "qualifiedNativeHost": {
+    "sourceRevision": "8627a1855cdb407dddb661d2a7781bd0b41b1941",
+    "sourceTree": "dc252d256e17d1be85b221ef8056624e6773667e",
+    "binarySha256": "f4252477f7497a337e0ad22306803fe6dd491e5fb09129fb05c05b2a2156dc71",
+    "actualNativeInputSha256": "1b4dcf8ee5bd42e5d711b161b7b2cc5408da34123f283f694748a4d385a5633f",
+    "nativeInputCount": 1322,
+    "sourceIdentityMismatches": 0,
+    "buildLogSha256": "018eb2f3bff9f0895edc749589b341f7c68c1ebacd703300d5b7b77d860b8e21",
+    "cliReceiptSha256": "ff4b53a5008fc25a3fd8fc41daacdf1b943862ec6ba5141d5795e2345a1d6c91",
+    "androidExecutionEstablished": false
+  },
+  "originalQuestionSha256": "a3381448124674595b18bac7635900253847c3e4269e3bac6a7066eae6311262",
+  "independentOriginalRequirementsOracleSha256": "2a753d4e01c6dd7220af3d97c3821d379f840c4b751337896133a1a874ccb154",
+  "question": "I delete a conversation that contains a decision also independently recorded in the project specification, and there is an active task based on that decision. What should Control erase, what should remain, and under what conditions can material originating only in the conversation be preserved separately? Explain the reasoning rather than merely repeating the requirements.",
+  "sourcePin": "182a5d16a599ae44324cc27c260124444efdc38d049ebab42c28af5c8dee03c8",
+  "requiredIndependentInterpretation": [
+    "Erase all conversation-exclusive derived memory, indexes, caches, embeddings/materialized copies, account for backups and tombstones.",
+    "Preserve independently justified project specification decision and unrelated active task state; do not treat conversation deletion as erasing all shared facts.",
+    "Distinct reusable Knowledge may remain only with explicit provenance and appropriate separate retention authority, transparent retained exception, not hidden bypass.",
+    "Historical superseded decisions retain attribution but lack active authority; no silent summary-based loss."
+  ],
+  "actualPhaseTimings": [
+    {
+      "quantum": 0,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 0.248,
+      "elapsedSinceStartSeconds": 0.25,
+      "progress": {
+        "actualNativeRequestWallMs": 221.305258,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 13.647302999999999,
+            "originalPhase": "evidence-acquire"
+          }
+        ],
+        "actualTerminalObserverWallMs": 7.000000000000001e-05,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 1,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 1,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 1,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 36.668,
+      "elapsedSinceStartSeconds": 36.919,
+      "progress": {
+        "actualNativeRequestWallMs": 36493.891124,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 36183.165322999994,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.00037,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 2,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 2,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 2,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 8.816,
+      "elapsedSinceStartSeconds": 45.737,
+      "progress": {
+        "actualNativeRequestWallMs": 8598.28666,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 7908.37489,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.00016,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 3,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 3,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 3,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 8.007,
+      "elapsedSinceStartSeconds": 53.747,
+      "progress": {
+        "actualNativeRequestWallMs": 7849.813965,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 7483.396582,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 8e-05,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 4,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 4,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 4,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 0.523,
+      "elapsedSinceStartSeconds": 54.276,
+      "progress": {
+        "actualNativeRequestWallMs": 340.824395,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 0.692561,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.000141,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 5,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 5,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 5,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 2.543,
+      "elapsedSinceStartSeconds": 56.823,
+      "progress": {
+        "actualNativeRequestWallMs": 2398.669347,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 1907.990993,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 7.1e-05,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 6,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 6,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 6,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 20.671,
+      "elapsedSinceStartSeconds": 77.497,
+      "progress": {
+        "actualNativeRequestWallMs": 20553.917362,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 20115.986363,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.00015,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 7,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 7,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 7,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 20.216,
+      "elapsedSinceStartSeconds": 97.716,
+      "progress": {
+        "actualNativeRequestWallMs": 20063.982271,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 18503.444288000002,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.00019999999999999998,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 8,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 8,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 8,
+      "ok": true,
+      "state": "answered",
+      "phase": "done",
+      "elapsedSeconds": 1.39,
+      "elapsedSinceStartSeconds": 99.109,
+      "progress": {
+        "actualNativeRequestWallMs": 820.65382,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 83.13551,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 61.521329,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 9,
+        "terminalTurnObserversExecuted": true,
+        "transitions": 1,
+        "workThisGrant": 0,
+        "workTotal": 8,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    }
+  ],
+  "firstProvisionalResponseSeconds": 0.25,
+  "terminalResponseSeconds": 99.109,
+  "actualFinalAnswer": "Here are the source statements relevant to the separate parts of your request.\n\n**I delete a conversation that contains a decision also independently recorded in the project specification , and the re is an active task based on that decision .**\n• **CI-016 — Deletion semantics.** Chat interface should resemble ChatGPT's usable conversation/project structure but have more capable memory. Deleting a conversation must cause memory derived exclusively from it to disappear, including dependent retrieval indexes, caches, embeddings or equivalent representations and materialized private copies, with auditable lifecycle and backup/tombstone handling. Deletion must not accidentally erase independently justified sources or unrelated ongoing work. Important reusable Knowledge may be extracted as a distinct Asterion file only with explicit provenance and appropriate separate retention authority, not as a hidden way to defeat conversation deletion. Owner can inspect and correct remembered information through conversation. Distinguish active task state and intentionally retained artifacts from conversational memory; make retained exceptions transparent.\n• **CI-015 — Intelligent memory, not indiscriminate accumulation.** Working, conversational, episodic, semantic, procedural, operational, project, owner-personal and historical decision memory; logical scopes, source relationships, selective extraction and deduplication. Retain truly useful durable facts and lessons, distinguish temporary context, preferences and binding decisions, avoid crowding memory with repetitions, trivial facts, noise or wrong inferences. Superseded decisions retain historical attribution but not active authority. Owner communicates corrections, memory preferences and requests directly by conversation; no requirement to manually administer thousands of records.\n\n**that contains a decision also independently recorded in the project specification**\nThis part refers to the same original passages quoted above.\n\n**also independently recorded in the project specification**\n• consequential write/transfer/compute permissions remain independently enforceable.\n\n**based on that decision**\n• **CI-015 — Intelligent memory, not indiscriminate accumulation.** Working, conversational, episodic, semantic, procedural, operational, project, owner-personal and historical decision memory;\n\n**What should Control erase , what should remain , and under what conditions can material originating only in the conversation be preserved separately ?**\n• **CI-017 — Full authorized Nexus access.** Read and directly act within the entire authorized Asterion environment. Control may maintain its own dedicated collection/folder inside Nexus for its Knowledge and operational artifacts, and reuse existing Nexus Library, originals, metadata, owner ratings, associations, source material and existing connected TeraBox storage. No duplicate Nexus database, redundant cloud authentication, storage provider or media index. Existing embedded Nexus read access is broad by owner authority; Control is a different Android application identity, so implement a compatible authorized inter-app contract and/or embedded bridge using the existing app capabilities, not a public provider or unauthorized UID bypass. Actual read-to-action behavior must preserve source ownership, file identity, provenance, provider permissions and correct effect receipts. No per-asset routine prompts for already authorized read scope; consequential write/transfer/compute permissions remain independently enforceable.\n\n**what should remain , and under what conditions can material originating only in the conversation be preserved separately**\nThis part refers to the same original passages quoted above.\n\n**only in the conversation be preserved separately**\n• Important reusable Knowledge may be extracted as a distinct Asterion file only with explicit provenance and appropriate separate retention authority, not as a hidden way to defeat conversation deletion.\n\n**Explain the reasoning rather than merely repeating the requirements .**\n• Recover exact original source passages, messages, specifications, artifacts, requirements, provenance and supersession across arbitrarily large project histories, including historical million-token scale.\n• Never silently lose approved requirements through summary truncation.\n\nOther parts of the request remain outside this bounded reading.\n\nThese are attributed source statements and conditions, not independent evidence that implementation or an action actually succeeded.",
+  "actualFinalReceiptSha256": "f49006e62a30a473b42efff73d8ede338e722995382af047a38d89074f643ca9",
+  "terminalReceiptBytes": 1911598,
+  "assessment": "PARTIAL: relevant original rules recovered, including deletion and separately authorized retained knowledge, but answer quotes the rules rather than resolving the hypothetical consequences; several extraneous citations. Real-time final answer and general conversation not qualified. This was a distinct original question, not a paired benchmark.",
+  "sourceOnlyParallelOriginalStructureAnalysisNotYetQualified": true,
+  "nativeLanguageArchitectureFit": {
+    "newSourceRevision": "eb0a256447a599ad0284c7408544a395f6253817",
+    "standaloneOptimizedExecutableSha256": "b7e78d1f094969fab3992fbcffad802a49f9a14c99a439ac8375c6d31c66e05a",
+    "exactNewConfigSha256": "e4d8d28c33beebae44c9ee5feb5cdcf3626380344ebb563d088376b40fc332d2",
+    "originalFrozenStudy": {
+      "schema": "asterion.control.frozen-original-language-study/1",
+      "originalSourceIdentity": "UD-English-EWT:original-local-train:fa6b2c9fc048273ee52f9609bcdc5880df366b6b72847e01a353259ea78c2a37",
+      "originalSourceSha256": "fa6b2c9fc048273ee52f9609bcdc5880df366b6b72847e01a353259ea78c2a37",
+      "originalSourceBytes": 15040965,
+      "language": "en",
+      "license": "CC-BY-SA-4.0",
+      "partitionRule": "exact original document SHA256 bucket 85/8/7; transparent exact cross-partition text/context exclusions before fitting",
+      "originalSentences": 12544,
+      "originalGroups": 540,
+      "partitions": {
+        "fit": {
+          "sha256": "e484889cc3a012cd1813b9deda76674a7255f4d364db68d931d8e3cae363ea9d",
+          "originalRows": 10489,
+          "rows": 10489,
+          "sourceGroups": 447,
+          "excludedExactCrossPartitionOverlapRows": 0,
+          "textAndContextBytes": 1628909
+        },
+        "selection": {
+          "sha256": "47de6866cbfddda077a5a5222322db238397c5937faec46b61e5c29fa980482e",
+          "originalRows": 1027,
+          "rows": 979,
+          "sourceGroups": 44,
+          "excludedExactCrossPartitionOverlapRows": 48,
+          "textAndContextBytes": 162424
+        },
+        "holdout": {
+          "sha256": "e8c8cf1301bc53cae013ae6774092f0dd420fd54d6c9fc4b90703e6f4a855ce8",
+          "originalRows": 1028,
+          "rows": 968,
+          "sourceGroups": 49,
+          "excludedExactCrossPartitionOverlapRows": 60,
+          "textAndContextBytes": 155219
+        }
+      },
+      "generatedTrainingLabels": false,
+      "weightsActivated": false
+    },
+    "candidateStudyInitiated": true,
+    "completeFittingEstablished": false,
+    "independentAssessmentEstablished": false,
+    "candidateActivated": false
+  }
+}

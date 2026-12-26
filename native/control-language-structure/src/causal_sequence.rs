@@ -133,6 +133,15 @@ impl LocalFitSession{
  pub fn complete(&self)->bool{self.complete}
 }
 
+/// Independently assess a caller-verified native checkpoint directly, with no
+/// base64 transport or weight copy. The input must be frozen and completed;
+/// ordinary free-form communication remains a separate qualification.
+pub fn assess_frozen_local(q:&Value,model:&Checkpoint,work:u64,memory:u64,c:&AtomicBool)->Result<Value>{
+ if model.fit_cursor.is_some()||model.updates==0||model.tokens==0{return Err("E_SCOPE: independent assessment requires a completed, actually fitted native candidate".into());}
+ if q["checkpointSha256"].as_str().is_none_or(|x|x.len()!=64){return Err("E_INTEGRITY: exact locally verified frozen checkpoint required".into());}
+ assessment::run(q,model,work,memory,c)
+}
+
 pub fn execute(q:&Value,c:&AtomicBool)->Result<Value>{
  let mut work=q["grant"]["work"].as_u64().unwrap_or(0);let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(0);let op=q["operation"].as_str().ok_or("E_INPUT: sequence operation")?;cancelled(c)?;
  if op.ends_with(".capacity"){

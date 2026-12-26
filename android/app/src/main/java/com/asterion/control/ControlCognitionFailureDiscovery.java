@@ -14,6 +14,25 @@ final class ControlCognitionFailureDiscovery {
     private ControlCognitionFailureDiscovery(){}
     private static String sha(String s)throws Exception{return NexusLibraryProtocol.hash(s.getBytes(StandardCharsets.UTF_8));}
     private static String pin(JSONObject x)throws Exception{return ControlCognitiveTasks.requestSha256(x);}
+    /** Process-local exact replay evidence only: no message text or historic
+     * context is cached. Reuse for the immediate source review/admission,
+     * never as an authorization or as an independently supplied oracle. */
+    private static final java.util.LinkedHashMap<String,JSONObject> replayBoundaries=new java.util.LinkedHashMap<>(8,0.75f,true);
+    private static String replayKernelSourcePin(Context app){
+        try{return ControlSelfSource.scope(app).getString("archiveIdentity");}catch(Exception unavailable){return "";}
+    }
+    private static synchronized void rememberBoundary(String failure,String source,JSONObject result)throws Exception{
+        if(source.isBlank()||!"isolated-original-cognition-failure-replay-completed".equals(result.opt("state")))return;
+        JSONObject evidence=result.optJSONObject("actualReplayBoundaryEvidence");if(evidence==null)return;JSONObject b=evidence.getJSONObject("body");
+        if(!NexusLibraryProtocol.sha(evidence.optString("digest"))||!"asterion.control.actual-isolated-replay-boundary-evidence/1".equals(b.opt("schema"))||
+            !failure.equals(b.opt("originalFailureDigest"))||!source.equals(b.opt("exactReplayKernelSourcePin"))||!Boolean.FALSE.equals(b.opt("rawOriginalOrReplayTextRetained"))||
+            !Boolean.FALSE.equals(b.opt("externalEffectsAuthorized")))throw new SecurityException("Exact actual isolated replay boundary changed.");
+        replayBoundaries.put(failure+":"+source,new JSONObject(evidence.toString()));
+        while(replayBoundaries.size()>8)replayBoundaries.remove(replayBoundaries.keySet().iterator().next());
+    }
+    private static synchronized JSONObject boundary(String failure,String source)throws Exception{
+        JSONObject value=source.isBlank()?null:replayBoundaries.get(failure+":"+source);return value==null?null:new JSONObject(value.toString());
+    }
     private static AssistantConversation.Message at(AssistantConversation c,String id,String role)throws Exception{
         for(AssistantConversation.Message m:c.messages)if(id.equals(m.id)&&role.equals(m.role))return m;
         throw new SecurityException("Select the exact retained original conversation message.");
@@ -109,13 +128,16 @@ final class ControlCognitionFailureDiscovery {
                 .put("snapshot",ControlSelfSource.snapshot(app,identity,()->false)));
             memory=Math.max(memory,Math.multiplyExact(built.getLong("selectedPrimarySourceBytes"),12L));
         }
-        JSONObject result=call.call(new JSONObject().put("operation",DISCOVER).put("failureObservation",failure)
-            .put("reviewedSourceRepositories",original.rows).put("grant",new JSONObject().put("memoryBytes",memory).put("steps",12000000)));
+        String replaySource=built==null?replayKernelSourcePin(app):built.getString("archiveIdentity");JSONObject replay=boundary(reviewedFailureDigest,replaySource);
+        JSONObject query=new JSONObject().put("operation",DISCOVER).put("failureObservation",failure)
+            .put("reviewedSourceRepositories",original.rows).put("grant",new JSONObject().put("memoryBytes",memory).put("steps",12000000));
+        if(replay!=null)query.put("actualReplayBoundaryEvidence",replay).put("actualReplayKernelSourcePin",replaySource).put("hostOriginalReplayScopeRevalidated",true);
+        JSONObject result=call.call(query);
         JSONObject current=capture(app,tasks,project,conversation,selection,call);
         Repositories now=repositories(store,project,selectedSources);
         if(!reviewedFailureDigest.equals(current.getString("digest"))||!original.scopes.toString().equals(now.scopes.toString())
-            ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
-            throw new SecurityException("Exact original failure or affected source review changed.");
+            ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||replay!=null&&!replaySource.equals(replayKernelSourcePin(app)))
+            throw new SecurityException("Exact original failure, replay or affected source review changed.");
         if(built!=null){
             if(!pin(built).equals(pin(ControlSelfSource.scope(app))))throw new SecurityException("Actual Control built source changed.");
             result.put("actualControlBuiltSourceScope",built);
@@ -163,6 +185,9 @@ final class ControlCognitionFailureDiscovery {
                     .put("repairObjectiveSha256",sha(row.getString("repairObjective"))).put("actualNativeFailureComponentWitnesses",componentWitnesses)
                     .put("repairFromOriginalAuthoredEvidence",authoredEvidence)
                     .put("originalMessageBodiesRetainedInBasis",false).put("externalEffectsAuthorized",false);
+                JSONObject replay=agenda.getJSONObject("body").optJSONObject("actualIsolatedReplayBoundaryEvidence");
+                if(replay!=null)basis.put("actualOriginalIsolatedReplayBoundaryEvidenceDigest",replay.getString("digest"))
+                    .put("actualReplayKernelSourceArchiveIdentity",replay.getJSONObject("body").getString("exactReplayKernelSourcePin"));
                 basis.put("basisDigest",pin(basis));
                 JSONObject scope=ControlSelfSourceWork.review(app,row.getString("repairObjective"),authoredEvidence);
                 scope.remove("reviewDigest");scope.put("failureBasis",basis);return scope.put("reviewDigest",pin(scope));
@@ -185,20 +210,24 @@ final class ControlCognitionFailureDiscovery {
         JSONArray scopes=basis.getJSONArray("reviewedSourceScopes");
         for(int i=0;i<scopes.length();i++)if(!ControlDocumentObjectiveWork.current(store,scopes.getJSONObject(i)))
             throw new SecurityException("Original selected source evidence was withdrawn.");
-        if(!basis.getString("actualBuiltSourceScopePin").equals(pin(ControlSelfSource.scope(app))))
-            throw new SecurityException("Original built Control source archive changed.");
+        if(!basis.getString("actualBuiltSourceScopePin").equals(pin(ControlSelfSource.scope(app)))||
+            basis.has("actualReplayKernelSourceArchiveIdentity")&&!basis.getString("actualReplayKernelSourceArchiveIdentity").equals(replayKernelSourcePin(app)))
+            throw new SecurityException("Original built Control source archive or actual replay source changed.");
     }
     static JSONObject replay(Context app,ControlCognitiveTasks tasks,String project,String conversation,
                              JSONObject selection,String reviewedFailureDigest,JSONObject checkpoint,ControlNativeCognition.Kernel call)throws Exception{
         JSONObject failure=capture(app,tasks,project,conversation,selection,call);
         if(!reviewedFailureDigest.equals(failure.getString("digest")))throw new SecurityException("Exact original failure replay scope changed.");
+        String replaySource=replayKernelSourcePin(app);
         JSONObject q=new JSONObject().put("operation","cognition.integration.self_evolution.replay_failure").put("failureObservation",failure)
+            .put("exactReplayKernelSourcePin",replaySource.isBlank()?JSONObject.NULL:replaySource)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("work",20000L).put("transitions",8));
         if(checkpoint!=null)q.put("replayCheckpoint",checkpoint);
         JSONObject result=call.call(q);
         if(!reviewedFailureDigest.equals(capture(app,tasks,project,conversation,selection,call).getString("digest"))
-            ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
+            ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!replaySource.equals(replayKernelSourcePin(app)))
             throw new SecurityException("Original failure replay changed before delivery.");
+        rememberBoundary(reviewedFailureDigest,replaySource,result);
         return result.put("hostOriginalConversationRevalidated",true).put("newRetentionAuthorityGranted",false);
     }
 }

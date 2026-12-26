@@ -118,9 +118,33 @@ fn call_graph(nodes:&[Node])->Vec<(usize,usize,String)>{
 }
 fn node_ref(n:&Node)->Value{json!({"sourceRoot":n.root,"sourceManifestDigest":n.manifest,"originalFilePath":n.path,
     "originalFileSha256":n.file_sha,"originalSymbol":n.qualified,"declarationDigest":n.key})}
-fn source_diagnosis(nodes:&[Node],edges:&[(usize,usize,String)],observation:&Value,objective:&str,correction:&str,c:&AtomicBool)->R<Vec<Value>>{
+fn gate(v:&Value)->Option<&str>{v.as_str().filter(|s|!s.is_empty()&&s.len()<=192&&s.chars().all(|c|c.is_ascii_alphanumeric()||matches!(c,'-'|'_'|'.'|':'|'/')))}
+fn compact_replay_witness(failure:&Value,state:&Value)->R<Value>{
+ let receipts=state["receipts"].as_array().ok_or("E_EVIDENCE: actual isolated replay receipts")?;
+ let turns=receipts.iter().map(|r|json!({"originalRequestId":r["originalRequestId"],"actualReplyId":r["actualReplyId"],"originalReplySha256":r["originalReplySha256"],"actualReplayReplySha256":r["actualReplayReplySha256"],"actualReplyBytesReproduced":r["actualReplyBytesReproduced"],"actualNativeState":gate(&r["actualNativeState"]),"actualNativePhase":gate(&r["actualNativePhase"]),"actualNativeMeaningAct":gate(&r["actualNativeMeaning"]["act"]),"actualNativeMeaningComposition":gate(&r["actualNativeMeaning"]["composition"]),"actualNativeAnswerStatus":gate(&r["actualNativeAnswerStatus"]),"actualNativeBlockerKind":gate(&r["actualNativeBlocker"]["kind"]),"actualNativeMeaningDigest":sha(&r["actualNativeMeaning"].to_string()),"actualNativeBlockerDigest":sha(&r["actualNativeBlocker"].to_string()),"worldEffectsExecuted":r["worldEffectsExecuted"]})).collect::<Vec<_>>();
+ let body=json!({"schema":"asterion.control.actual-isolated-replay-boundary-evidence/1","originalFailureDigest":failure["digest"],"exactReplayKernelSourcePin":state["exactReplayKernelSourcePin"],"actualTurnWitnesses":turns,"historicalContextIdentityEstablished":false,"originalExpectedOutcomeIndependentlyEstablished":false,"rawOriginalOrReplayTextRetained":false,"externalEffectsAuthorized":false});
+ Ok(json!({"body":body,"digest":sha(&body.to_string())}))
+}
+fn reviewed_replay<'a>(q:&'a Value,observation:&Value)->R<Option<&'a Value>>{
+ let evidence=&q["actualReplayBoundaryEvidence"];if evidence.is_null(){return Ok(None);}let b=&evidence["body"];let original=&observation["body"];
+ let rows=b["actualTurnWitnesses"].as_array().ok_or("E_EVIDENCE: actual replay turn witnesses")?;let prefix=original["selectedReplayPrefix"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ if b["schema"]!="asterion.control.actual-isolated-replay-boundary-evidence/1"||evidence["digest"]!=sha(&b.to_string())||b["originalFailureDigest"]!=observation["digest"]||b["exactReplayKernelSourcePin"]!=q["actualReplayKernelSourcePin"]||
+  !b["exactReplayKernelSourcePin"].as_str().is_some_and(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit()))||q["hostOriginalReplayScopeRevalidated"]!=true||b["historicalContextIdentityEstablished"]!=false||b["originalExpectedOutcomeIndependentlyEstablished"]!=false||b["rawOriginalOrReplayTextRetained"]!=false||b["externalEffectsAuthorized"]!=false||rows.len()!=prefix.len()+1{
+  return Err("E_SCOPE: exact host-revalidated original isolated replay boundary evidence required".into());}
+ for(i,row)in rows.iter().enumerate(){let turn=prefix.get(i).unwrap_or(original);let pin=if i<prefix.len(){&turn["originalReplySha256"]}else{&turn["actualDeliveredTextSha256"]};
+  if row["originalRequestId"]!=turn["originalRequestId"]||row["actualReplyId"]!=turn["actualReplyId"]||row["originalReplySha256"]!=*pin||row["worldEffectsExecuted"]!=false||row["actualReplyBytesReproduced"].as_bool()!=Some(row["actualReplayReplySha256"]==*pin)||
+    ["actualReplayReplySha256","actualNativeMeaningDigest","actualNativeBlockerDigest"].iter().any(|k|row[*k].as_str().is_none_or(|p|p.len()!=64||!p.bytes().all(|b|b.is_ascii_hexdigit()))){return Err("E_INTEGRITY: exact replayed original turn identity changed".into());}
+ }
+ Ok(Some(evidence))
+}
+fn replay_gates(replay:Option<&Value>)->(BTreeSet<String>,bool){
+ let Some(rows)=replay.and_then(|r|r["body"]["actualTurnWitnesses"].as_array())else{return(BTreeSet::new(),false);};let reproduced=rows.iter().all(|r|r["actualReplyBytesReproduced"]==true);
+ let Some(last)=rows.last()else{return(BTreeSet::new(),false);};
+ let terms=["actualNativeState","actualNativePhase","actualNativeMeaningAct","actualNativeMeaningComposition","actualNativeAnswerStatus","actualNativeBlockerKind"].iter().filter_map(|k|gate(&last[*k])).filter(|s|!matches!(*s,"done"|"completed"|"running"|"ok"|"failed"|"blocked"|"unresolved")).map(str::to_owned).collect();(terms,reproduced)
+}
+fn source_diagnosis(nodes:&[Node],edges:&[(usize,usize,String)],observation:&Value,objective:&str,correction:&str,replay:Option<&Value>,c:&AtomicBool)->R<Vec<Value>>{
     let route=observation["actualWorkOperation"].as_str().unwrap_or("");
-    let terms=words(&format!("{objective} {correction}"));
+    let terms=words(&format!("{objective} {correction}"));let(gates,reproduced)=replay_gates(replay);
     let mut seeds=Vec::new();
     for(i,n)in nodes.iter().enumerate(){
         stop(c)?;
@@ -128,19 +152,21 @@ fn source_diagnosis(nodes:&[Node],edges:&[(usize,usize,String)],observation:&Val
         let role_words=words(&n.qualified);
         let overlap=terms.intersection(&role_words).count();
         let literal_overlap=n.literals.iter().map(|l|terms.intersection(&words(l)).count()).max().unwrap_or(0);
-        let score=if route_match{120}else{0}+overlap*10+literal_overlap.min(4)*3;
-        if score>0{seeds.push((score,i,route_match));}
+        let gate_matches=gates.intersection(&n.literals).cloned().collect::<BTreeSet<_>>();
+        let score=(if route_match{120}else{0})+overlap*10+literal_overlap.min(4)*3+gate_matches.len().min(3)*if reproduced{90}else{30};
+        if score>0{seeds.push((score,i,route_match,gate_matches));}
     }
     seeds.sort_by(|a,b|b.0.cmp(&a.0));seeds.truncate(16);
     let mut scores=BTreeMap::<usize,(usize,Vec<Value>)>::new();
-    for(score,seed,route) in seeds{
+    for(score,seed,route,gate_matches) in seeds{
         let mut queue=VecDeque::from([(seed,0usize,Vec::<Value>::new())]);let mut seen=BTreeSet::new();
         while let Some((i,d,path))=queue.pop_front(){
             stop(c)?;if d>3||!seen.insert(i){continue;}
             let rank=score/(d+1);
             let e=scores.entry(i).or_insert((0,vec![]));e.0=e.0.max(rank);
             if e.1.len()<8{e.1.push(json!({"seed":node_ref(&nodes[seed]),"exactOriginalWorkOperationLiteralMatched":route,
-                "actualCallPath":path,"staticRelevanceOnly":true}));}
+                "actualReplayBoundaryLiteralMatches":gate_matches,"selectedOriginalRepliesReproducedInIsolatedReplay":reproduced,"actualReplayEvidenceDigest":replay.map(|r|&r["digest"]),
+                "actualCallPath":path,"staticRelevanceOnly":true,"runtimeCallPathEstablished":false}));}
             for(a,b,call) in edges{
                 let next=if *a==i{Some((*b,"callee"))}else if *b==i{Some((*a,"caller"))}else{None};
                 if let Some((j,dir))=next{if seen.contains(&j){continue;}let mut p=path.clone();p.push(json!({"direction":dir,"actualCall":call,
@@ -178,26 +204,29 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     }
     let audit=if contract.is_object(){super::objective_audit::review_contract(&json!({"originalObjective":original,"originalSha256":sha(original),
         "candidateOriginalObjective":original,"candidateTrace":traces,"producerClaimsObjectiveComplete":false}),contract,c)?}else{Value::Null};
+    let replay=reviewed_replay(q,observation)?;let(replay_tokens,reproduced)=replay_gates(replay);
     let nodes=source_nodes(q,c)?;let edges=call_graph(&nodes);
-    let diagnosis=source_diagnosis(&nodes,&edges,body,original,correction,c)?;
+    let diagnosis=source_diagnosis(&nodes,&edges,body,original,correction,replay,c)?;
     let mut by_root:BTreeMap<String,Vec<Value>>=BTreeMap::new();
     for row in &diagnosis{let r=st(&row["component"],"sourceRoot")?;by_root.entry(r.to_owned()).or_default().push(row.clone());}
     let mut repair_goals=Vec::new();
     for(root,components)in by_root{
         let mut suggested=json!({"sourceRoot":root,"candidateAffectedNativeComponents":components,"originalFailureObservationDigest":observation["digest"],
-            "repairObjective":format!("Investigate the actual retained ordinary cognition limitation or failure, identify its underlying source mechanism and derive any supported repair. Preserve the originally requested behavior: {original}. {}",
-                if correction.is_empty(){"Use independently authored original behavior evidence before modifying any source.".to_owned()}else{format!("Account for the owner's selected correction: {correction}.")}),
+            "repairObjective":format!("Investigate the actual retained ordinary cognition limitation or failure, identify its underlying source mechanism and derive any supported repair. Preserve the originally requested behavior: {original}. {} {}",
+                if correction.is_empty(){"Use independently authored original behavior evidence before modifying any source.".to_owned()}else{format!("Account for the owner's selected correction: {correction}.")},
+                if replay_tokens.is_empty(){String::new()}else{format!("Trace the actually observed isolated native gates {} against the original source declarations and independent expected behavior; distinguish observed replay boundary from inferred causal defect.",replay_tokens.iter().cloned().collect::<Vec<_>>().join(", "))}),
             "independentOriginalReplayObligations":[{"originalObjectiveSha256":sha(original),"actualOriginalDeliveredOutputSha256":sha(actual),
                 "sourceObligationContract":contract,"requiresReproduceBaselineFailure":true,"mustNotTreatOriginalAnswerAsExpectedBehavior":true},
                 {"originalCorrectionSha256":if correction.is_empty(){Value::Null}else{json!(sha(correction))},
-                "requiresSeparatelyAuthoredBehaviorCases":true,"mustPreserveUnaffectedOriginalBehaviors":true}],
+                "requiresSeparatelyAuthoredBehaviorCases":true,"mustPreserveUnaffectedOriginalBehaviors":true},
+                {"actualIsolatedReplayBoundaryEvidenceDigest":replay.map(|r|&r["digest"]),"actualOriginalReplyBytesReproducedInSelectedPrefixAndTurn":reproduced,"originalExpectedOutcomeStillIndependent":true,"mustReproduceActualGateOrExplainChangedRuntimeBeforeAttributingRepair":true}],
             "requiresActualSourceDiagnosisBeforeChange":true,"requiresActualWholeWorkflowRegressionBeforeActivation":true,
             "productionKernelActivationAuthorized":false,"externalEffectsAuthorized":false});
         suggested["repairProposalDigest"]=json!(sha(&suggested.to_string()));repair_goals.push(suggested);
     }
     let result=json!({"schema":"asterion.control.ordinary-cognition-failure-evolution-agenda/1","originalObjective":original,
         "failureObservationDigest":observation["digest"],"originalSourceObligationContract":contract,"actualDeliveredLiteralCoverageReview":audit,
-        "selectedCorrectionMeaning":correction_semantics,"sourceDiagnosisCandidates":diagnosis,"actualSourceCallEdgeCount":edges.len(),"actualInspectedNativeDeclarations":nodes.len(),
+        "selectedCorrectionMeaning":correction_semantics,"actualIsolatedReplayBoundaryEvidence":replay,"actualSelectedOriginalReplyBytesReproducedInReplay":reproduced,"actualReplayNativeGateLiterals":replay_tokens,"sourceDiagnosisCandidates":diagnosis,"actualSourceCallEdgeCount":edges.len(),"actualInspectedNativeDeclarations":nodes.len(),
         "sourceInspectionIsRelevanceBoundedAndNotWholeRepositoryClosure":true,
         "candidateCrossComponentRepairObjectives":repair_goals,"actualBaselineFailureReproduced":false,
         "independentOriginalOutcomeEvidenceStillRequired":true,"productionKernelActivationAuthorized":false,"externalEffectsAuthorized":false});
@@ -240,12 +269,12 @@ pub(super) fn replay(q:&Value,c:&AtomicBool)->R<Value>{
         "actualReplyId":body["actualReplyId"],"originalReplySha256":body["actualDeliveredTextSha256"]}));
     let mut state=if q["replayCheckpoint"].is_null(){
         json!({"schema":"asterion.control.isolated-cognition-failure-replay/1","originalFailureDigest":failure["digest"],
-            "turnDigest":sha(&json!(turns).to_string()),"replayLanguageMode":"auto","registeredOrdinaryUtteranceIdentities":true,"at":0,"child":null,"context":null,"receipts":[]})
+            "turnDigest":sha(&json!(turns).to_string()),"exactReplayKernelSourcePin":q["exactReplayKernelSourcePin"],"replayLanguageMode":"auto","registeredOrdinaryUtteranceIdentities":true,"at":0,"child":null,"context":null,"receipts":[]})
     }else{
         let cp=&q["replayCheckpoint"];if cp["digest"]!=sha(&cp["body"].to_string()){return Err("E_INTEGRITY: original cognition replay cursor changed".into());}
         cp["body"].clone()
     };
-    if state["originalFailureDigest"]!=failure["digest"]||state["turnDigest"]!=sha(&json!(turns).to_string()){
+    if state["originalFailureDigest"]!=failure["digest"]||state["turnDigest"]!=sha(&json!(turns).to_string())||state["exactReplayKernelSourcePin"]!=q["exactReplayKernelSourcePin"]{
         return Err("E_SCOPE: original retained cognition failure replay input changed".into());
     }
     let at=state["at"].as_u64().ok_or("E_TYPE: cognition replay turn")? as usize;
@@ -254,7 +283,7 @@ pub(super) fn replay(q:&Value,c:&AtomicBool)->R<Value>{
         let receipts=state["receipts"].as_array().unwrap();let last=receipts.last().ok_or("E_EVIDENCE: original failed turn not replayed")?;
         let prefix_match=receipts[..receipts.len()-1].iter().all(|r|r["actualReplyBytesReproduced"]==true);
         return Ok(json!({"state":"isolated-original-cognition-failure-replay-completed","originalFailureDigest":failure["digest"],
-            "actualNativeTurnReceipts":receipts,"selectedPrefixRepliesReproduced":prefix_match,
+            "actualNativeTurnReceipts":receipts,"actualReplayBoundaryEvidence":compact_replay_witness(failure,&state)?,"selectedPrefixRepliesReproduced":prefix_match,
             "originalFailedReplyBytesReproduced":last["actualReplyBytesReproduced"],
             "originalNativeFailurePhase":last["actualNativePhase"],"actualNativeMeaning":last["actualNativeMeaning"],
             "historicalContextIdentityEstablished":false,"historicalSpeechLocaleReconstructed":false,"actualReplayLanguageAdmission":state["replayLanguageMode"].as_str().unwrap_or("original-legacy-default"),"actualRegisteredOrdinaryUtteranceIdentitiesUsed":state["registeredOrdinaryUtteranceIdentities"]==true,"actualOriginalFailureCauseEstablished":false,
