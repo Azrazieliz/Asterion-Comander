@@ -139,8 +139,8 @@ fn setup_inquiry(s:&mut Interaction,reading:Value)->Result<bool,String>{
  s.meaning=json!({"act":"source-event-relation-query","composition":SCHEMA,"atoms":[],"eventInquiry":kind,"targetEvents":matches,"originalSource":s.source,"sourceEventReading":reading,"sourceObligationContract":reading["originalSourceObligationContract"]});
  s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceEventInquiryComposed":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();Ok(true)
 }
-fn previous_order_inquiry(s:&mut Interaction,model:&control_language_structure::StructureModel,g:&Value,cancel:&AtomicBool,memory:u64)->Result<bool,String>{
- if !s.text.trim_end().ends_with('?')||!contextual_inquiry::available(s){return Ok(false);}let focus=&s.discourse[FIELD];let(Some(left),Some(right))=(focus["leftEvent"].as_str(),focus["rightEvent"].as_str())else{return Ok(false);};if left==right||!focus["currentEventScope"].as_array().is_some_and(|v|v.iter().any(|id|id==left)&&v.iter().any(|id|id==right)){return Ok(false);}
+fn previous_order_inquiry(s:&mut Interaction,model:&control_language_structure::StructureModel,g:&Value,cancel:&AtomicBool,memory:u64,forced_question:bool)->Result<bool,String>{
+ if (!forced_question&&!s.text.trim_end().ends_with('?'))||!contextual_inquiry::available(s){return Ok(false);}let focus=&s.discourse[FIELD];let(Some(left),Some(right))=(focus["leftEvent"].as_str(),focus["rightEvent"].as_str())else{return Ok(false);};if left==right||!focus["currentEventScope"].as_array().is_some_and(|v|v.iter().any(|id|id==left)&&v.iter().any(|id|id==right)){return Ok(false);}
  let Some(nodes)=g["tokens"].as_array()else{return Ok(false);};if !nodes.iter().any(|n|n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int")))||nodes.iter().any(|n|pos(n)=="PROPN"){return Ok(false);}
  let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory/2);let mut lexical=BTreeSet::new();for a in ["first","earlier","before","precede"]{for p in ["a","r","v"]{lexical.extend(bank.original_candidates(a,p,cancel)?.into_keys());}}
  let mut witnesses=vec![];for n in nodes.iter().filter(|n|matches!(pos(n),"VERB"|"ADV"|"ADJ")){
@@ -153,13 +153,18 @@ fn previous_order_inquiry(s:&mut Interaction,model:&control_language_structure::
  s.meaning=json!({"act":"source-event-relation-query","composition":SCHEMA,"atoms":[],"eventInquiry":"prior-pair-order","targetEvents":target,"originalSource":s.source,"priorEventFocusSource":source,"sourceRoots":roots,"sourceEventReading":{"originalLexicalTemporalInquiry":witnesses,"originalSourceObligationContract":control_language_structure::objective::source_contract_from_graph(model,&s.text,g,&Value::Null).unwrap_or(Value::Null)}});
  s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"priorOccurrenceIdentitiesRevalidated":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();Ok(true)
 }
-pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{begin_mode(s,grant,cancel,false)}
+/// The independent source-clause decoder already established question force
+/// from the original full-turn structure; do not require punctuation that
+/// belongs to another arm. No original token or scope is synthesized.
+pub(super) fn begin_scoped_question(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{begin_mode(s,grant,cancel,true)}
+fn begin_mode(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,forced_question:bool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto")||s.text.len()>4096{return Ok(false);}
- let words=s.text.split(|c:char|!c.is_alphabetic()).map(str::to_ascii_lowercase).collect::<BTreeSet<_>>();let explicit_marker=["before","after","while","when","because","although","though","why","first","earlier","precede"].iter().any(|w|words.contains(*w));let contextual=s.text.trim_end().ends_with('?')&&contextual_inquiry::available(s);if !explicit_marker&&!contextual{return Ok(false);}
+ let words=s.text.split(|c:char|!c.is_alphabetic()).map(str::to_ascii_lowercase).collect::<BTreeSet<_>>();let explicit_marker=["before","after","while","when","because","although","though","why","first","earlier","precede"].iter().any(|w|words.contains(*w));let contextual=(forced_question||s.text.trim_end().ends_with('?'))&&contextual_inquiry::available(s);if !explicit_marker&&!contextual{return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;
- if contextual&&contextual_inquiry::begin(s,model,&graph,memory,cancel)?{return Ok(true);}if !explicit_marker{return Ok(false);}
- let ask=s.text.trim_end().ends_with('?');let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;let mut candidates=BTreeMap::new();let mut inquiries=BTreeMap::new();let mut graphs=BTreeMap::new();
+ if contextual&&contextual_inquiry::begin(s,model,&graph,memory,cancel,forced_question)?{return Ok(true);}if !explicit_marker{return Ok(false);}
+ let ask=forced_question||s.text.trim_end().ends_with('?');let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;let mut candidates=BTreeMap::new();let mut inquiries=BTreeMap::new();let mut graphs=BTreeMap::new();
  for(rank,g)in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){
   for row in event_graph::candidates(s,model,g,rank,memory,cancel)?{graphs.entry(event_graph::key(&row)).or_insert(row);}
   for row in lexical_clauses(s,model,g,rank,memory,cancel)?{let key=json!([row["relation"],row["left"]["signature"],row["right"]["signature"]]).to_string();candidates.entry(key).or_insert(row);}
@@ -169,7 +174,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  if !graphs.is_empty(){return Ok(false);}
  if candidates.len()==1&&inquiries.is_empty(){return setup(s,candidates.into_values().next().unwrap(),ask);}
  if candidates.is_empty()&&inquiries.len()==1{return setup_inquiry(s,inquiries.into_values().next().unwrap());}
- if candidates.is_empty()&&inquiries.is_empty()&&ask{return previous_order_inquiry(s,model,&graph,cancel,memory);}
+ if candidates.is_empty()&&inquiries.is_empty()&&ask{return previous_order_inquiry(s,model,&graph,cancel,memory,forced_question);}
  Ok(false)
 }
 #[derive(Clone)]

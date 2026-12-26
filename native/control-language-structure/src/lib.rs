@@ -309,6 +309,7 @@ pub fn analyze(model:&StructureModel,text:&str,memory:u64,c:&AtomicBool)->Result
     let tokens=tokenize(text,model,memory,c)?;if tokens.is_empty(){return Err("E_STRUCTURE: no original token spans".into());}
     let structural=(text.len()as u64).saturating_mul(8).saturating_add((tokens.len()as u64).saturating_mul(2048)).saturating_add((model.parser.classes as u64).saturating_mul(16));
     if structural>memory{return Err(format!("E_RESOURCE: native dependency workspace needs {structural} bytes"));}
+    joint_structure::reserve_syntax_workspace(memory,structural);
     let(tags,state,margins)=parse_tokens(model,&tokens,c)?;
     Ok((render_structure(model,text,&tokens,&tags,&state,&margins,c)?,structural))
     })

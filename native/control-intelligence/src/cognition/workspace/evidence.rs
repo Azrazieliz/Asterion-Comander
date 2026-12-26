@@ -612,6 +612,11 @@ impl Evidence{
         }
         rows.sort();rows.dedup();rows
     }
+    /// Independent conversational clauses belong to the same original owner
+    /// utterance and may read its exact, fully admitted source scope. Reset
+    /// query-specific work; do not reacquire facts or duplicate reviewed
+    /// transitions already present in the parent's native state.
+    pub(super) fn conversational_child_scope(&self)->Option<Self>{if self.is_empty(){return Some(Self::default());}if !self.valid_cursor()||self.cursor!=self.sources.len()||self.pending.is_some(){return None;}Some(Self{sources:self.sources.clone(),cursor:self.cursor,pending:None,receipts:self.receipts.clone(),link_cursor:0,cross_candidates:0,visual_cursor:0,supplemental:vec![],comparison:None})}
     pub(super) fn valid_cursor(&self)->bool{self.cursor<=self.sources.len()&&self.receipts.len()==self.cursor&&self.visual_cursor<=self.visual_text_rows().len()&&self.comparison.as_ref().is_none_or(|cursor|cursor.valid())}
     pub(super) fn progress(&self)->Value{
         let mut report=json!({"sourcesTotal":self.sources.len(),"sourcesIntegrated":self.cursor,"sourceReceipts":self.receipts,

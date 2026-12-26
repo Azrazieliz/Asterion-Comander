@@ -7,9 +7,10 @@ PLAN=json.loads((ROOT/'source-procedure-plan.json').read_text(encoding='utf-8'))
 
 def matches(spec,x):
     k=spec['kind']
-    if k=='record':return isinstance(x,dict) and (spec.get('additional',False) or set(x)==set(spec['fields'])) and all(n in x and matches(s,x[n]) for n,s in spec['fields'].items())
-    if k=='array':return isinstance(x,list) and len(x)<=4096 and all(matches(spec['items'],v) for v in x)
+    if k=='record':return isinstance(x,dict) and (spec.get('additional',False) or set(x)<=set(spec['fields'])) and all((n in x and matches(s,x[n])) or (n not in x and n in spec.get('optionalFields',())) for n,s in spec['fields'].items())
+    if k=='array':return isinstance(x,list) and len(x)<=4096 and ('length' not in spec or len(x)==spec['length']) and all(matches(spec['items'],v) for v in x)
     if k=='integer':return type(x) is int and spec.get('minimum',-(2**63))<=x<=spec.get('maximum',2**63-1)
+    if k=='unsignedInteger':return type(x) is int and spec.get('minimum',0)<=x<=spec.get('maximum',2**64-1)
     if k=='number':return type(x) in (int,float)
     if k=='boolean':return isinstance(x,bool)
     if k=='string':return isinstance(x,str)

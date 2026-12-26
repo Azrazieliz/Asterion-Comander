@@ -7,7 +7,7 @@ use super::*;
 use std::{cell::RefCell,collections::VecDeque,marker::PhantomData,rc::Rc};
 // Cache only within one native request, never across owner conversations.
 // A key includes exact original bytes, native model identity and search grant.
-#[derive(PartialEq,Eq)]struct SyntaxKey{revision:String,model_instance:usize,source_digest:String,width:usize,maximum_graphs:usize,memory:u64}
+#[derive(PartialEq,Eq)]struct SyntaxKey{revision:String,model_instance:usize,source_digest:String,width:usize,maximum_graphs:usize,memory:u64,greedy:bool}
 struct SyntaxEntry{key:SyntaxKey,value:Value,minimum:u64,bytes:u64}
 #[derive(Default)]struct RequestCache{depth:usize,bytes:u64,entries:VecDeque<SyntaxEntry>}
 thread_local!{static REQUEST_CACHE:RefCell<RequestCache>=RefCell::new(RequestCache::default());}
@@ -18,7 +18,9 @@ pub fn request_scope()->RequestScope{REQUEST_CACHE.with(|c|{let mut c=c.borrow_m
 impl Drop for RequestScope{fn drop(&mut self){REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();c.depth=c.depth.saturating_sub(1);if c.depth==0{c.entries.clear();c.bytes=0;}});}}
 fn cache_trim(c:&mut RequestCache,budget:u64){while c.bytes>budget||c.entries.len()>12{if let Some(row)=c.entries.pop_front(){c.bytes=c.bytes.saturating_sub(row.bytes);}else{break;}}}
 fn cache_budget(memory:u64)->u64{(memory/32).min(8<<20)}
-fn cache_key(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64)->SyntaxKey{SyntaxKey{revision:model.revision.clone(),model_instance:model as *const StructureModel as usize,source_digest:hash(text.as_bytes()),width,maximum_graphs,memory}}
+fn cache_key(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,greedy:bool)->SyntaxKey{SyntaxKey{revision:model.revision.clone(),model_instance:model as *const StructureModel as usize,source_digest:hash(text.as_bytes()),width,maximum_graphs,memory,greedy}}
+/// Cache retention must fit alongside the estimated current syntax workspace.
+pub(crate) fn reserve_syntax_workspace(memory:u64,minimum:u64){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache_trim(&mut cache,cache_budget(memory).min(memory.saturating_sub(minimum)));});}
 #[derive(Clone)]struct Tagged{tags:Vec<usize>,score:f64}
 #[derive(Clone)]struct Parse{state:State,margins:Vec<i64>,score:f64,steps:usize}
 fn log_weights(scores:&[i64],indices:&[usize])->Vec<(usize,f64)>{
@@ -82,6 +84,7 @@ fn syntax_uncached(model:&StructureModel,text:&str,width:usize,maximum_graphs:us
  let per_state=(tokens.len()as u64).saturating_mul(192).saturating_add(4096);
  let minimum=per_state.saturating_mul(width as u64).saturating_mul(width as u64).saturating_add((tokens.len()as u64).saturating_mul(width as u64).saturating_mul(maximum_graphs as u64).saturating_mul(1024)).saturating_add(1<<20);
  if minimum>memory{return Err(format!("E_RESOURCE: joint syntax hypothesis workspace requires {minimum} bytes"));}
+ reserve_syntax_workspace(memory,minimum);
  let (tagged,lattice)=tag_lattice(model,&tokens,width,c)?;
  let mut candidates=vec![];let mut completed=0usize;
  for row in tagged.iter(){cancelled(c)?;for tree in parse_for(model,&tokens,&row.tags,width,c)?{completed+=1;let joint=row.score+tree.score;candidates.push((joint,row.score,tree.score,row.tags.clone(),tree));}}
@@ -102,22 +105,22 @@ fn syntax_uncached(model:&StructureModel,text:&str,width:usize,maximum_graphs:us
 }
 fn cached_structure<F>(key:SyntaxKey,memory:u64,c:&AtomicBool,compute:F)->Result<(Value,u64)> where F:FnOnce()->Result<(Value,u64)>{
  if c.load(std::sync::atomic::Ordering::Acquire){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache.entries.clear();cache.bytes=0;});cancelled(c)?;}let budget=cache_budget(memory);
- let cached=REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();if cache.depth==0{return None;}cache_trim(&mut cache,budget);let at=cache.entries.iter().position(|r|r.key==key)?;let r=cache.entries.remove(at)?;let result=(r.value.clone(),r.minimum);cache.entries.push_back(r);Some(result)});if let Some(result)=cached{cancelled(c)?;return Ok(result);}
+ let cached=REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();if cache.depth==0{return None;}cache_trim(&mut cache,budget);let at=cache.entries.iter().position(|r|r.key==key)?;let r=cache.entries.remove(at)?;let minimum=r.minimum;let allowed=budget.min(memory.saturating_sub(minimum));cache.entries.push_back(r);cache_trim(&mut cache,allowed);let last=cache.entries.back()?;if last.key!=key{return None;}Some((last.value.clone(),last.minimum))});if let Some(result)=cached{cancelled(c)?;return Ok(result);}
  let computed=compute();if c.load(std::sync::atomic::Ordering::Acquire){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache.entries.clear();cache.bytes=0;});cancelled(c)?;}let (value,minimum)=computed?;
  // A conservative decoded-value allocation estimate avoids pinning large
  // graph receipts. No error/cancellation or partially scored graph is cached.
- if REQUEST_CACHE.with(|cache|cache.borrow().depth>0){let bytes=serde_json::to_vec(&value).map_err(|e|e.to_string())?.len()as u64*8+1024;if bytes<=budget&&minimum.saturating_add(bytes)<=memory{REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache_trim(&mut cache,budget.saturating_sub(bytes));cache.bytes+=bytes;cache.entries.push_back(SyntaxEntry{key,value:value.clone(),minimum,bytes});cache_trim(&mut cache,budget);});}}
+ if REQUEST_CACHE.with(|cache|cache.borrow().depth>0){let bytes=serde_json::to_vec(&value).map_err(|e|e.to_string())?.len()as u64*8+1024;if bytes<=budget&&minimum.saturating_add(bytes)<=memory{REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache_trim(&mut cache,budget.min(memory.saturating_sub(minimum)).saturating_sub(bytes));cache.bytes+=bytes;cache.entries.push_back(SyntaxEntry{key,value:value.clone(),minimum,bytes});cache_trim(&mut cache,budget.min(memory.saturating_sub(minimum)));});}}
  Ok((value,minimum))
 }
 fn syntax(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<(Value,u64)>{
- let key=cache_key(model,text,width,maximum_graphs,memory);cached_structure(key,memory,c,||syntax_uncached(model,text,width,maximum_graphs,memory,c))
+ if width==0||maximum_graphs==0{return Err("E_STRUCTURE: original tokens and positive search grant required".into());}let key=cache_key(model,text,width,maximum_graphs,memory,false);cached_structure(key,memory,c,||syntax_uncached(model,text,width,maximum_graphs,memory,c))
 }
 /// Greedy source structure uses the same transient request cache, with a
 /// distinct mode key. Its original tokenization/validation still runs once
 /// under exactly the caller's memory grant.
 pub(crate) fn cached_greedy<F>(model:&StructureModel,text:&str,memory:u64,c:&AtomicBool,compute:F)->Result<Value> where F:FnOnce()->Result<(Value,u64)>{
  if REQUEST_CACHE.with(|cache|cache.borrow().depth==0){return compute().map(|(value,_)|value);}
- cached_structure(cache_key(model,text,0,0,memory),memory,c,compute).map(|(value,_)|value)
+ cached_structure(cache_key(model,text,0,0,memory,true),memory,c,compute).map(|(value,_)|value)
 }
 /// Exact syntax candidates, with no unused per-graph lexical expansion. In
 /// a native conversation scope the callers independently admit meaning from
@@ -133,7 +136,7 @@ pub fn analyze_hypotheses_with_concepts(model:&StructureModel,text:&str,width:us
 }
 #[cfg(test)]mod cache_tests{
  use super::*;
- fn key(text:&str,memory:u64)->SyntaxKey{SyntaxKey{revision:"revision".into(),model_instance:1,source_digest:hash(text.as_bytes()),width:6,maximum_graphs:8,memory}}
+ fn key(text:&str,memory:u64)->SyntaxKey{SyntaxKey{revision:"revision".into(),model_instance:1,source_digest:hash(text.as_bytes()),width:6,maximum_graphs:8,memory,greedy:false}}
  #[test]fn request_cache_is_exact_and_transient(){let c=AtomicBool::new(false);let memory=32<<20;let mut calls=0;{
   let _scope=request_scope();for _ in 0..2{let (v,_)=cached_structure(key("same source",memory),memory,&c,||{calls+=1;Ok((json!({"value":7}),1024))}).unwrap();assert_eq!(v["value"],7);}assert_eq!(calls,1);
   let _child=request_scope();cached_structure(key("different source",memory),memory,&c,||{calls+=1;Ok((json!({"value":8}),1024))}).unwrap();cached_structure(key("same source",memory/2),memory/2,&c,||{calls+=1;Ok((json!({"value":9}),1024))}).unwrap();assert_eq!(calls,3);

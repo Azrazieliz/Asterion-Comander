@@ -162,7 +162,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  }
  let q=resumed.as_ref().unwrap_or(q);let mut budget=Budget::new(q)?;budget.memory(q)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
  use control_language_structure::{embedded,embedded_boundary,embedded_semantic,objective as language};let m=embedded::model(memory)?;let sem=embedded_semantic::model(m,memory)?;let bd=embedded_boundary::model(memory)?;let contract=language::source_contract(m,Some(sem),Some(bd),&objective,memory,c)?;
- if !super::natural_source_project::admitted_original_declarations(&objective)&&q["reviewedServiceContractDocuments"].is_null()&&!super::typed_program_source_lifting::requested(q,&objective){
+ if !super::natural_source_project::admitted_original_declarations(&objective)&&q["reviewedExecutedSourceProcedures"].as_array().is_none_or(|rows|rows.is_empty())&&q["reviewedServiceContractDocuments"].is_null()&&!super::typed_program_source_lifting::requested(q,&objective){
    if let Some(project)=super::repository_architecture_repair::run(q,&objective,&contract,&mut budget,c)?{
       if project["state"]=="native-original-architecture-index-incomplete"{
           let index=&project["architectureIndexCheckpoint"];if index.is_null(){return Err("E_RESOURCE: original architecture index continuation absent".into());}

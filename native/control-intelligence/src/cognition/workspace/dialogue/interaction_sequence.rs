@@ -71,7 +71,10 @@ fn defer_computational_goal(c:&mut Interaction,span:&Span)->bool{if !matches!(c.
 fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Option<Interaction>,String>{
  let q=json!({"text":span.text,"sourceId":s.source,"sourceTextOriginOffset":s.source_text_origin_offset.saturating_add(span.start as u64),"projectIntentContinuity":s.project_intent_continuity,"language":s.language,"model":s.model,"knowledge":s.knowledge,"discourse":s.discourse,"nativeLearning":s.learning,"selfModel":s.experiences,"operators":s.operators,"time":s.time,"objectiveAnalysisAuthorized":false});
  let mut c=open(&q,cancel)?;
- if span.independent_question_arm{if !source_revision_discourse::begin(&mut c,grant,cancel,true)?&&!modal_context::begin(&mut c,grant,cancel)?&&!open_dialogue::independent_question_arm(&mut c,grant,cancel)?{return Ok(None);}c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"externalEffectsAuthorized":false}]);return Ok(Some(c));}
+ // Keep the original utterance's exact authorized source evidence, with
+ // independent query cursors and no reacquisition or new authority.
+ let Some(child_evidence)=s.evidence.conversational_child_scope()else{return Ok(None);};c.evidence=child_evidence;if let Some(pin)=s.input_bindings.get("reviewedSources"){c.input_bindings.insert("reviewedSources".into(),pin.clone());}
+ if span.independent_question_arm{if !source_revision_discourse::begin(&mut c,grant,cancel,true)?&&!modal_context::begin(&mut c,grant,cancel)?&&!event_reasoning::begin_scoped_question(&mut c,grant,cancel)?&&!open_dialogue::independent_question_arm(&mut c,grant,cancel)?{return Ok(None);}c.interpretations=json!([{"meaning":c.meaning,"originalInterpretations":c.interpretations,"originalOwnerSource":s.source,"originalUtteranceByteSpan":[span.start,span.end],"externalEffectsAuthorized":false}]);return Ok(Some(c));}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  // Reuse all native independent language routes; no manual relation or
  // question answer is supplied to the child. Admission is checked before
@@ -119,7 +122,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  // An independently understood later inquiry is not discarded merely
  // because the opening source sentence was unclear. Keep that gap exact.
  for span in spans.iter().take(3){
-  if let Some(c)=child(s,span,&child_grant,cancel)?{if position>0&&!matches!(c.meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"|"source-conceptual-conversation"|"source-context-review"|"source-social-act"|"source-conversation-clarification"|"source-knowledge-change-review"|"source-modal-conversation"|"source-deferred-computational-objective"|"source-typed-role-query")){return Ok(false);}first=Some(c);break;}
+  if let Some(c)=child(s,span,&child_grant,cancel)?{if position>0&&!matches!(c.meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"|"source-conceptual-conversation"|"source-context-review"|"source-context-comparison"|"source-event-relation-query"|"source-social-act"|"source-conversation-clarification"|"source-knowledge-change-review"|"source-modal-conversation"|"source-deferred-computational-objective"|"source-typed-role-query")){return Ok(false);}first=Some(c);break;}
   results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"answered":false,"state":"unresolved","externalEffectsAuthorized":false}));position+=1;
  }
  let Some(first)=first else{return Ok(false);};let first_work=first.total_work;

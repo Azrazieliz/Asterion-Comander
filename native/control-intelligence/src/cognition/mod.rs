@@ -30,6 +30,7 @@ mod vision_ocr_lexical;
 use control_perception_core::vision_active_perception;
 use control_perception_core::vision_temporal;
 use control_perception_core::vision_raw_encoder;
+use control_perception_core::vision_fresh_region;
 pub use control_perception_core::vision_metric;
 mod visual_temporal;
 pub mod context_reference;
@@ -139,6 +140,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.metric_fit"{return vision_metric::fit(request,cancel);}
     if op=="cognition.vision.metric_assess"{return vision_metric::assess(request,cancel);}
     if op=="cognition.vision.raw_region_candidate"{return vision_raw_encoder::rank(request,cancel);}
+    if op=="cognition.vision.fresh_region_candidate"{return vision_fresh_region::rank(request,cancel);}
     if op=="cognition.vision.dense_spatial_fit"{return vision_spatial_context::fit(request,cancel);}
     if op=="cognition.vision.dense_spatial_assess"{return vision_spatial_context::assess(request,cancel);}
     if op=="cognition.vision.dense_spatial_context"{return vision_spatial_context::query(request,cancel);}
