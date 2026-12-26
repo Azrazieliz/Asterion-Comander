@@ -1,0 +1,11 @@
+{
+  "scope": "Standalone mathematical derivative comparison of native diagonal input/state memory gates; no fit or improvement claim",
+  "nativeSourceSha256": "8b24b6c5dcec701f9695ec12c2769cf5d8bbfccda194d8c47ea2663dc4a37f59",
+  "sixDerivativeComponents": true,
+  "derivativesChecked": 762,
+  "maximumAbsoluteFiniteDifferenceDeviation": 9.557605e-05,
+  "newGateCoefficientsPerChannel": 3,
+  "trainingPerformed": false,
+  "nativeIntegratedHostQualified": false,
+  "languageCapabilityQualified": false
+}

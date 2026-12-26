@@ -5,6 +5,7 @@
 use super::{analysis,digest,mechanism_linker,nonempty,program,source_port_inventory,source_projection,transfer_learning::Budget};
 #[path="requirement_intelligence.rs"] mod requirement_intelligence;
 #[path="requirement_graph_construction.rs"] mod requirement_graph_construction;
+#[path="interaction_contract_discovery.rs"] mod interaction_contract_discovery;
 #[path="executed_procedure_composition.rs"] mod executed_procedure_composition;
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
@@ -181,8 +182,11 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  // independently admitted construction or original documentation repair where
  // actual source and requirements establish the input to that mechanism.
  let direct=super::natural_source_project::admitted_original_declarations(&objective);
+ let discovered_interaction=if q["reviewedEffectProtocolContract"].is_null(){match interaction_contract_discovery::discover(q,&objective,&requirement_graph,&catalog,&mut budget,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{result["originalInteractionDiscoveryBlocker"]=json!(e);None}}}else{None};
+ result["originalInteractionContractDiscovery"]=json!(discovered_interaction);
  let mut route_results=vec![];
  if let Some(project)=super::effect_protocol_invention::run(q,&objective,&contract,&mut budget,c)?{if project["generatedFiles"].as_array().is_some_and(|a|!a.is_empty()){route_results.push(json!({"route":"original-effect-capability-and-transition-ir-invention","result":project}));}else{route_results.push(json!({"route":"original-effect-capability-and-transition-ir-invention","unresolved":project}));}}
+ else if let Some(project)=if let Some(d)=&discovered_interaction{interaction_contract_discovery::synthesize(q,&objective,d,c)?}else{None}{if project["generatedFiles"].as_array().is_some_and(|a|!a.is_empty()){route_results.push(json!({"route":"discovered-original-interaction-constraints-native-program-invention","result":project}));}else{route_results.push(json!({"route":"discovered-original-interaction-constraints-native-program-invention","unresolved":project}));}}
  else if let Some(project)=executed_procedure_composition::run(q,&objective,&root,&requirement_graph["body"],&catalog,&mut budget,c)?{if project["generatedFiles"].as_array().is_some_and(|f|!f.is_empty()){route_results.push(json!({"route":"source-carrying-executed-procedure-composition","result":project}));}else{route_results.push(json!({"route":"source-carrying-executed-procedure-composition","unresolved":project}));}}
  else if let Some(project)=super::typed_program_source_lifting::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"actual-original-source-type-directed-language-transfer","result":project}));}
  else if let Some(project)=super::original_source_architecture_dag::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"original-source-backward-architectural-project","result":project}));}

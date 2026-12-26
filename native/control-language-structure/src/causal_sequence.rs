@@ -107,6 +107,38 @@ pub fn execute(q:&Value,c:&AtomicBool)->Result<Value>{
   if consumed==0{return Err("E_RESOURCE: no complete sequence training progress".into());}if exhausted{m.fit_cursor=Some(cursor);}if supervised>0{m.training_loss=total/supervised as f64;}let mut result=json!({"parameterCount":m.parameter_count(),"trainedTokensThisRun":trained,"evaluatedTargetTokensThisRun":supervised,"confidentTargetsWithoutGradientThisRun":supervised-trained,"zeroGradientReverseStepsSkipped":skipped_reverse_steps,"selectiveTargetProbability":selective,"numericalTokenSelectionNotGeneralCapabilityQualification":true,"consumedTokensThisRun":consumed,"fitContinuation":m.fit_cursor,"trainingInterruptedByWorkGrant":exhausted,"heldoutQualified":false,"candidateActivated":false,"remainingWork":work});if q["checkpointFormat"]=="packed-f32"||q.get("checkpointPacked").is_some(){let (packed,sha)=pack_response(&m,false,memory,c)?;result["checkpointPacked"]=json!(packed);result["checkpointSha256"]=json!(sha);result["checkpointFormat"]=json!("ASTSEQ01-f32");}else{let sha=pin(&m)?;result["checkpoint"]=json!(m);result["checkpointSha256"]=json!(sha);}return Ok(result);
  }
  let m=prior.ok_or("E_INPUT: trained candidate checkpoint required")?;if m.updates==0||m.tokens==0{return Err("E_INPUT: no learned sequence weights".into());}
+ if op.ends_with(".prepare_memory_upgrade"){
+  // A new architecture must not discard the already learned predecessor.
+  // Produce a separate, unactivated candidate which exactly copies every
+  // incumbent coefficient into its corresponding new offset. New gate
+  // biases begin close to the legacy overwrite behavior, not as evidence
+  // of already acquired long-term memory.
+  if m.config.gated_memory||m.quantized.is_some()||m.fit_cursor.is_some(){return Err("E_INPUT: complete unpacked ungated predecessor required".into());}
+  let prior_pin=q["checkpointSha256"].as_str().ok_or("E_INPUT: exact predecessor fingerprint")?.to_owned();
+  let old_count=m.parameter_count();let d=m.config.width;let depth=m.config.depth;let v=m.pieces.len();
+  let old_stride=m.config.layer_coefficients();let old_attention=m.attention_offset();let old_bias=m.bias();
+  let mut config=m.config.clone();config.gated_memory=true;
+  let new_count=config.check_storage(v,memory.saturating_sub((old_count as u64).saturating_mul(4)),work,false,false)?;
+  take_work(&mut work,(new_count as u64).saturating_add(old_count as u64))?;
+  let mut weights=vec![0.;new_count];weights[..v*d].copy_from_slice(&m.weights[..v*d]);
+  for l in 0..depth{cancelled(c)?;let before=v*d+l*old_stride;let after=v*d+l*config.layer_coefficients();
+   weights[after..after+old_stride].copy_from_slice(&m.weights[before..before+old_stride]);
+   // 0.995 update probability; finite gradients remain available.
+   weights[after+old_stride+2*d..after+old_stride+3*d].fill((0.995f32/0.005).ln());
+  }
+  let new_attention=v*d+depth*config.layer_coefficients();let new_bias=new_count-v;
+  weights[new_attention..new_bias].copy_from_slice(&m.weights[old_attention..old_bias]);
+  weights[new_bias..].copy_from_slice(&m.weights[old_bias..]);
+  let mut candidate=m;candidate.config=config;candidate.weights=weights;candidate.valid(memory,work,false)?;
+  let mut result=json!({"state":"native-memory-architecture-upgrade-candidate","predecessorCheckpointSha256":prior_pin,
+    "originalLearnedCoefficientsCopied":old_count,"newUntrainedGateCoefficients":new_count-old_count,
+    "originalTrainedTokensPreserved":candidate.tokens,"originalUpdatesPreserved":candidate.updates,
+    "newArchitectureLearnedCapabilityEstablished":false,"requiresSeparateOriginalSourceAssessment":true,
+    "priorValidatedRevisionUnchanged":true,"candidateActivated":false,"remainingWork":work});
+  if q.get("checkpointPacked").is_some()||q["checkpointFormat"]=="packed-f32"{let (encoded,sha)=pack_response(&candidate,false,memory,c)?;result["checkpointPacked"]=json!(encoded);result["checkpointSha256"]=json!(sha);result["checkpointFormat"]=json!("ASTSEQ01-f32");}
+  else{let sha=pin(&candidate)?;result["checkpoint"]=json!(candidate);result["checkpointSha256"]=json!(sha);}
+  return Ok(result);
+ }
  if op.ends_with(".pack"){let quantize=q["quantizeInt8"].as_bool().unwrap_or(true);let (data,sha)=pack_response(&m,quantize,memory,c)?;return Ok(json!({"checkpointPacked":data,"checkpointSha256":sha,"checkpointFormat":if quantize||m.quantized.is_some(){"ASTSEQ01-int8-block64"}else{"ASTSEQ01-f32"},"inferenceOnly":quantize||m.quantized.is_some(),"parameterCount":m.parameter_count(),"quantizationRequiresIndependentAssessment":quantize||m.quantized.is_some(),"candidateActivated":false}));}
  if op.ends_with(".assess"){return assessment::run(q,&m,work,memory,c);}
 

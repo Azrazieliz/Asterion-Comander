@@ -106,7 +106,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
     cancelled(cancel)?;
     match text(request, "operation")? {
         "cognition.language.causal_sequence.corpus"=>control_language_structure::sequence_corpus::construct(request,cancel),
-        "cognition.language.causal_sequence.pack"|"cognition.language.causal_sequence.capacity"|"cognition.language.causal_sequence.inspect"|"cognition.language.causal_sequence.fit"|"cognition.language.causal_sequence.generate"|"cognition.language.causal_sequence.assess"=>control_language_structure::causal_sequence::execute(request,cancel),
+        "cognition.language.causal_sequence.pack"|"cognition.language.causal_sequence.capacity"|"cognition.language.causal_sequence.inspect"|"cognition.language.causal_sequence.fit"|"cognition.language.causal_sequence.generate"|"cognition.language.causal_sequence.assess"|"cognition.language.causal_sequence.prepare_memory_upgrade"=>control_language_structure::causal_sequence::execute(request,cancel),
         "cognition.language.acquire" => acquire(request, cancel),
         "cognition.language.diagnose" => diagnostics::diagnose(request,cancel),
         "cognition.language.generalize" => abstraction::generalize(request,cancel),
