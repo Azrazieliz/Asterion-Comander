@@ -3007,6 +3007,8 @@ public final class ControlCognitionActivity extends Activity {
             addAction(row,"Export exact isolated compiler plan",()->exportOriginalProjectCompiler(compiler,sheet));
             addAction(row,"Continue from actual compiler evidence…",()->continueOriginalProjectCompiler(compiler,sheet));
         }
+        if(sheet!=null&&value instanceof JSONObject procedure&&procedure.optJSONObject("retainedExecutedProcedureCandidate")!=null&&"reported-actual-candidate-compilation-and-original-behavior-qualified".equals(procedure.opt("state"))&&Boolean.TRUE.equals(procedure.opt("actualPairedWorkerReceiptSourceMatched")))
+            addAction(row,"Compose executed source procedures…",()->composeExecutedSourceProcedures(procedure,sheet));
         if(sheet!=null&&value instanceof JSONObject composite&&"asterion.control.invented-source-system/1".equals(composite.opt("schema"))&&"native-independent-source-system-package-proposed".equals(composite.opt("state"))&&composite.optJSONArray("derivedCompositeSourceAbstractions")!=null&&composite.optJSONArray("derivedCompositeSourceAbstractions").length()>0)
             addAction(row,"Retain reusable source system…",()->retainCompositeSourceSystem(composite,sheet));
         if(sheet!=null&&value instanceof JSONObject generated&&generatedSystemFiles(generated)!=null){
@@ -3341,6 +3343,17 @@ StringBuilder digest=new StringBuilder(64);
         Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE)
             .putExtra(Intent.EXTRA_TITLE,suggestedJsonName(title,pendingExport.bytes()));
         try{startActivityForResult(create,EXPORT_RESULT);}catch(RuntimeException unavailable){pendingExport=null;showNotice("No export destination is available.");}
+    }
+    private void composeExecutedSourceProcedures(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))return;
+            perform(()->new JSONObject().put("choices",runtime.executedProcedureCompositionChoices(owner.id(),owner.exactResultDigest())),v->{if(!owner.current(state))return;try{JSONArray choices=v.getJSONArray("choices");if(choices.length()<2){showNotice("A second independently executed source procedure in this project is required.");return;}String[] labels=new String[choices.length()];boolean[] checked=new boolean[choices.length()];for(int i=0;i<choices.length();i++){JSONObject choice=choices.getJSONObject(i);labels[i]=choice.getString("name");checked[i]=owner.id().equals(choice.opt("taskId"));}
+                track(new AlertDialog.Builder(this).setTitle("Choose previously executed source procedures").setMultiChoiceItems(labels,checked,(d,j,on)->checked[j]=on).setNegativeButton("Cancel",null).setPositiveButton("Specify objective",(d,k)->{
+                    JSONArray exact=new JSONArray();for(int i=0;i<choices.length();i++)if(checked[i])exact.put(choices.optJSONObject(i));if(exact.length()<2||exact.length()>6){showNotice("Select two to six exact source procedures.");return;}EditText objective=editor("Describe the new software objective and intended interaction",true);
+                    track(new AlertDialog.Builder(this).setTitle("New original software objective").setMessage("Control imports the exact independently executed procedure sources and searches for compatible typed roles. The new project remains an isolated source proposal requiring fresh independent verification; no prior approval authorizes execution.").setView(objective).setNegativeButton("Cancel",null).setPositiveButton("Construct",(dd,kk)->{if(owner.current(state)&&!objective.getText().toString().isBlank())perform(()->new JSONObject().put("id",runtime.submitExecutedProcedureComposition(owner.id(),owner.exactResultDigest(),objective.getText().toString(),exact)),answer->{select("Work");toast("Executed source procedure composition queued.");refresh();});}).create(),sheet);
+                }).create(),sheet);
+            }catch(Exception changed){showNotice("Original executed source procedure review changed.");}});
+        }catch(Exception changed){showNotice("Reopen the original independently executed source Work.");}
     }
     private void retainCompositeSourceSystem(JSONObject result,WorkEvidence sheet){
         if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;

@@ -244,13 +244,37 @@ fn ordinary_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let prefix=match s.language.as_str(){"fr"=>"Les éléments disponibles établissent ensemble :","de"=>"Die vorhandenen Belege stützen gemeinsam:","ja"=>"利用できる根拠は、次の関係をまとめて支持しています：",_=>"Taken together, the recorded evidence supports:"};
  Ok(Some(json!({"operator":"compositional-direct-joined-answer","text":format!("{prefix} {text}"),"originalJoinedClaims":claims,"groupedEventSurfaceClaims":grouped,"nativeSurfaceComposition":witness,"actualJoinedSolutionScopePreserved":true,"externalEffectsAuthorized":false})))
 }
+/// Explain a committed source revision in ordinary conversation, not an
+/// internal relation tuple. The original owner wording is a bounded fallback
+/// if exact target-language generation is unavailable. Recheck each changed
+/// relation so the prose never makes a withdrawn statement sound current.
+fn correction_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let record=&s.answers["sourceRevisionConversationRecord"];
+ if s.phase!="done"||record["revisionSource"]!=s.source||!s.knowledge.complete(){return Ok(None);}
+ let Some(changes)=record["changes"].as_array()else{return Ok(None);};if changes.is_empty()||changes.len()>8{return Ok(None);}
+ let mut proof=vec![];let mut realized=vec![];let mut all_current=true;let mut all_old_removed=true;
+ for change in changes{if cancel.load(Ordering::Acquire){return Ok(None);}let old=decode::<Atom>(&change["priorAtom"],"source revision prior atom")?;let old_status=s.knowledge.query(&old,s.time)?;all_old_removed&=old_status["status"]!="supported";let mut current=vec![];
+  for v in change["replacementAtoms"].as_array().into_iter().flatten(){let a=decode::<Atom>(v,"source revision replacement atom")?;let q=s.knowledge.query(&a,s.time)?;all_current&=q["status"]=="supported";let surface=if q["status"]=="supported"&&realized.len()<8{if s.language=="en"{surface_graph::realize_atom(s,&a,grant,cancel)?}else{surface_graph::realize_multilingual(s,&a,grant,cancel)?}}else{None};if let Some(t)=surface.as_ref().and_then(|r|r["text"].as_str()).filter(|t|!t.trim().is_empty()){realized.push(t.trim().to_owned());}current.push(json!({"atom":a,"currentProof":q,"nativeRealization":surface}));}
+  if current.is_empty(){all_current=false;}proof.push(json!({"actualPriorAtom":old,"actualCurrentPriorProof":old_status,"actualReplacementProofs":current,"sourceRevision":change}));
+ }
+ let expected=proof.iter().map(|r|r["actualReplacementProofs"].as_array().map(Vec::len).unwrap_or(0)).sum::<usize>();
+ let source=record["originalCorrectionText"].as_str().unwrap_or(&s.text);let prior=record["originalPriorSourceTexts"].as_array().into_iter().flatten().filter_map(|r|r["originalText"].as_str()).take(3).collect::<Vec<_>>();
+ let verified_surface=all_current&&realized.len()==expected&&expected>0;let corrected=if verified_surface{realized.join(if s.language=="ja"{""}else{" "})}else{match s.language.as_str(){"fr"=>format!("« {source} »"),"de"=>format!("„{source}“"),"ja"=>format!("「{source}」"),_=>format!("“{source}”")}};
+ // A receipt establishes that a revision happened. Only current proof can
+ // establish that the replacement is still the operative factual account.
+ let text=match (s.language.as_str(),all_current&&all_old_removed){
+  ("fr",true)=>format!("Compris, j’ai pris en compte votre correction. {corrected}"),("de",true)=>format!("Verstanden, ich habe deine Korrektur übernommen. {corrected}"),("ja",true)=>format!("承知しました。訂正内容を反映しました。{corrected}"),(_,true)=>format!("Understood, I’ve applied your correction. {corrected}"),
+  ("fr",false)=>format!("J’ai enregistré votre correction ({corrected}), mais les éléments actuels ne permettent pas encore de confirmer toutes ses conséquences."),("de",false)=>format!("Ich habe deine Korrektur ({corrected}) erfasst, aber die aktuellen Belege bestätigen noch nicht alle Auswirkungen."),("ja",false)=>format!("訂正内容（{corrected}）を記録しましたが、現在の根拠ではすべての影響をまだ確認できません。"),(_,false)=>format!("I've recorded your correction ({corrected}), but the current evidence does not establish all its consequences yet."),
+ };
+ Ok(Some(json!({"operator":"source-verified-correction-conversation","text":text,"actualRevisionRecord":record,"actualOriginalPriorOwnerTexts":prior,"currentProofs":proof,"allReplacementsCurrentlySupported":all_current,"priorClaimsNoLongerSupported":all_old_removed,"fullTargetLanguageReplay":verified_surface,"fallbackQuotesOriginalCorrection":!verified_surface,"externalEffectsAuthorized":false})))
+}
 /// A turn plan is a small ordered graph of actual communicative operations.
 /// Direct response, correction effects and optional inquiry remain distinct;
 /// an unproved assertion is never added for conversational smoothness.
 pub(super) fn finalize(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
  if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!registered_utterance(&s.source)||s.answers["sourceConversationalTurnPlan"].is_object(){return Ok(());}
  let mut moves=vec![];let mut text=vec![];
- let direct_composition=if budget>=64&&!cancel.load(Ordering::Acquire){let joined=binding_discourse::compose(s,grant,cancel)?;if joined.is_some(){joined}else{ordinary_composition(s,grant,cancel)?}}else{None};
+ let direct_composition=if budget>=64&&!cancel.load(Ordering::Acquire){let correction=correction_composition(s,grant,cancel)?;if correction.is_some(){correction}else{let joined=binding_discourse::compose(s,grant,cancel)?;if joined.is_some(){joined}else{ordinary_composition(s,grant,cancel)?}}}else{None};
  for r in &s.responses{if let Some(t)=r["text"].as_str().filter(|v|!v.is_empty()){if !text.contains(&t.to_owned()){text.push(t.to_owned());moves.push(json!({"operator":"existing-native-response","text":t,"basis":r["basis"],"actualResponseReceiptDigest":digest("control.source-turn-response",r).ok(),"verifiedByOriginalRouteNotReclassified":true}));}}}
  if budget>=64&&!cancel.load(Ordering::Acquire){
   if s.answers["status"]=="unknown"&&s.answers["closureComplete"]==true&&s.meaning["act"]=="query"&&matches!(s.language.as_str(),"en"|"auto"){

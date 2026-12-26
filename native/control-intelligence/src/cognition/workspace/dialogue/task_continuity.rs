@@ -4,13 +4,15 @@
 //! selective reassessment and propagate that need through real source links.
 //! They do not execute work, silently edit requirements or fabricate results.
 use super::*;
+mod observed_procedure;
 const FIELD:&str="sourceSemanticTaskContinuity";
 const SCHEMA:&str="asterion.control.source-semantic-task-continuity/1";
 const MAX:usize=16;
 fn task_kind(act:&str)->Option<&'static str>{match act{
  "construct-original-native-mechanism"|"construct-hybrid-native-workflow"|"native-computation-skill-proposal"=>Some("project-construction"),
  "run-native-computation-skill"=>Some("retained-skill"),
- "native-research-claim-comparison"=>Some("research"),
+ "native-research-claim-comparison"|"source-grounded-explanatory-research"=>Some("research"),
+ "observed-relational-query"=>Some("connector-observed-computation"),
  "goal-deliberation"|"goal"=>Some("goal"),
  "invoke"=>Some("proposed-integration"),
  _=>None,
@@ -96,6 +98,7 @@ fn capture(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>
  for v in [&s.answers["candidate"]["sourceRoot"],&s.answers["goalDeliberation"]["agendaIdentitySource"]]{if let Some(id)=v.as_str(){roots.insert(id.to_owned());}}
  if roots.len()>128{return Ok(None);}
  let mut conditions=conditions(s,kind,grant,cancel)?;
+ let procedure=observed_procedure::capture(s)?;roots.extend(source_roots(&procedure));
  for c in &conditions{roots.extend(source_roots(c));}if roots.len()>128{return Ok(None);}
  // Capture actual status where current closure is independently complete.
  let cost=s.knowledge.beliefs.len().max(1).saturating_mul(conditions.len());
@@ -104,7 +107,7 @@ fn capture(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>
   c["lastActualStatus"]=s.knowledge.query(&atom,s.time)?["status"].clone();
  }}
  let identity=digest("control.semantic-task-identity",&json!([s.id,s.source,s.meaning["act"]]))?;
- let record=seal(json!({"schema":SCHEMA,"taskIdentity":identity,"taskSource":s.source,"taskKind":kind,"originalObjective":s.text.chars().take(16384).collect::<String>(),"originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalObjectiveTruncated":s.text.chars().count()>16384,"meaningAct":s.meaning["act"],"originalTaskState":s.answers["status"],"originalTaskPhase":s.phase,"originalTaskReceiptIdentity":s.answers["candidate"]["mechanismDigest"],"originalSourceObligationContract":if s.objective_analysis["originalObjective"]==s.text{s.objective_analysis["sourceObligationContract"].clone()}else{s.meaning["sourceObligationContract"].clone()},"candidateTraceNotIndependentFulfillment":true,"sourceRoots":roots,"conditions":conditions,"originalTime":s.time,"externalEffectsAuthorized":false,"actualExecutionInferred":false,"originalObjectiveModified":false}))?;
+ let record=seal(json!({"schema":SCHEMA,"taskIdentity":identity,"taskSource":s.source,"taskKind":kind,"originalObjective":s.text.chars().take(16384).collect::<String>(),"originalObjectiveSha256":asterion_store::persistence::hash(s.text.as_bytes()),"originalObjectiveTruncated":s.text.chars().count()>16384,"meaningAct":s.meaning["act"],"originalTaskState":s.answers["status"],"originalTaskPhase":s.phase,"originalTaskReceiptIdentity":s.answers["candidate"]["mechanismDigest"],"originalSourceObligationContract":if s.objective_analysis["originalObjective"]==s.text{s.objective_analysis["sourceObligationContract"].clone()}else{s.meaning["sourceObligationContract"].clone()},"candidateTraceNotIndependentFulfillment":true,"sourceRoots":roots,"conditions":conditions,"actualObservedReusableProcedure":procedure,"originalTime":s.time,"externalEffectsAuthorized":false,"actualExecutionInferred":false,"originalObjectiveModified":false}))?;
  Ok(valid(&record).then_some(record))
 }
 fn predicate(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())}
@@ -180,7 +183,7 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
   if !source_roots(&r).is_disjoint(removed){
    if let Some(conditions)=r["conditions"].as_array_mut(){conditions.retain(|v|source_roots(&v["originalSourceEvidence"]).is_disjoint(removed));for v in conditions{if !source_roots(v).is_disjoint(removed){v["qualifiedCanonicalReading"]=Value::Null;v["lastActualStatus"]=Value::Null;}}}
    if let Some(roots)=r["sourceRoots"].as_array_mut(){roots.retain(|v|v.as_str().is_some_and(|id|!removed.contains(id)));}
-   r.as_object_mut().map(|m|m.remove("lastReassessment"));r["reassessmentRequiredAfterWithdrawal"]=json!(true);
+   if !source_roots(&r["actualObservedReusableProcedure"]).is_disjoint(removed){r["actualObservedReusableProcedure"]=Value::Null;}r.as_object_mut().map(|m|m.remove("lastReassessment"));r["reassessmentRequiredAfterWithdrawal"]=json!(true);
   }
   if let Ok(r)=seal(r){if valid(&r){out.push(r);}}
  }

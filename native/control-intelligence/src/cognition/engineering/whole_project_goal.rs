@@ -5,6 +5,7 @@
 use super::{analysis,digest,mechanism_linker,nonempty,program,source_port_inventory,source_projection,transfer_learning::Budget};
 #[path="requirement_intelligence.rs"] mod requirement_intelligence;
 #[path="requirement_graph_construction.rs"] mod requirement_graph_construction;
+#[path="executed_procedure_composition.rs"] mod executed_procedure_composition;
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
@@ -181,7 +182,8 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  // actual source and requirements establish the input to that mechanism.
  let direct=super::natural_source_project::admitted_original_declarations(&objective);
  let mut route_results=vec![];
- if let Some(project)=super::typed_program_source_lifting::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"actual-original-source-type-directed-language-transfer","result":project}));}
+ if let Some(project)=executed_procedure_composition::run(q,&objective,&root,&requirement_graph["body"],&mut budget,c)?{if project["generatedFiles"].as_array().is_some_and(|f|!f.is_empty()){route_results.push(json!({"route":"source-carrying-executed-procedure-composition","result":project}));}else{route_results.push(json!({"route":"source-carrying-executed-procedure-composition","unresolved":project}));}}
+ else if let Some(project)=super::typed_program_source_lifting::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"actual-original-source-type-directed-language-transfer","result":project}));}
  else if let Some(project)=super::original_source_architecture_dag::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"original-source-backward-architectural-project","result":project}));}
  else if let Some(project)=super::plain_source_task_project::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"original-source-background-task-project","result":project}));}
  else if let Some(project)=super::multi_resource_source_architecture::run(q,&objective,&contract,&mut budget,c)?{route_results.push(json!({"route":"plain-original-goal-direct-multi-resource-source-project","result":project}));}

@@ -36,24 +36,33 @@ fn acquired_segments(source:&str,memory:u64,cancel:&AtomicBool)->Option<(Vec<Spa
  if end!=source.len()||!(2..=16).contains(&spans.len()){return None;}
  Some((spans,json!({"acquiredBoundaryRevision":boundary.revision,"sourceSegments":rows,"allOriginalBytesPreserved":true})))
 }
+fn interrogative_graph_spans(source:&str,g:&Value)->Option<(Vec<Span>,Value)>{
+ let nodes=g["tokens"].as_array()?;let connectors=nodes.iter().filter(|n|n["partOfSpeech"]=="CCONJ"&&n["relation"]=="cc"&&n["surface"].as_str().is_some_and(|w|w.eq_ignore_ascii_case("and"))).collect::<Vec<_>>();if connectors.is_empty()||connectors.len()>5{return None;}
+ let mut spans=vec![];let mut witnesses=vec![];let mut start=0;
+ let bounds=connectors.iter().map(|n|Some((n["byteSpan"][0].as_u64()?as usize,n["byteSpan"][1].as_u64()?as usize))).collect::<Option<Vec<_>>>()?;
+ for(a,b)in bounds.into_iter().chain(std::iter::once((source.len(),source.len()))){let raw=source.get(start..a)?;let text=raw.trim();let lo=start+raw.find(text)?;let hi=lo+text.len();start=b;
+  let local=nodes.iter().filter(|n|n["byteSpan"][0].as_u64().is_some_and(|v|v>=lo as u64)&&n["byteSpan"][1].as_u64().is_some_and(|v|v<=hi as u64)).collect::<Vec<_>>();
+  let wh=local.iter().filter(|n|n["tag"].as_str().is_some_and(|v|v.contains("PronType=Int")||v.contains("PronType=Rel"))&&matches!(n["partOfSpeech"].as_str(),Some("PRON"|"ADV"|"DET"))).collect::<Vec<_>>();
+  if text.is_empty()||wh.len()!=1||!local.iter().any(|n|n["partOfSpeech"]=="VERB"){return None;}witnesses.push(json!({"sourceSpan":[lo,hi],"originalInterrogativeSpan":wh[0]["byteSpan"],"independentAnswerVariableScope":true}));spans.push(Span{start:lo,end:hi,text:text.into(),independent_question_arm:true});}
+ (spans.len()>=2).then(||(spans,json!({"originalInterrogativeCoordinationWitnesses":witnesses,"sourceDependencyGraph":g,"independentClauseValidationRequired":true,"originalSourcePreserved":true})))
+}
 fn interrogative_coordination(source:&str,memory:u64,cancel:&AtomicBool)->Option<(Vec<Span>,Value)>{
- if !source.trim_end().ends_with('?'){return None;}let model=control_language_structure::embedded::model(memory).ok()?;let graph=control_language_structure::analyze(model,source,memory,cancel).ok()?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,source,6,8,memory/4,cancel).ok()?;
- let mut readings=BTreeMap::<String,(Vec<Span>,Value)>::new();
- for g in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])){
-  let Some(nodes)=g["tokens"].as_array()else{continue;};let connectors=nodes.iter().filter(|n|n["partOfSpeech"]=="CCONJ"&&n["relation"]=="cc"&&n["surface"].as_str().is_some_and(|w|w.eq_ignore_ascii_case("and"))).collect::<Vec<_>>();
-  if connectors.is_empty()||connectors.len()>5{continue;}
-  let mut spans=vec![];let mut witnesses=vec![];let mut start=0;let mut valid=true;
-  let bounds=connectors.iter().filter_map(|n|Some((n["byteSpan"][0].as_u64()?as usize,n["byteSpan"][1].as_u64()?as usize))).chain(std::iter::once((source.len(),source.len()))).collect::<Vec<_>>();
-  for (a,b) in bounds{let Some(raw)=source.get(start..a)else{valid=false;break;};let text=raw.trim();let lo=start+raw.find(text).unwrap_or(0);let hi=lo+text.len();start=b;
-   let local=nodes.iter().filter(|n|n["byteSpan"][0].as_u64().is_some_and(|v|v>=lo as u64)&&n["byteSpan"][1].as_u64().is_some_and(|v|v<=hi as u64)).collect::<Vec<_>>();
-   let wh=local.iter().filter(|n|n["tag"].as_str().is_some_and(|v|v.contains("PronType=Int")||v.contains("PronType=Rel"))&&matches!(n["partOfSpeech"].as_str(),Some("PRON"|"ADV"|"DET"))).collect::<Vec<_>>();
-   if text.is_empty()||wh.len()!=1||!local.iter().any(|n|n["partOfSpeech"]=="VERB"){valid=false;break;}
-   witnesses.push(json!({"sourceSpan":[lo,hi],"originalInterrogativeSpan":wh[0]["byteSpan"],"independentAnswerVariableScope":true}));
-   spans.push(Span{start:lo,end:hi,text:text.into(),independent_question_arm:true});
-  }
-  if valid&&spans.len()>=2{readings.entry(json!(spans).to_string()).or_insert((spans,json!({"originalInterrogativeCoordination":witnesses,"sourceConnectives":connectors,"sourceDependencyGraph":g,"sharedTerminalQuestionForce":true,"noSyntheticPunctuation":true,"separateAnswerSets":true})));}
- }
- if readings.len()==1{readings.into_values().next()}else{None}
+ if !source.trim_end().ends_with('?'){return None;}let model=control_language_structure::embedded::model(memory).ok()?;let graph=control_language_structure::analyze(model,source,memory,cancel).ok()?;
+ // A whole-source graph already witnessing every independent WH arm and
+ // conjunction supplies a boundary, not a semantic interpretation. Each
+ // arm is still independently admitted and reasoned; avoid reparsing the
+ // entire turn merely to reproduce those exact original boundaries.
+ if let Some((spans,mut evidence))=interrogative_graph_spans(source,&graph){evidence["directSourceBoundaryFastPath"]=json!(true);return Some((spans,evidence));}
+ let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,source,6,8,memory/4,cancel).ok()?;let mut readings=BTreeMap::<String,(Vec<Span>,Value)>::new();for row in lattice["hypotheses"].as_array().into_iter().flatten(){if let Some((spans,witness))=interrogative_graph_spans(source,&row["graph"]){readings.entry(json!(&spans).to_string()).or_insert((spans,witness));}}
+ if readings.len()==1{return readings.into_values().next();}if !readings.is_empty(){return None;}
+ // Wrong whole-turn POS/attachments must not erase a clear independently
+ // interrogative arm. Use only actual top source tag alternatives over
+ // exact original spans; the child must still establish its own meaning.
+ let tags=lattice["tagLattice"].as_array()?;let plausible=|row:&Value,wanted:&dyn Fn(&str)->bool|row["tagAlternatives"].as_array().or_else(||row["coarseAlternatives"].as_array()).is_some_and(|v|v.iter().take(6).filter_map(|r|r["tag"].as_str()).any(wanted));
+ let connectors=tags.iter().filter(|r|r["surface"].as_str().is_some_and(|v|v.eq_ignore_ascii_case("and"))&&plausible(r,&|t|t.split('|').next()==Some("CCONJ"))).collect::<Vec<_>>();if connectors.is_empty()||connectors.len()>5{return None;}
+ let bounds=connectors.iter().map(|n|Some((n["sourceSpan"][0].as_u64()?as usize,n["sourceSpan"][1].as_u64()?as usize))).collect::<Option<Vec<_>>>()?;let mut start=0;let mut spans=vec![];let mut witnesses=vec![];
+ for(a,b)in bounds.into_iter().chain(std::iter::once((source.len(),source.len()))){let raw=source.get(start..a)?;let text=raw.trim();let lo=start+raw.find(text)?;let hi=lo+text.len();start=b;let local=tags.iter().filter(|r|r["sourceSpan"][0].as_u64().is_some_and(|v|v>=lo as u64)&&r["sourceSpan"][1].as_u64().is_some_and(|v|v<=hi as u64)).collect::<Vec<_>>();let wh=local.iter().filter(|r|plausible(r,&|t|matches!(t.split('|').next(),Some("DET"|"PRON"|"ADV"))&&(t.contains("PronType=Int")||t.contains("PronType=Rel")))).collect::<Vec<_>>();if text.is_empty()||wh.len()!=1||!local.iter().any(|r|plausible(r,&|t|t.split('|').next()==Some("VERB"))){return None;}witnesses.push(json!({"sourceSpan":[lo,hi],"actualInterrogativeTagAlternatives":wh[0],"independentChildMeaningAdmissionRequired":true}));spans.push(Span{start:lo,end:hi,text:text.into(),independent_question_arm:true});}
+ (spans.len()>=2).then(||(spans,json!({"actualSourceTagLatticeBoundaryWitnesses":witnesses,"sourceStructureAmbiguityRetained":true,"independentClauseValidationRequired":true,"originalSourcePreserved":true})))
 }
 fn allowed(act:&Value)->bool{
  matches!(act.as_str(),Some("assert"|"query"|"rule"|"count-query"|"alternative-query"|"counterfactual-query"|"topic-summary"|"pattern-discovery"|"concept-induction"|"source-social-act"|"communication-preference"|"owner-reported-state"|"judgment-comparison"|"goal-deliberation"|"creative-narrative"|"quantified-existence-attributed"|"semantic-long-form-synthesis"|"general-hypothesis-formation"|"scoped-quantified-query"|"source-context-review"|"source-conceptual-conversation"|"source-conversation-clarification"|"source-event-relation-query"|"source-context-comparison"|"source-modal-conversation"|"source-structural-analogy"|"source-owner-lexical-definition"|"source-knowledge-change-review"|"source-deferred-computational-objective"|"source-typed-role-query"))

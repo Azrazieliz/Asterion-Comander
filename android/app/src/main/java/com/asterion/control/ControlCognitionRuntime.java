@@ -1470,6 +1470,14 @@ public final class ControlCognitionRuntime {
     JSONObject reviewSourceSystemInvention(String project,String objective,JSONArray selected,JSONObject independent)throws Exception{return ControlSourceSystemInvention.review(cognition,project,objective,selected,independent);}
     JSONObject reviewSourceSystemInventionWithEffects(String project,String objective,JSONArray selected,JSONObject independent,JSONObject service,JSONObject workflow)throws Exception{return ControlSourceSystemInvention.reviewWithEffects(cognition,project,objective,selected,independent,service,workflow);}
     JSONObject reviewSourceSystemInventionWithAlgorithms(String project,String objective,JSONArray selected,JSONObject independent,JSONObject service,JSONObject effects,JSONArray algorithms,JSONObject stateWorkflow)throws Exception{return ControlSourceSystemInvention.reviewWithAlgorithms(cognition,project,objective,selected,independent,service,effects,algorithms,stateWorkflow);}
+    JSONArray executedProcedureCompositionChoices(String originTask,String originPin)throws Exception{
+        JSONObject task=tasks.task(originTask),request=task.getJSONObject("request");String project=request.getString("project"),conversation=request.optString("conversation_id","");if(conversation.isBlank())conversation="workspace";
+        JSONArray choices=ControlIndexedSystemInvention.executedChoices(tasks,cognition,project,conversation);boolean found=false;for(int i=0;i<choices.length();i++){JSONObject row=choices.getJSONObject(i);if(originTask.equals(row.opt("taskId"))&&originPin.equals(row.opt("resultPin")))found=true;}if(!found)throw new SecurityException("Original independently executed procedure withdrawn.");return choices;
+    }
+    String submitExecutedProcedureComposition(String originTask,String originPin,String objective,JSONArray selected)throws Exception{
+        JSONObject task=tasks.task(originTask),request=task.getJSONObject("request");String project=request.getString("project"),conversation=request.optString("conversation_id","");if(conversation.isBlank())conversation="workspace";boolean found=false;for(int i=0;i<selected.length();i++){JSONObject row=selected.getJSONObject(i);found|=originTask.equals(row.opt("taskId"))&&originPin.equals(row.opt("resultPin"));}if(!found)throw new SecurityException("Original reviewed source procedure selection changed.");
+        JSONObject scope=ControlIndexedSystemInvention.reviewExecutedGoal(tasks,cognition,project,conversation,objective,selected),r=ControlIndexedSystemInvention.admit(tasks,cognition,scope);return submit(new JSONObject().put("objective",objective).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.INDEXED_SYSTEM_INVENTION);
+    }
     String submitIndexedWholeProjectGoal(String project,String conversation,String objective,JSONArray selected)throws Exception{JSONObject scope=ControlIndexedSystemInvention.reviewWholeGoal(tasks,cognition,project,conversation,objective,selected),r=ControlIndexedSystemInvention.admit(tasks,cognition,scope);return submit(new JSONObject().put("objective",objective).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.INDEXED_SYSTEM_INVENTION);}
     JSONArray projectCompilerAssessmentChoices(String candidateTask,String candidatePin)throws Exception{return ControlProjectCompilerContinuation.assessmentChoices(tasks,cognition,candidateTask,candidatePin);}
     JSONObject exportExactProjectCompilerPlan(String taskId,String pin)throws Exception{return ControlProjectCompilerContinuation.exportPlan(tasks,cognition,taskId,pin);}
@@ -1799,7 +1807,7 @@ public final class ControlCognitionRuntime {
     }
     private long resourceReservation(JSONObject request){
         String operation=operation(request);long bytes=request.toString().getBytes(StandardCharsets.UTF_8).length;
-        if(ControlSequenceWork.operation(operation)){try{JSONObject scope=request.getJSONObject("sequenceScope");return ControlSequenceWork.reservation(scope.getJSONObject("configuration"),scope.getLong("sourceBytes"));}catch(Exception invalid){return -1;}}
+        if(ControlSequenceWork.operation(operation)){try{JSONObject scope=request.getJSONObject("sequenceScope");return ControlSequenceWork.reservation(scope.getJSONObject("configuration"),Math.max(scope.getLong("sourceBytes"),scope.optLong("resourceSourceBytes",0)));}catch(Exception invalid){return -1;}}
 
         if(ControlNativeCognition.OPERATION.equals(operation)){
             try{

@@ -37,11 +37,20 @@ fn disjoint(a:&Value,b:&Value)->bool{
         r["sourceId"].as_str().is_some_and(|id|!left_ids.contains(id))&&r["sourceSha256"].as_str().is_some_and(|p|!left_pins.contains(p))))
 }
 pub(super) fn plan(s:&Interaction,q:&Value,c:&AtomicBool)->Result<Option<(Value,Value)>,String>{
-    let methods=&s.project_competence_catalog["methods"];
+    let mut methods=s.project_competence_catalog["methods"].as_object().cloned().unwrap_or_default();
+    let mut observed_origins=BTreeMap::<String,Value>::new();let current_pins=q["sourceObservations"].as_array().into_iter().flatten().flat_map(|r|std::iter::once(r["sourceSha256"].as_str()).flatten().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect::<BTreeSet<_>>();
+    for task in s.discourse["sourceSemanticTaskContinuity"].as_array().into_iter().flatten().take(16){let mut unsigned=task.clone();if let Some(o)=unsigned.as_object_mut(){o.remove("digest");}
+        if task["schema"]!="asterion.control.source-semantic-task-continuity/1"||task["digest"].as_str()!=digest("control.source-task-continuity",&unsigned).ok().as_deref()||task["externalEffectsAuthorized"]!=false{continue;}
+        let experience=&task["actualObservedReusableProcedure"];let b=&experience["body"];let method=&b["portableResearchMethod"];if b["schema"]!="asterion.control.actual-source-research-procedure-experience/1"||experience["digest"].as_str()!=Some(asterion_store::persistence::hash(b.to_string().as_bytes()).as_str())||
+            b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||b["actualIndependentAssessmentCount"].as_u64().unwrap_or(0)<3||b["actualQualifiedProcedureLoss"].as_f64().zip(b["actualBaselineLoss"].as_f64()).is_none_or(|(x,z)|x>=z){continue;}
+        let prior=b["fitSourcePins"].as_array().into_iter().flatten().chain(b["independentAssessmentSourcePins"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();if prior.is_empty()||current_pins.is_empty()||!prior.is_disjoint(&current_pins){continue;}
+        let Some(id)=method["digest"].as_str()else{continue;};if id!=asterion_store::persistence::hash(method["body"].to_string().as_bytes())||method["body"]["historicalValuesRetained"]!=false||method["body"]["authorityRetained"]!=false{continue;}
+        let alias=format!("observed-research-{}",&id[..12]);if methods.values().any(|m|m["digest"]==id){continue;}methods.insert(alias,method.clone());observed_origins.insert(id.into(),experience.clone());
+    }
     let objective=q["objective"].as_str().unwrap_or("");
     let intent=words(objective);
     let mut ranked_methods=Vec::new();
-    for(name,method)in methods.as_object().into_iter().flatten(){
+    for(name,method)in &methods{
         if method["body"]["schema"]!="asterion.control.reusable-explanatory-research-skill/1"{continue;}
         let target=method["body"]["targetRole"].as_str().unwrap_or("");
         let role_words=words(target);
@@ -72,10 +81,10 @@ pub(super) fn plan(s:&Interaction,q:&Value,c:&AtomicBool)->Result<Option<(Value,
             "oldResearchFindingsReused":false,"externalEffectsAuthorized":false}),Value::Null)));
     }
     let(_,name,method,mut query,preview,mut mapped)=candidates.remove(0);
-    let pin=s.project_competence_catalog["methodPins"].as_array().into_iter().flatten().find(|p|p["artifactDigest"]==method["digest"])
-        .ok_or("E_INTEGRITY: retained project research method has no current exact host pin")?;
+    let pin=s.project_competence_catalog["methodPins"].as_array().into_iter().flatten().find(|p|p["artifactDigest"]==method["digest"]);
+    let local=method["digest"].as_str().and_then(|id|observed_origins.get(id));if pin.is_none()&&local.is_none(){return Err("E_INTEGRITY: retained project research method has no current original evidence pin".into());}
     let binding=json!({"project":s.project_competence_catalog["project"],"selectedProjectMethod":name,"methodDigest":method["digest"],
-        "selectedProjectMethodPin":pin,"sourceDependencies":pin["sourceDependencies"],"historicalValuesReused":false,"externalEffectsAuthorized":false});
+        "selectedProjectMethodPin":pin,"actualObservedSharedContinuityMethod":local.map(|v|&v["digest"]),"sourceDependencies":if let Some(pin)=pin{pin["sourceDependencies"].clone()}else{local.unwrap()["body"]["sourceDependencies"].clone()},"historicalValuesReused":false,"externalEffectsAuthorized":false});
     if preview["state"]!="review-original-explanatory-evidence"||mapped.is_empty(){return Ok(Some((preview,binding)));}
     // The automatic choice uses exact source schema and immutable view
     // identity only. Outcomes and their errors do not select construction

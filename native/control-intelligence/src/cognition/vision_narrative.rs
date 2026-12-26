@@ -227,6 +227,19 @@ fn concepts_from_embedding(image:&[f32],objective:Option<&str>,memory:u64,c:&Ato
  let rows=indices.into_iter().map(|i|json!({"classIndex":i,"sourceClassId":head.ids[i],"label":head.names[i],"visualLogit":logits[i],"learnedPositiveScore":1./(1.+(-logits[i]).exp()),"objectiveTextSimilarity":relevance[i],"objectiveMentionLogit":learned_mention.as_ref().map(|scores|scores[i]),"jointParetoLayer":if objective.is_some(){Some(layers[i])}else{None},"currentSceneTruthEstablished":false})).collect::<Vec<_>>();
  Ok(json!({"schema":"asterion.control.owned-current-image-concept-hypotheses/1","state":"ranked","allSourceConceptCount":head.ids.len(),"conceptHypotheses":rows,"objectiveMentionRanking":if objective.is_some(){Some(mention_order)}else{None},"objectiveMentionRankingScope":"learned explicit narrative concept mentions among verified labels, not arbitrary established relevance","objectiveComparedSeparately":objective.is_some(),"sourceDomain":"original-photo-verified-labels","objectiveOrdering":"nondominated layers; separate learned visual and text similarity scores","originalEncoderSha256":m.manifest["packedModelSha256"],"conceptHeadSha256":head.assessment["weightsSha256"],"heldMetrics":{"knownLabelPairs":head.assessment["held"]["verifiedLabelPairs"],"knownClasses":head.assessment["held"]["verifiedClasses"],"macroAuc":head.assessment["held"]["macroRocAuc"],"macroAveragePrecision":head.assessment["held"]["macroAveragePrecision"]},"unknownLabelsTreatedAsNegative":false,"verifiedSceneTruthEstablished":false,"objectLocalizationEstablished":false,"generalVisualQualified":false,"externalModel":false}))
 }
+/// Compact actual source context assessed by the existing locally fitted
+/// verified-label head. Uses the already computed original visual embedding,
+/// without re-encoding or copying labels from analogue images. Per-class
+/// historical discrimination is available for conditional interpretation;
+/// none of these numbers is a calibrated probability for a novel raster.
+pub(crate) fn source_context_classes(image:&[f32],memory:u64,c:&AtomicBool)->Result<Value,String>{
+ let m=model(memory)?;let head=concept_model(memory,m)?;let scores=logits_from_embedding(image,head,c)?;
+ let mut order=(0..scores.len()).collect::<Vec<_>>();order.sort_by(|&a,&b|scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
+ let assessed=head.assessment["held"]["classes"].as_array().ok_or("E_INTEGRITY: original photo class qualification rows")?;
+ if assessed.len()!=scores.len(){return Err("E_INTEGRITY: original photo class qualification scope".into());}
+ let rows=order.into_iter().enumerate().map(|(rank,i)|json!({"sourceClassId":head.ids[i],"label":head.names[i],"actualVisualRelativeRank":rank+1,"actualVisualLogit":scores[i],"originalIndependentPhotoClassDiscrimination":assessed[i],"positiveSourceLabelHypothesisOnly":true})).collect::<Vec<_>>();
+ Ok(json!({"schema":"asterion.control.owned-verified-photo-label-source-context/1","originalEncoderSha256":m.manifest["packedModelSha256"],"originalConceptHeadSha256":head.assessment["weightsSha256"],"actualAllVerifiedLabelClassScores":rows,"sourceClassCount":scores.len(),"originalPhotoConditionedNotCropLocalization":true,"novelSourceClassIdentityEstablished":false,"externalModel":false}))
+}
 pub fn concept_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: source-preprocessed RGB bytes")?;
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let m=model(memory)?;let image=raster_embedding(&rgb,m,c)?;
