@@ -1,0 +1,347 @@
+{
+  "paired-baseline": {
+    "objective": "Create a premium calm, mysterious, airy, unlabelled dark editorial artwork about navigating an uncertain ocean",
+    "originalSource": "Draw a smooth hollow indigo navigation field. Draw a small luminous gold signal. Draw a translucent blue current. Draw an angular copper relay. Navigation field contains signal. Current left of navigation field. Relay right of navigation field. Current feeds navigation field. Navigation field transfers to relay. The navigation field symbolizes resilience. The signal evokes hope.",
+    "renderDimensions": [
+      1000,
+      645
+    ],
+    "actualSvgSha256": "f5f5022ba452895a9257ca91f583dfc25e94408cf19d733004464b8f7667b63a",
+    "actualPngSha256": "a4167bd85c94dacded7d38f6cd3e3c7598b8c149c1d0902d2d3064a37105ce3c",
+    "passMeasuredSpatialConstraints": true,
+    "goals": "quiet",
+    "selectedLoss": 0.2642943823901678,
+    "actualMeasurement": {
+      "rasterWidth": 176,
+      "rasterHeight": 114,
+      "foregroundPixels": 3518,
+      "foregroundFraction": 0.1753389154704944,
+      "backgroundRgb": [
+        31,
+        22,
+        25
+      ],
+      "weightedSaliencyCenter": [
+        0.50174277074922,
+        0.5016820457857175
+      ],
+      "foregroundBounds": [
+        0.125,
+        0.13157894736842105,
+        0.9261363636363636,
+        0.8421052631578947
+      ],
+      "borderForegroundFraction": 0,
+      "averageForegroundContrast": 4.808083714262328,
+      "meanForegroundSaturation": 0.6015379375857635,
+      "meanForegroundNeighborDifference": 0.03981442929975869,
+      "quadrantWeights": [
+        0.36280175054290253,
+        0.11829688462407213,
+        0.14940177218686768,
+        0.36949959264612875
+      ],
+      "spatialSaliencyWeights": [
+        0.0625230985291611,
+        0.042145272791874674,
+        0,
+        0,
+        0.1220237509333207,
+        0.13610962828854573,
+        0.08718832471670601,
+        0.031108559907366155,
+        0,
+        0.12360711575089454,
+        0.1376796820549192,
+        0.16930725925708404,
+        0,
+        0.02579465643597315,
+        0.06251265133412576,
+        0
+      ],
+      "saliencyTotal": 3274.065024000816
+    },
+    "actualLayerContributions": [
+      {
+        "id": "concept-1",
+        "independentlyPaintedContributionPixels": 1556,
+        "visibleSaliencyShare": 0.4280600673677697,
+        "bounds": [
+          0.3806818181818182,
+          0.37719298245614036,
+          0.7102272727272727,
+          0.8421052631578947
+        ]
+      },
+      {
+        "id": "concept-2",
+        "independentlyPaintedContributionPixels": 140,
+        "visibleSaliencyShare": 0.0451876788326546,
+        "bounds": [
+          0.4659090909090909,
+          0.5263157894736842,
+          0.5454545454545454,
+          0.6403508771929824
+        ]
+      },
+      {
+        "id": "concept-3",
+        "independentlyPaintedContributionPixels": 1086,
+        "visibleSaliencyShare": 0.3143963630668217,
+        "bounds": [
+          0.125,
+          0.13157894736842105,
+          0.3465909090909091,
+          0.47368421052631576
+        ]
+      },
+      {
+        "id": "concept-4",
+        "independentlyPaintedContributionPixels": 721,
+        "visibleSaliencyShare": 0.20536975613866507,
+        "bounds": [
+          0.7329545454545454,
+          0.4298245614035088,
+          0.9261363636363636,
+          0.7280701754385965
+        ]
+      }
+    ],
+    "actualRelationContributions": [
+      {
+        "id": "relation-4",
+        "independentlyPaintedContributionPixels": 10,
+        "visibleSaliencyShare": 0.005295195652279988,
+        "bounds": [
+          0.3409090909090909,
+          0.40350877192982454,
+          0.38636363636363635,
+          0.45614035087719296
+        ]
+      },
+      {
+        "id": "relation-5",
+        "independentlyPaintedContributionPixels": 6,
+        "visibleSaliencyShare": 0.0023777337534993314,
+        "bounds": [
+          0.7045454545454546,
+          0.5789473684210527,
+          0.7386363636363636,
+          0.5964912280701754
+        ]
+      }
+    ],
+    "relationEvidence": [
+      {
+        "id": "relation-4",
+        "kind": "flow",
+        "conditional": false,
+        "computedConnectorBoundingBoxInterferenceSamples": 0,
+        "visibleConnectorAuthored": true,
+        "established": true,
+        "worldRelationshipEstablished": false
+      },
+      {
+        "id": "relation-5",
+        "kind": "flow",
+        "conditional": false,
+        "computedConnectorBoundingBoxInterferenceSamples": 0,
+        "visibleConnectorAuthored": true,
+        "established": true,
+        "worldRelationshipEstablished": false
+      }
+    ],
+    "artisticMaterialComposition": null
+  },
+  "revised": {
+    "objective": "Create a premium calm, mysterious, airy, unlabelled dark editorial artwork about navigating an uncertain ocean",
+    "originalSource": "Draw a smooth hollow indigo navigation field. Draw a small luminous gold signal. Draw a translucent blue current. Draw an angular copper relay. Navigation field contains signal. Current left of navigation field. Relay right of navigation field. Current feeds navigation field. Navigation field transfers to relay. The navigation field symbolizes resilience. The signal evokes hope.",
+    "renderDimensions": [
+      1000,
+      645
+    ],
+    "actualSvgSha256": "fedb9ad84ee464d36010c7a35fa4c791ffc3539e5d323a956459b49b8f595835",
+    "actualPngSha256": "0eff2e3bf87a1aff6158d727bc331f794836d66174486e29a24b9994d0900724",
+    "passMeasuredSpatialConstraints": true,
+    "goals": "quiet",
+    "selectedLoss": 0.2588390962924833,
+    "actualMeasurement": {
+      "rasterWidth": 176,
+      "rasterHeight": 114,
+      "foregroundPixels": 3533,
+      "foregroundFraction": 0.17608652312599682,
+      "backgroundRgb": [
+        31,
+        22,
+        25
+      ],
+      "weightedSaliencyCenter": [
+        0.5019669634587407,
+        0.5016730034192032
+      ],
+      "foregroundBounds": [
+        0.125,
+        0.13157894736842105,
+        0.9261363636363636,
+        0.8421052631578947
+      ],
+      "borderForegroundFraction": 0,
+      "averageForegroundContrast": 4.881939122251562,
+      "meanForegroundSaturation": 0.5905620749357471,
+      "meanForegroundNeighborDifference": 0.0462448707995926,
+      "quadrantWeights": [
+        0.36063269947645166,
+        0.12034254554864152,
+        0.15217865217626783,
+        0.3668461027986233
+      ],
+      "spatialSaliencyWeights": [
+        0.06301095608329854,
+        0.04158429113447978,
+        0,
+        0,
+        0.11909122965645484,
+        0.13694622260221995,
+        0.08805339410792488,
+        0.032289151440716674,
+        0,
+        0.1256180171915143,
+        0.13981566616948948,
+        0.16525853802885024,
+        0,
+        0.02656063498475359,
+        0.061771898600283336,
+        0
+      ],
+      "saliencyTotal": 3340.2228019974805
+    },
+    "actualLayerContributions": [
+      {
+        "id": "concept-1",
+        "independentlyPaintedContributionPixels": 1561,
+        "visibleSaliencyShare": 0.4338292895732929,
+        "bounds": [
+          0.3806818181818182,
+          0.37719298245614036,
+          0.7102272727272727,
+          0.8421052631578947
+        ]
+      },
+      {
+        "id": "concept-2",
+        "independentlyPaintedContributionPixels": 134,
+        "visibleSaliencyShare": 0.046739134999851134,
+        "bounds": [
+          0.4659090909090909,
+          0.5263157894736842,
+          0.5454545454545454,
+          0.631578947368421
+        ]
+      },
+      {
+        "id": "concept-3",
+        "independentlyPaintedContributionPixels": 1089,
+        "visibleSaliencyShare": 0.30809255868494345,
+        "bounds": [
+          0.125,
+          0.13157894736842105,
+          0.3465909090909091,
+          0.47368421052631576
+        ]
+      },
+      {
+        "id": "concept-4",
+        "independentlyPaintedContributionPixels": 723,
+        "visibleSaliencyShare": 0.20213482116862289,
+        "bounds": [
+          0.7329545454545454,
+          0.4298245614035088,
+          0.9261363636363636,
+          0.7280701754385965
+        ]
+      }
+    ],
+    "actualRelationContributions": [
+      {
+        "id": "relation-4",
+        "independentlyPaintedContributionPixels": 23,
+        "visibleSaliencyShare": 0.008354971457737222,
+        "bounds": [
+          0.32386363636363635,
+          0.38596491228070173,
+          0.42613636363636365,
+          0.49122807017543857
+        ]
+      },
+      {
+        "id": "relation-5",
+        "independentlyPaintedContributionPixels": 3,
+        "visibleSaliencyShare": 0.0008492240399458652,
+        "bounds": [
+          0.7102272727272727,
+          0.5877192982456141,
+          0.7272727272727273,
+          0.5964912280701754
+        ]
+      }
+    ],
+    "relationEvidence": [
+      {
+        "id": "relation-4",
+        "kind": "flow",
+        "conditional": false,
+        "computedConnectorBoundingBoxInterferenceSamples": 0,
+        "visibleConnectorAuthored": true,
+        "established": true,
+        "worldRelationshipEstablished": false,
+        "communicationMode": "artistic-pigment-continuity",
+        "originalPredicateRetained": true,
+        "visualDirectionDecodabilityEstablished": false
+      },
+      {
+        "id": "relation-5",
+        "kind": "flow",
+        "conditional": false,
+        "computedConnectorBoundingBoxInterferenceSamples": 0,
+        "visibleConnectorAuthored": true,
+        "established": true,
+        "worldRelationshipEstablished": false,
+        "communicationMode": "artistic-pigment-continuity",
+        "originalPredicateRetained": true,
+        "visualDirectionDecodabilityEstablished": false
+      }
+    ],
+    "artisticMaterialComposition": {
+      "enabled": true,
+      "detailProof": [
+        {
+          "id": "concept-1",
+          "kind": "clipped-contour-rhythm",
+          "semanticRole": "containment",
+          "lineCount": 3,
+          "sourceGeometryUnchanged": true
+        },
+        {
+          "id": "concept-2",
+          "kind": "source-luminous-pigment-ramp",
+          "explicitSourceAttribute": true
+        }
+      ],
+      "conditionalAestheticJudgment": true
+    }
+  },
+  "qualification": {
+    "sameRevisedBriefAwareCritiqueForPair": true,
+    "baselinePriorConceptualProducer": true,
+    "actualNativeCanvasAndSvgRaster": true,
+    "visualInspectionObservedFlatDiagramBaselineAndSourceBoundMaterialAndContinuityRevision": true,
+    "measuredScoreChange": 0.005455286097684475,
+    "notEstablished": [
+      "professional quality",
+      "figurative resemblance",
+      "viewer direction decodability",
+      "browser/Android execution",
+      "learning promotion"
+    ]
+  }
+}

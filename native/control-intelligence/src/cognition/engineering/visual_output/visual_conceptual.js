@@ -196,6 +196,11 @@ const CVConceptual=(()=>{
  function decorate(scene,m,programs){
   const svg=scene.svg,view=svg.viewBox.baseVal,w=view.width,h=view.height,defs=el('defs'),bg=svg.querySelector(':scope > rect')?.getAttribute('fill')||'#172129',marks=scene.report.realRasterObservation,relationProof=[];
   svg.prepend(defs);
+  // Communication mode is a source-bound choice. A diagram employs explicit
+  // arrows; an unlabelled artistic objective may instead express the same
+  // functional graph as pigment continuity and rhythmic traces. Do not silently
+  // replace arrows explicitly requested by the author.
+  const artText=[m.brief,m.source].filter(Boolean).join('\n'),artistic=!m.p.labels&&/\b(?:artwork|artistic|editorial illustration|abstract illustration|visual metaphor|fine art|art print)\b/i.test(artText)&&!/\b(?:diagram|schematic|arrow|arrows|flowchart|literal direction)\b/i.test(artText),energy=m.expressivePlan?.conditionalVisualChannels?.energy||0,detailProof=[];
   // Color and material are synthesized as role-based gradients on the exact
   // vectorized foreground contours; no added layer may break tested topology.
   for(const p of programs){const g=svg.querySelector('g[data-subject="'+p.id+'"]');if(!g)continue;
@@ -208,7 +213,17 @@ const CVConceptual=(()=>{
     const cv=document.createElement('canvas').getContext('2d'),safeColor=raw=>{cv.fillStyle=raw;const candidate=cv.fillStyle;return /^#[0-9a-f]{6}$/i.test(candidate)&&/^#[0-9a-f]{6}$/i.test(bg)&&contrast(candidate,bg)>=1.9?candidate:color;};
     grad.children[0].setAttribute('stop-color',safeColor(hsl(p.baseHue,expressive&&!expressive.colorLocked?expressive.conditionalSaturation*.88:p.meaning.material==='matte'?36:60,(m.p.ground==='dark'?72:54)+(expressive&&!expressive.colorLocked?expressive.conditionalLightnessShift:0))));
     grad.children[2].setAttribute('stop-color',safeColor(hsl(p.baseHue,expressive&&!expressive.colorLocked?expressive.conditionalSaturation:p.meaning.material==='metallic'?38:70,(m.p.ground==='dark'?44:31)+(expressive&&!expressive.colorLocked?expressive.conditionalLightnessShift:0))));
-    defs.append(grad);path.setAttribute('fill','url(#paint-'+p.id+'-'+j+')');
+    const actor=m.nodes.find(n=>n.id===p.id),luminous=actor?.modifiers?.some(v=>v==='luminous'||v==='glowing');
+    if(artistic&&luminous){const glow=el('radialGradient',{id:'luminance-'+p.id+'-'+j,cx:'40%',cy:'36%',r:'68%'});glow.append(el('stop',{offset:'0%','stop-color':safeColor(hsl(p.baseHue,75,95))}),el('stop',{offset:'32%','stop-color':safeColor(hsl(p.baseHue,78,79))}),el('stop',{offset:'100%','stop-color':safeColor(hsl(p.baseHue,66,43))}));defs.append(glow);path.setAttribute('fill','url(#luminance-'+p.id+'-'+j+')');detailProof.push({id:p.id,kind:'source-luminous-pigment-ramp',explicitSourceAttribute:true});}
+    else{defs.append(grad);path.setAttribute('fill','url(#paint-'+p.id+'-'+j+')');}
+    // Internal line rhythm follows generated contour topology and graph role,
+    // not the object's name. Clipping preserves the actual measured aperture
+    // and exterior silhouette, so ornament cannot obscure a contained entity.
+    if(artistic&&(p.meaning.contains||p.meaning.incoming+p.meaning.outgoing>1)){
+     const clipId='rhythm-clip-'+p.id+'-'+j,clip=el('clipPath',{id:clipId,clipPathUnits:'userSpaceOnUse'});clip.append(el('path',{d:path.getAttribute('d'),'clip-rule':'evenodd'}));defs.append(clip);
+     const motif=el('g',{'clip-path':'url(#'+clipId+')','data-role-rhythm':p.id}),levels=p.meaning.contains?[.95,.89,.83]:[.93,.84];
+     for(const [k,sc]of levels.entries()){const delta=96*(1-sc);motif.append(el('path',{d:path.getAttribute('d'),transform:'translate('+delta+' '+delta+') scale('+sc+')',fill:'none',stroke:safeColor(hsl(p.baseHue,48,m.p.ground==='dark'?86:20)),'stroke-width':.85,'stroke-opacity':.26-k*.045}));}g.append(motif);detailProof.push({id:p.id,kind:'clipped-contour-rhythm',semanticRole:p.meaning.contains?'containment':'functional-junction',lineCount:levels.length,sourceGeometryUnchanged:true});
+    }
     if(p.meaning.layers>1){
      const clip=el('clipPath',{id:'layer-clip-'+p.id+'-'+j,clipPathUnits:'userSpaceOnUse'});clip.append(el('path',{d:path.getAttribute('d'),'clip-rule':'evenodd'}));defs.append(clip);
      const layer=el('g',{'clip-path':'url(#layer-clip-'+p.id+'-'+j+')','data-material-layers':p.meaning.layers});
@@ -220,18 +235,33 @@ const CVConceptual=(()=>{
   const subjects=[...svg.querySelectorAll('g[data-subject]')];svg.insertBefore(layer,subjects[0]||null);
   const mark=id=>marks[m.nodes.findIndex(n=>n.id===id)];
   const point=(a,b,at)=>{const dx=b.cx-a.cx,dy=b.cy-a.cy,f=Math.min(Math.abs((dx>0?a.right-a.cx:a.left-a.cx)/(dx||1e-6)),Math.abs((dy>0?a.bottom-a.cy:a.top-a.cy)/(dy||1e-6)));return{x:(a.cx+dx*Math.max(0,Math.min(1,f))*at)*w,y:(a.cy+dy*Math.max(0,Math.min(1,f))*at)*h};};
+  // Find the actual painted contour entry on the ray rather than terminating
+  // on a nominal bounding rectangle (often outside curved or hollow shapes).
+  const hitContext=document.createElement('canvas').getContext('2d'),contourEntry=(id,a,b)=>{
+   const group=svg.querySelector('g[data-subject="'+id+'"]'),matrix=group?.getAttribute('transform')?.match(/^matrix\(([^)]+)\)$/)?.[1]?.split(/[ ,]+/).map(Number);
+   if(!matrix||matrix.length!==6||matrix[1]||matrix[2]||!matrix[0]||!matrix[3])return point(a,b,.65);
+   try{const paths=[...group.children].filter(n=>n.localName==='path').map(n=>new Path2D(n.getAttribute('d'))),dx=(b.cx-a.cx)*w,dy=(b.cy-a.cy)*h,length=Math.hypot(dx,dy);if(length<1)return point(a,b,.65);const outer=point(a,b,1.18),px=a.cx*w,py=a.cy*h,travel=Math.hypot(outer.x-px,outer.y-py),steps=Math.max(16,Math.ceil(travel/1.5)),inside=(x,y)=>paths.some(path=>hitContext.isPointInPath(path,(x-matrix[4])/matrix[0],(y-matrix[5])/matrix[3],'evenodd'));
+    let prior=null;for(let i=0;i<=steps;i++){const t=i/steps,x=outer.x+(px-outer.x)*t,y=outer.y+(py-outer.y)*t;if(inside(x,y)){if(prior)return{x,y};prior={x,y};}else if(prior)return prior;}if(prior)return prior;
+   }catch(_){}return point(a,b,.65);
+  };
   const functional=new Set(['flow','collect','transform','connect','support','split']);
   for(const r of m.relations.filter(r=>functional.has(r.kind))){
    const a=mark(r.a),b=mark(r.b);if(!a||!b)continue;const proximity=Math.hypot(a.cx-b.cx,a.cy-b.cy);
    if(r.kind==='adjacent'){relationProof.push({id:r.id,kind:r.kind,normalizedCenterDistance:proximity,established:proximity<=.52,measurement:'measured raster subject centers'});continue;}
-   const rev=r.kind==='collect',from=rev?b:a,to=rev?a:b,start=point(from,to,.98),end=point(to,from,.98),dx=end.x-start.x,dy=end.y-start.y,l=Math.hypot(dx,dy)||1;
-   let best=null;for(const bend of [0,.12,-.12,.24,-.24]){
+   const rev=r.kind==='collect',from=rev?b:a,to=rev?a:b,start=artistic?contourEntry(rev?r.b:r.a,from,to):point(from,to,.98),end=artistic?contourEntry(rev?r.a:r.b,to,from):point(to,from,.98),dx=end.x-start.x,dy=end.y-start.y,l=Math.hypot(dx,dy)||1;
+   let best=null;for(const bend of (artistic?[.26,-.26,.14,-.14,0,.4,-.4]:[0,.12,-.12,.24,-.24])){
     const p={x:start.x+dx*.5-dy*bend,y:start.y+dy*.5+dx*bend};let hit=0;
     for(let i=1;i<20;i++){const t=i/20,x=((1-t)**2*start.x+2*t*(1-t)*p.x+t*t*end.x)/w,y=((1-t)**2*start.y+2*t*(1-t)*p.y+t*t*end.y)/h;
      for(const other of m.nodes.filter(v=>v.id!==r.a&&v.id!==r.b)){const o=mark(other.id);if(x>o.left&&x<o.right&&y>o.top&&y<o.bottom)hit++;}
-    }const loss=hit*100+Math.abs(bend);if(!best||loss<best.loss)best={p,hit,loss};
+    }const loss=hit*100+(artistic?Math.abs(Math.abs(bend)-(.23+energy*.09)):Math.abs(bend));if(!best||loss<best.loss)best={p,hit,loss};
    }
    const g=el('g',{'data-conceptual-relation':r.id});g.append(el('title',{},r.originalPredicate+(r.conditional?' · conditional reviewed source':'')));
+   if(artistic&&!r.conditional){
+    const fromProgram=programs.find(p=>p.id===(rev?r.b:r.a)),toProgram=programs.find(p=>p.id===(rev?r.a:r.b)),id='relation-pigment-'+r.id,paint=el('linearGradient',{id,gradientUnits:'userSpaceOnUse',x1:start.x,y1:start.y,x2:end.x,y2:end.y});paint.append(el('stop',{offset:'0%','stop-color':hsl(fromProgram?.baseHue??190,55,dark?74:36)}),el('stop',{offset:'100%','stop-color':hsl(toProgram?.baseHue??190,55,dark?70:38)}));defs.append(paint);
+    const side=Math.max(2,Math.min(w*.009,l*.09)),weight=1+Math.max(0,energy)*.6,curve=(offset)=>'M '+start.x+' '+start.y+' Q '+(best.p.x-dy/l*offset)+' '+(best.p.y+dx/l*offset)+' '+end.x+' '+end.y;
+    for(const [offset,width,opacity]of [[-side,1.05,.48],[0,2.1,.88],[side,.9,.42]])g.append(el('path',{d:curve(offset),fill:'none',stroke:'url(#'+id+')','stroke-width':width*weight,'stroke-opacity':opacity,'stroke-linecap':'round'}));
+    layer.append(g);relationProof.push({id:r.id,kind:r.kind,conditional:false,computedConnectorBoundingBoxInterferenceSamples:best.hit,visibleConnectorAuthored:true,established:best.hit===0,worldRelationshipEstablished:false,communicationMode:'artistic-pigment-continuity',originalPredicateRetained:true,visualDirectionDecodabilityEstablished:false});continue;
+   }
    const path=el('path',{d:'M '+start.x+' '+start.y+' Q '+best.p.x+' '+best.p.y+' '+end.x+' '+end.y,fill:'none',stroke:edge,'stroke-width':Math.max(1.7,w*.004),'stroke-linecap':'round','stroke-dasharray':r.conditional?'5 4':r.kind==='transform'?'2 4':'none'});g.append(path);
    if(['flow','collect','transform','split'].includes(r.kind)){const vx=end.x-best.p.x,vy=end.y-best.p.y,d=Math.hypot(vx,vy)||1,ux=vx/d,uy=vy/d,k=Math.max(6,w*.012);
     g.append(el('path',{d:'M '+(end.x-k*ux+k*.55*uy)+' '+(end.y-k*uy-k*.55*ux)+' L '+end.x+' '+end.y+' L '+(end.x-k*ux-k*.55*uy)+' '+(end.y-k*uy+k*.55*ux),stroke:edge,fill:'none','stroke-width':Math.max(1.5,w*.003)}));}
@@ -255,7 +285,7 @@ const CVConceptual=(()=>{
    reservedRegionEvidence={side:m.p.reserve,actualGeometryReservationFraction:margin,uniformTransformPreservesRelativeGeometry:true,established:margin>=.23};
   }
   svg.querySelector('title').textContent=m.title;svg.querySelector('desc').textContent='Original symbolic visual composition. '+m.brief+' · '+m.source;
-  return{relationProof,background:bg,labelPlacementProof,reservedRegionEvidence};
+  return{relationProof,background:bg,labelPlacementProof,reservedRegionEvidence,artisticMaterialComposition:{enabled:artistic,detailProof,conditionalAestheticJudgment:true}};
  }
  async function prepare(input,{changes={},learnedVocabulary=null,sourceFilesObservedThisOpen=false,nativeStructuredModel=null}={}){
   const m=nativeStructuredModel||model(input,changes);if(m.unknown.length)throw Error('Unresolved conceptual objective: '+m.unknown.map(v=>v.reason+' ('+v.source.text+')').join(' · '));
@@ -281,7 +311,7 @@ const CVConceptual=(()=>{
   const report={kind:'invented-conceptual-visual-language',originalObjective:input.brief,originalConceptProse:input.source.prose,
    conceptBindings:m.nodes.map(n=>({id:n.id,label:n.label,descriptionSpans:n.descriptions,meaning:n.meaning,referenceAnchorIds:n.referenceAnchors.map(a=>a.id),referenceAmbiguity:n.referenceAmbiguity||[]})),
    originalRelations:m.relations,derivedSpatialPlan:plan.evidence,generatedGeometryPrograms:constructed.map(v=>v.program),retainedProgramPins:Object.fromEntries(m.nodes.map(n=>[n.id,prepared.programPins[n.id]])),viewProjectionSemantics:viewSemantics,originalStyleObjective:m.p,expressiveCompositionHypothesis:m.expressivePlan,
-   actualRasterSceneEvidence:scene.report,decorativeRelationEvidence:decoration.relationProof,actualLabelPlacement:decoration.labelPlacementProof,reservedRegionEvidence:decoration.reservedRegionEvidence,actualLabelBounds:{checked:labelBoxes.length,clipped,overlap},
+   actualRasterSceneEvidence:scene.report,decorativeRelationEvidence:decoration.relationProof,artisticMaterialComposition:decoration.artisticMaterialComposition,actualLabelPlacement:decoration.labelPlacementProof,reservedRegionEvidence:decoration.reservedRegionEvidence,actualLabelBounds:{checked:labelBoxes.length,clipped,overlap},
    sourceReferenceRoots:m.referenceRoots,sourceReferenceOpenQuestions:m.sourceReferenceOpenQuestions,conditionalSourceLayoutTransfers:m.conditionalSourceLayoutTransfers,authorPreferenceEvidence:m.authorEvidence,appliedAuthorPreferenceDefaults:m.appliedAuthorOrders,learnedVisualOperatorEvidence:learnedVocabulary?{modelDigest:learnedVocabulary.digest,sourceFilesObservedThisOpen,sourceReferencePins:learnedVocabulary.samples.map(a=>a.originalPngSha256),operatorSynthesizedConceptCount:learnedCount,originalFilesReopenedDuringRevision:false,sourceObservationAuthorshipReestablished:sourceFilesObservedThisOpen}:null,objectiveInterpretationEstablished:true,
    passMeasuredConstraints:(!requiresLearned||learnedCount>0)&&scene.report.passMeasuredConstraints&&!clipped&&!overlap&&decoration.relationProof.every(v=>v.established)&&decoration.labelPlacementProof.every(v=>!v.clipped&&!v.subjectOrLabelIntersections)&&(!decoration.reservedRegionEvidence||decoration.reservedRegionEvidence.established),
    originalSymbolicGeometryInvented:true,figurativeIdentityEstablished:false,sourceWorldTruthEstablished:false,professionalQualityEstablished:false,externalModelUsed:false,externalEffectsAuthorized:false,editablePrograms:true};

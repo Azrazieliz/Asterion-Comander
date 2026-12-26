@@ -37,12 +37,22 @@ impl SourceLanguageModel{
   let digest=sha256(&serde_json::to_vec(&counts).unwrap_or_default());
   json!({"schema":"asterion.control.native-source-transcript-language-prior/1","originalFitTranscriptCount":self.source_groups.len(),"actualTokenCount":self.token_count,"originalFitTranscriptHashes":self.source_groups,"actualContextCount":self.counts.len(),"originalCountsSha256":digest,"maximumOrder":ORDER,"unseenContentProbabilityNonzero":true,"externalModel":false})
  }
+ pub(super) fn sequence_log_probability(&self,tokens:&[usize])->Option<f64>{
+  if tokens.iter().any(|k|*k==0||*k>=self.vocab.len()){return None;}
+  let mut context=vec![0;ORDER-1];let mut sum=0.;
+  for k in tokens{sum+=self.log_prob(&context,*k);context.push(*k);context.remove(0);}
+  Some(sum+self.log_prob(&context,0))
+ }
  pub fn decode_emissions(&self,model:&Model,rows:&[Vec<f64>],sample_count:usize,alpha:f64,insertion:f64)->Result<Value,String>{
-  if self.vocab!=model.spec.vocabulary||model.training_updates==0||rows.is_empty()||rows.len()>1500||sample_count==0||
+  if self.vocab!=model.spec.vocabulary||model.training_updates==0{return Err("E_CTC_PRIOR: exact fitted acoustic inventory required".into());}
+  self.decode_inventory(&model.spec.vocabulary,model.spec.maximum_tokens,rows,sample_count,alpha,insertion)
+ }
+ pub(super) fn decode_inventory(&self,vocab:&[String],maximum_tokens:usize,rows:&[Vec<f64>],sample_count:usize,alpha:f64,insertion:f64)->Result<Value,String>{
+  if self.vocab.as_slice()!=vocab||rows.is_empty()||rows.len()>1500||sample_count==0||
      rows.len()!=sample_count.div_ceil(320)||!alpha.is_finite()||!(0.0..=1.0).contains(&alpha)||!insertion.is_finite()||!(-2.0..=3.0).contains(&insertion){
    return Err("E_CTC_PRIOR: same original acoustic inventory, extent and bounded candidate prior".into())
   }
-  let mut beam=PrefixBeam::new(self.vocab.len(),32,model.spec.maximum_tokens,1500,0)?;
+  let mut beam=PrefixBeam::new(self.vocab.len(),32,maximum_tokens,1500,0)?;
   // Each frame starts from surviving exact prefix prior scores. Repeated
   // acoustic expansion paths share the same prefix; discard transient
   // lookup state after the frame to bound work independently of duration.
@@ -69,7 +79,7 @@ impl SourceLanguageModel{
   }).collect::<Vec<_>>();
   choices.sort_by(|a,b|b.0.total_cmp(&a.0).then_with(||a.2.tokens.cmp(&b.2.tokens)));
   let best=choices.first().ok_or("E_CTC_PRIOR: no source-acoustic candidate")?;
-  Ok(json!({"schema":"asterion.control.native-source-prior-acoustic-candidate/1","bestHypothesis":best.3,"actualAcousticLogMass":best.2.log_mass,"sourcePriorScore":best.1,"combinedOrdinalScore":best.0,"combinedMargin":choices.get(1).map(|r|best.0-r.0),"actualScoreFrames":rows.len(),"observedGreedyNonblankFrames":observed.greedy_nonblank_frames,"meanAcousticPosteriorEntropy":observed.mean_entropy,"sourceClockSpans":best.2.spans.iter().map(|s|json!({"token":s.token,"startSample":s.start_sample,"endSample":s.end_sample})).collect::<Vec<_>>(),"sourcePriorWeight":alpha,"tokenInsertionScore":insertion,"recognitionAcquired":false,"activationAuthorized":false,"independentQualification":false}))
+  Ok(json!({"schema":"asterion.control.native-source-prior-acoustic-candidate/1","bestHypothesis":best.3,"actualAcousticLogMass":best.2.log_mass,"sourcePriorScore":best.1,"combinedOrdinalScore":best.0,"combinedMargin":choices.get(1).map(|r|best.0-r.0),"actualScoreFrames":rows.len(),"observedGreedyNonblankFrames":observed.greedy_nonblank_frames,"meanAcousticPosteriorEntropy":observed.mean_entropy,"sourceClockSpans":best.2.spans.iter().map(|s|json!({"token":s.token,"startSample":s.start_sample,"endSample":s.end_sample})).collect::<Vec<_>>(),"rankedHypotheses":choices.iter().map(|r|json!({"hypothesis":r.3,"actualAcousticLogMass":r.2.log_mass,"sourcePriorScore":r.1,"combinedOrdinalScore":r.0})).collect::<Vec<_>>(),"sourcePriorWeight":alpha,"tokenInsertionScore":insertion,"recognitionAcquired":false,"activationAuthorized":false,"independentQualification":false}))
  }
  pub fn decode(&self,model:&Model,pcm:&[i16],alpha:f64,insertion:f64)->Result<Value,String>{let rows=temporal::source_acoustic_emissions(model,pcm)?;self.decode_emissions(model,&rows,pcm.len(),alpha,insertion)}
 }

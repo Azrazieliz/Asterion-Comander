@@ -41,6 +41,7 @@ use std::sync::atomic::AtomicBool;
 pub(crate) mod integration;
 mod partner_tool_intelligence;
 pub(crate) mod binary_compatibility;
+mod binary_reconstruction;
 mod source_visual_objective;
 mod binary_flow;
 mod binary_objective;
@@ -99,7 +100,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
             "generalIntelligenceQualified":false,"targetDeviceQualified":false,
             "independentRetentionAuthority":"existing host cognition and task stores"}));
     }
-    if matches!(op,"cognition.reverse.inspect"|"cognition.reverse.compare"){return binary_compatibility::execute(request,cancel);}
+    if matches!(op,"cognition.reverse.inspect"|"cognition.reverse.compare"|"cognition.reverse.reconstruct"){return binary_compatibility::execute(request,cancel);}
     if op=="cognition.objective.audit"{return objective_audit::execute(request,cancel);}
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
     if op=="cognition.vision.original_scene_motion"{return control_perception_core::original_scene_motion::run(request,cancel);}

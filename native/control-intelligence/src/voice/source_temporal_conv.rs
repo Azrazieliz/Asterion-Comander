@@ -55,10 +55,14 @@ impl Model{
  }
  /// Calibrate separately from raw phonetic/grapheme heads. Fit words are derived
  /// by the offline original recording evaluator, never from held-out labels.
- pub fn decode_joint(&self,pcm:&[i16],fit_words:&BTreeMap<String,u64>)->Result<Value,String>{
+ pub fn acquire_fit_language_prior(&self,sources:&[(String,String)])->Result<super::source_language_decoder::SourceLanguageModel,String>{
+  self.validate()?;super::source_language_decoder::SourceLanguageModel::acquire(&self.char_vocabulary,sources)
+ }
+ pub fn decode_joint(&self,pcm:&[i16],fit_words:&BTreeMap<String,u64>)->Result<Value,String>{self.decode_joint_with_prior(pcm,fit_words,None)}
+ pub fn decode_joint_with_prior(&self,pcm:&[i16],fit_words:&BTreeMap<String,u64>,prior:Option<&super::source_language_decoder::SourceLanguageModel>)->Result<Value,String>{
   let f=features(pcm)?;let (chars,phones)=self.logits(&f)?;
   let raw=self.decode_raw_rows(&chars,&phones,pcm.len())?;
-  let mut result=super::source_cross_modal_decode::decode(&chars,&phones,&self.char_vocabulary,&self.phone_vocabulary,pcm.len(),fit_words)?;
+  let mut result=super::source_cross_modal_decode::decode_with_prior(&chars,&phones,&self.char_vocabulary,&self.phone_vocabulary,pcm.len(),fit_words,prior)?;
   result["sourceAlignmentObjective"]=self.source_alignment_objective.clone();result["actualSourceFitRows"]=json!(self.actual_source_rows);result["actualSourceVisits"]=json!(self.actual_source_visits);
   // Raw baseline remains exact original eight-wide beam; inference reused.
   result["rawOriginalCandidate"]=raw;
@@ -197,7 +201,8 @@ impl Model{
  }
  /// Complete joint candidate scoring through the exact bounded-lookahead
  /// source clock, reusable by a later independently accepted stream registry.
- pub fn decode_joint_streaming(&self,pcm:&[i16],fit_words:&BTreeMap<String,u64>,stop:&AtomicBool)->Result<Value,String>{
+ pub fn decode_joint_streaming(&self,pcm:&[i16],fit_words:&BTreeMap<String,u64>,stop:&AtomicBool)->Result<Value,String>{self.decode_joint_streaming_with_prior(pcm,fit_words,None,stop)}
+ pub fn decode_joint_streaming_with_prior(&self,pcm:&[i16],fit_words:&BTreeMap<String,u64>,prior:Option<&super::source_language_decoder::SourceLanguageModel>,stop:&AtomicBool)->Result<Value,String>{
   let mut stream=StreamingEncoder::new(self)?;let mut chars=vec![];let mut phones=vec![];let mut max_retained=0usize;
   for(i,chunk)in pcm.chunks(960).enumerate(){
    for frame in stream.push((i*960)as u64,chunk,stop)?{chars.push(frame.char_logits);phones.push(frame.phone_logits);}
@@ -205,7 +210,7 @@ impl Model{
   }
   for frame in stream.finish(stop)?{chars.push(frame.char_logits);phones.push(frame.phone_logits);}
   let raw=self.decode_raw_rows(&chars,&phones,pcm.len())?;
-  let mut result=super::source_cross_modal_decode::decode(&chars,&phones,&self.char_vocabulary,&self.phone_vocabulary,pcm.len(),fit_words)?;
+  let mut result=super::source_cross_modal_decode::decode_with_prior(&chars,&phones,&self.char_vocabulary,&self.phone_vocabulary,pcm.len(),fit_words,prior)?;
   result["rawOriginalCandidate"]=raw;result["sourceAlignmentObjective"]=self.source_alignment_objective.clone();result["actualSourceFitRows"]=json!(self.actual_source_rows);result["actualSourceVisits"]=json!(self.actual_source_visits);result["nativeStreamingContext"]=json!({"actualEmittedFrames":stream.emitted_frames(),"maximumObservedHiddenFramesRetained":max_retained,"maximumFutureObservedHops":15,"runtimeActivationEstablished":false});
   Ok(result)
  }

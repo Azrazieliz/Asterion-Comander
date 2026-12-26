@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import org.json.JSONObject;
+import org.json.JSONArray;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.UUID;
@@ -100,6 +101,7 @@ final class ControlBinaryInspectionPanel {
         JSONObject original=report.optJSONObject(compare?"original":"analysis");
         StringBuilder text=new StringBuilder("Observed from exact original bytes. No program executed.\n\n");
         describe(text,original);
+        JSONObject reconstruction=report.optJSONObject("sourceEquivalentCandidate");if(reconstruction!=null){text.append("\nSource-equivalent scalar candidate\n").append(reconstruction.optString("originalSymbol","Exact function selection required")).append(" · ").append(reconstruction.optString("state")).append('\n');JSONArray files=reconstruction.optJSONArray("generatedFiles");if(files!=null&&files.length()>0)text.append(files.length()).append(" generated source file(s) in full evidence. Source-language identity and actual original target execution remain unestablished.\n");else text.append(reconstruction.optString("reason","Select a uniquely observed symbol from the original report.")).append('\n');}
         if(compare){text.append("\nCandidate\n");describe(text,report.optJSONObject("candidate"));
             JSONObject delta=report.optJSONObject("observedCompatibility");
             if(delta!=null){JSONObject changes=delta.optJSONObject("observedInterfaceChanges");text.append("\nInterface changes\n");

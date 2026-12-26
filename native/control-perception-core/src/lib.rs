@@ -37,8 +37,10 @@ pub mod vision_metric;
 pub mod autonomous_scene_events;
 
 pub mod document_diagram;
+mod source_diagram_branch_context;
 
 mod scene_narrative;
+pub mod source_role_motion_states;
 mod source_event_dependency_hypotheses;
 
 pub mod visual_language_context;

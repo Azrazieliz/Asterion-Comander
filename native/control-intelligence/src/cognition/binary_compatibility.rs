@@ -245,6 +245,10 @@ fn compare(a:&Value,b:&Value)->Value{
   "sourceBoundCodeChanges":{"originalNamedFunctionsOrMethodsObserved":x.len(),"candidateNamedFunctionsOrMethodsObserved":y.len(),"sameObservedInstructionFingerprints":equal,"removedObservedNames":removed,"addedObservedNames":added,"changedObservedInstructionFingerprints":changed},
   "boundedNestedArtifactChanges":nested,"sameFingerprintEstablishesRuntimeBehavior":false,"behavioralCompatibilityEstablished":false})
 }
+fn reconstruct_symbol(a:&[u8],original:&Value,symbol:&str,sha:&str,authored:Option<&Value>,c:&AtomicBool)->Result<Value,String>{
+ if original["format"]!="ELF"||original["machineCode"]!=183||original["byteOrder"]!="little"{return Err("E_SCOPE: source-equivalent candidate currently admits little-endian AArch64 ELF scalar functions only".into());}
+ let functions=original["sourceBoundControlTransferDecode"]["functionControlFlow"].as_array().ok_or("E_SCOPE: actual original function ranges")?;let mut selected=functions.iter().filter(|r|r["symbol"]==symbol).collect::<Vec<_>>();selected.sort_by_key(|r|(r["sourceOffset"].as_u64(),r["declaredBytes"].as_u64(),r["originalFunctionAddress"].as_u64()));selected.dedup_by_key(|r|(r["sourceOffset"].as_u64(),r["declaredBytes"].as_u64(),r["originalFunctionAddress"].as_u64()));let [row]=selected.as_slice()else{return Err("E_SCOPE: exact original selected function range missing or ambiguous".into());};let start=us(row["sourceOffset"].as_u64().ok_or("E_SCOPE: actual function byte offset")?)?;let n=us(row["declaredBytes"].as_u64().ok_or("E_SCOPE: actual function byte extent")?)?;let bytes=span(a,start,n)?;let words=bytes.chunks_exact(4).map(|p|u32::from_le_bytes(p.try_into().unwrap())).collect::<Vec<_>>();super::binary_reconstruction::reconstruct(&words,symbol,sha,start,authored,c)
+}
 pub(crate) fn execute_original(a:&[u8],expected:&str,other:Option<(&[u8],&str)>,objective:&str,c:&AtomicBool)->Result<Value,String>{
  if a.is_empty()||a.len()>MAX_BYTES{return Err("E_RESOURCE: bounded static original artifact extent".into());}
  let pa=pin(a);if pa!=expected{return Err("E_EVIDENCE: original artifact identity changed".into());}
@@ -255,10 +259,16 @@ pub(crate) fn execute_original(a:&[u8],expected:&str,other:Option<(&[u8],&str)>,
   let pb=pin(b);if pb!=expected{return Err("E_EVIDENCE: candidate artifact identity changed".into());}
   let second=analyze(b,c)?;
   Ok(json!({"schema":"asterion.control.static-artifact-compatibility/1","originalSha256":pa,"candidateSha256":pb,"original":result,"candidate":second,"observedCompatibility":compare(&result,&second),"originalGoalEvidence":goal,"candidateGoalEvidence":super::binary_objective::evidence(&second,&pb,objective),"executed":false,"externalEffectsAuthorized":false}))
- }else{Ok(json!({"schema":"asterion.control.static-artifact-analysis/1","originalSha256":pa,"originalBytes":a.len(),"analysis":result,"goalEvidence":goal,"observedFromOriginalBytes":true,"executed":false,"externalEffectsAuthorized":false}))}
+ }else{let mut inspection=json!({"schema":"asterion.control.static-artifact-analysis/1","originalSha256":pa,"originalBytes":a.len(),"analysis":result,"goalEvidence":goal,"observedFromOriginalBytes":true,"executed":false,"externalEffectsAuthorized":false});let lower=objective.to_ascii_lowercase();if lower.contains("reconstruct")||lower.contains("source equivalent")||lower.contains("source-equivalent"){
+  let names=inspection["analysis"]["sourceBoundControlTransferDecode"]["functionControlFlow"].as_array().into_iter().flatten().filter_map(|r|r["symbol"].as_str()).filter(|name|objective.match_indices(name).any(|(i,m)|objective[..i].chars().next_back().is_none_or(|x|!x.is_alphanumeric()&&x!='_')&&objective[i+m.len()..].chars().next().is_none_or(|x|!x.is_alphanumeric()&&x!='_'))).collect::<BTreeSet<_>>();
+  if names.len()==1{let symbol=names.first().unwrap();let reconstructed=match reconstruct_symbol(a,&inspection["analysis"],symbol,&pa,None,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>json!({"state":"original-scalar-source-reconstruction-unresolved","originalSymbol":symbol,"reason":e})};inspection["sourceEquivalentCandidate"]=reconstructed;}else{inspection["sourceEquivalentCandidate"]=json!({"state":"exact-original-function-selection-unresolved","candidateOriginalSymbols":names,"requiresExplicitOriginalSymbol":true});}}
+  Ok(inspection)}
 }
 pub(super) fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let a=artifact(q)?;
+ if q["operation"]=="cognition.reverse.reconstruct"{
+  let original=analyze(&a,c)?;let symbol=q["symbol"].as_str().filter(|s|!s.is_empty()).ok_or("E_SCOPE: exact owner-selected original function symbol required")?;return reconstruct_symbol(&a,&original,symbol,q["artifactSha256"].as_str().unwrap(),q.get("independentEvaluationDocument"),c);
+ }
  if q["operation"]=="cognition.reverse.compare"{
   let other=q.get("candidate").ok_or("E_INPUT: exact candidate artifact descriptor")?;let b=artifact(other)?;
   execute_original(&a,q["artifactSha256"].as_str().unwrap_or(""),Some((&b,other["artifactSha256"].as_str().unwrap_or(""))),q["objective"].as_str().unwrap_or(""),c)

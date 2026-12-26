@@ -58,11 +58,15 @@ fn compatible_case(labels:&[String],text:&str)->Option<(String,Vec<usize>)>{
  None
 }
 #[derive(Default)]
-struct Origin{grapheme:bool,phone:bool,phone_approximation:bool,phone_sequences:BTreeSet<String>}
+struct Origin{grapheme:bool,source_prior:bool,phone:bool,phone_approximation:bool,phone_sequences:BTreeSet<String>}
 /// Cross-head candidate coverage is explicit. No arbitrary word prediction is
 /// asserted as recognized; unknown spellings remain candidates from the char head.
 pub(super) fn decode(chars:&[Vec<f32>],phones:&[Vec<f32>],char_labels:&[String],phone_labels:&[String],samples:usize,
  fit_words:&BTreeMap<String,u64>)->Result<Value,String>{
+ decode_with_prior(chars,phones,char_labels,phone_labels,samples,fit_words,None)
+}
+pub(super) fn decode_with_prior(chars:&[Vec<f32>],phones:&[Vec<f32>],char_labels:&[String],phone_labels:&[String],samples:usize,
+ fit_words:&BTreeMap<String,u64>,prior:Option<&super::source_language_decoder::SourceLanguageModel>)->Result<Value,String>{
  if chars.len()!=phones.len()||chars.len()!=samples.div_ceil(320)||samples==0{return Err("E_JOINT_ACOUSTIC: shared observed clock mismatch".into());}
  let cp=probabilities(chars)?;let pp=probabilities(phones)?;
  let char_obs=observations(chars,char_labels,samples)?;let phone_obs=observations(phones,phone_labels,samples)?;
@@ -84,7 +88,22 @@ pub(super) fn decode(chars:&[Vec<f32>],phones:&[Vec<f32>],char_labels:&[String],
    if !approximate{r.phone_sequences.insert(s.clone());}
   }
  }
- let proposed=candidates.len();let mut ranked=vec![];
+ // The source-learned language prior participates during prefix search,
+ // before acoustic candidate pruning, not merely after the old beam lost
+ // alternatives. The raw dual-head frontier remains intact for comparison.
+ const PRIOR_WEIGHT:f64=0.35;
+ const INSERTION:f64=0.5;
+ let original_proposed=candidates.len();
+ let learned_frontier=if let Some(source)=prior{
+  let logits=chars.iter().map(|r|r.iter().map(|x|*x as f64).collect::<Vec<_>>()).collect::<Vec<_>>();
+  let proposal=source.decode_inventory(char_labels,1024,&logits,samples,PRIOR_WEIGHT,INSERTION)?;
+  for r in proposal["rankedHypotheses"].as_array().into_iter().flatten(){
+   let value=norm(r["hypothesis"].as_str().unwrap_or(""));
+   if !value.is_empty(){candidates.entry(value.to_ascii_uppercase()).or_default().source_prior=true;}
+  }
+  Some(proposal)
+ }else{None};
+ let proposed=candidates.len();let mut ranked=vec![];let mut prior_ranked=vec![];
  for (text,mut origin)in candidates{
   let Some((literal,character_ids))=compatible_case(char_labels,&text)else{continue;};
   let char_mass=sequence_mass(&cp,&character_ids);
@@ -95,16 +114,24 @@ pub(super) fn decode(chars:&[Vec<f32>],phones:&[Vec<f32>],char_labels:&[String],
   // Both losses are observed on the same frame clock. The equal weighting is
   // a declared uncalibrated candidate; no evaluation reference influences it.
   let score=(char_mass+phone_mass)/(2.*chars.len()as f64);
-  ranked.push((score,json!({"hypothesis":literal,"graphemeLogMass":char_mass,"phoneLogMass":phone_mass,
+  let base=json!({"hypothesis":literal,"graphemeLogMass":char_mass,"phoneLogMass":phone_mass,
    "phoneticSequence":phone_sequence,"jointLogMassPerFrame":score,"retainedGraphemeBeamOrigin":origin.grapheme,
-   "retainedPhoneLexicalOrigin":origin.phone,"approximatePhoneLexicalOrigin":origin.phone_approximation})));
+   "retainedPhoneLexicalOrigin":origin.phone,"approximatePhoneLexicalOrigin":origin.phone_approximation});
+  if let Some(source)=prior{if let Some(language)=source.sequence_log_probability(&character_ids){
+   let combined=score+(PRIOR_WEIGHT*language+INSERTION*character_ids.len()as f64)/chars.len()as f64;
+   let mut row=base.clone();row["sourceLanguageLogProbability"]=json!(language);row["sourcePriorJointScore"]=json!(combined);row["sourcePriorBeamOrigin"]=json!(origin.source_prior);prior_ranked.push((combined,row));
+  }}
+  // A new language-guided proposal cannot retroactively enter baseline.
+  if origin.grapheme||origin.phone{ranked.push((score,base));}
  }
  ranked.sort_by(|a,b|b.0.total_cmp(&a.0).then_with(||a.1["hypothesis"].as_str().cmp(&b.1["hypothesis"].as_str())));
  let best=ranked.first().map(|x|&x.1);let margin=ranked.get(1).map(|r|ranked[0].0-r.0);
+ prior_ranked.sort_by(|a,b|b.0.total_cmp(&a.0).then_with(||a.1["hypothesis"].as_str().cmp(&b.1["hypothesis"].as_str())));
+ let prior_result=prior.map(|source|json!({"bestHypothesis":prior_ranked.first().and_then(|r|r.1["hypothesis"].as_str()),"jointlyScorableCandidates":prior_ranked.len(),"sourcePriorWeight":PRIOR_WEIGHT,"tokenInsertionScore":INSERTION,"actualFitLanguageEvidence":source.evidence(),"selectedFromObservedAcousticFrontier":true,"independentQualification":false,"candidateActivated":false,"alternatives":prior_ranked.into_iter().take(24).map(|r|r.1).collect::<Vec<_>>(),"sourcePriorPrefixSearch":learned_frontier.is_some()}));
  Ok(json!({"schema":"asterion.control.native-joint-source-acoustic-candidates/1","bestHypothesis":best.and_then(|v|v["hypothesis"].as_str()),
-  "actualSharedFrames":chars.len(),"actualOriginalSamples":samples,"originalUniqueTextCandidates":proposed,
+  "actualSharedFrames":chars.len(),"actualOriginalSamples":samples,"originalUniqueTextCandidates":original_proposed,"combinedFrontierUniqueTextCandidates":proposed,
   "jointlyScorableCandidates":ranked.len(),"jointMarginPerFrame":margin,"headWeighting":"equal uncalibrated",
   "bestGraphemeOnlyHypothesis":char_obs.first().map(|v|&v.0),"bestPhoneOnlyHypothesis":phone_obs.first().map(|v|&v.0),
   "alternatives":ranked.into_iter().take(32).map(|r|r.1).collect::<Vec<_>>(),"fitWordCount":fit_words.len(),
-  "goldTimingAvailable":false,"recognitionAcquired":false,"activationAuthorized":false,"externalModel":false}))
+  "sourceLearnedLanguagePriorCandidate":prior_result,"goldTimingAvailable":false,"recognitionAcquired":false,"activationAuthorized":false,"externalModel":false}))
 }
