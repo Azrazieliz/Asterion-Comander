@@ -5,6 +5,7 @@
 //! closures only after native re-link and actual prior observation replay.
 use super::*;
 #[path="repository_interaction_invention.rs"] mod repository_interaction_invention;
+#[path="repository_authored_feature_invention.rs"] mod repository_authored_feature_invention;
 use super::super::repository_system_invention::{Example,examples};
 #[derive(Clone)]struct Source{root:String,port:source_port_inventory::Port,prior_files:Vec<Value>,prior_evidence:Value}
 #[derive(Clone)]struct Stub{path:String,module:String,name:String,start:usize,end:usize,indent:String,parameters:Vec<String>,signature:Value}
@@ -20,7 +21,7 @@ fn explicit_name(objective:&str)->Option<String>{
 pub(super) fn requested(q:&Value,objective:&str)->bool{
  if q["snapshot"]["files"].as_array().is_none_or(|a|!a.iter().any(|f|f["path"].as_str().is_some_and(|p|p.ends_with(".py")))){return false;}
  let prose=objective.split('{').next().unwrap_or(objective).to_ascii_lowercase();let first=prose.split_whitespace().next().unwrap_or("");
- matches!(first,"add"|"implement"|"create"|"introduce"|"develop"|"extend"|"build"|"complete")&&examples(objective).is_ok_and(|r|r.len()>=3)
+ matches!(first,"add"|"implement"|"create"|"introduce"|"develop"|"extend"|"build"|"complete")&&(examples(objective).is_ok_and(|r|r.len()>=3)||repository_authored_feature_invention::available(q))
 }
 fn scope_score(name:&str,path:&str,objective:&str)->usize{let want=words(objective.split('{').next().unwrap_or(objective));words(name).intersection(&want).count()*100+words(path).intersection(&want).count()*10}
 fn fit_shape(port:&source_port_inventory::Port,fit:&[Example])->usize{
@@ -122,7 +123,7 @@ fn discover_callers(snapshot:&Value,feature:&str,target:Option<&Stub>,memory:u64
  }out
 }
 pub(super) fn run(q:&Value,objective:&str,obligations:&Value,root:&str,catalog:&[Owned],b:&mut Budget,cancel:&AtomicBool)->Result<Option<Value>,String>{
- if !requested(q,objective){return Ok(None);}let interaction_unresolved=match repository_interaction_invention::run(q,objective,root,catalog,b,cancel)?{Some(candidate) if candidate["candidateSnapshot"].is_object()||candidate["state"]=="native-frozen-repository-feature-failed-original-independent-assessment"=>return Ok(Some(candidate)),other=>other};let fit=examples(objective)?;let snapshot=&q["snapshot"];let original_manifest=source_port_inventory::manifest(snapshot)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
+ if !requested(q,objective){return Ok(None);}if examples(objective)?.len()<3{return repository_authored_feature_invention::run(q,objective,obligations,root,catalog,b,cancel);}let interaction_unresolved=match repository_interaction_invention::run(q,objective,root,catalog,b,cancel)?{Some(candidate) if candidate["candidateSnapshot"].is_object()||candidate["state"]=="native-frozen-repository-feature-failed-original-independent-assessment"=>return Ok(Some(candidate)),other=>other};let fit=examples(objective)?;let snapshot=&q["snapshot"];let original_manifest=source_port_inventory::manifest(snapshot)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
  let mut result=json!({"schema":"asterion.control.original-repository-synthesized-feature/1","originalObjective":objective,"originalObligationContract":obligations,"sourceRoot":root,"state":"native-original-repository-feature-invention-unresolved","actualWholeOriginalObjectiveFulfillmentEstablished":false,"actualHostCompilationEstablished":false,"actualOriginalRepositoryWritten":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});
  result["actualInteractingComponentDiscoveryUnresolved"]=json!(interaction_unresolved);
  let stub=match target_stub(snapshot,objective,&fit,memory){Ok(v)=>v,Err(e)=>{result["actualTargetSourceArchitectureUnresolved"]=json!(e);return Ok(Some(result));}};

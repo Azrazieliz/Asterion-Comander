@@ -12,6 +12,8 @@ fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.is_empty())
 fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: whole workflow revision".into())}else{Ok(())}}
 fn seal(v:&Value)->Value{json!({"body":v,"digest":sha(&v.to_string())})}
 fn cap_pin(b:&Value)->R<String>{asterion_store::operative::digest("control.native-skill.capsule",b).map_err(|e|e.to_string())}
+fn hex(v:&str)->bool{v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit())}
+fn upstream(row:&Value)->R<BTreeSet<String>>{if row["originalIndependentWitnessSha256s"].is_null(){return Ok(BTreeSet::new());}let pins=row["originalIndependentWitnessSha256s"].as_array().filter(|a|a.len()<=96).ok_or("E_SCOPE: original whole-workflow upstream witness extent")?;let mut result=BTreeSet::new();for p in pins{if !result.insert(p.as_str().filter(|p|hex(p)).ok_or("E_INTEGRITY: original workflow upstream pin")?.to_owned()){return Err("E_INTEGRITY: duplicate original workflow upstream pin".into());}}Ok(result)}
 fn compatible(v:&Value,s:&Value)->bool{
     if v.is_null(){return s["nullable"]==true||s["kind"]=="null";}
     match s["kind"].as_str(){
@@ -44,11 +46,11 @@ fn replace(q:&Value,c:&AtomicBool)->R<Value>{
     let baseline=&q["baselineCapsule"];super::native_skill::validate_capsule(baseline)?;
     let mut b=baseline["body"].clone();let rows=q["reviewedReplacements"].as_array().filter(|r|!r.is_empty()&&r.len()<=16)
         .ok_or("E_SCOPE: explicit exact source-derived replacement stages required")?;
-    let mut replacements=Vec::new();let mut seen=BTreeSet::new();
+    let mut replacements=Vec::new();let mut seen=BTreeSet::new();let(mut retained_roots,mut retained_pins,_)=old_support(baseline);let mut replacement_transition_interface=Value::Null;
     for row in rows{
         stop(c)?;
         let id=st(row,"baselineStageId")?;let candidate=&row["candidateCapsule"];
-        super::native_skill::validate_capsule(candidate)?;
+        super::native_skill::validate_capsule(candidate)?;let(roots,pins,_)=old_support(candidate);retained_roots.extend(roots);retained_pins.extend(pins);
         if !seen.insert(id)||row["baselineCapsuleDigest"]!=baseline["digest"]||row["candidateCapsuleDigest"]!=candidate["digest"]{
             return Err("E_SCOPE: exact stage and candidate identities required".into());
         }
@@ -67,12 +69,20 @@ fn replace(q:&Value,c:&AtomicBool)->R<Value>{
         if current["programDigest"]==source["programDigest"]{return Err("E_EVIDENCE: selected replacement does not change original mechanism".into());}
         replacements.push(json!({"stageId":id,"originalProgramDigest":current["programDigest"],"candidateProgramDigest":source["programDigest"],
             "candidateCapsuleDigest":candidate["digest"],"originalSourceRoot":current["sourceRoot"],"revisedSourceRoot":source["sourceRoot"]}));
+        if baseline["body"]["stages"].as_array().is_some_and(|a|a.len()==1)&&candidate["body"]["originalObservedTransitionInterface"].is_object(){replacement_transition_interface=candidate["body"]["originalObservedTransitionInterface"].clone();}
         let mut next=source.clone();next["id"]=json!(id);*current=next;
     }
     let identity=sha(&json!([baseline["digest"],replacements]).to_string());
     b["creationSource"]=json!(format!("source-derived-workflow-revision:{identity}"));
+    // Prior assessment/transition proofs describe the exact prior program,
+    // never the revised candidate. Retain their source pins only to prevent
+    // later qualification leakage, and preserve the one rollback identity.
+    let prior_qualification=b["wholeGraphIndependentAssessmentSource"].clone();
+    if let Some(fields)=b.as_object_mut(){for key in ["wholeGraphIndependentAssessmentSource","preAssessmentCapsuleDigest","originalObservedTransitionInterface","sourceSkillCapsules","retainedOriginalInternalLinkCount"]{fields.remove(key);}}
+    if replacement_transition_interface.is_object(){b["originalObservedTransitionInterface"]=replacement_transition_interface;}
+    b["derivedSkillSources"]=json!(retained_roots);b["originalSourceContentPins"]=json!(retained_pins);
     b["reconfigurationLineage"]=json!({"originalCapsuleDigest":baseline["digest"],"exactStageReplacements":replacements,
-        "publicInterfaceUnchanged":true,"previousQualificationNotCarriedForward":true});
+        "publicInterfaceUnchanged":true,"previousQualificationNotCarriedForward":true,"priorWholeGraphQualificationSourceForExclusionOnly":prior_qualification});
     // Restore exact original DAG shape/links; recompute its capsule seal and
     // invoke the native validator across every actual consumer/producer port.
     let candidate=json!({"body":b,"digest":cap_pin(&b)?});
@@ -80,16 +90,29 @@ fn replace(q:&Value,c:&AtomicBool)->R<Value>{
     Ok(json!({"state":"whole-workflow-replacement-candidate","candidateCapsule":candidate,"exactReplacedStages":replacements,"externalEffectsAuthorized":false}))
 }
 fn old_support(cap:&Value)->(BTreeSet<String>,BTreeSet<String>,BTreeSet<String>){
-    let mut ids=BTreeSet::new();let mut bodies=BTreeSet::new();let mut inputs=BTreeSet::new();
-    for s in cap["body"]["stages"].as_array().into_iter().flatten(){
+    let b=&cap["body"];let mut ids=BTreeSet::new();let mut bodies=BTreeSet::new();let mut inputs=BTreeSet::new();
+    ids.extend(b["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));if let Some(id)=b["creationSource"].as_str(){ids.insert(id.into());}
+    bodies.extend(b["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+    for s in b["stages"].as_array().into_iter().flatten(){
         if let Some(id)=s["sourceRoot"].as_str(){ids.insert(id.into());}
         for source in s["originalEvidenceSources"].as_array().into_iter().flatten(){
             if let Some(id)=source["sourceId"].as_str(){ids.insert(id.into());}
             if let Some(pin)=source["sourceSha256"].as_str(){bodies.insert(pin.into());}
+            bodies.extend(source["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
         }
         for r in s["sourceExamples"].as_array().into_iter().flatten(){inputs.insert(sha(&r["input"].to_string()));}
     }
+    let prior=&b["wholeGraphIndependentAssessmentSource"];if let Some(id)=prior["sourceId"].as_str(){ids.insert(id.into());}if let Some(pin)=prior["sourceSha256"].as_str(){bodies.insert(pin.into());}
+    bodies.extend(prior["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
     (ids,bodies,inputs)
+}
+fn consumed_output(path:&str,link:&Value)->bool{
+ let stage=strip_stage(path);if link["fromStage"]!=stage{return false;}let source=link["fromPath"].as_str().unwrap_or("");let suffix=path.strip_prefix(&format!("/{stage}")).unwrap_or("");
+ source.is_empty()||suffix==source||suffix.strip_prefix(source).is_some_and(|p|p.starts_with('/'))
+}
+fn affected_stages(baseline:&Value,replacements:&Value)->BTreeSet<String>{
+ let mut affected=replacements.as_array().into_iter().flatten().filter_map(|r|r["stageId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ loop{let before=affected.len();for l in baseline["body"]["links"].as_array().into_iter().flatten(){if l["fromStage"].as_str().is_some_and(|s|affected.contains(s)){if let Some(to)=l["toStage"].as_str(){affected.insert(to.into());}}}if before==affected.len(){break;}}affected
 }
 fn tables(v:&Value,p:&str,out:&mut Vec<(String,Vec<Value>)>,d:u8,c:&AtomicBool)->R<()>{
     stop(c)?;if d>10||out.len()>48{return Err("E_RESOURCE: whole workflow original assessment table extent".into());}
@@ -133,18 +156,23 @@ pub(super) fn qualify(q:&Value,c:&AtomicBool)->R<Value>{
     let baseline=&q["baselineCapsule"];let candidate=&replacement["candidateCapsule"];
     let mut input_ports=Vec::new();let mut output_ports=Vec::new();
     ports(&baseline["body"]["externalInputShape"],"",&mut input_ports);ports(&baseline["body"]["outputShape"],"",&mut output_ports);
-    let producers:BTreeSet<_>=baseline["body"]["links"].as_array().into_iter().flatten().filter_map(|l|l["fromStage"].as_str()).collect();
-    output_ports.retain(|(path,_)|!producers.contains(strip_stage(path)));
+    output_ports.retain(|(path,_)|!baseline["body"]["links"].as_array().into_iter().flatten().any(|l|consumed_output(path,l)));
+    let affected=affected_stages(baseline,&replacement["exactReplacedStages"]);
     if input_ports.is_empty()||output_ports.is_empty(){return Err("E_SCOPE: full portable workflow must expose independently assessable input and terminal outcome roles".into());}
     let (mut original_ids,mut original_bodies,mut historical_inputs)=old_support(baseline);
     let (new_ids,new_bodies,new_inputs)=old_support(candidate);
     original_ids.extend(new_ids);original_bodies.extend(new_bodies);historical_inputs.extend(new_inputs);
     let mut choices=Vec::new();let mut evidence=BTreeMap::new();let mut seen=BTreeSet::new();
+    let selected=q["wholeWorkflowAssessmentSourceIds"].as_array().filter(|a|!a.is_empty()&&a.len()<=16).ok_or("E_SCOPE: original whole-workflow assessment source selection")?;
+    let selected_ids=selected.iter().map(|r|r.as_str().ok_or("E_SCOPE: original assessment source identity")).collect::<Result<BTreeSet<_>,_>>()?;
+    if selected_ids.len()!=selected.len(){return Err("E_SCOPE: duplicate original workflow assessment source identity".into());}
     for src in q["sourceObservations"].as_array().into_iter().flatten(){
         let id=st(src,"sourceId")?;let pin=st(src,"sourceSha256")?;let raw=st(src,"sourceJson")?;let scope=st(src,"sourceScopeDigest")?;
-        if !q["wholeWorkflowAssessmentSourceIds"].as_array().into_iter().flatten().any(|r|r==id){continue;}
-        if !seen.insert(id)||original_ids.contains(id)||original_bodies.contains(pin)||scope.len()!=64||sha(raw)!=pin||
-            src["originalSourceSelected"]!=true||src["externalEffectsAuthorized"]!=false||
+        if !selected_ids.contains(id){continue;}
+        let witnesses=upstream(src)?;
+        if !seen.insert(id)||original_ids.contains(id)||original_bodies.contains(pin)||!witnesses.is_disjoint(&original_bodies)||!hex(scope)||sha(raw)!=pin||
+            src["originalSourceSelected"]!=true||src["externalEffectsAuthorized"]!=false||src["originalSourceOperatorOnly"]==true||
+            !q["sourceScopes"].as_array().into_iter().flatten().any(|s|s["sourceId"]==id&&s["scopeDigest"]==scope&&s["ownerSelected"]==true&&s["externalEffectsAuthorized"]==false)||
             src["providerReportedOnly"]==true||src["sourceKind"]=="reviewed-partner-outcome-observation"{
             return Err("E_SCOPE: whole-workflow assessment requires newly selected original source disjoint from baseline and candidate construction/assessment".into());
         }
@@ -160,7 +188,7 @@ pub(super) fn qualify(q:&Value,c:&AtomicBool)->R<Value>{
         for(path,rows)in ts{
             let key=sha(&json!([id,pin,scope,path]).to_string());
             for(score,bindings)in mappings(&rows,&input_ports,&output_ports,c)?{
-                let mut choice=json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"collectionPointer":path,
+                let mut choice=json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":witnesses,"collectionPointer":path,
                     "tableKey":key,"bindings":bindings,"score":score,"rowCount":rows.len(),
                     "coversAllOriginalTerminalOutputPorts":true,"originalOutcomeValuesInvented":false});
                 choice["mappingDigest"]=json!(sha(&choice.to_string()));choices.push(choice);
@@ -169,6 +197,7 @@ pub(super) fn qualify(q:&Value,c:&AtomicBool)->R<Value>{
             evidence.insert(key,rows);
         }
     }
+    if seen!=selected_ids{return Err("E_SCOPE: exact selected original workflow assessment sources unavailable".into());}
     choices.sort_by(|a,b|b["score"].as_u64().cmp(&a["score"].as_u64()));
     let scope=sha(&json!([baseline["digest"],candidate["digest"],choices]).to_string());
     let Some(selection)=q["selectedWholeWorkflowMappingDigest"].as_str()else{
@@ -201,21 +230,39 @@ pub(super) fn qualify(q:&Value,c:&AtomicBool)->R<Value>{
     let at=cur["at"].as_u64().ok_or("E_TYPE: whole workflow assessment case cursor")? as usize;
     if at>cases.len()||cur["receipts"].as_array().is_none_or(|a|a.len()!=at){return Err("E_INTEGRITY: whole workflow assessment cursor position".into());}
     if at==cases.len(){
-        let mut fixes=0usize;let mut regressions=0usize;let mut new_failures=0usize;
-        for r in cur["receipts"].as_array().unwrap(){for w in r["originalOutcomeComparisons"].as_array().unwrap(){
+        let mut fixes=0usize;let mut regressions=0usize;let mut new_failures=0usize;let mut unknown=0usize;let mut blocked_cases=0usize;let mut unaffected_changes=0usize;
+        for r in cur["receipts"].as_array().unwrap(){
+         blocked_cases+=usize::from(r["actualBaselineProgramBlocked"]==true);unaffected_changes+=r["unaffectedCompletedStageChanges"].as_u64().unwrap_or(0)as usize;
+         for w in r["originalOutcomeComparisons"].as_array().unwrap(){
+            if w["baselineMatched"].is_null(){unknown+=1;}
             if w["baselineMatched"]==false&&w["candidateMatched"]==true{fixes+=1;}
             if w["baselineMatched"]==true&&w["candidateMatched"]==false{regressions+=1;}
             if w["candidateMatched"]==false{new_failures+=1;}
-        }}
-        let passed=fixes>0&&regressions==0&&new_failures==0;
+         }
+        }
+        let all=cur["receipts"].as_array().unwrap();
+        let sum=|key:&str|all.iter().try_fold(0u64,|acc,r|acc.checked_add(r[key].as_u64()?));
+        let old_steps=sum("actualBaselineNativeSteps");let new_steps=sum("actualCandidateNativeSteps");let old_work=sum("actualBaselineNativeWork");let new_work=sum("actualCandidateNativeWork");
+        // If both complete graphs produce every independently observed
+        // required result, compare like-for-like actual native execution,
+        // never wrapper overhead or inferred speed. Require substantial
+        // reduction in both measured steps and primitive work.
+        let efficiency=blocked_cases==0&&fixes==0&&all.iter().all(|r|r["originalOutcomeComparisons"].as_array().is_some_and(|a|a.iter().all(|w|w["baselineMatched"]==true&&w["candidateMatched"]==true)))&&
+            new_steps.zip(old_steps).is_some_and(|(new,old)|old>0&&new.saturating_mul(5)<old.saturating_mul(4))&&new_work.zip(old_work).is_some_and(|(new,old)|old>0&&new.saturating_mul(5)<old.saturating_mul(4));
+        let passed=(fixes>0||efficiency)&&regressions==0&&new_failures==0&&unknown==0&&unaffected_changes==0;
+        let qualified=if passed{super::native_skill::with_whole_graph_assessment(candidate,&json!({"sourceId":mapping["sourceId"],"sourceSha256":mapping["sourceSha256"],"sourceScopeDigest":mapping["sourceScopeDigest"],"originalIndependentWitnessSha256s":mapping["originalIndependentWitnessSha256s"],"supportKind":"independent-assessment"}))?}else{candidate.clone()};
         return Ok(json!({"state":if passed{"whole-workflow-differential-improvement-qualified"}else{"whole-workflow-revision-not-qualified"},
-            "baselineCapsule":baseline,"candidateCapsule":candidate,"exactStageReplacements":replacement["exactReplacedStages"],
+            "baselineCapsule":baseline,"candidateCapsule":qualified,"actualEvaluatedCandidateCapsuleDigest":candidate["digest"],"exactStageReplacements":replacement["exactReplacedStages"],
             "originalOutcomeAssessment":mapping,"actualFullGraphDifferentialReceipts":cur["receipts"],
-            "originalOutcomeFailuresCorrected":fixes,"originallyCorrectBehaviorRegressions":regressions,"remainingCandidateFailures":new_failures,
-            "actualWholeWorkflowImprovementEstablished":passed,"allTerminalOriginalOutcomeRolesAssessed":true,
+            "originalOutcomeFailuresCorrected":fixes,"originallyCorrectBehaviorRegressions":regressions,"remainingCandidateFailures":new_failures,"unresolvedBaselineOutcomeComparisons":unknown,
+            "actualBaselineProgramBlockedCases":blocked_cases,"unaffectedCompletedStageChanges":unaffected_changes,"actualAffectedStageIdentities":affected,
+            "actualWholeWorkflowImprovementEstablished":passed,"actualMeasuredWholeWorkflowEfficiencyImprovementEstablished":efficiency&&passed,
+            "actualSameOriginalCasesNativeWorkComparison":{"baselineNativeSteps":old_steps,"candidateNativeSteps":new_steps,"baselineNativePrimitiveWork":old_work,"candidateNativePrimitiveWork":new_work,"exactIdenticalAssessmentScope":true},
+            "recommendedRetention":if passed{"replace-exact-baseline-after-owner-review"}else{"retain-existing-baseline"},"allTerminalOriginalOutcomeRolesAssessed":true,"allExposedUnconsumedOriginalOutputRolesAssessed":true,"internalConsumedOutputsIndependentlyQualified":false,
             "rollbackBaselineCapsuleDigest":baseline["digest"],"requiresSeparateHostSourceRevalidationAndActivation":true,
             "activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}));
     }
+
     let row=&cases[at];let phase=st(&cur,"phase")?.to_owned();
     let cap=if phase=="baseline"{baseline}else if phase=="candidate"{candidate}else{return Err("E_INTEGRITY: unknown whole workflow evaluation phase".into());};
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
@@ -226,23 +273,54 @@ pub(super) fn qualify(q:&Value,c:&AtomicBool)->R<Value>{
         "requestId":format!("whole-{phase}-{at}"),"grant":grant}),c)?;cur["child"]=start["checkpoint"].clone();}
     let actual=super::native_skill::resume(&json!({"checkpoint":cur["child"],"grant":grant}),c)?;
     if actual["state"]=="suspended"{cur["child"]=actual["checkpoint"].clone();}
+    else if phase=="baseline"&&actual["state"]=="blocked"&&actual["blocker"]["kind"]=="program"{
+        let blocked=st(&actual,"stageId")?;
+        let prefix=actual["completedStageReceipts"].as_array().ok_or("E_EVIDENCE: actual blocked baseline completed prefix")?;
+        let stages=baseline["body"]["stages"].as_array().ok_or("E_INTEGRITY: baseline stage identities")?;
+        if actual["skillDigest"]!=baseline["digest"]||actual["requestId"]!=format!("whole-baseline-{at}")||actual["executionEstablished"]!=false||actual["externalEffectsAuthorized"]!=false||
+            !affected.contains(blocked)||stages.get(prefix.len()).is_none_or(|s|s["id"]!=blocked)||prefix.iter().enumerate().any(|(i,r)|r["stageId"]!=stages[i]["id"]||r["programDigest"]!=stages[i]["programDigest"]||r["outputDigest"].as_str().is_none_or(|p|!hex(p))){
+            return Ok(json!({"state":"whole-workflow-independent-execution-blocked","actualExecution":actual,"actualBlockerWithinSelectedRepairDependencyClosure":false,"activationAuthorized":false,"externalEffectsAuthorized":false}));
+        }
+        // A genuine baseline program fault is observed behavior. Execute
+        // the frozen revised graph on exactly the same fresh original input.
+        cur["child"]=Value::Null;cur["baseline"]=actual;cur["phase"]=json!("candidate");
+    }
     else if actual["state"]=="completed"{
         cur["child"]=Value::Null;
         if phase=="baseline"{cur["baseline"]=actual;cur["phase"]=json!("candidate");}
         else{
-            let old=&cur["baseline"];if old["skillDigest"]!=baseline["digest"]||actual["skillDigest"]!=candidate["digest"]{
+            let old=&cur["baseline"];if old["skillDigest"]!=baseline["digest"]||actual["skillDigest"]!=candidate["digest"]||old["requestId"]!=format!("whole-baseline-{at}")||actual["requestId"]!=format!("whole-candidate-{at}")||actual["executionEstablished"]!=true||actual["externalEffectsAuthorized"]!=false{
                 return Err("E_INTEGRITY: actual old/new graph execution identity changed".into());
+            }
+            let blocked=old["state"]=="blocked";if !blocked&&(old["state"]!="completed"||old["externalInputDigest"]!=actual["externalInputDigest"]){return Err("E_INTEGRITY: baseline comparison lacks actual completion or identical original inputs".into());}
+            let old_receipts=if blocked{&old["completedStageReceipts"]}else{&old["stageReceipts"]};
+            let old_receipts=old_receipts.as_array().ok_or("E_EVIDENCE: actual baseline execution receipts")?;
+            let new_receipts=actual["stageReceipts"].as_array().ok_or("E_EVIDENCE: actual revised graph stage receipts")?;
+            let mut prefix_comparisons=Vec::new();let mut unaffected_changes=0usize;
+            for previous in old_receipts{
+                let stage=st(previous,"stageId")?;let current=new_receipts.iter().find(|r|r["stageId"]==stage).ok_or("E_EVIDENCE: revised original completed stage absent")?;
+                let same=previous["outputDigest"]==current["outputDigest"];let unchanged_required=!affected.contains(stage);
+                if unchanged_required&&(!same||previous["programDigest"]!=current["programDigest"]||previous["inputDigest"]!=current["inputDigest"]){unaffected_changes+=1;}
+                prefix_comparisons.push(json!({"stageId":stage,"baselineOutputDigest":previous["outputDigest"],"candidateOutputDigest":current["outputDigest"],"exactCompletedOutputPreserved":same,"stageOutsideSelectedRepairDependencyClosure":unchanged_required}));
             }
             let mut rows=Vec::new();
             for(ptr,want)in row["expected"].as_object().unwrap(){
-                let a=old["results"].pointer(ptr).ok_or("E_EVIDENCE: original full graph terminal result absent")?;
                 let b=actual["results"].pointer(ptr).ok_or("E_EVIDENCE: revised full graph terminal result absent")?;
-                rows.push(json!({"originalWorkflowPort":ptr,"originalExpectedValueSha256":sha(&want.to_string()),
-                    "actualBaselineValueSha256":sha(&a.to_string()),"actualCandidateValueSha256":sha(&b.to_string()),
-                    "baselineMatched":a==want,"candidateMatched":b==want}));
+                let (baseline_matched,baseline_value,baseline_basis)=if !blocked{
+                    let a=old["results"].pointer(ptr).ok_or("E_EVIDENCE: original full graph terminal result absent")?;(json!(a==want),json!(sha(&a.to_string())),"actual-baseline-original-output")
+                }else{let stage=strip_stage(ptr);if let Some(previous)=old_receipts.iter().find(|r|r["stageId"]==stage){
+                    let current=new_receipts.iter().find(|r|r["stageId"]==stage).ok_or("E_EVIDENCE: revised original terminal stage receipt absent")?;
+                    if previous["outputDigest"]==current["outputDigest"]{(json!(b==want),json!(sha(&b.to_string())),"actual-completed-baseline-output-content-identical")}
+                    else{(Value::Null,Value::Null,"baseline-completed-output-changed-but-leaf-value-unavailable")}
+                }else{(json!(false),Value::Null,"actual-baseline-program-fault-prevented-output")}};
+                rows.push(json!({"originalWorkflowPort":ptr,"originalExpectedValueSha256":sha(&want.to_string()),"actualBaselineValueSha256":baseline_value,"actualCandidateValueSha256":sha(&b.to_string()),
+                    "baselineMatched":baseline_matched,"baselineOutcomeBasis":baseline_basis,"candidateMatched":b==want}));
             }
-            let receipt=json!({"originalInputSha256":row["inputPin"],"originalOutcomeComparisons":rows,
-                "baselineActualStageReceipts":old["stageReceipts"],"candidateActualStageReceipts":actual["stageReceipts"]});
+            let work=|receipts:&[Value]|receipts.iter().try_fold(0u64,|acc,r|acc.checked_add(r["actualNativeExecutionReceipt"]["totalNativeWork"].as_u64()?));
+            let receipt=json!({"originalInputSha256":row["inputPin"],"originalOutcomeComparisons":rows,"actualBaselineNativeSteps":if blocked{Value::Null}else{old["totalSteps"].clone()},"actualCandidateNativeSteps":actual["totalSteps"],
+                "actualBaselineNativeWork":if blocked{None}else{work(old_receipts)},"actualCandidateNativeWork":work(new_receipts),"actualBaselineProgramBlocked":blocked,"actualBaselineProgramBlocker":if blocked{old["blocker"].clone()}else{Value::Null},
+                "actualBaselineBlockedStage":if blocked{old["stageId"].clone()}else{Value::Null},"baselineActualStageReceipts":old_receipts,"candidateActualStageReceipts":new_receipts,
+                "actualCompletedStageOutputComparisons":prefix_comparisons,"unaffectedCompletedStageChanges":unaffected_changes,"baselineExecutedCapsuleDigest":old["skillDigest"],"candidateExecutedCapsuleDigest":actual["skillDigest"]});
             cur["receipts"].as_array_mut().unwrap().push(receipt);cur["at"]=json!(at+1);cur["phase"]=json!("baseline");cur["baseline"]=Value::Null;
         }
     }else{return Ok(json!({"state":"whole-workflow-independent-execution-blocked","actualExecution":actual,"activationAuthorized":false,"externalEffectsAuthorized":false}));}

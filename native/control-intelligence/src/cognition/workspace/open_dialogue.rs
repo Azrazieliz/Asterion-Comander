@@ -79,6 +79,18 @@ impl LexicalRecovery{
   Ok(evidence)
  }
 }
+/// A lexical multiword predicate is admitted only when the complete phrase
+/// has an original transitive role witness. The head's morphological
+/// candidates alone never establish the meaning of its particle combination.
+fn particle_verb_candidates(lex:&mut LexicalRecovery,model:&control_language_structure::StructureModel,head:&str,particles:&[String],memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ if particles.is_empty()||particles.len()>2{return Ok(vec![]);}let key=format!("{head}\u{1f}{}",particles.join(" "));if let Some(row)=lex.memo.get(&key){lex.reused_searches+=1;return Ok(row.clone());}
+ let mut terms=BTreeMap::from([(head.to_lowercase(),json!({"basis":"original head surface"}))]);
+ if let Some(space)=&model.semantic{for lemma in space.lemmas(head){terms.insert(lemma,json!({"basis":"original source-attested inflection","semanticRevision":space.revision}));}if control_language_structure::morphology::required_bytes(space)<=memory{let morph=control_language_structure::morphology::owned(space,cancel)?;for (lemma,forms,count) in morph.infer_with_membership(head,|_|true,cancel)?{terms.entry(lemma).or_insert(json!({"basis":"learned head morphology checked against complete lexical phrase","distinctOriginalLemmas":forms,"originalObservations":count,"semanticRevision":space.revision}));}}}
+ let mut rows=vec![];for (lemma,head_evidence) in terms{if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: complete multiword lexical predicate".into());}if !lemma.chars().all(char::is_alphabetic){continue;}let phrase=format!("{lemma} {}",particles.join(" "));let ids=match lex.bank.original_candidates(&phrase,"v",cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};let mut frames=vec![];for id in ids.keys(){if let Some(w)=lex.bank.original_verb_role_witness(&phrase,id,2,cancel)?{frames.push(w);}}
+  if !frames.is_empty(){rows.push(json!({"lemma":phrase,"sourceAttestedVerb":true,"morphology":head_evidence,"originalSenseIds":frames.iter().filter_map(|r|r["lexicalSense"]["synset"].as_str()).collect::<Vec<_>>(),"originalCompleteMultiwordPredicateRoleWitnesses":frames,"completeLexicalPhraseNotComponentEntailment":true}));}
+ }
+ lex.source_searches+=1;let bytes=(key.len()as u64).saturating_add(crate::cognition::workspace::serialized_extent(&rows)?.saturating_mul(4)).saturating_add(256);if lex.memo_bytes.saturating_add(bytes)<=lex.memo_budget{lex.memo_bytes+=bytes;lex.memo.insert(key,rows.clone());}Ok(rows)
+}
 /// Relative and interrogative pronouns share lexical forms. Their role in
 /// a complete independent interrogative clause, rather than a single POS
 /// prediction, determines whether they denote the requested answer.
@@ -99,11 +111,12 @@ fn derive_scoped_mode(s:&Interaction,model:&control_language_structure::Structur
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
  let Some(verb)=nodes.iter().find(|n|n["id"].as_u64()==Some(root)&&n["partOfSpeech"]=="VERB"&&n["head"]==0)else{return Ok(vec![]);};
  let tag=verb["tag"].as_str().unwrap_or("");if tag.contains("Mood=Imp")||tag.contains("VerbForm=Ger")||tag.contains("VerbForm=Part"){return Ok(vec![]);}
- let mut subj=None;let mut obj=None;let mut negative=false;let mut correction=false;let mut additive=vec![];let mut current_time_scope=vec![];let mut covered=BTreeSet::from([root]);
+ let mut subj=None;let mut obj=None;let mut particles=Vec::<(u64,String,Value)>::new();let mut negative=false;let mut correction=false;let mut additive=vec![];let mut current_time_scope=vec![];let mut covered=BTreeSet::from([root]);
  for child in nodes.iter().filter(|n|n["head"].as_u64()==Some(root)){
   let Some(id)=child["id"].as_u64()else{return Ok(vec![]);};let relation=child["relation"].as_str().unwrap_or("");let word=child["surface"].as_str().unwrap_or("").to_lowercase();
   match relation{
    "nsubj" if subj.is_none()=>subj=Some(id),"obj" if obj.is_none()=>obj=Some(id),
+   "compound:prt" if particles.len()<2&&matches!(child["partOfSpeech"].as_str(),Some("PART"|"ADP"|"ADV"))&&word.chars().all(char::is_alphabetic)&&!nodes.iter().any(|n|n["head"]==id)=>{let position=child["byteSpan"][0].as_u64().unwrap_or(0);if position<=verb["byteSpan"][0].as_u64().unwrap_or(u64::MAX){return Ok(vec![]);}covered.insert(id);particles.push((position,word,child.clone()));},
    "punct"=>{covered.insert(id);},
    "aux" if matches!(word.as_str(),"do"|"does"|"did")=>{covered.insert(id);},
    "advmod"|"neg" if matches!(word.as_str(),"not"|"n't")&&!negative=>{negative=true;covered.insert(id);},
@@ -143,13 +156,13 @@ fn derive_scoped_mode(s:&Interaction,model:&control_language_structure::Structur
  let gap=if left_gap.is_null(){right_gap}else{left_gap};
  if a_term==b_term&&a_term.is_object(){return Ok(vec![]);}
  let surface=verb["surface"].as_str().ok_or("E_LANGUAGE: original predicate surface")?;
- let mut lexical=lex.verbs(model,surface,memory,cancel)?;let acquired=dialogue::owner_verb_candidates(s,model,surface,memory,cancel)?;lexical.extend(acquired);
- if lexical.is_empty()&&!ask&&!correction{if let Some(row)=dialogue::opaque_verb_candidate(s,model,surface,verb,2,memory,cancel)?{lexical.push(row);}}
+ particles.sort_by_key(|r|r.0);let mut lexical=if particles.is_empty(){let mut rows=lex.verbs(model,surface,memory,cancel)?;rows.extend(dialogue::owner_verb_candidates(s,model,surface,memory,cancel)?);rows}else{particle_verb_candidates(lex,model,surface,&particles.iter().map(|r|r.1.clone()).collect::<Vec<_>>(),memory,cancel)?};
+ if particles.is_empty()&&lexical.is_empty()&&!ask&&!correction{if let Some(row)=dialogue::opaque_verb_candidate(s,model,surface,verb,2,memory,cancel)?{lexical.push(row);}}
  let mut out=vec![];
  for evidence in lexical{let predicate=evidence["lemma"].as_str().unwrap_or("");
   let atom=Atom{predicate:predicate.into(),arguments:vec![a_term.clone(),b_term.clone()],negative};if atom.validate(!ask).is_err(){continue;}
   let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"sourceRoleParticipants":[participant_witness(nodes,left,&ap,&a_term,"subject"),participant_witness(nodes,right,&bp,&b_term,"object")]});if typed_mode{meaning["sourceTypedAnswerConstraint"]=left_type.clone().or_else(||right_type.clone()).unwrap_or(Value::Null);}
-  if evidence["ownerLexicalSource"].is_object(){meaning["sourceOwnerLexicalEvidence"]=evidence["ownerLexicalSource"].clone();}
+  if evidence["ownerLexicalSource"].is_object(){meaning["sourceOwnerLexicalEvidence"]=evidence["ownerLexicalSource"].clone();}if !particles.is_empty(){meaning["sourceMultiwordPredicateWitness"]=json!({"originalHeadByteSpan":verb["byteSpan"],"originalParticleTokens":particles.iter().map(|r|&r.2).collect::<Vec<_>>(),"actualCompletePhraseRoleWitnesses":evidence["originalCompleteMultiwordPredicateRoleWitnesses"],"componentMeaningsNotSubstituted":true});}
   if !current_time_scope.is_empty(){meaning["sourceCurrentTemporalScope"]=json!({"actualOriginalMarkers":current_time_scope,"currentRetainedContextOnly":true,"exactTimeIfSupplied":s.time});}
   if !additive.is_empty(){meaning["sourceAdditiveScope"]=json!({"actualSourceMarkers":additive,"assertedPropositionPreserved":true,"otherAlternativesNotInferred":true});}
   if correction{

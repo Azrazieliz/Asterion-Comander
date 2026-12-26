@@ -1,0 +1,32 @@
+// Resolve editorial changes against immutable original source spans. A revision
+// is a constraint on the edition, not permission to rewrite its evidence.
+const CVPublicationRevision=(()=>{
+ const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').trim(),quote=/[“"]([^”"]+)[”"]/gu;
+ function derive(model,request,prior={}){const text=String(request||'').trim(),contracts=[],unresolved=[],next={...prior,priority:{...prior.priority},breakBefore:{...prior.breakBefore},groupConstraints:[...(prior.groupConstraints||[])]};
+  const bind=(s,section=false)=>{const n=norm(s.replace(/^(?:the )?(?:section|heading|paragraph|block)\s+/i,'').replace(/[“”"]/g,''));const candidates=model.rows.filter(r=>norm(r.display)===n||norm(r.sourceText)===n||r.kind==='labeled-fact'&&norm(r.display.split(':')[0])===n);if(candidates.length!==1)return{candidates:candidates.map(r=>r.id)};const r=candidates[0],rows=section&&r.kind==='heading'?model.rows.filter(x=>x.id===r.id||x.section===r.id):[r];return{rows,witness:rows.map(x=>({sourceId:x.id,sourceSpan:x.sourceSpan,exactOriginalText:x.sourceText}))};};
+  const add=(kind,span,rows,extra={})=>contracts.push({kind,originalRevisionSpan:span,exactRevisionText:text.slice(...span),sourceWitness:rows.flatMap(r=>r.witness||[]),...extra});
+  for(const m of text.matchAll(/[^;\n]+/g)){const raw=m[0],s=raw.trim(),start=m.index+raw.indexOf(s),span=[start,start+s.length],targets=[...s.matchAll(quote)].map(v=>v[1]);const reject=reason=>unresolved.push({exactRevisionText:s,originalRevisionSpan:span,reason});if(!s)continue;
+   if(/\b(?:unless|except|if|not|never|avoid|without)\b/i.test(s.replace(quote,''))&&!/^without changing (?:the )?(?:original (?:copy|content)|source(?: text)?)\.?$/i.test(s)){reject('conditional or negative revision not resolved');continue;}
+   if(/^without changing|^preserve (?:the )?(?:original (?:copy|content)|source(?: text)?)(?:\.|$)/i.test(s)){add('preserve-source',span,[]);continue;}
+   const column=s.match(/^(?:use|switch to|make it)\s+(?:a\s+)?(one|single|two|double)[ -]column(?: layout)?\.?$/i);if(column){next.columns=/one|single/i.test(column[1])?1:2;add('columns',span,[],{columns:next.columns});continue;}
+   const density=s.match(/^(?:use|make it|switch to)\s+(?:a\s+)?(compact|spacious|balanced)(?: layout)?\.?$/i);if(density){next.variant=density[1].toLowerCase();add('density',span,[],{variant:next.variant});continue;}
+   if(!targets.length){reject('identify a unique exact original block or heading in quotation marks');continue;}
+   const group=/^(?:keep|place|put)\b.*\b(?:together|on (?:the )?same page)\.?$/i.test(s),section=/\bsection\s+[“"]/i.test(s),bindings=targets.map(t=>bind(t,section));if(bindings.some(b=>!b.rows)){reject('ambiguous or absent original source identity');continue;}const ids=[...new Set(bindings.flatMap(b=>b.rows.map(r=>r.id)))];
+   if(group&&ids.length>=2){next.groupConstraints.push(ids);add('same-page',span,bindings,{sourceIds:ids});continue;}
+   if(/^(?:start|begin|move)\b.*\b(?:new|separate|own) page\.?$/i.test(s)&&targets.length===1){const id=bindings[0].rows[0].id;next.breakBefore[id]=true;add('page-start',span,bindings,{sourceIds:[id]});continue;}
+   const prominence=/^(?:emphasize|highlight|prioritize|make)\b/i.test(s)&&(/^(?:emphasize|highlight|prioritize)\b/i.test(s)||/\b(?:more prominent|primary emphasis)\.?$/i.test(s)),support=/^(?:de-emphasize|deemphasize|reduce emphasis on)\b/i.test(s);
+   if(prominence||support){for(const id of ids)next.priority[id]=prominence?.95:.2;add(prominence?'emphasis':'support',span,bindings,{sourceIds:ids});continue;}
+   reject('no supported editorial constraint established');
+  }
+  return{schema:'asterion.control.source-editorial-revision/1',originalRevision:text,contracts,unresolved,next,originalSourceCopyUnchanged:true};
+ }
+ function observe(contract,prior,candidate){const rows=report=>new Map((report.actualEditorialGeometry||[]).map(r=>[r.sourceId,r])),a=rows(prior),b=rows(candidate),coverage=candidate.sourceCoverage||[],oldCoverage=prior.sourceCoverage||[],paint=candidate.independentActualPaintedEvidence,oldPaint=prior.independentActualPaintedEvidence;
+  const copyRetained=oldCoverage.every(x=>coverage.some(y=>y.sourceId===x.sourceId&&y.originalText===x.originalText&&y.actualRenderedCopyRetained===true));const results=contract.contracts.map(c=>{let established=false,actual=null;const v=(c.sourceIds||[]).map(id=>b.get(id));if(c.kind==='preserve-source')established=copyRetained;
+   else if(c.kind==='columns'){actual=candidate.selectedColumnCount;established=actual===c.columns;}
+   else if(c.kind==='density'){actual=candidate.selectedVariant;established=actual===c.variant;}
+   else if(v.every(Boolean)){if(c.kind==='same-page'){actual=v.map(x=>x.pages);established=v.every(x=>x.pages.length===1&&x.pages[0]===v[0].pages[0]);}else if(c.kind==='page-start'){actual=v[0];established=actual.startsPage===true;}else if(c.kind==='emphasis'||c.kind==='support'){actual=v.map(x=>({sourceId:x.sourceId,relativeSize:x.relativeSize,weight:x.weight,priorRelativeSize:a.get(x.sourceId)?.relativeSize}));established=v.every(x=>c.kind==='emphasis'?x.relativeSize>=1.09&&x.weight>=650&&(x.relativeSize>=(a.get(x.sourceId)?.relativeSize||0)):x.relativeSize<=1.02&&x.weight<=450);}}
+   return{...c,actualMeasuredEvidence:actual,actualConstraintEstablished:established};});
+  const paintRows=p=>{const out=new Map();for(const page of p?.actualIndependentRasterPageEvidence||[])for(const v of page.actualSourceBlockPaintEvidence||[]){const item=out.get(v.sourceId)||{lines:0,missing:0};item.lines+=v.actualMeasuredLines;item.missing+=v.missingPaintLines;out.set(v.sourceId,item);}return out;},oldBlocks=paintRows(oldPaint),newBlocks=paintRows(paint),rasterScope=oldBlocks.size>0,paintOK=!rasterScope||[...oldBlocks].every(([id,o])=>{const n=newBlocks.get(id);return n&&n.lines>0&&n.missing/Math.max(1,n.lines)<=o.missing/Math.max(1,o.lines);});
+  return{schema:'asterion.control.actual-editorial-revision-review/1',actualExactSourceCopyRetained:copyRetained,actualRequestedConstraints:results,actualMeasuredRasterNonregression:paintOK,actualPriorRasterScopeAvailable:rasterScope,accepted:contract.unresolved.length===0&&results.length>0&&results.every(r=>r.actualConstraintEstablished)&&copyRetained&&paintOK&&candidate.passMeasuredConstraints,actualProfessionalQualityEstablished:false};}
+ return{derive,observe};
+})();

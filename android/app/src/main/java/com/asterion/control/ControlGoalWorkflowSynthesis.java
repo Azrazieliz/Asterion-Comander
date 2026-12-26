@@ -224,7 +224,7 @@ final class ControlGoalWorkflowSynthesis {
         Selected sources=select(app,ts,store,project,conversation,selectedSources,call,true);
         JSONObject q=new JSONObject().put("operation","cognition.integration.self_evolution.qualify_workflow")
             .put("baselineCapsule",baseline).put("reviewedReplacements",replacements)
-            .put("sourceObservations",sources.observations).put("wholeWorkflowAssessmentSourceIds",assessmentSourceIds)
+            .put("sourceObservations",sources.observations).put("sourceScopes",sources.scopes).put("wholeWorkflowAssessmentSourceIds",assessmentSourceIds)
             .put("grant",new JSONObject().put("memoryBytes",192L<<20).put("steps",12000L).put("work",12000L));
         if(scopeDigest!=null&&!scopeDigest.isBlank()){
             if(mappingDigest==null||!scopeDigest.matches("[0-9a-f]{64}")||!mappingDigest.matches("[0-9a-f]{64}"))
