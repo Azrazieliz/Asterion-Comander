@@ -1,0 +1,35 @@
+{
+  "schema": "asterion.control.source-publication-relational-atlas-plan-assessment/1",
+  "actualSourceCompilerExecuted": true,
+  "syntheticTextWrapMeasurementsOnly": true,
+  "browserRenderEstablished": false,
+  "cases": [
+    {
+      "domain": "Ecology",
+      "originalParticipantCount": 12,
+      "sourcePredicateCount": 24,
+      "sourceGroupCount": 3,
+      "actualPlannedPages": 10,
+      "allSourceSpansRetained": true,
+      "allOriginalPredicatesAndParticipantsPlanned": true
+    },
+    {
+      "domain": "Distribution",
+      "originalParticipantCount": 20,
+      "sourcePredicateCount": 40,
+      "sourceGroupCount": 5,
+      "actualPlannedPages": 17,
+      "allSourceSpansRetained": true,
+      "allOriginalPredicatesAndParticipantsPlanned": true
+    },
+    {
+      "domain": "Archive",
+      "originalParticipantCount": 28,
+      "sourcePredicateCount": 56,
+      "sourceGroupCount": 7,
+      "actualPlannedPages": 23,
+      "allSourceSpansRetained": true,
+      "allOriginalPredicatesAndParticipantsPlanned": true
+    }
+  ]
+}

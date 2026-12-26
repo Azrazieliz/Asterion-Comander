@@ -3,6 +3,7 @@
 //! answer. Profiles retain exact source/skill/receipt identities and only
 //! typed goal/dataflow roles, never inputs or outputs.
 use super::*;
+mod concept_revision;
 type R<T>=Result<T,String>;
 const KEY:&str="sourceGoalExecutionProfiles";
 const PRINCIPLES:&str="sourceRelationalPrincipleProfiles";
@@ -195,7 +196,7 @@ pub(super) fn record_principle_outcomes(s:&mut Interaction,priors:&Value,current
     // count twice, even if the derived observation uses a new presentation.
     if history.iter().any(|r|r["body"]["ruleDigest"]==*rule&&r["body"]["currentIndependentWitnessPins"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|witnesses.contains(p))){continue;}
     let mut dependencies=original["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();let Some(id)=row["sourceId"].as_str()else{continue;};dependencies.insert(id.into());
-    let body=json!({"schema":"asterion.control.actual-current-principle-credibility-witness/1","ruleDigest":rule,"portablePrincipleCapsuleDigest":original["portablePrincipleCapsule"]["digest"],"sourceDependencies":dependencies,"currentSourceId":id,"currentSourceSha256":pin,"currentSourceScopeDigest":row["sourceScopeDigest"],"currentIndependentWitnessPins":witnesses,"currentObservationAssessmentDigest":sha(&evidence.to_string()),"state":status,"historicalValuesRetained":false,"externalEffectsAuthorized":false});let sealed=json!({"body":body,"digest":sha(&body.to_string())});added.push(sealed["digest"].clone());history.push(sealed);
+    let body=json!({"schema":"asterion.control.actual-current-principle-credibility-witness/1","ruleDigest":rule,"portablePrincipleCapsuleDigest":original["portablePrincipleCapsule"]["digest"],"sourceDependencies":dependencies,"currentSourceId":id,"currentSourceSha256":pin,"currentSourceScopeDigest":row["sourceScopeDigest"],"currentIndependentWitnessPins":witnesses,"currentObservationAssessmentDigest":sha(&evidence.to_string()),"valueFreeContextDescriptors":concept_revision::descriptors(row,evidence),"state":status,"historicalValuesRetained":false,"externalEffectsAuthorized":false});let sealed=json!({"body":body,"digest":sha(&body.to_string())});added.push(sealed["digest"].clone());history.push(sealed);
    }
   }
  }
@@ -203,10 +204,10 @@ pub(super) fn record_principle_outcomes(s:&mut Interaction,priors:&Value,current
  Ok(json!(added))
 }
 fn credibility(s:&Interaction,cap:&Value)->Value{
- let mut out=Vec::new();for rule in cap["body"]["rules"].as_array().into_iter().flatten(){let mut supported=0usize;let mut contradicted=0usize;
+ let mut out=Vec::new();for rule in cap["body"]["rules"].as_array().into_iter().flatten(){let mut supported=0usize;let mut contradicted=0usize;let mut witnesses=Vec::new();
   for row in s.discourse[CREDIBILITY].as_array().into_iter().flatten(){let b=&row["body"];if b["schema"]!="asterion.control.actual-current-principle-credibility-witness/1"||row["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["ruleDigest"]!=rule["digest"]||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
-   if b["state"]=="supported-on-current-observations"{supported+=1;}else if b["state"]=="contradicted-on-current-observations"{contradicted+=1;}}
-  out.push(json!({"ruleDigest":rule["digest"],"additionalIndependentSupportingSources":supported,"additionalIndependentContradictingSources":contradicted,"state":if contradicted>0{"contested-requires-revision-or-narrower-scope"}else if supported>0{"additional-source-support-observed"}else{"original-study-only"},"universalGeneralizationEstablished":false}));}
+   if b["state"]=="supported-on-current-observations"{supported+=1;witnesses.push(b);}else if b["state"]=="contradicted-on-current-observations"{contradicted+=1;witnesses.push(b);}}
+  out.push(json!({"ruleDigest":rule["digest"],"additionalIndependentSupportingSources":supported,"additionalIndependentContradictingSources":contradicted,"candidateConceptScopeRevision":if contradicted>0{concept_revision::propose(&witnesses)}else{Value::Null},"state":if contradicted>0{"contested-requires-revision-or-narrower-scope"}else if supported>0{"additional-source-support-observed"}else{"original-study-only"},"universalGeneralizationEstablished":false}));}
  json!(out)
 }
 /// A retained profile proposes new checks against current original evidence.

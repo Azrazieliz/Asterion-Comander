@@ -71,8 +71,9 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
  let profiles=goal_learning_profile::priors(s,objective,&observations,&skills);
  let principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,c)?;
  let principle_credibility=goal_learning_profile::record_principle_outcomes(s,&principle_checks,&observations)?;
+ let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&skills);
  let mut q=json!({"objective":objective,"skills":skills,"catalog":s.integration_catalog,"sourceObservations":observations,"sourceScopes":scopes,
-    "originalExplanatoryDocuments":documents,"grant":grant,"externalEffectsAuthorized":false});
+    "originalExplanatoryDocuments":documents,"grant":grant,"externalEffectsAuthorized":false,"priorStrategyPlanningChecks":strategy_checks});
  let discovery=match analysis{
   Some(a)=>goal_workflow_adapter::discover_from_understood_objective(&q,a,&profiles,c)?,
   None=>goal_workflow_adapter::discover_with_source_profiles(&q,c,false,&profiles)?
@@ -96,7 +97,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
    s.meaning=json!({"act":"source-grounded-native-goal","composition":"ordinary-original-source-pure-goal/1","utteranceSource":s.source,"operandSources":operands});
    let profile=goal_learning_profile::candidate(s,goal,objective,root,&observations)?;
    s.answers=json!({"status":"source-grounded-native-goal-running","selectedGoal":selected,"projectCompetenceBinding":binding,"actualGoalDraftDigest":goal["digest"],
-     "actualOriginalObjective":objective,"valueFreeGoalProfileCandidate":profile,"sourcePrinciplePlanningChecks":principle_checks,"retainedPrincipleCredibility":principle_credibility,"externalEffectsAuthorized":false});
+     "actualOriginalObjective":objective,"valueFreeGoalProfileCandidate":profile,"sourcePrinciplePlanningChecks":principle_checks,"retainedPrincipleCredibility":principle_credibility,"sourceStrategyPlanningChecks":strategy_checks,"externalEffectsAuthorized":false});
    clear(s);s.pending=Some(start["checkpoint"].clone());s.phase="project-competence-workflow".into();s.blocker=Value::Null;return Ok(true);
   }
  }
@@ -127,7 +128,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
  let text=if same{format!("The original goal still needs {title}. No newly selected source or capability changed the plan, so I have not repeated its execution.")}else{format!("For the original objective, the next useful step is: {title}. I derived this from the currently available source and capability requirements. If you add the missing original evidence, say “continue the objective”; I will replan without reusing old values or permissions.")};
  s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
  s.answers=json!({"status":"ordinary-original-source-goal-discovery","actualNativeGoalPlan":discovery,
-  "candidateNextDiscovery":next,"sourcePrinciplePlanningChecks":principle_checks,"retainedPrincipleCredibility":principle_credibility,"sameCurrentProposalIsNotOutcome":same,"projectCompetenceBinding":project_binding(s,goal),"externalEffectsAuthorized":false});
+  "candidateNextDiscovery":next,"sourcePrinciplePlanningChecks":principle_checks,"retainedPrincipleCredibility":principle_credibility,"sourceStrategyPlanningChecks":strategy_checks,"sameCurrentProposalIsNotOutcome":same,"projectCompetenceBinding":project_binding(s,goal),"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  Ok(true)
 }

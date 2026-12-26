@@ -3,6 +3,7 @@
 //! an applicable source construction/repair mechanism, and independently
 //! evaluate the frozen candidate. No invented user examples or implicit effects.
 use super::{analysis,digest,mechanism_linker,nonempty,program,source_port_inventory,source_projection,transfer_learning::Budget};
+#[path="requirement_intelligence.rs"] mod requirement_intelligence;
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
@@ -49,8 +50,9 @@ fn evidence_text(clause:&Value,objective:&str)->String{
  if ss.is_empty(){if let Some((a,z))=span(&clause["predicateSpan"],objective){ss.push(&objective[a..z]);}}
  for row in clause["originalArgumentRoles"].as_array().into_iter().flatten(){if let Some((a,z))=span(&row["originalSpan"],objective){ss.push(&objective[a..z]);}}ss.join(" ")
 }
-fn role_match(clause:&Value,objective:&str,catalog:&[Owned])->Vec<(usize,usize)>{
- let text=evidence_text(clause,objective);let want=words(&text);let mut ranked=vec![];
+fn role_match(clause:&Value,objective:&str,catalog:&[Owned],requirement_graph:&Value)->Vec<(usize,usize)>{
+ let text=evidence_text(clause,objective);let mut want=words(&text);
+ let body=&requirement_graph["body"];if let Some(row)=body["originalRequirementNodes"].as_array().into_iter().flatten().find(|r|r["sourceClauseId"]==clause["clauseId"]){for f in row["candidatePredicateForms"].as_array().into_iter().flatten().filter_map(Value::as_str){want.extend(words(f));}for role in row["directEntityRoleCandidates"].as_array().into_iter().flatten(){if let Some(entity)=body["entityRoleHypotheses"].as_array().into_iter().flatten().find(|e|e["roleId"]==*role){for f in entity["sourceHeadForms"].as_array().into_iter().flatten().filter_map(Value::as_str){want.extend(words(f));}}}}let mut ranked=vec![];
  for(i,p)in catalog.iter().enumerate(){let symbol=p.port.declaration.entry["symbol"].as_str().unwrap_or("");let candidate=words(symbol);if candidate.is_empty()||!candidate.is_subset(&want){continue;}
  let exact=text.split(|c:char|!c.is_alphanumeric()&&c!='_').any(|w|w.eq_ignore_ascii_case(symbol));let args=p.port.signature["inputProjection"]["shape"]["fields"].as_object().map(|o|o.keys().flat_map(|k|words(k)).collect::<BTreeSet<_>>()).unwrap_or_default();let score=candidate.len()*100+usize::from(exact)*1000+args.intersection(&want).count()*10;
  ranked.push((score,i));}ranked.sort_by(|a,b|b.cmp(a));ranked
@@ -58,7 +60,7 @@ fn role_match(clause:&Value,objective:&str,catalog:&[Owned])->Vec<(usize,usize)>
 fn owned_row(o:&Owned)->Value{json!({"sourceRoot":o.root,"actualEntry":o.port.declaration.entry,"actualTypedSignature":o.port.signature,"actualSourceClosure":o.port.actual_source_binding["actualSourceClosure"],"actualResolvedSymbols":o.port.actual_source_binding["actualResolvedSymbols"],"programDigest":o.port.program_digest})}
 fn graph(q:&Value,contract:&Value,objective:&str,catalog:&[Owned])->(Vec<Value>,Vec<(usize,usize)>,Vec<Value>){
  let mut rows=vec![];let mut stages=vec![];let mut missing=vec![];let mut selected=BTreeSet::new();
- for clause in contract["candidateObligations"].as_array().into_iter().flatten(){let options=role_match(clause,objective,catalog);let unique=options.first().filter(|(score,_)|options.get(1).is_none_or(|x|x.0!=*score));let pos=span(&clause["predicateSpan"],objective).map(|x|x.0).unwrap_or(0);
+ for clause in contract["candidateObligations"].as_array().into_iter().flatten(){let options=role_match(clause,objective,catalog,&q["nativeOriginalRequirementGraph"]);let unique=options.first().filter(|(score,_)|options.get(1).is_none_or(|x|x.0!=*score));let pos=span(&clause["predicateSpan"],objective).map(|x|x.0).unwrap_or(0);
  let original=clause["clauseId"].clone();let selected_role=if clause["negativeDirectiveSignal"]!=true{unique.map(|(_,i)|*i)}else{None};
  if let Some(i)=selected_role{if selected.insert(i){stages.push((pos,i));}}
  else{missing.push(json!({"originalClauseId":original,"originalPredicate":clause["originalPredicate"],"originalArguments":clause["originalArgumentRoles"],"originalModifierSignals":clause["attachedModifierHypotheses"],"state":if options.is_empty(){"no-source-bound-mechanism"}else{"ambiguous-or-constraint"},"requiresActualOriginalOutcomeEvidence":true}));}
@@ -168,9 +170,11 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
       return Ok(json!({"schema":"asterion.control.whole-project-original-goal/1","originalObjective":objective,"sourceRoot":root,"originalObligationContract":contract,"nativeEngineeringRouteResults":[{"route":"original-source-multi-module-architecture-diagnosis-and-repair","result":project}],"originalObjectiveFullyUnderstood":false,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"state":"native-original-goal-source-candidate-or-assessment-produced","receipt":budget.receipt()}));
    }
  }
+ let requirement_graph=match requirement_intelligence::derive(&objective,&contract,m,memory,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>json!({"state":"native-original-requirement-graph-unresolved","actualDiagnostic":e,"originalObjectiveSha256":hash(&objective),"externalEffectsAuthorized":false})};
+ let mut requirement_query=q.clone();requirement_query["nativeOriginalRequirementGraph"]=requirement_graph.clone();let q=&requirement_query;
  let(catalog,unsupported)=source_catalog(q,&mut budget,c)?;let(roles,stages,dependencies)=graph(q,&contract,&objective,&catalog);
  let assessment=contract["candidateObligations"].as_array().into_iter().flatten().map(|clause|json!({"originalClauseId":clause["clauseId"],"exactOriginalPredicate":clause["originalPredicate"],"exactOriginalArguments":clause["originalArgumentRoles"],"originalScopeAndModifierSignals":clause["attachedModifierHypotheses"],"negativeDirective":clause["negativeDirectiveSignal"],"independentOutcomeEvidenceNeeded":true,"actualExpectedBehaviorUnknownUntilIndependentOriginalMeaningEstablished":true})).collect::<Vec<_>>();
- let mut result=json!({"schema":"asterion.control.whole-project-original-goal/1","originalObjective":objective,"sourceRoot":root,"originalObligationContract":contract,"actualSourceRoleInventory":catalog.iter().map(owned_row).collect::<Vec<_>>(),"originalClauseSourceRoleHypotheses":roles,"originalRequirementAssessmentPlan":assessment,"originalArchitecturalDependenciesAndUnresolvedObligations":dependencies,"unqualifiedOriginalSourceDeclarations":unsupported,"originalObjectiveFullyUnderstood":false,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});
+ let mut result=json!({"schema":"asterion.control.whole-project-original-goal/1","originalObjective":objective,"sourceRoot":root,"originalObligationContract":contract,"actualSourceRoleInventory":catalog.iter().map(owned_row).collect::<Vec<_>>(),"originalClauseSourceRoleHypotheses":roles,"originalRequirementAssessmentPlan":assessment,"originalArchitecturalDependenciesAndUnresolvedObligations":dependencies,"originalRequirementIntelligenceGraph":requirement_graph,"unqualifiedOriginalSourceDeclarations":unsupported,"originalObjectiveFullyUnderstood":false,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});
  // Do not generate imaginary behavior for a freeform objective. Use an
  // independently admitted construction or original documentation repair where
  // actual source and requirements establish the input to that mechanism.
@@ -183,7 +187,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  else if direct{let mut task=q.clone();task["operation"]=json!("cognition.engineering.project.construct_ordinary_source");match super::natural_source_project::run(&task,c){Ok(r)=>route_results.push(json!({"route":"direct-ordinary-source","result":r})),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>route_results.push(json!({"route":"direct-ordinary-source","unresolved":e}))}}
  else if q["snapshot"]["files"].as_array().is_some_and(|x|!x.is_empty())&&super::repository_semantic_search::documented::eligible(q){let mut task=q.clone();task["probeObjective"]=json!(objective);task["operation"]=json!("cognition.engineering.repository.objective_repair");
  if let Some(r)=super::repository_semantic_search::documented::try_run(&task,c)?{route_results.push(json!({"route":"actual-original-documentary-repository-source-repair","result":r}));}}
- else if super::repository_system_invention::examples(&objective).is_ok_and(|r|r.len()>=3)&&(!q["reviewedSourceRepositories"].is_null()||!q["reviewedInventedAlgorithms"].is_null()){
+ else if super::repository_system_invention::examples(&objective).is_ok_and(|r|r.len()>=3){
  match super::repository_system_invention::run(q,c){Ok(r)=>route_results.push(json!({"route":"original-examples-source-system-invention","result":r})),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>route_results.push(json!({"route":"original-examples-source-system-invention","unresolved":e}))}}
  else if let Some(project)=super::plain_state_android_source::run(q,&objective,&contract,c)?{route_results.push(json!({"route":"plain-original-goal-state-android-source-project","result":project}));}
  else if let Some(project)=super::plain_dataflow_android_source::run(q,&objective,&contract,c)?{route_results.push(json!({"route":"plain-original-goal-dataflow-android-source-project","result":project}));}

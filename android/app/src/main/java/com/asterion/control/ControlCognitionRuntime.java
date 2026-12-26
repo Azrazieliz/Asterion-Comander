@@ -1799,7 +1799,7 @@ public final class ControlCognitionRuntime {
     }
     private long resourceReservation(JSONObject request){
         String operation=operation(request);long bytes=request.toString().getBytes(StandardCharsets.UTF_8).length;
-        if(ControlSequenceWork.operation(operation)){JSONObject scope=request.optJSONObject("sequenceScope"),cfg=scope==null?null:scope.optJSONObject("configuration");if(cfg==null)return -1;long d=cfg.optLong("width"),depth=cfg.optLong("depth"),vocab=cfg.optLong("vocabulary");if(d<8||d>2048||depth<1||depth>24||vocab<258||vocab>65536)return -1;long parameters=vocab*d+depth*(2*d*d+d)+vocab+(cfg.optLong("attention_heads")>0?4*d*d:0);return Math.max(128L<<20,parameters*64+scope.optLong("sourceBytes")*64);}
+        if(ControlSequenceWork.operation(operation)){try{JSONObject scope=request.getJSONObject("sequenceScope");return ControlSequenceWork.reservation(scope.getJSONObject("configuration"),scope.getLong("sourceBytes"));}catch(Exception invalid){return -1;}}
 
         if(ControlNativeCognition.OPERATION.equals(operation)){
             try{

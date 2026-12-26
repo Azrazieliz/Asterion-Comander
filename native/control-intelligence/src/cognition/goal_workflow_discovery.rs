@@ -118,7 +118,7 @@ fn ev_ref(e:&Evidence)->Value{json!({"sourceId":e.source,"sourceKind":e.kind,"so
 #[derive(Clone,Default)]
 struct Plan{nodes:BTreeMap<usize,Value>,order:Vec<usize>,links:Vec<Value>,bindings:Vec<Value>,missing:Vec<Value>,decisions:Vec<Value>}
 struct Search<'a>{caps:&'a [Capability],ev:&'a [Evidence],inputs:&'a Value,q:&'a Value,budget:usize,c:&'a AtomicBool,
-    prior_links:BTreeSet<(String,String,String,String)>}
+    prior_links:BTreeSet<(String,String,String,String)>,strategy_priority:BTreeMap<String,i64>}
 impl<'a> Search<'a>{
     fn node_id(&self,ix:usize)->String{format!("discovered-{}",ix+1)}
     fn acquisition(&self,port:&Port)->Vec<Value>{
@@ -191,7 +191,7 @@ impl<'a> Search<'a>{
                 for output in &producer.outputs{if named_role(&output.path,&port.path)&&compatible(&output.shape,&port.shape,0){candidates.push((j,output.clone()));}}
             }
             let prior=&self.prior_links;
-            candidates.sort_by_key(|(j,o)|std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))));
+            candidates.sort_by_key(|(j,o)|(std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[*j].digest).unwrap_or(&0))));
             let mut options=Vec::new();
             for(j,output)in candidates{
                 if let Some(next)=self.resolve(j,p.clone(),&mut active.clone())?{
@@ -199,7 +199,7 @@ impl<'a> Search<'a>{
                     options.push((cost,j,output,next));
                 }
             }
-            options.sort_by_key(|x|(x.0,std::cmp::Reverse(self.prior_links.contains(&(self.caps[x.1].digest.clone(),x.2.path.clone(),cap.digest.clone(),port.path.clone())))));
+            options.sort_by_key(|x|(x.0,std::cmp::Reverse(self.prior_links.contains(&(self.caps[x.1].digest.clone(),x.2.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[x.1].digest).unwrap_or(&0))));
             // A prior actually executed graph orders candidate search only;
             // it cannot turn equally feasible current producers into a
             // uniquely established semantic or authorization decision.
@@ -319,8 +319,22 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         }
         prior_digests.push(p["digest"].clone());
     }
-    targets.sort_by_key(|(score,i,p,_)|(std::cmp::Reverse(*score),std::cmp::Reverse(prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone())))));
-    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:4096,c,prior_links};
+    // Previous goal executions in other original source scopes can inform
+    // search order. Current semantic output scoring and typed input binding
+    // still decide feasibility, and tied current options remain unresolved.
+    let mut strategy_priority=BTreeMap::<String,i64>::new();let mut strategy_digests=Vec::new();
+    for p in q["priorStrategyPlanningChecks"].as_array().into_iter().flatten().take(8){
+        let b=&p["body"];if p["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.current-native-goal-strategy-proposal/1"||b["freshLogicalRoleBindingsEstablished"]!=false||b["freshOutcomeEstablished"]!=false||b["historicalValuesReused"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
+        for r in b["currentAbstractStageAlternatives"].as_array().into_iter().flatten(){for a in r["currentAnonymousMechanismAlternatives"].as_array().into_iter().flatten(){
+            if a["requiresFreshSemanticRoleAndEvidenceBinding"]!=true||a["causalAttributionEstablished"]!=false{continue;}
+            let Some(d)=a["capabilityDigest"].as_str().filter(|d|caps.iter().any(|c|c.digest==*d))else{continue;};
+            let support=a["priorDisjointCompletedStageExperiences"].as_u64().unwrap_or(0).min(16)as i64;let blocked=a["priorDisjointBlockedStageExperiences"].as_u64().unwrap_or(0).min(16)as i64;
+            let order=2*support-3*blocked;let entry=strategy_priority.entry(d.into()).or_insert(order);if order.abs()>entry.abs(){*entry=order;}
+        }}
+        strategy_digests.push(p["digest"].clone());
+    }
+    targets.sort_by_key(|(score,i,p,_)|(std::cmp::Reverse(*score),std::cmp::Reverse(prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))),std::cmp::Reverse(*strategy_priority.get(&caps[*i].digest).unwrap_or(&0))));
+    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:4096,c,prior_links,strategy_priority:strategy_priority.clone()};
     let mut alternatives=Vec::new();
     for(score,ix,port,witness)in targets.iter().take(16){
         if let Some(plan)=search.resolve(*ix,Plan::default(),&mut BTreeSet::new())?{
@@ -364,7 +378,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         "inputBindings":bindings,"dependencySelectionWitnesses":decisions,"missingEvidence":missing,
         "missingCompetence":if status=="workflow-competence-unresolved"{json!({"desiredOutcome":objective,"reason":"no actual available skill establishes requested output role","requiresNewSourceDerivedCapability":true})}else{Value::Null},
         "evaluationPlan":evaluation,"revision":revision,"actualPriorExecutionStructureTransfer":{"profileDigests":prior_digests,
-          "currentTypedRoleAndOriginalObjectiveStillRequired":true,"historicalValuesOrAuthorityTransferred":false,"ambiguityResolvedByPriorOnly":false},
+          "currentTypedRoleAndOriginalObjectiveStillRequired":true,"historicalValuesOrAuthorityTransferred":false,"ambiguityResolvedByPriorOnly":false},"actualSourceDisjointStrategySearchPrior":{"profileDigests":strategy_digests,"boundedCapabilitySearchOrder":strategy_priority,"semanticAndTypedRoleStillRequired":true,"causalProofOrOutcomeEstablished":false,"ambiguousAlternativesRetained":true},
         "sourceObligationContract":contract,"originalSourceTrace":trace,"independentOriginalObjectiveCoverageReview":review,
         "sharedObjectiveAnalysis":{"primaryClauses":q["nativeObjectiveAnalysis"]["primaryClauses"],"constraintClauses":q["nativeObjectiveAnalysis"]["constraintClauses"],"modelRevision":q["nativeObjectiveAnalysis"]["modelRevision"]},
         "userSuppliedGraph":false,"noValuesInvented":true,

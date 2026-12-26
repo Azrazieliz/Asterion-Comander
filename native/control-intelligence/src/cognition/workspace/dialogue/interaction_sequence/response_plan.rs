@@ -67,6 +67,12 @@ fn render_independent(s:&Interaction,row:&Value,grant:&Value,cancel:&AtomicBool,
  }
  Ok(Some((texts.join(if local.language=="ja"{""}else{" "}),json!({"originalIndependentQuestion":row["meaning"],"propositions":rendered,"allWitnessedBindingsRendered":true,"otherArmsNotJoined":true}))))
 }
+fn changed_since_answer(s:&Interaction,row:&Value,later:&[Value],lang:&str)->Result<Option<(String,Value)>,String>{
+ if row["answered"]!=true||row["meaning"]["act"]!="query"||row["answerReceipt"]["status"]!="supported"||!s.knowledge.complete()||later.is_empty(){return Ok(None);}
+ let later_revisions=later.iter().filter(|r|r["meaning"]["act"]=="assert"&&r["answered"]==true&&(r["meaning"]["supersedesFact"].is_string()||r["meaning"]["supersedesFacts"].is_array()||r["meaning"]["crossContextCorrection"].is_object()||r["meaning"]["eventCorrection"].is_object()||r["meaning"]["historicalOwnerCorrection"].is_object())).collect::<Vec<_>>();if later_revisions.is_empty(){return Ok(None);}
+ let mut changed=vec![];let mut seen=BTreeSet::new();for witness in row["answerReceipt"]["solutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()){let Ok(atom)=decode::<Atom>(&witness["atom"],"prior clause independently witnessed proposition")else{continue;};if !seen.insert(atom.key()){continue;}let current=s.knowledge.query(&atom,s.time)?;if current["status"]!="supported"{changed.push(json!({"earlierWitness":witness,"earlierAtom":atom,"currentProof":current}));}}
+ if changed.is_empty(){return Ok(None);}let clarification=match lang{"fr"=>"Cette réponse correspondait à l’état des informations avant la correction suivante ; les éléments actuels ne l’établissent plus de la même façon.","de"=>"Diese Antwort entsprach dem Stand vor der folgenden Korrektur; die aktuellen Belege stützen sie nicht mehr in derselben Weise.","ja"=>"この回答は後の訂正前の情報に基づいており、現在の根拠では同じようには確定できません。",_=>"That answer reflected what was established before your later correction. The current evidence no longer supports it in the same way."};Ok(Some((clarification.into(),json!({"originalEarlierProofsRechecked":changed,"laterCorrectionSourceSpans":later_revisions.iter().map(|r|r["sourceSpan"].clone()).collect::<Vec<_>>(),"originalHistoricalAnswerNotCurrentClaim":true}))))
+}
 pub(super) fn compose(s:&Interaction,rows:&[Value],grant:&Value,cancel:&AtomicBool)->Result<(String,Value),String>{
  let lang=language(s,rows);let mut units=Vec::<Utterance>::new();let mut i=0;let mut budget=8usize;
  while i<rows.len(){
@@ -82,11 +88,12 @@ pub(super) fn compose(s:&Interaction,rows:&[Value],grant:&Value,cancel:&AtomicBo
   let original=row["originalText"].as_str().unwrap_or("");
   let answer=row["answer"].as_str().filter(|t|!t.trim().is_empty());
   let synthesized=if budget>0{render_independent(s,row,grant,cancel,&mut budget)?}else{None};
-  let (text,evidence,category)=match (synthesized,answer){
+  let (mut text,mut evidence,category)=match (synthesized,answer){
    (Some((t,r)),_) if !t.is_empty()=>(t,r,"independent-answer"),
    (_,Some(t))=>(t.to_owned(),json!({"originalRouteReceiptDigest":digest("control.source-sequence-answer",&row["answerReceipt"]).ok(),"originalRouteTextPreserved":true}),"native-response"),
    _=>(unresolved(&lang,original),json!({"originalSourceReadingUnresolved":true}),"unresolved"),
   };
+  if let Some((note,rechecked))=changed_since_answer(s,row,&rows[i+1..],&lang)?{text.push_str(" ");text.push_str(&note);evidence["subsequentCorrectionRevalidation"]=rechecked;}
   units.push(Utterance{indices:vec![i],text,evidence,category});i+=1;
  }
  // Only grammar-complete independently replayed clauses are connected

@@ -22,6 +22,8 @@ fn live_witnesses(s:&Interaction,atom:&Atom)->Vec<Value>{
  }
  out.truncate(8);out
 }
+fn source_span(v:&Value)->Option<(u64,u64)>{let a=v.as_array()?;if a.len()!=2{return None;}let start=a[0].as_u64()?;let end=a[1].as_u64()?;(end>start).then_some((start,end))}
+fn frame(s:&str,span:Option<(u64,u64)>,rows:Vec<Value>)->Value{let mut f=json!({"schema":SCHEMA,"utteranceSource":s,"atoms":rows});if let Some((a,b))=span{f["originalUtteranceByteSpan"]=json!([a,b]);}f}
 fn validate_frame(s:&Interaction,frame:&Value)->Option<Vec<(Atom,Vec<Value>)>>{
  if frame["schema"]!=SCHEMA||!registered_utterance(frame["utteranceSource"].as_str()?){return None;}
  let rows=frame["atoms"].as_array()?;if rows.is_empty()||rows.len()>MAX_ATOMS{return None;}
@@ -42,18 +44,19 @@ pub(super) fn retain(s:&Interaction,discourse:&mut Value){
  let mut frames=vec![];
  for f in s.discourse[FIELD].as_array().into_iter().flatten().take(MAX_FRAMES){
   if let Some(live)=validate_frame(s,f){
-   frames.push(json!({"schema":SCHEMA,"utteranceSource":f["utteranceSource"],"atoms":live.into_iter().map(|(atom,witnesses)|json!({"atom":atom,"witnesses":witnesses})).collect::<Vec<_>>() }));
+   frames.push(frame(f["utteranceSource"].as_str().unwrap_or(""),source_span(&f["originalUtteranceByteSpan"]),live.into_iter().map(|(atom,witnesses)|json!({"atom":atom,"witnesses":witnesses})).collect()));
   }
  }
  if discourse["independentFocus"]==true{
   if let Some(source)=discourse["source"].as_str().filter(|id|registered_utterance(id)){
+   let source=source.to_owned();let span=if source==s.source&&matches!(s.phase.as_str(),"done"|"blocked")&&s.meaning["act"]!="conversation-sequence"{Some((s.source_text_origin_offset,s.source_text_origin_offset.saturating_add(s.text.len()as u64)))}else{source_span(&discourse["focusSourceSpan"])};if let Some((a,b))=span{discourse["focusSourceSpan"]=json!([a,b]);}
    let mut seen=BTreeSet::new();let rows=discourse["focus"].as_array().into_iter().flatten().take(MAX_ATOMS).filter_map(|v|{
     let a=decode::<Atom>(v,"grounded discourse atom").ok()?;if a.validate(true).is_err()||!seen.insert(v.to_string()){return None;}
     let witnesses=live_witnesses(s,&a);(!witnesses.is_empty()).then(||json!({"atom":a,"witnesses":witnesses}))
    }).collect::<Vec<_>>();
    if !rows.is_empty(){
-    frames.retain(|f|f["utteranceSource"]!=source);
-    frames.insert(0,json!({"schema":SCHEMA,"utteranceSource":source,"atoms":rows}));
+    frames.retain(|f|f["utteranceSource"]!=source||source_span(&f["originalUtteranceByteSpan"])!=span);
+    frames.insert(0,frame(&source,span,rows));
    }
   }
  }
@@ -85,16 +88,16 @@ pub(super) fn resolve(s:&Interaction,words:&[&str],slot:usize)->Option<Result<Va
  // Earlier versions of the context carry only the most recent focus.
  // Include it as a valid frame by rebuilding witnesses, never by trusting
  // an unattested prior label.
- let mut current=json!({});current["source"]=s.discourse["source"].clone();current["independentFocus"]=s.discourse["independentFocus"].clone();current["focus"]=s.discourse["focus"].clone();retain(s,&mut current);
+ let mut current=json!({});current["source"]=s.discourse["source"].clone();current["independentFocus"]=s.discourse["independentFocus"].clone();current["focus"]=s.discourse["focus"].clone();current["focusSourceSpan"]=s.discourse["focusSourceSpan"].clone();retain(s,&mut current);
  if let Some(rows)=current[FIELD].as_array(){frames=rows.clone();}
- for frame in frames.iter().take(MAX_FRAMES){
-  let Some(rows)=validate_frame(s,frame)else{continue;};
-  let mut candidates=BTreeMap::<String,Value>::new();
-  for (atom,witnesses) in rows{
-   for name in entity_mentions(&atom){
-    let typed=typed_witnesses(s,name,&class);
-    if !typed.is_empty(){candidates.entry(name.into()).or_insert_with(||json!({"entity":name,"mentionWitnesses":witnesses,"classWitnesses":typed,"utteranceSource":frame["utteranceSource"]}));}
-   }
+ // The latest utterance may contain several independently grounded clauses
+ // with different referents. Recency between clauses is not an implicit
+ // owner choice: consider every same-turn span before resolving a descriptor.
+ let mut ordered_sources=vec![];for f in frames.iter().take(MAX_FRAMES){if let Some(source)=f["utteranceSource"].as_str(){if !ordered_sources.contains(&source){ordered_sources.push(source);}}}
+ for source in ordered_sources{
+  let mut candidates=BTreeMap::<String,Value>::new();for frame in frames.iter().take(MAX_FRAMES).filter(|f|f["utteranceSource"]==source){
+   let Some(rows)=validate_frame(s,frame)else{continue;};
+   for (atom,witnesses) in rows{for name in entity_mentions(&atom){let typed=typed_witnesses(s,name,&class);if typed.is_empty(){continue;}let row=candidates.entry(name.into()).or_insert_with(||json!({"entity":name,"mentionWitnesses":[],"classWitnesses":typed,"utteranceSource":frame["utteranceSource"],"originalMentionSpans":[]}));let retained=row["mentionWitnesses"].as_array_mut().unwrap();for w in &witnesses{if !retained.contains(w){retained.push(w.clone());}}if let Some((a,b))=source_span(&frame["originalUtteranceByteSpan"]){let span=json!([a,b]);let spans=row["originalMentionSpans"].as_array_mut().unwrap();if !spans.contains(&span){spans.push(span);}}}}
   }
   if candidates.is_empty(){continue;}
   let choice=s.discourse["namedReferences"][format!("typed-discourse:{slot}")]["value"].as_str();
@@ -145,7 +148,7 @@ pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
  let rows=s.discourse[FIELD].as_array().into_iter().flatten().take(MAX_FRAMES).filter_map(|f|{
   let source=f["utteranceSource"].as_str()?;if removed.contains(source){return None;}
   let live=validate_frame(s,f)?;
-  Some(json!({"schema":SCHEMA,"utteranceSource":source,"atoms":live.into_iter().map(|(atom,witnesses)|json!({"atom":atom,"witnesses":witnesses})).collect::<Vec<_>>() }))
+  Some(frame(source,source_span(&f["originalUtteranceByteSpan"]),live.into_iter().map(|(atom,witnesses)|json!({"atom":atom,"witnesses":witnesses})).collect()))
  }).collect::<Vec<_>>();json!(rows)
 }
 

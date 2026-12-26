@@ -9,7 +9,7 @@ fn pos(n:&Value)->&str{n["partOfSpeech"].as_str().unwrap_or("")}
 fn children(nodes:&[Value],root:u64)->impl Iterator<Item=&Value>{nodes.iter().filter(move|n|n["head"].as_u64()==Some(root))}
 fn finite(nodes:&[Value],n:&Value)->bool{
  let tag=n["tag"].as_str().unwrap_or("");
- pos(n)=="VERB"&&tag.contains("VerbForm=Fin")||id(n).is_some_and(|id|children(nodes,id).any(|q|matches!(rel(q),"aux"|"cop")&&q["tag"].as_str().is_some_and(|t|t.contains("VerbForm=Fin")||t.contains("Mood=Ind"))))
+ pos(n)=="VERB"&&(tag.contains("VerbForm=Fin")||tag.contains("Mood=Imp"))||id(n).is_some_and(|id|children(nodes,id).any(|q|matches!(rel(q),"aux"|"cop")&&q["tag"].as_str().is_some_and(|t|t.contains("VerbForm=Fin")||t.contains("Mood=Ind"))))
 }
 fn own_clause(nodes:&[Value],root:u64,all_roots:&BTreeSet<u64>,excluded:&BTreeSet<u64>)->BTreeSet<u64>{
  let mut row=BTreeSet::from([root]);for _ in 0..32{let old=row.clone();row.extend(nodes.iter().filter(|n|n["head"].as_u64().is_some_and(|v|old.contains(&v))&&id(n).is_some_and(|v|!all_roots.contains(&v)&&!excluded.contains(&v))).filter_map(id));if old==row{break;}}row
@@ -34,7 +34,7 @@ fn reading(source:&str,g:&Value)->Option<(Vec<Span>,Value)>{
  // A matrix-level subordinate condition, purpose, reported content or
  // adverbial may constrain several conjuncts. Keep that whole utterance
  // on its independent scoped reasoning route rather than detach an arm.
- if roots.iter().any(|r|children(nodes,*r).any(|n|matches!(rel(n),"advcl"|"ccomp"|"xcomp"))){return None;}
+ if roots.iter().any(|r|children(nodes,*r).any(|n|rel(n)=="advcl")){return None;}
  let root_set=roots.iter().copied().collect::<BTreeSet<_>>();let excluded=connectors.iter().filter_map(|m|m["connectorId"].as_u64()).collect::<BTreeSet<_>>();
  let mut spans=vec![];let mut witness=vec![];let mut covered=excluded.clone();
  for rid in &roots{
@@ -42,7 +42,7 @@ fn reading(source:&str,g:&Value)->Option<(Vec<Span>,Value)>{
   // Nested conditional or complement syntax must stay in the local
   // clause. A local clause may itself be complex, but each independently
   // segmented arm has explicit grammatical subject and finite operator.
-  let subjects=children(nodes,*rid).filter(|n|matches!(rel(n),"nsubj"|"csubj")).filter_map(id).collect::<Vec<_>>();if subjects.len()!=1||!local.contains(&subjects[0]){return None;}
+  let subjects=children(nodes,*rid).filter(|n|matches!(rel(n),"nsubj"|"csubj")).filter_map(id).collect::<Vec<_>>();let directive=nodes.iter().find(|n|id(n)==Some(*rid)).is_some_and(|n|n["tag"].as_str().is_some_and(|tag|tag.contains("Mood=Imp")))||g["frames"].as_array().into_iter().flatten().any(|f|f["head"].as_u64()==Some(*rid)&&f["directiveMorphology"]==true);if subjects.len()>1||subjects.first().is_some_and(|id|!local.contains(id))||subjects.is_empty()&&!directive{return None;}
   let mut tokens=nodes.iter().filter(|n|id(n).is_some_and(|v|local.contains(&v))).collect::<Vec<_>>();
   tokens.sort_by_key(|r|r["byteSpan"][0].as_u64());
   // Detach punctuation separators as source boundaries, never synthesize
@@ -60,7 +60,7 @@ fn reading(source:&str,g:&Value)->Option<(Vec<Span>,Value)>{
   let question=text.ends_with('?')||wh>0;
   if wh>1{return None;}
   spans.push(Span{start,end,text:text.into(),independent_question_arm:question});
-  witness.push(json!({"sourceSpan":[start,end],"clauseRoot":rid,"explicitSourceSubject":subjects[0],"ownSourceTokenIds":local,"independentInterrogativeForce":question,"finiteSourcePredicate":true}));
+  witness.push(json!({"sourceSpan":[start,end],"clauseRoot":rid,"explicitSourceSubject":subjects.first(),"independentDirectiveMorphology":directive,"ownSourceTokenIds":local,"independentInterrogativeForce":question,"finiteSourcePredicate":true}));
  }
  if nodes.iter().any(|n|id(n).is_none_or(|i|!covered.contains(&i))){return None;}
  spans.sort_by_key(|r|r.start);if spans.windows(2).any(|r|r[0].end>r[1].start){return None;}

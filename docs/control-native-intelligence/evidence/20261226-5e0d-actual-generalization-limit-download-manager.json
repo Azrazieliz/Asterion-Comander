@@ -1,0 +1,30 @@
+{
+  "sourceLocalCheckpoint": "5e0d9d7bfa39913fa824663ccfecaa8a893d4903",
+  "remoteCheckpoint": "c4a64a479244d66615b1123635c608a0cc38c362",
+  "sourceTree": "404ca9d1d676511e5d4950b05a36bb5e5dda9952",
+  "actualHostLinkPassed": true,
+  "exactHostSourceIntegrationCorrectionDiffSha256": "a8034d12f84a554dddeee24e116b7513c538b792d61c3f5204a604d4dd9d4a37",
+  "actualHostArtifactSha256": "f01a4549658c08d87e721f40e7ed3277bb23ebd456c4e0eef8c3040dbc6f9072",
+  "actualBuildLogSha256": "5550f73ea6216951e832ce4b500d9ed477ec3b8f7afaf1b7820f6a1578866386",
+  "actualOriginalGeneralizationObjective": {
+    "operation": "cognition.engineering.project.solve_original_goal",
+    "grant": {
+      "work": 100000,
+      "transitions": 32,
+      "steps": 12000000,
+      "primitiveWork": 450000000,
+      "memoryBytes": 268435456
+    },
+    "objective": "Build a complete Android download manager for several independent HTTP file downloads. Let me enter a file URL, select a destination, start or queue multiple downloads, pause and resume individual transfers, change their priority, and monitor transferred bytes and progress. Downloads and their history must persist across app restarts, recover from temporary network failures and avoid overwriting existing files without confirmation. Provide distinct screens for active transfers and completed downloads, meaningful error states, and a clear detail screen for a selected transfer.",
+    "sourceRoot": "original-independent-download-manager-objective:331df41aad2e778be485460c985081422f37498e5b0d091264da5c97b738e3b1",
+    "requestId": "generalization-download-manager-dec26"
+  },
+  "actualNativeResponseSha256": "e2eea1a5e2be1e2eae6c4b897eb1c12297ec476ae4d875b0e803db7f97709b53",
+  "actualNativeState": "native-original-goal-architecture-needs-unresolved-requirement-meaning",
+  "actualNativeEngineeringRouteCount": 0,
+  "actualNativeCandidateSourceProduced": false,
+  "actualOriginalGoalFulfillmentEstablished": false,
+  "unresolvedOriginalRequirementCount": 18,
+  "observedFailure": "Ordinary complete Android download-manager objective with no manual behavior examples or available source mechanisms remains unresolved; no complete project candidate. General software invention across unfamiliar architecture families not independently qualified.",
+  "androidBuildEstablished": false
+}

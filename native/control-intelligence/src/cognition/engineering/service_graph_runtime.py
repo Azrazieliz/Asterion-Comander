@@ -1,0 +1,210 @@
+"""Generated source-review service DAG. Importing never contacts a network.
+Only an explicitly approved immutable request can be claimed by a live worker.
+"""
+import copy, hashlib, json, os, sqlite3, ssl, time, urllib.error, urllib.parse, urllib.request, uuid
+from pathlib import Path
+from system import run, STATE_FIELD
+from interfaces import shape
+PLAN=json.loads((Path(__file__).parent/'service-graph-plan.json').read_text(encoding='utf-8'))
+STAGES={r['id']:r for r in PLAN['stages']}
+PIN=PLAN['frozenEffectArchitectureDigest']
+MAX_BODY=2*1024*1024
+
+def encoded(value): return json.dumps(value,ensure_ascii=False,allow_nan=False,sort_keys=True,separators=(',',':'))
+def digest(value): return hashlib.sha256(encoded(value).encode('utf-8')).hexdigest()
+def pointer(value,path):
+    if path=='': return value
+    if not path.startswith('/'): raise ValueError('invalid original role projection')
+    for key in path[1:].split('/'):
+        value=value[key.replace('~1','/').replace('~0','~')]
+    return value
+
+def matches(spec,value):
+    k=spec['kind']
+    if k=='record': return isinstance(value,dict) and (spec.get('additional',False) or set(value)==set(spec['fields'])) and all(n in value and matches(s,value[n]) for n,s in spec['fields'].items())
+    if k=='array': return isinstance(value,list) and len(value)<=4096 and all(matches(spec['items'],x) for x in value)
+    if k=='union': return any(matches(option,value) for option in spec['options'])
+    return shape(spec,value) and (k not in ('integer','number') or (value>=spec.get('minimum',value) and value<=spec.get('maximum',value)))
+
+def project(value,spec):
+    if spec['kind']=='record': value={k:project(value[k],s) for k,s in spec['fields'].items()}
+    elif spec['kind']=='array': value=[project(v,spec['items']) for v in value]
+    if not matches(spec,value): raise ValueError('reviewed service response projection type mismatch')
+    return value
+
+def set_role(context,path,value):
+    fields=[x.replace('~1','/').replace('~0','~') for x in path[1:].split('/')];at=context
+    for n in fields[:-1]: at=at.setdefault(n,{})
+    if fields[-1] in at: raise ValueError('service-bound input cannot be replaced')
+    at[fields[-1]]=value
+
+def scalar(v):
+    if isinstance(v,bool):return 'true' if v else 'false'
+    if isinstance(v,str) or type(v) is int:return str(v)
+    raise ValueError('invalid scalar original request parameter')
+
+def request(stage,context):
+    net=STAGES[stage]['network'];base=urllib.parse.urlsplit(net['originalServiceBaseUrl'])
+    if net['method']!='GET' or base.scheme!='https' or base.netloc!=net['approvedOrigin'] or base.username or base.password or base.query or base.fragment:raise ValueError('reviewed HTTPS origin changed')
+    path=net['originalPathTemplate'];query=[]
+    for param in net['requestParameterBindings']:
+        v=pointer(context,param['originalInputField'])
+        if not matches(param['schema'],v):raise ValueError('reviewed request parameter type mismatch')
+        quoted=urllib.parse.quote(scalar(v),safe='-._~')
+        if param['location']=='path':path=path.replace('{'+param['name']+'}',quoted)
+        else:query.append(urllib.parse.quote(param['name'],safe='-._~')+'='+quoted)
+    if '{' in path or '}' in path or '..' in path:raise ValueError('unresolved original request path')
+    url=net['originalServiceBaseUrl'].rstrip('/')+path+('?'+'&'.join(query) if query else '')
+    # Approval includes documented credential alias and header identity, never a secret.
+    return {'method':'GET','url':url,'authentication':net['authentication']}
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs): raise ValueError('redirect not approved')
+
+def live_transport(journal,token):
+    if PLAN.get('complete') is not True or PLAN.get('state')!='native-independently-qualified-source-service-graph' or PLAN.get('networkExecutionAuthorized') is not False:
+        raise ValueError('independent source service graph evidence is not qualified')
+    prepared=journal.authorize_transport(token)
+    url=prepared['url'];headers={'Accept':'application/json'};auth=prepared['authentication']
+    if auth is not None:
+        secret=os.environ.get(auth['operatorEnvironmentAlias'])
+        if not secret or '\r' in secret or '\n' in secret:raise ValueError('reviewed credential is unavailable')
+        headers[auth['headerName']]=('Bearer '+secret) if auth['credentialMode']=='bearer' else secret
+    opener=urllib.request.build_opener(NoRedirect(),urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    req=urllib.request.Request(url,method='GET',headers=headers)
+    try:
+        with opener.open(req,timeout=30) as response:
+            if response.status!=200 or response.geturl()!=url:raise ValueError('unexpected reviewed response status or origin')
+            raw=response.read(MAX_BODY+1)
+            if len(raw)>MAX_BODY:raise ValueError('reviewed service response extent')
+            return json.loads(raw,parse_constant=lambda _:(_ for _ in ()).throw(ValueError('nonfinite JSON value')))
+    except urllib.error.HTTPError as error:
+        # Never persist raw response/error body which may echo credentials.
+        if error.code==429 or 500<=error.code<=599:raise TransientRead('reviewed service temporarily unavailable') from None
+        raise ValueError('reviewed service HTTP status '+str(error.code)) from None
+    except (TimeoutError,urllib.error.URLError):raise TransientRead('reviewed service transport unavailable') from None
+
+class TransientRead(Exception):pass
+
+class Journal:
+    def __init__(self,path):
+        self.db=sqlite3.connect(path,timeout=30,isolation_level=None);self.db.row_factory=sqlite3.Row
+        self.db.execute('PRAGMA foreign_keys=ON');self.db.execute('PRAGMA journal_mode=WAL');self.db.execute('PRAGMA synchronous=FULL')
+        self.db.executescript('''
+        CREATE TABLE IF NOT EXISTS graph_jobs(id TEXT PRIMARY KEY,plan TEXT NOT NULL,context TEXT NOT NULL,state TEXT NOT NULL,rev INTEGER NOT NULL DEFAULT 0,base_state_rev INTEGER NOT NULL,created REAL NOT NULL,result TEXT);
+        CREATE TABLE IF NOT EXISTS graph_stages(job TEXT NOT NULL REFERENCES graph_jobs(id),stage TEXT NOT NULL,state TEXT NOT NULL,fence INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,request TEXT,approval TEXT,lease REAL,owner TEXT,error TEXT,PRIMARY KEY(job,stage));
+        CREATE TABLE IF NOT EXISTS graph_state(plan TEXT PRIMARY KEY,revision INTEGER NOT NULL,value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS graph_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,job TEXT NOT NULL,stage TEXT,event TEXT NOT NULL,stamp REAL NOT NULL);
+        ''')
+    def tx(self,f):
+        self.db.execute('BEGIN IMMEDIATE')
+        try:r=f();self.db.execute('COMMIT');return r
+        except BaseException:self.db.execute('ROLLBACK');raise
+    def event(self,job,stage,event):self.db.execute('INSERT INTO graph_events(job,stage,event,stamp) VALUES(?,?,?,?)',(job,stage,event,time.time()))
+    def job(self,ident):
+        row=self.db.execute('SELECT * FROM graph_jobs WHERE id=? AND plan=?',(ident,PIN)).fetchone()
+        if row is None:raise KeyError('unknown source graph job')
+        return row
+    def submit(self,data):
+        if not isinstance(data,dict):raise ValueError('original request input record required')
+        context=copy.deepcopy(data);ident=uuid.uuid4().hex
+        def insert():
+            revision=0
+            if STATE_FIELD is not None:
+                current=self.db.execute('SELECT * FROM graph_state WHERE plan=?',(PIN,)).fetchone()
+                if current is None:
+                    if STATE_FIELD not in context:raise ValueError('initial durable state required')
+                    self.db.execute('INSERT INTO graph_state VALUES(?,?,?)',(PIN,0,encoded(context[STATE_FIELD])))
+                else:revision=current['revision'];context[STATE_FIELD]=json.loads(current['value'])
+            for path in PLAN['architecture']['boundSourceInputPaths']:
+                try:pointer(context,path)
+                except (KeyError,TypeError):continue
+                raise ValueError('service-bound input field must be absent')
+            self.db.execute("INSERT INTO graph_jobs(id,plan,context,state,base_state_rev,created) VALUES(?,?,?,'active',?,?)",(ident,PIN,encoded(context),revision,time.time()))
+            self.db.executemany("INSERT INTO graph_stages(job,stage,state) VALUES(?,?,'pending')",((ident,stage) for stage in STAGES));self.event(ident,None,'submitted');return ident
+        return self.tx(insert)
+    def ready(self,ident,stage):
+        for prior in STAGES[stage]['dependencies']:
+            if self.db.execute('SELECT state FROM graph_stages WHERE job=? AND stage=?',(ident,prior)).fetchone()['state']!='completed':return False
+        return True
+    def prepare(self,ident,stage):
+        def write():
+            j=self.job(ident);row=self.db.execute('SELECT * FROM graph_stages WHERE job=? AND stage=?',(ident,stage)).fetchone()
+            if j['state']!='active' or row is None or row['state'] not in ('pending','awaiting-approval') or not self.ready(ident,stage):raise ValueError('source stage not ready for separate review')
+            r=request(stage,json.loads(j['context']));packet={'plan':PIN,'job':ident,'stage':stage,'fence':row['fence'],'exactRequest':r};pin=digest(packet)
+            self.db.execute("UPDATE graph_stages SET state='awaiting-approval',request=?,approval=? WHERE job=? AND stage=?",(encoded(packet),pin,ident,stage));self.event(ident,stage,'prepared');return {'review':packet,'approvalDigest':pin,'networkExecuted':False}
+        return self.tx(write)
+    def approve(self,ident,stage,pin):
+        def write():
+            j=self.job(ident);row=self.db.execute('SELECT * FROM graph_stages WHERE job=? AND stage=?',(ident,stage)).fetchone()
+            if j['state']!='active' or row is None or row['state']!='awaiting-approval' or row['approval']!=pin or not self.ready(ident,stage):raise ValueError('exact reviewed request changed')
+            packet=json.loads(row['request']);fresh=request(stage,json.loads(j['context']))
+            if digest(packet)!=pin or packet['exactRequest']!=fresh:raise ValueError('exact reviewed request no longer matches source input')
+            self.db.execute("UPDATE graph_stages SET state='queued' WHERE job=? AND stage=?",(ident,stage));self.event(ident,stage,'approved');return True
+        return self.tx(write)
+    def claim(self,owner,*,now=None):
+        now=time.time() if now is None else now
+        def write():
+            expired=self.db.execute("SELECT s.* FROM graph_stages s JOIN graph_jobs j ON j.id=s.job WHERE j.plan=? AND j.state='active' AND s.state='running' AND s.lease<=?",(PIN,now)).fetchall()
+            for row in expired:
+                state='failed' if row['attempts']>=3 else 'pending'
+                self.db.execute('UPDATE graph_stages SET state=?,fence=fence+1,request=NULL,approval=NULL,owner=NULL,lease=NULL WHERE job=? AND stage=?',(state,row['job'],row['stage']));self.event(row['job'],row['stage'],'interrupted')
+                if state=='failed':self.db.execute("UPDATE graph_jobs SET state='failed' WHERE id=?",(row['job'],))
+            row=self.db.execute("SELECT s.* FROM graph_stages s JOIN graph_jobs j ON j.id=s.job WHERE j.plan=? AND j.state='active' AND s.state='queued' ORDER BY j.created,s.stage LIMIT 1",(PIN,)).fetchone()
+            if row is None:return None
+            j=self.job(row['job']);packet=json.loads(row['request'])
+            if not self.ready(row['job'],row['stage']) or request(row['stage'],json.loads(j['context']))!=packet['exactRequest'] or digest(packet)!=row['approval']:raise ValueError('approved source request changed before execution')
+            fence=row['fence']+1;self.db.execute("UPDATE graph_stages SET state='running',fence=?,owner=?,lease=?,attempts=attempts+1 WHERE job=? AND stage=?",(fence,owner,now+90,row['job'],row['stage']));self.event(row['job'],row['stage'],'started');return {'job':row['job'],'stage':row['stage'],'fence':fence,'owner':owner,'request':packet['exactRequest']}
+        return self.tx(write)
+    def owns(self,token,now):
+        j=self.job(token['job']);s=self.db.execute('SELECT * FROM graph_stages WHERE job=? AND stage=?',(token['job'],token['stage'])).fetchone()
+        return s if j['state']=='active' and s['state']=='running' and s['fence']==token['fence'] and s['owner']==token['owner'] and s['lease']>now else None
+    def authorize_transport(self,token):
+        def read():
+            row=self.owns(token,time.time())
+            if row is None or row['request'] is None or row['approval'] is None:raise ValueError('reviewed source request lease expired or withdrawn')
+            packet=json.loads(row['request']);context=json.loads(self.job(token['job'])['context']);fresh=request(token['stage'],context)
+            if packet['exactRequest']!=fresh or token['request']!=fresh or digest(packet)!=row['approval']:raise ValueError('approved immutable source request changed')
+            return fresh
+        return self.tx(read)
+    def receive(self,token,response,*,now=None):
+        now=time.time() if now is None else now;stage=STAGES[token['stage']]
+        if not matches(stage['network']['responseSchema'],response):raise ValueError('reviewed service response schema mismatch')
+        def write():
+            if self.owns(token,now) is None:return False
+            j=self.job(token['job']);context=json.loads(j['context'])
+            for binding in stage['responseBindings']:set_role(context,binding['targetInputPath'],project(pointer(response,binding['responsePath']),binding['targetProjection']))
+            self.db.execute('UPDATE graph_jobs SET context=?,rev=rev+1 WHERE id=?',(encoded(context),token['job']));self.db.execute("UPDATE graph_stages SET state='completed',owner=NULL,lease=NULL,request=NULL,approval=NULL WHERE job=? AND stage=?",(token['job'],token['stage']));self.event(token['job'],token['stage'],'response');return True
+        return self.tx(write)
+    def fail(self,token,transient=False,*,now=None):
+        now=time.time() if now is None else now
+        def write():
+            row=self.owns(token,now)
+            if row is None:return False
+            retry=transient and row['attempts']<3;self.db.execute('UPDATE graph_stages SET state=?,request=NULL,approval=NULL,owner=NULL,lease=NULL,error=? WHERE job=? AND stage=?',('pending' if retry else 'failed','temporary read failure' if transient else 'reviewed read failed',token['job'],token['stage']));self.event(token['job'],token['stage'],'transient-error' if retry else 'permanent-error')
+            if not retry:self.db.execute("UPDATE graph_jobs SET state='failed' WHERE id=?",(token['job'],))
+            return True
+        return self.tx(write)
+    def finish(self,ident):
+        def write():
+            j=self.job(ident)
+            if j['state']=='completed':return json.loads(j['result'])
+            if j['state']!='active' or self.db.execute("SELECT 1 FROM graph_stages WHERE job=? AND state!='completed'",(ident,)).fetchone():raise ValueError('all approved read stages must complete before final source computation')
+            if STATE_FIELD is not None:
+                row=self.db.execute('SELECT revision FROM graph_state WHERE plan=?',(PIN,)).fetchone()
+                if row['revision']!=j['base_state_rev']:self.db.execute("UPDATE graph_jobs SET state='conflict' WHERE id=?",(ident,));return {'state':'conflict'}
+            result=run(json.loads(j['context']))
+            if (Path(__file__).parent/'relational-plan.json').exists():
+                from relational_store import persist_output
+                persist_output(self.db,result,ident)
+            if STATE_FIELD is not None:self.db.execute('UPDATE graph_state SET revision=revision+1,value=? WHERE plan=?',(encoded(result[STATE_FIELD]),PIN))
+            self.db.execute("UPDATE graph_jobs SET state='completed',result=? WHERE id=?",(encoded(result),ident));self.event(ident,None,'committed');return result
+        return self.tx(write)
+    def cancel(self,ident):
+        def write():
+            self.job(ident);changed=self.db.execute("UPDATE graph_jobs SET state='cancelled' WHERE id=? AND state='active'",(ident,)).rowcount
+            if changed:self.event(ident,None,'cancelled')
+            return bool(changed)
+        return self.tx(write)
+    def status(self,ident):
+        j=self.job(ident);return {'job':ident,'state':j['state'],'stages':[dict(row) for row in self.db.execute('SELECT stage,state,attempts,fence,error FROM graph_stages WHERE job=?',(ident,))],'result':json.loads(j['result']) if j['result'] else None}
