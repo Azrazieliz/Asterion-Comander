@@ -43,6 +43,15 @@ def previous_project_build(a):
     from . import project_verification_observations as records
     try:return (records.observe if isinstance(a,ExactProductReceipt) else records.choices)(**a.model_dump())
     except (OSError,records.sqlite3.Error) as exc:raise ValueError("Existing project evidence unavailable") from exc
+class ExactWholeProjectCompilerPlan(Args):
+    plan:str=Field(pattern=r"^[a-f0-9]{64}$")
+    manifest:str=Field(pattern=r"^[a-f0-9]{64}$")
+class ExactWholeProjectCompilerReceipt(ExactWholeProjectCompilerPlan):
+    receipt_sha:str=Field(pattern=r"^[a-f0-9]{64}$")
+def previous_whole_project_compiler(a):
+    from . import whole_project_verification_observations as records
+    try:return (records.observe if isinstance(a,ExactWholeProjectCompilerReceipt) else records.choices)(**a.model_dump())
+    except (OSError,records.sqlite3.Error) as exc:raise ValueError("Existing whole-project compiler evidence unavailable") from exc
 class ExactSelfUpgrade(Args):
     transport:str=Field(pattern=r"^[a-f0-9]{64}$")
     built_source:str=Field(pattern=r"^[a-f0-9]{64}$")
@@ -105,13 +114,15 @@ class Service:
                "description":self.description,"access":self.access,"inputSchema":self.args.model_json_schema(),
                "argumentRoles":self.roles,"availableMechanism":True,"externalEffectsAuthorized":False,
                "independentlyQualified":False}
-        if self.ident in ("contract.public_json_read","crawler.scoped_capture","projects.verification_choices","projects.verification_receipt","projects.self_upgrade_choices","projects.self_upgrade_receipt"):value["ownerScopeReviewRequired"]=True
+        if self.ident in ("contract.public_json_read","crawler.scoped_capture","projects.verification_choices","projects.verification_receipt","projects.self_upgrade_choices","projects.self_upgrade_receipt","projects.whole_project_compiler_choices","projects.whole_project_compiler_receipt"):value["ownerScopeReviewRequired"]=True
         return {**value,"revision":pin(value)}
 
 SERVICES=(
     Service("contract.public_json_read","Observe exactly one public JSON document","Read the single explicitly reviewed original URI without cookies, redirects or credentials. This descriptor does not grant any read. A new review is required for every subsequent URI.","connectors","public-source-read",ReviewedContractJson,reviewed_contract_read,{"url":"exact-owner-reviewed-concrete-get","same_origin":"exact-reviewed-public-origin","request_digest":"reviewed-get-identity"}),
     Service("projects.verification_choices","Find existing build receipts","Read only the already retained verification identities for an exactly matched original project, baseline, snapshot and plan. Does not build or write anything.","repository","local-read",ExactProductPlan,previous_project_build,{"repository":"exact-reviewed-repository","revision":"exact-baseline-commit","snapshot":"exact-reviewed-snapshot","plan":"exact-reviewed-plan"}),
     Service("projects.verification_receipt","Read a previously authorized build","Retrieve an exact previously produced isolation receipt for that selected plan. Does not run any process or change a project.","repository","local-read",ExactProductReceipt,previous_project_build,{"repository":"exact-reviewed-repository","revision":"exact-baseline-commit","snapshot":"exact-reviewed-snapshot","plan":"exact-reviewed-plan","receipt_sha":"exact-reviewed-build-observation"}),
+    Service("projects.whole_project_compiler_choices","Find exact prior whole-project compiler receipts","Read only retained previously authorized isolated compiler observations matching the exact approved plan and candidate source manifest. Does not launch a tool or change source.","repository","local-read",ExactWholeProjectCompilerPlan,previous_whole_project_compiler,{"plan":"exact-owner-reviewed-compiler-plan","manifest":"exact-candidate-source-manifest"}),
+    Service("projects.whole_project_compiler_receipt","Observe exact prior whole-project compiler receipt","Retrieve exact actual previously authorized isolated compiler diagnostics and original acceptance outcomes. No new build, activation or write.","repository","local-read",ExactWholeProjectCompilerReceipt,previous_whole_project_compiler,{"plan":"exact-owner-reviewed-compiler-plan","manifest":"exact-candidate-source-manifest","receipt_sha":"exact-prior-worker-assessment"}),
     Service("projects.self_upgrade_choices","Find exact previous self-upgrade receipts","Read only an already observed original-source upgrade verification for the exact reviewed transport and built-source identity. Does not run a build or change source.","repository","local-read",ExactSelfUpgrade,previous_self_upgrade,{"transport":"exact-reviewed-self-upgrade-transport","built_source":"exact-original-built-source"}),
     Service("projects.self_upgrade_receipt","Observe selected self-upgrade verification","Read the exact previously authorized baseline and successor verification receipt, including actual failure/diagnostic evidence. No new build, activation or write.","repository","local-read",ExactSelfUpgradeReceipt,previous_self_upgrade,{"transport":"exact-reviewed-self-upgrade-transport","built_source":"exact-original-built-source","receipt_sha":"exact-prior-worker-assessment"}),
     Service("device.health","Observe paired device resource health","Measure the current paired computer CPU load, available memory bytes, disk capacity, network counters, battery and thermal sensor availability. This is actual read-only host telemetry, with no arbitrary device address or operation.","device","local-read",DeviceHealth,lambda a:device_health_projection(),{}),

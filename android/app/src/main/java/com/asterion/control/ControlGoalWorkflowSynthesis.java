@@ -212,31 +212,24 @@ final class ControlGoalWorkflowSynthesis {
             String candidateTaskId,String candidateResultPin,boolean independentlyAuthoredOracleReviewed,ControlNativeCognition.Kernel call)throws Exception{
         if(project.isBlank()||conversation.isBlank()||objective.isBlank()||!independentlyAuthoredOracleReviewed)
             throw new SecurityException("Exact original whole-intelligence objective and independent behavior oracle review required.");
-        LinkedHashSet<String> constructionRoots=new LinkedHashSet<>(),constructionHashes=new LinkedHashSet<>();
-        if(candidateTaskId!=null&&!candidateTaskId.isBlank()){
-            if(!ts.reviewedResultCurrent(candidateTaskId,candidateResultPin,project,conversation))
-                throw new SecurityException("Exact original source construction Work changed.");
-            JSONObject task=ts.task(candidateTaskId),request=task.getJSONObject("request"),result=task.getJSONObject("result");
-            if(!pin(result).equals(candidateResultPin))throw new SecurityException("Original construction Work receipt changed.");
-            JSONArray deps=request.optJSONArray("sourceDependencies");
-            if(deps!=null)for(int i=0;i<deps.length();i++)constructionRoots.add(deps.getString(i));
-            JSONObject meta=store.sourceMetadataFor(constructionRoots);
-            for(String root:constructionRoots){JSONObject row=meta.optJSONObject(root);if(row!=null&&!row.optString("sha256").isEmpty())constructionHashes.add(row.getString("sha256"));}
-        }
+        JSONObject construction=ControlIndependentEvidenceSuiteAcquisition.constructionScope(app,ts,store,project,conversation,candidateTaskId,candidateResultPin,call);
         for(int i=0;i<selectedSources.length();i++)if(candidateTaskId!=null&&candidateTaskId.equals(selectedSources.getJSONObject(i).optString("taskId")))
             throw new SecurityException("A candidate result cannot author its own independent acceptance source.");
         Selected selected=select(app,ts,store,project,conversation,selectedSources,call,true);
         JSONObject query=new JSONObject().put("operation","cognition.integration.self_evolution.prepare_behavior_suite")
             .put("objective",objective).put("sourceObservations",selected.observations).put("originalInputSourceIds",inputSourceIds)
-            .put("independentOracleSourceIds",oracleSourceIds).put("candidateConstructionSourceIds",new JSONArray(constructionRoots))
-            .put("candidateConstructionSourceSha256",new JSONArray(constructionHashes)).put("independentOracleAuthorshipAndScopeReviewed",true);
+            .put("independentOracleSourceIds",oracleSourceIds).put("candidateConstructionSourceIds",construction.getJSONArray("sourceIds"))
+            .put("candidateConstructionSourceSha256",construction.getJSONArray("sourceSha256")).put("candidateConstructionProvenanceComplete",construction.getBoolean("complete"))
+            .put("independentOracleAuthorshipAndScopeReviewed",true);
         JSONObject result=call.call(query);
         Selected now=select(app,ts,store,project,conversation,selectedSources,call,false);
-        if(!selected.observations.toString().equals(now.observations.toString())||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+        JSONObject currentConstruction=ControlIndependentEvidenceSuiteAcquisition.constructionScope(app,ts,store,project,conversation,candidateTaskId,candidateResultPin,call);
+        if(!pin(construction).equals(pin(currentConstruction))||!selected.observations.toString().equals(now.observations.toString())||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
             (candidateTaskId!=null&&!candidateTaskId.isBlank()&&!ts.reviewedResultCurrent(candidateTaskId,candidateResultPin,project,conversation)))
             throw new SecurityException("Original independent behavioral evidence or source candidate changed.");
         LinkedHashSet<String> deps=new LinkedHashSet<>();
-        if(candidateTaskId!=null&&!candidateTaskId.isBlank())deps.add(candidateTaskId);
+        JSONArray constructionWork=construction.getJSONArray("workPins");
+        for(int i=0;i<constructionWork.length();i++)deps.add(constructionWork.getJSONObject(i).getString("taskId"));
         for(int i=0;i<selected.evidenceDependencies.length();i++)deps.add(selected.evidenceDependencies.getString(i));
         return result.put("sourceDependencies",selected.sourceDependencies).put("hostEvidenceTaskDependencies",new JSONArray(deps))
             .put("hostOriginalIndependentBehaviorSourcesRevalidated",true).put("actualWorkerExecutionEstablished",false);

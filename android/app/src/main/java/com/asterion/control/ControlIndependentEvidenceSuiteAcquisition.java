@@ -14,7 +14,99 @@ final class ControlIndependentEvidenceSuiteAcquisition {
     private ControlIndependentEvidenceSuiteAcquisition(){}
     private static String pin(JSONObject x)throws Exception{return ControlCognitiveTasks.requestSha256(x);}
     private static String sha(String x)throws Exception{return NexusLibraryProtocol.hash(x.getBytes(StandardCharsets.UTF_8));}
-    private record Sources(JSONArray inputs,JSONArray oracles,JSONArray sourceScopes,JSONArray workPins,JSONArray sourceRoots,JSONArray constructionRoots,JSONArray constructionHashes){}
+    private record Sources(JSONArray inputs,JSONArray oracles,JSONArray sourceScopes,JSONArray workPins,JSONArray sourceRoots,
+                           JSONArray constructionRoots,JSONArray constructionHashes,boolean constructionProvenanceComplete){}
+    private static void addPin(LinkedHashSet<String> hashes,Object value){
+        if(value instanceof String p&&p.matches("[a-f0-9]{64}"))hashes.add(p);
+    }
+    /** The candidate's construction lineage includes exact ordinary failure
+     * context even when no document source dependency was created, plus
+     * every predecessor candidate source image. A selected original
+     * correction is never a fresh independent reference for its own repair. */
+    private static boolean constructionBasis(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String resultPin,
+            String project,String conversation,LinkedHashSet<String> roots,LinkedHashSet<String> hashes,
+            JSONArray works,LinkedHashSet<String> seen,ControlNativeCognition.Kernel call)throws Exception{
+        if(!seen.add(id))return true;
+        if(seen.size()>8)return false;
+        if(!tasks.reviewedResultCurrent(id,resultPin,project,conversation))return false;
+        JSONObject task=tasks.task(id),request=task.getJSONObject("request"),result=task.getJSONObject("result");
+        if(!resultPin.equals(pin(result)))return false;
+        roots.add(id);works.put(new JSONObject().put("taskId",id).put("resultPin",resultPin));
+        JSONArray deps=request.optJSONArray("sourceDependencies");LinkedHashSet<String> documentRoots=new LinkedHashSet<>();
+        if(deps!=null)for(int i=0;i<deps.length();i++){String root=deps.getString(i);roots.add(root);documentRoots.add(root);}
+        JSONObject metadata=store.sourceMetadataFor(documentRoots);
+        for(String root:documentRoots){JSONObject row=metadata.optJSONObject(root);if(row!=null)addPin(hashes,row.opt("sha256"));}
+        JSONArray workDeps=request.optJSONArray("hostEvidenceTaskDependencies");
+        if(workDeps!=null)for(int i=0;i<workDeps.length();i++)roots.add(workDeps.getString(i));
+        boolean complete=true;
+        JSONObject transaction=result.optJSONObject("selfSourceEvolutionTransaction");
+        if(transaction!=null){
+            JSONObject body=transaction.optJSONObject("body");JSONArray changes=body==null?null:body.optJSONArray("exactChangedFileTransaction");
+            if(body==null||!transaction.optString("digest").equals(pin(body))||changes==null)complete=false;
+            else for(int i=0;i<changes.length();i++){
+                JSONObject change=changes.getJSONObject(i);
+                // Include every changed preimage and successor source pin,
+                // regardless of the path or which declaration was repaired.
+                addPin(hashes,change.opt("beforeSha256"));addPin(hashes,change.opt("afterSha256"));
+                if(!sha(change.optString("beforeSource")).equals(change.optString("beforeSha256"))||
+                    !sha(change.optString("afterSource")).equals(change.optString("afterSha256")))complete=false;
+            }
+        }
+        JSONObject self=request.optJSONObject("reviewedSelfSourceObjective");
+        JSONObject failure=self==null?null:self.optJSONObject("failureBasis");
+        if(failure!=null){
+            String conv=failure.getString("conversation");JSONObject selection=failure.getJSONObject("selection");
+            roots.add("conversation:"+conv+":"+selection.getString("originalRequestId"));
+            String correction=selection.optString("selectedCorrectionId","");
+            if(!correction.isEmpty())roots.add("conversation-correction:"+conv+":"+correction);
+            String prefix=selection.optString("selectedReplayPrefixStartId","");
+            if(!prefix.isEmpty())roots.add("conversation:"+conv+":"+prefix);
+            String selectedWork=selection.optString("selectedWorkId","");
+            if(!selectedWork.isEmpty()){
+                roots.add(selectedWork);String selectedPin=selection.optString("selectedWorkResultPin","");
+                if(tasks.reviewedResultCurrent(selectedWork,selectedPin,failure.getString("project"),conv))
+                    works.put(new JSONObject().put("taskId",selectedWork).put("resultPin",selectedPin));
+                else complete=false;
+            }
+            JSONArray originalSources=failure.optJSONArray("reviewedSourceScopes");
+            if(originalSources!=null)for(int i=0;i<originalSources.length();i++){
+                JSONObject source=originalSources.getJSONObject(i);roots.add(source.getString("sourceRoot"));addPin(hashes,source.opt("sourceSha256"));
+            }
+            try{
+                JSONObject retained=ControlCognitionFailureDiscovery.capture(app,tasks,failure.getString("project"),conv,selection,call),b=retained.getJSONObject("body");
+                if(!failure.getString("reviewedFailureDigest").equals(retained.getString("digest")))complete=false;
+                else{
+                    addPin(hashes,b.opt("originalObjectiveSha256"));addPin(hashes,b.opt("actualDeliveredTextSha256"));addPin(hashes,b.opt("correctionSha256"));
+                    JSONArray prior=b.optJSONArray("selectedReplayPrefix");
+                    if(prior!=null)for(int i=0;i<prior.length();i++){
+                        JSONObject turn=prior.getJSONObject(i);roots.add("conversation:"+conv+":"+turn.getString("originalRequestId"));
+                        addPin(hashes,turn.opt("textSha256"));addPin(hashes,turn.opt("originalReplySha256"));
+                    }
+                }
+            }catch(InterruptedException stopped){throw stopped;}catch(Exception withdrawn){complete=false;}
+        }
+        JSONObject upgrade=self==null?null:self.optJSONObject("upgradeRevisionBasis");
+        if(upgrade!=null){
+            String prior=upgrade.getString("originalCandidateTaskId"),priorPin=upgrade.getString("originalCandidateResultPin");
+            roots.add(prior);String assessment=upgrade.getString("assessmentTaskId"),assessmentPin=upgrade.getString("assessmentResultPin");roots.add(assessment);
+            if(tasks.reviewedResultCurrent(assessment,assessmentPin,"Control",""))
+                works.put(new JSONObject().put("taskId",assessment).put("resultPin",assessmentPin));
+            else complete=false;
+            if(!constructionBasis(app,tasks,store,prior,priorPin,"Control","",roots,hashes,works,seen,call))complete=false;
+        }
+        return complete;
+    }
+    static JSONObject constructionScope(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,
+                                        String candidateTask,String candidatePin,ControlNativeCognition.Kernel call)throws Exception{
+        LinkedHashSet<String> roots=new LinkedHashSet<>(),hashes=new LinkedHashSet<>();JSONArray works=new JSONArray();
+        boolean complete=true;
+        if(candidateTask!=null&&!candidateTask.isBlank()){
+            if(!tasks.reviewedResultCurrent(candidateTask,candidatePin,project,conversation))throw new SecurityException("Original construction Work changed.");
+            complete=constructionBasis(app,tasks,store,candidateTask,candidatePin,project,conversation,roots,hashes,works,new LinkedHashSet<>(),call);
+        }
+        return new JSONObject().put("sourceIds",new JSONArray(roots)).put("sourceSha256",new JSONArray(hashes))
+            .put("workPins",works).put("complete",complete);
+    }
     private static AssistantConversation.Message message(AssistantConversation chat,String id,String role)throws Exception{
         for(AssistantConversation.Message m:chat.messages)if(id.equals(m.id)&&role.equals(m.role))return m;
         throw new SecurityException("Select the exact original retained conversation message.");
@@ -57,16 +149,11 @@ final class ControlIndependentEvidenceSuiteAcquisition {
             throw new SecurityException("Exact bounded original behavior input and oracle selection required.");
         JSONArray inputs=new JSONArray(),oracles=new JSONArray(),scopes=new JSONArray(),works=new JSONArray(),roots=new JSONArray();
         LinkedHashSet<String> seenInputs=new LinkedHashSet<>(),seenOracles=new LinkedHashSet<>(),workInputIds=new LinkedHashSet<>(),constructionRoots=new LinkedHashSet<>(),constructionHashes=new LinkedHashSet<>();
+        boolean constructionComplete=true;
         if(candidateTask!=null&&!candidateTask.isBlank()){
             if(!tasks.reviewedResultCurrent(candidateTask,candidatePin,project,conversation))throw new SecurityException("Original candidate construction Work changed.");
-            JSONObject request=tasks.task(candidateTask).getJSONObject("request");
-            JSONArray deps=request.optJSONArray("sourceDependencies");
-            if(deps!=null)for(int i=0;i<deps.length();i++)constructionRoots.add(deps.getString(i));
-            JSONObject metadata=store.sourceMetadataFor(constructionRoots);
-            for(String root:constructionRoots){JSONObject row=metadata.optJSONObject(root);if(row!=null&&!row.optString("sha256").isEmpty())constructionHashes.add(row.getString("sha256"));}
-            JSONArray workDeps=request.optJSONArray("hostEvidenceTaskDependencies");
-            if(workDeps!=null)for(int i=0;i<workDeps.length();i++)constructionRoots.add(workDeps.getString(i));
-            works.put(new JSONObject().put("taskId",candidateTask).put("resultPin",candidatePin));
+            constructionComplete=constructionBasis(app,tasks,store,candidateTask,candidatePin,project,conversation,constructionRoots,constructionHashes,
+                works,new LinkedHashSet<>(),call);
         }
         AssistantConversation chat=null;
         for(int i=0;i<inputRefs.length();i++){
@@ -96,6 +183,7 @@ final class ControlIndependentEvidenceSuiteAcquisition {
                     .put("selectedPrefixSha256",sha(turns.toString()));
                 JSONObject originalCase=input(caseId,sourceId,"retained-original-conversation-input",pin(basis),new JSONObject().put("turns",turns),
                     question.text,new JSONObject().put("answer",answer.text==null?"":answer.text).put("state",answer.state));
+                originalCase.getJSONObject("originalInputWitness").put("originalQuestionTextSha256",sha(question.text));
                 inputs.put(originalCase);
                 String correctionId=ref.optString("selectedCorrectionId","");
                 if(!correctionId.isEmpty()){
@@ -147,7 +235,7 @@ final class ControlIndependentEvidenceSuiteAcquisition {
             if("document".equals(kind)){
                 JSONObject scope=ControlDocumentObjectiveWork.scope(store,ref.getJSONObject("source"),project);
                 String root=scope.getString("sourceRoot"),text=store.sourceSnapshot(root).getString("text");
-                if(!scope.getString("sourceSha256").equals(sha(text))||!seenOracles.add(root)||constructionRoots.contains(root)||constructionHashes.contains(sha(text)))
+                if(!scope.getString("sourceSha256").equals(sha(text))||!seenOracles.add(root))
                     throw new SecurityException("Independent original authored reference document changed or overlaps candidate construction.");
                 oracles.put(oracle(root,"original-authored-reference-document",pin(scope),text,bound,null));
                 scopes.put(scope);roots.put(root);
@@ -175,7 +263,7 @@ final class ControlIndependentEvidenceSuiteAcquisition {
                 works.put(new JSONObject().put("taskId",id).put("resultPin",resultPin));
             }else throw new SecurityException("Select independently authored original document or a separate exact observed reference result.");
         }
-        return new Sources(inputs,oracles,scopes,works,roots,new JSONArray(constructionRoots),new JSONArray(constructionHashes));
+        return new Sources(inputs,oracles,scopes,works,roots,new JSONArray(constructionRoots),new JSONArray(constructionHashes),constructionComplete);
     }
     static JSONObject acquire(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,
                               String objective,JSONArray inputRefs,JSONArray oracleRefs,String candidateTask,String candidatePin,
@@ -184,19 +272,26 @@ final class ControlIndependentEvidenceSuiteAcquisition {
         Sources before=collect(app,tasks,store,project,conversation,inputRefs,oracleRefs,candidateTask,candidatePin,call);
         JSONObject q=new JSONObject().put("operation",OP).put("objective",objective).put("observedOriginalInputs",before.inputs)
             .put("originalOracleEvidence",before.oracles).put("candidateConstructionSourceIds",before.constructionRoots)
-            .put("candidateConstructionSourceSha256",before.constructionHashes).put("independentOracleAuthorshipAndScopeReviewed",true);
+            .put("candidateConstructionSourceSha256",before.constructionHashes).put("candidateConstructionProvenanceComplete",before.constructionProvenanceComplete)
+            .put("independentOracleAuthorshipAndScopeReviewed",true);
         if(reviewedBindings!=null){
             if(scopeDigest==null||!scopeDigest.matches("[0-9a-f]{64}"))throw new SecurityException("Review exact original input and observable expected role mapping.");
             q.put("caseAcquisitionScopeDigest",scopeDigest).put("selectedOriginalBindingDigests",reviewedBindings);
         }
+        long evidenceBytes=(long)before.inputs.toString().getBytes(StandardCharsets.UTF_8).length+
+            before.oracles.toString().getBytes(StandardCharsets.UTF_8).length;
+        long reservation=Math.max(192L<<20,Math.multiplyExact(Math.max(1L,evidenceBytes),12L));
+        q.put("memory_bytes",reservation).put("grant",new JSONObject().put("memoryBytes",reservation/4).put("work",20000L));
         JSONObject result=call.call(q);
         Sources now=collect(app,tasks,store,project,conversation,inputRefs,oracleRefs,candidateTask,candidatePin,call);
         if(!before.inputs.toString().equals(now.inputs.toString())||!before.oracles.toString().equals(now.oracles.toString())||
-            !before.sourceScopes.toString().equals(now.sourceScopes.toString())||!before.workPins.toString().equals(now.workPins.toString())
-            ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
+            !before.sourceScopes.toString().equals(now.sourceScopes.toString())||!before.workPins.toString().equals(now.workPins.toString())||
+            !before.constructionRoots.toString().equals(now.constructionRoots.toString())||!before.constructionHashes.toString().equals(now.constructionHashes.toString())||
+            before.constructionProvenanceComplete!=now.constructionProvenanceComplete||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
             throw new SecurityException("Original retained behavior or independent expected evidence changed.");
         LinkedHashSet<String> deps=new LinkedHashSet<>();for(int i=0;i<before.workPins.length();i++)deps.add(before.workPins.getJSONObject(i).getString("taskId"));
         return result.put("sourceDependencies",before.sourceRoots).put("hostEvidenceTaskDependencies",new JSONArray(deps))
+            .put("originalEvidenceProjectionBytes",evidenceBytes)
             .put("actualOriginalInputAndOracleSourcesRevalidated",true).put("newRetentionAuthorityGranted",false);
     }
 }

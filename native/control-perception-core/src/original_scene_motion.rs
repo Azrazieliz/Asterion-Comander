@@ -109,3 +109,6 @@ pub fn reconstruct_source_stereo_odometry(q:&Value,c:&AtomicBool)->R<Value>{ster
 pub fn analyze_source_visibility(q:&Value,c:&AtomicBool)->R<Value>{source_visibility::run(q,c)}
 
 #[path="stereo_map_semantics.rs"]mod stereo_map_semantics;
+
+#[path="articulated_source_motion.rs"]mod articulated_source_motion;
+pub fn analyze_source_articulated_parts(q:&Value,c:&AtomicBool)->R<Value>{articulated_source_motion::run(q,c)}

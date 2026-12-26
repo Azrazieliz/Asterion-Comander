@@ -63,17 +63,9 @@ fn moves(s:&Interaction,g:&Graph)->Vec<Move>{
 fn kname(kind:Kind)->&'static str{match kind{Kind::Premise=>"source-premises",Kind::Entailment=>"logical-entailment",Kind::Conditional=>"conditional-entailment",Kind::Contrast=>"explicit-contrast",Kind::Alternative=>"distinct-proof-routes",Kind::Gap=>"uncertainty-or-incomplete-proof",Kind::Model=>"causal-model-contrast"}}
 fn symbol(a:&Atom)->String{format!("{}{}({})",if a.negative{"¬"}else{""},a.predicate,a.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", "))}
 fn surface(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
- let language=s.language.as_str();let mut mapping=Value::Null;let mut target=a.clone();
- if matches!(language,"fr"|"de"|"ja")&&!a.predicate.starts_with(&format!("{language}:")){
-  let mut candidates=role_equivalence_learning::correction_candidates(s,a,cancel).into_iter().filter(|r|r["atom"]["predicate"].as_str().is_some_and(|p|p.starts_with(&format!("{language}:")))).collect::<Vec<_>>();
-  candidates.dedup_by(|a,b|a["atom"]==b["atom"]);if let [one]=candidates.as_slice(){if let Ok(atom)=decode::<Atom>(&one["atom"],"source-equivalent rendering"){target=atom;mapping=one.clone();}}
- }
- let exact=match language{
-  "fr"|"de"=>foreign_roles::render_original_atom(s,&target,grant,cancel)?,
-  "ja"=>japanese_roles::render_original_atom(s,&target,grant,cancel)?,
-  _=>open_realization::realize(s,&json!(a),grant,cancel)?,
- };
- if let Some(record)=exact{if let Some(text)=record["text"].as_str(){return Ok(json!({"atom":a,"realizedAtom":target,"text":text,"surfaceWitness":record,"sourceRoleMapping":mapping,"exactNativeRealization":true}));}}
+ let language=s.language.as_str();
+ let exact=if matches!(language,"fr"|"de"|"ja"){surface_graph::realize_multilingual(s,a,grant,cancel)?}else{open_realization::realize(s,&json!(a),grant,cancel)?};
+ if let Some(record)=exact{if let Some(text)=record["text"].as_str(){return Ok(json!({"atom":a,"realizedAtom":record["realizedTargetAtom"].as_object().map(|_|record["realizedTargetAtom"].clone()).unwrap_or_else(||json!(a)),"text":text,"surfaceWitness":record,"sourceRoleMapping":record["independentlyQualifiedSourceRoleMapping"],"exactNativeRealization":true}));}}
  if language=="en"{if let Some(text)=realize_scoped_leaf(s,&json!(a),grant,cancel)?{return Ok(json!({"atom":a,"text":text,"exactNativeRealization":false,"existingScopedRealization":true}));}}
  Ok(json!({"atom":a,"text":symbol(a),"exactNativeRealization":false,"symbolicFallback":true,"language":language}))
 }

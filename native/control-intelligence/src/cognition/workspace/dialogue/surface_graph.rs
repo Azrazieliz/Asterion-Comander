@@ -27,6 +27,32 @@ pub(super) fn realize_atom(s:&Interaction,atom:&Atom,grant:&Value,cancel:&Atomic
  let frame=json!({"predicate":atom.predicate,"roles":roles,"negative":atom.negative,"tense":"present","subjectPerson":person,"subjectNumber":number,"speechAct":"assert","semanticAtom":atom,"sourceSemanticRolesExact":true});
  let result=render_frame(s,frame,grant,cancel)?;Ok(result.map(|mut row|{row["state"]=json!("realized");row["meaning"]=json!({"act":"assert","atoms":[atom]});row["realizer"]=json!("native-source-compositional-frame-replay");row}))
 }
+/// A shared multilingual proposition realizer. Canonical and foreign
+/// predicates remain distinct until actual independently qualified source
+/// role equivalence supplies the target atom, including polarity and slots.
+pub(super) fn realize_multilingual(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let language=s.language.as_str();if !matches!(language,"fr"|"de"|"ja")||a.validate(true).is_err(){return Ok(None);}
+ let mut mapped=vec![];let prefix=format!("{language}:");
+ if a.predicate.starts_with(&prefix){mapped.push((a.clone(),Value::Null));}
+ else{
+  let mut proposals=role_equivalence_learning::correction_candidates(s,a,cancel).into_iter().filter_map(|r|{let atom=decode::<Atom>(&r["atom"],"source-equivalent target proposition").ok()?;if !atom.predicate.starts_with(&prefix)||atom.negative!=a.negative||atom.arguments.len()!=a.arguments.len(){return None;}Some((atom,r))}).collect::<Vec<_>>();
+  proposals.sort_by_key(|(a,_)|a.key());proposals.dedup_by(|a,b|a.0==b.0);if proposals.len()==1{mapped.extend(proposals);}
+ }
+ let Some((target,mapping))=mapped.into_iter().next()else{return Ok(None);};
+ let result=if language=="ja"{japanese_roles::render_original_atom(s,&target,grant,cancel)?}else{foreign_roles::render_original_atom(s,&target,grant,cancel)?};
+ Ok(result.map(|mut r|{r["originalCanonicalAtom"]=json!(a);r["realizedTargetAtom"]=json!(target);r["independentlyQualifiedSourceRoleMapping"]=mapping;r["originalSemanticScopePreserved"]=json!(true);r}))
+}
+/// Coherent target-language proof clauses ordered by original witness
+/// dependency, while leaving bindings and inference strength untouched.
+pub(super) fn multilingual_answer(s:&Interaction,claims:&[Value],grant:&Value,cancel:&AtomicBool)->Result<Option<(String,Value)>,String>{
+ if !matches!(s.language.as_str(),"fr"|"de"|"ja")||claims.is_empty()||claims.len()>12{return Ok(None);}
+ let mut result=vec![];let mut seen=BTreeSet::new();
+ for c in claims{let Ok(a)=decode::<Atom>(&c["atom"],"native multilingual answer claim")else{return Ok(None);};if !seen.insert(a.key()){continue;}
+  let Some(replay)=realize_multilingual(s,&a,grant,cancel)?else{return Ok(None);};result.push(json!({"atom":a,"originalClaim":c,"surface":replay}));
+ }
+ if result.is_empty(){return Ok(None);}let text=result.iter().filter_map(|r|r["surface"]["text"].as_str()).collect::<Vec<_>>().join(if s.language=="ja"{""}else{" "});
+ Ok(Some((text,json!({"actualTargetLanguageClauses":result,"allOriginalPropositionsReplayed":true,"logicalScopeUnchanged":true,"newCausalRelationInferred":false}))))
+}
 pub(super) fn realize_event(s:&Interaction,event:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if s.language!="en"||!event.starts_with("event:"){return Ok(None);}
  let mut predicate=None;let mut roles=BTreeMap::<String,Value>::new();let mut tense=None;let mut witnesses=vec![];let mut roots=BTreeSet::new();

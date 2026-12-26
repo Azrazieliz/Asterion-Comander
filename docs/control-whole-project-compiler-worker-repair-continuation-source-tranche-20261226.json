@@ -1,0 +1,23 @@
+{
+  "schema": "asterion.control.source-tranche/1",
+  "route": "cognition.engineering.project.compiler_repair_continuation",
+  "source": {
+    "native/control-intelligence/src/cognition/engineering/compiler_diagnostic_adapter.rs": "2bfe049caf2abb553140b747d9a9172a680db254985f4e90fc4f984ba952bebd",
+    "native/control-intelligence/src/cognition/engineering/compiler_source_repair.rs": "b8854d16ab6e9213377d285a2146881c42cdbb88a7da1bffa729ccd2e50b9578",
+    "native/control-intelligence/src/cognition/engineering/compiler_repair_continuation.rs": "877546194384e5dcb993546fa3df143f2f5ba9ee9720cb2ccb98d62125261c8c",
+    "asterion_remote/whole_project_verification_gate.py": "ab43ff6232c49fe7c65f90ab04dd1bc75872eb5eac0463ebc8cf0f559fd24e7f",
+    "asterion_remote/whole_project_verification_observations.py": "8325c821c8a0741b28b83ad6f90e29a17f3f3c1ab94be77afb9bec1d1c184b84",
+    "asterion_remote/intelligence_services.py": "80924b3d0e39924c10a332d97f157b9cd2889b990ef7f0f0a1c8f78589f3a63b",
+    "android/app/src/main/java/com/asterion/control/ControlProjectCompilerContinuation.java": "88bb20735beb6403836b2f376475361181020405f92a889581dd936de429eacb"
+  },
+  "qualification": "source-only; worker Python AST syntax parsed; actual compiler/container/target execution deliberately not performed",
+  "newMechanism": "freeze exact actual whole-project source candidate, original objective and separately authored independent behavior; explicit trusted owner-reviewed pinned offline container profile and exact source manifest, immutable worker receipt and paired read-only prior observation selection; actual Rust machine-applicable multi-span fixes and Java/Kotlin/TS/C/C++/Python exact source diagnostics, conservative original source local import/header/module repairs, grouped atomic candidates and conflicting alternatives; repeated source-only candidate generations with previous receipt, toolchain/profile, original independent probes, source cycles and regression checks",
+  "limits": [
+    "worker gate is local trusted review only, no remote compiler command endpoint added",
+    "prior compiler receipt must actually exist from separate owner-authorized isolated build; no native/host compile executed in tranche",
+    "generic repair hypotheses remain bounded (actual machine suggestions and exact source-owned imports/headers), other compiler diagnostics unresolved",
+    "independent acceptance runner source must be separately reviewed and configured; actual reported outcomes are not proof that candidate cannot fabricate stdout",
+    "actual original whole-objective fulfillment and arbitrary full-language repair not established",
+    "no original repo writes, deployment, publication, network or installation"
+  ]
+}

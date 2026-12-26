@@ -70,3 +70,30 @@ pub fn ordered_clause(profile:&Value,subject:&str,predicate:&str,object:&str)->O
  let words=roles.iter().map(|r|match r.as_str()?{"subject"=>Some(subject),"predicate"=>Some(predicate),"object"=>Some(object),_=>None}).collect::<Option<Vec<_>>>()?;
  Some(format!("{}.",words.join(" ")))
 }
+
+/// Produce native finite clauses using independently acquired role orders,
+/// finite morphology and negative vocabulary. Every candidate must still be
+/// decoded to its requested atom by the runtime; corpus frequency is only
+/// a search priority. Oblique source-case roles retain their exact marker.
+pub fn clause_candidates(profile:&Value,subject:&str,predicate:&str,object:&str,case:Option<&str>,negative:bool)->Vec<Value>{
+ let mut orders=profile["roleOrderCounts"].as_object().into_iter().flatten().filter_map(|(name,n)|Some((n.as_u64()?,name.split_whitespace().map(str::to_owned).collect::<Vec<_>>()))).filter(|(_,r)|r.len()==3&&["subject","predicate","object"].iter().all(|role|r.iter().any(|v|v.as_str()==*role))).collect::<Vec<_>>();
+ orders.sort_by_key(|r|std::cmp::Reverse(r.0));orders.truncate(3);
+ let mut negatives=profile["negativeForms"].as_object().into_iter().flatten().filter_map(|(word,n)|n.as_u64().map(|n|(n,word.clone()))).collect::<Vec<_>>();
+ negatives.sort_by_key(|r|std::cmp::Reverse(r.0));negatives.truncate(6);
+ let object=case.map(|c|format!("{c} {object}")).unwrap_or_else(||object.to_owned());
+ let mut proposals=vec![];let mut unique=BTreeSet::new();
+ for(count,order)in orders{
+  let stem=order.iter().map(|r|match r.as_str(){"subject"=>subject.to_owned(),"predicate"=>predicate.to_owned(),_=>object.clone()}).collect::<Vec<_>>();let Some(p)=order.iter().position(|v|v=="predicate")else{continue;};
+  let mut emit=|parts:Vec<String>,markers:Vec<String>|{let text=format!("{}.",parts.join(" "));if unique.insert(text.clone()){proposals.push(json!({"text":text,"originalRoleOrder":order,"sourceOrderObservations":count,"negativeMarkers":markers,"sourceCaseMarker":case,"sourcePolarityReplayRequired":true}));}};
+  if !negative{emit(stem,vec![]);continue;}
+  // Search around the finite verb and sentence tail; exact parser replay
+  // excludes restrictions, invalid positions and wrong semantic polarity.
+  for(_,before)in negatives.iter().filter(|(_,v)|v=="ne"||v=="n'"){for(_,after)in negatives.iter().filter(|(_,v)|v=="pas"){
+   let mut parts=stem.clone();parts.insert(p+1,after.clone());parts.insert(p,before.clone());emit(parts,vec![before.clone(),after.clone()]);
+  }}
+  for(_,marker)in &negatives{
+   for slot in [p+1,stem.len(),p]{let mut parts=stem.clone();parts.insert(slot,marker.clone());emit(parts,vec![marker.clone()]);}
+  }
+ }
+ proposals.truncate(48);proposals
+}

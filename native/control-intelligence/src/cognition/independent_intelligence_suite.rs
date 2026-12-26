@@ -131,6 +131,8 @@ pub(super) fn prepare(q:&Value,c:&AtomicBool)->R<Value>{
             if by_oracle.insert(case,row).is_some(){return Err("E_SCOPE: ambiguous independent original behavior expected record identity".into());}
         }
     }
+    let complete=q["candidateConstructionProvenanceComplete"]==true||
+        (construction.is_empty()&&construction_pins.is_empty()&&q.get("candidateConstructionProvenanceComplete").is_none());
     let mut cases=Vec::new();let mut domains=BTreeSet::new();let mut original_case_sources=BTreeSet::new();
     for(id,input)in by_input{
         stop(c)?;
@@ -154,20 +156,21 @@ pub(super) fn prepare(q:&Value,c:&AtomicBool)->R<Value>{
             "reportedOriginalFailureObservationDigest":input.record["originalFailureObservationDigest"],
             "originalFailureProvenanceRequiresHostAuthentication":true,
             "originalInputSourceDisjointFromCandidateConstruction":input_is_fresh,
+            "originalOracleSourceDisjointFromCandidateConstruction":true,"freshIndependentCase":complete&&input_is_fresh,
             "candidateAuthoredAcceptance":false,"externalEffectsAuthorized":false});
         case["caseDigest"]=json!(sha(&case.to_string()));cases.push(case);
         domains.insert(domain);original_case_sources.insert(st(&oracle.source,"sourceId")?);
         if cases.len()>128{return Err("E_RESOURCE: bounded independent whole intelligence behavior suite".into());}
     }
     let required=["conversation","perception","software-engineering","native-workflow"];
-    let fresh_domains=cases.iter().filter(|r|r["originalInputSourceDisjointFromCandidateConstruction"]==true)
+    let fresh_domains=cases.iter().filter(|r|r["freshIndependentCase"]==true)
         .filter_map(|r|r["domain"].as_str()).collect::<BTreeSet<_>>();
     let missing_fresh_domains=required.iter().filter(|d|!fresh_domains.contains(**d)).map(|d|json!({"domain":d,"missing":"fresh original input outside candidate construction"})).collect::<Vec<_>>();
     let missing_domains=required.iter().filter(|d|!domains.contains(**d)).map(|d|json!({"domain":d,"missing":"original independent authored behavior inputs and observed outcomes"})).collect::<Vec<_>>();
     let b=json!({"schema":SUITE,"originalObjective":objective,"cases":cases,"coveredDomains":domains,
         "distinctIndependentOracleSources":original_case_sources,"missingOriginalOutcomeEvidence":unresolved,
         "missingDomains":missing_domains,"freshInputDomains":fresh_domains,"missingFreshInputDomains":missing_fresh_domains,"independentOracleAuthorshipReviewed":true,
-        "candidateConstructionSourcesExcludedFromIndependentOracle":true,
+        "candidateConstructionSourcesExcludedFromIndependentOracle":true,"candidateConstructionProvenanceComplete":complete,
         "sourceOracleLabelsInventedByCandidate":false,"wholeIntelligenceCoverageEstablished":false,"externalEffectsAuthorized":false});
     let suite=seal(&b);let input_suite=project_inputs(&json!({"suite":suite}),c)?;
     Ok(json!({"state":"review-frozen-original-intelligence-behavior-suite","suite":suite,"inputSuite":input_suite["inputSuite"],
@@ -410,7 +413,7 @@ pub(super) fn compare_runs(q:&Value,c:&AtomicBool)->R<Value>{
     let corrected=domains.values().map(|r|r.2).sum::<usize>();let regressions=domains.values().map(|r|r.3).sum::<usize>();
     let coverage=["conversation","perception","software-engineering","native-workflow"].iter().all(|d|domains.contains_key(*d));
     let domain_scores=domains.into_iter().map(|(d,(n,p,f,r))|json!({"domain":d,"actualCases":n,"candidatePassed":p,"originalFailuresCorrected":f,"regressions":r})).collect::<Vec<_>>();
-    let qualified=input_only&&coverage&&total==passed&&corrected>0&&regressions==0&&b["missingOriginalOutcomeEvidence"].as_array().is_some_and(Vec::is_empty)&&
+    let qualified=input_only&&coverage&&total==passed&&corrected>0&&regressions==0&&b["candidateConstructionProvenanceComplete"]==true&&b["missingOriginalOutcomeEvidence"].as_array().is_some_and(Vec::is_empty)&&
         b["distinctIndependentOracleSources"].as_array().is_some_and(|r|r.len()>=2)&&
         b["missingFreshInputDomains"].as_array().is_some_and(Vec::is_empty);
     let report=json!({"schema":"asterion.control.actual-independent-intelligence-suite-differential/1","suiteDigest":suite["digest"],

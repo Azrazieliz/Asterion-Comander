@@ -101,6 +101,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.autonomous_scene_continuity"{return control_perception_core::scene_continuity::run(request,cancel);}
     if op=="cognition.vision.original_highres_video_context"{return control_perception_core::highres_video::run(request,cancel);}
     if op=="cognition.vision.original_source_stereo_depth"{return control_perception_core::original_scene_motion::reconstruct_source_stereo(request,cancel);}
+    if op=="cognition.vision.original_source_articulated_part_context"{return control_perception_core::original_scene_motion::analyze_source_articulated_parts(request,cancel);}
     if op=="cognition.vision.original_source_visibility_context"{return control_perception_core::original_scene_motion::analyze_source_visibility(request,cancel);}
     if op=="cognition.vision.original_source_stereo_odometry"{return control_perception_core::original_scene_motion::reconstruct_source_stereo_odometry(request,cancel);}
     if op=="cognition.vision.original_audiovisual_source_context"{return control_perception_core::audio_visual_context::run(request,cancel);}

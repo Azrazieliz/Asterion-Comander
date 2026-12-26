@@ -2945,6 +2945,15 @@ public final class ControlCognitionActivity extends Activity {
             if(compare&&active)addAction(row,"Study this project…",()->{if(!evidenceDialogs.containsValue(sheet))return;track(new AlertDialog.Builder(this).setTitle("Study the selected project").setItems(new String[]{"Compare with independent observations","Investigate how the project works"},(d,k)->{if(k==0)observedProjectSources(localProject,sheet);else activeProjectReview(localProject,sheet);}).setNegativeButton("Cancel",null).create(),sheet);});
             else if(compare)addAction(row,"Compare with observations…",()->observedProjectSources(localProject,sheet));else if(active)addAction(row,"Study this program…",()->activeProjectReview(localProject,sheet));}
         if(sheet!=null&&value instanceof JSONObject failedUpgrade&&"actual_self_upgrade_candidate_needs_revision".equals(failedUpgrade.opt("state"))&&Boolean.TRUE.equals(failedUpgrade.opt("exactPairedWorkerReceiptRevalidated")))addAction(row,"Revise from actual worker failure…",()->reviewFailedSelfUpgrade(failedUpgrade,sheet));
+        if(sheet!=null&&value instanceof JSONObject suiteCandidate&&suiteCandidate.optJSONObject("selfSourceEvolutionTransaction")!=null){
+            addAction(row,"Prepare independent behavior suite…",()->prepareIndependentSuiteFromSource(suiteCandidate,sheet));
+            if("Control".equals(AssistantSession.INSTANCE.conversation.project))
+                addAction(row,"Use an actual conversation correction…",()->prepareIndependentConversationSuite(suiteCandidate,sheet));
+        }
+        if(sheet!=null&&value instanceof JSONObject frozenSuite&&"asterion.control.durable-independent-intelligence-suite-work/1".equals(frozenSuite.opt("schema"))&&frozenSuite.optJSONObject("suite")!=null&&frozenSuite.optJSONObject("inputSuite")!=null){
+            addAction(row,"Export trusted oracle suite",()->exportOriginalIndependentSuite(frozenSuite,sheet,false));
+            addAction(row,"Export input-only suite",()->exportOriginalIndependentSuite(frozenSuite,sheet,true));
+        }
         if(sheet!=null&&value instanceof JSONObject upgrade&&upgrade.optJSONObject("selfSourceEvolutionTransaction")!=null)addAction(row,"Review worker upgrade evidence…",()->reviewSelfUpgradeEvidence(upgrade,sheet));
         if(sheet!=null&&value instanceof JSONObject evolved&&"native-interconnected-self-evolution-independently-qualified".equals(evolved.opt("state"))&&evolved.optJSONObject("qualifiedEvolutionBundle")!=null)addAction(row,"Use evolved capability…",()->evolvingCapabilityActivation(evolved,sheet));
         if(sheet!=null&&value instanceof JSONObject live&&"asterion.control.native-evolving-capability-transition/1".equals(live.opt("schema"))&&Boolean.TRUE.equals(live.opt("durableRuntimeStateCommitted")))addAction(row,"Continue evolved capability…",()->evolvingCapabilityUse(live,sheet));
@@ -3294,6 +3303,83 @@ StringBuilder digest=new StringBuilder(64);
             .putExtra(Intent.EXTRA_TITLE,suggestedJsonName(title,pendingExport.bytes()));
         try{startActivityForResult(create,EXPORT_RESULT);}catch(RuntimeException unavailable){pendingExport=null;showNotice("No export destination is available.");}
     }
+    private void exportOriginalIndependentSuite(JSONObject result,WorkEvidence sheet,boolean inputOnly){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner selection=sheet.exportOwner(state);if(selection==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=selection.exactResult(pin);if(!owner.current(state))return;perform(()->runtime.exportExactIndependentSuite(owner.id(),pin,inputOnly),v->{if(owner.current(state)&&evidenceDialogs.containsValue(sheet))export(inputOnly?"Independent inputs only":"Trusted independent oracle suite",v,sheet);});}catch(Exception unavailable){showNotice("Original independent evidence changed or was withdrawn.");}}
+    /** Select actual separately authored evidence rather than inventing
+     * expected answers from the candidate. The native mapper proposes exact
+     * observable outcome roles and the owner reviews ambiguity. */
+    /** Reuse a real, retained conversational failure and its later authored
+     * correction as an original independent case. Neither the old answer nor
+     * Control's own proposed fix supplies the expected outcome. */
+    private static String behaviorLabel(String raw){
+        String text=raw==null?"":raw.strip().replaceAll("\\s+"," ");int end=text.offsetByCodePoints(0,Math.min(150,text.codePointCount(0,text.length())));
+        return text.substring(0,end)+(end<text.length()?"…":"");
+    }
+    private void prepareIndependentConversationSuite(JSONObject candidate,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner selection=sheet.exportOwner(state);if(selection==null)return;
+            WorkOwner owner=selection.exactResult(ControlCognitiveTasks.requestSha256(candidate));if(!owner.current(state))return;
+            AssistantConversation chat=AssistantSession.INSTANCE.conversation;
+            if(!"Control".equals(chat.project)){showNotice("Open the retained Control conversation containing the actual correction.");return;}
+            AssistantConversation.Review chatReview=chat.review();String objective=candidate.getString("originalControlSourceObjective");
+            java.util.ArrayList<Integer> pairs=new java.util.ArrayList<>();java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+            for(int i=chat.messages.size()-3;i>=0;i--){
+                AssistantConversation.Message u=chat.messages.get(i),r=chat.messages.get(i+1);
+                if(!"user".equals(u.role)||!"assistant".equals(r.role)||java.util.Set.of("running","interrupted","cancelled").contains(r.state)||u.text==null||u.text.isBlank())continue;
+                boolean later=false;for(int j=i+2;j<chat.messages.size();j++)if("user".equals(chat.messages.get(j).role)&&chat.messages.get(j).text!=null&&!chat.messages.get(j).text.isBlank()){later=true;break;}
+                if(later){pairs.add(i);labels.add(behaviorLabel(u.text)+"\nActual reply: "+behaviorLabel(r.text));}
+            }
+            if(pairs.isEmpty()){showNotice("No settled original request and later correction in this conversation.");return;}
+            track(new AlertDialog.Builder(this).setTitle("Choose the original request and actual reply").setItems(labels.toArray(new String[0]),(d,k)->{
+                if(!chatReview.matches(AssistantSession.INSTANCE.conversation)||!owner.current(state))return;
+                int a=pairs.get(k);java.util.ArrayList<Integer> corrections=new java.util.ArrayList<>();java.util.ArrayList<String> choices=new java.util.ArrayList<>();
+                for(int j=a+2;j<chat.messages.size();j++){AssistantConversation.Message m=chat.messages.get(j);if("user".equals(m.role)&&m.text!=null&&!m.text.isBlank()){corrections.add(j);choices.add(behaviorLabel(m.text));}}
+                track(new AlertDialog.Builder(this).setTitle("Choose the later correction that actually establishes the expected behavior").setItems(choices.toArray(new String[0]),(d2,k2)->{
+                    if(!chatReview.matches(AssistantSession.INSTANCE.conversation)||!owner.current(state))return;
+                    int first=a;while(first>=2&&a-first<16&&"user".equals(chat.messages.get(first-2).role)&&"assistant".equals(chat.messages.get(first-1).role)&&"completed".equals(chat.messages.get(first-1).state))first-=2;
+                    final int prefix=first;final int correction=corrections.get(k2);
+                    Runnable without=()->acquireIndependentConversationSuite(owner,sheet,chat,chatReview,objective,a,a,correction);
+                    if(prefix==a){without.run();return;}
+                    track(new AlertDialog.Builder(this).setTitle("Retain the original context for replay?").setMessage("Includes "+((a-prefix)/2)+" actual preceding completed turns as inputs, not the later correction. The correction stays in the separately authored oracle.")
+                        .setNegativeButton("Cancel",null).setNeutralButton("Request only",(d3,k3)->without.run())
+                        .setPositiveButton("Replay original context",(d3,k3)->acquireIndependentConversationSuite(owner,sheet,chat,chatReview,objective,a,prefix,correction)).create(),sheet);
+                }).setNegativeButton("Cancel",null).create(),sheet);
+            }).setNegativeButton("Cancel",null).create(),sheet);
+        }catch(Exception changed){showNotice("The original candidate or retained conversation changed.");}
+    }
+    private void acquireIndependentConversationSuite(WorkOwner owner,WorkEvidence sheet,AssistantConversation chat,AssistantConversation.Review chatReview,String objective,int a,int prefix,int correction){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state)||!chatReview.matches(AssistantSession.INSTANCE.conversation))return;
+        try{
+            JSONObject ref=new JSONObject().put("kind","conversation").put("originalRequestId",chat.messages.get(a).id)
+                .put("actualReplyId",chat.messages.get(a+1).id).put("selectedCorrectionId",chat.messages.get(correction).id);
+            if(prefix<a)ref.put("selectedReplayPrefixStartId",chat.messages.get(prefix).id);
+            JSONArray inputs=new JSONArray().put(ref),oracles=new JSONArray();String conversation=chat.id;
+            perform(()->runtime.acquireIndependentIntelligenceCases("Control",conversation,objective,inputs,oracles,owner.id(),owner.exactResultDigest(),true,null,null),
+                v->reviewIndependentSuiteMappings(owner,sheet,conversation,objective,inputs,oracles,v));
+        }catch(Exception changed){showNotice("The exact original behavior evidence changed.");}
+    }
+    private void prepareIndependentSuiteFromSource(JSONObject candidate,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{
+        WorkOwner selection=sheet.exportOwner(state);if(selection==null)return;String candidatePin=ControlCognitiveTasks.requestSha256(candidate);WorkOwner owner=selection.exactResult(candidatePin);if(!owner.current(state))return;
+        perform(()->new JSONObject().put("documents",runtime.sourceSystemInventionChoices("Control")),v->{try{
+            if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;JSONArray docs=v.getJSONArray("documents");if(docs.length()==0){showNotice("Retain actual original objectives and separate authors' expected outcomes before qualifying an upgrade.");return;}
+            String[] labels=new String[docs.length()];boolean[] checked=new boolean[docs.length()];for(int i=0;i<labels.length;i++)labels[i]=docs.getJSONObject(i).getString("name");
+            track(new AlertDialog.Builder(this).setTitle("Choose actual original behavior input documents").setMultiChoiceItems(labels,checked,(d,k,on)->checked[k]=on).setNegativeButton("Cancel",null).setPositiveButton("Next",(d,k)->{
+                try{JSONArray inputs=new JSONArray(),remaining=new JSONArray();for(int j=0;j<docs.length();j++)if(checked[j])inputs.put(new JSONObject().put("kind","document").put("source",docs.getJSONObject(j)));else remaining.put(docs.getJSONObject(j));
+                    if(inputs.length()==0||remaining.length()==0){showNotice("Choose original inputs and leave separate original oracle documents.");return;}chooseIndependentSuiteOracles(candidate,owner,sheet,inputs,remaining);
+                }catch(Exception changed){showNotice("Original evidence selection changed.");}}).create(),sheet);
+        }catch(Exception unavailable){showNotice("Original behavior source choices unavailable.");}});
+    }catch(Exception unavailable){showNotice("Reopen the original source candidate.");}}
+    private void chooseIndependentSuiteOracles(JSONObject candidate,WorkOwner owner,WorkEvidence sheet,JSONArray inputs,JSONArray docs)throws Exception{
+        String[] labels=new String[docs.length()];boolean[] checked=new boolean[docs.length()];for(int i=0;i<labels.length;i++)labels[i]=docs.getJSONObject(i).getString("name");
+        track(new AlertDialog.Builder(this).setTitle("Choose separately authored original expected outcomes").setMultiChoiceItems(labels,checked,(d,k,on)->checked[k]=on).setNegativeButton("Cancel",null).setPositiveButton("Review original evidence",(d,k)->{try{JSONArray oracles=new JSONArray();for(int j=0;j<docs.length();j++)if(checked[j])oracles.put(new JSONObject().put("kind","document").put("source",docs.getJSONObject(j)));if(oracles.length()==0){showNotice("Select original separately authored reference outcomes.");return;}
+            String conversation="project-suite:"+owner.id();String objective=candidate.getString("originalControlSourceObjective");perform(()->runtime.acquireIndependentIntelligenceCases("Control",conversation,objective,inputs,oracles,owner.id(),owner.exactResultDigest(),true,null,null),v->reviewIndependentSuiteMappings(owner,sheet,conversation,objective,inputs,oracles,v));
+        }catch(Exception changed){showNotice("Original reference evidence changed.");}}).create(),sheet);
+    }
+    private void reviewIndependentSuiteMappings(WorkOwner owner,WorkEvidence sheet,String conversation,String objective,JSONArray inputs,JSONArray oracles,JSONObject proposal){try{
+        if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;JSONArray choices=proposal.getJSONArray("originalOracleBindingChoices"),unique=proposal.optJSONArray("uniquelyEstablishedOriginalBindingDigests"),unresolved=proposal.optJSONArray("underdeterminedCases");if(choices.length()==0){showNotice("The original material does not yet establish exact observable expected outcomes.");return;}
+        java.util.HashSet<String> auto=new java.util.HashSet<>();for(int i=0;unique!=null&&i<unique.length();i++)auto.add(unique.getString(i));String[] labels=new String[choices.length()];boolean[] checked=new boolean[choices.length()];for(int i=0;i<choices.length();i++){JSONObject row=choices.getJSONObject(i),a=row.getJSONObject("proposedAssertion");labels[i]=row.optString("originalDomain")+" · "+a.getString("outputPointer")+" "+a.getString("comparison")+" "+a.opt("expected");checked[i]=auto.contains(row.getString("bindingDigest"));}
+        String title="Review exact independent outcome roles"+(unresolved!=null&&unresolved.length()>0?" · "+unresolved.length()+" unresolved":"");track(new AlertDialog.Builder(this).setTitle(title).setMultiChoiceItems(labels,checked,(d,k,on)->checked[k]=on).setNegativeButton("Cancel",null).setPositiveButton("Retain selected original mappings",(d,k)->{try{JSONArray selected=new JSONArray();for(int j=0;j<choices.length();j++)if(checked[j])selected.put(choices.getJSONObject(j).getString("bindingDigest"));if(selected.length()==0){showNotice("No exact independently authored outcome mapping selected.");return;}String scope=proposal.getString("scopeDigest");perform(()->runtime.reviewIndependentIntelligenceSuiteWork("Control",conversation,objective,inputs,oracles,owner.id(),owner.exactResultDigest(),true,scope,selected),frozen->{if(owner.current(state)&&evidenceDialogs.containsValue(sheet))perform(()->new JSONObject().put("id",runtime.submitIndependentIntelligenceSuiteWork(frozen)),r->toast("Frozen original behavior suite queued for independent worker export."));});}catch(Exception changed){showNotice("Original behavior mapping changed.");}}).create(),sheet);
+    }catch(Exception unavailable){showNotice("Independent behavior mapping is unavailable.");}}
     private void reviewFailedSelfUpgrade(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner selection=sheet.exportOwner(state);if(selection==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=selection.exactResult(pin);if(!owner.current(state))return;perform(()->runtime.reviewFailedSelfUpgrade(owner.id(),pin),v->{try{if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;String objective=v.getJSONObject("body").getString("revisionObjective"),digest=v.getString("digest");track(new AlertDialog.Builder(this).setTitle("Revise the exact failed source candidate?").setMessage(objective+"\n\nThe previous candidate is reopened in memory; the new changes are composed against the exact original built source so rollback remains possible.").setNegativeButton("Cancel",null).setPositiveButton("Revise",(d,k)->perform(()->new JSONObject().put("id",runtime.submitFailedSelfUpgradeRevision(owner.id(),pin,digest)),r->toast("Worker-grounded source revision queued."))).create(),sheet);}catch(Exception changed){showNotice("Exact earlier worker failure changed.");}});}catch(Exception unavailable){showNotice("Reopen the original worker assessment.");}}
     private void reviewSelfUpgradeEvidence(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner selection=sheet.exportOwner(state);if(selection==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=selection.exactResult(pin);if(!owner.current(state))return;perform(()->runtime.selfUpgradeAssessmentChoices(owner.id(),pin),v->{try{JSONArray a=v.getJSONArray("choices");if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;if(a.length()==0){showNotice("No exact prior worker verification has been retained for this source upgrade.");return;}String[] labels=new String[a.length()];for(int i=0;i<a.length();i++){JSONObject r=a.getJSONObject(i);labels[i]=(r.optBoolean("allCandidateConfiguredGatesPassed")?"Configured gates passed":"Candidate needs revision")+" · "+r.getString("receiptSha256").substring(0,12);}track(new AlertDialog.Builder(this).setTitle("Choose actual prior worker verification").setItems(labels,(d,k)->{try{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitSelfUpgradeAssessment(owner.id(),pin,v.getString("pairedScope"),a.getJSONObject(k).getString("receiptSha256"))),r->toast("Exact prior upgrade assessment queued."));}catch(Exception changed){showNotice("The exact assessment changed.");}}).setNegativeButton("Cancel",null).create(),sheet);}catch(Exception unavailable){showNotice("Previous worker assessment unavailable.");}});}catch(Exception unavailable){showNotice("Reopen the original source upgrade.");}}
     private void evolvingCapabilityActivation(JSONObject result,WorkEvidence sheet){

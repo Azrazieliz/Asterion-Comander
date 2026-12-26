@@ -245,7 +245,8 @@ pub(super) fn lexical_context(atom:&Atom,text:&str,memory:u64,cancel:&AtomicBool
  Ok(json!({"language":language,"lexicalLemma":lemma,"observedSourceForm":form,"originalFiniteFormProfiles":forms,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"sourceRepresentationRevision":space.revision,"distributionalRepresentation":rep,"sourceCorpusEvidenceNotBilingualTruth":true,"parallelOriginalSourceCorrespondences":control_language_structure::parallel_lexical_bank::lookup(language,"en",lemma,Some("VERB")).unwrap_or(Value::Null),"externalModel":false}))
 }
 fn render(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
- if atom.negative||atom.arguments.len()!=2{return Ok(None);}let Some((language,lemma))=atom.predicate.split_once(':').filter(|(l,v)|matches!(*l,"fr"|"de")&&!v.contains(':'))else{return Ok(None);};
+ if atom.arguments.len()!=2{return Ok(None);}let Some((language,rest))=atom.predicate.split_once(':').filter(|(l,_)|matches!(*l,"fr"|"de"))else{return Ok(None);};
+ let (lemma,case)=if let Some(rest)=rest.strip_prefix("preposition:"){let Some((lemma,case))=rest.rsplit_once(':')else{return Ok(None);};(lemma,Some(case))}else if !rest.contains(':'){(rest,None)}else{return Ok(None);};
  let (Some(a),Some(b))=(atom.arguments[0].as_str(),atom.arguments[1].as_str())else{return Ok(None);};
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let Some(pack)=control_language_structure::multilingual_pack::get(language,memory)?else{return Ok(None);};
  let forms_for=|entity:&str,slot:usize|->Vec<(String,String,String)>{
@@ -255,13 +256,16 @@ fn render(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Opt
   let profile_key=format!("{person}:{number}");let mut rows=pack.surface["pronounProfiles"].as_object().into_iter().flat_map(|m|m.iter()).filter_map(|(form,profiles)|profiles[&profile_key].as_u64().map(|n|(n,form.clone()))).collect::<Vec<_>>();rows.sort_by_key(|(n,_)|std::cmp::Reverse(*n));rows.into_iter().take(6).map(|(_,f)|(f,person.into(),number.into())).collect()
  };
  let subjects=forms_for(a,0);let objects=forms_for(b,1);
- let mut candidates=vec![];
- for(subject,person,number)in subjects{for form in control_language_structure::multilingual_surface::present_forms(&pack.surface,lemma,&person,&number){for(object,_,_)in &objects{
-  let Some(text)=control_language_structure::multilingual_surface::ordered_clause(&pack.surface,&subject,&form,object)else{continue;};
-  let Some(row)=read(s,&text,language,grant,cancel)?else{continue;};
-  if row["meaning"]["atoms"]!=json!([atom]){continue;}
-  let count=row["sourceEvidence"]["sourceAttestedCount"].as_u64().unwrap_or(0);
-  candidates.push((count,text,row["sourceEvidence"].clone()));
+ let mut candidates=vec![];let mut attempts=0;
+ 'surfaces: for(subject,person,number)in subjects{for form in control_language_structure::multilingual_surface::present_forms(&pack.surface,lemma,&person,&number){for(object,_,_)in &objects{
+  if case.is_some_and(|c|pack.surface["caseForms"].get(c).is_none()){continue;}
+  for candidate in control_language_structure::multilingual_surface::clause_candidates(&pack.surface,&subject,&form,object,case,atom.negative){
+   if attempts>=20||cancel.load(Ordering::Acquire){break 'surfaces;}attempts+=1;
+   let text=candidate["text"].as_str().unwrap_or("").to_owned();let Some(row)=read(s,&text,language,grant,cancel)?else{continue;};
+   if row["meaning"]["atoms"]!=json!([atom]){continue;}
+   let count=row["sourceEvidence"]["sourceAttestedCount"].as_u64().unwrap_or(0);
+   let mut replay=row["sourceEvidence"].clone();replay["candidateMorphology"]=candidate;replay["exactSemanticReplay"]=json!(true);candidates.push((count,text,replay));break 'surfaces;
+  }
  }}}
  candidates.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
  Ok(candidates.into_iter().next().map(|(_,text,replay)|json!({"text":text,"realizer":"native-corpus-multilingual-role-replay/1","meaning":{"act":"assert","atoms":[atom]},"sourceSurfaceEvidence":replay,"exactSemanticReplay":true,"externalModel":false})))

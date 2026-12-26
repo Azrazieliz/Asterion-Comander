@@ -113,13 +113,14 @@ fn oracle_inventory(q:&Value,c:&AtomicBool)->R<Vec<Oracle>>{
     for row in q["originalOracleEvidence"].as_array().into_iter().flatten(){
         stop(c)?;
         let id=st(row,"sourceId")?;let pin=st(row,"sourceSha256")?;let raw=st(row,"originalText")?;
-        if !ids.insert(id)||forbidden.contains(id)||forbidden_pins.contains(pin)||sha(raw)!=pin||raw.len()>512*1024||
+        let exposed=forbidden.contains(id)||forbidden_pins.contains(pin);
+        if !ids.insert(id)||sha(raw)!=pin||raw.len()>512*1024||
             row["originalSelected"]!=true||row["hostOriginalEvidenceRevalidated"]!=true||row["sourceScopeDigest"].as_str().is_none_or(|x|x.len()!=64)||
             row["independentAuthorshipReviewed"]!=true||row["externalEffectsAuthorized"]!=false||
             row["providerReportedOnly"]==true{return Err("E_SCOPE: separately selected independent original authored or measured oracle evidence required".into());}
         let source=json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":row["sourceScopeDigest"],"sourceKind":row["sourceKind"],
             "boundOriginalCaseId":row["boundOriginalCaseId"],"hostOriginalEvidenceRevalidated":row["hostOriginalEvidenceRevalidated"],
-            "independentAuthorshipReviewed":true});
+            "independentAuthorshipReviewed":true,"exposedToCandidateConstruction":exposed});
         if let Ok(v)=serde_json::from_str::<Value>(raw){
             if let Some(role)=row["originalObservedRole"].as_str(){
                 out.push(Oracle{source:source.clone(),role:role.into(),value:v.clone(),witness:json!({"originalPointer":"","originalValueSha256":sha(&v.to_string()),
@@ -284,7 +285,8 @@ fn bindings(q:&Value,inputs:&BTreeMap<String,Value>,oracles:&[Oracle],c:&AtomicB
 pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let objective=st(q,"objective")?;
     let inputs=input_inventory(q,c)?;let oracles=oracle_inventory(q,c)?;let choices=bindings(q,&inputs,&oracles,c)?;
-    let scope=sha(&json!([objective,&inputs,&choices]).to_string());
+    let complete=q["candidateConstructionProvenanceComplete"]==true;
+    let scope=sha(&json!([objective,&inputs,&choices,q["candidateConstructionSourceIds"],q["candidateConstructionSourceSha256"],complete]).to_string());
     let mut groups=BTreeMap::<(String,String),Vec<&Value>>::new();
     for row in &choices{
         groups.entry((st(row,"originalCaseId")?.to_owned(),st(&row["proposedAssertion"],"outputPointer")?.to_owned())).or_default().push(row);
@@ -321,7 +323,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     }
     let construction:BTreeSet<_>=q["candidateConstructionSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let construction_pins:BTreeSet<_>=q["candidateConstructionSourceSha256"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    let mut cases=Vec::new();let mut domains=BTreeSet::new();let mut fresh=BTreeSet::new();let mut oracle_ids=BTreeSet::new();
+    let mut cases=Vec::new();let mut domains=BTreeSet::new();let mut fresh=BTreeSet::new();let mut oracle_ids=BTreeSet::new();let mut all_oracle_ids=BTreeSet::new();
     let mut missing=unresolved;
     for (id,input) in &inputs{
         let Some(rows)=selected.get(id)else{
@@ -329,7 +331,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 "missing":"original independent oracle mapping not yet reviewed","expectedAnswerNotInvented":true}));}
             continue;
         };
-        let mut assertions=Vec::new();let mut witnesses=Vec::new();let mut roles=BTreeMap::<String,Value>::new();
+        let mut assertions=Vec::new();let mut witnesses=Vec::new();let mut roles=BTreeMap::<String,Value>::new();let mut oracle_fresh=true;let mut case_oracle_ids=BTreeSet::new();
         for r in rows{
             let a=r["proposedAssertion"].clone();let ptr=st(&a,"outputPointer")?;
             if let Some(old)=roles.insert(ptr.into(),a.clone()){
@@ -337,17 +339,24 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 continue;
             }
             assertions.push(a);witnesses.push(json!({"source":r["originalOracleSource"],"originalWitness":r["originalOracleWitness"],"reviewedMappingDigest":r["bindingDigest"]}));
-            oracle_ids.insert(st(&r["originalOracleSource"],"sourceId")?.to_owned());
+            let original_oracle=st(&r["originalOracleSource"],"sourceId")?.to_owned();
+            all_oracle_ids.insert(original_oracle.clone());
+            if r["originalOracleSource"]["exposedToCandidateConstruction"]==true{oracle_fresh=false;}
+            else{case_oracle_ids.insert(original_oracle);}
         }
         let domain=st(input,"domain")?;domains.insert(domain);
         let source=&input["originalInputWitness"];
         let fresh_input=!construction.contains(st(source,"sourceId")?)&&!construction_pins.contains(st(source,"sourceSha256")?)&&
             !source["originalTaskId"].as_str().is_some_and(|id|construction.contains(id))&&
-            !source["originalDocumentSha256"].as_str().is_some_and(|pin|construction_pins.contains(pin));
-        if fresh_input{fresh.insert(domain);}
+            !source["originalDocumentSha256"].as_str().is_some_and(|pin|construction_pins.contains(pin))&&
+            !source["originalQuestionTextSha256"].as_str().is_some_and(|pin|construction_pins.contains(pin));
+        let fresh_case=complete&&fresh_input&&oracle_fresh;
+        if fresh_case{fresh.insert(domain);oracle_ids.extend(case_oracle_ids);}
         let mut case=json!({"caseId":id,"domain":domain,"request":input["request"],"originalCaseObjective":input["originalCaseObjective"],
             "independentAssertions":assertions,"originalInputWitness":source,"independentOriginalOracleWitness":witnesses,
             "reportedOriginalFailureObservationDigest":input["originalFailureObservationDigest"],"originalInputSourceDisjointFromCandidateConstruction":fresh_input,
+            "originalOracleSourceDisjointFromCandidateConstruction":oracle_fresh,"freshIndependentCase":fresh_case,
+            "knownConstructionExposedRegressionCase":!fresh_input||!oracle_fresh,
             "candidateAuthoredAcceptance":false,"externalEffectsAuthorized":false});
         case["caseDigest"]=json!(sha(&case.to_string()));cases.push(case);
     }
@@ -356,7 +365,9 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     let missing_fresh=required.iter().filter(|d|!fresh.contains(**d)).map(|d|json!({"domain":d,"missing":"fresh original observed behavior input"})).collect::<Vec<_>>();
     let body=json!({"schema":"asterion.control.independent-whole-intelligence-suite/1","originalObjective":objective,"cases":cases,
         "coveredDomains":domains,"freshInputDomains":fresh,"missingDomains":missing_domains,"missingFreshInputDomains":missing_fresh,
-        "distinctIndependentOracleSources":oracle_ids,"missingOriginalOutcomeEvidence":missing,"sourceCaseAcquisitionScopeDigest":scope,
+        "distinctIndependentOracleSources":oracle_ids,"allOriginalOracleSources":all_oracle_ids,"missingOriginalOutcomeEvidence":missing,"sourceCaseAcquisitionScopeDigest":scope,
+        "candidateConstructionProvenanceComplete":complete,"candidateConstructionSourceIds":q["candidateConstructionSourceIds"],
+        "candidateConstructionSourceSha256":q["candidateConstructionSourceSha256"],"knownConstructionExposedCasesAreRegressionOnly":true,
         "independentOracleAuthorshipReviewed":true,"candidateConstructionSourcesExcludedFromIndependentOracle":true,
         "sourceOracleLabelsInventedByCandidate":false,"wholeIntelligenceCoverageEstablished":false,"externalEffectsAuthorized":false});
     let suite=seal(&body);let projected=super::independent_intelligence_suite::project_inputs(&json!({"suite":suite}),c)?;

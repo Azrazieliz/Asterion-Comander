@@ -1,0 +1,77 @@
+{
+  "schema": "asterion.control.independent-host-capability-observation/1",
+  "sourceCommit": "2e35466b356e9be6838b7971002de966f3225b91",
+  "sourceTree": "cd574a8f01a58bd9e6393dfa8867c10ad602a7aa",
+  "hostOnlyPackagingAdjustment": "crate-type rlib only; no source logic change",
+  "command": "cargo build --locked --offline --bin control-kernel",
+  "buildExit": 0,
+  "buildElapsed": "20m 41s",
+  "buildLogSha256": "b00144e854a97128752f6e5d9758e996d83d0191df36152d197a3b54a043f2b1",
+  "hostBinarySha256": "498ac0c014b55ff8e62eccb4c58f6442fab9026c432576df45295586e2911be1",
+  "actualConversationObservation": {
+    "rawResponseSha256": "81e0b82d92877b45e83ffd32d320b7b4c71cea8bfc8ddbe3eacc46222a802b5c",
+    "turns": [
+      {
+        "input": "Our community library lends tablets to visitors. It does not lend headphones.",
+        "state": "answered",
+        "answer": "I couldn't establish a reliable meaning for these clauses.\nPlease clarify: Our community library lends tablets to visitors. | It does not lend headphones.",
+        "blocker": null
+      },
+      {
+        "input": "What do we lend and what do we not lend?",
+        "state": "unresolved",
+        "answer": null,
+        "blocker": {
+          "detail": {
+            "actualMeaningKnown": false,
+            "contextualCandidateCount": 0,
+            "learningObjectiveCount": 0
+          },
+          "kind": "linguistic-acquisition-required"
+        }
+      },
+      {
+        "input": "En fait, la bibliothèque prête aussi des écouteurs.",
+        "state": "unresolved",
+        "answer": null,
+        "blocker": {
+          "detail": {
+            "actualMeaningKnown": false,
+            "contextualCandidateCount": 0,
+            "learningObjectiveCount": 0
+          },
+          "kind": "linguistic-acquisition-required"
+        }
+      },
+      {
+        "input": "What changed about our lending policy, and what can visitors borrow now?",
+        "state": "unresolved",
+        "answer": null,
+        "blocker": {
+          "detail": {
+            "actualMeaningKnown": false,
+            "contextualCandidateCount": 0,
+            "learningObjectiveCount": 0
+          },
+          "kind": "linguistic-acquisition-required"
+        }
+      }
+    ],
+    "priorNativeContextCarried": true,
+    "ordinaryConversationEstablished": false
+  },
+  "actualWholeProjectObservation": {
+    "route": "cognition.engineering.project.construct_ordinary_source",
+    "originalObjective": "Create a community library lending application in Python. Let volunteers register visitors and equipment, check out an available item, reject duplicate loans, record returns, and persist the lending history so it remains when the program restarts. Provide a usable command-line interface, clear errors and an overview of overdue items. Derive the architecture and implementation yourself.",
+    "rawResponseSha256": "189c56715ad1fc8731fcc062fd6528b9dd6721eee761a10b6bd96398ffbc6062",
+    "response": {
+      "error": "E_SCOPE: original objective does not establish one to sixty-four actual function declarations",
+      "ok": false
+    },
+    "independentWholeProjectConstructionEstablished": false
+  },
+  "notes": [
+    "Original unseen ordinary objectives were chosen after the frozen build checkpoint. Neither is offered as a passing qualification.",
+    "Later source work is not included in this binary. Host only; Android build/device and production release not established."
+  ]
+}

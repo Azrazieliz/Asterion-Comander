@@ -50,6 +50,9 @@ mod ordinary_language_ir;
 mod foreign_source_project_revision;
 mod source_effect_history;
 mod whole_project_goal;
+mod compiler_diagnostic_adapter;
+mod compiler_source_repair;
+mod compiler_repair_continuation;
 mod repository_missing_callable;
 mod repository_autodiscovery;
 mod repository_investigation;
@@ -391,6 +394,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.source_successor.invoke"|"cognition.engineering.source_successor.verify" => source_successor::execute(request,cancel),
         "cognition.engineering.self.source_repair" => self_source_diagnosis::run(request,cancel),
         "cognition.engineering.repository.differential_semantic_repair" => repository_semantic_search::run(request,cancel),
+        "cognition.engineering.project.compiler_repair_continuation" => compiler_repair_continuation::run(request,cancel),
         "cognition.engineering.project.solve_original_goal" => whole_project_goal::run(request,cancel),
         "cognition.engineering.project.construct_ordinary_source" => natural_source_project::run(request,cancel),
         "cognition.engineering.repository.extend_with_algorithm" => repository_algorithm_extension::run(request,cancel),

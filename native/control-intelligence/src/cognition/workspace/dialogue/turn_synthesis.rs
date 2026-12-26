@@ -146,8 +146,7 @@ pub(super) fn conceptual(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Re
 }
 fn render(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<String,String>{
  if s.language=="en"{if let Some(text)=realize_scoped_leaf(s,&json!(a),grant,cancel)?{return Ok(text);}}
- else if matches!(s.language.as_str(),"fr"|"de"){if let Some(row)=foreign_roles::render_original_atom(s,a,grant,cancel)?{if let Some(text)=row["text"].as_str(){return Ok(text.into());}}}
- else if s.language=="ja"{if let Some(row)=japanese_roles::render_original_atom(s,a,grant,cancel)?{if let Some(text)=row["text"].as_str(){return Ok(text.into());}}}
+ else if matches!(s.language.as_str(),"fr"|"de"|"ja"){if let Some(row)=surface_graph::realize_multilingual(s,a,grant,cancel)?{if let Some(text)=row["text"].as_str(){return Ok(text.into());}}}
  Ok(format!("{}{}({})",if a.negative{"¬"}else{""},a.predicate,a.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", ")))
 }
 fn source_scope(s:&Interaction)->Value{
@@ -235,7 +234,7 @@ fn ordinary_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  if binding_rows.len()>1{return Ok(None);}
  let grouped=surface_graph::grouped_claims(s,&claims,grant,cancel)?;
  let event_grouped=grouped.iter().any(|r|r["nativeEventFrameRealization"].is_object());
- let native=if s.language=="en"&&!event_grouped{let first=compositional_response::realize(s,&claims,grant,cancel)?;if first.as_ref().is_some_and(|(_,r)|r["verifiedCoveredRelations"].as_u64().unwrap_or(0)>0){first}else{surface_graph::compose_joined(s,&claims,grant,cancel)?.or(first)}}else{None};
+ let native=if s.language=="en"&&!event_grouped{let first=compositional_response::realize(s,&claims,grant,cancel)?;if first.as_ref().is_some_and(|(_,r)|r["verifiedCoveredRelations"].as_u64().unwrap_or(0)>0){first}else{surface_graph::compose_joined(s,&claims,grant,cancel)?.or(first)}}else if !event_grouped{surface_graph::multilingual_answer(s,&claims,grant,cancel)?}else{None};
  let(text,witness)=native.unwrap_or_else(||(grouped.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(if s.language=="ja"{""}else{" "}),Value::Null));
  if text.is_empty(){return Ok(None);}
  let prefix=match s.language.as_str(){"fr"=>"Les éléments disponibles établissent ensemble :","de"=>"Die vorhandenen Belege stützen gemeinsam:","ja"=>"利用できる根拠は、次の関係をまとめて支持しています：",_=>"Taken together, the recorded evidence supports:"};

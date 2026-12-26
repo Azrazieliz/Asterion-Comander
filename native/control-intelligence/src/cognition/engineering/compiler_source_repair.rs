@@ -1,0 +1,70 @@
+//! Candidate source repair from exact normalized compiler diagnostics. The
+//! worker remains the external compiler authority; every edit is an isolated
+//! source hypothesis, with exact preimage and no implicit dependency fetch.
+use super::{compiler_diagnostic_adapter as adapter,digest,nonempty,transfer_learning::Budget};
+use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+#[derive(Clone,Debug,Eq,PartialEq,Ord,PartialOrd)]struct Edit{path:String,start:usize,end:usize,before:String,after:String,basis:String}
+fn ident(x:&str)->bool{!x.is_empty()&&x.len()<=128&&x.bytes().next().is_some_and(|c|c.is_ascii_alphabetic()||c==b'_')&&x.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'_')}
+fn edit_json(e:&Edit)->Value{json!({"path":e.path,"startByte":e.start,"endByte":e.end,"exactBefore":e.before,"replacement":e.after,"basis":e.basis})}
+fn insertion(path:&str,src:&str,at:usize,text:String,basis:&str)->Option<Edit>{if !src.is_char_boundary(at)||src.contains(text.trim()){return None;}Some(Edit{path:path.into(),start:at,end:at,before:String::new(),after:text,basis:basis.into()})}
+fn package(s:&str,language:&str)->Option<String>{for row in s.lines(){let t=row.trim();if let Some(p)=t.strip_prefix("package "){let p=if language=="java"{p.strip_suffix(';')?}else{p.trim_end_matches(';')};if p.split('.').all(ident){return Some(p.into());}}}None}
+fn declared_jvm(s:&str,name:&str,language:&str,c:&AtomicBool)->bool{let Ok(tokens)=super::typescript_repository::lex(s,c)else{return false;};let mut depth=0usize;for(i,t)in tokens.iter().enumerate(){if t.text=="{"{depth+=1;}else if t.text=="}"{depth=depth.saturating_sub(1);}else if depth==0&&(matches!(t.text.as_str(),"class"|"interface"|"enum"|"record"|"object")||language=="kotlin"&&t.text=="fun")&&tokens.get(i+1).is_some_and(|x|x.text==name){return true;}}false}
+fn module_stem(path:&str)->Option<String>{let s=path.rsplit('/').next()?.rsplit_once('.')?.0;ident(s).then(||s.to_owned())}
+fn relative(from:&str,to:&str)->String{let a=from.rsplit_once('/').map(|x|x.0).unwrap_or("").split('/').filter(|x|!x.is_empty()).collect::<Vec<_>>();let b=to.split('/').collect::<Vec<_>>();let common=a.iter().zip(&b).take_while(|(x,y)|x==y).count();let mut out=vec!["..";a.len()-common];out.extend_from_slice(&b[common..]);let joined=out.join("/");if joined.starts_with('.') {joined}else{format!("./{joined}")}}
+fn rust_owned_modules(f:&BTreeMap<String,String>)->BTreeMap<String,String>{
+ let roots=f.keys().filter(|p|p.ends_with("/lib.rs")||p.as_str()=="lib.rs"||p.ends_with("/main.rs")||p.as_str()=="main.rs").collect::<Vec<_>>();if roots.len()!=1{return BTreeMap::new();}
+ let root=roots[0];let dir=root.rsplit_once('/').map(|(d,_)|format!("{d}/")).unwrap_or_default();let mut pending=vec![(root.clone(),"crate".to_owned(),dir)];let mut out=BTreeMap::new();
+ while let Some((p,owner,dir))=pending.pop(){if out.insert(p.clone(),owner.clone()).is_some(){continue;}let Some(s)=f.get(&p)else{continue;};let Ok(ast)=syn::parse_file(s)else{continue;};
+ for item in ast.items{if let syn::Item::Mod(m)=item{if m.content.is_some()||!m.attrs.is_empty(){continue;}let n=m.ident.to_string();let a=format!("{dir}{n}.rs");let z=format!("{dir}{n}/mod.rs");let picked=match(f.contains_key(&a),f.contains_key(&z)){(true,false)=>a,(false,true)=>z,_=>continue};pending.push((picked,format!("{owner}::{n}"),format!("{dir}{n}/")));}}}out
+}
+fn owned_import(f:&BTreeMap<String,String>,path:&str,name:&str,c:&AtomicBool)->Result<Option<Edit>,String>{
+ if !ident(name){return Ok(None);}let src=&f[path];
+ if path.ends_with(".java")||path.ends_with(".kt"){let lang=if path.ends_with(".java"){"java"}else{"kotlin"};let extension=if lang=="java"{".java"}else{".kt"};let found=f.iter().filter(|(p,_)|p.as_str()!=path&&p.ends_with(extension)).filter_map(|(_,s)|if declared_jvm(s,name,lang,c){package(s,lang).map(|p|format!("{p}.{name}"))}else{None}).collect::<BTreeSet<_>>();
+ if found.len()!=1{return Ok(None);}let owner=found.into_iter().next().unwrap();let line=format!("import {owner}{}",if lang=="java"{";"}else{""});let at=if let Some(i)=src.find("package "){if lang=="java"{i+src[i..].find(';').ok_or("E_SCOPE: original Java package declaration")?+1}else{i+src[i..].find('\n').unwrap_or(src.len()-i)}}else{0};return Ok(insertion(path,src,at,format!("\n{line}\n"),"unique-original-jvm-source-declaration-import"));}
+ if path.ends_with(".rs"){let modules=rust_owned_modules(f);let mut found=BTreeSet::new();for(p,owner)in modules{if p==path{continue;}let Ok(ast)=syn::parse_file(&f[&p])else{continue;};for i in ast.items{let declaration=match i{syn::Item::Fn(x)=>Some((x.sig.ident.to_string(),x.vis)),syn::Item::Struct(x)=>Some((x.ident.to_string(),x.vis)),syn::Item::Enum(x)=>Some((x.ident.to_string(),x.vis)),syn::Item::Trait(x)=>Some((x.ident.to_string(),x.vis)),syn::Item::Type(x)=>Some((x.ident.to_string(),x.vis)),_=>None};if declaration.is_some_and(|(n,v)|n==name&&!matches!(v,syn::Visibility::Inherited)){found.insert(format!("{owner}::{name}"));}}}
+ if found.len()!=1{return Ok(None);}let target=found.into_iter().next().unwrap();let mut at=0;for row in src.split_inclusive('\n'){if row.trim_start().starts_with("#![")||row.trim_start().starts_with("//!"){at+=row.len();}else{break;}}return Ok(insertion(path,src,at,format!("use {target};\n"),"unique-original-rust-module-declaration-import"));}
+ if path.ends_with(".ts")||path.ends_with(".js"){let mut found=BTreeSet::new();for(p,s)in f{if p==path||![".ts",".js",".mts"].iter().any(|e|p.ends_with(e)){continue;}if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source imports".into());}let Ok(tokens)=super::typescript_repository::lex(s,c)else{continue;};if tokens.windows(3).any(|a|a[0].text=="export"&&matches!(a[1].text.as_str(),"function"|"class"|"const"|"interface"|"type")&&a[2].text==name){found.insert(p.clone());}}
+ if found.len()!=1{return Ok(None);}let target=relative(path,&found.into_iter().next().unwrap());let target=target.strip_suffix(".ts").map(|p|format!("{p}.js")).unwrap_or(target);return Ok(insertion(path,src,0,format!("import {{ {name} }} from {target:?};\n"),"unique-original-typescript-export-import"));}
+ if path.ends_with(".py"){let parent=path.rsplit_once('/').map(|x|x.0).unwrap_or("");let mut found=BTreeSet::new();for(p,s)in f{if p==path||!p.ends_with(".py")||p.rsplit_once('/').map(|x|x.0).unwrap_or("")!=parent{continue;}let Some(module)=module_stem(p)else{continue;};if s.lines().any(|l|l.starts_with(&format!("def {name}("))||l.starts_with(&format!("class {name}("))){found.insert(module);}}
+ if found.len()!=1||src.contains("from __future__")||src.starts_with("#!")||src.starts_with("\"\"\"")||src.starts_with("'''"){return Ok(None);}return Ok(insertion(path,src,0,format!("from {}{} import {name}\n",if parent.is_empty(){""}else{"."},found.into_iter().next().unwrap()),"unique-original-python-module-import"));}
+ if [".c",".cc",".cpp",".cxx",".h",".hpp"].iter().any(|e|path.ends_with(e)){let mut found=BTreeSet::new();for(p,s)in f{if p==path||!p.ends_with(".h")&&!p.ends_with(".hpp"){continue;}let Ok(tokens)=super::typescript_repository::lex(s,c)else{continue;};if tokens.windows(2).any(|r|r[0].text==name&&r[1].text=="("||matches!(r[0].text.as_str(),"struct"|"class"|"enum")&&r[1].text==name){found.insert(p.clone());}}
+ if found.len()!=1{return Ok(None);}let target=relative(path,&found.into_iter().next().unwrap());return Ok(insertion(path,src,0,format!("#include {target:?}\n"),"unique-original-c-family-header-declaration"));}
+ Ok(None)
+}
+fn machine_group(row:&Value,f:&BTreeMap<String,String>)->Result<Vec<Edit>,String>{
+ let mut out=vec![];for d in row["atomicMachineApplicableSourceEdits"].as_array().ok_or("E_SCOPE: atomic compiler source edits")?{let path=nonempty(d,"path")?;let source=f.get(&path).ok_or("E_INTEGRITY: compiler candidate outside source manifest")?;
+ let(a,z)=d["startByte"].as_u64().zip(d["endByte"].as_u64()).ok_or("E_SCOPE: machine source span")?;let(a,z)=(a as usize,z as usize);let before=d["exactToken"].as_str().ok_or("E_SCOPE: exact compiler preimage")?;let after=d["suggestedReplacement"].as_str().ok_or("E_SCOPE: exact compiler replacement")?;
+ if d["compilerApplicability"]!="MachineApplicable"||d["sourceSha256"]!=adapter::sha(source)||source.get(a..z)!=Some(before)||after.len()>16384{return Err("E_INTEGRITY: exact compiler suggestion source bytes changed".into());}
+ if ![".rs",".java",".kt",".ts",".js",".py",".c",".cpp",".cc",".hpp",".h"].iter().any(|e|path.ends_with(e)){return Err("E_SCOPE: generated compiler edit is not an admitted source file".into());}
+ out.push(Edit{path,start:a,end:z,before:before.into(),after:after.into(),basis:"actual-machine-applicable-compiler-suggestion".into()});}
+ Ok(out)
+}
+fn overlaps(a:&Edit,b:&Edit)->bool{a.path==b.path&&(a.start<b.end&&b.start<a.end||a.start==a.end&&b.start==b.end&&a.start==b.start||a.start==a.end&&b.start<a.start&&a.start<b.end||b.start==b.end&&a.start<b.start&&b.start<a.end)}
+fn apply(f:&BTreeMap<String,String>,edits:&[Edit])->Result<(BTreeMap<String,String>,Vec<Value>),String>{
+ let mut result=f.clone();let mut groups=BTreeMap::<String,Vec<&Edit>>::new();for e in edits{groups.entry(e.path.clone()).or_default().push(e);}
+ let mut changes=vec![];for(path,mut rows)in groups{let old=&f[&path];let mut new=old.clone();rows.sort_by_key(|r|std::cmp::Reverse((r.start,r.end)));let mut edge=old.len();for e in rows{if e.end>edge||old.get(e.start..e.end)!=Some(e.before.as_str()){return Err("E_INTEGRITY: source edit overlapping or preimage changed".into());}new.replace_range(e.start..e.end,&e.after);edge=e.start;}
+ // When original source syntax was already valid, an isolated repair may
+ // not introduce new syntax errors before compiler qualification.
+ if path.ends_with(".rs")&&syn::parse_file(old).is_ok()&&syn::parse_file(&new).is_err(){return Err("E_SOURCE: repair introduces Rust syntax failure".into());}if path.ends_with(".py")&&super::python_syntax::module(old,32<<20).is_ok()&&super::python_syntax::module(&new,32<<20).is_err(){return Err("E_SOURCE: repair introduces Python syntax failure".into());}
+ changes.push(json!({"path":path,"beforeSource":old,"beforeSha256":adapter::sha(old),"afterSource":new,"afterSha256":adapter::sha(&new)}));result.insert(path,new);}
+ Ok((result,changes))
+}
+pub(super) fn propose(normalized:&Value,f:&BTreeMap<String,String>,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
+ let mut groups=vec![];let mut unresolved=normalized["unresolvedDiagnostics"].as_array().cloned().unwrap_or_default();
+ for r in normalized["atomicMachineApplicableSuggestionGroups"].as_array().into_iter().flatten(){let group=machine_group(r,f)?;if !group.is_empty(){groups.push(group);}}
+ for d in normalized["diagnostics"].as_array().into_iter().flatten(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: source repair".into());}b.spend(1,1)?;let path=nonempty(d,"path")?;let source=f.get(&path).ok_or("E_INTEGRITY: diagnostic path absent")?;let(a,z)=d["startByte"].as_u64().zip(d["endByte"].as_u64()).ok_or("E_SCOPE: original diagnostic byte extent")?;let name=d["exactToken"].as_str().ok_or("E_SCOPE: original diagnostic token")?;
+ if d["sourceSha256"]!=adapter::sha(source)||source.get(a as usize..z as usize)!=Some(name){return Err("E_INTEGRITY: original diagnostic source span changed".into());}
+ if groups.iter().flatten().any(|e|e.path==path&&e.start<=z as usize&&e.end>=a as usize){continue;}
+ if d["kind"]=="unresolved-symbol"{if let Some(e)=owned_import(f,&path,name,c)?{groups.push(vec![e]);continue;}}unresolved.push(d.clone());}
+ let mut import_insertions=BTreeMap::<(String,usize),Vec<Edit>>::new();let mut other=vec![];
+ for g in groups{if g.len()==1&&g[0].start==g[0].end&&g[0].basis.starts_with("unique-original-"){let e=g.into_iter().next().unwrap();import_insertions.entry((e.path.clone(),e.start)).or_default().push(e);}else{other.push(g);}}
+ for((path,at),mut edits)in import_insertions{edits.sort_by_key(|e|e.after.clone());edits.dedup_by(|a,b|a.after==b.after);let text=edits.iter().map(|e|e.after.as_str()).collect::<String>();other.push(vec![Edit{path,start:at,end:at,before:String::new(),after:text,basis:"joint-exact-original-source-import-insertions".into()}]);}
+ let mut groups=other;let mut selected=vec![];let mut alternatives=vec![];
+
+ // Treat compiler multi-span suggestions atomically. Conflicting
+ // alternatives remain counterfactual candidates, not arbitrary winners.
+ groups.sort_by_key(|g|g.iter().map(|e|(e.path.clone(),e.start,e.end,e.after.clone())).collect::<Vec<_>>());groups.dedup();
+ for(i,g)in groups.iter().enumerate(){if g.iter().enumerate().any(|(i,a)|g.iter().skip(i+1).any(|b|overlaps(a,b)&&a!=b))||groups.iter().enumerate().any(|(j,h)|i!=j&&g.iter().any(|a|h.iter().any(|b|overlaps(a,b)&&a!=b))){alternatives.push(json!(g.iter().map(edit_json).collect::<Vec<_>>()));continue;}selected.extend(g.iter().cloned());}
+ selected.sort();selected.dedup();let(next,transaction)=apply(f,&selected)?;
+ Ok(json!({"schema":"asterion.control.compiler-derived-source-repair/1","originalSourceManifest":adapter::manifest(f),"candidateSourceManifest":adapter::manifest(&next),"candidateSourceFiles":adapter::pack(&next),"actualSourceTransaction":transaction,"exactSourceExpressionEdits":selected.iter().map(edit_json).collect::<Vec<_>>(),"conflictingSourceRepairAlternatives":alternatives,"unresolvedDiagnostics":unresolved,"frozenCandidateDigest":digest("control.compiler-derived-source-repair",&json!([adapter::manifest(f),adapter::manifest(&next),normalized["normalizationDigest"]]))?,"actualCandidateCompilerExecutionEstablished":false,"actualIndependentBehaviorPreservationEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false}))
+}

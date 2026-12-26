@@ -55,6 +55,7 @@ mod visual_semantic_discourse;
 mod visual_relation_reasoning;
 mod visual_practical_context;
 mod visual_artistic_understanding;
+mod visual_long_context_synthesis;
 mod research_compare;
 mod original_construction;
 mod paraphrase_feedback;
@@ -952,6 +953,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&visual_relation_reasoning::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_practical_context::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_artistic_understanding::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_long_context_synthesis::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_semantic_discourse::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&stereo_depth_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_visual_scene_dialogue::answer(s,grant,cancel)?{return Ok(());}
