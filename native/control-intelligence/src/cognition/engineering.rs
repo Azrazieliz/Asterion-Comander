@@ -52,6 +52,7 @@ mod ordinary_language_ir;
 mod foreign_source_project_revision;
 mod source_effect_history;
 mod whole_project_goal;
+mod repository_architecture_repair;
 mod plain_goal_lifecycle_source;
 mod plain_goal_state_architecture;
 mod compiler_diagnostic_adapter;

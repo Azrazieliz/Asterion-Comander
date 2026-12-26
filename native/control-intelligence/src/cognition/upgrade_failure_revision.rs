@@ -75,7 +75,7 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
                 if name.len()<=256&&name.chars().all(|c|c.is_ascii_alphanumeric()||matches!(c,'_'|':'|'.'|'-')){actual_tests.insert(name.to_owned());}
             }
             if let Some((path,line,col))=locate(line){
-                let candidates=changed.iter().filter(|(p,_)|*p==path.as_str()||path.ends_with(&format!("/{p}"))).collect::<Vec<_>>();
+                let candidates=changed.iter().filter(|(p,_)|**p==path.as_str()||path.ends_with(&format!("/{p}"))).collect::<Vec<_>>();
                 if candidates.len()!=1{unresolved.push(json!({"reportedPath":path,"reportedLine":line,"reportedColumn":col,
                     "workerDiagnosticSha256":diag_pin,"requiresOriginalUnchangedSourceInvestigation":true,
                     "candidateChangedSourceMatchCount":candidates.len()}));continue;}
@@ -97,7 +97,10 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     }
     let independent=a["actualOutstandingIndependentBehaviorObjectives"].as_array().cloned().unwrap_or_default();
     let continuity=a["actualOutstandingCrossVersionConversationContinuity"].as_array().cloned().unwrap_or_default();
-    if diagnostics.is_empty()&&independent.is_empty()&&continuity.is_empty(){return Err("E_EVIDENCE: actual candidate failure diagnostics or independent behavior losses absent".into());}
+    let addition_coverage=a["actualOutstandingAddedSourceCoverage"].as_array().cloned().unwrap_or_default();
+    let unattached=addition_coverage.iter().filter(|r|r["actualCompilerDependencyObservationUnavailable"]!=true).collect::<Vec<_>>();
+
+    if diagnostics.is_empty()&&independent.is_empty()&&continuity.is_empty()&&unattached.is_empty(){return Err("E_EVIDENCE: actual candidate failure diagnostics or independent behavior losses absent".into());}
     let original=st(a,"originalObjective")?;
     let mut repair_objective=format!("Revise the exact prior Control source candidate, preserving the original objective: {original}. Reproduce and correct the actual independently observed candidate failures without changing independent acceptance sources. ");
     // Generated objective uses bounded structured diagnostic locations and
@@ -124,11 +127,16 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     for case in continuity.iter().take(16){
         if let Some(id)=case["caseId"].as_str(){repair_objective.push_str(&format!("Investigate cross-version continuity for original conversation case {id}: the actual predecessor context from the original prefix did not yield qualified successor behavior. Diagnose state import, source identity preservation, semantic resolution and context handling across the compiled revision; do not reconstruct prior facts or replace original oracle evidence. "));}
     }
+    for row in unattached.iter().take(24){
+        let Some(path)=row["path"].as_str()else{continue;};
+        if changed.get(path).is_none(){continue;}
+        repair_objective.push_str(&format!("Actual isolated compiler dependency evidence did not include additional source {path}. Locate its missing original module or call attachment and derive an actual runtime-reachable connection while preserving the original public interfaces. "));
+    }
     repair_objective.push_str("Retain unaffected actual behavior and produce a revised isolated source transaction. Establish the improvement using the same original independent profile and fresh independently authored behavioral outcomes before activation.");
     let proposal=json!({"schema":"asterion.control.actual-upgrade-failure-revision-proposal/1","originalObjective":original,"revisionObjective":repair_objective,
         "actualBuiltSourceIdentity":a["actualBuiltSourceIdentity"],"priorCandidateTransport":a["approvedTransportSha256"],
         "actualWorkerReceiptSha256":a["actualWorkerReceiptSha256"],"exactOriginalAssessmentResultPin":q["assessmentResultPin"],
-        "exactOriginalSourceCandidateResultPin":q["sourceCandidateResultPin"],"actualWorkerDiagnosticObservations":diagnostics,"actualIndependentBehaviorFailureWitnesses":independent,"actualCrossVersionContinuityFailureWitnesses":continuity,
+        "exactOriginalSourceCandidateResultPin":q["sourceCandidateResultPin"],"actualWorkerDiagnosticObservations":diagnostics,"actualIndependentBehaviorFailureWitnesses":independent,"actualCrossVersionContinuityFailureWitnesses":continuity,"actualAdditionalSourceCoverageFailureWitnesses":addition_coverage,
         "candidateSourceLocationWitnesses":locations,"unresolvedOriginalSourceLocations":unresolved,
         "previousCandidateSourceIsRevisionBase":true,"originalBuiltSourceRollbackMustRemainIntact":true,
         "independentOriginalAssessmentMustRemainUnchanged":true,"actualDefectCauseEstablished":false,"productionKernelActivationAuthorized":false,

@@ -13,13 +13,13 @@ final class ControlGoalWorkflowSynthesis {
     private ControlGoalWorkflowSynthesis(){}
     private static String pin(JSONObject x)throws Exception{return ControlCognitiveTasks.requestSha256(x);}
     private static String sha(String x)throws Exception{return NexusLibraryProtocol.hash(x.getBytes(StandardCharsets.UTF_8));}
-    private record Selected(JSONArray observations,JSONArray scopes,JSONArray sourceDependencies,JSONArray evidenceDependencies){}
+    private record Selected(JSONArray observations,JSONArray scopes,JSONArray sourceDependencies,JSONArray evidenceDependencies,JSONArray explanatoryDocuments){}
     private static void source(JSONArray observations,JSONArray scopes,String id,String kind,String scope,String name,String text,JSONArray pointers)throws Exception{
         scopes.put(new JSONObject().put("sourceId",id).put("sourceKind",kind).put("scopeDigest",scope)
             .put("name",name).put("description","Original selected source; availability of a typed reading must be established.")
             .put("ownerSelected",true).put("externalEffectsAuthorized",false));
         if(text==null||text.length()>512*1024)return;
-        try{new JSONObject(text);}catch(JSONException notStructured){return;}
+        try{JSONTokener input=new JSONTokener(text);Object v=input.nextValue();if(!(v instanceof JSONObject)&&!(v instanceof JSONArray)||input.nextClean()!=0)return;}catch(JSONException notStructured){return;}
         JSONObject row=new JSONObject().put("sourceId",id).put("sourceKind",kind).put("sourceScopeDigest",scope)
             .put("sourceSha256",sha(text)).put("sourceJson",text).put("originalSourceSelected",true).put("externalEffectsAuthorized",false);
         if(pointers!=null)row.put("selectedPointers",pointers);
@@ -28,7 +28,7 @@ final class ControlGoalWorkflowSynthesis {
     private static Selected select(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,String project,String conversation,JSONArray refs,
                                    ControlNativeCognition.Kernel call,boolean replayContracts)throws Exception{
         if(refs.length()>16)throw new SecurityException("Select at most 16 exact original sources.");
-        JSONArray observations=new JSONArray(),scopes=new JSONArray();
+        JSONArray observations=new JSONArray(),scopes=new JSONArray(),explanatoryDocuments=new JSONArray();
         LinkedHashSet<String> roots=new LinkedHashSet<>(),work=new LinkedHashSet<>(),seen=new LinkedHashSet<>();
         long extent=0;
         for(int i=0;i<refs.length();i++){
@@ -40,7 +40,11 @@ final class ControlGoalWorkflowSynthesis {
                 if(!seen.add(id))throw new SecurityException("Duplicate original source selection.");
                 String text=store.sourceSnapshot(id).getString("text");
                 if(!scope.getString("sourceSha256").equals(sha(text)))throw new SecurityException("Original source document changed.");
+                int before=observations.length();
                 source(observations,scopes,id,"reviewed-original-document",pin(scope),scope.getString("alias"),text,null);
+                if(observations.length()==before&&text.length()<=512*1024&&explanatoryDocuments.length()<8)
+                    explanatoryDocuments.put(new JSONObject().put("sourceId",id).put("sourceSha256",sha(text)).put("sourceScopeDigest",pin(scope))
+                        .put("originalText",text).put("originalSourceSelected",true).put("externalEffectsAuthorized",false));
                 roots.add(id);extent+=text.length();
             }else if("contract".equals(kind)){
                 String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");
@@ -129,7 +133,7 @@ final class ControlGoalWorkflowSynthesis {
             }else throw new SecurityException("Unknown source selection. Use current original document, connector result or retained repository evidence.");
             if(extent>3*1024*1024)throw new SecurityException("Choose a smaller original evidence set.");
         }
-        return new Selected(observations,scopes,new JSONArray(roots),new JSONArray(work));
+        return new Selected(observations,scopes,new JSONArray(roots),new JSONArray(work),explanatoryDocuments);
     }
     /** Whole graph assessment uses actual current retained baseline plus
      * exact settled source-derived candidate Work. No arbitrary caller capsule,
@@ -392,7 +396,7 @@ final class ControlGoalWorkflowSynthesis {
         Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,true);
         ResearchOrigins research=researchOrigins(ts,project,selectedResearch);
         JSONObject q=new JSONObject().put("operation","cognition.integration.hybrid_workflow.explanatory_research")
-            .put("objective",objective).put("sourceObservations",evidence.observations).put("sourceScopes",evidence.scopes)
+            .put("objective",objective).put("sourceObservations",evidence.observations).put("sourceScopes",evidence.scopes).put("originalExplanatoryDocuments",evidence.explanatoryDocuments)
             .put("sourceResearchStudies",research.studies).put("skills",skills).put("externalEffectsAuthorized",false)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",100_000L).put("work",100_000L));
         JSONObject descriptiveCatalog=ControlIntegrationServices.contextCatalog(app,"research "+objective,call);
@@ -413,7 +417,7 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject currentSkills=newDiscourse==null?null:newDiscourse.optJSONObject("nativeComputationSkillCatalog");
         if(currentSkills==null)currentSkills=new JSONObject();
         if(!pin(skills).equals(pin(currentSkills))||!evidence.observations.toString().equals(current.observations.toString())
-            ||!evidence.scopes.toString().equals(current.scopes.toString())||!research.pins.toString().equals(currentResearch.pins.toString())
+            ||!evidence.scopes.toString().equals(current.scopes.toString())||!evidence.explanatoryDocuments.toString().equals(current.explanatoryDocuments.toString())||!research.pins.toString().equals(currentResearch.pins.toString())
             ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
             throw new SecurityException("Current original explanatory evidence changed during investigation.");
         LinkedHashSet<String> dependencies=new LinkedHashSet<>();
@@ -484,7 +488,7 @@ final class ControlGoalWorkflowSynthesis {
         JSONArray progress=settledProgress(ts,project,conversation,selectedWork);
         JSONObject catalog=ControlIntegrationServices.contextCatalog(app,"build hybrid workflow to "+objective,call);
         JSONObject q=new JSONObject().put("operation",reviewedDiscovery==null?"cognition.integration.hybrid_workflow.next_discovery":"cognition.integration.hybrid_workflow.advance_next_discovery")
-            .put("objective",objective).put("skills",skills).put("sourceObservations",evidence.observations).put("sourceScopes",evidence.scopes)
+            .put("objective",objective).put("skills",skills).put("sourceObservations",evidence.observations).put("sourceScopes",evidence.scopes).put("originalExplanatoryDocuments",evidence.explanatoryDocuments)
             .put("selectedSettledWork",progress).put("externalEffectsAuthorized",false)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
         if(catalog!=null)q.put("catalog",catalog);

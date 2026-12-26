@@ -21,6 +21,7 @@ mod visual_context_graph;
 mod visual_goal_evaluation;
 mod visual_scene_motion_dialogue;
 mod stereo_depth_dialogue;
+mod source_layering_dialogue;
 mod semantic_visual_scene_dialogue;
 mod visual_interface_feedback;
 mod visual_output_dialogue;
@@ -43,6 +44,7 @@ mod joint_meaning;
 mod product_dialogue;
 mod integration_dialogue;
 mod observed_relational_dialogue;
+mod project_source_method_dialogue;
 mod native_skill_dialogue;
 mod project_competence_dialogue;
 mod hybrid_workflow_dialogue;
@@ -226,6 +228,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(dialogue::discourse_roots(s));
     sources.extend(dialogue::role_equivalence_roots(s));
     sources.extend(integration_dialogue::roots(s).map(str::to_owned));
+    sources.extend(project_source_method_dialogue::roots(s).map(str::to_owned));
 
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"],&s.discourse["lastGroundedValue"]["body"]["sourceDependencies"]]{
         sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
@@ -990,6 +993,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&visual_long_context_synthesis::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_semantic_discourse::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&stereo_depth_dialogue::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&source_layering_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_visual_scene_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_scene_motion_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&document_plot_reasoning::answer(s,grant,cancel)?{return Ok(());}
@@ -1015,6 +1019,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::explanation_purpose_first(s)?{return Ok(());}
             if s.pending.is_none()&&research_compare::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&observed_relational_dialogue::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&project_source_method_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&integration_dialogue::recall(s)?{return Ok(());}
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
@@ -1773,6 +1778,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 s.answers=result["answer"].clone();s.pending=None;
                 if dialogue::purpose_explanation_finish(s)?{return Ok(());}
                 let mut lexical_grant=grant.clone();lexical_grant["work"]=json!(grant["work"].as_u64().unwrap_or(0).saturating_sub(result["progress"]["workThisGrant"].as_u64().unwrap_or(0)));
+                if dialogue::existential_context_query(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::lexical_relation_explain(s,&lexical_grant,cancel)?{return Ok(());}
                 if projection==query::Projection::GroundedAlternatives{
                     if let Some(reply)=dialogue::verified_alternative_reply(s){
@@ -2183,6 +2189,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     dialogue::conversational_gap(&mut s);
     let turn_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::turn_synthesis_observe(&mut s,&grant,turn_budget,cancel);
     dialogue::concept_context_observe(&mut s);
+    dialogue::existential_context_observe(&mut s);
     let visual_budget=limit.saturating_sub(s.total_work-before).min(4096);visual_augmentation::observe(&mut s,visual_budget,cancel);
     let publication_budget=limit.saturating_sub(s.total_work-before).min(32768);semantic_publication::observe(&mut s,&grant,publication_budget,cancel);
     visual_artifact_dialogue::observe(&mut s);

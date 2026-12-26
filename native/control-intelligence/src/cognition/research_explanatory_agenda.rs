@@ -512,6 +512,60 @@ fn assess_skills(q:&Value,choices:&[Value],assessment:&[Reading],target:&str,num
     Ok((output,Some(cursor)))
 }
 
+fn original_document_claims(q:&Value,objective:&str,c:&AtomicBool)->R<Vec<Value>>{
+    let intent=words(objective);let mut passages=Vec::new();
+    for row in q["originalExplanatoryDocuments"].as_array().into_iter().flatten().take(8){
+        stop(c)?;let id=st(row,"sourceId")?;let sha_pin=st(row,"sourceSha256")?;let text=st(row,"originalText")?;
+        if text.len()>512*1024||sha(text)!=sha_pin||!hex(st(row,"sourceScopeDigest")?)||
+            row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact selected original explanatory document required".into());}
+        let mut start=0usize;
+        for (i,ch)in text.char_indices().chain(std::iter::once((text.len(),'
+'))){
+            if !matches!(ch,'.'|'!'|'?'|'
+'){continue;}
+            let end=if i<text.len(){i+ch.len_utf8()}else{i};
+            let raw=&text[start..end];let trim=raw.trim();let a=start+(raw.len()-raw.trim_start().len());
+            start=end;
+            if trim.is_empty()||trim.len()>2048{continue;}
+            let tokens=words(trim);
+            let causal=tokens.iter().any(|w|matches!(w.as_str(),"cause"|"causes"|"caused"|"affect"|"affects"|"lead"|"leads"|"increase"|"increases"|"decrease"|"decreases"|"predict"|"predicts"|"depend"|"depends"|"associate"|"associated"|"correlate"|"correlated"));
+            let related=intent.intersection(&tokens).count();
+            if causal&&related>0{
+                passages.push((related,id,sha_pin,a,a+trim.len(),trim,st(row,"sourceScopeDigest")?));
+                if passages.len()>256{passages.sort_by(|a,b|b.0.cmp(&a.0));passages.truncate(128);}
+            }
+        }
+    }
+    passages.sort_by(|a,b|b.0.cmp(&a.0).then(a.1.cmp(b.1)).then(a.3.cmp(&b.3)));
+    if passages.is_empty(){return Ok(vec![]);}
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+    let native=super::language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),c)?;
+    let mut out=Vec::new();
+    // Bound actual original sentence readings; prefilter ranks literal
+    // relevant passages, the shared interpreter establishes their meaning.
+    for(_,id,pin,a,b,text,scope)in passages.into_iter().take(12){
+        stop(c)?;
+        let reading=match super::workspace::document_open_reading(text,id,&native["model"],None,false,memory,c){
+            Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>None
+        };
+        let Some(r)=reading else{
+            out.push(json!({"sourceRoot":id,"sourceTextSha256":pin,"sourceScopeDigest":scope,"sourceSpan":[a,b],"originalSpan":text,
+                "attributedHypothesis":Value::Null,"originalExplanatoryPassageUnresolved":true,"sourceTruthIndependentlyEstablished":false,"causalDirectionEstablished":false}));
+            continue;
+        };
+        let meaning=&r["meaning"];
+        let atoms=if meaning["act"]=="rule"{vec![meaning["conclusion"].clone()]}else{meaning["atoms"].as_array().cloned().unwrap_or_default()};
+        for atom in atoms{
+            let relation=words(atom["predicate"].as_str().unwrap_or(""));
+            if !relation.iter().any(|w|matches!(w.as_str(),"cause"|"causes"|"affect"|"affects"|"lead"|"leads"|"increase"|"increases"|"decrease"|"decreases"|"predict"|"predicts"|"depend"|"depends"|"associate"|"associated"|"correlate"|"correlated")){continue;}
+            out.push(json!({"sourceRoot":id,"sourceTextSha256":pin,"sourceScopeDigest":scope,"sourceSpan":[a,b],"originalSpan":text,
+                "attributedHypothesis":atom,"attributedRelation":atom,"conditionalOriginalRule":if meaning["act"]=="rule"{meaning.clone()}else{Value::Null},
+                "sharedOriginalDocumentInterpreterUsed":true,"claimPolarityPreserved":true,"sourceTruthIndependentlyEstablished":false,
+                "independentSourceTruthEstablished":false,"causalDirectionEstablished":false}));
+        }
+    }
+    Ok(out)
+}
 fn attributed_claims(q:&Value,target:&str,roles:&[String],c:&AtomicBool)->R<Vec<Value>>{
     let mut out=Vec::new();
     let role_tokens=words(target);
@@ -532,6 +586,11 @@ fn attributed_claims(q:&Value,target:&str,roles:&[String],c:&AtomicBool)->R<Vec<
                 "claimPolarityPreserved":true,"independentSourceTruthEstablished":false,"causalDirectionEstablished":false}));
             if out.len()>=64{return Ok(out);}
         }
+    }
+    for claim in original_document_claims(q,q["objective"].as_str().unwrap_or(target),c)?{
+        let args=claim["attributedRelation"]["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(words).collect::<BTreeSet<_>>();
+        if !role_tokens.is_disjoint(&args)&&!known.is_disjoint(&args){out.push(claim);}
+        if out.len()>=64{break;}
     }
     Ok(out)
 }
@@ -710,6 +769,12 @@ fn pre_observation_agenda(q:&Value,objective:&str,c:&AtomicBool)->R<Value>{
             if claims.len()>=64{break;}
         }
     }
+    for claim in original_document_claims(q,objective,c)?{
+        for arg in claim["attributedHypothesis"]["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str){
+            if arg.len()<=96&&!words(arg).is_empty(){*roles.entry(arg.to_owned()).or_default()+=1;}
+        }
+        claims.push(claim);if claims.len()>=64{break;}
+    }
     let mut ranked:Vec<_>=roles.into_iter().collect();ranked.sort_by(|a,b|b.1.cmp(&a.1));
     let mut missing=Vec::new();
     for(role,_)in ranked.into_iter().take(12){
@@ -761,7 +826,9 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
                 "ownerBindingRequired":true})).collect::<Vec<_>>());
         }
     }
-    let scope=sha(&json!([objective,choices,acquired.map(|r|&r["digest"])]).to_string());
+    let original_doc_pins=q["originalExplanatoryDocuments"].as_array().into_iter().flatten()
+        .map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"]])).collect::<Vec<_>>();
+    let scope=sha(&json!([objective,choices,acquired.map(|r|&r["digest"]),original_doc_pins]).to_string());
     let Some(selected)=q.get("selectedStudy")else{
         return Ok(json!({"state":"review-original-explanatory-evidence","scopeDigest":scope,"views":choices,
             "missingEvidence":if choices.is_empty(){json!([{"acquisitionObjective":format!("Acquire exact original structured observations with the response phenomenon and its potential explanatory variables for: {objective}")}])}else{json!([])},

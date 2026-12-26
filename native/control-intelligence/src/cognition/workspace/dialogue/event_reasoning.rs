@@ -108,8 +108,8 @@ fn describe_inquiry(s:&Interaction,model:&control_language_structure::StructureM
  let generic=model.semantic.as_ref().map(|m|m.lemmas(word(main))).unwrap_or_default().into_iter().chain(std::iter::once(word(main).to_lowercase())).any(|v|matches!(v.as_str(),"happen"|"occur"|"follow"|"precede"));
  if generic&&children(nodes,mid).any(|n|rel(n)=="nsubj"&&n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int"))){
   for sub in children(nodes,mid).filter(|n|rel(n)=="advcl"&&pos(n)=="VERB"){
-   let Some(sid)=id(sub)else{continue;};let markers=children(nodes,sid).filter_map(|n|connective(n).map(|r|(n,r))).collect::<Vec<_>>();let [(mark,rel)]=markers.as_slice()else{continue;};
-   let direction=match rel{Relation::MainBeforeSub=>"predecessors",Relation::SubBeforeMain=>"successors",Relation::TemporalAssociation|Relation::Overlap=>"contemporaneous",_=>continue};
+   let Some(sid)=id(sub)else{continue;};let markers=children(nodes,sid).filter_map(|n|connective(n).map(|r|(n,r))).collect::<Vec<_>>();let [(mark,relation_kind)]=markers.as_slice()else{continue;};
+   let direction=match relation_kind{Relation::MainBeforeSub=>"predecessors",Relation::SubBeforeMain=>"successors",Relation::TemporalAssociation|Relation::Overlap=>"contemporaneous",_=>continue};
    let Some(mark_id)=id(mark)else{continue;};if children(nodes,mark_id).next().is_some(){continue;}let subids=subtree(nodes,sid);let main_ids=all.difference(&subids).copied().collect::<BTreeSet<_>>();
    if nodes.iter().filter(|n|id(n).is_some_and(|i|main_ids.contains(&i)&&i!=mid)).any(|n|!matches!(rel(n),"nsubj"|"aux"|"punct"|"advmod")||rel(n)=="advmod"&&!matches!(word(n).to_ascii_lowercase().as_str(),"usually"|"typically"|"normally"|"next")){continue;}
    let g2=projected(g,sid,&subids,&BTreeSet::from([mark_id]));

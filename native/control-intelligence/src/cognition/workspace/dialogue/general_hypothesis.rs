@@ -222,9 +222,9 @@ pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<
  if s.phase!="done"||!s.knowledge.complete()||s.meaning["act"]!="assert"||!registered_utterance(&s.source){return Ok(());}
  let mut records=retained(s);let new=s.knowledge.bases.iter().filter(|f|f.sources.contains(&s.source)&&!f.epistemic.conditional()).filter_map(|f|observation(s,f)).collect::<Vec<_>>();
  let mut updates=vec![];let mut remaining=budget;let scan=s.knowledge.beliefs.len().max(1)as u64;
- let superseded=s.revision_receipt["supersededFact"].as_str().map(str::to_owned);
+ let mut superseded=s.revision_receipt["supersededFacts"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();superseded.extend(s.revision_receipt["supersededFact"].as_str().map(str::to_owned));
  for r in &mut records{if cancel.load(Ordering::Acquire)||remaining<scan{break;}
-  if let Some(id)=&superseded{
+  for id in &superseded{
    let old_fit=r["fitExamples"].as_array().map(Vec::len).unwrap_or(0);let old_held=r["heldoutExamples"].as_array().map(Vec::len).unwrap_or(0);
    for key in ["fitExamples","heldoutExamples","explicitContraryEvidence"]{if let Some(rows)=r[key].as_array_mut(){rows.retain(|v|!v["witnesses"].as_array().into_iter().flatten().any(|w|w["actualFactId"]==*id));}}
    if let Some(rows)=r["proposedObservationCases"].as_array_mut(){rows.retain(|v|!v["actualPremiseWitnesses"].as_array().into_iter().flatten().any(|w|w["actualFactId"]==*id));}

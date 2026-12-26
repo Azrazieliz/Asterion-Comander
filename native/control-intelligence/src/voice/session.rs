@@ -331,7 +331,7 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     }else{pronunciation::plan_with_policy(text,selected,approximate)?};
     let synth=synthesis::Synthesizer::new(plan,rate)?;
     let normalized_plan=serde_json::to_value(synth.plan()).map_err(|e|e.to_string())?;
-    let total_samples=synth.total_samples();
+    let total_samples=synth.total_samples();let acoustic_mechanism_revision=synth.acoustic_mechanism_revision();
     let writer=if output_format=="wav_pcm16"{Some(WavPcm16Writer::new(Pcm16Format::new(rate,1)?,total_samples,MAX_READ_SAMPLES)?)}else{None};
     let header_bytes=writer.as_ref().map(|w|w.header().len());
     let mut s=slot.state.lock().map_err(|_|"E_INTERNAL: voice state")?;check(&slot)?;
@@ -346,7 +346,7 @@ fn start_synthesis(q:&Value)->Result<Value,String>{
     s.synthesis_started=Some(started);s.first_audio_us=None;s.generated_samples=0;
     let mut out=summary(handle,&slot,&s);out["voiceId"]=json!("asterion.experimental.formant");
     out["sampleRate"]=json!(rate);out["channels"]=json!(1);out["characterVoice"]=json!(false);
-    out["pronunciation"]=normalized_plan;out["totalSamples"]=json!(total_samples);out["outputFormat"]=json!(output_format);
+    out["pronunciation"]=normalized_plan;out["nativeAcousticMechanismRevision"]=json!(acoustic_mechanism_revision);out["sourcePhraseAndArticulatoryDynamicsUsed"]=json!(true);out["totalSamples"]=json!(total_samples);out["outputFormat"]=json!(output_format);
     if let Some(header_bytes)=header_bytes{out["headerBytes"]=json!(header_bytes);out["containerBytes"]=json!(header_bytes as u64+total_samples*2);}
     Ok(out)
 }

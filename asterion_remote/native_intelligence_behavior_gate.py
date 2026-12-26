@@ -81,6 +81,15 @@ class NativeIntelligenceBehaviorGate:
         '/opt/asterion-rust/bin/cargo build --locked --offline --manifest-path "$1" --bin control-kernel 1>&2; '
         'test -x /work/target/debug/control-kernel; '
         'printf "ASTERION_COMPILED_RUNTIME_READY\\n"; sha256sum /work/target/debug/control-kernel; '
+        'shift; '
+        'for source in "$@"; do '
+        'crate=${source#native/}; crate=${crate%%/*}; crate=$(printf "%s" "$crate" | tr "-" "_"); '
+        'relative=${source#native/*/}; matched=none; '
+        'for dep in /work/target/debug/deps/"$crate"-*.d /work/target/debug/deps/"$crate"_*.d /work/target/debug/"$crate".d; do '
+        'test -f "$dep" || continue; '
+        'if awk -v absolute="/src/$source" -v project="$source" -v relative="$relative" \'{for(i=1;i<=NF;i++)if($i==absolute||$i==project||$i==relative)found=1} END{exit !found}\' "$dep"; then '
+        'matched=$(sha256sum "$dep" | cut -d " " -f 1); break; fi; done; '
+        'printf "ASTERION_COMPILED_SOURCE %s %s\\n" "$source" "$matched"; done; '
         'exec /work/target/debug/control-kernel --host-continuation'
     )
 
@@ -122,14 +131,17 @@ class NativeIntelligenceBehaviorGate:
         if result.returncode or len(result.stdout)>_MAX_OUTPUT or len(result.stdout.splitlines())!=1:raise RuntimeError('trusted independent comparator failed')
         return _checked(json.loads(result.stdout))
 
-    def run(self,worktree,expected_tree,*,predecessor_contexts=None,collect_predecessor_contexts=None):
+    def run(self,worktree,expected_tree,*,predecessor_contexts=None,collect_predecessor_contexts=None,additional_owned_sources=()):
         worktree=Path(worktree).resolve(strict=True);environment=self.preflight()
+        additional_owned_sources=tuple(sorted(set(additional_owned_sources)))
+        if len(additional_owned_sources)>256 or any(not re.fullmatch(r'native/control-[A-Za-z0-9_-]+/src/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.rs',path) or any(x in ('.','..') for x in path.split('/')) for path in additional_owned_sources):
+            raise ValueError('exact admitted additional native source paths required')
         if self.suite_file.is_relative_to(worktree) or self.comparator.is_relative_to(worktree):raise ValueError('oracle and comparator must not be candidate-source files')
         with tempfile.TemporaryDirectory(prefix='asterion-native-intelligence-suite-') as tmp:
             root=Path(tmp).resolve();root.chmod(0o755);snapshot=root/'src';snapshot.mkdir();tree=_snapshot(worktree,snapshot)
             if tree!=expected_tree or _hash((snapshot/self.manifest_path).read_bytes())!=self.original_manifest_sha256:raise ValueError('exact runtime tree or original build manifest changed')
             name='asterion-test-'+uuid.uuid4().hex
-            argv=['docker','--context','default','run','--rm','-i','--name',name,'--pull=never','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','128',f'--memory={self.memory_mb}m',f'--cpus={self.cpus}','--log-driver=none','--tmpfs','/tmp:rw,noexec,nosuid,nodev,size=256m','--tmpfs',f'/work:rw,nosuid,nodev,size={self.work_mb}m,mode=1777','--mount',f'type=bind,source={snapshot},target=/src,readonly','--workdir','/work','--user','65534:65534','--env','HOME=/work/home','--env','CARGO_HOME=/work/cargo-home','--env','CARGO_TARGET_DIR=/work/target','--env','CARGO_NET_OFFLINE=true','--env','TMPDIR=/work/tmp','--env','RUSTC=/opt/asterion-rust/bin/rustc','--entrypoint','/bin/sh',self.image,'-c',self._COMMAND,'asterion-native-suite',self.manifest_path]
+            argv=['docker','--context','default','run','--rm','-i','--name',name,'--pull=never','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','128',f'--memory={self.memory_mb}m',f'--cpus={self.cpus}','--log-driver=none','--tmpfs','/tmp:rw,noexec,nosuid,nodev,size=256m','--tmpfs',f'/work:rw,nosuid,nodev,size={self.work_mb}m,mode=1777','--mount',f'type=bind,source={snapshot},target=/src,readonly','--workdir','/work','--user','65534:65534','--env','HOME=/work/home','--env','CARGO_HOME=/work/cargo-home','--env','CARGO_TARGET_DIR=/work/target','--env','CARGO_NET_OFFLINE=true','--env','TMPDIR=/work/tmp','--env','RUSTC=/opt/asterion-rust/bin/rustc','--entrypoint','/bin/sh',self.image,'-c',self._COMMAND,'asterion-native-suite',self.manifest_path,*additional_owned_sources]
             stderr_hash=sha256();stderr_tail=bytearray();stderr_bytes=0;stdout_hash=sha256();stdout_bytes=0;failure=[]
             try:
                 with subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=environment) as process:
@@ -154,6 +166,13 @@ class NativeIntelligenceBehaviorGate:
                         if read_line()!=b'ASTERION_COMPILED_RUNTIME_READY\n':raise RuntimeError('actual native kernel build did not complete')
                         binary_line=read_line().decode('ascii').split();binary_pin=binary_line[0]
                         if len(binary_line)!=2 or not _SHA.fullmatch(binary_pin) or binary_line[1]!='/work/target/debug/control-kernel':raise RuntimeError('actual compiled native runtime binary pin unavailable')
+                        compiled_sources=[]
+                        for source in additional_owned_sources:
+                            line=read_line().decode('ascii').split()
+                            if len(line)!=3 or line[:2]!=['ASTERION_COMPILED_SOURCE',source] or line[2]!='none' and not _SHA.fullmatch(line[2]):
+                                raise RuntimeError('exact compiled-source dependency observation unavailable')
+                            compiled_sources.append({'path':source,'actualCompilerDependencyFileSha256':None if line[2]=='none' else line[2],
+                                'actualCompiledDependencyReferenceObserved':line[2]!='none'})
                         runtime_identity=f'{tree}:{binary_pin}';cursor=None;seen=set()
                         handoffs=collect_predecessor_contexts if collect_predecessor_contexts is not None else {};handoff_bytes=0;handoff_skipped=[];continuity=[]
                         input_cases=self.input_suite['body']['cases'];oracle_cases=self.suite['body']['cases']
@@ -234,7 +253,7 @@ class NativeIntelligenceBehaviorGate:
                         reader.join(timeout=5)
                 if reader.is_alive() or failure:raise RuntimeError('actual native suite incomplete')
             finally:_retire_gate_container(name,environment)
-            return {'schema':'asterion.control.actual-isolated-compiled-intelligence-run/1','tree':tree,'actualBinarySha256':binary_pin,'runtimeIdentity':runtime_identity,'inputSuiteDigest':self.input_digest,'actualRunReceipt':receipt,'stdoutSha256':stdout_hash.hexdigest(),'stderrSha256':stderr_hash.hexdigest(),'actualCompilerDiagnosticTail':stderr_tail.decode('utf-8','replace'),'oracleDisclosedToCandidate':False,'crossVersionContinuityEvidence':continuity,'continuitySelectionOmissions':handoff_skipped,'installation_executed':False,'publication_executed':False}
+            return {'schema':'asterion.control.actual-isolated-compiled-intelligence-run/1','tree':tree,'actualBinarySha256':binary_pin,'runtimeIdentity':runtime_identity,'inputSuiteDigest':self.input_digest,'actualRunReceipt':receipt,'stdoutSha256':stdout_hash.hexdigest(),'stderrSha256':stderr_hash.hexdigest(),'actualCompilerDiagnosticTail':stderr_tail.decode('utf-8','replace'),'oracleDisclosedToCandidate':False,'actualAdditionalNativeCompiledSourceCoverage':compiled_sources,'crossVersionContinuityEvidence':continuity,'continuitySelectionOmissions':handoff_skipped,'installation_executed':False,'publication_executed':False}
 
     def compare(self,baseline,candidate):
         if baseline['tree']==candidate['tree'] or baseline['runtimeIdentity']==candidate['runtimeIdentity'] or any(r.get('inputSuiteDigest')!=self.input_digest or r.get('oracleDisclosedToCandidate') is not False for r in (baseline,candidate)):
@@ -243,7 +262,7 @@ class NativeIntelligenceBehaviorGate:
         continuity=candidate.get('crossVersionContinuityEvidence',[])
         if any(x['predecessorRuntimeIdentity']!=baseline['runtimeIdentity'] or x['successorRuntimeIdentity']!=candidate['runtimeIdentity'] for x in continuity):raise ValueError('actual cross-version predecessor/successor runtime identity changed')
         return {'schema':'asterion.control.trusted-compiled-intelligence-suite-comparison/1','actualBaselineRuntime':baseline['runtimeIdentity'],'actualCandidateRuntime':candidate['runtimeIdentity'],'trustedComparatorSha256':self.comparator_sha256,'inputSuiteDigest':self.input_digest,'oracleDisclosedToEitherRuntime':False,'actualOriginalIndependentSuiteComparison':comparison,
-                'actualCrossVersionConversationContinuity':{'originalCasesContinued':len(continuity),'actualCases':continuity,'selectionOmissions':baseline.get('continuitySelectionOmissions',[]),
+                'actualAdditionalNativeCompiledSourceCoverage':candidate.get('actualAdditionalNativeCompiledSourceCoverage',[]),'actualCrossVersionConversationContinuity':{'originalCasesContinued':len(continuity),'actualCases':continuity,'selectionOmissions':baseline.get('continuitySelectionOmissions',[]),
                     'independentOriginalConversationContinuityQualified':bool(continuity) and all(x['candidateContinuedOriginalContext'] for x in continuity) and not baseline.get('continuitySelectionOmissions'),
                     'actualProductionStoreMigrationEstablished':False,'rawPredecessorContextPersisted':False},
                 'productionKernelActivated':False,'publicationAuthorized':False}

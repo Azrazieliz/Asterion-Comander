@@ -220,6 +220,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
  else if matches!(s.meaning["act"].as_str(),Some("assert"|"rule")){
   let mut changed=s.knowledge.bases.iter().filter(|f|f.sources.contains(&s.source)).map(|f|(f.atom.predicate.clone(),f.atom.arguments.len())).collect::<BTreeSet<_>>();
   if let Some(a)=grounded(&s.revision_receipt["priorAtom"]){changed.insert((a.predicate,a.arguments.len()));}
+  for a in s.revision_receipt["priorAtoms"].as_array().into_iter().flatten().filter_map(grounded){changed.insert((a.predicate,a.arguments.len()));}
   for _ in 0..64{let before=changed.len();for rule in &s.knowledge.rules{if rule.sources.contains(&s.source)||rule.premises.iter().any(|a|changed.contains(&(a.predicate.clone(),a.arguments.len()))){changed.insert((rule.conclusion.predicate.clone(),rule.conclusion.arguments.len()));}}if changed.len()==before||changed.len()>256{break;}}
   for row in retained(s){let deps=decode::<BTreeSet<(String,usize)>>(&row["dependencyRelations"],"previous deliberation dependency").unwrap_or_default();if !deps.is_disjoint(&changed)||changed.iter().any(|(p,n)|*n==3&&p.rsplit(':').next()==Some("cost")){focus=row["focusSource"].as_str().map(str::to_owned);prior=Some(row);break;}}
  }

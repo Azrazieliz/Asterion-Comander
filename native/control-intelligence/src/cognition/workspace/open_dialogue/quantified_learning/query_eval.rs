@@ -130,6 +130,7 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
   if r["state"]=="blocked"{reject(s,"scoped-quantifier-proof",r["blocker"].clone());}
   else{s.pending=Some(r["checkpoint"].clone());s.blocker=r["blocker"].clone();}return Ok(());
  }
+ let mut remaining=grant["work"].as_u64().unwrap_or(0).saturating_sub(r["progress"]["workThisGrant"].as_u64().unwrap_or(0)).min(8192);let before=remaining;
  let mut answer=r;answer.as_object_mut().map(|m|m.remove("checkpoint"));answer["closureComplete"]=json!(true);
  let status=answer["status"].as_str().unwrap_or("unknown");
  let mut text=match status{"supported"=>"Yes, that scoped conclusion is established by the current source evidence.","refuted"=>"No, the current evidence establishes the contrary scoped conclusion.","inconsistent"=>"The evidence is inconsistent within that scope; I cannot establish a single consistent answer.","ambiguous"=>"The original sentence has competing scope readings with different outcomes. I have not selected one by assuming the answer.",_=>"I cannot establish that quantified conclusion from the available evidence."}.to_owned();
@@ -142,6 +143,11 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
   if row["symbolicEntailmentEstablished"]==true{text.push_str(" A source-rule proof also establishes the conditional conclusion for an arbitrary member of the restricted class.");}
   else{text.push_str(" The known members are not an exhaustive universe, and missing evidence is not false.");}
  }
+ if let Some(attributed)=dialogue::existential_quantified_context(s,&answer,grant,&mut remaining,cancel)?{
+  let status=attributed["sameAttributedConclusionAcrossOriginalReadings"].as_str().unwrap_or("unknown");let summary=match status{"source-attributed-refutation"=>"An earlier reported anonymous existence supplies a counterexample to the requested universal scope, if that report is accepted.","source-attributed-support"=>"An earlier reported anonymous existence supports the requested scope, if that report is accepted.",_=>"Earlier attributed existential descriptions provide conditional evidence for some of the competing scopes."};
+  text.push_str(&format!(" {summary} No named witness or exhaustive count has been inferred."));answer["sourceAttributedExistentialConsequence"]=attributed;
+ }
+ if before>remaining{experience(s,"semantic.source-existential-consequence",before-remaining,None,Value::Null);}
  if let Some(original)=s.meaning["purposeExplanation"]["originalText"].as_str(){
   text=format!("For your earlier question, “{original}”: {text}");
   answer["quantifiedExplanation"]=json!({"originalQuestion":s.meaning["purposeExplanation"],"originalScopeReplayed":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});

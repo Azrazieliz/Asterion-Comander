@@ -55,6 +55,7 @@
  };
  undo.onclick=async()=>{const p=history.pop();if(!p)return;if(await render(p,'undo'))status.textContent='Prior visual composition restored.';else history.push(p);undo.disabled=!history.length;};
  save.onclick=()=>{if(current&&!save.disabled)download(new XMLSerializer().serializeToString(current.svg),'image/svg+xml;charset=utf-8','control-conceptual.svg');};
+ const reviewButton=h('button','Export actual visual review package');fs.append(reviewButton);reviewButton.onclick=()=>{if(current)CVRenderReviewPackage.save(q,'semantic-scene',{svgs:[current.svg],canvases:spatialCurrent?[spatialCurrent.canvas]:[],program:{originalSemanticScenePlan:current.semanticPlan,edits:changes,spatialScene:spatialCurrent?.scene||null},producerEvidence:{actualSymbolicComposition:current.report,actualSpatialRender:spatialCurrent?.report||null}}).catch(e=>status.textContent=e.message);};
  proof.onclick=()=>{if(current)download(JSON.stringify({schema:'asterion.control.invented-conceptual-design/1',originalObjective:q.brief,originalSource:q.source,edits:changes,compositionEvidence:current.report},null,2),'application/json','control-conceptual-program.json');};
  const schedule=()=>{clearTimeout(timer);timer=setTimeout(()=>{if((!requiresLearned||learnedVocabulary)&&Math.abs(Math.floor(host.getBoundingClientRect().width)-w0)>2)render(changes,'resize');},90);};new ResizeObserver(schedule).observe(host);
  if(requiresLearned){

@@ -1986,6 +1986,19 @@ public final class ControlCognitionRuntime {
             JSONObject projectCatalog=ControlProjectCompetence.catalog(tasks,cognition,project,request.getString("text"),8,Math.min(2L<<20,grantMemory/8),this::cognitiveQuantum);
             if(projectCatalog.getJSONObject("capsules").length()>0||projectCatalog.getJSONObject("methods").length()>0){
                 retainedProjectCatalog=projectCatalog;admitted.put("projectCompetenceCatalog",projectCatalog);
+                // A previously learned source-work method can need a new
+                // actual service even when the owner didn't say "connector".
+                // Discover currently approved descriptions only; the native
+                // plan still requires exact source / operation review.
+                JSONObject methods=projectCatalog.getJSONObject("methods");boolean sourceMethod=false;
+                for(var it=methods.keys();it.hasNext();){JSONObject m=methods.getJSONObject(it.next());
+                    if("asterion.control.source-work-skill/1".equals(m.getJSONObject("body").optString("schema"))){sourceMethod=true;break;}}
+                String objective=request.getString("text").toLowerCase(java.util.Locale.ROOT);
+                boolean relational=objective.matches("(?s).*\\b(average|mean|sum|count|number|maximum|minimum|percentage|ratio|compare|highest|lowest)\\b.*");
+                if(sourceMethod&&relational&&(catalog==null||catalog.optJSONArray("descriptors")==null||catalog.getJSONArray("descriptors").length()==0)){
+                    JSONObject discovered=ControlIntegrationServices.contextCatalog(app,"integration "+request.getString("text"),this::execute);
+                    if(discovered!=null)admitted.put("integrationCatalog",discovered);
+                }
             }
         }else if("cognition.interact".equals(request.opt("operation"))){
             JSONObject checkpoint=request.optJSONObject("checkpoint"),value=checkpoint==null?null:checkpoint.optJSONObject("value");
@@ -2531,15 +2544,19 @@ public final class ControlCognitionRuntime {
         JSONObject originalRaster=sources.getJSONObject(0);String originalRoot=originalRaster.getString("sourceRoot"),originalRevision=originalRaster.getString("sourceRevision");
         if(!"local-image-measurement".equals(originalRaster.getString("kind"))||!originalRoot.equals("reviewed-image:"+originalRevision))throw new SecurityException("elysium_visual_original_source_scope");
         ControlSourceVisualObjectiveEvidence.Binding binding=ControlSourceVisualObjectiveEvidence.screenBinding(originalRaster);
+        java.util.ArrayList<ControlSourceVisualObjectiveEvidence.PairBinding> pairBindings=new java.util.ArrayList<>();java.util.HashSet<String> expectedPairProjections=new java.util.HashSet<>(),matchedPairProjections=new java.util.HashSet<>();
+        for(int i=1;i<sources.length();i++){JSONObject source=sources.getJSONObject(i);if(!"local-preview-temporal-measurement".equals(source.optString("kind"))||!source.optString("sourceRoot").equals("reviewed-preview:"+source.optString("sourceRevision")))continue;
+            var p=ControlSourceVisualObjectiveEvidence.previewPairBinding(source);for(String r:p.projectionRoots()){if(binding.projectionRoots().contains(r)||!expectedPairProjections.add(r)||expectedPairProjections.size()>8)throw new SecurityException("elysium_duplicate_semantic_preview_scope");}pairBindings.add(p);}
         for(int i=0;i<sources.length();i++){
             JSONObject source=sources.getJSONObject(i);String root=source.getString("sourceRoot"),revision=source.getString("sourceRevision"),kind=source.getString("kind");
             boolean raster=i==0&&root.equals(originalRoot),pair="local-preview-temporal-measurement".equals(kind)&&root.equals("reviewed-preview:"+revision),
-                nativeProjection=i>0&&ControlSourceVisualObjectiveEvidence.verifyBoundScreenProjection(source,binding);
-            if((!raster&&!pair&&!nativeProjection)||!revision.matches("[0-9a-f]{64}")||!roots.add(root)||!NexusLibraryProtocol.hash(source.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(source.opt("sourceSha256")))throw new SecurityException("elysium_visual_original_source_changed");
+                nativeProjection=i>0&&ControlSourceVisualObjectiveEvidence.verifyBoundScreenProjection(source,binding),pairProjection=false;
+            if(i>0&&expectedPairProjections.contains(root))for(var p:pairBindings)if(ControlSourceVisualObjectiveEvidence.verifyBoundPreviewProjection(source,p)){pairProjection=true;break;}
+            if((!raster&&!pair&&!nativeProjection&&!pairProjection)||!revision.matches("[0-9a-f]{64}")||!roots.add(root)||!NexusLibraryProtocol.hash(source.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(source.opt("sourceSha256")))throw new SecurityException("elysium_visual_original_source_changed");
             if(raster){if(image)throw new SecurityException("elysium_visual_mixed_capture_scope");image=true;}
-            if(nativeProjection)matchedProjections.add(root);
+            if(nativeProjection)matchedProjections.add(root);if(pairProjection)matchedPairProjections.add(root);
         }
-        if(!matchedProjections.equals(binding.projectionRoots()))throw new SecurityException("elysium_visual_native_review_scope_changed");
+        if(!matchedProjections.equals(binding.projectionRoots())||!matchedPairProjections.equals(expectedPairProjections))throw new SecurityException("elysium_visual_native_review_scope_changed");
         if(!image||!validElysiumVisualContext(context,roots,priorTurns))throw new SecurityException("elysium_visual_context_changed");
         if(cancelled.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
         JSONObject result=transientInteraction(original,context,cancelled,this::cognitiveQuantum);

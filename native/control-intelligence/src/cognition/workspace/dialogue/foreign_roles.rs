@@ -169,6 +169,18 @@ fn independent_source_spans(text:&str)->Option<Vec<(usize,usize)>>{
  }
  if !text.get(start..)?.trim().is_empty()||spans.len()<2{return None;}Some(spans)
 }
+/// Parse all explicitly delimited correction clauses as one source
+/// proposition bundle, without inserting any of them independently.
+pub(super) fn repair_reading(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if let Some(r)=read(s,text,language,grant,cancel)?{return Ok(Some(r));}
+ let Some(spans)=independent_source_spans(text)else{return Ok(None);};let mut atoms=vec![];let mut evidence=vec![];
+ for(a,b)in spans{let Some(raw)=text.get(a..b)else{return Ok(None);};let Some(r)=read(s,raw,language,grant,cancel)?else{return Ok(None);};if r["meaning"]["act"]!="assert"||r["sourceEvidence"]["completeSourceCoverage"]!=true{return Ok(None);}
+  atoms.extend(r["meaning"]["atoms"].as_array().into_iter().flatten().cloned());evidence.push(json!({"originalClauseSpan":[a,b],"sourceReading":r}));
+ }
+ if atoms.is_empty(){return Ok(None);}let mut seen=BTreeSet::new();atoms.retain(|a|seen.insert(a.to_string()));
+ let first=&evidence[0]["sourceReading"];let mut source=first["sourceEvidence"].clone();source["originalIndependentCorrectionClauses"]=json!(evidence);source["completeSourceCoverage"]=json!(true);
+ Ok(Some(json!({"meaning":{"act":"assert","atoms":atoms,"composition":SCHEMA,"foreignRoleShape":source,"atomicSourceCorrectionContent":true},"sourceEvidence":source})))
+}
 fn compound_first(s:&mut Interaction,selection:&automatic_language::Selection,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let Some(spans)=independent_source_spans(&s.text)else{return Ok(false);};
  let mut candidates=vec![];

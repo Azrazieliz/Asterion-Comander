@@ -122,6 +122,35 @@ final class ControlSourceVisualObjectiveEvidence {
         JSONObject b=new JSONObject(content);if(!bodyMatches(b,root,revision,Map.of(0L,binding.rawPin),binding.originalRoot))return false;
         JSONArray facts=projection.getJSONArray("facts");if(facts.length()==0||facts.length()>256||projection.has("rules")&&projection.getJSONArray("rules").length()!=0)return false;for(int j=0;j<facts.length();j++){JSONObject f=facts.getJSONObject(j),atom=f.getJSONObject("atom");JSONArray sources=f.getJSONArray("sources"),args=atom.getJSONArray("arguments");if(!"hypothesis".equals(f.optString("epistemic"))||!Boolean.FALSE.equals(atom.opt("negative"))||sources.length()!=1||!root.equals(sources.optString(0))||!root.equals(args.optString(0))||!f.optString("id").startsWith(root+":"))return false;}return true;
     }
+    record PairBinding(String root,String first,String second,java.util.Set<String> projectionRoots){}
+    static void bindPreviewPair(JSONObject pair,JSONObject measured,java.util.Collection<JSONObject> semantic)throws Exception{
+        if(semantic.isEmpty())return;
+        String root=pair.getString("sourceRoot");JSONArray frame=measured.getJSONArray("sourceFrameHashes");JSONArray extent=measured.getJSONArray("sampledPreviewExtent");
+        require(root.equals("reviewed-preview:"+ControlCognitiveTasks.requestSha256(measured))&&frame.length()==2&&extent.length()==2&&pin(frame.getString(0))&&pin(frame.getString(1)),"screen_semantic_pair_original_receipt");
+        java.util.TreeSet<String> roots=new java.util.TreeSet<>();for(JSONObject q:semantic)roots.add(q.getString("sourceRoot"));JSONArray linked=new JSONArray();for(String r:roots)linked.put(r);
+        require(linked.length()<=4,"screen_semantic_pair_scope");
+        pair.getJSONArray("facts").put(new JSONObject().put("id",root+":actual-native-pair-projections:"+digest(linked.toString().getBytes(StandardCharsets.UTF_8)))
+            .put("atom",new JSONObject().put("predicate","preview_original_sample_pair_projection_receipt").put("arguments",new JSONArray().put(root).put(frame.getString(0)).put(frame.getString(1)).put(extent.getInt(0)).put(extent.getInt(1)).put(linked)).put("negative",false))
+            .put("epistemic","observed").put("sources",new JSONArray().put(root)));
+    }
+    static PairBinding previewPairBinding(JSONObject pair)throws Exception{
+        String root=pair.getString("sourceRoot"),a=null,b=null;java.util.HashSet<String> roots=new java.util.HashSet<>();JSONArray facts=pair.getJSONArray("facts");
+        for(int i=0;i<facts.length();i++){JSONObject f=facts.getJSONObject(i),atom=f.getJSONObject("atom");if(!"preview_original_sample_pair_projection_receipt".equals(atom.optString("predicate")))continue;
+            JSONArray args=atom.getJSONArray("arguments"),sources=f.getJSONArray("sources");require(a==null&&args.length()==6&&root.equals(args.optString(0))&&"observed".equals(f.optString("epistemic"))&&Boolean.FALSE.equals(atom.opt("negative"))&&sources.length()==1&&root.equals(sources.optString(0)),"screen_native_pair_receipt_authority");
+            a=args.getString(1);b=args.getString(2);int w=args.getInt(3),h=args.getInt(4);JSONArray linked=args.getJSONArray(5);require(pin(a)&&pin(b)&&w>=64&&h>=64&&w<=320&&h<=320&&linked.length()>0&&linked.length()<=4&&f.getString("id").equals(root+":actual-native-pair-projections:"+digest(linked.toString().getBytes(StandardCharsets.UTF_8))),"screen_native_pair_receipt_changed");
+            for(int j=0;j<linked.length();j++)require(roots.add(linked.getString(j)),"screen_native_pair_duplicate_projection");
+        }return new PairBinding(root,a,b,java.util.Set.copyOf(roots));
+    }
+    static boolean verifyBoundPreviewProjection(JSONObject projection,PairBinding pair)throws Exception{
+        String root=projection.getString("sourceRoot"),revision=projection.getString("sourceRevision"),content=projection.getString("text"),hash=projection.getString("sourceSha256"),kind=projection.getString("kind");
+        if(pair.first==null||!pair.projectionRoots.contains(root)||!pin(revision)||!pin(hash)||!hash.equals(digest(content.getBytes(StandardCharsets.UTF_8)))||!("local-image-measurement".equals(kind)||"local-video-measurement".equals(kind)))return false;
+        JSONObject body=new JSONObject(content);if(!content.contains(pair.first)||!content.contains(pair.second)||!bodyMatches(body,root,revision,Map.of(0L,pair.first,1L,pair.second),pair.root))return false;
+        // Never allow a still-only claim to masquerade as pair interpretation.
+        if(!java.util.Set.of("asterion.control.open-source-visual-language-context/1","asterion.control.original-source-scene-continuity/1","asterion.control.original-highres-projected-video-semantics/1","asterion.control.reviewed-source-semantic-scene/2","asterion.control.original-source-visibility-photometric-context/1","asterion.control.original-source-articulated-part-context/1").contains(body.optString("schema")))return false;
+        JSONArray facts=projection.getJSONArray("facts");if(facts.length()==0||facts.length()>256||projection.has("rules")&&projection.getJSONArray("rules").length()!=0)return false;
+        for(int j=0;j<facts.length();j++){JSONObject f=facts.getJSONObject(j),atom=f.getJSONObject("atom");JSONArray sources=f.getJSONArray("sources"),args=atom.getJSONArray("arguments");if(!"hypothesis".equals(f.optString("epistemic"))||!Boolean.FALSE.equals(atom.opt("negative"))||sources.length()!=1||!root.equals(sources.optString(0))||!root.equals(args.optString(0))||!f.optString("id").startsWith(root+":"))return false;}
+        return true;
+    }
     static Result inspect(List<Frame> selected,String sourceId,String objective,BooleanSupplier stop)throws Exception{return inspect(selected,sourceId,objective,null,stop);}
     static Result inspect(List<Frame> selected,String sourceId,String objective,ControlRecordingAudioSource.Evidence audio,BooleanSupplier stop)throws Exception{return inspect(selected,sourceId,objective,audio,List.of(),false,stop);}
     private static Result inspect(List<Frame> selected,String sourceId,String objective,ControlRecordingAudioSource.Evidence audio,List<JSONObject> previousMemory,boolean comparison,BooleanSupplier stop)throws Exception{

@@ -83,6 +83,7 @@ fn relation_key(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())
 fn changed(s:&Interaction)->BTreeSet<(String,usize)>{
  let mut x=s.knowledge.bases.iter().filter(|f|f.sources.contains(&s.source)).map(|f|relation_key(&f.atom)).collect::<BTreeSet<_>>();
  if let Some(a)=atom(&s.revision_receipt["priorAtom"]){x.insert(relation_key(&a));}
+ for a in s.revision_receipt["priorAtoms"].as_array().into_iter().flatten().filter_map(atom){x.insert(relation_key(&a));}
  if let Some(a)=atom(&s.meaning["crossContextCorrection"]["target"]["priorAtom"]){x.insert(relation_key(&a));}
  for _ in 0..64{let before=x.len();for rule in &s.knowledge.rules{if rule.sources.contains(&s.source)||rule.premises.iter().any(|a|x.contains(&relation_key(a))){x.insert(relation_key(&rule.conclusion));}}if x.len()==before||x.len()>256{break;}}
  x

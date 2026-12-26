@@ -6,20 +6,20 @@ use std::sync::atomic::{AtomicBool,Ordering};
 use super::{digest,resident_bytes};
 const PIXEL_EDIT:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_pixel_edit.js"),"\n",include_str!("visual_pixel_edit_page.js"));
 const PIXEL_EDIT_HASH:&str="K3VGuFtK7xnAgc8CF1f04W0PT62TBfy+bNJdgVuqdcM=";
-const SEMANTIC_SCENE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_semantic_scene.js"),"\n",include_str!("visual_spatial_renderer.js"),"\n",include_str!("visual_semantic_scene_page.js"));
-const SEMANTIC_SCENE_HASH:&str="8sme3Gu2HynYa3HCVye10rEuXXg/jXGcTZCw40qK1p4=";
-const STORYBOARD:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_storyboard.js"),"\n",include_str!("visual_spatial_renderer.js"),"\n",include_str!("visual_spatial_sequence.js"),"\n",include_str!("visual_storyboard_page.js"));
-const STORYBOARD_HASH:&str="Kxv8m8hNaziuX5KW7nZCR35NV7Gqa6ujohj/LUQICYs=";
+const SEMANTIC_SCENE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_semantic_scene.js"),"\n",include_str!("visual_spatial_renderer.js"),"\n",include_str!("visual_render_review_package.js"),"\n",include_str!("visual_semantic_scene_page.js"));
+const SEMANTIC_SCENE_HASH:&str="8iEIeMTscug6xN3HTdg3D0n5NESwKHCt2ssZbmZkTOA=";
+const STORYBOARD:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_storyboard.js"),"\n",include_str!("visual_spatial_renderer.js"),"\n",include_str!("visual_spatial_sequence.js"),"\n",include_str!("visual_render_review_package.js"),"\n",include_str!("visual_storyboard_page.js"));
+const STORYBOARD_HASH:&str="Yy4iVhKYI/SdGAL/7KVlcMXBwQb9QwUozNr15afW1gc=";
 const ARTIFACT:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_artifact.js"),"\n",include_str!("visual_artifact_page.js"));
 const ARTIFACT_HASH:&str="TtvqmRRG5CthhlsCwW6t4YEi0KKcjT4omidXxjXv8rQ=";
 const CONCEPTUAL:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_conceptual_page.js"));
 const CONCEPTUAL_HASH:&str="eoNq6oOWN5QX3NwjXUZfwsz8uX2rtLLm6UdcmQEfz60=";
-const INTERFACE:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_interface_goal.js"),"\n",include_str!("visual_interface_runtime.js"),"\n",include_str!("visual_interface_page.js"));
-const INTERFACE_HASH:&str="WZLVSbpTfvt7U5budYRwz2z7pKmr/qFNMVE3tKkCz0s=";
+const INTERFACE:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_design_identity.js"),"\n",include_str!("visual_adaptive_layout.js"),"\n",include_str!("visual_interface_goal.js"),"\n",include_str!("visual_interface_runtime.js"),"\n",include_str!("visual_render_review_package.js"),"\n",include_str!("visual_interface_page.js"));
+const INTERFACE_HASH:&str="rro/FFt8n6ieDenauJeU2+3+uB/g14UCbBHzNAJbnM4=";
 const REVIEWED_DESIGN:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_reviewed_design.js"),"\n",include_str!("visual_reviewed_design_page.js"));
 const REVIEWED_DESIGN_HASH:&str="3D+xsBWKIq/1Doc9vCzI795g/AxyvmXZse5J9zZhwMg=";
-const PUBLICATION:&str=concat!(include_str!("visual_publication.js"),"\n",include_str!("visual_publication_page.js"));
-const PUBLICATION_HASH:&str="uRf+e4n/acEPb5ZIeaqVv59P8x443+XeuPin9HtbWVA=";
+const PUBLICATION:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_design_identity.js"),"\n",include_str!("visual_publication.js"),"\n",include_str!("visual_render_review_package.js"),"\n",include_str!("visual_publication_page.js"));
+const PUBLICATION_HASH:&str="rPzR1wwsae9/lgajS0T+7XtLlBir2Qe8Kbc6vCIa7SM=";
 const EDITORIAL:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_editorial.js"),"\n",include_str!("visual_editorial_page.js"));
 const EDITORIAL_HASH:&str="/1oJ7KERRBHQWAkOk4w2cqZDWa2Zz6H5HvY8+UIkXsY=";
 const CONSTRUCT:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_constructive.js"),"\n",include_str!("visual_edit.js"),"\n",include_str!("visual_page.js"));
@@ -156,7 +156,7 @@ pub(crate) fn compose_author(q:&Value,cancel:&AtomicBool,reviewed:bool,author:&V
 /// original-objective obligation inventory; public direct input cannot forge it.
 pub(crate) fn compose_pixel_edit(q:&Value,cancel:&AtomicBool,reviewed:bool,contract:Option<&Value>)->Result<Value,String>{package(q,cancel,reviewed,None,contract,None)}
 pub(crate) fn compose_semantic_scene(q:&Value,cancel:&AtomicBool,plan:&Value,author:&Value)->Result<Value,String>{package(q,cancel,false,Some(author),None,Some(plan))}
-pub(crate) fn compose_semantic_publication(q:&Value,cancel:&AtomicBool,lineage:&Value)->Result<Value,String>{package(q,cancel,false,None,None,Some(lineage))}
+pub(crate) fn compose_semantic_publication(q:&Value,cancel:&AtomicBool,lineage:&Value,author:&Value)->Result<Value,String>{package(q,cancel,false,Some(author),None,Some(lineage))}
 fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>,contract:Option<&Value>,lineage:Option<&Value>)->Result<Value,String>{
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: visual document".into());}
  let brief=q["objective"].as_str().filter(|s|!s.trim().is_empty()&&s.len()<=4096).ok_or_else(||err("bounded original visual objective required"))?;
@@ -199,9 +199,10 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>,contr
  if source_mem>6<<20||source_mem.saturating_mul(8).saturating_add(((script.len()+PAGE.len())*10)as u64)>memory{
   return Err("E_RESOURCE: visual source and closed document do not fit memory grant".into());}
  if kind=="abstract"&&!brief.to_ascii_lowercase().split(|c:char|!c.is_alphabetic()).any(|w|matches!(w,"abstract"|"nonfigurative"|"nonrepresentational")){return Err(err("only explicitly abstract original illustration is currently established"));}
- let mut projected_source=source.clone();if let Some(author)=author.filter(|_|matches!(kind,"semantic-scene"|"storyboard"|"reviewed-storyboard"|"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"|"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact")){
+ let mut projected_source=source.clone();if let Some(author)=author.filter(|_|matches!(kind,"editorial-publication"|"editorial-design"|"interaction-design"|"reviewed-interaction-design"|"reviewed-visual-design"|"semantic-scene"|"storyboard"|"reviewed-storyboard"|"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"|"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact")){
   if resident_bytes(author)?>128<<10{return Err("E_RESOURCE: owner visual decision projection exceeds admitted bounds".into());}
   projected_source["authorVisualPreferenceEvidence"]=author.clone();
+  if !author["actualSourceAppearanceBasis"].is_null(){projected_source["sourceActualAppearanceBasis"]=author["actualSourceAppearanceBasis"].clone();}
  }
  if let Some(contract)=contract.filter(|_|matches!(kind,"local-image-edit"|"reviewed-image-edit")){
   if contract["schema"]!="asterion.control.original-objective-obligation-graph/1"||contract["originalObjective"]!=source["prose"]||
@@ -218,7 +219,7 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>,contr
   if resident_bytes(lineage)?>192<<10{return Err("E_RESOURCE: semantic publication lineage exceeds document bound".into());}
   projected_source["semanticPublicationLineage"]=lineage.clone();
  }
- let input=json!({"brief":brief,"source":projected_source});
+ let input=json!({"brief":brief,"source":projected_source,"originalRequest":q["originalRequest"],"originalSourceRoot":root});
  let parser_primitives=if kind=="narrative-figure"{(source["prose"].as_str().unwrap().len() as u64).saturating_mul(384)}else{0};
  if parser_primitives>q["grant"]["primitiveWork"].as_u64().unwrap_or(1_000_000){return Ok(json!({"state":"suspended","blocker":{"kind":"primitive-grant","requestedPrimitiveWork":parser_primitives+((script.len()+PAGE.len()) as u64)*12},"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
  let projected=if kind=="narrative-figure"{Some(json!({"brief":brief,"source":narrative::project(source,cancel)?}))}else{None};

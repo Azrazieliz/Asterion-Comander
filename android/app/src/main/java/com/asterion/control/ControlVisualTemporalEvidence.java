@@ -22,13 +22,27 @@ final class ControlVisualTemporalEvidence {
             Sample value=new Sample(w,h,rgb,hash(rgb));success=true;return value;
         }finally{if(!success&&rgb!=null)Arrays.fill(rgb,(byte)0);if(row!=null)Arrays.fill(row,0);image.recycle();}
     }
-    static JSONObject compare(byte[] first,byte[] second,int width,int height,BooleanSupplier cancelled)throws Exception{
+    record Comparison(JSONObject originalMeasurement,java.util.List<JSONObject> semanticProjections){}
+    static JSONObject compare(byte[] first,byte[] second,int width,int height,BooleanSupplier cancelled)throws Exception{return compare(first,second,width,height,0,null,cancelled).originalMeasurement();}
+    static Comparison compare(byte[] first,byte[] second,int width,int height,long elapsedUs,String objective,BooleanSupplier cancelled)throws Exception{
         Sample a=null,b=null;try{a=sample(first,width,height,cancelled);b=sample(second,width,height,cancelled);stop(cancelled);
             JSONArray frames=new JSONArray();for(Sample s:new Sample[]{a,b}){JSONArray bytes=new JSONArray();for(byte pixel:s.rgb)bytes.put(pixel&255);frames.put(new JSONObject().put("width",s.width).put("height",s.height).put("rgb",bytes));}
             JSONObject result=NativeControlKernel.call(new JSONObject().put("operation","cognition.vision.temporal.compare").put("frames",frames).put("grant",new JSONObject().put("memoryBytes",192L<<20).put("patchSearchRadius",12).put("patchComparisons",800000)));
             stop(cancelled);JSONArray hashes=result.optJSONArray("sourceFrameHashes");
             if(!"asterion.control.original-temporal-visual-evidence/1".equals(result.opt("schema"))||hashes==null||hashes.length()!=2||!a.hash.equals(hashes.optString(0))||!b.hash.equals(hashes.optString(1))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("semanticWorldEventEstablished")))throw new SecurityException("temporal_source_identity_or_scope");
-            return result.put("comparedConsentBoundPreviews",true).put("originalPreviewExtent",new JSONArray().put(width).put(height)).put("sampledPreviewExtent",new JSONArray().put(a.width).put(a.height));
+            result.put("comparedConsentBoundPreviews",true).put("originalPreviewExtent",new JSONArray().put(width).put(height)).put("sampledPreviewExtent",new JSONArray().put(a.width).put(a.height));
+            // Exactly the legacy pair's already reviewed sampled RGB values.
+            java.util.List<JSONObject> projections=java.util.List.of();
+            if(objective!=null&&elapsedUs>0){try{
+                String root="reviewed-preview:"+ControlCognitiveTasks.requestSha256(result);
+                var semantic=ControlSourceVisualObjectiveEvidence.inspect(java.util.List.of(
+                    new ControlSourceVisualObjectiveEvidence.Frame(0,0,a.width,a.height,a.rgb,a.hash),
+                    new ControlSourceVisualObjectiveEvidence.Frame(1,elapsedUs,b.width,b.height,b.rgb,b.hash)),root,objective,cancelled);
+                var admitted=new java.util.ArrayList<JSONObject>();long size=0;
+                for(JSONObject projection:semantic.sources()){long n=projection.toString().length()*2L;if(admitted.size()>=4||size+n>3L<<20)continue;admitted.add(projection);size+=n;}
+                projections=java.util.List.copyOf(admitted);
+            }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Existing reviewed pair remains intact. */}}
+            stop(cancelled);return new Comparison(result,projections);
         }finally{if(a!=null)Arrays.fill(a.rgb,(byte)0);if(b!=null)Arrays.fill(b.rgb,(byte)0);}
     }
     /** Project the native measured pair into the SAME reviewed visual evidence

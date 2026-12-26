@@ -244,6 +244,23 @@ impl Evidence{
     /// pure goal planner. A text document or code body that has no structured
     /// observed field remains an acquisition scope, not an invented value.
     /// No selected evidence is converted into a reusable execution grant.
+    /// Exact selected original textual documents for conditional research
+    /// attribution. Unstructured text remains an authored source claim,
+    /// never a fabricated measurement table or execution instruction.
+    pub(super) fn explanatory_documents(&self)->Result<Value,String>{
+        let mut rows=Vec::new();
+        for source in &self.sources{
+            if !matches!(source.kind.as_str(),"document"|"retained-conditional-document")||source.text.len()>512*1024{continue;}
+            if source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
+                return Err("E_EVIDENCE: current original explanatory document bytes changed".into());
+            }
+            if serde_json::from_str::<Value>(&source.text).ok().is_some_and(|v|v.is_object()||v.is_array()){continue;}
+            let scope=digest("control.explanatory.current-original-document",&json!([source.source_root,source.source_revision,source.source_sha256]))?;
+            rows.push(json!({"sourceId":source.source_root,"sourceSha256":source.source_sha256,"sourceScopeDigest":scope,
+                "originalText":source.text,"originalSourceSelected":true,"externalEffectsAuthorized":false}));
+            if rows.len()>=8{break;}
+        }Ok(json!(rows))
+    }
     pub(super) fn goal_workflow_sources(&self)->Result<(Value,Value),String>{
         let mut scopes=Vec::new();let mut observations=Vec::new();
         for source in &self.sources{
@@ -262,7 +279,7 @@ impl Evidence{
             scopes.push(json!({"sourceId":source.source_root,"sourceKind":kind,"scopeDigest":scope,
                 "name":label,"description":"Currently admitted original source; an unavailable structured field must be observed separately.",
                 "ownerSelected":true,"externalEffectsAuthorized":false}));
-            if source.text.len()<=512*1024&&serde_json::from_str::<Value>(&source.text).ok().is_some_and(|v|v.is_object()){
+            if source.text.len()<=512*1024&&serde_json::from_str::<Value>(&source.text).ok().is_some_and(|v|v.is_object()||v.is_array()){
                 observations.push(json!({"sourceId":source.source_root,"sourceKind":kind,"sourceScopeDigest":scope,
                     "sourceSha256":source.source_sha256,"sourceJson":source.text,
                     "originalSourceSelected":true,"externalEffectsAuthorized":false}));

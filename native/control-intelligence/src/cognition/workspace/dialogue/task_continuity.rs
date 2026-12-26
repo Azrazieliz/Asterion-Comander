@@ -113,6 +113,7 @@ fn exact_condition(v:&Value)->Option<Atom>{
 }
 fn affected(s:&Interaction)->BTreeSet<(String,usize)>{
  let mut changed=s.knowledge.bases.iter().filter(|f|f.sources.contains(&s.source)).map(|f|predicate(&f.atom)).collect::<BTreeSet<_>>();
+ for v in std::iter::once(&s.revision_receipt["priorAtom"]).chain(s.revision_receipt["priorAtoms"].as_array().into_iter().flatten()){if let Ok(a)=decode::<Atom>(v,"revised source task relation"){changed.insert(predicate(&a));}}
  for rule in &s.knowledge.rules{if rule.sources.contains(&s.source){changed.insert(predicate(&rule.conclusion));}}
  for _ in 0..64{let next=changed.iter().cloned().chain(s.knowledge.rules.iter().filter(|r|r.premises.iter().any(|a|changed.contains(&predicate(a)))).map(|r|predicate(&r.conclusion))).collect::<BTreeSet<_>>();if next==changed||next.len()>256{break;}changed=next;}changed
 }
@@ -128,7 +129,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
  let mut direct=BTreeMap::<String,Value>::new();let mut changed_sources=BTreeSet::new();
  for update in s.answers["goalAgendaUpdates"].as_array().into_iter().flatten(){if let Some(id)=update["goalSource"].as_str(){changed_sources.insert(id.to_owned());}}
  for update in s.answers["conversationPurposeUpdates"].as_array().into_iter().flatten(){if let Some(id)=update["originalQuestionSource"].as_str(){changed_sources.insert(id.to_owned());}}
- let previous_atom=decode::<Atom>(&s.revision_receipt["priorAtom"],"superseded actual owner atom").ok().or_else(||decode::<Atom>(&s.meaning["crossContextCorrection"]["target"]["priorAtom"],"superseded interlingual owner atom").ok());
+ let previous_atom=decode::<Atom>(&s.revision_receipt["priorAtom"],"superseded actual owner atom").ok().or_else(||decode::<Atom>(&s.meaning["crossContextCorrection"]["target"]["priorAtom"],"superseded interlingual owner atom").ok());let previous_batch=s.revision_receipt["priorAtoms"].as_array().into_iter().flatten().filter_map(|v|decode::<Atom>(v,"superseded atomic owner statement").ok()).collect::<Vec<_>>();
  for record in &mut rows{
   let mut changes=vec![];let mut new_conditions=record["conditions"].as_array().cloned().unwrap_or_default();
   for c in &mut new_conditions{
@@ -137,7 +138,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
    if !affected.contains(&predicate(&atom)){continue;}
    let proof=s.knowledge.query(&atom,s.time)?;remaining=remaining.saturating_sub(scan);
    let status=proof["status"].as_str().unwrap_or("unknown");let old=c["lastActualStatus"].as_str().unwrap_or("unassessed");
-   let explicitly_revised=previous_atom.as_ref().is_some_and(|a|*a==atom);
+   let explicitly_revised=previous_atom.as_ref().is_some_and(|a|*a==atom)||previous_batch.contains(&atom);
    if status!=old||explicitly_revised{
     changes.push(json!({"originalCondition":c["atom"],"actualQueryAtom":atom,"conditionKind":c["kind"],"previousActualStatus":old,"currentActualStatus":status,"currentProof":proof,"earlierStatementExplicitlyRevised":explicitly_revised,"originalConditionModified":false}));
     c["lastActualStatus"]=json!(status);

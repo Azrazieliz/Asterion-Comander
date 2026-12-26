@@ -29,9 +29,9 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let mem=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=super::super::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
  let Some(available)=mem.checked_sub(held).filter(|m|*m>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(true)};
  let mut child=grant.clone();child["memoryBytes"]=json!(available);
- let author=if matches!(source["kind"].as_str(),Some("storyboard"|"reviewed-storyboard"|"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"|"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact")){
-  let features=["warm palette","cool palette","angular forms","smooth forms","layered forms","restrained forms","dark background","light background","field union","field intersection","signed distance morph"].iter().map(|v|v.to_string()).collect::<Vec<_>>();
-  Some(super::dialogue::author_visual_nominal_orders(s,&features))
+ let author=if matches!(source["kind"].as_str(),Some("editorial-publication"|"editorial-design"|"interaction-design"|"reviewed-interaction-design"|"reviewed-visual-design"|"storyboard"|"reviewed-storyboard"|"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"|"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact")){
+  let features=["warm palette","cool palette","angular forms","smooth forms","layered forms","restrained forms","dark background","light background","field union","field intersection","signed distance morph","compact design","spacious design","serif typography","sans-serif typography","expressive forms"].iter().map(|v|v.to_string()).collect::<Vec<_>>();
+  {let mut evidence=super::dialogue::author_visual_nominal_orders(s,&features);evidence["actualSourceAppearanceBasis"]=super::semantic_scene_creation::appearance_basis(s);Some(evidence)}
  }else{None};
  let pixel_edit=matches!(source["kind"].as_str(),Some("local-image-edit"|"reviewed-image-edit"));
  let contract=if pixel_edit{
@@ -43,7 +43,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
    match generated{Ok(v)=>Some(v),Err(e)if e.starts_with("E_CANCELLED:")=>return Err(e),Err(_)=>None}
   }
  }else{None};
- let request=json!({"objective":brief,"source":source,"sourceRoot":s.source,"grant":child});let candidate=if pixel_edit{super::super::engineering::visual_document::compose_pixel_edit(&request,cancel,reviewed,contract.as_ref())?}else if let Some(author)=author.as_ref(){super::super::engineering::visual_document::compose_author(&request,cancel,reviewed,author)?}else if reviewed{super::super::engineering::visual_document::compose_reviewed(&request,cancel)?}else{super::super::engineering::visual_document::compose(&request,cancel)?};
+ let request=json!({"objective":brief,"originalRequest":s.text,"source":source,"sourceRoot":s.source,"grant":child});let candidate=if pixel_edit{super::super::engineering::visual_document::compose_pixel_edit(&request,cancel,reviewed,contract.as_ref())?}else if let Some(author)=author.as_ref(){super::super::engineering::visual_document::compose_author(&request,cancel,reviewed,author)?}else if reviewed{super::super::engineering::visual_document::compose_reviewed(&request,cancel)?}else{super::super::engineering::visual_document::compose(&request,cancel)?};
  if candidate["state"]=="suspended"{s.blocker=candidate["blocker"].clone();return Ok(true);}
  if candidate["actualDocumentSourceCreated"]!=true||candidate["actualVisualRenderedInThisRequest"]!=false||candidate["sourceRoot"]!=s.source||candidate["publicationAuthorized"]!=false||candidate["externalEffectsAuthorized"]!=false{return Err("E_EVIDENCE: inconsistent local visual document result".into());}
  let work=candidate["workspaceWorkCharged"].as_u64().ok_or("E_RESOURCE: visual source work missing")?;

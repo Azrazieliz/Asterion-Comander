@@ -26,8 +26,9 @@ fn mapping_roots(v:&Value)->BTreeSet<String>{
  let mut out=BTreeSet::new();for row in v.as_array().into_iter().flatten(){for key in ["fitSources","heldoutSources"]{out.extend(row[key].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|registered_utterance(id)).map(str::to_owned));}}
  out
 }
-fn label(v:&Value)->String{let render=|a:&Value|format!("{}{}({})",if a["negative"]==true{"not "}else{""},a["predicate"].as_str().unwrap_or("?"),a["arguments"].as_array().into_iter().flatten().map(|v|v.as_str().unwrap_or("?")).collect::<Vec<_>>().join(", "));format!("{} → {}",render(&v["priorAtom"]),render(&v["replacementAtom"]))}
+fn label(v:&Value)->String{if let Some(batch)=v["batchTargets"].as_array(){return batch.iter().map(label).collect::<Vec<_>>().join("; ");}let render=|a:&Value|format!("{}{}({})",if a["negative"]==true{"not "}else{""},a["predicate"].as_str().unwrap_or("?"),a["arguments"].as_array().into_iter().flatten().map(|v|v.as_str().unwrap_or("?")).collect::<Vec<_>>().join(", "));format!("{} → {}",render(&v["priorAtom"]),render(&v["replacementAtom"]))}
 fn still_valid(s:&Interaction,row:&Value)->bool{
+ if let Some(batch)=row["batchTargets"].as_array(){let ids=batch.iter().filter_map(|r|r["priorFactId"].as_str()).collect::<BTreeSet<_>>();return !batch.is_empty()&&ids.len()==batch.len()&&batch.iter().all(|r|still_valid(s,r));}
  let Ok(atom)=decode::<Atom>(&row["replacementAtom"],"cross-context repair replacement")else{return false;};
  targets(s,&atom).iter().any(|r|r["priorFactId"]==row["priorFactId"]&&r["priorAtom"]==row["priorAtom"]&&r["priorSources"]==row["priorSources"])
 }
@@ -36,7 +37,9 @@ fn choose(s:&mut Interaction,record:&Value,row:&Value,confirmed:bool)->Result<bo
  let original=record["originalSource"].as_str().ok_or("E_CORRECTION: missing source")?;
  if !registered_utterance(original){return Err("E_CORRECTION: not an attributed repair".into());}
  let mut roots=mapping_roots(&row["mappingPath"]);roots.insert(original.to_owned());
- let mut meaning=record["foreignMeaning"].clone();meaning["atoms"]=json!([row["replacementAtom"]]);meaning["supersedesFact"]=row["priorFactId"].clone();
+ let mut meaning=record["foreignMeaning"].clone();
+ if let Some(batch)=row["batchTargets"].as_array(){meaning["atoms"]=json!(batch.iter().map(|r|r["replacementAtom"].clone()).collect::<Vec<_>>());meaning["supersedesFacts"]=json!(batch);for r in batch{roots.extend(mapping_roots(&r["mappingPath"]));}}
+ else{meaning["atoms"]=json!([row["replacementAtom"]]);meaning["supersedesFact"]=row["priorFactId"].clone();}
  meaning["crossContextCorrection"]=json!({"schema":SCHEMA,"originalText":record["originalText"],"originalSource":original,"language":record["language"],"originalMeaning":record["foreignMeaning"],"originalMarkerEvidence":record["markerEvidence"],"originalClauseSpan":record["clauseSpan"],"target":row,"ownerConfirmedReading":confirmed,"targetRevalidated":true,"referenceSources":roots,"priorWorldFactReplacedOnly":true,"externalEffectsAuthorized":false});
  meaning["clarifiedBy"]=json!({"kind":"cross-context-owner-repair","source":original,"referenceSources":roots});
  s.discourse.as_object_mut().map(|d|d.remove(FIELD));s.language=record["language"].as_str().unwrap_or("en").to_owned();
@@ -58,10 +61,18 @@ fn read_marker(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Va
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let min=control_language_structure::lexical_knowledge::minimum_verification_memory()?;if memory/4<min{return Ok(None);}
  let mut bank=control_language_structure::interlingual_bank::Bank::new(memory/2);
  let mut candidates=vec![];
+ if matches!(s.language.as_str(),"en"|"auto"){
+  let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut anchors=BTreeSet::new();for (w,p) in [("correction","n"),("rectification","n"),("revision","n"),("actually","r"),("rather","r"),("in fact","r"),("no","r")]{anchors.extend(english.original_candidates(w,p,cancel)?.into_keys());}
+  let mut evidence=vec![];for p in ["n","r"]{for id in english.original_candidates(&prefix.to_lowercase(),p,cancel)?.into_keys().filter(|v|anchors.contains(v)){if let Some(row)=english.original_concept(&id,cancel)?{evidence.push(row);}}}
+  if !evidence.is_empty(){if let Some(row)=open_dialogue::repair_reading(s,clause,memory,cancel)?{
+   let start=s.text.find(raw).unwrap_or(0)+raw[delimiter+delimiter_len..].find(clause).unwrap_or(0)+delimiter+delimiter_len;
+   candidates.push(json!({"schema":SCHEMA,"originalSource":s.source,"originalText":s.text,"language":"en","foreignMeaning":row["meaning"],"markerEvidence":{"originalMarkerText":prefix,"originalSourceLexicalSenses":evidence,"delimitedRepairMarker":true,"sourceClauseRoleReceipt":row["sourceEvidence"]},"clauseSpan":[start,start+clause.len()]}));
+  }}
+ }
  for language in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de"|"ja")){
   let senses=bank.english_senses(language,&prefix.to_lowercase(),None,cancel)?;
   let witnesses=senses.into_iter().filter(marker).collect::<Vec<_>>();if witnesses.is_empty(){continue;}
-  let reading=if language=="ja"{japanese_roles::read(s,clause,grant,cancel)?}else{foreign_roles::read(s,clause,language,grant,cancel)?};
+  let reading=if language=="ja"{japanese_roles::read(s,clause,grant,cancel)?}else{foreign_roles::repair_reading(s,clause,language,grant,cancel)?};
   let Some(row)=reading else{continue;};if row["meaning"]["act"]!="assert"||row["sourceEvidence"]["completeSourceCoverage"]!=true{continue;}
   let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or_default();
   let Some(language_evidence)=automatic_language::lexical_witness(&selection,language,lemma,"VERB",grant,cancel)?else{continue;};
@@ -89,6 +100,21 @@ fn nominal_equivalence(language:&str,foreign:&str,canonical:&str,inter:&mut cont
  }
  if evidence.is_empty(){Ok(None)}else{Ok(Some(json!({"foreign":foreign,"canonical":canonical,"actualOriginalLexicalOverlap":evidence,"ownerConfirmationRequired":true})))}
 }
+fn independent_parallel_roles(language:&str,lemma:&str,target:&str,memory:u64)->Result<Option<Value>,String>{
+ let source=match control_language_structure::parallel_argument_runtime::lookup(language,lemma,target,memory){Ok(Some(v))=>v,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
+ let mut documents=BTreeSet::new();let mut examples=vec![];
+ for row in source["actualSourceExamples"]["shownEvents"].as_array().into_iter().flatten(){
+  let Some(doc)=row["document"].as_str()else{continue;};let has=|role:&str|row["roles"].as_array().into_iter().flatten().any(|r|r["sourceRole"]==role&&r["targetRole"]==role&&(r["independentAnchor"].is_object()||r["independentIdentityWitness"].is_object()));
+  if has("nsubj")&&has("obj")&&documents.insert(doc.to_owned()){examples.push(row.clone());}
+ }
+ if documents.len()<2{return Ok(None);}Ok(Some(json!({"independentActualParallelExamples":examples,"distinctOriginalDocuments":documents,"sameRoleAlignmentObservedAcrossIndependentSourceDocuments":true,"universalMeaningEquivalenceNotEstablished":true})))
+}
+fn nominal_head_agreement(v:&Value)->bool{
+ if v["exactSourceLabel"]==true{return true;}let last=|key:&str|v[key].as_str().unwrap_or("").split_whitespace().last().unwrap_or("").to_lowercase();
+ let a=last("foreign");let b=last("canonical");let matches=|word:&str,form:&str|word==form||word.strip_suffix('s')==Some(form);
+ let mut ids=BTreeSet::new();for row in v["actualOriginalLexicalOverlap"].as_array().into_iter().flatten(){let x=row["foreignSourceWord"].as_str().unwrap_or("");let y=row["canonicalSourceWord"].as_str().unwrap_or("");if matches(&a,x)&&matches(&b,y){if let Some(id)=row["originalSharedIli"]["englishSourceSynset"].as_str(){ids.insert(id);}}}
+ ids.len()==1
+}
 fn cross_nominal_proposals(s:&Interaction,original:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let Some((language,lemma))=original.predicate.split_once(':').filter(|(l,w)|matches!(*l,"fr"|"de")&&!w.contains(':'))else{return Ok(vec![]);};let [a,b]=original.arguments.as_slice()else{return Ok(vec![]);};let(Some(a),Some(b))=(a.as_str(),b.as_str())else{return Ok(vec![]);};
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(vec![]);}
@@ -99,7 +125,9 @@ fn cross_nominal_proposals(s:&Interaction,original:&Atom,grant:&Value,cancel:&At
   let mut predicates=vec![];for sense in &senses{if let Some(role)=super::interlingual_dialogue::english_role_witness(&mut english,&fact.atom.predicate,sense["englishSourceSynset"].as_str().unwrap_or(""),cancel)?{predicates.push(json!({"originalForeignSense":sense,"canonicalRoleWitness":role}));}}
   if predicates.is_empty(){continue;}
   let Some(subject)=nominal_equivalence(language,a,x,&mut inter,&mut english,cancel)?else{continue;};let Some(object)=nominal_equivalence(language,b,y,&mut inter,&mut english,cancel)?else{continue;};
-  let replacement=fact.atom.opposite();out.push(json!({"priorFactId":fact.id,"priorAtom":fact.atom,"priorSources":fact.sources,"replacementAtom":replacement,"sourceLexicalMapping":{"originalForeignAtom":original,"predicateWitnesses":predicates,"nominalRoleWitnesses":[subject,object],"independentRoleMappingEstablished":false,"requiresOwnerConfirmation":true},"sourceDisjointValidated":false}));
+  let independent=if nominal_head_agreement(&subject)&&nominal_head_agreement(&object){independent_parallel_roles(language,lemma,&fact.atom.predicate,memory/4)?}else{None};
+  let qualified=independent.is_some();
+  let replacement=fact.atom.opposite();out.push(json!({"priorFactId":fact.id,"priorAtom":fact.atom,"priorSources":fact.sources,"replacementAtom":replacement,"sourceLexicalMapping":{"originalForeignAtom":original,"predicateWitnesses":predicates,"nominalRoleWitnesses":[subject,object],"actualIndependentParallelRoleEvidence":independent,"independentRoleMappingEstablishedForCorrectionProposal":qualified,"universalIdentityNotAsserted":true,"requiresOwnerConfirmation":!qualified},"sourceDisjointValidated":qualified}));
  }
  Ok(out)
 }
@@ -122,6 +150,15 @@ fn lexical_proposals(s:&Interaction,original:&Atom,grant:&Value,cancel:&AtomicBo
  }
  Ok(candidates.into_values().take(12).collect())
 }
+fn candidate_targets(s:&Interaction,original:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let direct=targets(s,original);if direct.len()==1{return Ok(direct);}
+ let mut rows=direct;
+ for candidate in role_equivalence_learning::correction_candidates(s,original,cancel){let Ok(atom)=decode::<Atom>(&candidate["atom"],"validated correction mapping")else{continue;};for mut row in targets(s,&atom){row["mappingPath"]=candidate["mappingPath"].clone();row["sourceDisjointValidated"]=json!(true);rows.push(row);}}
+ let mut seen=BTreeSet::new();rows.retain(|v|seen.insert(json!([v["priorFactId"],v["replacementAtom"]]).to_string()));
+ if !rows.is_empty(){return Ok(rows);}
+ let mut proposals=lexical_proposals(s,original,grant,cancel)?;proposals.extend(cross_nominal_proposals(s,original,grant,cancel)?);let mut seen=BTreeSet::new();proposals.retain(|v|seen.insert(json!([v["priorFactId"],v["replacementAtom"]]).to_string()));Ok(proposals)
+}
+fn automatic(r:&Value)->bool{r["sourceLexicalMapping"].is_null()||r["sourceDisjointValidated"]==true}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
  if let Some(record)=s.discourse.get(FIELD).filter(|v|v["schema"]==SCHEMA).cloned(){
@@ -131,21 +168,14 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  }
  let Some(record)=read_marker(s,grant,cancel)?else{return Ok(false);};
  let atoms=decode::<Vec<Atom>>(&record["foreignMeaning"]["atoms"],"multilingual correction source")?;
- let [original]=atoms.as_slice()else{return Ok(false);};
- let direct=targets(s,original);
- if direct.len()==1{return choose(s,&record,&direct[0],false);}
- let mut rows=direct;
- for candidate in role_equivalence_learning::correction_candidates(s,original,cancel){
-  let Ok(atom)=decode::<Atom>(&candidate["atom"],"validated correction mapping")else{continue;};
-  for mut row in targets(s,&atom){
-   row["mappingPath"]=candidate["mappingPath"].clone();row["sourceDisjointValidated"]=json!(true);rows.push(row);
-  }
+ if atoms.is_empty()||atoms.len()>8{return Ok(false);}
+ let mut combinations=vec![vec![]];
+ for original in &atoms{let candidates=candidate_targets(s,original,grant,cancel)?;if candidates.is_empty(){combinations.clear();break;}
+  let mut next=vec![];for prior in &combinations{for r in &candidates{if prior.iter().any(|p:&Value|p["priorFactId"]==r["priorFactId"]){continue;}let mut rows=prior.clone();rows.push(r.clone());next.push(rows);if next.len()>24{break;}}if next.len()>24{break;}}
+  if next.len()>24{combinations.clear();break;}combinations=next;
  }
- let mut seen=BTreeSet::new();rows.retain(|v|seen.insert(json!([v["priorFactId"],v["replacementAtom"]]).to_string()));
- if rows.len()==1{return choose(s,&record,&rows[0],false);}
- if rows.len()>1{return offer(s,record,rows.into_iter().take(12).collect());}
- let mut proposals=lexical_proposals(s,original,grant,cancel)?;proposals.extend(cross_nominal_proposals(s,original,grant,cancel)?);let mut seen=BTreeSet::new();proposals.retain(|v|seen.insert(json!([v["priorFactId"],v["replacementAtom"]]).to_string()));
- if !proposals.is_empty(){return offer(s,record,proposals);}
+ if let [batch]=combinations.as_slice(){if batch.iter().all(automatic){let target=if batch.len()==1{batch[0].clone()}else{json!({"batchTargets":batch,"allOriginalCorrectionClausesCovered":true,"atomicRevisionRequired":true})};return choose(s,&record,&target,false);}}
+ if !combinations.is_empty(){let proposals=combinations.into_iter().map(|batch|if batch.len()==1{batch[0].clone()}else{json!({"batchTargets":batch,"allOriginalCorrectionClausesCovered":true,"atomicRevisionRequired":true})}).collect();return offer(s,record,proposals);}
  // Do not let a recognized explicit repair become an unrelated new fact.
  s.responses.push(json!({"text":"I understood that you intended a correction, but could not uniquely connect it to an earlier attributed statement. I have kept the earlier information unchanged."}));
  reject(s,"cross-context-correction-target",json!({"originalSourceReading":record,"earlierFactsPreserved":true}));Ok(true)
@@ -154,6 +184,7 @@ pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
  let r=&s.discourse[FIELD];let mut roots=BTreeSet::new();
  if let Some(id)=r["originalSource"].as_str().filter(|v|registered_utterance(v)){roots.insert(id.to_owned());}
  for row in r["choices"].as_array().into_iter().flatten(){
+  for target in row["batchTargets"].as_array().into_iter().flatten(){roots.extend(mapping_roots(&target["mappingPath"]));roots.extend(target["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
   roots.extend(mapping_roots(&row["mappingPath"]));roots.extend(row["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
  }roots
 }

@@ -4,7 +4,7 @@
  const add=(parent,tag,text='',classes='')=>{const n=h(tag,text,classes);parent.append(n);return n;};
  const btn=(text,action,classes='')=>{const b=h('button',text,classes);b.type='button';b.onclick=action;return b;};
  const emit=(name,detail)=>document.dispatchEvent(new CustomEvent(name,{detail}));
- let model,runtime,editing=null,filters=new Map(),sessionError='',lastReceipt=null;
+ let model,runtime,editing=null,filters=new Map(),sessionError='',lastReceipt=null,designIdentity=null,layoutEvidence=null,lastLayoutKey='',designDensityOverride=null;
  try{model=CVInterfaceGoal.compile(q);if(!model.routes.length)throw Error(model.unresolved.map(x=>x.reason).join(' · '));runtime=CVInterfaceRuntime.create(model);}
  catch(e){stateNode.textContent=e.message;document.getElementById('note').textContent='No local interface objective was established.';emit('control-visual-unresolved',{reason:e.message});return;}
  const css=h('style');css.textContent=`
@@ -42,7 +42,7 @@
  @media(max-width:850px){.cvapp .work.has-editor{grid-template-columns:minmax(0,1fr)}.cvapp.side .frame{grid-template-columns:minmax(0,1fr)}.cvapp.side .nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px}}
  @media(max-width:480px){.cvapp .apphead{padding:12px 14px}.cvapp .brand{grid-template-columns:24px minmax(0,1fr);gap:8px}.cvapp .brand-mark{width:22px;height:22px}.cvapp .pagehead{flex-direction:column;gap:12px}.cvapp .main{padding:18px 12px}.cvapp .nav{padding:9px 12px}.cvapp button{min-height:42px}.cvapp .bar-row{grid-template-columns:minmax(70px,1fr) minmax(0,1fr) 30px}}
  @media(prefers-reduced-motion:reduce){.cvapp *{scroll-behavior:auto!important;transition:none!important}}
- `;document.head.append(css);
+ `;document.head.append(css);const adaptiveStyle=h("style");adaptiveStyle.textContent=CVAdaptiveLayout.styles();document.head.append(adaptiveStyle);
  const app=h('div','','cvapp '+(model.style.theme==='dark'?'dark ':'')+(model.style.navigation==='side'?'side ':'')+(model.style.density==='compact'?'compact':''));host.replaceChildren(app);stateNode.style.display='none';
  function route(){return model.routes.find(r=>r.id===runtime.state.route)||model.routes[0];}
  function entity(){return model.entities.find(e=>e.id===route().entity);}
@@ -116,23 +116,27 @@
   if(model.unresolved.length)add(d,'pre',JSON.stringify(model.unresolved,null,2));
   add(d,'pre',JSON.stringify({routes:model.routes,components:model.components,requirements:model.requirements,reference:model.style.appearance},null,2));
   const buttons=add(d,'div','','actions');
-  buttons.append(btn('Save design graph',()=>download(JSON.stringify({schema:'asterion.control.derived-local-interface/1',originalObjective:model.originalObjective,originalSource:model.source,graph:model},null,2),'application/json','control-interface-design.json')));
+  const density=add(d,'select');density.setAttribute('aria-label','Presentation density');for(const[v,t]of [['auto','Objective-derived density'],['balanced','Balanced density'],['compact','Compact density'],['spacious','Spacious density']]){const n=add(density,'option',t);n.value=v;}density.value=designDensityOverride||'auto';density.onchange=()=>{const explicit=model.style.sourceAttributeConstraints?.find(r=>r.domain==='density'&&r.polarity==='require');if(explicit&&density.value!=='auto'&&density.value!==explicit.value){sessionError='This conflicts with the original explicit density objective.';density.value=designDensityOverride||'auto';return;}designDensityOverride=density.value==='auto'?null:density.value;lastLayoutKey='';inspect();};
+
+  buttons.append(btn('Save design graph',()=>download(JSON.stringify({schema:'asterion.control.derived-local-interface/1',originalObjective:model.originalObjective,originalSource:model.source,graph:model,editableDesignIdentity:designIdentity,actualResponsiveLayoutEvidence:layoutEvidence},null,2),'application/json','control-interface-design.json')));
+  buttons.append(btn('Export current interface review package',()=>CVRenderReviewPackage.save(q,'interaction-design',{dom:app,program:{originalDerivedModel:model,currentRoute:runtime.state.route,designIdentity,sourceControlSignature:layoutEvidence?.selectedActualLayout?.sourceControlSignaturePreserved},producerEvidence:layoutEvidence||{}}).catch(e=>{sessionError=e.message;})));
   if(model.entities.some(e=>permission(e,'export')))buttons.append(btn('Export permitted local data',()=>{const data=Object.fromEntries(model.entities.filter(e=>permission(e,'export')).map(e=>[e.id,runtime.state.records[e.id]]));download(JSON.stringify(data,null,2),'application/json','control-interface-data.json');}));
  }
  function download(text,type,name){const u=URL.createObjectURL(new Blob([text],{type})),a=h('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);}
  function inspect(){
+  const width=Math.floor(app.getBoundingClientRect().width),key=JSON.stringify([width,runtime.state.revision,runtime.state.route,editing,designDensityOverride]);if(lastLayoutKey!==key){lastLayoutKey=key;designIdentity=CVDesignIdentity.derive(q,{kind:'interface',title:model.title,dark:model.style.theme==='dark',density:model.style.density,densityOverride:designDensityOverride});layoutEvidence=CVAdaptiveLayout.optimize(app,model,designIdentity);}
   const boundary=app.getBoundingClientRect(),issues=[],controls=[...app.querySelectorAll('button,input,select,textarea')].filter(n=>n.getClientRects().length);
   for(const c of controls){const b=c.getBoundingClientRect();if(b.width<0.5||b.height<0.5)issues.push('Non-visible interactive control: '+(c.textContent||c.name));if(!c.textContent.trim()&&!c.name&&!c.getAttribute('aria-label')&&!c.placeholder)issues.push('Unlabelled interactive control');}
   const overflow=app.scrollWidth>Math.ceil(boundary.width)+2;
   const report={kind:'objective-derived-local-interface',originalObjective:q.brief,originalSource:q.source.prose,intentInterpretation:model.state,
-   requirements:model.requirements,unresolvedRequirements:model.unresolved,derivedEntities:model.entities,derivedRoutes:model.routes,derivedComponents:model.components,visualPolicy:model.style,
+   requirements:model.requirements,unresolvedRequirements:model.unresolved,derivedEntities:model.entities,derivedRoutes:model.routes,derivedComponents:model.components,visualPolicy:model.style,editableDesignIdentity:designIdentity,actualResponsiveLayoutEvidence:layoutEvidence,
    actualDomObserved:true,viewport:[Math.round(boundary.width),innerHeight],interactiveControls:controls.length,layoutIssues:issues,horizontalOverflow:overflow,
    localStateRevision:runtime.state.revision,actualRecordCount:Object.values(runtime.state.records).reduce((n,r)=>n+r.length,0),latestLocalActionReceipt:lastReceipt,
-   sourceRecordsSynthesized:0,externalEffectsExecuted:false,professionalQualityEstablished:false,passMeasuredConstraints:!overflow&&!issues.length,objectiveFulfillmentEstablished:false};
+   sourceRecordsSynthesized:0,externalEffectsExecuted:false,professionalQualityEstablished:false,passMeasuredConstraints:!overflow&&!issues.length&&(layoutEvidence?.selectedActualLayout?.passMeasuredConstraints??false)&&!designIdentity?.unresolvedStyleConflicts?.length,objectiveFulfillmentEstablished:false};
   emit('control-visual-rendered',report);
  }
  function render(){
-  const r=route(),e=entity(),s=runtime.state;app.replaceChildren();
+  const r=route(),e=entity(),s=runtime.state;lastLayoutKey='';app.replaceChildren();
   const head=add(app,'header','','apphead'),brand=add(head,'div','','brand'),mark=add(brand,'div','','brand-mark');mark.setAttribute('aria-hidden','true');const title=add(brand,'div');add(title,'h1',model.title,'brand-title');add(title,'p','Local interactive workspace','caption');
   const top=add(head,'div','','actions');if(runtime.canBack)top.append(btn('Back',()=>{editing=null;action({kind:'back'});}));const undo=btn('Undo',()=>{editing=null;action({kind:'undo'});});undo.disabled=!runtime.canUndo;top.append(undo);
   const frame=add(app,'div','','frame'),nav=add(frame,'nav','','nav');nav.setAttribute('aria-label','Derived workspace views');for(const v of model.routes){const b=btn(v.label,()=>navigate(v));b.dataset.route=v.id;b.setAttribute('aria-current',v.id===r.id?'page':'false');nav.append(b);}

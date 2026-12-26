@@ -46,7 +46,23 @@ pub(super) fn assess(q:&Value)->Result<Value,String>{
    continuity_unmet.extend(omissions.iter().cloned());
   }
  }
+ let expected_native_additions=requested_additions.iter().filter_map(Value::as_str).filter(|p|p.starts_with("native/")).collect::<Vec<_>>();
+ let mut source_coverage_failures=Vec::new();let coverage=suite["actualAdditionalNativeCompiledSourceCoverage"].as_array();
+ let mut actual_covered=Vec::new();
+ if let Some(coverage)=coverage{
+  for row in coverage{
+   let name=row["path"].as_str().ok_or("E_INTEGRITY: actual additional compiled source name")?;
+   if !expected_native_additions.contains(&name)||actual_covered.contains(&name)||!row["actualCompiledDependencyReferenceObserved"].is_boolean()||
+    (row["actualCompiledDependencyReferenceObserved"]==true)!=pin(&row["actualCompilerDependencyFileSha256"]){return Err("E_INTEGRITY: actual compiler source dependency observation changed".into());}
+   actual_covered.push(name);
+   if row["actualCompiledDependencyReferenceObserved"]==false{source_coverage_failures.push(row.clone());}
+  }
+ }
+ for name in &expected_native_additions{if !actual_covered.contains(name){source_coverage_failures.push(json!({"path":name,"actualCompiledDependencyReferenceObserved":false,"actualCompilerDependencyObservationUnavailable":true}));}}
+ let source_coverage_ok=source_coverage_failures.is_empty();
+ if result.get("actualAdditionalNativeCompiledSourceCoverageEstablished").is_some()&&result["actualAdditionalNativeCompiledSourceCoverageEstablished"]!=json!(source_coverage_ok){return Err("E_INTEGRITY: actual additional compiled source coverage disposition changed".into());}
+ all&=source_coverage_ok;
  if result["independentWholeSuiteImprovementQualified"].as_bool().unwrap_or(false)!=suite_qualified{return Err("E_INTEGRITY: worker independent suite disposition changed".into());}
  if result["allCandidateConfiguredGatesPassed"]!=json!(all)||result["sameProfileOutcomeImprovementObserved"]!=json!(improved>0&&regressions==0){return Err("E_INTEGRITY: worker source evaluation aggregate differs".into());}
- Ok(json!({"schema":"asterion.control.self-upgrade-worker-assessment/1","state":if all{"actual_configured_self_upgrade_gates_passed"}else{"actual_self_upgrade_candidate_needs_revision"},"originalObjective":q["originalObjective"],"actualBuiltSourceIdentity":q["actualBuiltSourceIdentity"],"approvedTransportSha256":q["approvedTransportSha256"],"actualWorkerReceiptSha256":q["selectedReceiptSha256"],"actualBaselineCandidateComparison":rows,"actualAdditionalSourcePathsVerifiedAbsentFromOriginalTree":observed_additions,"allCandidateConfiguredGatesPassed":all,"actualSameProfileFailuresNowPassing":improved,"actualSameProfileRegressions":regressions,"actualOutstandingWorkerDiagnostics":failed,"actualIndependentWholeIntelligenceSuiteAssessment":suite,"independentWholeSuiteImprovementQualified":suite_qualified,"actualOutstandingIndependentBehaviorObjectives":independent_unmet,"actualOutstandingCrossVersionConversationContinuity":continuity_unmet,"independentOriginalConversationContinuityQualified":continuity_qualified,"actualWholeIntelligenceBehaviorEstablished":false,"originalRepositoryModified":false,"productionKernelActivated":false,"releaseAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"complete":true,"objectiveComplete":false}))
+ Ok(json!({"schema":"asterion.control.self-upgrade-worker-assessment/1","state":if all{"actual_configured_self_upgrade_gates_passed"}else{"actual_self_upgrade_candidate_needs_revision"},"originalObjective":q["originalObjective"],"actualBuiltSourceIdentity":q["actualBuiltSourceIdentity"],"approvedTransportSha256":q["approvedTransportSha256"],"actualWorkerReceiptSha256":q["selectedReceiptSha256"],"actualBaselineCandidateComparison":rows,"actualAdditionalSourcePathsVerifiedAbsentFromOriginalTree":observed_additions,"actualAdditionalNativeCompiledSourceCoverageEstablished":source_coverage_ok,"actualOutstandingAddedSourceCoverage":source_coverage_failures,"allCandidateConfiguredGatesPassed":all,"actualSameProfileFailuresNowPassing":improved,"actualSameProfileRegressions":regressions,"actualOutstandingWorkerDiagnostics":failed,"actualIndependentWholeIntelligenceSuiteAssessment":suite,"independentWholeSuiteImprovementQualified":suite_qualified,"actualOutstandingIndependentBehaviorObjectives":independent_unmet,"actualOutstandingCrossVersionConversationContinuity":continuity_unmet,"independentOriginalConversationContinuityQualified":continuity_qualified,"actualWholeIntelligenceBehaviorEstablished":false,"originalRepositoryModified":false,"productionKernelActivated":false,"releaseAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"complete":true,"objectiveComplete":false}))
 }

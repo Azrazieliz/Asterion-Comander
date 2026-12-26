@@ -6,13 +6,13 @@ const FIELD:&str="sourceRoleDiscourse";
 fn source_row(s:&Interaction,p:&Value,source:&str,atoms:&[Atom])->Option<Value>{
  let entity=p["entity"].as_str()?;if entity.is_empty(){return None;}
  let role=p["role"].as_str()?;let slot=match role{"subject"=>0,"object"=>1,_=>return None};
- let witnesses=s.knowledge.bases.iter().filter(|f|f.valid.contains(s.time)&&!f.epistemic.conditional()&&f.sources.contains(source)&&atoms.contains(&f.atom)&&if f.atom.predicate=="event_argument"{f.atom.arguments.get(1).and_then(Value::as_str)==Some(role)&&f.atom.arguments.get(2).and_then(Value::as_str)==Some(entity)}else if f.atom.predicate.starts_with("event_"){false}else{f.atom.arguments.get(slot).and_then(Value::as_str)==Some(entity)}).map(|f|json!({"factId":f.id,"atom":f.atom,"sources":f.sources})).take(8).collect::<Vec<_>>();
+ let witnesses=s.knowledge.bases.iter().filter(|f|f.valid.contains(s.time)&&!f.epistemic.conditional()&&f.sources.iter().any(|v|v==source)&&atoms.contains(&f.atom)&&if f.atom.predicate=="event_argument"{f.atom.arguments.get(1).and_then(Value::as_str)==Some(role)&&f.atom.arguments.get(2).and_then(Value::as_str)==Some(entity)}else if f.atom.predicate.starts_with("event_"){false}else{f.atom.arguments.get(slot).and_then(Value::as_str)==Some(entity)}).map(|f|json!({"factId":f.id,"atom":f.atom,"sources":f.sources})).take(8).collect::<Vec<_>>();
  if witnesses.is_empty(){return None;}
  Some(json!({"ownerSource":source,"participant":p,"actualSourceRoleWitnesses":witnesses}))
 }
 fn valid(s:&Interaction,r:&Value)->bool{
  let Some(src)=r["ownerSource"].as_str().filter(|v|registered_utterance(v))else{return false;};
- r["actualSourceRoleWitnesses"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|w|s.knowledge.bases.iter().any(|f|w["factId"]==f.id&&w["atom"]==json!(f.atom)&&f.sources.contains(src)&&!f.epistemic.conditional()&&f.valid.contains(s.time))))
+ r["actualSourceRoleWitnesses"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|w|s.knowledge.bases.iter().any(|f|w["factId"]==f.id&&w["atom"]==json!(f.atom)&&f.sources.iter().any(|v|v==src)&&!f.epistemic.conditional()&&f.valid.contains(s.time))))
 }
 pub(super) fn retain(s:&Interaction,discourse:&mut Value){
  let mut prior=s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(s,r)).cloned().collect::<Vec<_>>();

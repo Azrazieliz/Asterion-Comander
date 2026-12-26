@@ -54,11 +54,55 @@ impl Resonator {
     fn reset(&mut self){self.y1=0.0;self.y2=0.0;}
 }
 
+/// Phrase trajectory is derived from original punctuation, actual lexical
+/// stress and sample extents. It is an articulatory hypothesis, not a
+/// trained speaker, emotion classifier or measured intelligibility claim.
+#[derive(Clone,Copy,Debug)]struct PhraseTrajectory{pitch:[f64;2],gain:[f64;2],air:[f64;2]}
+fn phrase_trajectory(plan:&PronunciationPlan,extents:&[(u64,u64)])->Vec<PhraseTrajectory>{
+    let neutral=PhraseTrajectory{pitch:[1.;2],gain:[1.;2],air:[0.015;2]};
+    let mut out=vec![neutral;plan.units.len()];let mut first=0usize;
+    while first<plan.units.len(){
+        if plan.units[first].phone==Phone::Pause{first+=1;continue;}
+        let mut last=first;
+        while last+1<plan.units.len()&&(plan.units[last+1].phone!=Phone::Pause||plan.units[last+1].duration_ms<70){last+=1;}
+        let start=extents[first].0;let end=extents[last].1;let duration=(end-start).max(1)as f64;
+        let after=plan.units[last].source_end_byte;
+        let following=plan.original_text.get(after..).unwrap_or("").trim_start().chars().next();
+        let boundary=if matches!(following,Some('?'|'？')){1}else if matches!(following,Some('!'|'！')){2}else if matches!(following,Some(','|';'|':'|'、'|'，'|'；')){3}else{0};
+        let shape=|at:u64|{let x=((at.saturating_sub(start))as f64/duration).clamp(0.,1.);let startup=(1.-(x*5.).min(1.))*0.045;
+            let ending=((x-0.64)/0.36).clamp(0.,1.);let endcurve=ending*ending*(3.-2.*ending);
+            let pitch=1.04-0.09*x+startup+match boundary{1=>0.17*endcurve,2=>0.07*endcurve,3=>0.045*endcurve,_=>-0.045*endcurve};
+            let gain=(0.91+0.10*(PI*x).sin()-0.12*endcurve+(if boundary==2{0.06}else{0.0})).clamp(0.65,1.08);
+            let air=0.015+0.024*endcurve; (pitch,gain,air)};
+        for i in first..=last{let(a,b)=(shape(extents[i].0),shape(extents[i].1));out[i]=PhraseTrajectory{pitch:[a.0,b.0],gain:[a.1,b.1],air:[a.2,b.2]};}
+        first=last+1;
+    }out
+}
+fn interpolate(v:[f64;2],t:f64)->f64{v[0]*(1.-t)+v[1]*t}
+fn nasal_amount(phone:Phone)->f64{use Phone::*;match phone{M|N|NY|NG=>0.84,AN|EN|ON|UN=>0.54,_=>0.0}}
+fn stop_or_affricate(phone:Phone)->bool{use Phone::*;matches!(phone,P|T|K|B|D|G|CH|JH)}
+/// Original band-limited, asymmetrical open/closing glottal excitation.
+/// Recursive harmonics avoid a trigonometric call per partial. A
+/// differentiated, spectrally tilted pulse has a quieter opening and a
+/// stronger rapid closure rather than the old stationary sawtooth buzz.
+fn glottal_excitation(phase:f64,pitch:f64,sr:f64,open:f64)->f64{
+    let harmonics=((sr*0.43/pitch).floor()as usize).min(64);
+    let(step_s,step_c)=(2.*PI*phase).sin_cos();let(delay_s,delay_c)=(2.*PI*open).sin_cos();
+    let(mut ss,mut cc)=(step_s,step_c);let(mut ds,mut dc)=(delay_s,delay_c);let mut sum=0.;
+    for h in 1..=harmonics {let f=h as f64;let frequency=f*pitch;
+        // Two phase-related flow changes with differentiated spectral decay.
+        let open_wave=ss*dc-cc*ds;let tilt=(1.+(frequency/2900.).powi(2)).sqrt();
+        let weight=1./(f*tilt);sum+=(ss-0.42*open_wave)*weight;
+        (ss,cc)=(ss*step_c+cc*step_s,cc*step_c-ss*step_s);
+        (ds,dc)=(ds*delay_c+dc*delay_s,dc*delay_c-ds*delay_s);
+    }sum*0.88
+}
 #[derive(Debug)]
 pub struct Synthesizer {
     plan:PronunciationPlan,
     options:SynthesisOptions,
     extents:Vec<(u64,u64)>,
+    trajectories:Vec<PhraseTrajectory>,
     total_samples:u64,
     position:u64,
     unit_index:usize,
@@ -66,6 +110,12 @@ pub struct Synthesizer {
     noise:u64,
     noise_previous:f64,
     resonators:[Resonator;3],
+    nasal_resonator:Resonator,
+    upper_resonators:[Resonator;2],
+    radiation_previous:f64,
+    oral_previous:f64,
+    voice_mix:f64,
+    air_mix:f64,
     cancelled:bool,
 }
 impl Synthesizer {
@@ -94,9 +144,12 @@ impl Synthesizer {
             let end=total_samples.checked_add(count).filter(|n|*n<=limit).ok_or("E_LIMIT: synthesis exceeds admitted audio duration")?;
             extents.push((total_samples,end));total_samples=end;
         }
-        Ok(Self{plan,options,extents,total_samples,position:0,unit_index:0,phase:0.0,noise:0x9e3779b97f4a7c15,
-            noise_previous:0.0,resonators:[Resonator{y1:0.0,y2:0.0};3],cancelled:false})
+        let trajectories=phrase_trajectory(&plan,&extents);
+        Ok(Self{plan,options,extents,trajectories,total_samples,position:0,unit_index:0,phase:0.0,noise:0x9e3779b97f4a7c15,
+            noise_previous:0.0,resonators:[Resonator{y1:0.0,y2:0.0};3],nasal_resonator:Resonator{y1:0.,y2:0.},
+            upper_resonators:[Resonator{y1:0.,y2:0.};2],radiation_previous:0.,oral_previous:0.,voice_mix:0.,air_mix:0.,cancelled:false})
     }
+    pub fn acoustic_mechanism_revision(&self)->&'static str{"native-articulatory-source-filter-phrase-continuity/2"}
     pub fn plan(&self)->&PronunciationPlan{&self.plan}
     pub fn total_samples(&self)->u64{self.total_samples}
     pub fn generated_samples(&self)->u64{self.position}
@@ -108,7 +161,8 @@ impl Synthesizer {
     pub fn cancel(&mut self){
         self.cancelled=true;
         for filter in &mut self.resonators{filter.reset();}
-        self.phase=0.0;self.noise_previous=0.0;
+        for filter in &mut self.upper_resonators{filter.reset();}self.nasal_resonator.reset();
+        self.phase=0.0;self.noise_previous=0.0;self.radiation_previous=0.;self.oral_previous=0.;self.voice_mix=0.;self.air_mix=0.;
     }
     pub fn next_chunk(&mut self,maximum_samples:usize,stop:&AtomicBool)->Result<AudioChunk,String>{
         if self.cancelled || stop.load(Ordering::Acquire) {self.cancel();return Err("E_CANCELLED: native synthesis retired".into());}
@@ -144,7 +198,8 @@ impl Synthesizer {
             // No residual ringing after pause admission. Stop flush happens in
             // the playback owner and does not rely on this envelope.
             for filter in &mut self.resonators{filter.reset();}
-            self.noise_previous=0.0;return 0.0;
+            for filter in &mut self.upper_resonators{filter.reset();}self.nasal_resonator.reset();
+            self.noise_previous=0.0;self.radiation_previous=0.;self.oral_previous=0.;self.voice_mix=0.;self.air_mix=0.;return 0.0;
         }
         let t=offset as f64/count as f64;
         let sr=self.options.sample_rate as f64;
@@ -167,31 +222,49 @@ impl Synthesizer {
                 for k in 0..3{formants[k]=formants[k]*(1.0-a)+next.formants[k]*a;}
             }
         }
-        let pitch=self.options.pitch_hz*(unit.pitch_scale*(1.0-t)+unit.end_pitch_scale*t);
-        self.phase=(self.phase+pitch/sr).fract();
-        // A band-limited harmonic source must excite the SECOND and THIRD
-        // formants too: a few low harmonics alone produce a vowel-like buzz
-        // with no energy at their actual resonances. Harmonics stay below 90%
-        // of Nyquist; the bounded sum has no speaker recording or learned data.
-        let harmonics=((sr*0.45/pitch).floor()as usize).min(64);
-        let mut voiced=0.0;
-        for harmonic in 1..=harmonics {voiced+=(2.0*PI*self.phase*harmonic as f64).sin()/harmonic as f64;}
+        let trajectory=self.trajectories[index];
+        let pitch=(self.options.pitch_hz*(unit.pitch_scale*(1.0-t)+unit.end_pitch_scale*t)*interpolate(trajectory.pitch,t)).clamp(50.,360.);
+        // Small deterministic cycle variation on the actual stream clock is
+        // not random transcript or speaker inference.
+        let cycle_variation=1.+0.002*(2.*PI*self.position as f64/sr*2.7).sin();
+        self.phase=(self.phase+pitch*cycle_variation/sr).fract();
+        let emphasis=(unit.pitch_scale-0.99).clamp(-0.2,0.22);
+        let voiced=glottal_excitation(self.phase,pitch,sr,(0.62-0.20*emphasis).clamp(0.54,0.69));
         self.noise^=self.noise<<13;self.noise^=self.noise>>7;self.noise^=self.noise<<17;
         let noise=(self.noise as u32 as f64/u32::MAX as f64)*2.0-1.0;
         let high_noise=noise-self.noise_previous;self.noise_previous=noise;
         let (voicing,friction,burst)=excitation(phone,t);
-        let source=voiced*voicing+noise*friction;
-        let mut filtered=0.0;
+        // Connected-speech transitions preserve the glottal and noise state
+        // instead of inserting a zero-amplitude gap at every phone boundary.
+        let smoothing=(1.-(-1./(sr*0.007)).exp()).clamp(0.,1.);
+        let airflow=friction+interpolate(trajectory.air,t)*voicing;
+        if stop_or_affricate(phone)&&voicing<0.2&&t<0.35{self.voice_mix*=1.-smoothing*2.;}
+        self.voice_mix+=(voicing-self.voice_mix)*smoothing;
+        self.air_mix+=(airflow-self.air_mix)*smoothing;
+        let source=voiced*self.voice_mix+noise*self.air_mix;
+        let mut oral=0.0;let nasal=nasal_amount(phone);
         for k in 0..3 {
             let frequency=formants[k].min(sr*0.45);
-            filtered+=self.resonators[k].run(source,frequency,target.bandwidths[k],sr)*target.gains[k];
+            oral+=self.resonators[k].run(source,frequency,target.bandwidths[k],sr)*target.gains[k];
         }
-        let direct_noise=high_noise*(target.noise_gain*friction+burst);
-        let ramp=(sr*0.004).min(count as f64/2.0).max(1.0);
-        let envelope=(offset as f64/ramp).min((count-offset)as f64/ramp).min(1.0).max(0.0);
+        let upper_source=source*(0.8-0.55*nasal);
+        let tract_color=(formants[2]-2500.)*0.15;
+        let upper=self.upper_resonators[0].run(upper_source,(3550.+tract_color).min(sr*0.43),300.,sr)*0.14
+            +self.upper_resonators[1].run(upper_source,(4650.+tract_color).min(sr*0.46),450.,sr)*0.075;
+        let nasal_branch=self.nasal_resonator.run(source,(270.+nasal*30.).min(sr*0.4),85.+nasal*40.,sr);
+        // A separate lossy nasal path and attenuated oral high-frequency path
+        // distinguish nasal coupling from simply lowering every formant.
+        let oral_tilt=oral-0.26*nasal*self.oral_previous;self.oral_previous=oral;
+        let mixed=oral_tilt*(1.-0.45*nasal)+nasal_branch*nasal*0.44+upper;
+        let radiation=mixed-0.19*self.radiation_previous;self.radiation_previous=mixed;
+        let direct_noise=high_noise*(target.noise_gain*self.air_mix+burst);
+        let ramp=(sr*0.009).min(count as f64/2.0).max(1.0);
+        let onset=if index==0||self.plan.units[index-1].phone==Phone::Pause{(offset as f64/ramp).min(1.)}else{1.};
+        let release=if index+1>=self.plan.units.len()||self.plan.units[index+1].phone==Phone::Pause{((count-offset)as f64/ramp).min(1.)}else{1.};
+        let envelope=onset*release*interpolate(trajectory.gain,t)*(1.+0.07*emphasis);
         // Soft limiting avoids discontinuous clipping when consonant bursts
         // overlap a decaying vowel formant.
-        ((filtered*1.6+direct_noise)*self.options.amplitude*envelope).tanh()
+        ((radiation*1.48+direct_noise)*self.options.amplitude*envelope).tanh()
     }
 }
 

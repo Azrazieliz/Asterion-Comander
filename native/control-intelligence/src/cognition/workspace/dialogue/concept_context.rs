@@ -74,7 +74,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let op=w["operation"].as_str().unwrap_or("");let fields=requested_fields(op);let relation_graph=bank.source_concept_graph(&ids,&fields,48,3,cancel)?;
  let node_index=relation_graph["nodes"].as_array().into_iter().flatten().filter_map(|n|Some((n["synset"].as_str()?,n))).collect::<BTreeMap<_,_>>();
  let mut paragraphs=vec![];for id in ids.iter().take(6){let Some(node)=node_index.get(id.as_str())else{continue;};let definition=node["sourceDefinition"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(" ");
-  let mut types=BTreeMap::<String,Vec<String>>::new();for e in relation_graph["edges"].as_array().into_iter().flatten().filter(|e|e["from"]==id){let Some(to)=e["to"].as_str().and_then(|v|node_index.get(v))else{continue;};let r=relation_label(&lang,e["relation"].as_str().unwrap_or(""));types.entry(r.into()).or_default().push(label(to));}
+  let mut types=BTreeMap::<String,Vec<String>>::new();for e in relation_graph["edges"].as_array().into_iter().flatten().filter(|e|e["from"].as_str()==Some(id.as_str())){let Some(to)=e["to"].as_str().and_then(|v|node_index.get(v))else{continue;};let r=relation_label(&lang,e["relation"].as_str().unwrap_or(""));types.entry(r.into()).or_default().push(label(to));}
   let relations=types.into_iter().map(|(r,v)|format!("{r}: {}",v.join(", "))).collect::<Vec<_>>().join("; ");let name=label(node);
   paragraphs.push(if relations.is_empty(){format!("{name}: {definition}")}else{format!("{name}: {definition}\n{relations}.")});
  }

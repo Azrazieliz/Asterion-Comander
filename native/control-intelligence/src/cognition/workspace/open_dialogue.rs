@@ -98,7 +98,7 @@ fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureMode
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
  let Some(verb)=nodes.iter().find(|n|n["id"].as_u64()==Some(root)&&n["partOfSpeech"]=="VERB"&&n["head"]==0)else{return Ok(vec![]);};
  let tag=verb["tag"].as_str().unwrap_or("");if tag.contains("Mood=Imp")||tag.contains("VerbForm=Ger")||tag.contains("VerbForm=Part"){return Ok(vec![]);}
- let mut subj=None;let mut obj=None;let mut negative=false;let mut correction=false;let mut covered=BTreeSet::from([root]);
+ let mut subj=None;let mut obj=None;let mut negative=false;let mut correction=false;let mut additive=vec![];let mut covered=BTreeSet::from([root]);
  for child in nodes.iter().filter(|n|n["head"].as_u64()==Some(root)){
   let Some(id)=child["id"].as_u64()else{return Ok(vec![]);};let relation=child["relation"].as_str().unwrap_or("");let word=child["surface"].as_str().unwrap_or("").to_lowercase();
   match relation{
@@ -108,6 +108,11 @@ fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureMode
    "advmod"|"neg" if matches!(word.as_str(),"not"|"n't")&&!negative=>{negative=true;covered.insert(id);},
    "advmod"|"discourse" if !ask&&!correction&&matches!(word.as_str(),"actually"|"rather"|"no"|"correction")&&child["byteSpan"][0].as_u64().and_then(|v|s.text.get(..v as usize)).is_some_and(|v|v.trim().is_empty())=>{
     correction=true;covered.insert(id);for n in nodes.iter().filter(|n|n["head"].as_u64()==Some(id)){if n["relation"]!="punct"{return Ok(vec![]);}if let Some(token)=n["id"].as_u64(){covered.insert(token);}}
+   },
+   "advmod" if !ask=>{
+    let mut anchors=BTreeSet::new();for a in ["also","too","as well"]{anchors.extend(lex.bank.original_candidates(a,"r",cancel)?.into_keys());}
+    let original=lex.bank.original_candidates(&word,"r",cancel)?.into_keys().filter(|v|anchors.contains(v)).collect::<Vec<_>>();
+    if original.is_empty()||nodes.iter().any(|n|n["head"]==id){return Ok(vec![]);}covered.insert(id);additive.push(json!({"sourceSpan":child["byteSpan"],"surface":word,"originalAdditiveSynsets":original,"presupposedAlternativesNotAsserted":true}));
    },
    _=>return Ok(vec![]),
   }
@@ -134,6 +139,7 @@ fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureMode
  for evidence in lexical{let predicate=evidence["lemma"].as_str().unwrap_or("");
   let atom=Atom{predicate:predicate.into(),arguments:vec![a_term.clone(),b_term.clone()],negative};if atom.validate(!ask).is_err(){continue;}
   let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"sourceRoleParticipants":[participant_witness(nodes,left,&ap,&a_term,"subject"),participant_witness(nodes,right,&bp,&b_term,"object")]});
+  if !additive.is_empty(){meaning["sourceAdditiveScope"]=json!({"actualSourceMarkers":additive,"assertedPropositionPreserved":true,"otherAlternativesNotInferred":true});}
   if correction{
    // Explicit correction must target one actual prior focused owner fact.
    // It cannot silently replace multiple statements sharing a predicate.
@@ -847,6 +853,18 @@ mod recurrent_coordination;
 /// Shared open relation decoding for an interrogative complement. The graph
 /// keeps original utterance byte spans; the matrix speech-act operator, not
 /// a synthetic question mark or rewritten sentence, supplies the question.
+/// Parse correction content with current live discourse but without
+/// installing a fact. The caller owns correction force and target revision.
+pub(super) fn repair_reading(s:&Interaction,text:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
+ let mut temp=s.clone();temp.text=text.into();temp.meaning=Value::Null;temp.language="en".into();temp.pending=None;let g=control_language_structure::analyze(model,text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,text,6,8,memory/4,cancel)?;
+ let mut lex=LexicalRecovery::new(memory);let mut rows=vec![];for(rank,g)in std::iter::once(&g).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){rows.extend(derive_with_mode(&temp,model,g,rank,memory,false,cancel,&mut lex)?);rows.extend(coordinated(&temp,model,g,rank,memory,cancel,&mut lex)?);}
+ if rows.is_empty(){for g in std::iter::once(&g).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).take(4){rows.extend(linear_role_recovery::candidates(&temp,model,g,memory,cancel,&mut lex,false)?);}}
+ let mut seen=BTreeSet::new();rows.retain(|r|structurally_admitted(r)&&r["meaning"]["act"]=="assert"&&r["meaning"]["supersedesFact"].is_null()&&seen.insert(r["meaning"]["atoms"].to_string()));
+ if let [r]=rows.as_slice(){return Ok(Some(json!({"meaning":r["meaning"],"sourceEvidence":r,"completeCorrectionContentCoverage":true})));}
+ if rows.is_empty(){if let Ok(m)=dialogue::compose(&temp,text,0){if m["act"]=="assert"&&m["supersedesFact"].is_null(){return Ok(Some(json!({"meaning":m,"sourceEvidence":{"nativeGrammarSourceReplay":true,"completeSourceCoverage":true},"completeCorrectionContentCoverage":true})));}}}
+ Ok(None)
+}
 /// Independent lexical/role reading of the proposition embedded under an
 /// actual grammatical modal. The modal token and external assertion force
 /// are accounted by the caller, never silently dropped as an ordinary fact.

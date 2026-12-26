@@ -20,6 +20,15 @@ fn sources(s:&Interaction)->Vec<Source>{
  }
  let v=&s.discourse["lastIntegrationObservation"];v["sourceRoot"].as_str().and_then(|root|admitted(s,root,&v["receipt"])).into_iter().collect()
 }
+/// Reuse the exact existing observed receipt and fact admission for a
+/// cross-capability project source method; no second provider invocation.
+pub(super) fn actual_inputs(s:&Interaction)->Vec<(Source,Vec<EvidenceFact>)>{
+ sources(s).into_iter().map(|source|{
+  let facts=facts_for(s,&source.root,&source.id).into_iter().map(|f|EvidenceFact{id:f.id.clone(),predicate:f.atom.predicate.clone(),
+    arguments:f.atom.arguments.clone(),sources:f.sources.clone()}).collect::<Vec<_>>();
+  (source,facts)
+ }).collect()
+}
 pub(super) fn answer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !s.meaning.is_null(){return Ok(false);}let q=s.text.trim();
  if !["how many","number of","count ","average","mean ","sum ","highest","lowest","largest","smallest","maximum","minimum","percentage","ratio"].iter().any(|x|q.to_lowercase().contains(x)){return Ok(false);}
