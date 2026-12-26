@@ -1,0 +1,91 @@
+{
+  "schema": "asterion.control.original-source-relative-prosody/1",
+  "fitPlanSha256": "89a20c0f3cb201de89eef516ee1ad0355092325c4affaf93e2c266c6ea906b32",
+  "nativeAcquisitionExecutableSha256": "d391b846305c4d449df201be7bec632e40bf97f8204e40710293d371e9793e10",
+  "originalFitSourceInventorySha256": "5c175b38ac39c2c3418fcbfd1e3f20970934c4f2ac94a0fea82360427c42d3b4",
+  "actualSourceGroupCount": 26,
+  "profile": {
+    "observedUtterances": 1438,
+    "acceptedVoicedUtterances": 1438,
+    "observedWindows": 90775,
+    "bins": [
+      {
+        "utterances": 1438,
+        "voicedUtterances": 1412,
+        "logRelativePitch": 0.06260137570811816,
+        "logRelativeGain": 0.06310228984466529,
+        "voicedFraction": 0.7283561825286448
+      },
+      {
+        "utterances": 1410,
+        "voicedUtterances": 1330,
+        "logRelativePitch": 0.0031402983908620685,
+        "logRelativeGain": -0.06250746559751834,
+        "voicedFraction": 0.6936778115501517
+      },
+      {
+        "utterances": 1403,
+        "voicedUtterances": 1312,
+        "logRelativePitch": 0.008487746733968113,
+        "logRelativeGain": -0.07131657779668803,
+        "voicedFraction": 0.6939144011132601
+      },
+      {
+        "utterances": 1392,
+        "voicedUtterances": 1322,
+        "logRelativePitch": -1.9943083573281835e-05,
+        "logRelativeGain": -0.05743337498531721,
+        "voicedFraction": 0.6984195402298851
+      },
+      {
+        "utterances": 1385,
+        "voicedUtterances": 1319,
+        "logRelativePitch": 0.006532174883038841,
+        "logRelativeGain": -0.08755616581688179,
+        "voicedFraction": 0.7069606326285022
+      },
+      {
+        "utterances": 1381,
+        "voicedUtterances": 1302,
+        "logRelativePitch": 0.004526746687379395,
+        "logRelativeGain": -0.07913505754109086,
+        "voicedFraction": 0.6992345091548561
+      },
+      {
+        "utterances": 1391,
+        "voicedUtterances": 1310,
+        "logRelativePitch": 0.003434179332552785,
+        "logRelativeGain": -0.06430747448524658,
+        "voicedFraction": 0.6952226900825028
+      },
+      {
+        "utterances": 1390,
+        "voicedUtterances": 1317,
+        "logRelativePitch": 0.00860913154702699,
+        "logRelativeGain": -0.067293233274888,
+        "voicedFraction": 0.6968550873586847
+      },
+      {
+        "utterances": 1420,
+        "voicedUtterances": 1351,
+        "logRelativePitch": 0.008701653102071695,
+        "logRelativeGain": -0.05144361557284443,
+        "voicedFraction": 0.7123893360160963
+      },
+      {
+        "utterances": 1438,
+        "voicedUtterances": 1387,
+        "logRelativePitch": -0.035573806895446536,
+        "logRelativeGain": -0.17085863250121336,
+        "voicedFraction": 0.6637658123054504
+      }
+    ]
+  },
+  "heldEvaluationOpened": false,
+  "heldCalibrationOpened": false,
+  "individualSpeakerPitchRetained": false,
+  "originalAudioReplayed": false,
+  "utteranceRelativePeriodicContourOnly": true,
+  "independentIntelligibilityQualified": false,
+  "activationAuthorized": false
+}

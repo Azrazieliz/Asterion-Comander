@@ -8,6 +8,8 @@ pub mod prefix_beam;
 pub mod source_language_decoder;
 pub mod source_phonetic_hmm;
 pub mod source_articulatory;
+mod source_prosody_profile;
+mod source_prosody;
 pub mod source_temporal_conv;
 mod source_cross_modal_decode;
 pub mod pronunciation;
@@ -69,5 +71,6 @@ pub fn execute(q: &Value, trusted_host: bool) -> Result<Value, String> {
     if !trusted_host { return Err("E_PERMISSION: voice work requires the dedicated audio host boundary".into()); }
     if operation.starts_with("voice.echo."){return duplex_echo::execute(q);}
     if operation=="voice.source_articulation.render"{return source_articulatory::host_render(q);}
+    if operation=="voice.source_prosody.render"{return source_prosody::host_render(q);}
     session::execute(q)
 }

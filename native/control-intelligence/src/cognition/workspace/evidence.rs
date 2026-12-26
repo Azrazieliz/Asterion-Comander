@@ -794,7 +794,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     // source was already admitted and content-pinned; no facts are invented.
     if s.evidence.cursor==0&&s.evidence.pending.is_none()&&!s.evidence.sources.is_empty()&&s.evidence.sources.iter().all(|v|v.kind=="document")&&s.evidence.sources.len()<=4&&s.evidence.sources.iter().map(|v|v.text.len()).sum::<usize>()<=1024*1024{
         let mut historical=false;for source in &s.evidence.sources{if source.historical_owner_provenance()?.is_some(){historical=true;break;}}
-        if !historical&&super::document_question_dialogue::fast_answer(s,cancel)?{
+        if !historical&&super::document_question_dialogue::fast_answer(s,grant,cancel)?{
             for source in &s.evidence.sources{s.evidence.receipts.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"kind":source.kind,"assertionCount":0,"ruleCount":0,"basis":"bounded exact source role reading; no conditional facts integrated","sourceCoverageComplete":false,"actualBoundedExactSourceFastPathUsed":true,"sourceTruthIndependentlyEstablished":false}));}
             s.evidence.cursor=s.evidence.sources.len();let scanned=s.answers["crossFormatOriginalDocumentRoleReading"]["actualExaminedOriginalCandidateCount"].as_u64().unwrap_or(1);s.total_work=s.total_work.saturating_add(1+scanned/64);return Ok(());
         }

@@ -1,6 +1,6 @@
 {
   "schema": "asterion.control.actual-acquired-intelligence-evidence/1",
-  "asOf": "2026-12-26 21:00 CET",
+  "asOf": "2026-12-26 21:07 CET",
   "actualAcquiredOrExecutedCapabilities": [
     {
       "capability": "Whole persistent library CLI within native relational lifecycle family",
@@ -126,6 +126,14 @@
       "assessmentSha256": "d4f8fd94c334439bf17b5bdfa7b243f9d728bdf3b348c5e43b7e81569ff77bb9",
       "audiencePdfSha256": "52164445006ddbab0574eda7c02317ab7710dfb6402f8d85bcd854cef03271d1",
       "generalVisualDesignQualified": false
+    },
+    {
+      "capability": "Native source-learned speaker-neutral relative prosody contour",
+      "actualEvidence": "Exact shared native acquisition module ran on all 1,438 verified original Mini LibriSpeech fit recordings (CC BY 4.0), 26 source groups, 90,775 measured PCM windows; no original audio or individual speaker pitch retained, no calibration/evaluation opened by profile acquisition",
+      "actualProfileSha256": "5afc06d50a99bfb5dd045600d5823971f0e8bbf5c56f63ac7f5b47a438bd6b8e",
+      "actualObservedUtterances": 1438,
+      "genericVoiceIntelligibilityQualified": false,
+      "candidateActivated": false
     }
   ],
   "actualUnqualifiedCapabilities": [

@@ -149,6 +149,25 @@ impl Synthesizer {
             noise_previous:0.0,resonators:[Resonator{y1:0.0,y2:0.0};3],nasal_resonator:Resonator{y1:0.,y2:0.},
             upper_resonators:[Resonator{y1:0.,y2:0.};2],radiation_previous:0.,oral_previous:0.,voice_mix:0.,air_mix:0.,cancelled:false})
     }
+    pub(super) fn with_source_prosody(plan:PronunciationPlan,options:SynthesisOptions,profile:&super::source_prosody_profile::ProsodyProfile)->Result<Self,String>{
+        profile.validate()?;let mut synth=Self::with_options(plan,options)?;
+        let mut first=0usize;
+        while first<synth.plan.units.len(){
+            if synth.plan.units[first].phone==Phone::Pause{first+=1;continue;}
+            let mut last=first;
+            while last+1<synth.plan.units.len()&&(synth.plan.units[last+1].phone!=Phone::Pause||synth.plan.units[last+1].duration_ms<70){last+=1;}
+            let start=synth.extents[first].0;let end=synth.extents[last].1;let duration=(end-start).max(1)as f64;
+            for i in first..=last{
+                let a=profile.contour((synth.extents[i].0-start)as f64/duration);let b=profile.contour((synth.extents[i].1-start)as f64/duration);
+                let t=&mut synth.trajectories[i];
+                // Preserve existing actual lexical stress and punctuation;
+                // use population-relative learned phrase transitions only.
+                t.pitch=[(t.pitch[0]*a.0).clamp(0.7,1.4),(t.pitch[1]*b.0).clamp(0.7,1.4)];
+                t.gain=[(t.gain[0]*a.1).clamp(0.45,1.25),(t.gain[1]*b.1).clamp(0.45,1.25)];
+            }first=last+1;
+        }
+        Ok(synth)
+    }
     pub fn acoustic_mechanism_revision(&self)->&'static str{"native-articulatory-source-filter-phrase-continuity/2"}
     pub fn plan(&self)->&PronunciationPlan{&self.plan}
     pub fn total_samples(&self)->u64{self.total_samples}
