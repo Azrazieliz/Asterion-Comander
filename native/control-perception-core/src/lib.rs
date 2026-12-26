@@ -55,3 +55,5 @@ pub mod document_visual_panels;
 pub mod multi_resolution_regions;
 
 pub mod highres_video;
+
+pub mod audio_visual_context;

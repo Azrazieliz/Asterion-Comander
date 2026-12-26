@@ -4,6 +4,8 @@
 use serde_json::{json,Value};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{digest,resident_bytes};
+const PIXEL_EDIT:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_pixel_edit.js"),"\n",include_str!("visual_pixel_edit_page.js"));
+const PIXEL_EDIT_HASH:&str="K3VGuFtK7xnAgc8CF1f04W0PT62TBfy+bNJdgVuqdcM=";
 const ARTIFACT:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_artifact.js"),"\n",include_str!("visual_artifact_page.js"));
 const ARTIFACT_HASH:&str="jBc3g7+T+4imOrwx8p2DQGFS5+3+LD2bCOElRzKCoSM=";
 const CONCEPTUAL:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_conceptual_page.js"));
@@ -32,12 +34,16 @@ const FIGURE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!
 const FIGURE_HASH:&str="2+OSS17TkCZQO3uody/kAQ366EenOzDDz9odGv4atqA=";
 const ARGUMENT:&str=concat!(include_str!("visual_argument.js"),"\n",include_str!("visual_page.js"));
 const ARGUMENT_HASH:&str="Dafxvk33fhodnjyxwiWe2poUOecUX4v87zrlAxmrUzU=";
-fn executable(kind:&str)->(&'static str,&'static str){match kind{"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact"=>(ARTIFACT,ARTIFACT_HASH),"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"=>(CONCEPTUAL,CONCEPTUAL_HASH),"interaction-design"|"reviewed-interaction-design"=>(INTERFACE,INTERFACE_HASH),"reviewed-visual-design"=>(REVIEWED_DESIGN,REVIEWED_DESIGN_HASH),"editorial-design"=>(EDITORIAL,EDITORIAL_HASH),"constructive-illustration"=>(CONSTRUCT,CONSTRUCT_HASH),"notation-scene"=>(RECOMPOSE,RECOMPOSE_HASH),"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
+fn executable(kind:&str)->(&'static str,&'static str){match kind{"local-image-edit"|"reviewed-image-edit"=>(PIXEL_EDIT,PIXEL_EDIT_HASH),"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact"=>(ARTIFACT,ARTIFACT_HASH),"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"=>(CONCEPTUAL,CONCEPTUAL_HASH),"interaction-design"|"reviewed-interaction-design"=>(INTERFACE,INTERFACE_HASH),"reviewed-visual-design"=>(REVIEWED_DESIGN,REVIEWED_DESIGN_HASH),"editorial-design"=>(EDITORIAL,EDITORIAL_HASH),"constructive-illustration"=>(CONSTRUCT,CONSTRUCT_HASH),"notation-scene"=>(RECOMPOSE,RECOMPOSE_HASH),"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
 fn bounded_text(v:&Value,max:usize)->bool{v.as_str().is_some_and(|s|s.len()<=max&&!s.contains('\0'))}
 fn safe_number(v:&Value)->bool{v.as_f64().is_some_and(|x|x.is_finite()&&x.abs()<=9_007_199_254_740_991.0)}
 fn err(s:&str)->String{format!("E_INPUT: visual document: {s}")}
 fn validate(s:&Value)->Result<(&'static str,usize),String>{
  let obj=s.as_object().ok_or_else(||err("expected original records, relationships or an abstract art brief"))?;
+ if s["kind"]=="local-image-edit"{
+   if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&s["title"],180){return Err(err("bounded original image editing objective required"));}
+   return Ok(("local-image-edit",s["prose"].as_str().unwrap().len()/8+1));
+ }
  if matches!(s["kind"].as_str(),Some("conceptual-illustration"|"learned-conceptual-illustration"|"visual-artifact"|"learned-visual-artifact")){
    if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&s["title"],180){return Err(err("bounded original conceptual illustration objective required"));}
    return Ok((match s["kind"].as_str(){Some("learned-conceptual-illustration")=>"learned-conceptual-illustration",Some("visual-artifact")=>"visual-artifact",Some("learned-visual-artifact")=>"learned-visual-artifact",_=>"conceptual-illustration"},s["prose"].as_str().unwrap().len()/8+1));
@@ -124,15 +130,28 @@ fn validate(s:&Value)->Result<(&'static str,usize),String>{
  }
 }
 fn script_data(s:&str)->String{let mut o=String::with_capacity(s.len());for ch in s.chars(){match ch{'<'=>o.push_str("\\u003c"),'>'=>o.push_str("\\u003e"),'&'=>o.push_str("\\u0026"),'\u{2028}'=>o.push_str("\\u2028"),'\u{2029}'=>o.push_str("\\u2029"),_=>o.push(ch)}}o}
-pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,false,None)}
-pub(crate) fn compose_reviewed(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,true,None)}
+pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,false,None,None)}
+pub(crate) fn compose_reviewed(q:&Value,cancel:&AtomicBool)->Result<Value,String>{package(q,cancel,true,None,None)}
 /// Only the native dialogue route supplies authenticated, scope-qualified owner decisions.
-pub(crate) fn compose_author(q:&Value,cancel:&AtomicBool,reviewed:bool,author:&Value)->Result<Value,String>{package(q,cancel,reviewed,Some(author))}
-fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>)->Result<Value,String>{
+pub(crate) fn compose_author(q:&Value,cancel:&AtomicBool,reviewed:bool,author:&Value)->Result<Value,String>{package(q,cancel,reviewed,Some(author),None)}
+/// Only the authenticated native dialogue route supplies the independent
+/// original-objective obligation inventory; public direct input cannot forge it.
+pub(crate) fn compose_pixel_edit(q:&Value,cancel:&AtomicBool,reviewed:bool,contract:Option<&Value>)->Result<Value,String>{package(q,cancel,reviewed,None,contract)}
+fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>,contract:Option<&Value>)->Result<Value,String>{
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: visual document".into());}
  let brief=q["objective"].as_str().filter(|s|!s.trim().is_empty()&&s.len()<=4096).ok_or_else(||err("bounded original visual objective required"))?;
  let root=q["sourceRoot"].as_str().filter(|s|!s.is_empty()&&s.len()<=512).ok_or_else(||err("original source root absent"))?;
- let source=&q["source"];let (kind,cells,source_work)=if reviewed{
+ let source=&q["source"];let (kind,cells,source_work)=if reviewed&&source["kind"]=="reviewed-image-edit"{
+  let reference=&source["reference"];let pin=&reference["rasterPin"];
+  if !bounded_text(&source["prose"],16_384)||source["prose"].as_str().is_none_or(|v|v.trim().is_empty())||!bounded_text(&source["title"],180)||
+    reference["schema"]!="asterion.control.reviewed-image-edit-source/1"||reference["newImageRead"]!=false||reference["originalSourceModified"]!=false||
+    reference["externalEffectsAuthorized"]!=false||reference["targetIdentityEstablished"]!=false||!pin["sha256"].as_str().is_some_and(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))||
+    !matches!(pin["algorithm"].as_str(),Some("sha256-big-endian-width-height-then-rgb"|"sha256-rgb")){return Err("E_EVIDENCE: reviewed image edit source pin or authority changed".into());}
+  let evidence=reference["candidateRegions"].as_array().filter(|v|v.len()<=192).ok_or("E_EVIDENCE: bounded original target candidate regions")?;
+  let root=reference["sourceRoot"].as_str().ok_or("E_EVIDENCE: original image edit source root")?;
+  for r in evidence{if r["sourceRoot"]!=root||!r["id"].as_str().is_some_and(|v|v.strip_prefix(root).is_some_and(|s|s.starts_with(':')))||r["objectIdentityEstablished"]!=false||r["sourceFactIds"].as_array().is_none_or(|v|v.is_empty()){return Err("E_EVIDENCE: reviewed edit target lineage".into());}}
+  ("reviewed-image-edit",evidence.len()+source["prose"].as_str().unwrap().len()/8+1,reference["sourceScanWork"].as_u64().ok_or("E_RESOURCE: original visual edit source work")?)
+ }else if reviewed{
   let interaction=source["kind"]=="reviewed-interaction-design";let artifact=source["kind"]=="reviewed-visual-artifact"||source["kind"]=="reviewed-learned-visual-artifact";let conceptual=artifact||source["kind"]=="reviewed-conceptual-illustration"||source["kind"]=="reviewed-learned-conceptual-illustration";let learned=source["kind"]=="reviewed-learned-conceptual-illustration"||source["kind"]=="reviewed-learned-visual-artifact";
   let reference=if interaction||conceptual{&source["reference"]}else{source};
   if reference["kind"]=="reviewed-visual-design"{
@@ -164,6 +183,12 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>)->Res
   if resident_bytes(author)?>128<<10{return Err("E_RESOURCE: owner visual decision projection exceeds admitted bounds".into());}
   projected_source["authorVisualPreferenceEvidence"]=author.clone();
  }
+ if let Some(contract)=contract.filter(|_|matches!(kind,"local-image-edit"|"reviewed-image-edit")){
+  if contract["schema"]!="asterion.control.original-objective-obligation-graph/1"||contract["originalObjective"]!=source["prose"]||
+   contract["generatedCandidateConsulted"]!=false||contract["actualObjectiveFulfillmentEstablished"]!=false||contract["externalEffectsAuthorized"]!=false{return Err("E_EVIDENCE: edited original objective obligation inventory changed".into());}
+  if resident_bytes(contract)?>256<<10{return Err("E_RESOURCE: original objective evidence contract exceeds the visual edit document bound".into());}
+  projected_source["sourceObligationContract"]=contract.clone();
+ }
  let input=json!({"brief":brief,"source":projected_source});
  let parser_primitives=if kind=="narrative-figure"{(source["prose"].as_str().unwrap().len() as u64).saturating_mul(384)}else{0};
  if parser_primitives>q["grant"]["primitiveWork"].as_u64().unwrap_or(1_000_000){return Ok(json!({"state":"suspended","blocker":{"kind":"primitive-grant","requestedPrimitiveWork":parser_primitives+((script.len()+PAGE.len()) as u64)*12},"publicationAuthorized":false,"externalEffectsAuthorized":false}));}
@@ -182,7 +207,7 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>)->Res
  let sha=asterion_store::persistence::hash(html.as_bytes());let origin=digest("control.visual.original-brief-and-source",&input)?;
  Ok(json!({"schema":"asterion.control.local-visual-document/1","state":"native-visual-document-source-created","sourceRoot":root,"originalObjective":brief,"originalInputDigest":origin,"sourceKind":kind,"sourceCells":cells,"complete":true,
  "generatedFiles":[{"path":"visual.html","mime":"text/html","source":html,"sha256":sha}],"workspaceWorkCharged":work,"primitiveWorkAdmission":primitive,
- "actualDocumentSourceCreated":true,"originalImageSelectionRequired":matches!(kind,"selected-illustration"|"learned-mark-sheet"),"learnedVisualModelOrReferencesRequired":matches!(kind,"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"|"learned-visual-artifact"|"reviewed-learned-visual-artifact"),"multiViewArtifactRequested":matches!(kind,"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact"),"originalNotationSelectionRequired":matches!(kind,"apply-mark-sheet"|"notation-scene"),"originalSceneSelectionRequired":kind=="notation-scene","includedLocalProgramBytes":script.len(),"includedLocalProgramCspHash":static_hash,"renderOnExplicitLocalOpen":true,"actualVisualRenderedInThisRequest":false,"userFacingProfessionalQualityEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"originalSnapshotModified":false}))
+ "actualDocumentSourceCreated":true,"originalImageSelectionRequired":matches!(kind,"selected-illustration"|"learned-mark-sheet"|"local-image-edit"|"reviewed-image-edit"),"learnedVisualModelOrReferencesRequired":matches!(kind,"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"|"learned-visual-artifact"|"reviewed-learned-visual-artifact"),"multiViewArtifactRequested":matches!(kind,"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact"),"originalNotationSelectionRequired":matches!(kind,"apply-mark-sheet"|"notation-scene"),"originalSceneSelectionRequired":kind=="notation-scene","includedLocalProgramBytes":script.len(),"includedLocalProgramCspHash":static_hash,"renderOnExplicitLocalOpen":true,"actualVisualRenderedInThisRequest":false,"userFacingProfessionalQualityEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"originalSnapshotModified":false}))
 }
 fn visual_words(text:&str)->Vec<String>{text.to_ascii_lowercase().split(|c:char|!c.is_alphabetic()).filter(|s|!s.is_empty()).map(str::to_owned).collect()}
 fn cell(text:&str)->Value{
@@ -200,6 +225,19 @@ fn table(text:&str)->Result<Option<Value>,String>{let lines=text.lines().map(str
  let mut records=vec![];for (i,line)in lines.iter().skip(1).enumerate(){let v=split(line,sep)?;if i==0&&sep=='|'&&v.len()==cols.len()&&v.iter().all(|c|{let s=c.trim_matches(':');s.len()>=3&&s.bytes().all(|b|b==b'-')}){continue;}
   if v.len()!=cols.len(){return Err(err("mismatched columns in original table"));}records.push(Value::Object(cols.iter().zip(v.iter()).map(|(k,v)|(k.clone(),cell(v))).collect()));}
  Ok(Some(json!({"rows":records})))
+}
+/// A local pixel edit needs an explicit image-edit act and a selected original
+/// raster. Native packaging does not read or overwrite the user's image.
+pub(crate) fn pixel_edit_from_utterance(text:&str,reviewed_available:bool)->Result<Option<(String,Value)>,String>{
+ let stripped=text.trim();if stripped.is_empty()||stripped.len()>16_384{return Ok(None);}
+ let words=visual_words(stripped);let act=words.iter().take(3).any(|w|matches!(w.as_str(),"edit"|"retouch"|"recolor"|"recolour"|"remove"|"erase"|"move"|"duplicate"|"rotate"|"resize"|"crop"|"blur"|"replace"|"transform"));
+ let image=words.iter().any(|w|matches!(w.as_str(),"image"|"photo"|"photograph"|"picture"|"screenshot"|"raster"|"pixels"));
+ if !act||!image&&!reviewed_available{return Ok(None);}
+ // Do not turn a software feature implementation into a local image edit.
+ if words.iter().take(5).any(|w|matches!(w.as_str(),"implement"|"build"|"develop"|"application"|"repository")){return Ok(None);}
+ let lead=stripped.split_once([':', '\n']).map(|(a,_)|a).unwrap_or(stripped);
+ let brief=if lead.len()<=4096{lead}else{"Original local image edit"};
+ let v=json!({"kind":"local-image-edit","title":"Original local image edit","prose":text});validate(&v)?;Ok(Some((brief.to_owned(),v)))
 }
 /// A novel symbolic illustration can invent geometry from an original
 /// concept and relational objective instead of requiring named primitives.

@@ -22,7 +22,7 @@ public final class OriginalAcceptanceTest {
     @Test public void originalInputPortsHaveExactlyOneEditorRoute()throws Exception{
         AppModel model=new AppModel(InstrumentationRegistry.getInstrumentation().getTargetContext());Set<String> seen=new HashSet<>();JSONArray routes=model.plan.getJSONArray("routes");
         for(int i=0;i<routes.length();i++){JSONObject r=routes.getJSONObject(i);if("input".equals(r.optString("kind"))||"initial-state".equals(r.optString("kind"))){JSONArray fields=r.getJSONArray("fields");for(int j=0;j<fields.length();j++)assertTrue("duplicate editor field",seen.add(fields.getString(j)));}}
-        JSONObject expected=model.inputShape.getJSONObject("fields");Set<String> keys=new HashSet<>();Iterator<String> it=expected.keys();while(it.hasNext())keys.add(it.next());assertEquals(keys,seen);
+        JSONObject expected=model.plan.getJSONObject("editableInputInterface").getJSONObject("fields");Set<String> keys=new HashSet<>();Iterator<String> it=expected.keys();while(it.hasNext())keys.add(it.next());assertEquals(keys,seen);
     }
     @SuppressWarnings("unchecked")
     @Test public void isolatedDurableStateTransactionAndInvalidInputRollback()throws Exception{

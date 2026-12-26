@@ -390,7 +390,7 @@ fn observation_plan(rows:&[Reading],models:&[Model],target:&str,numeric:bool,sca
         if !score.is_finite()||score<=1e-12{continue;}
         candidates.push((score,json!({"kind":"fresh-discriminating-observation","acquisitionObjective":format!("Obtain a fresh original observation of {target} with the nominated measured explanatory conditions; preserve exact episode identity and source witness."),
             "targetRole":target,"candidateObservedConditions":conditions,
-            "conditionWitnesses":union.iter().map(|r|(&r,row.witness[r].clone())).collect::<BTreeMap<_,_>>(),
+            "conditionWitnesses":union.iter().map(|r|(r.clone(),row.witness[r].clone())).collect::<BTreeMap<_,_>>(),
             "predictionsFromCompetingModels":descriptors,"predictiveDisagreement":score,
             "futureTargetValueObserved":false,"conditionsAreObservedNotPrescribedInterventions":true,
             "newEffectsAuthorized":false,"publicDisclosureOfConditionsAuthorized":false})));

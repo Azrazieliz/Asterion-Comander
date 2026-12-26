@@ -37,6 +37,7 @@ mod self_evolution_bundle;
 mod source_failure_evolution;
 mod source_port_inventory;
 mod android_inferred_system;
+mod source_effect_architecture;
 mod repository_missing_callable;
 mod repository_autodiscovery;
 mod repository_investigation;

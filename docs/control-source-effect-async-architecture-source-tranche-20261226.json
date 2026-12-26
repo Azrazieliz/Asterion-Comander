@@ -1,0 +1,60 @@
+{
+  "schema": "asterion.control.source-effect-async-architecture-source-tranche/1",
+  "sourceImplementationCompleted": true,
+  "actualCompilationOrDeviceExecutionQualified": false,
+  "actualExternalNetworkExecuted": false,
+  "newMechanisms": [
+    "Original reviewed OpenAPI HTTPS GET source contract, inferred unique typed original response port and original request parameter bindings, scoped original URI construction.",
+    "Frozen effect architecture qualified only against separately authored exact request/response and lifecycle examples, original native source system output evaluation.",
+    "Source-bound externally approved GET generated into Android package only when independently qualified; explicit per-job user confirmation, no arbitrary URL, redirects, write method or credentials.",
+    "Generated WorkManager durable job lifecycle, typed source response validation, bounded explicit retry/cancel/recovery, state revision fence before network and commit, idempotent committed job replay, atomic state/error rollback.",
+    "Host exact project retained-source review for service contract and separately authored independent effect workflow documents."
+  ],
+  "unsupported": [
+    "Arbitrary HTTP methods/credentials/authentication, implicit URL access, unresolved OpenAPI schema/operation/parameter projection, remote synchronization writes, binary downloads, platform sensor/background features outside admitted source effect plan, complex concurrent stateful jobs, actual remote service/device execution and UI quality."
+  ],
+  "sourcePins": [
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/source_effect_architecture.rs",
+      "sha256": "d2a4b0721909b957c13fee424e5a41e309eaca1251d799618177ab6c948a1ee2"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/android_inferred_system.rs",
+      "sha256": "d3977a10f7003f2a716123ae706453c698ffd02e474c2d0a57ec67783efad1c3"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/android_inferred_source_client.java",
+      "sha256": "26015fe9ec495e5ccbe6c0530d4f66ab82b85d3ef27af881a7e9ce46f47a33bf"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/android_inferred_jobs.java",
+      "sha256": "21ac9fb5501c1af284172bc65a6d5baf0c3c3187679bb2fbffc6cfdc890c41fd"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/android_inferred_worker.java",
+      "sha256": "e405ba12b371970b11fbad5a61b6d55a4560a54ab9097c19aa51e08d89479ce6"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/android_inferred_activity.java",
+      "sha256": "11ff08d4bb362f932d3f3924d4db750a06fa930bca9541d122273a0f0a4e8ded"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/android_inferred_store.java",
+      "sha256": "1d6367285edff39c3c289468a8af2fe0fefbc0f19f26aeb6e13888839ee43752"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/repository_system_invention.rs",
+      "sha256": "64662b79b405e4071946196b0302e7ebd1512815bb7c71fcf69bb674c78489f1"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/source_system_packages.rs",
+      "sha256": "24797d9d9d5146d633f6c278916badc42a645efff6c92c73fd7effd661ac36c9"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlSourceSystemInvention.java",
+      "sha256": "fd164924ac6efe44360902d102707e5066c55c6024245ec7754ec95eecce870f"
+    }
+  ],
+  "originalSourceNetworkExecutionAuthorized": false,
+  "publicationAuthorized": false
+}

@@ -17,6 +17,7 @@ mod visual_line_series;
 mod visual_scene_dialogue;
 mod visual_table_dialogue;
 mod visual_context_graph;
+mod visual_goal_evaluation;
 mod visual_scene_motion_dialogue;
 mod semantic_visual_scene_dialogue;
 mod visual_interface_feedback;
