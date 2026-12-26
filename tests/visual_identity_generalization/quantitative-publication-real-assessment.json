@@ -1,0 +1,895 @@
+{
+  "originalObjective": "Create a printable decision report with clear hierarchy, electricity trends and stock variance comparison charts, preserving the original data and qualifications",
+  "originalSource": "# Civic Workshop | Resource Review\n## Management question\nThe workshop has expanded evening access while trying to reduce avoidable electricity use. These are illustrative operational observations, not audited financial data. Compare each measure in its original unit; the values do not demonstrate causation.\n## Monthly resource use\n| Month | Electricity (kWh) | Visitor sessions | Occupancy (%) |\n| --- | ---: | ---: | ---: |\n| 2026-01 | 1560 | 410 | 52% |\n| 2026-02 | 1490 | 432 | 56% |\n| 2026-03 | 1380 | 483 | 61% |\n| 2026-04 | 1210 | 510 | 64% |\n| 2026-05 | 1165 | 542 | 68% |\n| 2026-06 | 1080 | 575 | 72% |\n## Material stock variances\nStock variance is confirmed quantity minus recorded quantity. Negative values mean shortages. The count was not confirmed for the ceramics store.\n| Area | Stock variance (units) | Recorded stock (units) |\n| --- | ---: | ---: |\n| Wood shop | -14 | 126 |\n| Textile room | 8 | 82 |\n| Ceramics store | \u2014 | 95 |\n| Print room | -5 | 57 |\n| Repair bench | 0 | 41 |\n## Next steps\nReview equipment timers against actual opening hours. Confirm missing ceramics records before deciding what to replenish. Investigate negative stock variances before making a procurement decision. Retain the original numeric evidence alongside the charts.",
+  "actualSourceComposerExecuted": true,
+  "actualNativeSvgRaster": true,
+  "browserDomLayoutEstablished": false,
+  "actualPageCount": 4,
+  "originalSourceBlockCount": 23,
+  "sourceCopyCoverageEstablished": true,
+  "actualSourceLineCount": 66,
+  "actualMissingSourcePaintLineCount": 0,
+  "actualChartMarkCount": 10,
+  "actualMissingChartMarkCount": 0,
+  "allChartMarks": [
+    {
+      "observationId": "data-table-1-column-1-row-0",
+      "actualChangedPaintPixels": 58,
+      "actualMarkPaintPresent": true,
+      "zeroOrSubpixelMark": false,
+      "rasterBounds": [
+        103,
+        166,
+        113,
+        177
+      ]
+    },
+    {
+      "observationId": "data-table-1-column-1-row-1",
+      "actualChangedPaintPixels": 51,
+      "actualMarkPaintPresent": true,
+      "zeroOrSubpixelMark": false,
+      "rasterBounds": [
+        195,
+        182,
+        205,
+        192
+      ]
+    },
+    {
+      "observationId": "data-table-1-column-1-row-2",
+      "actualChangedPaintPixels": 55,
+      "actualMarkPaintPresent": true,
+      "zeroOrSubpixelMark": false,
+      "rasterBounds": [
+        287,
+        205,
+        297,
+        216
+      ]
+    },
+    {
+      "observationId": "data-table-1-column-1-row-3",
+      "actualChangedPaintPixels": 59,
+      "actualMarkPaintPresent": true,
+      "zeroOrSubpixelMark": false,
+      "rasterBounds": [
+        378,
+        242,
+        389,
+        253
+      ]
+    },
+    {
+      "observationId": "data-table-1-column-1-row-4",
+      "actualChangedPaintPixels": 50,
+      "actualMarkPaintPresent": true,
+      "zeroOrSubpixelMark": false,
+      "rasterBounds": [
+        470,
+        252,
+        481,
+        263
+      ]
+    },
+    {
+      "observationId": "data-table-1-column-1-row-5",
+      "actualChangedPaintPixels": 60,
+      "actualMarkPaintPresent": true,
+      "zeroOrSubpixelMark": false,
+      "rasterBounds": [
+        562,
+        271,
+        573,
+        281
+      ]
+    },
+    {
+      "observationId": "data-table-2-column-1-row-0",
+      "actualChangedPaintPixels": 2250,
+      "actualMarkPaintPresent": true,
+      "zeroOrSubpixelMark": false,
+      "rasterBounds": [
+        264,
+        171,
+        417,
+        188
+      ]
+    },
+    {
+      "observationId": "data-table-2-column-1-row-1",
+      "actualChangedPaintPixels": 1304,
+      "actualMarkPaintPresent": true,
+      "zeroOrSubpixelMark": false,
+      "rasterBounds": [
+        414,
+        216,
+        503,
+        234
+      ]
+    },
+    {
+      "observationId": "data-table-2-column-1-row-3",
+      "actualChangedPaintPixels": 863,
+      "actualMarkPaintPresent": true,
+      "zeroOrSubpixelMark": false,
+      "rasterBounds": [
+        361,
+        306,
+        417,
+        324
+      ]
+    },
+    {
+      "observationId": "data-table-2-column-1-row-4",
+      "actualChangedPaintPixels": 29,
+      "actualMarkPaintPresent": true,
+      "zeroOrSubpixelMark": true,
+      "rasterBounds": [
+        414,
+        351,
+        418,
+        369
+      ]
+    }
+  ],
+  "quantitativeEvidence": {
+    "schema": "asterion.control.quantitative-source-visual-evidence/1",
+    "sourceTables": [
+      {
+        "id": "data-table-1",
+        "heading": "Monthly resource use",
+        "header": [
+          {
+            "text": "Month",
+            "span": [
+              336,
+              341
+            ],
+            "sourceId": "source-5"
+          },
+          {
+            "text": "Electricity (kWh)",
+            "span": [
+              344,
+              361
+            ],
+            "sourceId": "source-5"
+          },
+          {
+            "text": "Visitor sessions",
+            "span": [
+              364,
+              380
+            ],
+            "sourceId": "source-5"
+          },
+          {
+            "text": "Occupancy (%)",
+            "span": [
+              383,
+              396
+            ],
+            "sourceId": "source-5"
+          }
+        ],
+        "delimiterSourceId": "source-6",
+        "rows": [
+          {
+            "sourceId": "source-7",
+            "cells": [
+              {
+                "text": "2026-01",
+                "span": [
+                  430,
+                  437
+                ],
+                "sourceId": "source-7"
+              },
+              {
+                "text": "1560",
+                "span": [
+                  440,
+                  444
+                ],
+                "sourceId": "source-7"
+              },
+              {
+                "text": "410",
+                "span": [
+                  447,
+                  450
+                ],
+                "sourceId": "source-7"
+              },
+              {
+                "text": "52%",
+                "span": [
+                  453,
+                  456
+                ],
+                "sourceId": "source-7"
+              }
+            ]
+          },
+          {
+            "sourceId": "source-8",
+            "cells": [
+              {
+                "text": "2026-02",
+                "span": [
+                  461,
+                  468
+                ],
+                "sourceId": "source-8"
+              },
+              {
+                "text": "1490",
+                "span": [
+                  471,
+                  475
+                ],
+                "sourceId": "source-8"
+              },
+              {
+                "text": "432",
+                "span": [
+                  478,
+                  481
+                ],
+                "sourceId": "source-8"
+              },
+              {
+                "text": "56%",
+                "span": [
+                  484,
+                  487
+                ],
+                "sourceId": "source-8"
+              }
+            ]
+          },
+          {
+            "sourceId": "source-9",
+            "cells": [
+              {
+                "text": "2026-03",
+                "span": [
+                  492,
+                  499
+                ],
+                "sourceId": "source-9"
+              },
+              {
+                "text": "1380",
+                "span": [
+                  502,
+                  506
+                ],
+                "sourceId": "source-9"
+              },
+              {
+                "text": "483",
+                "span": [
+                  509,
+                  512
+                ],
+                "sourceId": "source-9"
+              },
+              {
+                "text": "61%",
+                "span": [
+                  515,
+                  518
+                ],
+                "sourceId": "source-9"
+              }
+            ]
+          },
+          {
+            "sourceId": "source-10",
+            "cells": [
+              {
+                "text": "2026-04",
+                "span": [
+                  523,
+                  530
+                ],
+                "sourceId": "source-10"
+              },
+              {
+                "text": "1210",
+                "span": [
+                  533,
+                  537
+                ],
+                "sourceId": "source-10"
+              },
+              {
+                "text": "510",
+                "span": [
+                  540,
+                  543
+                ],
+                "sourceId": "source-10"
+              },
+              {
+                "text": "64%",
+                "span": [
+                  546,
+                  549
+                ],
+                "sourceId": "source-10"
+              }
+            ]
+          },
+          {
+            "sourceId": "source-11",
+            "cells": [
+              {
+                "text": "2026-05",
+                "span": [
+                  554,
+                  561
+                ],
+                "sourceId": "source-11"
+              },
+              {
+                "text": "1165",
+                "span": [
+                  564,
+                  568
+                ],
+                "sourceId": "source-11"
+              },
+              {
+                "text": "542",
+                "span": [
+                  571,
+                  574
+                ],
+                "sourceId": "source-11"
+              },
+              {
+                "text": "68%",
+                "span": [
+                  577,
+                  580
+                ],
+                "sourceId": "source-11"
+              }
+            ]
+          },
+          {
+            "sourceId": "source-12",
+            "cells": [
+              {
+                "text": "2026-06",
+                "span": [
+                  585,
+                  592
+                ],
+                "sourceId": "source-12"
+              },
+              {
+                "text": "1080",
+                "span": [
+                  595,
+                  599
+                ],
+                "sourceId": "source-12"
+              },
+              {
+                "text": "575",
+                "span": [
+                  602,
+                  605
+                ],
+                "sourceId": "source-12"
+              },
+              {
+                "text": "72%",
+                "span": [
+                  608,
+                  611
+                ],
+                "sourceId": "source-12"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "data-table-2",
+        "heading": "Material stock variances",
+        "header": [
+          {
+            "text": "Area",
+            "span": [
+              790,
+              794
+            ],
+            "sourceId": "source-15"
+          },
+          {
+            "text": "Stock variance (units)",
+            "span": [
+              797,
+              819
+            ],
+            "sourceId": "source-15"
+          },
+          {
+            "text": "Recorded stock (units)",
+            "span": [
+              822,
+              844
+            ],
+            "sourceId": "source-15"
+          }
+        ],
+        "delimiterSourceId": "source-16",
+        "rows": [
+          {
+            "sourceId": "source-17",
+            "cells": [
+              {
+                "text": "Wood shop",
+                "span": [
+                  871,
+                  880
+                ],
+                "sourceId": "source-17"
+              },
+              {
+                "text": "-14",
+                "span": [
+                  883,
+                  886
+                ],
+                "sourceId": "source-17"
+              },
+              {
+                "text": "126",
+                "span": [
+                  889,
+                  892
+                ],
+                "sourceId": "source-17"
+              }
+            ]
+          },
+          {
+            "sourceId": "source-18",
+            "cells": [
+              {
+                "text": "Textile room",
+                "span": [
+                  897,
+                  909
+                ],
+                "sourceId": "source-18"
+              },
+              {
+                "text": "8",
+                "span": [
+                  912,
+                  913
+                ],
+                "sourceId": "source-18"
+              },
+              {
+                "text": "82",
+                "span": [
+                  916,
+                  918
+                ],
+                "sourceId": "source-18"
+              }
+            ]
+          },
+          {
+            "sourceId": "source-19",
+            "cells": [
+              {
+                "text": "Ceramics store",
+                "span": [
+                  923,
+                  937
+                ],
+                "sourceId": "source-19"
+              },
+              {
+                "text": "\u2014",
+                "span": [
+                  940,
+                  941
+                ],
+                "sourceId": "source-19"
+              },
+              {
+                "text": "95",
+                "span": [
+                  944,
+                  946
+                ],
+                "sourceId": "source-19"
+              }
+            ]
+          },
+          {
+            "sourceId": "source-20",
+            "cells": [
+              {
+                "text": "Print room",
+                "span": [
+                  951,
+                  961
+                ],
+                "sourceId": "source-20"
+              },
+              {
+                "text": "-5",
+                "span": [
+                  964,
+                  966
+                ],
+                "sourceId": "source-20"
+              },
+              {
+                "text": "57",
+                "span": [
+                  969,
+                  971
+                ],
+                "sourceId": "source-20"
+              }
+            ]
+          },
+          {
+            "sourceId": "source-21",
+            "cells": [
+              {
+                "text": "Repair bench",
+                "span": [
+                  976,
+                  988
+                ],
+                "sourceId": "source-21"
+              },
+              {
+                "text": "0",
+                "span": [
+                  991,
+                  992
+                ],
+                "sourceId": "source-21"
+              },
+              {
+                "text": "41",
+                "span": [
+                  995,
+                  997
+                ],
+                "sourceId": "source-21"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "figures": [
+      {
+        "id": "data-table-1-metric-1",
+        "mode": "ordered-time-series",
+        "evidence": {
+          "metric": "Electricity (kWh)",
+          "metricSpan": [
+            344,
+            361
+          ],
+          "knownCount": 6,
+          "missingCount": 0,
+          "range": {
+            "min": {
+              "label": "2026-06",
+              "value": "1080",
+              "sourceSpan": [
+                595,
+                599
+              ]
+            },
+            "max": {
+              "label": "2026-01",
+              "value": "1560",
+              "sourceSpan": [
+                440,
+                444
+              ]
+            }
+          },
+          "derivedChange": {
+            "first": "2026-01",
+            "last": "2026-06",
+            "delta": -480,
+            "unit": "kWh",
+            "operandSpans": [
+              [
+                440,
+                444
+              ],
+              [
+                595,
+                599
+              ]
+            ]
+          }
+        },
+        "objectiveMatches": [
+          "electricity"
+        ]
+      },
+      {
+        "id": "data-table-2-metric-1",
+        "mode": "category-comparison",
+        "evidence": {
+          "metric": "Stock variance (units)",
+          "metricSpan": [
+            797,
+            819
+          ],
+          "knownCount": 4,
+          "missingCount": 1,
+          "range": {
+            "min": {
+              "label": "Wood shop",
+              "value": "-14",
+              "sourceSpan": [
+                883,
+                886
+              ]
+            },
+            "max": {
+              "label": "Textile room",
+              "value": "8",
+              "sourceSpan": [
+                912,
+                913
+              ]
+            }
+          },
+          "derivedChange": null
+        },
+        "objectiveMatches": [
+          "stock",
+          "variance"
+        ]
+      }
+    ],
+    "availableMetricCount": 5,
+    "unrenderedMetricIds": [
+      "data-table-2-metric-2",
+      "data-table-1-metric-2",
+      "data-table-1-metric-3"
+    ],
+    "sourceBindingIssues": [],
+    "actualRenderedObservations": [
+      {
+        "id": "data-table-1-column-1-row-0",
+        "sourceSpan": [
+          440,
+          444
+        ],
+        "labelSpan": [
+          430,
+          437
+        ],
+        "expectedOriginal": "1560",
+        "actualRenderedValue": "1560",
+        "actualRenderedLabel": "2026-01",
+        "actualGeometryRecoveredValue": 1560,
+        "absoluteGeometryError": 0,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-1-column-1-row-1",
+        "sourceSpan": [
+          471,
+          475
+        ],
+        "labelSpan": [
+          461,
+          468
+        ],
+        "expectedOriginal": "1490",
+        "actualRenderedValue": "1490",
+        "actualRenderedLabel": "2026-02",
+        "actualGeometryRecoveredValue": 1490,
+        "absoluteGeometryError": 0,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-1-column-1-row-2",
+        "sourceSpan": [
+          502,
+          506
+        ],
+        "labelSpan": [
+          492,
+          499
+        ],
+        "expectedOriginal": "1380",
+        "actualRenderedValue": "1380",
+        "actualRenderedLabel": "2026-03",
+        "actualGeometryRecoveredValue": 1380,
+        "absoluteGeometryError": 0,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-1-column-1-row-3",
+        "sourceSpan": [
+          533,
+          537
+        ],
+        "labelSpan": [
+          523,
+          530
+        ],
+        "expectedOriginal": "1210",
+        "actualRenderedValue": "1210",
+        "actualRenderedLabel": "2026-04",
+        "actualGeometryRecoveredValue": 1210,
+        "absoluteGeometryError": 0,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-1-column-1-row-4",
+        "sourceSpan": [
+          564,
+          568
+        ],
+        "labelSpan": [
+          554,
+          561
+        ],
+        "expectedOriginal": "1165",
+        "actualRenderedValue": "1165",
+        "actualRenderedLabel": "2026-05",
+        "actualGeometryRecoveredValue": 1165,
+        "absoluteGeometryError": 0,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-1-column-1-row-5",
+        "sourceSpan": [
+          595,
+          599
+        ],
+        "labelSpan": [
+          585,
+          592
+        ],
+        "expectedOriginal": "1080",
+        "actualRenderedValue": "1080",
+        "actualRenderedLabel": "2026-06",
+        "actualGeometryRecoveredValue": 1080,
+        "absoluteGeometryError": 0,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-2-column-1-row-0",
+        "sourceSpan": [
+          883,
+          886
+        ],
+        "labelSpan": [
+          871,
+          880
+        ],
+        "expectedOriginal": "-14",
+        "actualRenderedValue": "-14",
+        "actualRenderedLabel": "Wood shop",
+        "actualGeometryRecoveredValue": -13.999999999999995,
+        "absoluteGeometryError": 5.329070518200751e-15,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-2-column-1-row-1",
+        "sourceSpan": [
+          912,
+          913
+        ],
+        "labelSpan": [
+          897,
+          909
+        ],
+        "expectedOriginal": "8",
+        "actualRenderedValue": "8",
+        "actualRenderedLabel": "Textile room",
+        "actualGeometryRecoveredValue": 8.000000000000004,
+        "absoluteGeometryError": 3.552713678800501e-15,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-2-column-1-row-2",
+        "sourceSpan": [
+          940,
+          941
+        ],
+        "labelSpan": [
+          923,
+          937
+        ],
+        "expectedOriginal": "\u2014",
+        "actualRenderedValue": "\u2014",
+        "actualRenderedLabel": "Ceramics store",
+        "actualGeometryRecoveredValue": null,
+        "absoluteGeometryError": null,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-2-column-1-row-3",
+        "sourceSpan": [
+          964,
+          966
+        ],
+        "labelSpan": [
+          951,
+          961
+        ],
+        "expectedOriginal": "-5",
+        "actualRenderedValue": "-5",
+        "actualRenderedLabel": "Print room",
+        "actualGeometryRecoveredValue": -4.9999999999999964,
+        "absoluteGeometryError": 3.552713678800501e-15,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-2-column-1-row-4",
+        "sourceSpan": [
+          991,
+          992
+        ],
+        "labelSpan": [
+          976,
+          988
+        ],
+        "expectedOriginal": "0",
+        "actualRenderedValue": "0",
+        "actualRenderedLabel": "Repair bench",
+        "actualGeometryRecoveredValue": 0.05273972602739725,
+        "absoluteGeometryError": 0.05273972602739725,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      }
+    ],
+    "issues": [],
+    "sourceWorldTruthEstablished": false,
+    "professionalQualityEstablished": false
+  },
+  "actualPageSvgSha256": {
+    "page-01.svg": "0c796db997e0d61f476a491f1d207311679ea2053193314bbaf7f07b26d9de61",
+    "page-02.svg": "d7e7538e227f43755d713508913730efd3a44cce694facba3a53e1ad964415b3",
+    "page-03.svg": "209359eed5a3b3a822c175a9bc18f89240fd4b5892bef84a275f23403ac3577c",
+    "page-04.svg": "0e18bf938061d04e07743c60e45172c2efeed3978f29d184b12db4e66e6ccfd0"
+  },
+  "actualUnresolvedIssues": [],
+  "professionalQualityEstablished": false,
+  "actualVectorPdfSha256": "31fcc57789529f46244677f88b87a7e0edd8fa34410c88ec6c2a0a8924e392f4",
+  "actualVectorPdfTextExtractionConfirmed": [
+    "change -480 kWh",
+    "Stock variance (units)",
+    "Ceramics store \u2014",
+    "1 unreported observation(s); not treated as zero."
+  ]
+}

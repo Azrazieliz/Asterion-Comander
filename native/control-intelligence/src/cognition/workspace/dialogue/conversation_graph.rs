@@ -242,6 +242,10 @@ fn root_set(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();fn walk(v:&V
 fn pin(v:&Value)->Result<String,String>{let mut v=v.clone();if let Some(m)=v.as_object_mut(){m.remove("digest");}digest("control.source-conversation-intent",&v)}
 fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(pin(&v)?);Ok(v)}
 fn entries(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|v|v["schema"]==SCHEMA&&v["digest"].as_str()==pin(v).ok().as_deref()).take(24).cloned().collect()}
+/// Actual conversation insertion order, not event chronology or source-id sort.
+/// A source may have multiple independently retained clauses; keep its single
+/// conversational position, never derive temporal order from a hash.
+pub(super) fn retained_source_order(s:&Interaction)->Vec<String>{let mut seen=BTreeSet::new();entries(s).into_iter().filter_map(|r|r["originalSource"].as_str().map(str::to_owned)).filter(|source|seen.insert(source.clone())).collect()}
 pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
  let pending=s.discourse["pendingConversationIntent"].clone();if pending["digest"].as_str()!=pin(&pending).ok().as_deref(){return Ok(false);}let Some(source)=pending["source"].as_str().filter(|v|registered_utterance(v))else{return Ok(false);};let Some(rows)=pending["alternatives"].as_array()else{return Ok(false);};
  let raw=normalized(&s.text);if !raw.starts_with("option ")&&entries(s).first().is_none_or(|r|r["originalSource"]!=source){return Ok(false);}let n=raw.strip_prefix("option ").unwrap_or(&raw).parse::<usize>().ok().and_then(|n|n.checked_sub(1));let Some(row)=n.and_then(|n|rows.get(n))else{return Ok(false);};
