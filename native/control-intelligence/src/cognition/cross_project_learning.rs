@@ -29,10 +29,6 @@ fn fits(v:&Value,s:&Value)->bool{
 }
 fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
 fn escape(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
-fn fields(shape:&Value,path:&str,out:&mut Vec<(String,Value)>){
- if shape["kind"]=="record"{if let Some(m)=shape["fields"].as_object(){for(k,v)in m{if v["optional"]!=true{fields(v,&format!("{path}/{}",escape(k)),out);}}}}
- else{out.push((path.to_owned(),shape.clone()));}
-}
 fn insert(v:&mut Value,path:&str,value:Value)->R<()>{
  let mut cur=v;let mut parts=path.strip_prefix('/').ok_or("E_TYPE: destination external skill input port")?.split('/').peekable();
  while let Some(p)=parts.next(){let k=p.replace("~1","/").replace("~0","~");
@@ -42,7 +38,18 @@ fn insert(v:&mut Value,path:&str,value:Value)->R<()>{
  }Err("E_TYPE: empty destination input path".into())
 }
 fn flat_input(row:&Value,shape:&Value)->R<Option<(Value,BTreeSet<String>)>>{
- let Some(m)=row.as_object()else{return Ok(None);};let mut expected=Vec::new();fields(shape,"",&mut expected);
+ let Some(m)=row.as_object()else{return Ok(None);};let mut expected=Vec::new();
+ fn internal(s:&Value)->bool{s["kind"]=="supplied-by-upstream"||s["fields"].as_object().is_some_and(|f|f.values().any(internal))}
+ fn select(shape:&Value,path:&str,depth:usize,row:&serde_json::Map<String,Value>,out:&mut Vec<(String,Value)>)->bool{
+  if shape["kind"]=="supplied-by-upstream"||shape["optional"]==true{return true;}
+  if let Some(fields)=shape["fields"].as_object(){
+   if depth>=2&&!internal(shape){let leaf=path.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~");
+    let matches=row.iter().filter(|(k,v)|canon(k)==canon(&leaf)&&fits(v,shape)).count();
+    if matches>1{return false;}if matches==1{out.push((path.to_owned(),shape.clone()));return true;}}
+   return fields.iter().all(|(k,v)|select(v,&format!("{path}/{}",escape(k)),depth+1,row,out));
+  }out.push((path.to_owned(),shape.clone()));true
+ }
+ if !select(shape,"",0,m,&mut expected){return Ok(None);}
  let mut value=json!({});let mut chosen=BTreeSet::new();
  for(path,ty)in expected{
   let leaf=path.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~");
@@ -50,6 +57,17 @@ fn flat_input(row:&Value,shape:&Value)->R<Option<(Value,BTreeSet<String>)>>{
   if matches.len()!=1||!chosen.insert(matches[0].0.clone()){return Ok(None);}
   insert(&mut value,&path,matches[0].1.clone())?;
  }
+ // Stage wrappers with no remaining external input are represented
+ // as empty records; they do not require a fictitious source column.
+ fn empty_wrappers(value:&mut Value,shape:&Value){
+  if let Some(fields)=shape["fields"].as_object(){if let Some(m)=value.as_object_mut(){
+   for(k,s)in fields{if s["optional"]==true||s["kind"]=="supplied-by-upstream"{continue;}
+    if !m.contains_key(k)&&s["kind"]=="record"{m.insert(k.clone(),json!({}));}
+    if let Some(v)=m.get_mut(k){empty_wrappers(v,s);}
+   }
+  }}
+ }
+ empty_wrappers(&mut value,shape);
  Ok(fits(&value,shape).then_some((value,chosen)))
 }
 fn row_case(row:&Value,input_shape:&Value,target:&str,target_shape:&Value,assessment:bool)->R<Option<(Value,Value)>>{

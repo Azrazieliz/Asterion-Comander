@@ -49,13 +49,20 @@ fn source_relevant(goal:&Value)->bool{
  goal["body"]["selectedGoal"].is_object()&&goal["body"]["selectedGoal"]["selectionWitness"]["literalOutputRoleEstablished"]==true&&
  goal["body"]["selectedGoal"]["selectionWitness"]["matchedOutputTerms"].as_array().is_some_and(|a|!a.is_empty())
 }
-fn original_permitted_pure_plan(goal:&Value)->bool{
+fn exact_pure_candidate(goal:&Value)->bool{
  let b=&goal["body"];
- b["status"]=="review-source-derived-workflow"&&source_relevant(goal)&&b["sourceObligationContract"].is_object()&&
+ b["status"]=="review-source-derived-workflow"&&b["selectedGoal"].is_object()&&b["sourceObligationContract"].is_object()&&
  !b["independentOriginalObjectiveCoverageReview"]["candidateUnrepresentedModifierSignals"].as_array().into_iter().flatten()
   .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true)&&
  b["sharedObjectiveAnalysis"]["constraintClauses"].as_array().is_none_or(Vec::is_empty)
 }
+pub(super) fn original_permitted_pure_plan(goal:&Value)->bool{source_relevant(goal)&&exact_pure_candidate(goal)}
+pub(super) fn semantic_pure_candidate(goal:&Value)->bool{
+ let witness=&goal["body"]["selectedGoal"]["selectionWitness"];
+ exact_pure_candidate(goal)&&witness["sharedLanguageCapabilityWitness"].as_array().is_some_and(|v|!v.is_empty())&&
+ witness["matchedIntentTerms"].as_array().is_some_and(|v|!v.is_empty())
+}
+fn confirmation(text:&str)->bool{matches!(text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase().as_str(),"confirm objective"|"confirm the computation"|"run the proposed computation")}
 fn project_binding(s:&Interaction,goal:&Value)->Value{
  let used=goal["body"]["nodes"].as_array().into_iter().flatten().filter_map(|n|n["capabilityDigest"].as_str()).collect::<BTreeSet<_>>();
  let pins=s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten()
@@ -63,7 +70,7 @@ fn project_binding(s:&Interaction,goal:&Value)->Value{
  let deps=pins.iter().flat_map(|p|p["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();
  json!({"selectedProjectCapsulePins":pins,"sourceDependencies":deps,"historicalValuesReused":false,"externalEffectsAuthorized":false})
 }
-fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,grant:&Value,c:&AtomicBool)->R<bool>{
+fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,confirmed:Option<&Value>,grant:&Value,c:&AtomicBool)->R<bool>{
  let (observations,scopes)=actual_original_observations(s)?;let documents=s.evidence.explanatory_documents()?;
  let skills=project_competence_dialogue::skills(s);
  let has_sources=scopes.as_array().is_some_and(|a|!a.is_empty())||documents.as_array().is_some_and(|a|!a.is_empty());
@@ -76,6 +83,14 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
  let strategy_checks=goal_learning_profile::strategy_priors(s,&observations,&skills);
  let mut q=json!({"objective":objective,"skills":skills,"catalog":s.integration_catalog,"sourceObservations":observations,"sourceScopes":scopes,
     "originalExplanatoryDocuments":documents,"grant":grant,"externalEffectsAuthorized":false,"priorStrategyPlanningChecks":strategy_checks});
+ // In a mixed source objective, exact user-declared literals and selected
+ // current document/connector fields can both feed the same closed graph.
+ // Parse the immutable original objective on continuation, not the words
+ // of a later resume command. No historical default is retained.
+ let (values,literal_witnesses)=project_competence_dialogue::named_literals(objective,&skills)?;
+ if values.as_object().is_some_and(|m|!m.is_empty())&&!objective.rsplit_once(" with ").is_some_and(|(_,v)|v.trim_start().starts_with('{')){
+    q["publicInputs"]=values;q["publicInputsDeclared"]=json!(true);
+ }
  let discovery=match analysis{
   Some(a)=>goal_workflow_adapter::discover_from_understood_objective(&q,a,&profiles,c)?,
   None=>goal_workflow_adapter::discover_with_source_profiles(&q,c,false,&profiles)?
@@ -83,23 +98,42 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
  let goal=&discovery["draft"];if !goal["body"].is_object(){return Ok(false);}
  let strong=source_relevant(goal);
  let directive=analysis.is_some_and(original_directive)||root!=s.source;
- if !directive&&!strong{return Ok(false);}
+ let semantic=semantic_pure_candidate(goal);
+ if !directive&&!strong&&!semantic{return Ok(false);}
+ let source_review_pins=observations.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]}))
+ .chain(documents.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]}))).collect::<Vec<_>>();
+ let reviewed=confirmed.is_some_and(|p|p["exactPureSourceCandidateDigest"]==goal["digest"]&&p["selectedOriginalSourcePins"]==json!(source_review_pins)&&p["exactPureProjectCapsulePins"]==project_binding(s,goal)["selectedProjectCapsulePins"]);
+ // A paraphrased semantic goal is reviewable without inventing a literal
+ // synonym. The same sealed pure candidate and its current sources must
+ // be reconstructed after an explicit confirmation; changed evidence
+ // simply earns a new focused review.
+ if semantic&&!strong&&!reviewed{
+   let binding=project_binding(s,goal);let mut roots=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+   roots.extend(binding["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+   let body=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"exactPureSourceCandidateDigest":goal["digest"],"exactPureProjectCapsulePins":binding["selectedProjectCapsulePins"],"selectedOriginalSourcePins":source_review_pins,"sourceDependencies":roots,"originalObjectiveAnalysis":analysis,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+   if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[KEY]=json!({"body":body,"digest":sha(&body.to_string())});
+   let role=goal["body"]["selectedGoal"]["outputPath"].as_str().unwrap_or("original result").rsplit('/').next().unwrap_or("original result").replace('~',"");
+   s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-meaning-review/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
+   s.answers=json!({"status":"source-grounded-original-computation-confirmation-required","actualNativeGoalPlan":discovery,"projectCompetenceBinding":binding,"exactSourceCandidateDigest":goal["digest"],"currentSourceScopeValidated":true,"externalEffectsAuthorized":false});
+   s.responses.push(json!({"text":format!("I can compute the {role} result using the selected original evidence and retained native computation. Is that the result you mean? Say ‘confirm the computation’ to run only this closed local computation.")}));
+   s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);
+ }
  // Existing original-source authority is sufficient for a completely bound
  // local pure computation, not a signature, external read, mutation or new
  // interpretation of an unresolved constraint.
- if strong&&original_permitted_pure_plan(goal){
+ if (strong&&original_permitted_pure_plan(goal)||semantic&&reviewed&&exact_pure_candidate(goal))&&confirmed.is_none_or(|_|reviewed){
   let compiled=goal_workflow_adapter::compile_reviewed_goal(&q,goal,c)?;
   let def=&compiled["definition"];
   if def["body"]["nodes"].as_array().is_some_and(|ns|!ns.is_empty()&&ns.iter().all(|n|n["kind"]=="native")){
    let request=format!("source-goal-{}",&sha(&json!([root,s.source,def["digest"]]).to_string())[..32]);
    let start=hybrid_workflow::start(&json!({"definition":def,"requestId":request,"grant":grant}),c)?;
-   let binding=project_binding(s,goal);let selected=&goal["body"]["selectedGoal"];
+   let mut binding=project_binding(s,goal);binding["originalFreshInputWitnesses"]=literal_witnesses.clone();let selected=&goal["body"]["selectedGoal"];
    let mut operands=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
    operands.insert(root.to_owned());
    s.meaning=json!({"act":"source-grounded-native-goal","composition":"ordinary-original-source-pure-goal/1","utteranceSource":s.source,"operandSources":operands});
    let profile=goal_learning_profile::candidate(s,goal,objective,root,&observations)?;
    s.answers=json!({"status":"source-grounded-native-goal-running","selectedGoal":selected,"projectCompetenceBinding":binding,"actualGoalDraftDigest":goal["digest"],
-     "actualOriginalObjective":objective,"valueFreeGoalProfileCandidate":profile,"sourcePrinciplePlanningChecks":principle_checks,"retainedPrincipleCredibility":principle_credibility,"sourceStrategyPlanningChecks":strategy_checks,"externalEffectsAuthorized":false});
+     "actualOriginalObjective":objective,"actualExactSemanticIntentConfirmation":reviewed,"originalFreshInputWitnesses":literal_witnesses,"valueFreeGoalProfileCandidate":profile,"sourcePrinciplePlanningChecks":principle_checks,"retainedPrincipleCredibility":principle_credibility,"sourceStrategyPlanningChecks":strategy_checks,"externalEffectsAuthorized":false});
    clear(s);s.pending=Some(start["checkpoint"].clone());s.phase="project-competence-workflow".into();s.blocker=Value::Null;return Ok(true);
   }
  }
@@ -134,13 +168,16 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
  s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  Ok(true)
 }
+pub(super) fn review_current_ununderstood(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
+ let objective=s.text.clone();let root=s.source.clone();plan(s,&objective,&root,None,None,grant,c)
+}
 pub(super) fn consider(s:&mut Interaction,analysis:&Value,grant:&Value,c:&AtomicBool)->R<bool>{
  if !analysis["sourceObligationContract"].is_object(){return Ok(false);}
  let objective=s.text.clone();let root=s.source.clone();
- plan(s,&objective,&root,Some(analysis),grant,c)
+ plan(s,&objective,&root,Some(analysis),None,grant,c)
 }
 pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
- if !cue(&s.text)||!s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}
+ if !(cue(&s.text)||confirmation(&s.text))||!s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}
  let prior=s.discourse[KEY].clone();let b=&prior["body"];if b.is_null(){return Ok(false);}
  if prior["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["originalObjectiveSha256"].as_str()!=Some(sha(b["originalObjective"].as_str().unwrap_or("")).as_str())||
    b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: retained original source objective changed".into());}
@@ -148,5 +185,8 @@ pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  let root=b["originalSource"].as_str().ok_or("E_INTEGRITY: retained original objective source")?.to_owned();
  // Previous goal source pins are context only. A changed or missing original
  // evidence source cannot restore old input values; goal discovery recomputes.
- plan(s,&objective,&root,None,grant,c)
+ let confirm=confirmation(&s.text);
+ if confirm&&b["exactPureSourceCandidateDigest"].is_null(){return Ok(false);}
+ let original_analysis=b.get("originalObjectiveAnalysis").filter(|r|r.is_object());
+ plan(s,&objective,&root,original_analysis,if confirm{Some(b)}else{None},grant,c)
 }

@@ -134,7 +134,17 @@ fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
         }else{collect_tables(&doc,"",&mut tables,0,c)?;}
         for(path,rows) in tables{
             let table_key=sha(&json!([id,source_sha,scope,path]).to_string());
-            let mut ports=capability.inputs.iter().map(|p|(p.path.as_str(),&p.shape,false)).collect::<Vec<_>>();
+            // The independently selected original assessment may expose
+            // complete named record fields instead of flattened children.
+            // Use exact same-name typed whole records only, ensuring the
+            // evaluation input cannot join values from unrelated columns.
+            let mut records=Vec::<&goal_workflow_discovery::Port>::new();
+            for record in &capability.input_records{
+                if records.iter().any(|r|record.path.strip_prefix(r.path.as_str()).is_some_and(|p|p.starts_with('/'))){continue;}
+                let exact=fields(&rows,&record.shape).into_iter().filter(|f|canon(f)==canon(&path_leaf(&record.path))).count();
+                if exact==1{records.push(record);}
+            }
+            let mut ports=records.iter().copied().chain(capability.inputs.iter().filter(|p|!records.iter().any(|r|p.path.strip_prefix(r.path.as_str()).is_some_and(|tail|tail.starts_with('/'))))).map(|p|(p.path.as_str(),&p.shape,false)).collect::<Vec<_>>();
             ports.push((target.as_str(),&target_port.shape,true));
             let mut beam=vec![(0usize,BTreeSet::<String>::new(),Vec::<Value>::new())];
             for(port,shape,output) in ports{
@@ -144,6 +154,7 @@ fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
                     for f in fields(&rows,shape){
                         if used.contains(&f){continue;}
                         let rank=if canon(&f)==leaf{100}else{0};
+                        if !output&&rank==0&&records.iter().any(|r|r.path.as_str()==port){continue;}
                         let mut seen=used.clone();seen.insert(f.clone());
                         let mut b=bindings.clone();b.push(json!({"port":port,"field":f,"expectedOutput":output,"shape":shape}));
                         next.push((score+rank,seen,b));

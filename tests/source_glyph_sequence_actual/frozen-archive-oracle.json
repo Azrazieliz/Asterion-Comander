@@ -1,0 +1,646 @@
+{
+  "schema": "asterion.control.frozen-distinct-crop-recognition-oracle/1",
+  "originalExistingSource": "docs/control-native-intelligence/evidence/20261226-actual-rendered-visuals/Harbor-Archive-Audience-Briefing.pdf",
+  "originalPdfSha256": "52164445006ddbab0574eda7c02317ab7710dfb6402f8d85bcd854cef03271d1",
+  "actualSourcePageRasters": [
+    {
+      "page": 2,
+      "actualOriginalPageRgbSha256": "9f6ac3f5578d90f4805722a64b7867c6cb235d5c593ca5cac5db69d3913d0b1c",
+      "actualRenderedDimensions": [
+        740,
+        476
+      ]
+    },
+    {
+      "page": 4,
+      "actualOriginalPageRgbSha256": "558f684ca3df1416e0bc9bd05901f4e60aa27a36311cb2732c5fb407dee3363a",
+      "actualRenderedDimensions": [
+        740,
+        476
+      ]
+    },
+    {
+      "page": 5,
+      "actualOriginalPageRgbSha256": "41a1f4ac26c69c1bd8bba70ef6e68ab20a35257156644ecb1b538e07a2f811e1",
+      "actualRenderedDimensions": [
+        740,
+        476
+      ]
+    },
+    {
+      "page": 6,
+      "actualOriginalPageRgbSha256": "9bcad890f0bd1a1b17cbbe5770b43d8d8a510acd1ba81149895921c9d979a146",
+      "actualRenderedDimensions": [
+        740,
+        476
+      ]
+    }
+  ],
+  "actualSourceTextLines": [
+    {
+      "id": "line-1",
+      "actualSourcePage": 2,
+      "actualSourcePixelCrop": [
+        39,
+        16,
+        172,
+        30
+      ],
+      "actualOriginalSourcePixelCropSha256": "04cc55cc4429e728db1b9940ec51acc19b5ad3a1f3bb6b6e80fd9e36468a4626",
+      "exactOriginalPdfTextLayerOracle": "Harbor Archive | Preservation Pilot",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "4b47409e589234f8e2bb123348d48b55ce8afb5b4cb17c988222a3fcc0ec64a4"
+    },
+    {
+      "id": "line-2",
+      "actualSourcePage": 2,
+      "actualSourcePixelCrop": [
+        39,
+        46,
+        219,
+        62
+      ],
+      "actualOriginalSourcePixelCropSha256": "d0589f9ba766bd7a9ca9a92524dba78841e3f1ccfd616dcfeb7702ddd9a31067",
+      "exactOriginalPdfTextLayerOracle": "CONTRAST / AUDIENCE BRIEFING",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "4f35cfdb7d2654f014d2e56c96b5629215bfc5951ebbf4a0a390400dfa18e0f5"
+    },
+    {
+      "id": "line-3",
+      "actualSourcePage": 2,
+      "actualSourcePixelCrop": [
+        39,
+        55,
+        340,
+        94
+      ],
+      "actualOriginalSourcePixelCropSha256": "a0e63232033e020a3f64ddc3536cc9a34da72c7c5e0197413fab57602a7abfad",
+      "exactOriginalPdfTextLayerOracle": "Options and trade-o\ufb00s",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "23ba2549961197df8b49989c07a3cf48d76bf1423c2294d3819b4683e9a5f423"
+    },
+    {
+      "id": "line-4",
+      "actualSourcePage": 2,
+      "actualSourcePixelCrop": [
+        51,
+        166,
+        343,
+        195
+      ],
+      "actualOriginalSourcePixelCropSha256": "6b275f4a6d52fcc04467e41de9198499910c7e69b1071e144540b499ef19d984",
+      "exactOriginalPdfTextLayerOracle": "Use the existing \ufb02atbed scanner",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "24d487d9c015b3b0b6a2c09e37bd5c540d85036f8449ba6563d85f7755464c40"
+    },
+    {
+      "id": "line-5",
+      "actualSourcePage": 2,
+      "actualSourcePixelCrop": [
+        51,
+        191,
+        309,
+        220
+      ],
+      "actualOriginalSourcePixelCropSha256": "d5521ca5874018c55e4e2c3b50fd1297057cfca6a4a5ca068c1e6c7208357bfd",
+      "exactOriginalPdfTextLayerOracle": "for stable sheets because its",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "12838de478658c60bf22e8cbeca097046a9ebde07333d94ca76b17571af0d38a"
+    },
+    {
+      "id": "line-6",
+      "actualSourcePage": 2,
+      "actualSourcePixelCrop": [
+        51,
+        216,
+        340,
+        245
+      ],
+      "actualOriginalSourcePixelCropSha256": "a703e7d5e663ae7ab06dbab34b42f362f37b4ef23916c08133908c5bea9b358d",
+      "exactOriginalPdfTextLayerOracle": "work\ufb02ow is familiar and already",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "8532344647d6c98768ec22808e9bb683e6b5ea81f921c4a8a933d61387a8ed74"
+    },
+    {
+      "id": "line-7",
+      "actualSourcePage": 2,
+      "actualSourcePixelCrop": [
+        51,
+        241,
+        122,
+        270
+      ],
+      "actualOriginalSourcePixelCropSha256": "79524b93dd8daad2d0c5562afd70baab34aa3a8a4c5342cee749ae60588e3867",
+      "exactOriginalPdfTextLayerOracle": "sta\ufb00ed.",
+      "sourceOrientationTransfer": "original-crop-rotated-counterclockwise",
+      "actualDerivedInkSha256": "bc6f6845054051052a3d9b4feae331a9f01ca1e8f6d778ca2b357059286a9af9"
+    },
+    {
+      "id": "line-8",
+      "actualSourcePage": 2,
+      "actualSourcePixelCrop": [
+        386,
+        166,
+        660,
+        195
+      ],
+      "actualOriginalSourcePixelCropSha256": "235d8b12ed3941142d0a036f477788710121213740e234296b93052cc71c95af",
+      "exactOriginalPdfTextLayerOracle": "Alternatively, use an overhead",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "066aaf3d2288aff304aec74e63d21f96ebd19578754be4b96d9e3078e377d1cd"
+    },
+    {
+      "id": "line-9",
+      "actualSourcePage": 2,
+      "actualSourcePixelCrop": [
+        386,
+        191,
+        670,
+        220
+      ],
+      "actualOriginalSourcePixelCropSha256": "3a6d007afcd62cd18fb627e1bab6575c9b84d0d891c4e6d5390195ff3e957334",
+      "exactOriginalPdfTextLayerOracle": "camera for fragile foldouts that",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "e33dd20f2bd4c28631afb130ccef033c9c5bf7a5945e1545958af2dd1567f583"
+    },
+    {
+      "id": "line-10",
+      "actualSourcePage": 2,
+      "actualSourcePixelCrop": [
+        386,
+        216,
+        680,
+        245
+      ],
+      "actualOriginalSourcePixelCropSha256": "b316e5b187abc36db653471bb8741cf22b0f8506a788eba76a2d70f36bd9f248",
+      "exactOriginalPdfTextLayerOracle": "cannot lie \ufb02at without additional",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "0d0ee5b9ea8ce92ca451bdb195eb1d4b7a1f2541e931b2a15fe4e9d50be7b4e4"
+    },
+    {
+      "id": "line-11",
+      "actualSourcePage": 2,
+      "actualSourcePixelCrop": [
+        386,
+        241,
+        474,
+        270
+      ],
+      "actualOriginalSourcePixelCropSha256": "86b17974a1ce1373e612f0490f7df3cfd82cd271a41b968e45abf849574dbb8e",
+      "exactOriginalPdfTextLayerOracle": "handling.",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "ffb4044d2bf1e622de674f57bd798dd6489b41a0462cbb8a8b1b015183eea164"
+    },
+    {
+      "id": "line-12",
+      "actualSourcePage": 4,
+      "actualSourcePixelCrop": [
+        39,
+        16,
+        172,
+        30
+      ],
+      "actualOriginalSourcePixelCropSha256": "04cc55cc4429e728db1b9940ec51acc19b5ad3a1f3bb6b6e80fd9e36468a4626",
+      "exactOriginalPdfTextLayerOracle": "Harbor Archive | Preservation Pilot",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "4b47409e589234f8e2bb123348d48b55ce8afb5b4cb17c988222a3fcc0ec64a4"
+    },
+    {
+      "id": "line-13",
+      "actualSourcePage": 4,
+      "actualSourcePixelCrop": [
+        39,
+        57,
+        206,
+        71
+      ],
+      "actualOriginalSourcePixelCropSha256": "2d6478ecec42fa7a41a69a3247b9dcc0f16f58d208e5ec0d0bdb248401aaffa0",
+      "exactOriginalPdfTextLayerOracle": "SOURCE EVIDENCE / Pilot observations",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "99494ba1b9d0ba5c9e6a3e9883a75ee9ee1a2cef4cfd86c834084ce80297f5ea"
+    },
+    {
+      "id": "line-14",
+      "actualSourcePage": 4,
+      "actualSourcePixelCrop": [
+        39,
+        70,
+        276,
+        100
+      ],
+      "actualOriginalSourcePixelCropSha256": "51e6a7c856e20cbb56857c964712f8404267b8cfa6688f68f602d07c33dfb0ee",
+      "exactOriginalPdfTextLayerOracle": "Handling time (minutes)",
+      "sourceOrientationTransfer": "original-crop-rotated-counterclockwise",
+      "actualDerivedInkSha256": "baed8cbdffa88da3031465014963f8de2ed67c7dfaf4e86164f151bca63f6a91"
+    },
+    {
+      "id": "line-15",
+      "actualSourcePage": 4,
+      "actualSourcePixelCrop": [
+        39,
+        105,
+        310,
+        121
+      ],
+      "actualOriginalSourcePixelCropSha256": "f37b6e75f1a1b78f32d63f7708877c01c174d50f16381321f39fbf1b07cd62bc",
+      "exactOriginalPdfTextLayerOracle": "Comparison by Capture method \u00b7 original reported values",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "f6c55a1b2114c3b514b0efdb6ba6d0ee24ccd038feeab9bfe3cbe1b5e2ede9ef"
+    },
+    {
+      "id": "line-16",
+      "actualSourcePage": 4,
+      "actualSourcePixelCrop": [
+        39,
+        138,
+        114,
+        154
+      ],
+      "actualOriginalSourcePixelCropSha256": "ba871b5770b10094c351b8d00922e49f86c8d50dee96c8f10b6a14b77bbf0430",
+      "exactOriginalPdfTextLayerOracle": "Existing \ufb02atbed",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "727a58162559be4db48ef423586e69a4d92335abbd9e1c992c4b0e839b3716c9"
+    },
+    {
+      "id": "line-17",
+      "actualSourcePage": 4,
+      "actualSourcePixelCrop": [
+        39,
+        175,
+        125,
+        191
+      ],
+      "actualOriginalSourcePixelCropSha256": "63a13301a43ec07174673eb22514912fe3a1e4dee0f106adddfb377ae74e5d49",
+      "exactOriginalPdfTextLayerOracle": "Overhead camera",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "1e86004f1a36c73b852e2f5f770c4ce65c362b7c6959f221e0860c3cdf456a33"
+    },
+    {
+      "id": "line-18",
+      "actualSourcePage": 4,
+      "actualSourcePixelCrop": [
+        39,
+        212,
+        135,
+        228
+      ],
+      "actualOriginalSourcePixelCropSha256": "4d917be41ff4c5b9e9f4047649d82b1ae447d7385e729af1e76582cc6c9cf48c",
+      "exactOriginalPdfTextLayerOracle": "Outsourced capture",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "a66c71c65752e95e685b321bcb096d2c0a20e074159aed8812c42c8a80b4d84c"
+    },
+    {
+      "id": "line-19",
+      "actualSourcePage": 4,
+      "actualSourcePixelCrop": [
+        39,
+        282,
+        338,
+        299
+      ],
+      "actualOriginalSourcePixelCropSha256": "61bf979bd604d47b5febab82f0ff26e64f864990061de03ae43db35505021aef",
+      "exactOriginalPdfTextLayerOracle": "Observed range: Outsourced capture (5) to Existing \ufb02atbed (12).",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "032e41f4ca042c237c5ccc822375cf8aaa6cb276581dbe572991c50553d08419"
+    },
+    {
+      "id": "line-20",
+      "actualSourcePage": 5,
+      "actualSourcePixelCrop": [
+        39,
+        16,
+        172,
+        30
+      ],
+      "actualOriginalSourcePixelCropSha256": "04cc55cc4429e728db1b9940ec51acc19b5ad3a1f3bb6b6e80fd9e36468a4626",
+      "exactOriginalPdfTextLayerOracle": "Harbor Archive | Preservation Pilot",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "4b47409e589234f8e2bb123348d48b55ce8afb5b4cb17c988222a3fcc0ec64a4"
+    },
+    {
+      "id": "line-21",
+      "actualSourcePage": 5,
+      "actualSourcePixelCrop": [
+        39,
+        57,
+        206,
+        71
+      ],
+      "actualOriginalSourcePixelCropSha256": "2d6478ecec42fa7a41a69a3247b9dcc0f16f58d208e5ec0d0bdb248401aaffa0",
+      "exactOriginalPdfTextLayerOracle": "SOURCE EVIDENCE / Pilot observations",
+      "sourceOrientationTransfer": "original-crop-rotated-counterclockwise",
+      "actualDerivedInkSha256": "80c37d2bf16e98a0e591b93090a4d802880d41b2456b38c434b6c0a9589c82a9"
+    },
+    {
+      "id": "line-22",
+      "actualSourcePage": 5,
+      "actualSourcePixelCrop": [
+        39,
+        70,
+        240,
+        100
+      ],
+      "actualOriginalSourcePixelCropSha256": "39d373b5fb6376084e529a49acd5544089682fb2a4c06d7341178066ae011b32",
+      "exactOriginalPdfTextLayerOracle": "Accepted images (%)",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "83ea29afeb73a389dee392b0d93e43b77b11adc2fa62b70272d424a511184d24"
+    },
+    {
+      "id": "line-23",
+      "actualSourcePage": 5,
+      "actualSourcePixelCrop": [
+        39,
+        105,
+        310,
+        121
+      ],
+      "actualOriginalSourcePixelCropSha256": "f37b6e75f1a1b78f32d63f7708877c01c174d50f16381321f39fbf1b07cd62bc",
+      "exactOriginalPdfTextLayerOracle": "Comparison by Capture method \u00b7 original reported values",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "f6c55a1b2114c3b514b0efdb6ba6d0ee24ccd038feeab9bfe3cbe1b5e2ede9ef"
+    },
+    {
+      "id": "line-24",
+      "actualSourcePage": 5,
+      "actualSourcePixelCrop": [
+        39,
+        138,
+        114,
+        154
+      ],
+      "actualOriginalSourcePixelCropSha256": "ba871b5770b10094c351b8d00922e49f86c8d50dee96c8f10b6a14b77bbf0430",
+      "exactOriginalPdfTextLayerOracle": "Existing \ufb02atbed",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "727a58162559be4db48ef423586e69a4d92335abbd9e1c992c4b0e839b3716c9"
+    },
+    {
+      "id": "line-25",
+      "actualSourcePage": 5,
+      "actualSourcePixelCrop": [
+        39,
+        175,
+        125,
+        191
+      ],
+      "actualOriginalSourcePixelCropSha256": "63a13301a43ec07174673eb22514912fe3a1e4dee0f106adddfb377ae74e5d49",
+      "exactOriginalPdfTextLayerOracle": "Overhead camera",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "1e86004f1a36c73b852e2f5f770c4ce65c362b7c6959f221e0860c3cdf456a33"
+    },
+    {
+      "id": "line-26",
+      "actualSourcePage": 5,
+      "actualSourcePixelCrop": [
+        39,
+        212,
+        135,
+        228
+      ],
+      "actualOriginalSourcePixelCropSha256": "4d917be41ff4c5b9e9f4047649d82b1ae447d7385e729af1e76582cc6c9cf48c",
+      "exactOriginalPdfTextLayerOracle": "Outsourced capture",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "a66c71c65752e95e685b321bcb096d2c0a20e074159aed8812c42c8a80b4d84c"
+    },
+    {
+      "id": "line-27",
+      "actualSourcePage": 5,
+      "actualSourcePixelCrop": [
+        39,
+        282,
+        372,
+        299
+      ],
+      "actualOriginalSourcePixelCropSha256": "1f583e4622f9d95fb801c6d9b7a8ebf33ae9b7f8da6560416efb256823a5bb6f",
+      "exactOriginalPdfTextLayerOracle": "Observed range: Overhead camera (86%) to Outsourced capture (95%).",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "b7a413fcd069331c349f4499fd702b12738804b7147add210f022417fc3d6e96"
+    },
+    {
+      "id": "line-28",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        39,
+        16,
+        172,
+        30
+      ],
+      "actualOriginalSourcePixelCropSha256": "04cc55cc4429e728db1b9940ec51acc19b5ad3a1f3bb6b6e80fd9e36468a4626",
+      "exactOriginalPdfTextLayerOracle": "Harbor Archive | Preservation Pilot",
+      "sourceOrientationTransfer": "original-crop-rotated-counterclockwise",
+      "actualDerivedInkSha256": "29c3851c67618cff5744c019314635e1fb4001619310efcd2b09b7a1efee5a46"
+    },
+    {
+      "id": "line-29",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        39,
+        46,
+        218,
+        62
+      ],
+      "actualOriginalSourcePixelCropSha256": "38e757708b1ada3b4fcc279da2570502b6bf3a86766495aab0ab99ca361cddda",
+      "exactOriginalPdfTextLayerOracle": "SEQUENCE / AUDIENCE BRIEFING",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "c8c981224df972ae80dd1ed93aa188421bb41ad1afc6096fd36d89476b77c981"
+    },
+    {
+      "id": "line-30",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        39,
+        55,
+        390,
+        94
+      ],
+      "actualOriginalSourcePixelCropSha256": "8a9db4bb409304ee3297693f1efe04167c646a316df995150aa2853e096806bd",
+      "exactOriginalPdfTextLayerOracle": "Implementation sequence",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "7599b5c7f3a0bec36886a955ff4653f57e2e4d51d13609f26ea8f39f8ba3950b"
+    },
+    {
+      "id": "line-31",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        51,
+        166,
+        238,
+        193
+      ],
+      "actualOriginalSourcePixelCropSha256": "d17c8ca752cadcead1791f7ddd449e3dcb9aa4a0cf9af9cec21e1124b0d3fbf6",
+      "exactOriginalPdfTextLayerOracle": "Select the twenty most",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "a58e75da28a59a80a1481fcdbb5faec9c9c47dee4c7a4236324e7d36ccce0a32"
+    },
+    {
+      "id": "line-32",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        51,
+        189,
+        220,
+        215
+      ],
+      "actualOriginalSourcePixelCropSha256": "e545fea1acbc1900ee43f60ee529823cc227fbdd608e3bfa3c219e95567560a1",
+      "exactOriginalPdfTextLayerOracle": "requested maps and",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "40fb973c7657acd189c64e3204e286f929dd9f33a379ac5aab061ebb64a90e01"
+    },
+    {
+      "id": "line-33",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        51,
+        211,
+        242,
+        237
+      ],
+      "actualOriginalSourcePixelCropSha256": "86a0346b3d52c92d00f5af120510e779397664b5343679b61b7ea4c58296b66c",
+      "exactOriginalPdfTextLayerOracle": "con\ufb01rm their accession",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "89a89afbf9809d20a85066ed6b49136771cdb96b85eb57b13bc4a46592ab865f"
+    },
+    {
+      "id": "line-34",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        51,
+        233,
+        144,
+        260
+      ],
+      "actualOriginalSourcePixelCropSha256": "bc84d498c690687e5923c6ac94c9c5f2535fe8a284857b4f125aeab9f8ce4cfa",
+      "exactOriginalPdfTextLayerOracle": "references.",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "3c0822b830947e744b35cf8f1a156f60841b4280a3f029ef74453160031e37fd"
+    },
+    {
+      "id": "line-35",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        274,
+        166,
+        461,
+        193
+      ],
+      "actualOriginalSourcePixelCropSha256": "a08952f732172a81a4450eccc9686aec612932005f9c9d27fc8d34a75036286d",
+      "exactOriginalPdfTextLayerOracle": "Capture each accepted",
+      "sourceOrientationTransfer": "original-crop-rotated-counterclockwise",
+      "actualDerivedInkSha256": "050ae920f8a38015f0506af7b58dd99fe87a480b6071ee0ece508b4c43e400a0"
+    },
+    {
+      "id": "line-36",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        274,
+        189,
+        425,
+        215
+      ],
+      "actualOriginalSourcePixelCropSha256": "e42e32dd94a71db439909efe4a0ac847f14186dd37daae63edb5e13ef45402f5",
+      "exactOriginalPdfTextLayerOracle": "map and retain an",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "64cd500b8af787ff834039792b84326263dc8620b0b63ecda9ea8151359c2d43"
+    },
+    {
+      "id": "line-37",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        274,
+        211,
+        432,
+        237
+      ],
+      "actualOriginalSourcePixelCropSha256": "fc4fc1a9fbb32f9154bf3dbdfaf3f79fc08e3a8cdfc0497c1d9694b704cd8d4d",
+      "exactOriginalPdfTextLayerOracle": "unmodi\ufb01ed master",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "c621f4bd4af88a787777afd34949d571cc3ed20a5745550a67c05770d44f5a90"
+    },
+    {
+      "id": "line-38",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        274,
+        233,
+        332,
+        260
+      ],
+      "actualOriginalSourcePixelCropSha256": "b85aec319f5419c88e154ec184f55c3950afebbf023ef46ca26c9341bee156a4",
+      "exactOriginalPdfTextLayerOracle": "image.",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "bbd8a328c132aa7326914f3b2a8a50ad07768513d11886d6ece37748fc17f954"
+    },
+    {
+      "id": "line-39",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        497,
+        166,
+        611,
+        193
+      ],
+      "actualOriginalSourcePixelCropSha256": "620d58efeaef7426043fc47235499dade03e7834572c070b6f13f89578da1438",
+      "exactOriginalPdfTextLayerOracle": "Review image",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "d3219cd6d4e6856e98a2be0584c91bc246f486821f1c2c918bab1568eb6f023b"
+    },
+    {
+      "id": "line-40",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        497,
+        189,
+        646,
+        215
+      ],
+      "actualOriginalSourcePixelCropSha256": "32ac73c91d59547b7a549d04c4c8cfec99c18355b966cd1a21de5756f0076998",
+      "exactOriginalPdfTextLayerOracle": "readability, record",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "c2f897e0ecca67e80ac6951a805ff599c627b524b8d065c12788274537ecd062"
+    },
+    {
+      "id": "line-41",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        497,
+        211,
+        627,
+        237
+      ],
+      "actualOriginalSourcePixelCropSha256": "ed54fe8c38e60ab523928c7a0fc922cc26f09637be48530a97f38e93215abcd9",
+      "exactOriginalPdfTextLayerOracle": "exceptions, and",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "0dad4e8dc383e442a7193350cc2f411b53e5f661e6112ff58c9ce164c0a25456"
+    },
+    {
+      "id": "line-42",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        497,
+        233,
+        625,
+        260
+      ],
+      "actualOriginalSourcePixelCropSha256": "7b6b3d39aef5ad917b95309c65f1d1efb6987bdacaa310dfa7ecd77566134a0a",
+      "exactOriginalPdfTextLayerOracle": "compare actual",
+      "sourceOrientationTransfer": "original-crop-rotated-counterclockwise",
+      "actualDerivedInkSha256": "7b8479d5d7b0ba40d08d0e1fe095b83255fc99adba91144f079beeb7828c0a81"
+    },
+    {
+      "id": "line-43",
+      "actualSourcePage": 6,
+      "actualSourcePixelCrop": [
+        497,
+        256,
+        617,
+        282
+      ],
+      "actualOriginalSourcePixelCropSha256": "1ad062c460bf900d1c0f2947620543175a2342c56cba0eb5ed8414a44edee7ce",
+      "exactOriginalPdfTextLayerOracle": "handling time.",
+      "sourceOrientationTransfer": "upright",
+      "actualDerivedInkSha256": "ab076eca9c8a77046ec2a493e79239ff46e55bf1d153529d79ab202073d98923"
+    }
+  ],
+  "textLayerGeometryUsedOnlyForCropLocation": true,
+  "textLayerWordsWithheldFromNativeRecognition": true,
+  "sameDocumentRotatedCropTransferNotIndependentDocument": true
+}

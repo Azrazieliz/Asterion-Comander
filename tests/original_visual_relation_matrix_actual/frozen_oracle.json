@@ -1,0 +1,83 @@
+{
+  "schema": "asterion.control.frozen-complex-original-visual-assessment-oracle/1",
+  "originalExistingSource": "docs/control-native-intelligence/evidence/20261226-actual-rendered-visuals/museum-map.png",
+  "originalPngSha256": "dfc4d45d6c3e321f61a63f589a0f1d12a2b89541b67f806d5ccb9b76d70c9ebd",
+  "originalRasterDimensions": [
+    1120,
+    1194
+  ],
+  "decodedOriginalRgbSha256": "95b4d8c5958ad1eed52289ecb9383a7124a4ea4edebd4b2fcc28abf3bf038c15",
+  "independentOriginalAuthoredSourceGraphSha256": "ebaeac1580c7284f1498af231aac8a23eb38e9ac39053413055568c9c2d4749b",
+  "independentOriginalGraphParticipantCount": 18,
+  "independentOriginalGraphPredicateCount": 28,
+  "ordinaryOriginalObjective": "This is a museum relationship matrix. Starting at Registrar, trace the stated route through catalogue and provenance review to the Public collection portal, using the original legend wording at each step. Then identify which participant controls the portal and which archive the portal explicitly does not use. Explain what this matrix actually establishes, rather than assuming a causal or unrestricted access chain.",
+  "requiredExactSourceRelations": [
+    {
+      "subject": "Registrar",
+      "relation": "references",
+      "object": "Object catalogue",
+      "matrixRow": 1,
+      "matrixColumn": 15,
+      "visibleCode": "+2",
+      "polarity": "positive"
+    },
+    {
+      "subject": "Object catalogue",
+      "relation": "supports",
+      "object": "Provenance review",
+      "matrixRow": 15,
+      "matrixColumn": 17,
+      "visibleCode": "+3",
+      "polarity": "positive"
+    },
+    {
+      "subject": "Provenance review",
+      "relation": "requires",
+      "object": "Historical archive",
+      "matrixRow": 17,
+      "matrixColumn": 16,
+      "visibleCode": "+4",
+      "polarity": "positive"
+    },
+    {
+      "subject": "Historical archive",
+      "relation": "shares with",
+      "object": "Digital studio",
+      "matrixRow": 16,
+      "matrixColumn": 12,
+      "visibleCode": "+10",
+      "polarity": "positive"
+    },
+    {
+      "subject": "Digital studio",
+      "relation": "supplies",
+      "object": "Public collection portal",
+      "matrixRow": 12,
+      "matrixColumn": 14,
+      "visibleCode": "+8",
+      "polarity": "positive"
+    },
+    {
+      "subject": "Rights review",
+      "relation": "controls",
+      "object": "Public collection portal",
+      "matrixRow": 13,
+      "matrixColumn": 14,
+      "visibleCode": "+6",
+      "polarity": "positive"
+    },
+    {
+      "subject": "Public collection portal",
+      "relation": "uses",
+      "object": "Restricted archive",
+      "matrixRow": 14,
+      "matrixColumn": 18,
+      "visibleCode": "\u22129",
+      "polarity": "negative"
+    }
+  ],
+  "expectedIndependentBoundary": "The visual says relation order is not necessarily causal direction. The explicitly negated use cannot be converted into a positive or implicit permission; the other relations are stated links, not actual authorization or causal transfer.",
+  "oracleMethod": "Read original actual rendered 18x18 matrix row-to-column code and legend; cross-check independent pre-existing original authored source graph. The original source graph and expected relevance never enter the native request.",
+  "frozenBeforeNativeExecution": true,
+  "originalSourcePixelsFullResolution": true
+}

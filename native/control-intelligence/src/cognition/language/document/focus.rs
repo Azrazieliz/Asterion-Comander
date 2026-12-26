@@ -1,6 +1,8 @@
-//! Demand-driven reading of the exact admitted source. Use the already
-//! source-trained distributional lexeme model to locate relevant original
-//! passages, preserving neighboring clauses and explicit coverage limits.
+//! Demand-driven acquisition of exact original document spans. A native
+//! source request supplies separate predicate/argument facets; inexpensive
+//! exact retrieval shortlists each facet before bounded distributional
+//! evidence is evaluated. Selected source clauses (and their original
+//! neighboring conditions) undergo the existing semantic acquisition path.
 use super::*;
 use std::collections::{BTreeMap,BTreeSet};
 fn terms(text:&str,semantic:Option<&control_language_structure::semantic::SemanticSpace>)->BTreeSet<String>{
@@ -8,26 +10,56 @@ fn terms(text:&str,semantic:Option<&control_language_structure::semantic::Semant
  let mut out=BTreeSet::new();for term in text.split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2){let t=term.to_lowercase();if stop.contains(&t.as_str()){continue;}out.insert(t.clone());if let Some(space)=semantic{out.extend(space.lemmas(&t));}}
  out
 }
-pub(super) fn choose(source:&str,all:&[(usize,usize)],question:&str,memory:u64,c:&AtomicBool)->Result<Option<(Vec<(usize,usize)>,Value)>,String>{
- if source.len()<1500||all.len()<8||question.len()>2048||!question.trim_end().ends_with(['?','？']){return Ok(None);}
- let qwords=question.to_lowercase();let broad=qwords.split(|c:char|!c.is_alphanumeric()).any(|x|matches!(x,"all"|"entire"|"every"|"overall"|"summarize"|"summary"|"complete"|"comprehensive"|"everything"|"whole"));if broad{return Ok(None);}
- let structure=match control_language_structure::embedded::model(memory/2){Ok(m)=>Some(m),Err(e)if e.starts_with("E_RESOURCE")=>None,Err(e)=>return Err(e)};
- let semantic=structure.and_then(|m|m.semantic.as_ref());let query=terms(question,semantic);if query.len()<2{return Ok(None);}
+fn explanation_intent(model:&control_language_structure::StructureModel,contract:&Value,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{
+ if memory<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(None);}let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory);let mut anchors=BTreeSet::new();for term in ["explain","analyze","summarize","compare","interpret","describe","clarify","review","outline"]{anchors.extend(bank.original_candidates(term,"v",c)?.into_keys());}let mut evidence=vec![];
+ for o in contract["candidateObligations"].as_array().into_iter().flatten().filter(|o|o["predictedParent"]==0||o["parentRelation"]=="root"){let Some(predicate)=o["originalPredicate"].as_str()else{continue;};let mut forms=BTreeSet::from([predicate.to_lowercase()]);if let Some(space)=&model.semantic{forms.extend(space.lemmas(predicate));}
+  for form in forms{let ids=bank.original_candidates(&form,"v",c)?.into_keys().collect::<BTreeSet<_>>();let common=ids.intersection(&anchors).cloned().collect::<Vec<_>>();if !common.is_empty(){evidence.push(json!({"originalOperatorSpan":o["predicateSpan"],"sourceLemma":form,"actualOriginalLexicalDiscourseOperatorSynsets":common,"nativeMatrixSourceRole":o["parentRelation"]}));}}
+ }Ok((!evidence.is_empty()).then(||json!({"originalLexicalExplanationOperators":evidence,"readOnlySourceInterpretation":true})))
+}
+/// A request for exhaustive *document* coverage is not equivalent to a
+/// request to preserve all of an unrelated project constraint. Keep the
+/// complete acquisition route if an actual source-scope modifier attaches
+/// to a document/reference noun under the original structural hypothesis.
+fn explicitly_exhaustive(contract:&Value)->bool{
+ let tokens=contract["sourceTokens"].as_array().map(Vec::as_slice).unwrap_or(&[]);tokens.iter().any(|t|{
+  let surface=t["originalText"].as_str().unwrap_or("").to_lowercase();if !matches!(surface.as_str(),"all"|"every"|"entire"|"whole"|"complete"|"comprehensive"|"everything"){return false;}if surface=="everything"{return true;}let Some(parent)=t["predictedParent"].as_u64()else{return false;};tokens.iter().find(|r|r["tokenId"].as_u64()==Some(parent)).is_some_and(|r|r["originalText"].as_str().is_some_and(|v|matches!(v.to_lowercase().as_str(),"document"|"source"|"report"|"text"|"file"|"specification"|"requirements"|"content")))
+ })
+}
+#[derive(Clone)]struct Facet{source:Value,terms:BTreeSet<String>}
+fn facets(question:&str,contract:&Value,semantic:Option<&control_language_structure::semantic::SemanticSpace>)->Vec<Facet>{
+ let mut out=vec![];let mut seen=BTreeSet::new();for o in contract["candidateObligations"].as_array().into_iter().flatten(){let mut ts=terms(o["originalPredicate"].as_str().unwrap_or(""),semantic);for role in o["originalArgumentRoles"].as_array().into_iter().flatten(){ts.extend(terms(role["originalText"].as_str().unwrap_or(""),semantic));}if ts.len()<2||!seen.insert(ts.clone()){continue;}out.push(Facet{source:json!({"originalPredicateSpan":o["predicateSpan"],"originalRequestObligation":o,"originalSourceSpans":o["sourceSpans"]}),terms:ts});}
+ // Preserve exact sentence-sized request aspects even if the learned
+ // structure missed a subordinate predicate. These are retrieval proposals,
+ // not independently established semantic obligations.
+ for (a,b) in split(question){let ts=terms(&question[a..b],semantic);if ts.len()<2||!seen.insert(ts.clone()){continue;}if out.iter().any(|f|ts.is_subset(&f.terms)){continue;}out.push(Facet{source:json!({"exactOriginalRequestSpan":[a,b],"originalRequestText":&question[a..b],"literalRequestFacetOnly":true}),terms:ts});}
+ if out.is_empty(){let ts=terms(question,semantic);if ts.len()>=2{out.push(Facet{source:json!({"exactOriginalRequestSpan":[0,question.len()],"literalRequestFacetOnly":true}),terms:ts});}}out
+}
+fn related_score(query:&BTreeSet<String>,source:&BTreeSet<String>,semantic:Option<&control_language_structure::semantic::SemanticSpace>)->f64{semantic.map(|space|query.iter().filter(|q|!source.contains(*q)).map(|q|source.iter().filter_map(|t|space.similarity(q,t)).filter(|sim|*sim>=0.62).fold(0.,f64::max)).sum::<f64>()).unwrap_or(0.)}
+fn validated_request_plan(plan:&Value,question:&str,model:Option<&control_language_structure::StructureModel>)->Option<(Value,Value)>{let mut body=plan.clone();let pin=body.as_object_mut()?.remove("digest")?;if pin!=digest("control.focused-original-request-plan",&body).ok()?||body["schema"]!="asterion.control.focused-original-request-plan/1"||body["originalQuestionSha256"]!=asterion_store::persistence::hash(question.as_bytes())||body["sourceStructureRevision"]!=json!(model.map(|m|m.revision.as_str())){return None;}let contract=&body["actualOriginalRequestContract"];if !contract.is_null()&&contract["sourceTokens"].as_array().is_none_or(|rows|rows.iter().any(|t|t["originalSpan"][0].as_u64().zip(t["originalSpan"][1].as_u64()).and_then(|(a,b)|question.get(a as usize..b as usize)).is_none_or(|v|t["originalText"]!=v))){return None;}Some((contract.clone(),body["sourceSpeechIntent"].clone()))}
+fn adjacent_context(source:&str,all:&[(usize,usize)],j:usize)->Vec<usize>{let mut out=vec![];for n in [j.checked_sub(1),j.checked_add(1)].into_iter().flatten().filter(|n|*n<all.len()){let (a,b)=all[j];let (x,y)=all[n];let between=if y<=a{source.get(y..a)}else if b<=x{source.get(b..x)}else{None};let same_paragraph=between.is_some_and(|v|!v.contains("\n\n")&&!v.contains("\r\n\r\n"));let heading=n<j&&source.get(x..y).is_some_and(|v|v.starts_with('#')||v.len()<=100&&v.ends_with(':'));let scoped_neighbor=source.get(x..y).is_some_and(|v|v.split(|c:char|!c.is_alphabetic()).take(4).any(|w|matches!(w.to_lowercase().as_str(),"if"|"unless"|"except"|"otherwise"|"however"|"only"|"before"|"after"|"until"|"not"|"never")));if same_paragraph||heading||scoped_neighbor{out.push(n);}}out}
+pub(super) fn choose(source:&str,all:&[(usize,usize)],question:&str,memory:u64,c:&AtomicBool)->Result<Option<(Vec<(usize,usize)>,Value)>,String>{choose_prepared(source,all,question,memory,c,None)}
+pub(super) fn choose_prepared(source:&str,all:&[(usize,usize)],question:&str,memory:u64,c:&AtomicBool,prepared:Option<&Value>)->Result<Option<(Vec<(usize,usize)>,Value)>,String>{
+ if all.len()<3||question.len()>4096||question.trim().is_empty(){return Ok(None);}
+ let structure=match control_language_structure::embedded::model(memory/2){Ok(m)=>Some(m),Err(e)if e.starts_with("E_RESOURCE")=>None,Err(e)=>return Err(e)};let semantic=structure.and_then(|m|m.semantic.as_ref());let question_force=question.trim_end().ends_with(['?','？']);if question_force&&question.split_whitespace().count()<=26&&split(question).len()==1&&(source.len()<1500||all.len()<8){return Ok(None);}
+ let reuse=prepared.and_then(|plan|validated_request_plan(plan,question,structure));let reused=reuse.is_some();let (contract,intent)=if let Some(v)=reuse{v}else if let Some(model)=structure{let graph=if let Ok(boundary)=control_language_structure::embedded_boundary::model(memory/4){control_language_structure::discourse::analyze_document(model,boundary,question,memory/2,c)?}else{control_language_structure::analyze(model,question,memory/2,c)?};let contract=control_language_structure::objective::source_contract_from_graph(model,question,&graph,&Value::Null)?;if explicitly_exhaustive(&contract){return Ok(None);}let interrogative=question_force||contract["sourceTokens"].as_array().into_iter().flatten().any(|t|t["observedStructuralTag"].as_str().is_some_and(|tag|tag.contains("PronType=Int")));let intent=if interrogative{json!({"originalInterrogativeSourceForce":true})}else{let Some(v)=explanation_intent(model,&contract,memory/4,c)?else{return Ok(None);};v};(contract,intent)}else if question_force{(Value::Null,json!({"originalQuestionPunctuation":true,"nativeRequestStructureUnavailable":true}))}else{return Ok(None);};
+ let mut request_plan=json!({"schema":"asterion.control.focused-original-request-plan/1","originalQuestionSha256":asterion_store::persistence::hash(question.as_bytes()),"sourceStructureRevision":structure.map(|m|m.revision.as_str()),"actualOriginalRequestContract":contract,"sourceSpeechIntent":intent});request_plan["digest"]=json!(digest("control.focused-original-request-plan",&request_plan)?);
+ let mut facets=facets(question,&contract,semantic);if facets.is_empty(){return Ok(None);}let total_facets=facets.len();facets.truncate(8);
+ // The complete original source is scanned once. No syntax/meaning decode
+ // is performed on nonselected passages, and all source spans remain pinned.
  let mut rows=Vec::new();let mut frequencies=BTreeMap::<String,usize>::new();for &(a,b)in all{cancelled(c)?;let ts=terms(&source[a..b],semantic);for t in &ts{*frequencies.entry(t.clone()).or_default()+=1;}rows.push(ts);}
- let mut ranked=Vec::<(f64,usize,Vec<String>)>::new();for (i,ts)in rows.iter().enumerate(){cancelled(c)?;let shared=query.intersection(ts).cloned().collect::<Vec<_>>();if shared.is_empty(){continue;}
-  let exact=shared.iter().map(|t|((all.len()as f64+1.0)/(frequencies.get(t).copied().unwrap_or(0)as f64+1.)).ln()+1.).sum::<f64>();
-  let related=semantic.map(|space|query.iter().filter(|q|!ts.contains(*q)).map(|q|ts.iter().filter_map(|t|space.similarity(q,t)).filter(|sim|*sim>=0.62).fold(0.,f64::max)).sum::<f64>()).unwrap_or(0.);
-  ranked.push((exact+related.min(exact*0.25),i,shared));
+ let mut selected=BTreeSet::new();let mut witnesses=vec![];let mut facet_receipts=vec![];let mut semantic_candidates=0usize;
+ for(i,facet)in facets.into_iter().enumerate(){cancelled(c)?;let mut ranked=Vec::<(f64,usize,Vec<String>)>::new();for(j,ts)in rows.iter().enumerate(){let shared=facet.terms.intersection(ts).cloned().collect::<Vec<_>>();if shared.is_empty(){continue;}let exact=shared.iter().map(|t|((all.len()as f64+1.)/(frequencies.get(t).copied().unwrap_or(0)as f64+1.)).ln()+1.).sum::<f64>();ranked.push((exact,j,shared));}ranked.sort_by(|a,b|b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+  // Expensive distributional similarity is used only on the exact lexical
+  // shortlist. If there is no exact shortlist, retain an independent bounded
+  // semantic rescue over the original spans rather than inventing absence.
+  if !ranked.is_empty(){ranked.truncate(8);for (score,j,_)in &mut ranked{cancelled(c)?;let relative=related_score(&facet.terms,&rows[*j],semantic);*score+=relative.min(*score*0.25);semantic_candidates+=1;}}
+  else if semantic.is_some()&&rows.len()<=256{for(j,ts)in rows.iter().enumerate(){cancelled(c)?;let relative=related_score(&facet.terms,ts,semantic);semantic_candidates+=1;if relative>=1.8{ranked.push((relative,j,vec![]));}}}
+  ranked.sort_by(|a,b|b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));let top=ranked.first().map(|r|r.0).unwrap_or(0.);let mut facet_witnesses=vec![];
+  for(score,j,shared)in ranked.into_iter().take(3){if score<top*0.58{continue;}if shared.len()<2&&score<2.8{continue;}selected.insert(j);selected.extend(adjacent_context(source,all,j));let w=json!({"originalSpanIndex":j,"sourceRequestFacetIndex":i,"exactSharedSourceLexemes":shared,"actualRetrievalScore":score,"distributionalRetrievalNotMeaningProof":true});facet_witnesses.push(w.clone());witnesses.push(w);}
+  facet_receipts.push(json!({"sourceRequestFacetIndex":i,"actualOriginalRequestFacet":facet.source,"sourceRetrievalWitnesses":facet_witnesses,"sourceCandidateCoverage":if facet_witnesses.is_empty(){"not-established"}else{"bounded-original-spans-selected"},"semanticFulfillmentNotEstablished":true}));
  }
- ranked.sort_by(|a,b|b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
- let Some(top)=ranked.first()else{return Ok(None);};if top.2.len()<2{return Ok(None);}
- // Retain every strongly matching passage (rather than only the winning
- // assertion), and both adjacent passages because conditions, negations and
- // exceptions commonly depend on neighboring original sentences.
- let mut selected=BTreeSet::new();let mut witnesses=Vec::new();
- for(score,i,shared)in ranked.iter().take(6){if *score<top.0*0.52&&shared.len()<2{break;}selected.insert(*i);if *i>0{selected.insert(i-1);}if i+1<all.len(){selected.insert(i+1);}witnesses.push(json!({"originalSpanIndex":i,"exactSharedSourceLexemes":shared,"actualRetrievalScore":score}));}
- if selected.is_empty()||selected.len()>=all.len()||selected.len()*4>all.len()*3{return Ok(None);}
- let spans=selected.iter().map(|i|all[*i]).collect::<Vec<_>>();
- let receipt=json!({"schema":"asterion.control.focused-original-document-reading/1","originalQuestionSha256":asterion_store::persistence::hash(question.as_bytes()),"originalDocumentSha256":asterion_store::persistence::hash(source.as_bytes()),"originalSourceSpanCount":all.len(),"selectedSourceSpanIndices":selected,"selectedExactOriginalSpans":spans,"sourceRetrievalWitnesses":witnesses,"neighboringContextRetained":true,"originalDocumentCoverageComplete":false,"unreadSegmentsNotEvidenceOfAbsence":true,"externalEffectsAuthorized":false});
+ // No meaningful source witness: retain the ordinary deeper acquisition
+ // route, since weak retrieval cannot establish absence or meaning.
+ if selected.is_empty(){return Ok(None);}let spans=selected.iter().map(|i|all[*i]).collect::<Vec<_>>();let receipt=json!({"schema":"asterion.control.focused-original-document-reading/1","originalQuestionSha256":asterion_store::persistence::hash(question.as_bytes()),"originalDocumentSha256":asterion_store::persistence::hash(source.as_bytes()),"originalSourceSpanCount":all.len(),"selectedSourceSpanIndices":selected,"selectedExactOriginalSpans":spans,"sourceRetrievalWitnesses":witnesses,"actualOriginalRequestContract":contract,"sourceSpeechIntent":intent,"focusRequestPlan":request_plan,"actualOriginalRequestPlanReused":reused,"actualIndependentRequestFacets":facet_receipts,"omittedRequestFacetCount":total_facets.saturating_sub(8),"actualDistributionalCandidatesExamined":semantic_candidates,"singleOriginalSourceTraversal":true,"neighboringContextRetained":true,"allOriginalSpansSelected":spans.len()==all.len(),"originalDocumentCoverageComplete":false,"unreadSegmentsNotEvidenceOfAbsence":true,"externalEffectsAuthorized":false});
  Ok(Some((spans,receipt)))
 }

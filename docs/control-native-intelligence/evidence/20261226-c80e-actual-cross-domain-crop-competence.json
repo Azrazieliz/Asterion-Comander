@@ -116,5 +116,9 @@
   "requiresHostOriginalSourceAuthenticationBeforeRetention": true,
   "activationAuthorized": false,
   "publicationAuthorized": false,
-  "externalEffectsAuthorized": false
+  "externalEffectsAuthorized": false,
+  "preservedExactPortableCapsuleFile": "20261226-c80e-acquired-crop-capsule.json",
+  "preservedCapsuleFileSha256": "20a805801b9ccd41ae85b0e478b2fcd8e0c6331a59590e9d00152e14426df7fb",
+  "requiresAuthenticatedHostRetention": true,
+  "installedOrActivatedOnPhone": false
 }

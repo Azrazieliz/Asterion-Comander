@@ -350,6 +350,71 @@ fn grant(q:&Value,v:&Value)->R<Value>{
     let steps=q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(4000).clamp(1,100_000);
     Ok(json!({"memoryBytes":available,"steps":steps,"work":steps}))
 }
+/// Reusable acquired-fit scheduling for scalar, field, and local transition
+/// search. Each caller owns an exact sealed grammar and construction partition.
+/// Alternate native whole search with bounded fit DAG proposals only after
+/// the complete native frontier has needed another grant.
+pub(super) fn resume_acquired_fit_search(state:&mut Value,grammar:&Value,fit:&Value,grant:&Value,c:&AtomicBool)->R<Value>{
+    let collection_available=grammar["start"]=="array"&&state["collectionFitPriorityFinished"]!=true
+        &&fit.as_array().is_some_and(|rows|!rows.is_empty()&&rows.iter().all(|r|r["output"].is_array()));
+    let scalar_available=state["compactFitPriorityFinished"]!=true;
+    if grammar.is_object()&&state["nextCompactFitPriority"]==true&&(scalar_available||collection_available){
+        let collection=collection_available&&(!scalar_available||state["nextCollectionFitPriority"]!=false);
+        let cursor_key=if collection{"collectionFitPriorityCursor"}else{"compactFitPriorityCursor"};
+        let finished_key=if collection{"collectionFitPriorityFinished"}else{"compactFitPriorityFinished"};
+        let operation=if collection{"cognition.engineering.prioritize_acquired_collection_construction"}else{"cognition.engineering.prioritize_acquired_construction"};
+        let proposal=engineering::execute_cancelable(&json!({"operation":operation,
+            "grammar":grammar,"observations":fit,"searchCheckpoint":state["child"],
+            "checkpoint":state[cursor_key],"grant":grant}),c)?;
+        state["child"]=proposal["searchCheckpoint"].clone();
+        state[cursor_key]=proposal["checkpoint"].clone();
+        state["nextCompactFitPriority"]=json!(false);state["nextCollectionFitPriority"]=json!(!collection);
+        if proposal["state"]=="fallback"||proposal["blocker"]["kind"]=="memory"{
+            state[finished_key]=json!(true);state[cursor_key]=Value::Null;
+        }
+        state["actualCompactFitPriorityProgress"]=json!({"state":proposal["state"],"attempted":proposal["attempted"],
+          "priorityMechanism":proposal["priorityMechanism"],"actualCollectionOperation":proposal["collectionOperation"],
+          "completeSearchPreserved":proposal["completeSearchPreserved"],"independentLabelsConsulted":false});
+        return Ok(json!({"state":"suspended","checkpoint":state["child"],"reason":proposal["blocker"]}));
+    }
+    let result=engineering::resume_search(&state["child"],grant,c)?;
+    if grammar.is_object(){state["nextCompactFitPriority"]=json!(true);}
+    Ok(result)
+}
+pub(super) fn reset_acquired_fit_priority(state:&mut Value){
+    state["nextCompactFitPriority"]=json!(false);state["compactFitPriorityFinished"]=json!(false);
+    state["compactFitPriorityCursor"]=Value::Null;state["actualCompactFitPriorityProgress"]=Value::Null;
+    state["nextCollectionFitPriority"]=json!(true);state["collectionFitPriorityFinished"]=json!(false);state["collectionFitPriorityCursor"]=Value::Null;
+}
+/// Execute the frozen complete candidate on actual original fit rows before
+/// the independent partition is consumed. Derived local transition or field
+/// success is insufficient evidence of whole-program correctness. Only
+/// compact actual result pins are retained; unfinished VM frames survive.
+fn resume_whole_fit_replay(state:&mut Value,program:&Value,fit:&[Value],g:&Value,c:&AtomicBool)->R<Value>{
+    let program_pin=sha(&program.to_string());let fit_pin=sha(&json!(fit).to_string());
+    if state.is_null(){*state=json!({"programContentSha256":program_pin,"fitContentSha256":fit_pin,"at":0,"vm":null,"actualResultWitnesses":[]});}
+    if state["programContentSha256"]!=program_pin||state["fitContentSha256"]!=fit_pin{return Err("E_INTEGRITY: whole original fit replay changed".into());}
+    let mut at=state["at"].as_u64().unwrap_or(u64::MAX)as usize;
+    if at>fit.len()||state["actualResultWitnesses"].as_array().is_none_or(|a|a.len()!=at){return Err("E_INTEGRITY: whole original fit replay cursor".into());}
+    let mut remaining=g["steps"].as_u64().unwrap_or(4096);
+    while at<fit.len()&&remaining>0{
+        stop(c)?;let row=&fit[at];
+        if row["partition"]!="fit"{return Err("E_SCOPE: independent outcome cannot enter original whole fit replay".into());}
+        if state["vm"].is_null(){state["vm"]=super::continuation::start(program,&row["input"])?;}
+        let mut grant=g.clone();grant["steps"]=json!(remaining.min(512));
+        let result=super::continuation::resume(&state["vm"],&grant,c)?;
+        let used=result["receipt"]["stepsThisGrant"].as_u64().ok_or("E_EVIDENCE: original whole fit replay work receipt")?;
+        if used>remaining{return Err("E_RESOURCE: original whole fit replay exceeded granted work".into());}remaining-=used.max(1);
+        if result["state"]=="suspended"{state["vm"]=result["checkpoint"].clone();return Ok(json!({"state":"suspended","blocker":result["blocker"]}));}
+        let matched=result["state"]=="completed"&&result["result"]==row["output"];
+        let witness=json!({"originalFitCaseId":row["id"],"originalSourceRoot":row["sourceRoot"],"actualResultContentSha256":if result["state"]=="completed"{json!(sha(&result["result"].to_string()))}else{Value::Null},
+            "expectedResultContentSha256":sha(&row["output"].to_string()),"matched":matched,"actualExecutionReceipt":result["receipt"],"actualExecutionBlocker":result["blocker"]});
+        if !matched{return Ok(json!({"state":"contradicted","actualWholeProgramFitCounterexample":witness,"independentLabelsConsulted":false}));}
+        state["actualResultWitnesses"].as_array_mut().unwrap().push(witness);at+=1;state["at"]=json!(at);state["vm"]=Value::Null;
+    }
+    if at<fit.len(){return Ok(json!({"state":"suspended","blocker":{"kind":"work-grant"}}));}
+    Ok(json!({"state":"replayed","completeOriginalFitCount":at,"wholeProgramContentSha256":program_pin,"actualFitWitnessDigest":sha(&state["actualResultWitnesses"].to_string()),"allOriginalWholeFitCasesMatched":true,"independentLabelsConsulted":false}))
+}
 /// Reconstruct the exact selected assessment cases without importing a
 /// candidate's reported outputs. Used by revision for differential baseline
 /// execution on the same fresh original inputs.
@@ -452,7 +517,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                     v["constructionGrammar"]=grammar;v["phase"]=json!("construct-structured-fields");v["child"]=search;
                 }else{
                     let search=engineering::start_search(&json!({"grammar":grammar,"observations":v["fit"]}),false)?;
-                    v["phase"]=json!("construct-from-fit-only");v["child"]=search;
+                    v["constructionGrammar"]=grammar;v["phase"]=json!("construct-from-fit-only");v["child"]=search;
                 }
             }else if acquired["state"]=="suspended"{v["child"]=acquired["checkpoint"].clone();}
             else{return Err("E_EVIDENCE: original program grammar unavailable".into());}
@@ -463,7 +528,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let structured=v["phase"]=="construct-structured-fields";let stateful=v["phase"]=="construct-observed-state-transition";
             let search=if stateful{super::state_trace_synthesis::resume(&v["child"],&v["originalObservedStateTracePlan"],&g,c)?}
                 else if structured{super::structured_program_synthesis::resume(&v["child"],&v["constructionGrammar"],&v["fit"],&g,c)?}
-                else{engineering::resume_search(&v["child"],&g,c)?};
+                else{let grammar=v["constructionGrammar"].clone();let fit=v["fit"].clone();resume_acquired_fit_search(&mut v,&grammar,&fit,&g,c)?};
             let search_reason=search["reason"].clone();
             if search["state"]=="candidate"{
                 let candidate=search["candidate"].clone();
@@ -484,13 +549,22 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                         "actualDerivedInputContract":contract,"actualFailureReason":"actual learned input interface repeats a fit input in the independent original assessment",
                         "freshIndependentAssessmentSourceRequired":true,"heldOutLabelsFedBackIntoSearch":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));
                 }
-                let eval=engineering::start_evaluation(&json!({"candidate":candidate,"cases":effective_eval}))?;
-                v["effectiveInputContract"]=contract;v["fit"]=json!(effective_fit);v["evaluation"]=json!(effective_eval);
-                v["candidate"]=candidate;v["phase"]=json!("independent-source-evaluation");v["child"]=eval;v["constructionGrammar"]=Value::Null;
+                // Local field/transition fits have not yet executed the
+                // assembled whole original procedure. Reserve independent
+                // evaluation until that actual source fit is replayed.
+                if stateful||structured||candidate["fit"]["allObservedCasesMatched"]!=true{
+                    v["effectiveInputContract"]=contract;v["candidate"]=candidate;v["child"]=Value::Null;
+                    v["wholeFitReplay"]=Value::Null;v["phase"]=json!("replay-composed-whole-original-fit");
+                    reset_acquired_fit_priority(&mut v);
+                }else{
+                    let eval=engineering::start_evaluation(&json!({"candidate":candidate,"cases":effective_eval}))?;
+                    v["effectiveInputContract"]=contract;v["fit"]=json!(effective_fit);v["evaluation"]=json!(effective_eval);
+                    v["candidate"]=candidate;v["phase"]=json!("independent-source-evaluation");v["child"]=eval;v["constructionGrammar"]=Value::Null;v["compactFitPriorityCursor"]=Value::Null;v["collectionFitPriorityCursor"]=Value::Null;
+                }
             }else if search["state"]=="suspended"{v["child"]=search["checkpoint"].clone();}
             else if stateful{
                 let next=engineering::start_search(&json!({"grammar":v["constructionGrammar"],"observations":v["fit"]}),false)?;
-                v["actualObservedTransitionConstructionUnresolved"]=search;v["constructionGrammar"]=Value::Null;
+                v["actualObservedTransitionConstructionUnresolved"]=search;
                 v["phase"]=json!("construct-from-fit-only");v["child"]=next;
             }
             else if structured{
@@ -499,13 +573,33 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 // been consulted, and future holdout results cannot select
                 // a different candidate from this construction source.
                 let next=engineering::start_search(&json!({"grammar":v["constructionGrammar"],"observations":v["fit"]}),false)?;
-                v["actualFactorizedConstructionUnresolved"]=search;v["constructionGrammar"]=Value::Null;
+                v["actualFactorizedConstructionUnresolved"]=search;
                 v["phase"]=json!("construct-from-fit-only");v["child"]=next;
             }
             else{return Ok(json!({"state":"competence-construction-unresolved","selectedMapping":mapping,
                 "constructionReceipt":search["receipt"],"actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
                 "independentEvaluationEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
             Ok(suspended(&v,search_reason))
+        }
+        Some("replay-composed-whole-original-fit")=>{
+            let fit=projected_cases(&v["fit"],&v["effectiveInputContract"])?;
+            let program=v["candidate"]["program"].clone();
+            let replay=resume_whole_fit_replay(&mut v["wholeFitReplay"],&program,&fit,&g,c)?;
+            if replay["state"]=="suspended"{return Ok(suspended(&v,replay["blocker"].clone()));}
+            if replay["state"]!="replayed"{
+                // Actual original fit contradiction can guide a different
+                // construction, since protected assessment has not begun.
+                if !v["constructionGrammar"].is_object(){return Ok(json!({"state":"competence-construction-unresolved","actualWholeOriginalFitCounterexample":replay,"independentEvaluationEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
+                v["actualComposedWholeFitContradiction"]=replay;v["wholeFitReplay"]=Value::Null;v["candidate"]=Value::Null;v["effectiveInputContract"]=Value::Null;
+                v["child"]=engineering::start_search(&json!({"grammar":v["constructionGrammar"],"observations":v["fit"]}),false)?;
+                v["phase"]=json!("construct-from-fit-only");reset_acquired_fit_priority(&mut v);
+                return Ok(suspended(&v,Value::Null));
+            }
+            let evaluation=projected_cases(&v["evaluation"],&v["effectiveInputContract"])?;
+            let eval=engineering::start_evaluation(&json!({"candidate":v["candidate"],"cases":evaluation}))?;
+            v["actualComposedWholeOriginalFitReplay"]=replay;v["wholeFitReplay"]=Value::Null;v["fit"]=json!(fit);v["evaluation"]=json!(evaluation);
+            v["phase"]=json!("independent-source-evaluation");v["child"]=eval;v["constructionGrammar"]=Value::Null;
+            Ok(suspended(&v,Value::Null))
         }
         Some("independent-source-evaluation")=>{
             let assessed=engineering::resume_evaluation(&v["child"],&g,c)?;
@@ -572,6 +666,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 "capsule":created["capsule"],"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],
                 "actualDerivedInputContract":v["effectiveInputContract"],"freshDifferentialPriorMechanismAssessment":v["freshDifferentialPriorMechanismAssessment"],"independentAssessmentComparedCompleteStructuredOutcome":true,
                 "actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
+                "actualComposedWholeOriginalFitReplay":v["actualComposedWholeOriginalFitReplay"],"actualComposedWholeFitContradiction":v["actualComposedWholeFitContradiction"],
                 "actualObservedTransitionConstructionUnresolved":v["actualObservedTransitionConstructionUnresolved"],
                 "originalObservedStateTraceRoleReceipt":if v["originalObservedStateTracePlan"].is_object(){json!({"alignmentDigest":v["originalObservedStateTracePlan"]["digest"],
                     "eventRole":v["originalObservedStateTracePlan"]["body"]["eventInputRole"],"outputMode":v["originalObservedStateTracePlan"]["body"]["outputMode"],

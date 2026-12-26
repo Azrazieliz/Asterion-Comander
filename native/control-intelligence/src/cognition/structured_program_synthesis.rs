@@ -122,21 +122,22 @@ pub(super) fn resume(cursor:&Value,grammar:&Value,fit:&Value,grant:&Value,c:&Ato
  if at==roles.len(){return Ok(json!({"state":"candidate","candidate":composed(&v,fit)?,"candidateWholeOriginalOutputAssessmentRequired":true}));}
  let role=roles[at].clone();let path=role["outputRolePath"].as_str().ok_or("E_TYPE: original output role path")?;
  let observations=projected(fit,path)?;
+ let kind=role["resultType"].as_str().ok_or("E_TYPE: original output role type")?;
+ let local=leaf_grammar(grammar,kind,path,&observations)?;
  if v["child"].is_null(){
-  let kind=role["resultType"].as_str().ok_or("E_TYPE: original output role type")?;
-  let local=leaf_grammar(grammar,kind,path,&observations)?;
   v["child"]=engineering::start_search(&json!({"grammar":local,"observations":observations}),false)?;
+  super::goal_competence_acquisition::reset_acquired_fit_priority(&mut v);
  }
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
  let held=(v["actualFieldCandidates"].to_string().len()as u64).saturating_mul(4).saturating_add(65536);
  let available=memory.checked_sub(held).filter(|m|*m>0).ok_or("E_RESOURCE: actual independently derived field candidate memory")?;
  let mut quantum=grant.clone();quantum["memoryBytes"]=json!(available);
- let result=engineering::resume_search(&v["child"],&quantum,c)?;
+ let result=super::goal_competence_acquisition::resume_acquired_fit_search(&mut v,&local,&json!(observations),&quantum,c)?;
  if result["state"]=="suspended"{
   v["child"]=result["checkpoint"].clone();
  }else if result["state"]=="candidate"{
   v["actualFieldCandidates"].as_array_mut().unwrap().push(json!({"outputRolePath":path,"candidate":result["candidate"]}));
-  v["at"]=json!(at+1);v["child"]=Value::Null;
+  v["at"]=json!(at+1);v["child"]=Value::Null;super::goal_competence_acquisition::reset_acquired_fit_priority(&mut v);
  }else{return Ok(json!({"state":"structured-field-construction-unresolved","unresolvedOriginalOutputRole":role,
    "actualOriginalFieldSearchDisposition":result,"noIndependentLabelsConsulted":true}));}
  Ok(json!({"state":"suspended","checkpoint":seal(&v),"actualCompletedOutputRoleCount":v["at"],

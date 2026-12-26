@@ -44,13 +44,13 @@ fn literal_at(text:&str,at:usize,shape:&Value)->Option<(Value,usize,usize)>{
  let value=serde_json::from_str::<Value>(raw).ok()?;
  typed(&value,shape).then_some((value,pos,pos+raw.len()))
 }
-fn named_literals(text:&str,caps:&Value)->Result<(Value,Vec<Value>),String>{
+pub(super) fn named_literals(text:&str,caps:&Value)->Result<(Value,Vec<Value>),String>{
  let mut candidates=BTreeMap::<String,Vec<(Value,usize,usize)>>::new();
  let lower=text.to_ascii_lowercase();
  for(id,cap)in caps.as_object().into_iter().flatten(){
   native_skill::validate_capsule(cap)?;
   let typed_cap=goal_workflow_discovery::capability(id,cap)?;
-  for p in typed_cap.inputs{
+  for p in typed_cap.inputs.into_iter().chain(typed_cap.input_records){
    let name=leaf(&p.path);if name.len()<2{continue;}
    let phrases=BTreeSet::from([name.to_ascii_lowercase(),words(&name).join(" ")]);
    for phrase in phrases{
@@ -85,6 +85,8 @@ fn relevant(text:&str,caps:&Value)->Result<bool,String>{
   let c=goal_workflow_discovery::capability(id,cap)?;
   let title=words(&c.title).into_iter().collect::<BTreeSet<_>>();
   if title.iter().filter(|w|w.len()>2).any(|w|input.contains(w)){return Ok(true);}
+  let purpose=words(&c.purpose).into_iter().filter(|w|w.len()>3&&!matches!(w.as_str(),"source"|"original"|"actual"|"native"|"project"|"workflow"|"create"|"build"|"derive"|"result"|"using"|"from"|"with"|"that"|"this")).collect::<BTreeSet<_>>();
+  if purpose.intersection(&input).count()>=2{return Ok(true);}
   for p in &c.outputs{
    let terms=words(&leaf(&p.path));
    if terms.iter().filter(|w|w.len()>2&&!matches!(w.as_str(),"value"|"result"|"output")).any(|w|input.contains(w)){return Ok(true);}
@@ -107,16 +109,27 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  if values.as_object().is_some_and(|m|!m.is_empty())&&!s.text.rsplit_once(" with ").is_some_and(|(_,v)|v.trim_start().starts_with('{')){
   q["publicInputs"]=values;q["publicInputsDeclared"]=json!(true);
  }
- let result=goal_workflow_adapter::discover_with_source_profiles(&q,cancel,true,&profiles)?;
- let draft=result.get("draft").or_else(||result.get("goalBackwardDraft")).or_else(||result["nativeObjectivePlan"].get("goalBackwardDraft")).unwrap_or(&Value::Null);
+ let mut result=goal_workflow_adapter::discover_with_source_profiles(&q,cancel,true,&profiles)?;
+ let draft=result.get("draft").or_else(||result.get("goalBackwardDraft")).or_else(||result["nativeObjectivePlan"].get("goalBackwardDraft")).cloned().unwrap_or(Value::Null);
  let body=&draft["body"];
  if !body["nodes"].as_array().into_iter().flatten().any(|n|n["capabilityId"].as_str().is_some_and(|id|id.starts_with("project:"))){return Ok(false);}
+ // Source-backed discovery deliberately stops at an exact sealed draft.
+ // Ordinary language may already have established a completely bound pure
+ // graph. Revalidate every original source pointer and owner literal via
+ // the existing compiler rather than returning an erroneous unresolved
+ // answer for the very same source-backed qualified project competence.
+ if result["state"]!="hybrid-workflow-constructed"&&autonomous_goal_dialogue::original_permitted_pure_plan(&draft){
+  result=goal_workflow_adapter::compile_reviewed_goal(&q,&draft,cancel)?;
+ }
+ if result["state"]!="hybrid-workflow-constructed"&&autonomous_goal_dialogue::semantic_pure_candidate(&draft)&&autonomous_goal_dialogue::review_current_ununderstood(s,grant,cancel)?{return Ok(true);}
  let selected=body["selectedGoal"].clone();
  let binding=json!({"project":s.project_competence_catalog["project"],"selectedProjectCapsulePins":s.project_competence_catalog["capsulePins"],
      "sourceDependencies":s.project_competence_catalog["sourceDependencies"],"originalFreshInputWitnesses":witnesses,
      "actualPriorCompetenceQualificationReused":true,"historicalValuesReused":false,"externalEffectsAuthorized":false});
+ let mut operands=body["inputBindings"].as_array().into_iter().flatten().filter_map(|b|b["source"]["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ operands.extend(binding["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));operands.insert(s.source.clone());
  s.meaning=json!({"act":"project-learned-competence-goal","composition":"source-qualified-native-project-goal/1","utteranceSource":s.source,
-     "selectedGoal":selected,"hostAuthorityGranted":false});
+     "selectedGoal":selected,"operandSources":operands,"hostAuthorityGranted":false});
  if result["state"]!="hybrid-workflow-constructed"{
   let missing=body["missingEvidence"].as_array().into_iter().flatten().filter_map(|m|m["acquisitionObjective"].as_str()).collect::<Vec<_>>();
   s.answers=json!({"status":"project-competence-original-goal-unresolved","actualNativeGoalPlan":result,"sourcePrinciplePlanningChecks":principle_checks,"retainedPrincipleCredibility":principle_credibility,"sourceStrategyPlanningChecks":strategy_checks,"projectCompetenceBinding":binding,"externalEffectsAuthorized":false});
@@ -129,7 +142,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  }
  let request=format!("project-competence-{}",&digest("control.project-competence.goal-run",&json!([s.source,def["digest"]]))?[..32]);
  let start=hybrid_workflow::start(&json!({"definition":def,"requestId":request,"grant":grant}),cancel)?;
- let profile=goal_learning_profile::candidate(s,draft,&s.text,&s.source,&observations)?;
+ let profile=goal_learning_profile::candidate(s,&draft,&s.text,&s.source,&observations)?;
  s.answers=json!({"status":"project-competence-native-goal-running","selectedGoal":selected,"projectCompetenceBinding":binding,
    "actualGoalDraftDigest":draft["digest"],"valueFreeGoalProfileCandidate":profile,"externalEffectsAuthorized":false});
  s.pending=Some(start["checkpoint"].clone());s.phase="project-competence-workflow".into();s.blocker=Value::Null;Ok(true)

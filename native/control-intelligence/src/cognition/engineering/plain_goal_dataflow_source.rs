@@ -173,3 +173,81 @@ pub(crate) fn interface_projection(objective:&str,obligations:&Value,c:&AtomicBo
  "inferredTypedMultiModuleArchitecture":{"initialSource":initial,"originalNamedSources":sources.iter().map(|(n,s)|(n.clone(),json!({"format":s.format,"fields":schema_json(&s.fields),"reviewedOriginalContract":s.reviewed,"ordinarySourceDeclaration":s.fields.iter().map(|(k,t)|json!({"field":k,"type":annotation(*t)})).collect::<Vec<_>>() }))).collect::<BTreeMap<_,_>>(),"originalOutputFormat":output,"stages":stages.iter().map(stage_json).collect::<Vec<_>>()},
  "actualOriginalSourceFilesRead":false,"actualOriginalOutputFilesWritten":false,"actualGeneratedApplicationExecuted":false,"publicationAuthorized":false,"externalEffectsAuthorized":false})))
 }
+
+/// Form fit/held model cases from explicit original typed relational
+/// obligations. The old application emitter is not called. The native
+/// reference relation supplies a development oracle; only a separate
+/// original independent assessment qualifies actual behavior.
+pub(super) fn synthesize_original_constraints(q:&Value,objective:&str,obligations:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ if q["snapshot"]["files"].as_array().is_some_and(|x|!x.is_empty()){return Ok(None);}
+ let (sources,initial,output,stages,requirements,unresolved)=match plan(q,objective,obligations){Ok(Some(v))=>v,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>return Ok(None)};
+ // Only explicit typed relation clauses enter this development oracle.
+ // Unknown source fields or unresolved relation semantics do not become labels.
+ if stages.is_empty()||sources.values().any(|s|s.fields.is_empty()){return Ok(None);}
+ fn neutral(t:Kind)->Vec<Value>{match t{
+  Kind::Text=>vec![json!("a"),json!("b"),json!(""),json!("c")],
+  Kind::Int=>vec![json!(0),json!(1),json!(-1),json!(2),json!(7)],
+  Kind::Number=>vec![json!(0.0),json!(1.5),json!(-2.0),json!(4.0)],
+  Kind::Bool=>vec![json!(false),json!(true)],
+  Kind::NullableText=>vec![json!("a"),json!("b"),Value::Null],
+  Kind::NullableInt=>vec![json!(0),json!(1),Value::Null,json!(-1)],
+  Kind::NullableNumber=>vec![json!(0.0),json!(1.5),Value::Null],
+  Kind::NullableBool=>vec![json!(false),json!(true),Value::Null]}}
+ let mut domains=BTreeMap::<(String,String),Vec<Value>>::new();
+ for (name,src) in &sources{for (field,t) in &src.fields{domains.insert((name.clone(),field.clone()),neutral(*t));}}
+ // Actual comparison boundaries and exact original literal operands are
+ // specification values, not candidate answers. Include both sides of
+ // every independently stated numeric boundary.
+ for stage in &stages{if let StageKind::Filter{field,value,..}=&stage.kind{for ((_,name),domain)in &mut domains{if name!=field{continue;}if !domain.contains(value){domain.push(value.clone());}
+  if let Some(v)=value.as_i64(){for x in [v.checked_sub(1),v.checked_add(1)].into_iter().flatten(){let x=json!(x);if !domain.contains(&x){domain.push(x);}}}
+ }}}
+ let mut cases=vec![];let mut seen=BTreeSet::new();let mut skipped=vec![];
+ for seed in 0..28usize{if c.load(Ordering::Acquire){return Err("E_CANCELLED: objective-derived relational constraints".into());}
+   let mut input=BTreeMap::<String,Vec<Value>>::new();
+   for (source_no,(name,src))in sources.iter().enumerate(){let len:usize=match seed%7{0=>0,1=>1,2=>2,3=>3,4=>4,5=>2,_=>5};let count=if source_no>0&&seed%3==0{len.saturating_sub(1)}else{len};let mut rows=vec![];
+    for i in 0..count{let row=src.fields.iter().enumerate().map(|(field_no,(k,t))|{
+      let d=&domains[&(name.clone(),k.clone())];let offset=if seed%5==0{0}else{(seed+field_no*3+i*2+source_no*(seed%3))%d.len()};let v=d[offset].clone();
+      // The selected field schema is original requirement evidence.
+      (k.clone(),if runtime_value(&v,*t){v}else{neutral(*t)[0].clone()})
+    }).collect::<BTreeMap<_,_>>();rows.push(json!(row));}
+    input.insert(name.clone(),rows);
+   }
+   let x=json!(input);if !seen.insert(x.to_string()){continue;}let mut rows=input[&initial].clone();let mut failed=None;
+   for stage in &stages{match native_stage(rows.clone(),stage,&input,&sources){Ok(next)=>rows=next,Err(e)=>{failed=Some(e);break;}}}
+   if let Some(e)=failed{skipped.push(json!({"generatedTypedInput":x,"originalConstraintModelRejection":e}));continue;}
+   cases.push(json!({"input":x,"output":{"rows":rows},"derivedFromActualOriginalTypedConstraintModel":true,"independentOriginalEvidence":false}));
+ }
+ if cases.len()<6||cases.iter().map(|r|r["output"].to_string()).collect::<BTreeSet<_>>().len()<2{return Ok(Some(json!({"schema":"asterion.control.original-constraint-synthesis/1","state":"native-original-constraint-case-formulation-unresolved","originalObjective":objective,"originalSourceClauses":requirements,"actualDerivedCases":cases,"modelRejectedInputs":skipped,"unresolvedOriginalRequirements":unresolved,"externalEffectsAuthorized":false,"publicationAuthorized":false,"productionActivationAuthorized":false})));}
+ // Separate deterministic seeds for counterexample replay after the
+ // mechanism is frozen; these still share the inferred original model and
+ // must never be treated as an independent qualification set.
+ let split=cases.len().saturating_sub(3).min(12);let fit=cases[..split].iter().map(|r|super::repository_system_invention::Example{input:r["input"].clone(),output:r["output"].clone(),span:(0,objective.len())}).collect::<Vec<_>>();
+ let model=json!({"fitEvidence":{"actualOriginalTypedStages":stages.iter().map(stage_json).collect::<Vec<_>>(),"actualOriginalSourceRequirements":requirements,"sourceDerivedCases":&cases[..split],"originalSourceModelRejectedInputs":skipped,"noIndependentLabelsUsedForConstruction":true},"falsificationCases":&cases[split..]});
+ let mut request=q.clone();request["objective"]=json!(objective);
+ // The old dataflow evaluator accepts a different independent document
+ // schema. Do not copy its labels into the generic fitter or misinterpret
+ // them as its independent prose observations.
+ request.as_object_mut().unwrap().remove("independentEvaluationDocument");
+ let mut result=super::repository_system_invention::run_with_fit(&request,fit,Some(&model),c)?;
+ result["originalTypedConstraintSourceRequirements"]=json!(requirements);result["originalRequestedOutputFormat"]=json!(output);result["unresolvedOriginalRequirements"]=json!(unresolved);result["actualInputFileOrOutputFileAdapterSynthesisEstablished"]=json!(false);
+ if result["program"].is_object(){if let Some(doc)=q.get("independentEvaluationDocument").filter(|d|!d.is_null()){
+      let text=nonempty(doc,"text")?;let pin=sha(&text);let root=nonempty(doc,"sourceRoot")?;
+      if doc["sha256"]!=pin||q["sourceRoot"]==root||q["reviewedDataContractDocument"]["sourceRoot"]==root||pin==sha(objective){return Err("E_PROVENANCE: separately authored original independent constraint assessment required".into());}
+      let data:Value=serde_json::from_str(&text).map_err(|_|"E_EVIDENCE: original independently authored dataflow document")?;
+      if data["schema"]=="asterion.control.independent-dataflow-source-project-acceptance/1"&&data["originalObjective"]==objective{
+        let development=cases.iter().map(|r|r["input"].to_string()).collect::<BTreeSet<_>>();let mut validation=Budget::new(q)?;let mut held=vec![];let mut distinct=BTreeSet::new();let mut all=true;
+        for row in data["cases"].as_array().filter(|v|(2..=64).contains(&v.len())).ok_or("E_EVIDENCE: original independent source dataflow cases")?{
+         let input=&row["sources"];let expected=&row["expected"];let key=input.to_string();
+         if development.contains(&key)||!distinct.insert(key){return Err("E_PROVENANCE: independent original case duplicates development input".into());}
+         if expected["rejected"]==true{held.push(json!({"input":input,"expected":expected,"state":"original rejection semantics not synthesized","matched":false}));all=false;continue;}
+         let actual=validation.run(&result["program"],input,c);let expected_output=json!({"rows":expected["rows"]});
+         match actual{Ok(v)=>{let matched=v["output"]==expected_output;all&=matched;held.push(json!({"input":input,"expected":expected_output,"actual":v["output"],"matched":matched}));},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>{all=false;held.push(json!({"input":input,"expected":expected_output,"actualNativeFailure":e,"matched":false}));},Err(e)=>return Err(e)}
+        }
+        result["actualIndependentOriginalConstraintProgramEvaluation"]=json!({"originalAssessmentSourceRoot":root,"originalAssessmentSourceSha256":pin,"actualHeldOutCases":held,"allIndependentCasesMatched":all,"receipt":validation.receipt()});
+        result["actualIndependentNativeProgramBehaviorEstablished"]=json!(all&&held.len()>=2);
+        if !all{result["generatedFiles"]=json!([]);result["state"]=json!("native-frozen-constraint-program-failed-independent-original-assessment");}
+      }else{result["independentOriginalAssessmentSchemaUnresolved"]=json!(true);}
+ }}
+ result["sourceGeneratedByObjectiveConstraintModelAndNativeProgramSearch"]=json!(result["program"].is_object());result["actualWholeOriginalObjectiveFulfillmentEstablished"]=json!(false);result["actualGeneratedSourceRuntimeQualified"]=json!(false);
+ Ok(Some(result))
+}

@@ -1,0 +1,25 @@
+{
+  "originalSource": "docs/intelligence/visual-output-20261225/field-relations-desktop.png",
+  "originalPngSha256": "7fb38aa83a20bf675956981edd7d9146f3dcff0bbbf67476be2e5e4f903afd3e",
+  "originalRgbSha256": "67b309abcf9275ce23c41160770d3d3cd71462762b90a8281a14876a05675067",
+  "actualOriginalRasterDimensions": [
+    970,
+    325
+  ],
+  "withheldPreexistingSourceAssessmentSha256": "7a7ab836c627102fcf8a7fa5c836f2ccbf5b84d58da8efcb44c64e1786e6b790",
+  "originalSourceNodeCount": 7,
+  "originalSourceDirectedRelationshipCount": 8,
+  "originalSourceFeedbackGroupCount": 1,
+  "visibleOriginalLabels": [
+    "Weather observation",
+    "River gauge",
+    "Normalize units",
+    "Resolve position",
+    "Combine evidence",
+    "Reviewer decision",
+    "Published record"
+  ],
+  "ordinaryObjective": "Read this field observation workflow from its original image. Trace the visible connection from River gauge through Resolve position toward Combine evidence, identify the feedback relation involving Reviewer decision, and distinguish an arrow-supported path from an ambiguous crossing.",
+  "sourceOracleOrLabelsSuppliedToNative": false,
+  "originalPixelsFrozenBeforeExecution": true
+}

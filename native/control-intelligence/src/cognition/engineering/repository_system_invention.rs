@@ -126,6 +126,8 @@ fn main(){let result=(||->Result<serde_json::Value,String>{let mut raw=String::n
 #[path="source_system_packages.rs"] mod packages;
 #[path="repository_goal_architecture.rs"] mod goal_architecture;
 #[path="repository_intrinsic_mechanism.rs"] mod intrinsic_mechanism;
+#[path="higher_order_source_search.rs"] mod higher_order_source_search;
+#[path="source_constraint_case_formulation.rs"] mod source_constraint_case_formulation;
 // Derive interface adapters from the acquired type, never from output labels
 // or domain-specific field names. A port can require a record not present in
 // any original input: search its fields recursively and retain each wiring.
@@ -262,6 +264,7 @@ fn compose_grid(inputs:&[Value],outputs:&[Value],donors:&[Donor],q:&Value,b:&mut
  if round==1||round==depth{let available=pool.values().cloned().collect::<Vec<_>>();collection_producers(&available,donors,inputs,&mut pool,max,cap,counter,b,c)?;if let Some(t)=desired(outputs,&pool){if !t.sources.is_empty()&&!t.ambiguous{break;}}recurrent_producers(&available,donors,inputs,&mut pool,max,cap,counter,b,c)?;if let Some(t)=desired(outputs,&pool){if !t.sources.is_empty()&&!t.ambiguous{break;}}}
  }
  let mut direct=desired(outputs,&pool);
+ if direct.is_none(){let work=(cap.saturating_sub(*counter)/2).saturating_mul(16);let cost=higher_order_source_search::expand(&mut pool,inputs,outputs,donors,max,work,b,c)?;*counter=(*counter).saturating_add(cost.div_ceil(16));direct=desired(outputs,&pool);}
  if direct.is_none(){let work=cap.saturating_sub(*counter)/2;let cost=intrinsic_mechanism::expand(&mut pool,outputs,max,work,c)?;*counter+=cost;direct=desired(outputs,&pool);}
  let selected=if direct.is_none(){conditional_architecture(outputs,&pool,cap,counter,c)?}else{direct};
  Ok((selected,assignments,depth_done))
@@ -311,8 +314,12 @@ fn composite_abstractions(p:&Value,donors:&[Donor],fit:&[Example],independent:&[
  }
  Ok(retained)
 }
-pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
- let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;let mut b=Budget::new(q)?;b.memory(q)?;let fit=examples(&objective)?;if q.get("histories").is_some()||q.get("program").is_some()||q.get("operators").is_some()||q.get("stateField").is_some(){return Err("E_SCOPE: source invention derives wiring and state roles independently".into());}
+pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{let objective=nonempty(q,"objective")?;let fit=examples(&objective)?;run_with_fit(q,fit,None,c)}
+/// Internally derived fit constraints are not owner-provided examples or
+/// independently labeled evaluation. Keep the exact original objective and
+/// independently qualify all emitted mechanisms as before.
+pub(super) fn run_with_fit(q:&Value,fit:Vec<Example>,derived:Option<&Value>,c:&AtomicBool)->Result<Value,String>{
+ let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;let mut b=Budget::new(q)?;b.memory(q)?;if q.get("histories").is_some()||q.get("program").is_some()||q.get("operators").is_some()||q.get("stateField").is_some(){return Err("E_SCOPE: source invention derives wiring and state roles independently".into());}
  if fit.len()<3{let donors=acquire(q,&mut b,c)?;return goal_architecture::discover(q,&objective,&root,&fit,&donors,&mut b,c);}
  let inputs=fit.iter().map(|e|e.input.clone()).collect::<Vec<_>>();let outputs=fit.iter().map(|e|e.output.clone()).collect::<Vec<_>>();let input_shape=shape(&inputs);let output_shape=shape(&outputs);if input_shape["kind"]!="record"||output_shape["kind"]!="record"{return Err("E_SCOPE: stable original public record examples required".into());}
  let no_prior_components=["reviewedSourceRepositories","reviewedInventedAlgorithms","reviewedCompositeAbstractions"].iter().all(|k|q[*k].as_array().is_none_or(|a|a.is_empty()));let donors=if no_prior_components{vec![]}else{acquire(q,&mut b,c)?};let mut total_assignments=0;
@@ -320,6 +327,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let early=if explicit_operations{dispatch_system(&inputs,&outputs,&donors,q,&mut b,c,&mut total_assignments)?}else{None};
  let (term,assignments,depth_done)=if early.is_some(){(early,0,0)}else{let (direct,assignments,depth_done)=compose_grid(&inputs,&outputs,&donors,q,&mut b,c,&mut total_assignments)?;let t=match direct{Some(t)if !t.ambiguous&&!t.sources.is_empty()=>Some(t),prior=>prior};(t,assignments,depth_done)};
  let mut result=json!({"schema":"asterion.control.invented-source-system/1","originalObjective":objective,"sourceRoot":root,"objectiveExamples":fit.iter().map(|e|json!({"sourceSpan":[e.span.0,e.span.1],"input":e.input,"output":e.output})).collect::<Vec<_>>(),"derivedPublicInputInterface":input_shape,"derivedPublicOutputInterface":output_shape,"originalOperatorPortsInventoried":donors.iter().map(|d|json!({"root":d.root,"port":d.symbol,"programDigest":d.pin})).collect::<Vec<_>>(),"originalMultilingualSourcePorts":donors.iter().map(|d|json!({"root":d.root,"port":d.symbol,"language":d.language,"sourceBinding":d.source_binding,"typedReturnShape":d.return_shape})).collect::<Vec<_>>(),"actualSourceOperandAssignments":total_assignments,"initialDirectOperandAssignments":assignments,"completedCompositionDepth":depth_done,"manuallySuppliedSourceWiring":false,"originalMechanismFromIntrinsicProductionBasis":no_prior_components,"productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false,"complete":true,"objectiveComplete":false,"actualTargetPackageCompilationEstablished":false,"naturalLanguageObjectiveInterpretationProven":false});
+ if let Some(model)=derived{result["objectiveExamples"]=json!([]);result["sourceDerivedConstraintFitEvidence"]=model["fitEvidence"].clone();result["sourceDerivedConstraintCasesAreIndependentOriginalEvaluation"]=json!(false);}
  if explicit_operations||q["reviewedInventedAlgorithms"].as_array().is_some_and(|x|!x.is_empty()){
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
  use control_language_structure::{embedded,embedded_boundary,embedded_semantic,objective as language};let m=embedded::model(memory)?;let sem=embedded_semantic::model(m,memory)?;let bd=embedded_boundary::model(memory)?;
@@ -327,16 +335,43 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  }
  let Some(mut t)=term else{result["state"]=json!("native-source-system-objective-unresolved");return Ok(result);};
  if t.ambiguous&&!t.alternatives.is_empty()&&t.alternatives.len()<4{let mut defs=BTreeMap::new();for donor in &donors{for(k,v)in &donor.link{defs.insert(k.clone(),v.clone());}}if let Some(a)=normal(&t.code,&BTreeMap::new(),&defs,&input_shape,0){if t.alternatives.iter().all(|alt|normal(alt,&BTreeMap::new(),&defs,&input_shape,0).as_ref()==Some(&a)){t.ambiguous=false;result["sourceAssociativeStringEquivalenceEstablished"]=json!(true);result["provedEquivalentSourceArchitectureAlternatives"]=json!(t.alternatives.len());}}}
+ if t.ambiguous&&!t.alternatives.is_empty(){if let Some(model)=derived{
+   let mut matches=vec![];let mut evaluated=vec![];let mut defs=BTreeMap::new();for d in &donors{for(k,v)in &d.link{defs.insert(k.clone(),v.clone());}}
+   let mut distinct=BTreeSet::new();for code in std::iter::once(t.code.clone()).chain(t.alternatives.iter().cloned()){if !distinct.insert(code.to_string()){continue;}let p=program(code.clone(),&defs);if analysis::pure_closed(&p).is_err(){continue;}let mut rows=vec![];let mut all=true;
+     for row in model["falsificationCases"].as_array().into_iter().flatten(){match b.run(&p,&row["input"],c){Ok(v)=>{let matched=v["output"]==row["output"];all&=matched;rows.push(json!({"input":row["input"],"derivedRequirementExpected":row["output"],"actualCandidateOutput":v["output"],"matched":matched,"independentOriginalEvidence":false}));},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>{all=false;rows.push(json!({"input":row["input"],"actualNativeFailure":e,"matched":false}));},Err(e)=>return Err(e)}}
+     evaluated.push(json!({"candidateProgramDigest":digest("control.target-source-program",&p)?,"modelFalsificationAllMatched":all,"observations":rows}));if all{matches.push((code,rows));}
+   }
+   result["actualCompetingArchitecturesComparedByDerivedModelConstraints"]=json!(evaluated);
+   if matches.len()==1{let (chosen,rows)=matches.remove(0);let mut dependencies=BTreeSet::new();fn deps(v:&Value,donors:&[Donor],out:&mut BTreeSet<usize>){if v["op"]=="const"{return;}if v["op"]=="call"{if let Some(i)=donors.iter().position(|d|v["name"]==d.entry){out.insert(i);}}match v{Value::Object(o)=>for x in o.values(){deps(x,donors,out)},Value::Array(a)=>for x in a{deps(x,donors,out)},_=>{}}}deps(&chosen,&donors,&mut dependencies);
+     t.code=chosen;t.sources=dependencies;t.ambiguous=false;t.alternatives.clear();t.description=json!({"inventedIntrinsicMechanism":"unique architecture selected by original-derived model constraints","selectedActualProgramExpression":t.code,"priorFitArchitectureHypothesis":t.description,"independentOriginalEvidenceUsedForSelection":false});
+     result["actualSourceDerivedConstraintFalsificationReplay"]=json!(rows);result["sourceDerivedModelFalsificationAllMatched"]=json!(true);
+   }
+ }}
  let intrinsic_invented=intrinsic_mechanism::contains_invention(&t.description);result["nativeIntrinsicMechanismInvented"]=json!(intrinsic_invented);if t.ambiguous||t.sources.is_empty()&&!intrinsic_invented{result["state"]=json!("native-source-system-objective-architecture-ambiguous");result["provisionalArchitectureHypothesis"]=t.description.clone();
  let mut funcs=BTreeMap::new();for d in &donors{for(k,v)in &d.link{if funcs.insert(k.clone(),v.clone()).is_some(){return Err("E_INTEGRITY: source callable namespace collision".into());}}}
  let a=program(t.code.clone(),&funcs);let candidates=t.alternatives.iter().map(|code|program(code.clone(),&funcs)).collect::<Vec<_>>();let mut questions=vec![];let mut used=BTreeSet::new();
- for x in &inputs{let mut paths=BTreeSet::new();fields(x,"",&mut paths);for path in paths{if questions.len()>=4{break;}if path.is_empty(){continue;}let value=x.pointer(&path).unwrap();let variations=if let Some(n)=value.as_i64(){[n.checked_sub(1),n.checked_add(1),Some(0),Some(99)].into_iter().flatten().map(|n|json!(n)).collect::<Vec<_>>()}else if let Some(s)=value.as_str(){vec![json!("novel-field"),json!(format!("{s}!"))]}else if let Some(v)=value.as_bool(){vec![json!(!v)]}else{vec![]};
- for change in variations{let mut y=x.clone();*y.pointer_mut(&path).unwrap()=change;if inputs.contains(&y)||!used.insert(y.to_string()){continue;}let first=match b.run(&a,&y,c){Ok(v)=>v["output"].clone(),Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>continue,Err(e)=>return Err(e)};
- let mut predicted=vec![first];for alt in &candidates{let v=match b.run(alt,&y,c){Ok(v)=>v["output"].clone(),Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>continue,Err(e)=>return Err(e)};if !predicted.contains(&v){predicted.push(v);}}
- if predicted.len()>1{questions.push(json!({"newInput":y,"differentPredictedPublicOutputs":predicted,"actualExpectedOutputUnknown":true,"requiresIndependentOriginalObjectiveEvidence":true}));if questions.len()>=4{break;}}
- }}}
+ for row in source_constraint_case_formulation::candidates(&inputs,&objective,48){let input=&row["input"];if questions.len()>=4{break;}if !used.insert(input.to_string()){continue;}
+ let mut predicted=vec![];for candidate in std::iter::once(&a).chain(candidates.iter()){let output=match b.run(candidate,input,c){Ok(v)=>v["output"].clone(),Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>json!({"actualNativePredictionFailure":e}),Err(e)=>return Err(e)};if !predicted.contains(&output){predicted.push(output);}}
+ if predicted.len()>1{questions.push(json!({"newInput":input,"actualSourceDerivedFalsificationDimension":row["derivedFalsificationDimension"],"originalTypedInputPath":row["originalTypedInputPath"],"differentPredictedPublicOutputs":predicted,"actualExpectedOutputUnknown":true,"requiresIndependentOriginalObjectiveEvidence":true}));}
+ }
  result["nativeDiscriminatingObjectiveQuestions"]=json!(questions);result["independentAcceptanceUsedToChooseArchitecture"]=json!(false);result["receipt"]=b.receipt();return Ok(result);}
  let mut funcs=BTreeMap::new();for i in &t.sources{for(k,v)in &donors[*i].link{if funcs.insert(k.clone(),v.clone()).is_some(){return Err("E_INTEGRITY: original callable namespace collision".into());}}}let p=program(t.code,&funcs);analysis::pure_closed(&p)?;let mut fit_executions=Vec::new();for e in &fit{let actual=b.run(&p,&e.input,c)?;if actual["output"]!=e.output{return Err("E_INTEGRITY: emitted source system changed original objective observations".into());}fit_executions.push(json!({"input":e.input,"expected":e.output,"actual":actual["output"],"matched":true,"originalSourceSpan":[e.span.0,e.span.1],"actualExecutionReceipt":actual["receipt"]}));}
+ if result["sourceDerivedModelFalsificationAllMatched"]!=true{if let Some(model)=derived{let mut observations=vec![];let mut consistent=true;
+   for row in model["falsificationCases"].as_array().into_iter().flatten(){let actual=b.run(&p,&row["input"],c)?;let matched=actual["output"]==row["output"];consistent&=matched;observations.push(json!({"input":row["input"],"derivedRequirementExpected":row["output"],"actualCandidateOutput":actual["output"],"matched":matched,"independentOriginalEvidence":false}));}
+   result["actualSourceDerivedConstraintFalsificationReplay"]=json!(observations);result["sourceDerivedModelFalsificationAllMatched"]=json!(consistent);
+   if !consistent{result["state"]=json!("native-frozen-source-system-failed-derived-constraint-falsification");result["receipt"]=b.receipt();return Ok(result);}
+ }}
+ if derived.is_some(){
+   let target=q["targetLanguage"].as_str().and_then(super::source_backends::canonical).or_else(||{let terms=super::repository_autodiscovery::words(&objective);["rust","go","kotlin","java","python","typescript","javascript"].into_iter().find(|name|terms.contains(*name))}).unwrap_or("python");
+   let pin=digest("control.target-source-program",&p)?;
+   let emitted=super::source_backends::emit(&json!({"program":p,"language":target}));
+   result["frozenProgramDigest"]=json!(pin);result["program"]=p;result["inferredArchitecture"]=t.description.clone();result["actualNativeWholeFitReplay"]=json!(fit_executions);
+   result["targetLanguageSelection"]=json!({"selectedLanguage":target,"directNativeProgramEmission":true});result["targetLanguage"]=json!(target);
+   result["sourceGeneratedFromActualSynthesizedProgram"]=json!(true);result["ordinaryApplicationOutputTemplateUsed"]=json!(false);
+   result["completeTargetSourcePackage"]=json!(false);result["actualIndependentOriginalBehaviorEstablished"]=json!(false);result["actualWholeOriginalObjectiveFulfillmentEstablished"]=json!(false);
+   match emitted{Ok(e)=>{result["generatedFiles"]=e["generatedFiles"].clone();result["state"]=json!("native-original-constraint-program-direct-source-proposed-independent-evidence-required");},Err(e)=>{result["actualTargetSourceLoweringBlocker"]=json!(e);result["state"]=json!("native-original-constraint-program-source-lowering-unresolved");}}
+   result["receipt"]=b.receipt();return Ok(result);
+ }
  let pin=digest("control.target-source-program",&p)?;result["frozenProgramDigest"]=json!(pin);result["qualifiedRecoveredSourcePorts"]=q["qualifiedRecoveredSourcePorts"].clone();result["reviewedInventedAlgorithms"]=q["reviewedInventedAlgorithms"].clone();result["reviewedCompositeAbstractions"]=q["reviewedCompositeAbstractions"].clone();result["inferredArchitecture"]=t.description.clone();result["independentlyWiredSourcePortCount"]=json!(t.sources.len());let lower=objective.to_ascii_lowercase();let durable=lower.split(|c:char|!c.is_alphabetic()).any(|w|matches!(w,"durable"|"persist"|"persistent"|"resume"|"restart"));let mut eligible_state=vec![];if durable{for(k,v)in input_shape["fields"].as_object().unwrap(){if output_shape["fields"].get(k)==Some(v)&&fit.iter().any(|e|e.input[k]!=e.output[k]){eligible_state.push(k.clone());}}}
  let state=if eligible_state.len()==1{eligible_state.first().map(String::as_str)}else{None};result["derivedStateRoundtripPort"]=json!(state);result["durabilityRequested"]=json!(durable);result["durableRepresentationUnresolved"]=json!(durable&&state.is_none());
  let mut independent=vec![];let mut all=true;if let Some(doc)=q.get("independentEvaluationDocument"){let text=nonempty(doc,"text")?;let hash=asterion_store::persistence::hash(text.as_bytes());if doc["sha256"]!=hash||doc["sourceRoot"]==root||donors.iter().any(|d|doc["sourceRoot"]==d.root||doc["sourceRoot"]==d.source_binding["originalObjectiveSourceRoot"]||doc["sourceRoot"]==d.source_binding["objectiveSourceRoot"]||doc["sourceRoot"]==d.source_binding["independentSourceRoot"]||doc["sha256"]==d.source_binding["objectiveSha256"]||doc["sha256"]==d.source_binding["independentSha256"])||hash==asterion_store::persistence::hash(objective.as_bytes()){return Err("E_PROVENANCE: independently sourced original acceptance document required".into());}let held=examples(&text)?;let seen=inputs.iter().map(Value::to_string).collect::<BTreeSet<_>>();for e in &held{if seen.contains(&e.input.to_string()){return Err("E_PROVENANCE: acceptance observation reused fitting input".into());}let answer=b.run(&p,&e.input,c)?;let matched=answer["output"]==e.output;all&=matched;independent.push(json!({"input":e.input,"expected":e.output,"actual":answer["output"],"matched":matched,"sourceSpan":[e.span.0,e.span.1],"sourceSha256":hash,"executionReceipt":answer["receipt"]}));}}

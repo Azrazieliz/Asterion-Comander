@@ -13,7 +13,7 @@ fn target_foreign_role(language:&str,lemma:&str,memory:u64)->Result<Option<Value
 /// query against an actual retained relation. Reference proposals require
 /// source lexical component witnesses against the live target participants,
 /// and remain conditional rather than creating new entity equivalences.
-fn target_role_queries(s:&Interaction,original:&Atom,predicate:&str,target:&str,language:&str,dictionary:&mut control_language_structure::interlingual_bank::Bank,english:&mut control_language_structure::lexical_knowledge::Bank,memo:&mut BTreeMap<(String,String),Option<Value>>,cancel:&AtomicBool)->Result<Vec<(Atom,Value)>,String>{
+pub(super) fn target_role_queries(s:&Interaction,original:&Atom,predicate:&str,target:&str,language:&str,dictionary:&mut control_language_structure::interlingual_bank::Bank,english:&mut control_language_structure::lexical_knowledge::Bank,memo:&mut BTreeMap<(String,String),Option<Value>>,cancel:&AtomicBool)->Result<Vec<(Atom,Value)>,String>{
  let exact=Atom{predicate:predicate.into(),arguments:original.arguments.clone(),negative:original.negative};let proof=s.knowledge.query(&exact,s.time)?;let direct=proof["closureComplete"]==true&&(!proof["positive"].as_array().is_none_or(Vec::is_empty)||!proof["negative"].as_array().is_none_or(Vec::is_empty));if direct{return Ok(vec![(exact,json!({"exactOriginalArgumentIdentity":true}))]);}if target!="en"{return Ok(vec![]);}
  let fixed=original.arguments.iter().enumerate().filter(|(_,a)|semantic::variables(a).is_empty()).map(|(i,a)|Some((i,a.as_str()?))).collect::<Option<Vec<_>>>();let Some(fixed)=fixed else{return Ok(vec![]);};if fixed.is_empty(){return Ok(vec![]);}
  let mut tuples=BTreeMap::<String,(Vec<Value>,Vec<Value>)>::new();let mut scanned=0usize;
@@ -29,13 +29,17 @@ fn target_role_queries(s:&Interaction,original:&Atom,predicate:&str,target:&str,
 /// universal bilingual synonym. Fixed roles must exactly match the retained
 /// original foreign wording; at least one fixed role is required. The new
 /// answer always comes from the current target proof, never the older reply.
-fn local_repair_query(s:&mut Interaction,original:&Atom,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- let mut candidates=BTreeMap::<String,(Atom,Vec<Value>)>::new();let fixed=original.arguments.iter().enumerate().filter(|(_,a)|semantic::variables(a).is_empty()).collect::<Vec<_>>();if fixed.is_empty(){return Ok(false);}
- for receipt in super::source_revision_discourse::applicable_role_corrections(s){if cancel.load(Ordering::Acquire){return Ok(false);}let Ok(foreign)=decode::<Atom>(&receipt["foreignAtom"],"source-bound foreign correction atom")else{continue;};let Ok(target)=decode::<Atom>(&receipt["targetAtom"],"source-bound target correction atom")else{continue;};if foreign.predicate!=original.predicate||foreign.arguments.len()!=original.arguments.len()||target.arguments.len()!=original.arguments.len()||foreign.negative!=target.negative||fixed.iter().any(|(i,a)|foreign.arguments.get(*i)!=Some(*a)){continue;}
+pub(super) fn local_repair_candidates(s:&Interaction,original:&Atom,cancel:&AtomicBool)->BTreeMap<String,(Atom,Vec<Value>)>{
+ let mut candidates=BTreeMap::<String,(Atom,Vec<Value>)>::new();let fixed=original.arguments.iter().enumerate().filter(|(_,a)|semantic::variables(a).is_empty()).collect::<Vec<_>>();if fixed.is_empty(){return candidates;}
+ for receipt in super::source_revision_discourse::applicable_role_corrections(s){if cancel.load(Ordering::Acquire){return BTreeMap::new();}let Ok(foreign)=decode::<Atom>(&receipt["foreignAtom"],"source-bound foreign correction atom")else{continue;};let Ok(target)=decode::<Atom>(&receipt["targetAtom"],"source-bound target correction atom")else{continue;};if foreign.predicate!=original.predicate||foreign.arguments.len()!=original.arguments.len()||target.arguments.len()!=original.arguments.len()||foreign.negative!=target.negative||fixed.iter().any(|(i,a)|foreign.arguments.get(*i)!=Some(*a)){continue;}
   // The lexical correspondence was established at these participants and
   // slots. Never transfer an unseen fixed referent through a past correction.
   let args=original.arguments.iter().enumerate().map(|(i,a)|if semantic::variables(a).is_empty(){target.arguments[i].clone()}else{a.clone()}).collect::<Vec<_>>();let q=Atom{predicate:target.predicate.clone(),arguments:args,negative:original.negative};let entry=candidates.entry(q.key()).or_insert_with(||(q,vec![]));entry.1.push(receipt);
  }
+ candidates
+}
+fn local_repair_query(s:&mut Interaction,original:&Atom,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let candidates=local_repair_candidates(s,original,cancel);
  // Distinct applicable past correspondences are real ambiguity. Do not select
  // whichever one happens to return a positive answer in the current world.
  if candidates.len()!=1{return Ok(false);}let (q,receipts)=candidates.into_values().next().unwrap();let proof=s.knowledge.query(&q,s.time)?;if proof["closureComplete"]!=true{return Ok(false);}let positive=proof["positive"].as_array().cloned().unwrap_or_default();let negative=proof["negative"].as_array().cloned().unwrap_or_default();if positive.is_empty()&&negative.is_empty(){return Ok(false);}

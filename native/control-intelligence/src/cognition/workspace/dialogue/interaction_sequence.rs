@@ -115,7 +115,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto"|"fr"|"de"|"ja"){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let (spans,boundary_evidence)=if let Some(spans)=segments(&s.text){(spans,json!({"explicitSourcePunctuationBoundary":true}))}else if let Some((spans,evidence))=interrogative_coordination(&s.text,memory,cancel){(spans,evidence)}else if matches!(s.language.as_str(),"en"|"auto") {if let Some((spans,evidence))=coordination::split(&s.text,memory,cancel){(spans,evidence)}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);}}else if let Some((spans,evidence))=acquired_segments(&s.text,memory,cancel){(spans,evidence)}else{return Ok(false);};
- let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+ let held=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);
  if held>=memory{return Ok(false);}
  let mut child_grant=grant.clone();child_grant["memoryBytes"]=json!(memory-held);
  let mut first=None;let mut results=vec![];let mut position=0;
@@ -159,7 +159,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  if cursor.source!=s.source||cursor.position>cursor.spans.len()||cursor.results.len()!=cursor.position||cursor.spans.iter().any(|span|s.text.get(span.start..span.end)!=Some(span.text.as_str())){return Err("E_INTEGRITY: original conversation sequence source changed".into());}
  if cursor.position==cursor.spans.len(){return finish(s,cursor,grant,cancel);}
  let span=&cursor.spans[cursor.position];
- let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);
  if held>=memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());}
  let mut child_grant=grant.clone();child_grant["memoryBytes"]=json!(memory-held);
  if cursor.child.is_none(){

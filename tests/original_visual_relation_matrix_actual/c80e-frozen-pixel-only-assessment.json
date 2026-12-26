@@ -1,0 +1,228 @@
+{
+  "schema": "asterion.control.independent-complex-visual-meaning-assessment/1",
+  "oracleFrozenBeforeExecution": true,
+  "nativeKernelSha256": "0cf2ace0a5892b198ebd961a66473b74f87e9ba47252f8418eb7bed37edc907d",
+  "actualOriginalRgbSha256": "95b4d8c5958ad1eed52289ecb9383a7124a4ea4edebd4b2fcc28abf3bf038c15",
+  "originalObjective": "This is a museum relationship matrix. Starting at Registrar, trace the stated route through catalogue and provenance review to the Public collection portal, using the original legend wording at each step. Then identify which participant controls the portal and which archive the portal explicitly does not use. Explain what this matrix actually establishes, rather than assuming a causal or unrestricted access chain.",
+  "actualNativeResolutionReturned": true,
+  "actualObservationCount": 2,
+  "originalNativeAnswerText": "The source-grounded evidence most relevant to your objective is:\nThe source region associated with \u2018black\u2019 is localized in the original raster; its normalized source bounds are [0.2785714285714286,0.04187604690117253,0.2955357142857143,0.05778894472361809].\nThe source region associated with \u2018black\u2019 is localized in the original raster; its normalized source bounds are [0.0,0.5,0.5,1.0].\nThe source region associated with \u2018black\u2019 is localized in the original raster; its normalized source bounds are [0.18303571428571427,0.04187604690117253,0.2,0.05778894472361809].\nThe source region associated with \u2018black\u2019 is localized in the original raster; its normalized source bounds are [0.5,0.0,1.0,0.5].\nFor the reference \u2018archive the portal explicitly\u2019 supplied by your objective, the native visual model's leading actual original source crop is at normalized bounds [0.5,0.5,1.0,1.0] in source sample 0. The strongest measured disjoint crop alternative is at [0.0,0.5,0.5,1.0]. These are direct model alignments to your wording, not confirmation that the requested referent is present or absent.\nFor the possible referent \u2018bottom\u2019, an actual disjoint region matches the phrase as strongly or more strongly. Actual original source normalized crop bounds: [0.5,0.5,1.0,1.0] versus [0.5,0.0,1.0,0.5]. This does not identify a verified object.\nThe induced visual context phrase \u2018white in color\u2019 has actual source region referent candidates \u2018white\u2019 and \u2018color\u2019, with measured same-raster projected geometry first left of second, vertical projected extents overlap. This grounds a possible compositional scene interpretation, not a confirmed physical action or identity.\nCandidate source interpretation: person / Actual strongest similarly sized disjoint source crop alternative, not a confirmed referent.\nThe relevant source relationships are:\nIn the same original raster, the projected regions \u2018black\u2019 and \u2018black\u2019 have horizontal extents overlap or touch, and first above second.\nIn the same original raster, the projected regions \u2018black\u2019 and \u2018black\u2019 have first right of second, and vertical extents overlap or touch.\nIn the same original raster, the projected regions \u2018black\u2019 and \u2018black\u2019 have first left of second, and vertical extents overlap or touch.\nThe source evidence conditionally connects \u2018Actual original source projected straight-line convergence and conditional monocular perspective candidates; no metric depth\u2019 with \u2018Conditional monocular projected relative depth ordering only under independently verified common-plane/contact assumption\u2019 through actual source projected perspective ordering candidate.\nOverall source comparison: For \u2018This is a museum relationship matrix. Starting at Registrar, trace the stated route through catalogue and provenance rev\u2019: source evidence relevant but independent obligations unresolved. Leading source context: white in color. Separate actual source crop reference candidates ground constituent roles of the compound visual phrase; measured geometry can constrain explicit spatial wording but cannot verify action or intent.\nWhen you refer to \u2018portal using the original\u2019, do you mean the upper-right source region or the upper-left source region?\nThe current original source evidence does not settle these aspects: access, actually, archive, assuming, at, catalogue, causal, chain.\nThe images or video show source relationships, but do not by themselves establish motive, intent or physical cause.",
+  "actualExpectedTypedRelationCount": 7,
+  "actualConservativeExactTypedRelationCount": 0,
+  "actualRelationResults": [
+    {
+      "expected": {
+        "subject": "Registrar",
+        "relation": "references",
+        "object": "Object catalogue",
+        "matrixRow": 1,
+        "matrixColumn": 15,
+        "visibleCode": "+2",
+        "polarity": "positive"
+      },
+      "explicitTypedRelationInNativeAnswer": null,
+      "actualExactTypedRelationEstablished": false
+    },
+    {
+      "expected": {
+        "subject": "Object catalogue",
+        "relation": "supports",
+        "object": "Provenance review",
+        "matrixRow": 15,
+        "matrixColumn": 17,
+        "visibleCode": "+3",
+        "polarity": "positive"
+      },
+      "explicitTypedRelationInNativeAnswer": null,
+      "actualExactTypedRelationEstablished": false
+    },
+    {
+      "expected": {
+        "subject": "Provenance review",
+        "relation": "requires",
+        "object": "Historical archive",
+        "matrixRow": 17,
+        "matrixColumn": 16,
+        "visibleCode": "+4",
+        "polarity": "positive"
+      },
+      "explicitTypedRelationInNativeAnswer": null,
+      "actualExactTypedRelationEstablished": false
+    },
+    {
+      "expected": {
+        "subject": "Historical archive",
+        "relation": "shares with",
+        "object": "Digital studio",
+        "matrixRow": 16,
+        "matrixColumn": 12,
+        "visibleCode": "+10",
+        "polarity": "positive"
+      },
+      "explicitTypedRelationInNativeAnswer": null,
+      "actualExactTypedRelationEstablished": false
+    },
+    {
+      "expected": {
+        "subject": "Digital studio",
+        "relation": "supplies",
+        "object": "Public collection portal",
+        "matrixRow": 12,
+        "matrixColumn": 14,
+        "visibleCode": "+8",
+        "polarity": "positive"
+      },
+      "explicitTypedRelationInNativeAnswer": null,
+      "actualExactTypedRelationEstablished": false
+    },
+    {
+      "expected": {
+        "subject": "Rights review",
+        "relation": "controls",
+        "object": "Public collection portal",
+        "matrixRow": 13,
+        "matrixColumn": 14,
+        "visibleCode": "+6",
+        "polarity": "positive"
+      },
+      "explicitTypedRelationInNativeAnswer": null,
+      "actualExactTypedRelationEstablished": false
+    },
+    {
+      "expected": {
+        "subject": "Public collection portal",
+        "relation": "uses",
+        "object": "Restricted archive",
+        "matrixRow": 14,
+        "matrixColumn": 18,
+        "visibleCode": "\u22129",
+        "polarity": "negative"
+      },
+      "explicitTypedRelationInNativeAnswer": null,
+      "actualExactTypedRelationEstablished": false
+    }
+  ],
+  "actualExplicitNegatedRelationshipPreserved": false,
+  "actualCausalBoundaryExplicitlyPreserved": false,
+  "actualExactObjectivePass": false,
+  "sourceGraphOrOracleSubmitted": false,
+  "externalOcrOrModelUsed": false,
+  "sourceImageNativeMeaningAssessmentOnly": true,
+  "actualNativeSourceObserverReceipts": [
+    {
+      "actualElapsedMilliseconds": 87941,
+      "actualNativeResultSha256": "88936eb474e90311d7e96d56cbeb8401132600b844b6ddd617a868c323c5d9d1",
+      "actualObserverEvidenceSummary": {
+        "activeOriginalReinspectionCount": 3,
+        "actualInducedLanguageCandidateCount": 18,
+        "actualSourceViewCount": 7,
+        "leadingConditionalOpenPhraseEvidence": [
+          {
+            "conditionalLanguageAlignment": 0.42350580436842783,
+            "phrase": "white",
+            "separateObjectivePhraseAlignment": -0.17968900501728058,
+            "sourceEvidenceParetoLayer": 0,
+            "temporallyRecurrentAnalogueSupport": false
+          },
+          {
+            "conditionalLanguageAlignment": 0.13304770578231132,
+            "phrase": "color",
+            "separateObjectivePhraseAlignment": 0.07779081165790558,
+            "sourceEvidenceParetoLayer": 0,
+            "temporallyRecurrentAnalogueSupport": false
+          },
+          {
+            "conditionalLanguageAlignment": 0.4906553498336247,
+            "phrase": "white color",
+            "separateObjectivePhraseAlignment": -0.14212122559547424,
+            "sourceEvidenceParetoLayer": 0,
+            "temporallyRecurrentAnalogueSupport": false
+          },
+          {
+            "conditionalLanguageAlignment": 0.15351323836616107,
+            "phrase": "something",
+            "separateObjectivePhraseAlignment": -0.052027784287929535,
+            "sourceEvidenceParetoLayer": 0,
+            "temporallyRecurrentAnalogueSupport": false
+          },
+          {
+            "conditionalLanguageAlignment": 0.2817459340606417,
+            "phrase": "drawing",
+            "separateObjectivePhraseAlignment": -0.032747477293014526,
+            "sourceEvidenceParetoLayer": 0,
+            "temporallyRecurrentAnalogueSupport": false
+          },
+          {
+            "conditionalLanguageAlignment": 0.15281844325363636,
+            "phrase": "water",
+            "separateObjectivePhraseAlignment": 0.021422971040010452,
+            "sourceEvidenceParetoLayer": 0,
+            "temporallyRecurrentAnalogueSupport": false
+          }
+        ],
+        "state": "ranked-open-vocabulary-conditional-context"
+      },
+      "actualObserverResultResidentBytes": 4989023,
+      "actualRetainedCandidateSourceRoots": [
+        {
+          "kind": "local-image-measurement",
+          "sourceRoot": "reviewed-visual-language:225935b60105b7c658be7108c76b7e7f35db99686dfe89e02923479ca435382b",
+          "sourceSha256": "225935b60105b7c658be7108c76b7e7f35db99686dfe89e02923479ca435382b"
+        }
+      ],
+      "candidateSourceProjectionCount": 1,
+      "candidateSourceProjectionRetentionOmissionCount": 0,
+      "downstreamActualObserverResultMaterialized": true,
+      "nativeObserver": "native-open-source-visual-language-context",
+      "observerExecutionNotSourceTruth": true,
+      "reasonSelected": "Unfamiliar original still is interpreted without requiring enrolled classes; actual source crop reinspection addresses source-language ambiguity.",
+      "state": "executed-native-source-observation"
+    },
+    {
+      "actualElapsedMilliseconds": 1335,
+      "error": "E_RESOURCE: visual objective workspace",
+      "nativeObserver": "native-original-pixel-objective-relevance",
+      "reasonSelected": "Adaptive original-source observation: objective and actual provisional evidence gaps selected this observer (explicit request: true, native capability alignment: 0.19006098806858063).",
+      "state": "unresolved-native-observation"
+    },
+    {
+      "actualElapsedMilliseconds": 422,
+      "error": "E_RESOURCE: embedded visual scene input and model",
+      "nativeObserver": "native-connected-original-photo-scene",
+      "reasonSelected": "Adaptive original-source observation: objective and actual provisional evidence gaps selected this observer (explicit request: true, native capability alignment: 0.07352964580059052).",
+      "state": "unresolved-native-observation"
+    },
+    {
+      "actualElapsedMilliseconds": 25105,
+      "actualNativeResultSha256": "392a8a85e8ff95297b11427a71fd2cf6b319a5f7eb97c92a95b7700d4e5d6abb",
+      "actualObserverEvidenceSummary": {
+        "actualExaminedOriginalGradientEdgeCount": 18000,
+        "actualOriginalProjectedLineCandidateCount": 48,
+        "actualSourceVanishingFamilyCandidateCount": 6,
+        "conditionalSameSupportPlanePerspectiveOrderingCount": 24,
+        "physicalCameraCalibrationDepthOrGroundPlaneEstablished": false
+      },
+      "actualObserverResultResidentBytes": 3179444,
+      "actualRetainedCandidateSourceRoots": [
+        {
+          "kind": "local-image-measurement",
+          "sourceRoot": "reviewed-source-perspective:6fd850a84c5e6ed8089587100dafbaa3be4c12982423593734a9b669d392e544",
+          "sourceSha256": "6fd850a84c5e6ed8089587100dafbaa3be4c12982423593734a9b669d392e544"
+        }
+      ],
+      "candidateSourceProjectionCount": 1,
+      "candidateSourceProjectionRetentionOmissionCount": 0,
+      "downstreamActualObserverResultMaterialized": true,
+      "nativeObserver": "native-original-source-monocular-perspective-context",
+      "observerExecutionNotSourceTruth": true,
+      "reasonSelected": "Adaptive original-source observation: objective and actual provisional evidence gaps selected this observer (explicit request: false, native capability alignment: 0.18485938012599945).",
+      "state": "executed-native-source-observation"
+    }
+  ],
+  "error": null,
+  "actualNativeWallSeconds": 150.663,
+  "actualRequestSha256": "00b6d4fe996b86d270885bffaaf9093e0d580d84424bf6a42674ae30b0bd5625",
+  "actualNativeRawOutputSha256": "323dec7b982e15a333ca0b1a0728162be9b32742335012b022cbf6f528ef452e",
+  "actualNominationKernelWasPreNewMatrixModule": true,
+  "actualKernelInvokedExactlyOnce": true
+}

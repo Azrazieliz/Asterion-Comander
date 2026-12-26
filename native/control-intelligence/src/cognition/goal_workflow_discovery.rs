@@ -45,7 +45,7 @@ fn compatible(source:&Value,target:&Value,depth:u8)->bool{
 #[derive(Clone,Debug)]
 pub(super) struct Port{pub path:String,pub shape:Value}
 #[derive(Clone,Debug)]
-pub(super) struct Capability{pub id:String,pub digest:String,pub title:String,pub purpose:String,pub inputs:Vec<Port>,pub outputs:Vec<Port>}
+pub(super) struct Capability{pub id:String,pub digest:String,pub title:String,pub purpose:String,pub inputs:Vec<Port>,pub input_records:Vec<Port>,pub outputs:Vec<Port>}
 fn ports(shape:&Value,path:&str,out:&mut Vec<Port>,depth:u8,inputs:bool)->R<()>{
     if depth>12||out.len()>128{return Err("E_RESOURCE: typed capability port shape".into());}
     if shape["kind"]=="supplied-by-upstream"||inputs&&shape["optional"]==true{return Ok(());}
@@ -53,16 +53,28 @@ fn ports(shape:&Value,path:&str,out:&mut Vec<Port>,depth:u8,inputs:bool)->R<()>{
     if !path.is_empty()&&shape_kind(shape).is_some(){out.push(Port{path:path.into(),shape:shape.clone()});}
     Ok(())
 }
+fn record_ports(shape:&Value,path:&str,out:&mut Vec<Port>,depth:u8,inputs:bool)->R<()>{
+ if depth>12||out.len()>128{return Err("E_RESOURCE: typed capability record roles".into());}
+ if shape["kind"]=="supplied-by-upstream"||shape["optional"]==true||shape["nullable"]==true{return Ok(());}
+ let Some(fields)=shape["fields"].as_object()else{return Ok(());};
+ fn internal(s:&Value)->bool{s["kind"]=="supplied-by-upstream"||s["fields"].as_object().is_some_and(|f|f.values().any(internal))}
+ // The step wrapper is runtime addressing, not a semantic field. Nested
+ // named original record roles are real typed interfaces.
+ if depth>=2&&!fields.is_empty()&&(!inputs||!internal(shape)){out.push(Port{path:path.into(),shape:shape.clone()});}
+ for(k,v)in fields{record_ports(v,&format!("{path}/{}",esc(k)),out,depth+1,inputs)?;}Ok(())
+}
+fn parent_of(a:&str,b:&str)->bool{b.strip_prefix(a).is_some_and(|r|r.starts_with('/'))}
 /// Called after the live native skill validator authenticates the complete
 /// immutable capsule. Actual IO roles come directly from its derived shapes.
 pub(super) fn capability(id:&str,capsule:&Value)->R<Capability>{
     let body=&capsule["body"];let digest=st(capsule,"digest")?;
     if !hex(digest){return Err("E_INTEGRITY: retained skill digest".into());}
-    let mut inputs=Vec::new();let mut outputs=Vec::new();
+    let mut inputs=Vec::new();let mut input_records=Vec::new();let mut outputs=Vec::new();
     ports(&body["externalInputShape"],"",&mut inputs,0,true)?;
     ports(&body["outputShape"],"",&mut outputs,0,false)?;
-    let purpose=body["objective"].as_str().map(str::to_owned).unwrap_or_else(||body["stages"].as_array().into_iter().flatten().filter_map(|s|s["sourceObjective"].as_str()).collect::<Vec<_>>().join("; "));
-    Ok(Capability{id:id.into(),digest:digest.into(),title:body["name"].as_str().unwrap_or(id).to_owned(),purpose,inputs,outputs})
+    record_ports(&body["externalInputShape"],"",&mut input_records,0,true)?;record_ports(&body["outputShape"],"",&mut outputs,0,false)?;
+    let purpose=body["originalObjective"].as_str().or_else(||body["objective"].as_str()).map(str::to_owned).unwrap_or_else(||body["stages"].as_array().into_iter().flatten().filter_map(|s|s["sourceObjective"].as_str()).collect::<Vec<_>>().join("; "));
+    Ok(Capability{id:id.into(),digest:digest.into(),title:body["name"].as_str().unwrap_or(id).to_owned(),purpose,inputs,input_records,outputs})
 }
 #[derive(Clone)]
 struct Evidence{source:String,kind:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,root_array_role:Option<String>,value:Value}
@@ -171,7 +183,25 @@ impl<'a> Search<'a>{
         if p.nodes.contains_key(&ix){return Ok(Some(p));}
         if p.nodes.len()+active.len()>=16||!active.insert(ix){return Ok(None);}
         let cap=self.caps[ix].clone();let mut inputs=json!({});
-        for port in &cap.inputs{
+        // Preserve the actual named record as a single typed interface
+        // whenever an original evidence field or producer explicitly has
+        // that role. Do not mix same-named children from distinct records.
+        // Fall back to the existing leaf interfaces only when no whole
+        // record correspondence is available.
+        let mut grouped=Vec::<Port>::new();
+        for r in &cap.input_records{
+            if grouped.iter().any(|g|parent_of(&g.path,&r.path)){continue;}
+            let whole_supplied=self.inputs.as_object().into_iter().flatten().any(|(k,_)|*k==&r.path||canon(k)==canon(&leaf(&r.path)));
+            let child_supplied=cap.inputs.iter().filter(|p|parent_of(&r.path,&p.path)).any(|p|self.inputs.as_object().into_iter().flatten().any(|(k,_)|*k==&p.path||canon(k)==canon(&leaf(&p.path))));
+            let observed=self.ev.iter().any(|e|named_role(e.root_array_role.as_deref().unwrap_or(&e.path),&r.path)&&accepts(&e.value,&r.shape,0));
+            let producer=self.caps.iter().enumerate().any(|(j,cap)|!active.contains(&j)&&cap.outputs.iter().any(|o|named_role(&o.path,&r.path)&&compatible(&o.shape,&r.shape,0)));
+            if whole_supplied&&child_supplied{
+                p.missing.push(self.missing(ix,r,"explicit owner whole-record and separate child inputs require exact correspondence review",vec![]));grouped.push(r.clone());continue;
+            }
+            if whole_supplied||(!child_supplied&&(observed||producer)){grouped.push(r.clone());}
+        }
+        let ports=grouped.iter().filter(|r|!p.missing.iter().any(|m|m["node"]==self.node_id(ix)&&m["inputPath"]==r.path)).chain(cap.inputs.iter().filter(|p|!grouped.iter().any(|r|parent_of(&r.path,&p.path)))).cloned().collect::<Vec<_>>();
+        for port in &ports{
             stop(self.c)?;
             // Explicit named inputs are admitted only from the owner's actual
             // supplied map, never guessed from a capability or source label.

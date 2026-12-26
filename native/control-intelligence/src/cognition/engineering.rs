@@ -65,6 +65,7 @@ mod plain_dataflow_android_source;
 mod plain_source_task_project;
 mod original_source_architecture_dag;
 mod original_constraint_project;
+mod finite_domain_program_synthesis;
 mod original_relational_rule_project;
 mod compiler_diagnostic_adapter;
 mod compiler_source_repair;
@@ -482,7 +483,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
             let state = start_search(request, operation.ends_with("repair"))?;
             resume_search(&state, request.get("grant").unwrap_or(&Value::Null), cancel)
         },
-        "cognition.engineering.prioritize_acquired_construction" => {
+        "cognition.engineering.prioritize_acquired_construction"|"cognition.engineering.prioritize_acquired_collection_construction" => {
             let grammar=required(request,"grammar")?;let fit=required(request,"observations")?;
             let original=if let Some(cursor)=request.get("searchCheckpoint"){cursor.clone()}else{
                 start_search(&json!({"grammar":grammar,"observations":fit}),false)?
@@ -498,7 +499,9 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
                 "blocker":{"kind":"memory","minimumMemoryBytes":reserved.saturating_add(1)},"completeSearchPreserved":true
             }));};
             grant["memoryBytes"]=json!(available);
-            let mut seed=primitive_fit_search::resume(grammar,fit,request.get("checkpoint").filter(|v|v.is_object()),&grant,cancel)?;
+            let cursor=request.get("checkpoint").filter(|v|v.is_object());
+            let mut seed=if operation.ends_with("collection_construction"){element_fit_search::resume(grammar,fit,cursor,&grant,cancel)?}
+                else{primitive_fit_search::resume(grammar,fit,cursor,&grant,cancel)?};
             if seed["state"]=="seed"{let prioritized=search::prioritize_primitive_seed(&original,&seed)?;seed["searchCheckpoint"]=prioritized;}
             else{seed["searchCheckpoint"]=original;}
             if let Some(b)=seed.get_mut("blocker"){include_parent_memory(b,reserved);}

@@ -1,0 +1,81 @@
+{
+  "schema": "asterion.control.owned-generic-glyph-sequence-classifier/1",
+  "originalGenericFontSources": [
+    {
+      "filename": "DejaVuSans.ttf",
+      "sha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e"
+    },
+    {
+      "filename": "DejaVuSans-Bold.ttf",
+      "sha256": "a4c5bc453ca281d90ea079e596da7ae0dfeb5777497c29ec254e76d97ff6f890"
+    },
+    {
+      "filename": "LiberationSans-Regular.ttf",
+      "sha256": "bade59d822652f76e6941aa87b40a87c13d1cc70db98ededb5011127efafd1d3"
+    },
+    {
+      "filename": "LiberationSans-Bold.ttf",
+      "sha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939"
+    },
+    {
+      "filename": "NotoSans-Regular.ttf",
+      "sha256": "89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d"
+    },
+    {
+      "filename": "NotoSans-Bold.ttf",
+      "sha256": "e83493c945848ecd4a9ad0f6d19164541a0d3e23a9c952304a00a46e00272ac5"
+    },
+    {
+      "filename": "DejaVuSerif.ttf",
+      "sha256": "8cb29f7db250ebb2551a6ce2c1e0bfd5a0eb520e9e233370db0493e82e1f36f7"
+    },
+    {
+      "filename": "LiberationSerif-Regular.ttf",
+      "sha256": "9caef765d2e891c10dd73658894f01e660fe0c1c83e0bda7d6edf561d8f623d4"
+    }
+  ],
+  "independentHeldOutGenericFonts": [
+    {
+      "filename": "DejaVuSansCondensed.ttf",
+      "sha256": "6de96c09bf752e3774583eea6bc3fb0b60f1733c595f22a926c89219ba8ade43"
+    },
+    {
+      "filename": "NotoSerif-Regular.ttf",
+      "sha256": "9d7583b7dc9e812afd32a14280c5cac3160012efe50c8d08938f4fea266ff67f"
+    }
+  ],
+  "actualTrainingExamples": 35788,
+  "actualIndependentHeldOutExamples": 8428,
+  "actualHeldOutValidGlyphs": 5814,
+  "actualHeldOutExactValidGlyphClassifications": 5152,
+  "actualHeldOutInvalidSegments": 2614,
+  "actualHeldOutInvalidSegmentsRejected": 2441,
+  "architecture": [
+    149,
+    112,
+    77
+  ],
+  "glyphSourceGeometryFeatures": [
+    "normalized ink area",
+    "aspect",
+    "line-relative glyph height",
+    "line-relative glyph width",
+    "line-relative top",
+    "line-relative bottom"
+  ],
+  "genericCharacterTransitionSourceWords": 125855,
+  "originalGenericCharacterTransitionSources": [
+    {
+      "filename": "cmudict.dict.000",
+      "sha256": "f8d43a4c4bca6d476447e6b2ca38e159a8e7bf62b9052f7aaf2c67a0725e24ce"
+    },
+    {
+      "filename": "cmudict.dict.001",
+      "sha256": "d710beed2ee9c8b323071abcfcd14b4bfa555afd5deaa8a760a5ce884d6b848d"
+    }
+  ],
+  "modelSha256": "271e6c0e4738355e5fca0dccb819e82bdb0c92e9a2b7c9b17ce310e97fffc230",
+  "externalModelUsed": false,
+  "targetDocumentPixelsOrWordsUsed": false,
+  "broadOcrQualificationEstablished": false
+}

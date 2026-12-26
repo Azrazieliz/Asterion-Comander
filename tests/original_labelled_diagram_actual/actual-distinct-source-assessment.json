@@ -1,0 +1,519 @@
+{
+  "schema": "asterion.control.independent-distinct-original-labelled-diagram-assessment/1",
+  "originalFrozenSource": {
+    "originalSource": "docs/intelligence/visual-output-20261225/field-relations-desktop.png",
+    "originalPngSha256": "7fb38aa83a20bf675956981edd7d9146f3dcff0bbbf67476be2e5e4f903afd3e",
+    "originalRgbSha256": "67b309abcf9275ce23c41160770d3d3cd71462762b90a8281a14876a05675067",
+    "actualOriginalRasterDimensions": [
+      970,
+      325
+    ],
+    "withheldPreexistingSourceAssessmentSha256": "7a7ab836c627102fcf8a7fa5c836f2ccbf5b84d58da8efcb44c64e1786e6b790",
+    "originalSourceNodeCount": 7,
+    "originalSourceDirectedRelationshipCount": 8,
+    "originalSourceFeedbackGroupCount": 1,
+    "visibleOriginalLabels": [
+      "Weather observation",
+      "River gauge",
+      "Normalize units",
+      "Resolve position",
+      "Combine evidence",
+      "Reviewer decision",
+      "Published record"
+    ],
+    "ordinaryObjective": "Read this field observation workflow from its original image. Trace the visible connection from River gauge through Resolve position toward Combine evidence, identify the feedback relation involving Reviewer decision, and distinguish an arrow-supported path from an ambiguous crossing.",
+    "sourceOracleOrLabelsSuppliedToNative": false,
+    "originalPixelsFrozenBeforeExecution": true
+  },
+  "actualPixelOnlyRequestSha256": "fc8a7d5b031042767533b008d2674e7da2ff24bfd48aff2656e237830d0edbd8",
+  "actualWithheldOracleSha256": "401e9ec8fa7ab2dd5c19359293fa6012db6bee1cd35f95f2627bf11d39b54157",
+  "actualNewStandaloneModuleBinarySha256": "84609886e83503107bf5a6439bf386887b40e9de87d8788ba9c1d3322806eb63",
+  "actualNewStandaloneResultSha256": "e47807a688f81b6415667fb8f7c76021708dbc831ca79a9879c0241c3232fa1c",
+  "actualNewStandaloneModuleExecutedExactlyOnceOnDistinctSource": true,
+  "actualIntegratedKernelExecuted": false,
+  "actualOriginalFramedNodeCount": 7,
+  "actualOriginalExpectedNodeCount": 7,
+  "actualConditionalSourceConnectorCount": 2,
+  "actualOriginalExpectedDirectedRelations": 8,
+  "actualAmbiguousConnectorNetworks": 1,
+  "actualObservedArrowDirectionCandidates": [
+    {
+      "candidateNodeIds": [
+        0,
+        1
+      ],
+      "candidateFrom": 0,
+      "candidateTo": 1,
+      "directionConditionalOnObservedArrowShape": true
+    },
+    {
+      "candidateNodeIds": [
+        3,
+        6
+      ],
+      "candidateFrom": 3,
+      "candidateTo": 6,
+      "directionConditionalOnObservedArrowShape": true
+    }
+  ],
+  "actualSourceNodeLabelCrops": [
+    {
+      "id": 0,
+      "bounds": [
+        257,
+        166,
+        464,
+        210
+      ],
+      "actualConditionalGlyphReadings": [
+        "om%dize un"
+      ]
+    },
+    {
+      "id": 1,
+      "bounds": [
+        493,
+        166,
+        699,
+        210
+      ],
+      "actualConditionalGlyphReadings": [
+        "ine evidence"
+      ]
+    },
+    {
+      "id": 2,
+      "bounds": [
+        257,
+        231,
+        464,
+        275
+      ],
+      "actualConditionalGlyphReadings": [
+        "ve position"
+      ]
+    },
+    {
+      "id": 3,
+      "bounds": [
+        493,
+        231,
+        699,
+        275
+      ],
+      "actualConditionalGlyphReadings": [
+        "eviewer decision"
+      ]
+    },
+    {
+      "id": 4,
+      "bounds": [
+        410,
+        52,
+        424,
+        67
+      ],
+      "actualConditionalGlyphReadings": []
+    },
+    {
+      "id": 5,
+      "bounds": [
+        21,
+        166,
+        228,
+        210
+      ],
+      "actualConditionalGlyphReadings": []
+    },
+    {
+      "id": 6,
+      "bounds": [
+        728,
+        166,
+        935,
+        210
+      ],
+      "actualConditionalGlyphReadings": [
+        "fe0O"
+      ]
+    }
+  ],
+  "actualPartialObjectiveLabelBindings": [
+    {
+      "actualGlyphLatticeAlignment": {
+        "actualGlyphObserver": "original-baseline-aware-glyph-sequence",
+        "actualSkippedSourceGlyphCount": 0,
+        "actualSourceGlyphAlternativeWitnesses": [
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              18,
+              2,
+              24,
+              11
+            ],
+            "conditionalAlternativeCost": 0.005958679185780574,
+            "phraseCharacter": "p",
+            "sourceGlyphIndex": 2
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              25,
+              2,
+              31,
+              9
+            ],
+            "conditionalAlternativeCost": 0.001595057815991598,
+            "phraseCharacter": "o",
+            "sourceGlyphIndex": 3
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              31,
+              2,
+              38,
+              9
+            ],
+            "conditionalAlternativeCost": 0.00039983287063044884,
+            "phraseCharacter": "s",
+            "sourceGlyphIndex": 4
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              39,
+              0,
+              41,
+              9
+            ],
+            "conditionalAlternativeCost": 0.011451229609973863,
+            "phraseCharacter": "i",
+            "sourceGlyphIndex": 5
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              41,
+              0,
+              45,
+              9
+            ],
+            "conditionalAlternativeCost": 0.0013260181843982699,
+            "phraseCharacter": "t",
+            "sourceGlyphIndex": 6
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              45,
+              0,
+              47,
+              9
+            ],
+            "conditionalAlternativeCost": 0.0007398582704999314,
+            "phraseCharacter": "i",
+            "sourceGlyphIndex": 7
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              48,
+              2,
+              55,
+              9
+            ],
+            "conditionalAlternativeCost": 0.025469597506296637,
+            "phraseCharacter": "o",
+            "sourceGlyphIndex": 8
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              55,
+              2,
+              62,
+              9
+            ],
+            "conditionalAlternativeCost": 0.0003353467220594256,
+            "phraseCharacter": "n",
+            "sourceGlyphIndex": 9
+          }
+        ],
+        "actualSupportedPhraseCharacterCount": 8,
+        "conditionalLatticeAlignmentScore": 0.9817391629601191,
+        "phraseIdentityEstablished": false,
+        "sourceAlternativeSupportFraction": 1.0,
+        "sourceGlyphSpan": [
+          2,
+          10
+        ],
+        "unsupportedPhraseCharacterCount": 0
+      },
+      "actualOriginalNodeId": 2,
+      "objectiveWordSpan": [
+        18,
+        19
+      ],
+      "originalObjectivePhrase": "position",
+      "questionPhraseNotSubstitutedForOriginalSourceLabel": true
+    },
+    {
+      "actualGlyphLatticeAlignment": {
+        "actualGlyphObserver": "original-baseline-aware-glyph-sequence",
+        "actualSkippedSourceGlyphCount": 0,
+        "actualSourceGlyphAlternativeWitnesses": [
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              20,
+              2,
+              27,
+              9
+            ],
+            "conditionalAlternativeCost": 3.4452460718533624e-05,
+            "phraseCharacter": "e",
+            "sourceGlyphIndex": 3
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              27,
+              2,
+              34,
+              9
+            ],
+            "conditionalAlternativeCost": 0.02773057396654174,
+            "phraseCharacter": "v",
+            "sourceGlyphIndex": 4
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              34,
+              0,
+              36,
+              9
+            ],
+            "conditionalAlternativeCost": 0.005806605564727492,
+            "phraseCharacter": "i",
+            "sourceGlyphIndex": 5
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              37,
+              0,
+              44,
+              9
+            ],
+            "conditionalAlternativeCost": 0.001925851832757492,
+            "phraseCharacter": "d",
+            "sourceGlyphIndex": 6
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              44,
+              2,
+              51,
+              9
+            ],
+            "conditionalAlternativeCost": 6.616130161106343e-07,
+            "phraseCharacter": "e",
+            "sourceGlyphIndex": 7
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              52,
+              2,
+              58,
+              9
+            ],
+            "conditionalAlternativeCost": 0.000572006382170935,
+            "phraseCharacter": "n",
+            "sourceGlyphIndex": 8
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              59,
+              2,
+              65,
+              9
+            ],
+            "conditionalAlternativeCost": 0.002031720247109478,
+            "phraseCharacter": "c",
+            "sourceGlyphIndex": 9
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              65,
+              2,
+              72,
+              9
+            ],
+            "conditionalAlternativeCost": 6.616130161106343e-07,
+            "phraseCharacter": "e",
+            "sourceGlyphIndex": 10
+          }
+        ],
+        "actualSupportedPhraseCharacterCount": 8,
+        "conditionalLatticeAlignmentScore": 0.9752622192601673,
+        "phraseIdentityEstablished": false,
+        "sourceAlternativeSupportFraction": 1.0,
+        "sourceGlyphSpan": [
+          3,
+          11
+        ],
+        "unsupportedPhraseCharacterCount": 0
+      },
+      "actualOriginalNodeId": 1,
+      "objectiveWordSpan": [
+        21,
+        22
+      ],
+      "originalObjectivePhrase": "evidence",
+      "questionPhraseNotSubstitutedForOriginalSourceLabel": true
+    },
+    {
+      "actualGlyphLatticeAlignment": {
+        "actualGlyphObserver": "original-baseline-aware-glyph-sequence",
+        "actualSkippedSourceGlyphCount": 0,
+        "actualSourceGlyphAlternativeWitnesses": [
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              48,
+              0,
+              55,
+              9
+            ],
+            "conditionalAlternativeCost": 0.004923956554936068,
+            "phraseCharacter": "d",
+            "sourceGlyphIndex": 7
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              56,
+              2,
+              62,
+              9
+            ],
+            "conditionalAlternativeCost": 0.001624690694635795,
+            "phraseCharacter": "e",
+            "sourceGlyphIndex": 8
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              62,
+              2,
+              69,
+              9
+            ],
+            "conditionalAlternativeCost": 0.0005873631469349575,
+            "phraseCharacter": "c",
+            "sourceGlyphIndex": 9
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              70,
+              0,
+              72,
+              9
+            ],
+            "conditionalAlternativeCost": 0.07466228573172864,
+            "phraseCharacter": "i",
+            "sourceGlyphIndex": 10
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              72,
+              2,
+              79,
+              9
+            ],
+            "conditionalAlternativeCost": 0.01712893595565242,
+            "phraseCharacter": "s",
+            "sourceGlyphIndex": 11
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              79,
+              0,
+              81,
+              9
+            ],
+            "conditionalAlternativeCost": 0.005806605564727492,
+            "phraseCharacter": "i",
+            "sourceGlyphIndex": 12
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              82,
+              2,
+              88,
+              9
+            ],
+            "conditionalAlternativeCost": 0.0013329096868342088,
+            "phraseCharacter": "o",
+            "sourceGlyphIndex": 13
+          },
+          {
+            "actualAlternativeSupported": true,
+            "actualSourceGlyphLocalBounds": [
+              88,
+              2,
+              96,
+              9
+            ],
+            "conditionalAlternativeCost": 0.004550793616893018,
+            "phraseCharacter": "n",
+            "sourceGlyphIndex": 14
+          }
+        ],
+        "actualSupportedPhraseCharacterCount": 8,
+        "conditionalLatticeAlignmentScore": 0.9555421645154767,
+        "phraseIdentityEstablished": false,
+        "sourceAlternativeSupportFraction": 1.0,
+        "sourceGlyphSpan": [
+          7,
+          15
+        ],
+        "unsupportedPhraseCharacterCount": 0
+      },
+      "actualOriginalNodeId": 3,
+      "objectiveWordSpan": [
+        28,
+        29
+      ],
+      "originalObjectivePhrase": "decision",
+      "questionPhraseNotSubstitutedForOriginalSourceLabel": true
+    }
+  ],
+  "actualUniqueRequestedDirectedRouteCount": 0,
+  "actualSourceGlyphInferenceReuseReceipt": {
+    "actualBoundedGlyphCacheEntries": 3000,
+    "actualBoundedLineCacheEntries": 5,
+    "actualExactGlyphClassificationReuseCount": 263,
+    "actualExactLineSequenceReuseCount": 0,
+    "actualFreshGlyphClassificationCount": 3000,
+    "actualFreshLineSequenceCount": 5,
+    "exactSourceFeatureReuseOnly": true,
+    "sourcePixelPersistenceAuthorized": false
+  },
+  "actualNativeAnswer": "The original image contains 7 framed source-region candidates and 2 conditional connector networks. Source glyph alternatives conditionally associate your requested phrases with these actual node regions: \u2018position\u2019 at original pixel bounds [257,231,464,275]; \u2018evidence\u2019 at original pixel bounds [493,166,699,210]; \u2018decision\u2019 at original pixel bounds [493,231,699,275]; The source label/arrow evidence does not settle a unique requested directed route. The observed connector geometry does not establish real-world causality, exact object identity or actual authorization.",
+  "actualSourceDiagramMeaningEstablished": false,
+  "actualNativeWallSeconds": 0.208,
+  "oracleNeverSuppliedToNative": true,
+  "sourceDistinctFromMuseumAndArchiveCropAssessments": true
+}

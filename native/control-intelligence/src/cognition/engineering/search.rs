@@ -393,12 +393,25 @@ pub(super) fn prioritize_primitive_seed(checkpoint:&Value,seed:&Value)->Result<V
     let mut holes=BTreeMap::new();grammar::holes(&body,&mut holes)?;if !holes.is_empty(){return Err("E_SCOPE: primitive priority trial has unresolved operands".into());}
     analysis::pure_closed(&program(body.clone(),&state.grammar.functions))?;
     let identity=digest("control.engineering.partial-program",&body)?;
-    if !state.seen.insert(identity){return seal(&state);}
+    let node=if state.seen.insert(identity){
+        SearchNode{body,derivation,cost:seed["cost"].as_u64().ok_or("E_TYPE: seed cost")?,repair_path:None,input_correspondences:BTreeMap::new()}
+    }else{
+        // A complete source term can already be in the regular frontier,
+        // waiting behind thousands of equivalent-cost alternatives. Move
+        // that exact original node into the priority trial, preserving its
+        // actual provenance and avoiding needless duplicate execution. If
+        // it was already trialled or is not queued, leave it untouched.
+        let queued=state.frontier.iter().find_map(|(&k,nodes)|nodes.iter().position(|node|node.body==body).map(|i|(k,i)));
+        let Some((key,index))=queued else{return seal(&state);};
+        let node=state.frontier.get_mut(&key).and_then(|nodes|nodes.remove(index)).ok_or("E_INVARIANT: queued source priority term")?;
+        if state.frontier.get(&key).is_some_and(VecDeque::is_empty){state.frontier.remove(&key);}
+        node
+    };
     // Preserve a previously suspended reviewed-source trial exactly, including
     // its executed observations and VM continuation, while trying the new
     // primitive proposal. No earlier rejected term is replayed.
     if let Some(trial)=state.trial.take(){state.retest.push_front(trial);}
-    state.trial=Some(Trial{node:SearchNode{body,derivation,cost:seed["cost"].as_u64().ok_or("E_TYPE: seed cost")?,repair_path:None,input_correspondences:BTreeMap::new()},next_case:0,vm:None,outputs:vec![],baseline:false,generated:None,construction_receipt:None,generated_semantics:None});
+    state.trial=Some(Trial{node,next_case:0,vm:None,outputs:vec![],baseline:false,generated:None,construction_receipt:None,generated_semantics:None});
     seal(&state)
 }
 

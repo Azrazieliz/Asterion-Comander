@@ -1,0 +1,24 @@
+{
+  "scope": "Standalone native comparison of identical deterministic vocabulary acquisition on two actual project source documents; no trained capability or end-to-end inference qualification",
+  "sourceFiles": [
+    {
+      "path": "docs/control-native-intelligence/OWNER_REQUIREMENTS.md",
+      "sha256": "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6"
+    },
+    {
+      "path": "docs/intelligence/native-language-pragmatic-requirements-audit-20261224.md",
+      "sha256": "42bdcacbc7ecdf0ba3051549270ebdf98a869eb53b695740004c048fe391a012"
+    }
+  ],
+  "sourceBytesWithoutBlankLines": 63116,
+  "rows": 131,
+  "vocabularySize": 768,
+  "identicalPiecesAndMerges": true,
+  "oldScanSeconds": 1.540010187,
+  "newIndexSeconds": 0.108087834,
+  "oldScanWorkCharged": 16021684,
+  "newIndexWorkCharged": 3047328,
+  "sourceImplementationSha256": "3e960e701497158d4e22396c74fb9ba4bb1ad9aa041c868f9f2ac8441d7b37a6",
+  "actualTrainingPerformed": false,
+  "integratedBuildQualified": false
+}

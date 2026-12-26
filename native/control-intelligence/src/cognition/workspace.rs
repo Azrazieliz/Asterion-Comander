@@ -79,6 +79,7 @@ mod visual_practical_context;
 mod visual_artistic_understanding;
 mod visual_long_context_synthesis;
 mod source_role_scene_semantics;
+mod source_part_object_representation;
 mod research_compare;
 mod original_construction;
 mod paraphrase_feedback;

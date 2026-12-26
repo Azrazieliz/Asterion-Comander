@@ -379,7 +379,10 @@ impl Evidence{
     pub(super) fn explanatory_documents(&self)->Result<Value,String>{
         let mut rows=Vec::new();
         for source in &self.sources{
-            if !matches!(source.kind.as_str(),"document"|"retained-conditional-document")||source.text.len()>512*1024{continue;}
+            // Retained conditional records carry native facts/rules and a
+            // descriptor string, not original document prose. Never present
+            // their storage descriptor as a retrieved source passage.
+            if source.kind!="document"||source.text.len()>512*1024{continue;}
             if source.source_sha256!=asterion_store::persistence::hash(source.text.as_bytes()){
                 return Err("E_EVIDENCE: current original explanatory document bytes changed".into());
             }
@@ -712,7 +715,7 @@ fn link_reviewed_code(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     let count=facts.len();
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let parent=serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64*8;
+    let parent=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);
     let required=parent.saturating_add(crate::cognition::engineering::resident_bytes(&encode(&facts)?)?.saturating_mul(8));
     if required>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(false);}
     integrate(s,facts,vec![])?;s.evidence.link_cursor+=1;s.evidence.cross_candidates=s.evidence.cross_candidates.saturating_add(count as u64);
@@ -790,12 +793,33 @@ fn interpret_visual_text(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Re
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     // Explicit, strongly source-matched normative/text questions need not
-    // acquire the entire document's language graph before answering. Every
-    // source was already admitted and content-pinned; no facts are invented.
-    if s.evidence.cursor==0&&s.evidence.pending.is_none()&&!s.evidence.sources.is_empty()&&s.evidence.sources.iter().all(|v|v.kind=="document")&&s.evidence.sources.len()<=4&&s.evidence.sources.iter().map(|v|v.text.len()).sum::<usize>()<=1024*1024{
-        let mut historical=false;for source in &s.evidence.sources{if source.historical_owner_provenance()?.is_some(){historical=true;break;}}
-        if !historical&&super::document_question_dialogue::fast_answer(s,grant,cancel)?{
-            for source in &s.evidence.sources{s.evidence.receipts.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"kind":source.kind,"assertionCount":0,"ruleCount":0,"basis":"bounded exact source role reading; no conditional facts integrated","sourceCoverageComplete":false,"actualBoundedExactSourceFastPathUsed":true,"sourceTruthIndependentlyEstablished":false}));}
+    // acquire an entire original document's language graph before answering.
+    // Mixed packets may also contain already qualified conditional claims.
+    // Retain every such exact fact/rule via the ordinary integration path;
+    // only skip parsing original prose when the current request explicitly
+    // scopes its read-only answer to the selected complete documents.
+    if s.evidence.cursor==0&&s.evidence.pending.is_none()&&!s.evidence.sources.is_empty(){
+        let originals=s.evidence.sources.iter().filter(|v|v.kind=="document").collect::<Vec<_>>();
+        let bounded=!originals.is_empty()&&originals.len()<=4&&originals.iter().map(|v|v.text.len()).sum::<usize>()<=1024*1024;
+        let only_documents=originals.len()==s.evidence.sources.len();
+        let mixed_conditional=!only_documents&&s.evidence.sources.iter().all(|v|matches!(v.kind.as_str(),"document"|"retained-conditional-document"));
+        let mut historical=false;for source in &originals{if source.historical_owner_provenance()?.is_some(){historical=true;break;}}
+        // Complete current host-selected originals have identical source
+        // revision/byte digest. Automatically retrieved partial and historical
+        // passages must not be silently omitted from a cross-source question.
+        let exact_selected=mixed_conditional&&originals.iter().all(|v|v.source_revision==v.source_sha256&&v.source_root.starts_with("reviewed-project:")&&v.label.as_deref().is_none_or(|x|!x.contains(" | source UTF-16 ["))&&v.facts.is_empty()&&v.rules.is_empty());
+        let fast=if bounded&&!historical&&only_documents{super::document_question_dialogue::fast_answer(s,grant,cancel)?}else if bounded&&!historical&&exact_selected{super::document_question_dialogue::mixed_source_fast_answer(s,grant,cancel)?}else{false};
+        if fast{
+            let mut retained_receipts=vec![];
+            if mixed_conditional{
+                // Original scope is exact and already validated by open;
+                // preserve conditional project claims separately from the
+                // excerpt answer, without promoting them to observed truth.
+                let typed=s.evidence.sources.iter().filter(|v|v.kind=="retained-conditional-document").map(|v|(v.source_root.clone(),v.facts.clone(),v.rules.clone())).collect::<Vec<_>>();
+                for (root,facts,rules) in typed{let(nf,nr)=(facts.len(),rules.len());integrate(s,facts,rules)?;retained_receipts.push(json!({"sourceRoot":root,"actualConditionalFactCount":nf,"actualConditionalRuleCount":nr,"ordinaryNativeIntegrationUsed":true,"conditionalClaimsNotPromoted":true,"usedToEstablishOriginalDocumentStatement":false}));}
+            }
+            for source in &s.evidence.sources{let typed=source.kind=="retained-conditional-document";s.evidence.receipts.push(json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"kind":source.kind,"assertionCount":if typed{source.facts.len()}else{0},"ruleCount":if typed{source.rules.len()}else{0},"unresolvedSpans":source.unresolved_spans,"basis":if typed{"exact retained conditional document claims, admitted without original-prose reparse"}else{"bounded exact source role reading; no conditional facts inferred from original prose"},"sourceCoverageComplete":false,"actualBoundedExactSourceFastPathUsed":true,"sourceTruthIndependentlyEstablished":false}));}
+            s.answers["actualMixedSourceFastPath"]=json!({"used":mixed_conditional,"originalDocumentReadOnlyScope":true,"exactRetainedConditionalRecordsIntegrated":retained_receipts,"currentConditionalProofClosureComplete":s.knowledge.complete(),"crossSourceEntailmentNotEstablishedByExcerpt":true,"sourceAccessOrExecutionAuthorityExpanded":false});
             s.evidence.cursor=s.evidence.sources.len();let scanned=s.answers["crossFormatOriginalDocumentRoleReading"]["actualExaminedOriginalCandidateCount"].as_u64().unwrap_or(1);s.total_work=s.total_work.saturating_add(1+scanned/64);return Ok(());
         }
     }
@@ -823,7 +847,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         s.evidence.cursor+=1;s.total_work=s.total_work.saturating_add(1);s.blocker=Value::Null;return Ok(());
     }
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let parent=serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64*8;
+    let parent=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);
     let available=memory.saturating_sub(parent);
     if available==0{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
     if kind=="code-source"{
@@ -892,7 +916,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         // A specific ordinary document question need not parse every
         // unrelated paragraph before answering. Historical correction
         // sources and broad original objectives remain exhaustive.
-        if kind=="document"&&source.historical_owner_provenance()?.is_none(){q["focusQuestion"]=json!(s.text);}
+        if kind=="document"&&source.historical_owner_provenance()?.is_none(){q["focusQuestion"]=json!(s.text);let pin=asterion_store::persistence::hash(s.text.as_bytes());if let Some(plan)=s.evidence.receipts.iter().filter_map(|r|r["focusedOriginalDocumentScope"].get("focusRequestPlan")).find(|p|p["originalQuestionSha256"]==pin){q["focusRequestPlan"]=plan.clone();}}
         if let Some(language)=&source.language{q["language"]=json!(language);}
     }
     let result=language::execute_cancelable(&q,cancel)?;
