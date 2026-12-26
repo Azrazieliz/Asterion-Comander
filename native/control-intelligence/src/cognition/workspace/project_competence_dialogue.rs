@@ -1,0 +1,167 @@
+//! Reuse independently assessed project competencies in ordinary natural
+//! objectives. A transient host-revalidated catalog is never copied into
+//! durable discourse. Interpret original named literals, run the shared
+//! goal-backward planner, and execute only a completely bound pure graph.
+use super::*;
+use crate::cognition::{goal_workflow_adapter,goal_workflow_discovery,hybrid_workflow,native_skill};
+fn words(s:&str)->Vec<String>{
+ let mut out=String::new();let mut lower=false;
+ for c in s.chars(){if lower&&c.is_uppercase(){out.push(' ');}out.push(if c.is_alphanumeric(){c.to_lowercase().next().unwrap_or(c)}else{' '});lower=c.is_lowercase();}
+ out.split_whitespace().map(str::to_owned).collect()
+}
+fn leaf(p:&str)->String{p.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~")}
+fn typed(v:&Value,s:&Value)->bool{
+ if v.is_null(){return s["nullable"]==true;}
+ match s["kind"].as_str(){
+  Some("integer")=>v.is_i64(),Some("number")=>v.is_number(),Some("string")=>v.is_string(),Some("boolean")=>v.is_boolean(),
+  Some("array")=>v.as_array().is_some_and(|a|a.iter().all(|v|typed(v,&s["item"]))),
+  Some("record")=>v.as_object().is_some_and(|m|s["fields"].as_object().is_some_and(|f|f.iter().all(|(k,s)|m.get(k).map(|v|typed(v,s)).unwrap_or(s["optional"]==true)))),
+  _=>false
+ }
+}
+/// Exact original user literal spans only. No positional guessing of
+/// unnamed values, inferred defaults, historical source data or hidden inputs.
+fn literal_at(text:&str,at:usize,shape:&Value)->Option<(Value,usize,usize)>{
+ let mut tail=text.get(at..)?;let mut pos=at;
+ let trim=tail.trim_start();pos+=tail.len()-trim.len();tail=trim;
+ for sep in [" is "," are "," equals "," equal to "," of ",":","="]{
+  let x=sep.trim();
+  if tail.to_ascii_lowercase().starts_with(x)&&(x==":"||x=="="||tail[x.len()..].chars().next().is_some_and(char::is_whitespace)){
+   pos+=x.len();tail=&tail[x.len()..];let trim=tail.trim_start();pos+=tail.len()-trim.len();tail=trim;break;
+  }
+ }
+ if tail.is_empty()||tail.to_ascii_lowercase().starts_with("not "){return None;}
+ let end=if tail.starts_with('[')||tail.starts_with('{')||tail.starts_with('"'){
+  // serde boundary scan retains the exact original JSON value, including
+  // nested arrays or records and quoted strings.
+  let de=serde_json::Deserializer::from_str(tail);let mut stream=de.into_iter::<Value>();
+  let v=stream.next()?.ok()?;let end=stream.byte_offset();if !typed(&v,shape){return None;}return Some((v,pos,pos+end));
+ }else{
+  tail.char_indices().take_while(|(_,c)|!c.is_whitespace()&&!matches!(c,','|';'|')'|'?'|'!')).last().map(|(i,c)|i+c.len_utf8()).unwrap_or(0)
+ };
+ if end==0{return None;}
+ let raw=&tail[..end];let raw=raw.trim_end_matches('.');
+ let value=serde_json::from_str::<Value>(raw).ok()?;
+ typed(&value,shape).then_some((value,pos,pos+raw.len()))
+}
+fn named_literals(text:&str,caps:&Value)->Result<(Value,Vec<Value>),String>{
+ let mut candidates=BTreeMap::<String,Vec<(Value,usize,usize)>>::new();
+ let lower=text.to_ascii_lowercase();
+ for(id,cap)in caps.as_object().into_iter().flatten(){
+  native_skill::validate_capsule(cap)?;
+  let typed_cap=goal_workflow_discovery::capability(id,cap)?;
+  for p in typed_cap.inputs{
+   let name=leaf(&p.path);if name.len()<2{continue;}
+   let phrases=BTreeSet::from([name.to_ascii_lowercase(),words(&name).join(" ")]);
+   for phrase in phrases{
+    if phrase.is_empty(){continue;}
+    for(at,_)in lower.match_indices(&phrase){
+     let end=at+phrase.len();
+     if at>0&&lower[..at].chars().last().is_some_and(char::is_alphanumeric)||lower[end..].chars().next().is_some_and(char::is_alphanumeric){continue;}
+     if lower[..at].split_whitespace().next_back().is_some_and(|w|matches!(w,"not"|"without"|"ignore")){continue;}
+     if let Some((v,a,b))=literal_at(text,end,&p.shape){candidates.entry(name.clone()).or_default().push((v,a,b));}
+    }
+   }
+  }
+ }
+ let mut values=serde_json::Map::new();let mut evidence=Vec::new();
+ for(name,rows)in candidates{
+  let first=&rows[0];if rows.iter().any(|r|r.0!=first.0){continue;}
+  values.insert(name.clone(),first.0.clone());
+  evidence.push(json!({"logicalRole":name,"originalByteSpan":{"start":first.1,"end":first.2},
+      "originalLiteral":text.get(first.1..first.2),"valueSha256":asterion_store::persistence::hash(first.0.to_string().as_bytes()),
+      "historicalValuesReused":false}));
+ }
+ Ok((Value::Object(values),evidence))
+}
+pub(super) fn skills(s:&Interaction)->Value{
+ let mut result=s.discourse["nativeComputationSkillCatalog"].as_object().cloned().unwrap_or_default();
+ for(k,v)in s.project_competence_catalog["capsules"].as_object().into_iter().flatten(){result.insert(k.clone(),v.clone());}
+ Value::Object(result)
+}
+fn relevant(text:&str,caps:&Value)->Result<bool,String>{
+ let input=words(text).into_iter().collect::<BTreeSet<_>>();
+ for(id,cap)in caps.as_object().into_iter().flatten(){
+  let c=goal_workflow_discovery::capability(id,cap)?;
+  let title=words(&c.title).into_iter().collect::<BTreeSet<_>>();
+  if title.iter().filter(|w|w.len()>2).any(|w|input.contains(w)){return Ok(true);}
+  for p in &c.outputs{
+   let terms=words(&leaf(&p.path));
+   if terms.iter().filter(|w|w.len()>2&&!matches!(w.as_str(),"value"|"result"|"output")).any(|w|input.contains(w)){return Ok(true);}
+  }
+ }
+ Ok(false)
+}
+pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !s.meaning.is_null()||!s.objective_analysis_authorized{return Ok(false);}
+ let project=&s.project_competence_catalog["capsules"];
+ if project.as_object().is_none_or(|m|m.is_empty())||!relevant(&s.text,project)?{return Ok(false);}
+ let all=skills(s);
+ let (values,witnesses)=named_literals(&s.text,&all)?;
+ let (observations,source_scopes)=s.evidence.goal_workflow_sources()?;
+ let mut q=json!({"objective":s.text,"skills":all,"catalog":s.integration_catalog,"sourceObservations":observations,"sourceScopes":source_scopes,"grant":grant});
+ if values.as_object().is_some_and(|m|!m.is_empty())&&!s.text.rsplit_once(" with ").is_some_and(|(_,v)|v.trim_start().starts_with('{')){
+  q["publicInputs"]=values;q["publicInputsDeclared"]=json!(true);
+ }
+ let result=goal_workflow_adapter::discover(&q,cancel,true)?;
+ let draft=result.get("draft").or_else(||result.get("goalBackwardDraft")).or_else(||result["nativeObjectivePlan"].get("goalBackwardDraft")).unwrap_or(&Value::Null);
+ let body=&draft["body"];
+ if !body["nodes"].as_array().into_iter().flatten().any(|n|n["capabilityId"].as_str().is_some_and(|id|id.starts_with("project:"))){return Ok(false);}
+ let selected=body["selectedGoal"].clone();
+ let binding=json!({"project":s.project_competence_catalog["project"],"selectedProjectCapsulePins":s.project_competence_catalog["capsulePins"],
+     "sourceDependencies":s.project_competence_catalog["sourceDependencies"],"originalFreshInputWitnesses":witnesses,
+     "actualPriorCompetenceQualificationReused":true,"historicalValuesReused":false,"externalEffectsAuthorized":false});
+ s.meaning=json!({"act":"project-learned-competence-goal","composition":"source-qualified-native-project-goal/1","utteranceSource":s.source,
+     "selectedGoal":selected,"hostAuthorityGranted":false});
+ if result["state"]!="hybrid-workflow-constructed"{
+  let missing=body["missingEvidence"].as_array().into_iter().flatten().filter_map(|m|m["acquisitionObjective"].as_str()).collect::<Vec<_>>();
+  s.answers=json!({"status":"project-competence-original-goal-unresolved","actualNativeGoalPlan":result,"projectCompetenceBinding":binding,"externalEffectsAuthorized":false});
+  s.responses.push(json!({"text":if missing.is_empty(){"I found a previously qualified project competence relevant to this objective, but the original typed source or constraint correspondence still needs review. No execution or new permission was inferred.".to_owned()}else{format!("I can reuse the project's previously qualified computation for this objective, but these original inputs are still missing: {}",missing.join("; "))}}));
+  s.phase="done".into();s.pending=None;s.blocker=Value::Null;return Ok(true);
+ }
+ let def=&result["definition"];
+ if !def["body"]["nodes"].as_array().is_some_and(|nodes|!nodes.is_empty()&&nodes.iter().all(|n|n["kind"]=="native")){
+  return Err("E_SCOPE: ordinary learned computation can only run closed pure native graphs".into());
+ }
+ let request=format!("project-competence-{}",&digest("control.project-competence.goal-run",&json!([s.source,def["digest"]]))?[..32]);
+ let start=hybrid_workflow::start(&json!({"definition":def,"requestId":request,"grant":grant}),cancel)?;
+ s.answers=json!({"status":"project-competence-native-goal-running","selectedGoal":selected,"projectCompetenceBinding":binding,
+   "actualGoalDraftDigest":draft["digest"],"externalEffectsAuthorized":false});
+ s.pending=Some(start["checkpoint"].clone());s.phase="project-competence-workflow".into();s.blocker=Value::Null;Ok(true)
+}
+pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+ let cursor=s.pending.as_ref().ok_or("E_CONTINUATION: exact project competence graph cursor")?;
+ let before=cursor["body"]["totalNativeWork"].as_u64().unwrap_or(0);
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=crate::cognition::engineering::resident_bytes(&encode(s)?)?.saturating_mul(2);
+ let Some(available)=memory.checked_sub(held).filter(|m|*m>0)else{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());};
+ let work=grant["work"].as_u64().unwrap_or(10000).max(1);
+ let child=hybrid_workflow::advance(&json!({"checkpoint":cursor,"grant":{"memoryBytes":available,"steps":work,"work":work}}),cancel)?;
+ match child["state"].as_str(){
+  Some("suspended")=>{
+   let after=child["checkpoint"]["body"]["totalNativeWork"].as_u64().unwrap_or(before);
+   let used=after.saturating_sub(before);if used>work{return Err("E_RESOURCE: project learned graph exceeded original work grant".into());}
+   experience(s,"integration.project-competence-goal",used,None,Value::Null);
+   s.pending=Some(child["checkpoint"].clone());s.blocker=child["blocker"].clone();
+   crate::cognition::engineering::include_parent_memory(&mut s.blocker,held);
+  }
+  Some("completed")=>{
+   let used=child["totalNativeWork"].as_u64().unwrap_or(before).saturating_sub(before);
+   if used>work{return Err("E_RESOURCE: project learned graph exceeded original work grant".into());}
+   experience(s,"integration.project-competence-goal",used,Some(true),Value::Null);
+   let target=&s.answers["selectedGoal"];let node=target["node"].as_str().ok_or("E_INTEGRITY: original selected project output node")?;
+   let ptr=target["outputPath"].as_str().ok_or("E_INTEGRITY: original selected project output path")?;
+   let output=child["outputs"].get(node).and_then(|v|v.pointer(ptr)).ok_or("E_EVIDENCE: actual desired project computation output absent")?.clone();
+   s.answers["status"]=json!("project-competence-native-goal-completed");s.answers["actualRequestedOutput"]=output.clone();s.answers["actualNativeGraphExecution"]=child;
+   let text=output.to_string();let display=text.chars().take(12000).collect::<String>();
+   s.responses.push(json!({"text":format!("{}{}",display,if text.chars().count()>12000{" … (complete typed result retained in the execution receipt)"}else{""})}));
+   s.phase="done".into();s.pending=None;s.blocker=Value::Null;
+  }
+  Some("blocked")=>{
+   experience(s,"integration.project-competence-goal",0,Some(false),child.clone());
+   s.answers["status"]=json!("project-competence-native-goal-blocked");s.answers["actualNativeGraphExecution"]=child;
+   s.responses.push(json!({"text":"The retained project computation could not complete using the current inputs. Its actual blocker is available; no result was invented."}));
+   s.phase="done".into();s.pending=None;s.blocker=Value::Null;
+  }
+  _=>return Err("E_SCOPE: project learned graph attempted an unreviewed external mechanism".into())
+ }Ok(())
+}

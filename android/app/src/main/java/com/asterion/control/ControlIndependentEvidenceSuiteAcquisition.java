@@ -19,6 +19,54 @@ final class ControlIndependentEvidenceSuiteAcquisition {
     private static void addPin(LinkedHashSet<String> hashes,Object value){
         if(value instanceof String p&&p.matches("[a-f0-9]{64}"))hashes.add(p);
     }
+    /** Exact source witnesses disclosed by a prior independent evaluation
+     * become construction-exposed after its failures guide the revision.
+     * Retain only source identity and content pins, never expected answers. */
+    private static boolean priorWitness(Object node,LinkedHashSet<String> roots,LinkedHashSet<String> hashes,int depth)throws Exception{
+        if(depth>10||roots.size()>2048||hashes.size()>4096)return false;
+        if(node instanceof JSONArray list){
+            if(list.length()==0||list.length()>256)return false;
+            boolean found=true;for(int i=0;i<list.length();i++)found&=priorWitness(list.get(i),roots,hashes,depth+1);
+            return found;
+        }
+        if(!(node instanceof JSONObject row))return false;
+        boolean found=false;
+        for(String key:new String[]{"sourceId","originalTaskId","originalDocumentSourceId"}){
+            String id=row.optString(key,"");if(!id.isBlank()){roots.add(id);found=true;}
+        }
+        for(String key:new String[]{"sourceSha256","originalDocumentSha256","originalQuestionTextSha256","originalRecordSha256","originalFieldSha256","originalWorkResultPin"}){
+            Object value=row.opt(key);if(value instanceof String h&&h.matches("[a-f0-9]{64}")){hashes.add(h);found=true;}
+        }
+        for(String key:new String[]{"source","originalOracleSource","sourceWitness","originalInputWitness","oracleSourceWitness","independentOriginalOracleWitness"}){
+            Object nested=row.opt(key);if(nested instanceof JSONObject||nested instanceof JSONArray)found|=priorWitness(nested,roots,hashes,depth+1);
+        }
+        return found;
+    }
+    private static boolean priorAssessmentExposure(JSONObject assessment,LinkedHashSet<String> roots,LinkedHashSet<String> hashes)throws Exception{
+        JSONObject suite=assessment.optJSONObject("actualIndependentWholeIntelligenceSuiteAssessment");if(suite==null)return true;
+        JSONObject report=suite.getJSONObject("actualOriginalIndependentSuiteComparison").getJSONObject("report").getJSONObject("body");
+        JSONArray all=report.getJSONArray("actualOriginalBehaviorComparisons");if(all.length()==0||all.length()>128)return false;
+        boolean complete=true;
+        for(int i=0;i<all.length();i++){
+            JSONObject row=all.getJSONObject(i);String id=row.optString("caseId","");if(id.isBlank())complete=false;else roots.add(id);
+            complete&=priorWitness(row.opt("originalInputWitness"),roots,hashes,0);
+            complete&=priorWitness(row.opt("independentOriginalOracleWitness"),roots,hashes,0);
+        }
+        // Older reports may contain witnesses only for failed cases, never
+        // assume that absence establishes fresh qualification.
+        JSONArray failed=report.optJSONArray("nextSourceRevisionObjectives");
+        for(int i=0;failed!=null&&i<failed.length();i++){
+            JSONObject row=failed.getJSONObject(i);String id=row.optString("originalCaseId","");if(!id.isBlank())roots.add(id);
+            priorWitness(row.opt("originalInputWitness"),roots,hashes,0);priorWitness(row.opt("independentOriginalOracleWitness"),roots,hashes,0);
+        }
+        JSONObject continuity=suite.optJSONObject("actualCrossVersionConversationContinuity");
+        JSONArray cases=continuity==null?null:continuity.optJSONArray("actualCases");
+        for(int i=0;cases!=null&&i<cases.length();i++){
+            JSONObject row=cases.getJSONObject(i);String id=row.optString("caseId","");if(!id.isBlank())roots.add(id);
+            priorWitness(row.opt("originalInputWitness"),roots,hashes,0);priorWitness(row.opt("independentOriginalOracleWitness"),roots,hashes,0);
+        }
+        return complete;
+    }
     /** The candidate's construction lineage includes exact ordinary failure
      * context even when no document source dependency was created, plus
      * every predecessor candidate source image. A selected original
@@ -89,9 +137,14 @@ final class ControlIndependentEvidenceSuiteAcquisition {
         if(upgrade!=null){
             String prior=upgrade.getString("originalCandidateTaskId"),priorPin=upgrade.getString("originalCandidateResultPin");
             roots.add(prior);String assessment=upgrade.getString("assessmentTaskId"),assessmentPin=upgrade.getString("assessmentResultPin");roots.add(assessment);
-            if(tasks.reviewedResultCurrent(assessment,assessmentPin,"Control",""))
-                works.put(new JSONObject().put("taskId",assessment).put("resultPin",assessmentPin));
-            else complete=false;
+            if(tasks.reviewedResultCurrent(assessment,assessmentPin,"Control","")){
+                JSONObject evidence=tasks.task(assessment).getJSONObject("result");
+                if(!pin(evidence).equals(assessmentPin))complete=false;
+                else{
+                    works.put(new JSONObject().put("taskId",assessment).put("resultPin",assessmentPin));
+                    complete&=priorAssessmentExposure(evidence,roots,hashes);
+                }
+            }else complete=false;
             if(!constructionBasis(app,tasks,store,prior,priorPin,"Control","",roots,hashes,works,seen,call))complete=false;
         }
         return complete;
@@ -205,7 +258,13 @@ final class ControlIndependentEvidenceSuiteAcquisition {
                 // Reopen actual existing native request; strip only volatile
                 // execution bookkeeping. Unsupported/host-action operations
                 // become underdetermined rather than being dispatched.
-                JSONObject nativeRequest=new JSONObject(request.toString());
+                String operation=request.getString("operation");
+                JSONObject nativeRequest=switch(operation){
+                    case ControlIndexedSystemInvention.OP -> ControlIndexedSystemInvention.assessmentInput(tasks,store,request);
+                    case ControlWholeProjectGoal.OP -> ControlWholeProjectGoal.assessmentInput(store,request);
+                    case ControlNaturalSourceProject.OP -> ControlNaturalSourceProject.assessmentInput(store,request);
+                    default -> new JSONObject(request.toString());
+                };
                 for(String k:new String[]{"requestId","checkpoint","grant","memory_bytes","memoryBytes"})nativeRequest.remove(k);
                 JSONObject original=new JSONObject().put("request",nativeRequest);
                 JSONObject basis=new JSONObject().put("taskId",id).put("resultPin",resultPin).put("originalRequestPin",pin(request));

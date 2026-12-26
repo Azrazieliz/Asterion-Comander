@@ -31,6 +31,12 @@ final class ControlNaturalSourceProject {
         if(!ControlDocumentObjectiveWork.current(store,pin))throw new SecurityException("Original source evidence revoked.");JSONObject doc=store.sourceSnapshot(pin.getString("sourceRoot"));String text=doc.getString("text");byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
         if(bytes.length>1024*1024||!NexusLibraryProtocol.hash(bytes).equals(pin.opt("sourceSha256"))||!pin.getString("sourceRevision").equals(doc.opt("revision")))throw new SecurityException("Original source document changed.");return text;
     }
+    static JSONObject assessmentInput(ControlCognitiveStore store,JSONObject request)throws Exception{
+        JSONObject scope=request.getJSONObject("reviewedNaturalSourceProject");admit(store,scope);
+        JSONObject repo=scope.optJSONObject("reviewedRepository"),original=repo==null?new JSONObject().put("files",new JSONArray()):new JSONObject(load(store,repo));
+        String root=repo==null?"owner-original-source-objective:"+scope.getString("reviewDigest"):repo.getString("sourceRoot");
+        return new JSONObject().put("operation",NATIVE).put("sourceRoot",root).put("objective",scope.getString("objective")).put("targetLanguage",scope.getString("targetLanguage")).put("snapshot",original);
+    }
     static JSONObject quantum(ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostNaturalSourceProjectAuthority")))throw new SecurityException("Reviewed original source construction required.");
         for(String key:new String[]{"snapshot","targetLanguage","program","sourceEdits","independentEvaluationDocument"})if(request.has(key))throw new SecurityException("Caller-directed source machinery not admitted.");

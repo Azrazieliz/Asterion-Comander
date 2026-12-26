@@ -245,8 +245,8 @@ const CVConceptual=(()=>{
   svg.querySelector('title').textContent=m.title;svg.querySelector('desc').textContent='Original symbolic visual composition. '+m.brief+' · '+m.source;
   return{relationProof,background:bg,labelPlacementProof,reservedRegionEvidence};
  }
- async function prepare(input,{changes={},learnedVocabulary=null,sourceFilesObservedThisOpen=false}={}){
-  const m=model(input,changes);if(m.unknown.length)throw Error('Unresolved conceptual objective: '+m.unknown.map(v=>v.reason+' ('+v.source.text+')').join(' · '));
+ async function prepare(input,{changes={},learnedVocabulary=null,sourceFilesObservedThisOpen=false,nativeStructuredModel=null}={}){
+  const m=nativeStructuredModel||model(input,changes);if(m.unknown.length)throw Error('Unresolved conceptual objective: '+m.unknown.map(v=>v.reason+' ('+v.source.text+')').join(' · '));
   const requiresLearned=input.source.kind==='learned-conceptual-illustration'||input.source.kind==='reviewed-learned-conceptual-illustration'||input.source.kind==='learned-visual-artifact'||input.source.kind==='reviewed-learned-visual-artifact';
   if(requiresLearned&&!learnedVocabulary)throw Error('Select original visual forms or a previously induced data-only contour model.');
   const constructed=m.nodes.map(n=>{
@@ -283,5 +283,5 @@ const CVConceptual=(()=>{
   return{svg:scene.svg,model:m,report};
  }
  async function compose(input,stage,options={}){const prepared=await prepare(input,options);return renderPrepared(prepared,stage,options);}
- return{model,spatialPlan,prepare,renderPrepared,compose};
+ return{model,shapeMeaning,spatialPlan,prepare,renderPrepared,compose};
 })();

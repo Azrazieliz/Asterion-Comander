@@ -211,7 +211,7 @@ class NativeIntelligenceBehaviorGate:
                                     'actualObservedValueSha256':None if value is _MISSING else _json_pin(value),'matchedIndependentOracle':_matches(value,assertion)})
                             return {'caseId':case['caseId'],'predecessorRuntimeIdentity':item['predecessorRuntimeIdentity'],
                                 'successorRuntimeIdentity':runtime_identity,'actualOriginalPrefixContextSha256':item['prefixContextSha256'],
-                                'exactOriginalFinalTurnSha256':_json_pin(turn),'actualSuccessorState':actual.get('state'),
+                                'exactOriginalFinalTurnSha256':_json_pin(turn),'originalInputWitness':oracle_cases[i]['originalInputWitness'],'independentOriginalOracleWitness':oracle_cases[i]['independentOriginalOracleWitness'],'actualSuccessorState':actual.get('state'),
                                 'actualFinalOutcomeComparisons':assessments,'candidateContinuedOriginalContext':actual.get('state') not in ('actual-native-executor-failure','actual-native-continuation-no-progress','awaiting-action','suspended',None) and bool(assessments) and all(a['matchedIndependentOracle'] for a in assessments),
                                 'rawPredecessorContextRetainedInReceipt':False,'productionMemoryModified':False}
 

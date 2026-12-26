@@ -38,6 +38,19 @@ final class ControlWholeProjectGoal {
         JSONArray files=result.optJSONArray("generatedFiles");if(files!=null){if(files.length()>64)throw new SecurityException("Whole-project source package extent.");Set<String> paths=new HashSet<>();for(int i=0;i<files.length();i++){JSONObject row=files.getJSONObject(i);String path=row.getString("path"),source=row.getString("source");if(path.startsWith("/")||path.contains("..")||path.contains("\\")||!paths.add(path)||!NexusLibraryProtocol.hash(source.getBytes(StandardCharsets.UTF_8)).equals(row.opt("sha256")))throw new SecurityException("Whole-project generated source bytes changed.");}}
         if(result.optBoolean("productionActivationAuthorized",false)||result.optBoolean("externalEffectsAuthorized",false)||result.optBoolean("publicationAuthorized",false))throw new SecurityException("Unexpected whole-project construction authority.");
     }
+    static JSONObject assessmentInput(ControlCognitiveStore store,JSONObject request)throws Exception{
+        JSONObject scope=request.getJSONObject("reviewedWholeProjectGoal");admit(store,scope);
+        JSONObject docs=scope.getJSONObject("reviewedDocuments"),repo=docs.optJSONObject("originalRepository");
+        String root=repo==null?"owner-original-whole-project-goal:"+scope.getString("reviewDigest"):repo.getString("sourceRoot");
+        JSONArray originalSources=scope.getJSONArray("reviewedSourceRepositoryDocuments"),sources=new JSONArray();
+        for(int i=0;i<originalSources.length();i++){JSONObject ref=originalSources.getJSONObject(i);sources.put(new JSONObject().put("sourceRoot",ref.getString("sourceRoot")).put("snapshot",new JSONObject(load(store,ref))));}
+        JSONObject q=new JSONObject().put("operation",NATIVE).put("sourceRoot",root).put("objective",scope.getString("objective")).put("reviewedSourceRepositories",sources);
+        if(repo!=null)q.put("snapshot",new JSONObject(load(store,repo)));
+        // A service definition is original input, but no independently
+        // authored output/effect/workflow acceptance is disclosed.
+        JSONObject contract=docs.optJSONObject("reviewedServiceContractDocument");if(contract!=null)q.put("reviewedServiceContractDocument",document(store,contract));
+        return q;
+    }
     static JSONObject quantum(ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostWholeProjectGoalAuthority")))throw new SecurityException("Reviewed original whole-project source construction required.");
         for(String key:new String[]{"snapshot","reviewedSourceRepositories","program","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","independentStateWorkflowDocument","sourceWiring"})if(request.has(key))throw new SecurityException("Caller-directed source machinery not admitted.");

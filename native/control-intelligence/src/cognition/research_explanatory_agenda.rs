@@ -538,7 +538,8 @@ fn attributed_claims(q:&Value,target:&str,roles:&[String],c:&AtomicBool)->R<Vec<
 fn recipe<'a>(q:&'a Value,objective:&str)->R<Option<&'a Value>>{
     let Some(skill)=q.get("researchSkill")else{return Ok(None)};
     let b=&skill["body"];
-    if b["schema"]!="asterion.control.reusable-explanatory-research-skill/1"||skill["digest"]!=sha(&b.to_string())||b["originalObjective"]!=objective||
+    if b["schema"]!="asterion.control.reusable-explanatory-research-skill/1"||skill["digest"]!=sha(&b.to_string())||
+        (b["originalObjective"]!=objective&&q["freshResearchObjectiveTransferReviewed"]!=true)||
         b["historicalValuesRetained"]!=false||b["authorityRetained"]!=false||b["requiresFreshOriginalSourceBindings"]!=true{
         return Err("E_INTEGRITY: exact inert reusable research role schema".into());
     }

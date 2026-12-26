@@ -2970,6 +2970,12 @@ public final class ControlCognitionActivity extends Activity {
         if(sheet!=null&&value instanceof JSONObject captured&&ControlArchivedResearchStudy.supported(captured))addAction(row,"Compare earlier capture…",()->earlierResearchSources(captured,sheet));
         if(sheet!=null&&value instanceof JSONObject built&&ControlObservedProjectBuild.supported(built))addAction(row,"Check prior builds…",()->previousBuildForDraft(built,sheet));
         if(sheet!=null&&value instanceof JSONObject local&&ControlPrivateEvidenceWorkbook.supported(local))addAction(row,"Create private workbook…",()->privateWorkbookChoices(local,sheet));
+        if(sheet!=null&&value instanceof JSONObject software&&java.util.Set.of("asterion.control.whole-project-original-goal/1","asterion.control.natural-source-project/1","asterion.control.invented-source-system/1","asterion.control.repository-algorithm-extension/1").contains(software.optString("schema")))
+            addAction(row,"Prepare independent compiler verification…",()->prepareOriginalProjectCompiler(software,sheet));
+        if(sheet!=null&&value instanceof JSONObject compiler&&(compiler.optJSONObject("plan")!=null&&"asterion.control.project-compiler-review-plan/1".equals(compiler.opt("schema"))||compiler.optJSONObject("nextReviewedWorkerPlan")!=null&&"asterion.control.project-compiler-repair-continuation/1".equals(compiler.opt("schema")))){
+            addAction(row,"Export exact isolated compiler plan",()->exportOriginalProjectCompiler(compiler,sheet));
+            addAction(row,"Continue from actual compiler evidence…",()->continueOriginalProjectCompiler(compiler,sheet));
+        }
         if(sheet!=null&&value instanceof JSONObject generated&&generatedSystemFiles(generated)!=null){
             addAction(row,"asterion.control.mechanism-invention/1".equals(generated.opt("schema"))?"Export invented mechanism source ZIP":"asterion.control.interface-invention/1".equals(generated.opt("schema"))?"Export interactive application source ZIP":"Export generated project ZIP",()->exportGeneratedSystem(generated,sheet));
         }
@@ -3302,6 +3308,49 @@ StringBuilder digest=new StringBuilder(64);
         Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE)
             .putExtra(Intent.EXTRA_TITLE,suggestedJsonName(title,pendingExport.bytes()));
         try{startActivityForResult(create,EXPORT_RESULT);}catch(RuntimeException unavailable){pendingExport=null;showNotice("No export destination is available.");}
+    }
+    private void prepareOriginalProjectCompiler(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))return;
+            perform(()->new JSONObject().put("choices",runtime.projectCompilerAssessmentChoices(owner.id(),owner.exactResultDigest())),v->{try{
+                if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                JSONArray choices=v.getJSONArray("choices");if(choices.length()==0){showNotice("Retain a separately authored original acceptance document, not a document used to construct this source candidate.");return;}
+                String[] labels=new String[choices.length()];for(int i=0;i<labels.length;i++)labels[i]=choices.getJSONObject(i).getString("name");
+                track(new AlertDialog.Builder(this).setTitle("Choose the original independent behavior evidence").setItems(labels,(d,k)->{
+                    if(!owner.current(state))return;try{
+                        JSONObject doc=choices.getJSONObject(k);track(new AlertDialog.Builder(this).setTitle("Freeze this source and acceptance evidence?")
+                            .setMessage("Control will derive a precise compiler and original-behavior verification plan. No compiler, original repository modification, installation or publication runs from this action.")
+                            .setNegativeButton("Cancel",null).setPositiveButton("Prepare plan",(d2,k2)->{
+                                if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitProjectCompilerContinuation(runtime.reviewProjectCompilerPrepare(owner.id(),owner.exactResultDigest(),doc))),r->toast("Exact isolated compiler plan queued in Work."));
+                            }).create(),sheet);
+                    }catch(Exception changed){showNotice("The original independent assessment changed.");}
+                }).setNegativeButton("Cancel",null).create(),sheet);
+            }catch(Exception changed){showNotice("Original independent acceptance evidence unavailable.");}});
+        }catch(Exception changed){showNotice("Reopen the original settled software candidate.");}
+    }
+    private void exportOriginalProjectCompiler(JSONObject result,WorkEvidence sheet){
+        try{
+            if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+            WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))return;
+            perform(()->runtime.exportExactProjectCompilerPlan(owner.id(),owner.exactResultDigest()),v->{if(owner.current(state)&&evidenceDialogs.containsValue(sheet))export("Exact isolated project verification plan",v,sheet);});
+        }catch(Exception changed){showNotice("The exact source and assessment plan changed.");}
+    }
+    private void continueOriginalProjectCompiler(JSONObject result,WorkEvidence sheet){
+        try{
+            if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+            WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))return;
+            track(new AlertDialog.Builder(this).setTitle("Check earlier isolated worker observations?")
+                .setMessage("Only the selected plan and source manifest identities are sent to the paired worker. No new build is requested.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Check",(d,k)->perform(()->new JSONObject().put("choices",runtime.projectCompilerObservationChoices(owner.id(),owner.exactResultDigest())),v->{try{
+                    if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;JSONArray choices=v.getJSONArray("choices");
+                    if(choices.length()==0){showNotice("No matching actual earlier isolated compiler receipt has been retained.");return;}
+                    String[] labels=new String[choices.length()];for(int i=0;i<labels.length;i++){JSONObject r=choices.getJSONObject(i).getJSONObject("choice");labels[i]="Compiler exit "+r.getInt("compilerExitCode")+" · "+r.getString("receiptSha256").substring(0,12);}
+                    track(new AlertDialog.Builder(this).setTitle("Choose the exact previous worker observation").setItems(labels,(dd,j)->{
+                        if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitProjectCompilerContinuation(runtime.reviewProjectCompilerAdvance(choices.getJSONObject(j)))),r->toast("Original compiler continuation queued in Work."));
+                    }).setNegativeButton("Cancel",null).create(),sheet);
+                }catch(Exception changed){showNotice("Exact previous worker observation unavailable.");}})).create(),sheet);
+        }catch(Exception changed){showNotice("Reopen the original compiler plan.");}
     }
     private void exportOriginalIndependentSuite(JSONObject result,WorkEvidence sheet,boolean inputOnly){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner selection=sheet.exportOwner(state);if(selection==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=selection.exactResult(pin);if(!owner.current(state))return;perform(()->runtime.exportExactIndependentSuite(owner.id(),pin,inputOnly),v->{if(owner.current(state)&&evidenceDialogs.containsValue(sheet))export(inputOnly?"Independent inputs only":"Trusted independent oracle suite",v,sheet);});}catch(Exception unavailable){showNotice("Original independent evidence changed or was withdrawn.");}}
     /** Select actual separately authored evidence rather than inventing

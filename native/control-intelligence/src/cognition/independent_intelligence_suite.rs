@@ -27,11 +27,14 @@ fn domain(op:&str)->Option<&'static str>{
         "cognition.vision.document_layout"|"cognition.vision.document_diagram_topology"|
         "cognition.vision.document_visual_panels"|"cognition.vision.resolve_source_objective"|
         "cognition.vision.original_source_stereo_depth"|"cognition.vision.original_source_visibility_context"|
+        "cognition.vision.original_source_articulated_part_context"|"cognition.vision.original_audiovisual_source_context"|
         "cognition.vision.autonomous_scene_events"|"cognition.vision.autonomous_scene_continuity"|
         "cognition.vision.original_highres_video_context"|"cognition.vision.table.reconstruct"|
         "cognition.vision.objective_relevance"|"cognition.vision.temporal.compare"=>Some("perception"),
         "cognition.engineering.repository.objective_repair"|"cognition.engineering.mechanism.invent"|
         "cognition.engineering.mechanism.compose"|"cognition.engineering.analyze"|
+        "cognition.engineering.project.solve_original_goal"|"cognition.engineering.project.construct_ordinary_source"|
+        "cognition.engineering.project.invent_source_system"|"cognition.engineering.repository.extend_with_algorithm"|
         "cognition.program.run"|"cognition.reverse.inspect"|"cognition.reverse.compare"=>Some("software-engineering"),
         "cognition.integration.native_skill.start"|"cognition.integration.hybrid_workflow.discover_objective"|
         "cognition.integration.hybrid_workflow.explanatory_research"|
@@ -397,7 +400,7 @@ pub(super) fn compare_runs(q:&Value,c:&AtomicBool)->R<Value>{
         let (before,before_rows)=assess_case(case,a)?;let (after,after_rows)=assess_case(case,z)?;
         let role=st(case,"domain")?;let count=domains.entry(role.into()).or_default();
         count.0+=1;if after{count.1+=1;}if !before&&after{count.2+=1;}if before&&!after{count.3+=1;}
-        results.push(json!({"caseId":case["caseId"],"domain":role,"baselineMatchedOriginalOracle":before,"candidateMatchedOriginalOracle":after,
+        results.push(json!({"caseId":case["caseId"],"domain":role,"originalInputWitness":case["originalInputWitness"],"independentOriginalOracleWitness":case["independentOriginalOracleWitness"],"baselineMatchedOriginalOracle":before,"candidateMatchedOriginalOracle":after,
             "actualOriginalFailureCorrected":!before&&after,"actualPreviouslyCorrectBehaviorRegression":before&&!after,
             "baselineIndependentOutcomeComparison":before_rows,"candidateIndependentOutcomeComparison":after_rows}));
         if !after{

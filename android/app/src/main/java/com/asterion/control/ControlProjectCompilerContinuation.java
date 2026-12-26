@@ -23,6 +23,7 @@ final class ControlProjectCompilerContinuation {
         if(ControlNaturalSourceProject.OP.equals(op)){JSONObject scope=request.getJSONObject("reviewedNaturalSourceProject");ControlNaturalSourceProject.admit(store,scope);repo=scope.optJSONObject("reviewedRepository");}
         else if(ControlWholeProjectGoal.OP.equals(op)){JSONObject scope=request.getJSONObject("reviewedWholeProjectGoal");ControlWholeProjectGoal.admit(store,scope);repo=scope.getJSONObject("reviewedDocuments").optJSONObject("originalRepository");}
         else if(ControlSourceSystemInvention.OP.equals(op)){ControlSourceSystemInvention.admit(store,request.getJSONObject("reviewedSystemInvention"));}
+        else if(ControlIndexedSystemInvention.OP.equals(op)){ControlIndexedSystemInvention.admit(tasks,store,request.getJSONObject("reviewedIndexedSystemInvention"));}
         else if(ControlRepositoryAlgorithmExtension.OP.equals(op)){JSONObject scope=request.getJSONObject("reviewedRepositoryAlgorithmExtension");ControlRepositoryAlgorithmExtension.admit(store,scope);repo=scope.getJSONObject("reviewedDocuments").getJSONObject("originalRepository");}
         else throw new SecurityException("Original independently reviewed ordinary source Work required.");
         if(result.optBoolean("productionActivationAuthorized",false)||result.optBoolean("externalEffectsAuthorized",false)||result.optBoolean("publicationAuthorized",false))throw new SecurityException("Isolated source artifact required.");
@@ -39,8 +40,31 @@ final class ControlProjectCompilerContinuation {
         if(!hash(body.getString("originalObjective")).equals(body.opt("originalObjectiveSha256")))throw new SecurityException("Original source objective changed.");
         return body;
     }
+    /** The separately reviewed original independent evaluation already
+     * used to assess a draft may be replayed as regression evidence. Other
+     * construction sources cannot be silently re-labelled independent. */
+    private static Set<String> reviewedOriginalAssessmentRoots(JSONObject request)throws Exception{
+        Set<String> out=new HashSet<>();String operation=request.optString("operation");JSONObject scope=null;
+        if(ControlNaturalSourceProject.OP.equals(operation))scope=request.optJSONObject("reviewedNaturalSourceProject");
+        else if(ControlWholeProjectGoal.OP.equals(operation)){JSONObject r=request.optJSONObject("reviewedWholeProjectGoal");scope=r==null?null:r.optJSONObject("reviewedDocuments");}
+        else if(ControlSourceSystemInvention.OP.equals(operation))scope=request.optJSONObject("reviewedSystemInvention");
+        else if(ControlRepositoryAlgorithmExtension.OP.equals(operation)){JSONObject r=request.optJSONObject("reviewedRepositoryAlgorithmExtension");scope=r==null?null:r.optJSONObject("reviewedDocuments");}
+        if(scope!=null)for(String key:new String[]{"independentEvaluationDocument","featureAcceptance","repositoryWorkflowAcceptance"}){
+            JSONObject doc=scope.optJSONObject(key);if(doc!=null)out.add(doc.getString("sourceRoot"));
+        }
+        return out;
+    }
+    static JSONArray assessmentChoices(ControlCognitiveTasks tasks,ControlCognitiveStore store,String candidateTask,String candidatePin)throws Exception{
+        Root r=root(tasks,store,candidateTask,candidatePin);JSONArray all=ControlSourceSystemInvention.choices(store,r.project),selected=new JSONArray();
+        Set<String> used=new HashSet<>();JSONArray original=r.request.optJSONArray("sourceDependencies");for(int i=0;original!=null&&i<original.length();i++)used.add(original.getString(i));
+        Set<String> prior=reviewedOriginalAssessmentRoots(r.request);for(int i=0;i<all.length();i++){JSONObject row=all.getJSONObject(i);String root=row.optString("sourceRoot");if(!used.contains(root)||prior.contains(root))selected.put(row);}
+        return selected;
+    }
+    static JSONObject exportPlan(ControlCognitiveTasks tasks,ControlCognitiveStore store,String id,String pin)throws Exception{
+        Prior p=prior(tasks,store,id,pin);checkedPlan(p.plan);return p.plan;
+    }
     static JSONObject reviewPrepare(ControlCognitiveTasks tasks,ControlCognitiveStore store,String candidateTask,String candidatePin,JSONObject independent)throws Exception{
-        Root r=root(tasks,store,candidateTask,candidatePin);JSONObject doc=ControlDocumentObjectiveWork.scope(store,independent,r.project);
+        Root r=root(tasks,store,candidateTask,candidatePin);JSONObject doc=ControlDocumentObjectiveWork.scope(store,independent,r.project);JSONArray used=r.request.optJSONArray("sourceDependencies");for(int i=0;used!=null&&i<used.length();i++)if(used.getString(i).equals(doc.getString("sourceRoot"))&&!reviewedOriginalAssessmentRoots(r.request).contains(doc.getString("sourceRoot")))throw new SecurityException("Select original independent assessment not used in candidate source Work.");
         JSONObject scope=new JSONObject().put("schema",AUTH).put("stage","prepare").put("project",r.project).put("candidateTask",candidateTask).put("candidateResultPin",candidatePin)
             .put("independentEvaluationDocument",doc).put("localBudget",budget()).put("productionActivationAuthorized",false).put("externalEffectsAuthorized",false);
         return scope.put("reviewDigest",ControlCognitiveTasks.requestSha256(scope));
@@ -75,16 +99,24 @@ final class ControlProjectCompilerContinuation {
         if(!ControlCognitiveTasks.requestSha256(fresh).equals(ControlCognitiveTasks.requestSha256(scope)))throw new SecurityException("Original compiler continuation review changed.");
         Root r=root(tasks,store,scope.getString("candidateTask"),scope.getString("candidateResultPin"));JSONArray deps=new JSONArray();Set<String> seen=new HashSet<>();JSONArray original=r.request.optJSONArray("sourceDependencies");if(original!=null)for(int i=0;i<original.length();i++)if(seen.add(original.getString(i)))deps.put(original.getString(i));String assessment=scope.getJSONObject("independentEvaluationDocument").getString("sourceRoot");if(seen.add(assessment))deps.put(assessment);
         JSONArray tasksDeps=new JSONArray().put(scope.getString("candidateTask"));if(scope.has("priorCompilerTask"))tasksDeps.put(scope.getString("priorCompilerTask"));
-        return new JSONObject().put("operation",OP).put("hostProjectCompilerContinuationAuthority",AUTH).put("reviewedProjectCompilerContinuation",fresh).put("project",scope.getString("project")).put("sourceDependencies",deps).put("hostEvidenceTaskDependencies",tasksDeps);
+        return new JSONObject().put("operation",OP).put("hostProjectCompilerContinuationAuthority",AUTH).put("reviewedProjectCompilerContinuation",fresh).put("project",scope.getString("project")).put("sourceDependencies",deps).put("hostEvidenceTaskDependencies",tasksDeps).put("memory_bytes",Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L));
     }
     static JSONObject quantum(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostProjectCompilerContinuationAuthority")))throw new SecurityException("Reviewed original compiler continuation required.");
-        for(String key:new String[]{"plan","workerObservation","candidateArtifact","originalSourceFiles","grant","independentEvaluationDocument"})if(request.has(key))throw new SecurityException("Caller-directed compiler evidence or execution authority not admitted.");
+        for(String key:new String[]{"plan","workerObservation","candidateArtifact","originalSourceFiles","independentEvaluationDocument"})if(request.has(key))throw new SecurityException("Caller-directed compiler evidence or execution authority not admitted.");
         JSONObject scope=request.getJSONObject("reviewedProjectCompilerContinuation"),checked=admit(app,tasks,store,scope);if(!checked.getString("project").equals(request.opt("project")))throw new SecurityException("Original project scope changed.");
-        JSONObject q=new JSONObject().put("operation",NATIVE).put("stage",scope.getString("stage")).put("grant",scope.getJSONObject("localBudget"));JSONObject result;
+        JSONObject q=new JSONObject().put("operation",NATIVE).put("stage",scope.getString("stage")).put("grant",ControlSourceSystemInvention.admittedBudget(scope,request));JSONObject result;
         if("prepare".equals(scope.getString("stage"))){Root r=root(tasks,store,scope.getString("candidateTask"),scope.getString("candidateResultPin"));
             q.put("candidateArtifact",r.result).put("independentEvaluationDocument",document(store,scope.getJSONObject("independentEvaluationDocument")));
-            if(r.repository!=null)q.put("originalSourceFiles",new JSONObject(load(store,r.repository)).getJSONArray("files"));JSONObject plan=call.call(q);checkedPlan(plan);
+            if(r.repository!=null)q.put("originalSourceFiles",new JSONObject(load(store,r.repository)).getJSONArray("files"));
+            else if(ControlIndexedSystemInvention.OP.equals(r.request.optString("operation"))){
+                JSONObject review=r.request.getJSONObject("reviewedIndexedSystemInvention");JSONArray indexes=review.getJSONArray("originalIndexes");
+                if(indexes.length()==1){JSONObject index=indexes.getJSONObject(0),origin=tasks.task(index.getString("taskId")),originalRequest=origin.getJSONObject("request");
+                    if(!index.getString("requestDigest").equals(ControlCognitiveTasks.requestSha256(originalRequest)))throw new SecurityException("Exact original indexed repository changed.");
+                    q.put("originalSourceFiles",ControlRepositoryAcquisition.hydrate(tasks,store,originalRequest).getJSONArray("files"));
+                }
+            }
+            JSONObject plan=call.call(q);checkedPlan(plan);
             result=new JSONObject().put("schema","asterion.control.project-compiler-review-plan/1").put("state","native-owner-reviewed-isolated-compiler-plan-proposed").put("plan",plan).put("actualHostCompilationEstablished",false).put("productionActivationAuthorized",false).put("externalEffectsAuthorized",false).put("publicationAuthorized",false);
         }else{Prior p=prior(tasks,store,scope.getString("priorCompilerTask"),scope.getString("priorCompilerResultPin"));String pair=scope.getString("pair"),receipt=scope.getJSONObject("choice").getString("receiptSha256");
             JSONObject observed=ControlIntegrationServices.priorBuildRead(app,pair,"projects.whole_project_compiler_receipt",workerFields(p.plan).put("receipt_sha",receipt)),payload=observed.getJSONObject("payload");String raw=payload.getString("receiptJson");

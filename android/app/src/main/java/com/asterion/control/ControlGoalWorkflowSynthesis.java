@@ -274,15 +274,26 @@ final class ControlGoalWorkflowSynthesis {
             String project,String conversation,JSONObject goalDraft,JSONObject selectedGap,JSONArray selectedSources,
             JSONArray fitSourceIds,JSONArray evaluationSourceIds,String scopeDigest,String mappingDigest,JSONObject checkpoint,
             ControlNativeCognition.Kernel call)throws Exception{
+        return acquireCompetence(app,ts,store,cognition,project,conversation,goalDraft,selectedGap,selectedSources,fitSourceIds,evaluationSourceIds,
+            new JSONArray(),scopeDigest,mappingDigest,checkpoint,call);
+    }
+    static JSONObject acquireCompetence(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            String project,String conversation,JSONObject goalDraft,JSONObject selectedGap,JSONArray selectedSources,
+            JSONArray fitSourceIds,JSONArray evaluationSourceIds,JSONArray operatorSourceIds,String scopeDigest,String mappingDigest,JSONObject checkpoint,
+            ControlNativeCognition.Kernel call)throws Exception{
         if(project.isBlank()||conversation.isBlank())throw new SecurityException("Exact acquisition project conversation required.");
         JSONObject context=cognition.reviewedContext(project,conversation);
         JSONObject discourse=context==null?null:context.optJSONObject("discourse");
         JSONObject skills=discourse==null?null:discourse.optJSONObject("nativeComputationSkillCatalog");
-        if(skills==null)skills=new JSONObject();
+        if(skills==null)skills=new JSONObject();else skills=new JSONObject(skills.toString());
+        String originalObjective=goalDraft.getJSONObject("body").getString("originalObjective");
+        JSONObject projectCatalog=ControlProjectCompetence.catalog(ts,store,project,originalObjective,16,call);
+        JSONObject projectCaps=projectCatalog.getJSONObject("capsules");
+        for(var it=projectCaps.keys();it.hasNext();){String name=it.next();skills.put(name,projectCaps.getJSONObject(name));}
         Selected selected=select(app,ts,store,project,conversation,selectedSources,call,true);
         JSONObject q=new JSONObject().put("operation","cognition.integration.hybrid_workflow.acquire_competence")
             .put("goalDraft",goalDraft).put("skills",skills).put("sourceObservations",selected.observations)
-            .put("fitSourceIds",fitSourceIds).put("evaluationSourceIds",evaluationSourceIds)
+            .put("fitSourceIds",fitSourceIds).put("evaluationSourceIds",evaluationSourceIds).put("operatorSourceIds",operatorSourceIds)
             .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
         if(selectedGap!=null)q.put("selectedGap",selectedGap);
         if(scopeDigest!=null&&!scopeDigest.isBlank()){
@@ -296,13 +307,21 @@ final class ControlGoalWorkflowSynthesis {
         JSONObject now=cognition.reviewedContext(project,conversation);
         JSONObject next=now==null?null:now.optJSONObject("discourse");
         JSONObject currentSkills=next==null?null:next.optJSONObject("nativeComputationSkillCatalog");
-        if(currentSkills==null)currentSkills=new JSONObject();
+        if(currentSkills==null)currentSkills=new JSONObject();else currentSkills=new JSONObject(currentSkills.toString());
+        ControlProjectCompetence.validateCatalog(ts,store,project,projectCatalog,call);
+        for(var it=projectCaps.keys();it.hasNext();){String name=it.next();currentSkills.put(name,projectCaps.getJSONObject(name));}
         if(!pin(skills).equals(pin(currentSkills))||!selected.observations.toString().equals(current.observations.toString())
             ||!selected.scopes.toString().equals(current.scopes.toString())||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))
             ||!Boolean.FALSE.equals(result.opt("activationAuthorized")))
             throw new SecurityException("Original acquisition source or retained operator corpus changed.");
-        return result.put("sourceDependencies",selected.sourceDependencies).put("hostEvidenceTaskDependencies",selected.evidenceDependencies)
-            .put("hostSelectedOriginalSourcesRevalidated",true).put("executionAuthorized",false);
+        LinkedHashSet<String> work=new LinkedHashSet<>(),roots=new LinkedHashSet<>();
+        for(int i=0;i<selected.evidenceDependencies.length();i++)work.add(selected.evidenceDependencies.getString(i));
+        for(int i=0;i<selected.sourceDependencies.length();i++)roots.add(selected.sourceDependencies.getString(i));
+        JSONArray retained=projectCatalog.getJSONArray("capsulePins"),retainedRoots=projectCatalog.getJSONArray("sourceDependencies");
+        for(int i=0;i<retained.length();i++)work.add(retained.getJSONObject(i).getString("originTaskId"));
+        for(int i=0;i<retainedRoots.length();i++)roots.add(retainedRoots.getString(i));
+        return result.put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(work))
+            .put("actualRetainedOperatorCorpusPin",pin(skills)).put("hostSelectedOriginalSourcesRevalidated",true).put("executionAuthorized",false);
     }
 
     /** Resolve an actually discovered symbolic service graph from current
@@ -357,6 +376,13 @@ final class ControlGoalWorkflowSynthesis {
     static JSONObject explanatoryResearch(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
             String project,String conversation,String objective,JSONArray selectedSources,JSONArray selectedResearch,JSONObject selectedStudy,
             String scopeDigest,JSONObject priorAgenda,JSONObject researchSkill,JSONArray selectedHypothesisSkills,JSONObject skillAssessmentCheckpoint,ControlNativeCognition.Kernel call)throws Exception{
+        return explanatoryResearch(app,ts,store,cognition,project,conversation,objective,selectedSources,selectedResearch,selectedStudy,scopeDigest,
+            priorAgenda,researchSkill,selectedHypothesisSkills,skillAssessmentCheckpoint,false,call);
+    }
+    static JSONObject explanatoryResearch(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            String project,String conversation,String objective,JSONArray selectedSources,JSONArray selectedResearch,JSONObject selectedStudy,
+            String scopeDigest,JSONObject priorAgenda,JSONObject researchSkill,JSONArray selectedHypothesisSkills,JSONObject skillAssessmentCheckpoint,
+            boolean reviewedProjectMethodTransfer,ControlNativeCognition.Kernel call)throws Exception{
         if(project.isBlank()||conversation.isBlank()||objective.isBlank()||objective.length()>4096)
             throw new SecurityException("Original explanatory objective and current source scope required.");
         JSONObject ctx=cognition.reviewedContext(project,conversation);
@@ -377,6 +403,7 @@ final class ControlGoalWorkflowSynthesis {
         }
         if(priorAgenda!=null)q.put("priorAgenda",priorAgenda);
         if(researchSkill!=null)q.put("researchSkill",researchSkill);
+        if(reviewedProjectMethodTransfer&&researchSkill!=null)q.put("freshResearchObjectiveTransferReviewed",true);
         if(selectedHypothesisSkills!=null)q.put("selectedHypothesisSkills",selectedHypothesisSkills);
         if(skillAssessmentCheckpoint!=null)q.put("skillAssessmentCheckpoint",skillAssessmentCheckpoint);
         JSONObject result=call.call(q);

@@ -40,6 +40,9 @@ fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
     for r in q["sourceObservations"].as_array().ok_or("E_TYPE: exact original source observations")?{
         stop(c)?;let id=st(r,"sourceId")?;let scope=st(r,"sourceScopeDigest")?;let digest=st(r,"sourceSha256")?;let raw=st(r,"sourceJson")?;
         let partition=if fit.contains(id){"fit"}else if eval.contains(id){"evaluation"}else{continue};
+        if partition=="evaluation"&&(r["providerReportedOnly"]==true||r["sourceKind"]=="reviewed-partner-outcome-observation"){
+            return Err("E_EVIDENCE: a provider's own typed outcome claim cannot independently qualify newly learned competence".into());
+        }
         if !ids.insert(id)||!scopes.insert(scope)||!body_pins.insert(digest)||!hex(scope)||!hex(digest)||sha(raw)!=digest||raw.len()>512*1024||
             r["originalSourceSelected"]!=true||r["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: distinct exact selected original bodies required".into());}
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original structured competence evidence")?;

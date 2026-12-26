@@ -34,6 +34,8 @@ final class ControlNativeCognition {
         if(ControlSourceCompetence.LAW_PREDICATE.equals(row.optString("predicate"))||ControlSourceCompetence.LAW_SCHEMA.equals(row.optString("native_origin")))throw new SecurityException("native_working_source_laws_are_host_owned");
         if(ControlSourceCompetence.ARCHITECTURE_PREDICATE.equals(row.optString("predicate"))||ControlSourceCompetence.ARCHITECTURE_SCHEMA.equals(row.optString("native_origin")))throw new SecurityException("native_source_architecture_competence_is_host_owned");
         if(ControlSourceSuccession.PREDICATE.equals(row.optString("predicate"))||ControlSourceSuccession.SCHEMA.equals(row.optString("native_origin")))throw new SecurityException("native_source_component_succession_is_host_owned");
+        if(ControlProjectCompetence.PREDICATE.equals(row.optString("predicate"))||ControlProjectCompetence.SCHEMA.equals(row.optString("native_origin")))
+            throw new SecurityException("retained_project_competence_is_host_owned");
         if(ControlProjectKnowledge.PREDICATE.equals(row.optString("predicate"))||ControlProjectKnowledge.SCHEMA.equals(row.optString("native_origin")))
             throw new SecurityException("retained_native_document_claims_are_host_owned");
     }
@@ -178,7 +180,7 @@ final class ControlNativeCognition {
             .put("supersedes",prior==null?new JSONArray():new JSONArray().put(priorId));
     }
     private JSONObject prepare(JSONObject request,Kernel kernel)throws Exception{
-        for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model","discourse","nativeLearning","reviewedSources","reviewedSourcePins","appendReviewedObservation","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity"})
+        for(String forbidden:new String[]{"checkpoint","rebaseContext","knowledge","selfModel","sourceId","facts","rules","operators","model","discourse","nativeLearning","reviewedSources","reviewedSourcePins","appendReviewedObservation","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog"})
             if(request.has(forbidden))throw new SecurityException("conversation_context_is_host_owned:"+forbidden);
         String conversation=required(request,"conversation_id"),project=request.optString("project","General");
         JSONObject snapshot=store.evidenceMetadata(),records=snapshot.getJSONObject("records"),prior=null;String priorId="";

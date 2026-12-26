@@ -56,6 +56,15 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
   let mut c=vec![];for a in r["query"]["atoms"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"question-content",json!({"originalQuestionSource":src,"originalQuery":r["query"]}));}
   ingest(&mut out,old,"question",src,id,text,c,&r["query"]["sourceObligationContract"],roots(r),json!({"queryAct":r["query"]["act"],"lastOutcome":r["lastOutcome"],"originalTime":r["originalTime"]}))?;
  }
+ // Reported modal content participates in the same intent and project
+ // graph without asserting occurrence, capacity, permission or obligation
+ // as world truth. Actual proof of a content proposition is a separate
+ // condition assessment and cannot promote its unresolved modal force.
+ for r in modal_context::rows(s){
+  let(Some(src),Some(text))=(r["originalSource"].as_str(),r["originalText"].as_str())else{continue;};
+  let mut c=vec![];for a in r["reading"]["contentMeaning"]["atoms"].as_array().into_iter().flatten().filter_map(atom){if !a.predicate.starts_with("event_"){add_condition(&mut c,a,"reported-modal-content",json!({"originalSource":src,"possibleModalScopes":r["reading"]["possibleScopes"],"possibleNegationScopes":r["reading"]["possibleNegationScopes"],"contentProofDoesNotEstablishModalForce":true}));}}
+  ingest(&mut out,old,"modal",src,src,text,c,&r["reading"]["originalSourceObligationContract"],roots(&r),json!({"originalModalReading":r["reading"],"actualUnderlyingContentAssessment":r["actualContentAssessment"],"modalTruthEstablished":false,"permissionsOrExecutionInferred":false}))?;
+ }
  // Explicit counterfactual assumptions are scoped to their original scenario,
  // never inserted into ordinary knowledge or merely guessed from wording.
  if s.meaning["act"]=="counterfactual-query"&&registered_utterance(&s.source){

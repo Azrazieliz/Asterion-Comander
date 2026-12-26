@@ -34,6 +34,7 @@ mod repository_repair_competition;
 mod repository_semantic_search;
 mod repository_system_invention;
 mod self_upgrade_observation;
+mod self_source_upgrade;
 mod self_evolution_bundle;
 mod source_failure_evolution;
 mod source_port_inventory;
@@ -51,6 +52,7 @@ mod foreign_source_project_revision;
 mod source_effect_history;
 mod whole_project_goal;
 mod plain_goal_lifecycle_source;
+mod plain_goal_state_architecture;
 mod compiler_diagnostic_adapter;
 mod compiler_source_repair;
 mod compiler_repair_continuation;
@@ -335,6 +337,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.repository.role_fit" | "cognition.engineering.repository.role_assess" => source_role_learning::execute(request,cancel),
         "cognition.engineering.repository.behavioral_compiler_assess" => repository_behavioral_compiler::assess(request,cancel),
         "cognition.engineering.repository.exception_scope_assess" => repository_exception_scope::assess(request,cancel),
+        "cognition.engineering.self.source_upgrade.propose" => self_source_upgrade::run(request,cancel),
         "cognition.engineering.repository.objective_repair" if repository_exception_scope::recognizes(request) => repository_exception_scope::propose(request,cancel),
         "cognition.engineering.repository.objective_repair" if request["priorCompilerCandidate"].is_object() => crate::reasoning::source::java_api_repair::continue_candidate(request,cancel),
         "cognition.engineering.repository.objective_repair" if request["compilerObservation"].is_object() => crate::reasoning::source::java_api_repair::propose(request,cancel),

@@ -1,0 +1,332 @@
+package com.asterion.control;
+
+import android.content.Context;
+import org.json.*;
+import java.util.LinkedHashSet;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Locale;
+import java.util.TreeMap;
+
+/** Durable project-scope learning registry. A retained entry points to exact
+ * qualified original Work, not another copy of source examples or authority.
+ * Hydrate executable capsules only after live original source and Work
+ * revalidation; ordinary conversation receives a transient catalog. */
+final class ControlProjectCompetence {
+    static final String PREDICATE="native_project_acquired_competence";
+    static final String SCHEMA="asterion.control.project-retained-acquired-competence/1";
+    static final String AUTH="asterion.control.owner-reviewed-project-competence-retention/1";
+    static final String OP="cognition.integration.project_competence.retain_work";
+    private ControlProjectCompetence(){}
+    private static String pin(JSONObject x)throws Exception{return ControlCognitiveTasks.requestSha256(x);}
+    private static boolean sha(String p){return p!=null&&p.matches("[a-f0-9]{64}");}
+    private static boolean alias(String x){return x!=null&&x.matches("[a-z0-9][a-z0-9_-]{0,62}");}
+    private record Origin(String task,String resultPin,String conversation,JSONObject artifact,String kind,String qualificationPin,
+                          JSONArray sources,JSONArray workDependencies,JSONObject descriptor,String replacedBaselineDigest){}
+    private static JSONArray unique(JSONArray a)throws Exception{
+        LinkedHashSet<String> ids=new LinkedHashSet<>();
+        if(a!=null)for(int i=0;i<a.length();i++){String x=a.getString(i);if(x.isBlank())throw new SecurityException("Exact original source identity required.");ids.add(x);}
+        return new JSONArray(ids);
+    }
+    private static JSONArray dependencies(JSONObject req,JSONObject result,String name)throws Exception{
+        LinkedHashSet<String> out=new LinkedHashSet<>();
+        for(JSONObject row:new JSONObject[]{req,result}){
+            JSONArray a=row.optJSONArray(name);if(a!=null)for(int i=0;i<a.length();i++)out.add(a.getString(i));
+        }
+        return new JSONArray(out);
+    }
+    private static void sourceCurrent(ControlCognitiveStore store,String project,JSONArray roots)throws Exception{
+        LinkedHashSet<String> ids=new LinkedHashSet<>();for(int i=0;i<roots.length();i++)ids.add(roots.getString(i));
+        JSONObject metadata=store.sourceMetadataFor(ids);
+        for(String id:ids){
+            JSONObject source=metadata.optJSONObject(id);
+            if(source==null||!project.equals(source.optString("project"))||!source.optString("conversation_id","").isEmpty()||
+                !java.util.Set.of("project","owner_decision").contains(source.optString("kind")))
+                throw new SecurityException("Project competence needs current project-scope original source evidence; private conversation source content is not transferred.");
+        }
+    }
+    private static Origin origin(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String originalConversation,String id,
+                                 String resultPin,ControlNativeCognition.Kernel call,boolean validateNative)throws Exception{
+        if(!tasks.reviewedResultCurrent(id,resultPin,project,originalConversation))throw new SecurityException("Original independently assessed competence Work changed.");
+        JSONObject row=tasks.task(id),request=row.getJSONObject("request"),full=row.getJSONObject("result");
+        if(!resultPin.equals(pin(full))||!Boolean.FALSE.equals(full.opt("externalEffectsAuthorized")))
+            throw new SecurityException("Original competence result changed.");
+        JSONObject result=full.optJSONObject("nativeContinuationResult");if(result==null)result=full;
+        String state=result.optString("state"),kind="",baseline="";JSONObject artifact=null,assessment=null;
+        if("acquired-source-derived-workflow-competence".equals(state)&&Boolean.TRUE.equals(result.opt("sourceDisjointEvaluationPassed"))){
+            artifact=result.optJSONObject("capsule");assessment=result.optJSONObject("independentAssessment");kind="native-computation";
+        }else if("composite-skill-independent-assessment-passed".equals(state)&&Boolean.TRUE.equals(result.opt("sourceDisjointEvaluationPassed"))){
+            artifact=result.optJSONObject("capsule");
+            JSONArray receipts=result.optJSONArray("originalOutcomeComparisonReceipts");
+            if(receipts!=null&&receipts.length()>=2)assessment=new JSONObject().put("actualOriginalOutcomeComparisons",receipts);
+            kind="native-computation";
+        }else if("whole-workflow-differential-improvement-qualified".equals(state)&&Boolean.TRUE.equals(result.opt("actualWholeWorkflowImprovementEstablished"))&&
+            result.optInt("originallyCorrectBehaviorRegressions",-1)==0&&result.optInt("remainingCandidateFailures",-1)==0){
+            artifact=result.optJSONObject("candidateCapsule");JSONObject old=result.optJSONObject("baselineCapsule");
+            if(old!=null)baseline=old.optString("digest");
+            JSONArray receipts=result.optJSONArray("actualFullGraphDifferentialReceipts");
+            if(receipts!=null&&receipts.length()>=2)assessment=new JSONObject().put("actualOriginalOutcomeComparisons",receipts);
+            kind="native-computation";
+        }else if(Boolean.TRUE.equals(full.opt("editableDocumentTextReadbackVerified"))&&Boolean.TRUE.equals(full.opt("originalObservationsReplayed"))){
+            artifact=full.optJSONObject("sourceWorkSkill");if(artifact!=null)assessment=new JSONObject().put("originalObservationsReplayed",true)
+                .put("editableDocumentTextReadbackVerified",true).put("originalWorkResultPin",resultPin);
+            kind="source-work-method";
+        }else{
+            JSONObject body=result.optJSONObject("body");
+            if(body!=null&&"asterion.control.explanatory-research-agenda/1".equals(body.optString("schema"))){
+                artifact=body.optJSONObject("reusableResearchSkill");kind="conditional-research-method";
+                if(artifact!=null)assessment=new JSONObject().put("originalAgendaDigest",result.optString("digest"))
+                    .put("sourceTruthIndependentlyEstablished",false).put("methodNotOutcomeQualification",true);
+            }else if(body!=null&&"asterion.control.knowledge-competence-revision/1".equals(body.optString("schema"))){
+                artifact=body.optJSONObject("selectedReusableAbstraction");JSONObject transfer=body.optJSONObject("freshRelationRoleTransfer");
+                if(artifact!=null&&transfer!=null&&Boolean.TRUE.equals(transfer.opt("freshIndependentSupportEstablished"))){
+                    assessment=transfer;kind="conditional-relation-abstraction";
+                }
+            }
+        }
+        if(artifact==null||assessment==null||!sha(artifact.optString("digest"))||kind.isBlank())
+            throw new SecurityException("Select actual independently evaluated computation or source-backed reusable research method, not a producer claim.");
+        // Only actual host-owned source result receipts may be retained.
+        if(!Boolean.TRUE.equals(full.opt("hostSelectedOriginalSourcesRevalidated"))&&
+            !Boolean.TRUE.equals(full.opt("hostOriginalBaselineAndIndependentWorkflowSourcesRevalidated"))&&
+            !Boolean.TRUE.equals(full.opt("hostOriginalCompetenceSourcesRevalidated"))&&
+            !Boolean.TRUE.equals(full.opt("originalObservationsReplayed")))
+            throw new SecurityException("Original competence Work evidence was not host-revalidated.");
+        JSONArray sources=dependencies(request,full,"sourceDependencies"),work=dependencies(request,full,"hostEvidenceTaskDependencies");
+        sourceCurrent(store,project,sources);
+        JSONObject descriptor=new JSONObject().put("artifactKind",kind).put("artifactDigest",artifact.getString("digest"));
+        if("native-computation".equals(kind)){
+            if(validateNative){
+                JSONObject check=call.call(new JSONObject().put("operation","cognition.integration.native_skill.inspect").put("capsule",artifact));
+                if(!"valid-portable-native-computation-skill".equals(check.optString("state"))||
+                    !artifact.getString("digest").equals(check.optString("skillDigest")))
+                    throw new SecurityException("Exact original executable competence capsule changed.");
+            }
+            JSONObject body=artifact.getJSONObject("body");
+            descriptor.put("originalObjective",body.getString("originalObjective")).put("externalInputShape",body.getJSONObject("externalInputShape"))
+                .put("outputShape",body.getJSONObject("outputShape")).put("portablePureExecution",true);
+        }else{
+            JSONObject body=artifact.getJSONObject("body");
+            descriptor.put("originalObjective",body.optString("originalObjective",row.optString("objective")))
+                .put("historicalSourceTruthQualified",false).put("requiresFreshOriginalSourceBindings",true);
+        }
+        return new Origin(id,resultPin,originalConversation,artifact,kind,pin(assessment),sources,work,descriptor,baseline);
+    }
+    private static JSONObject active(ControlCognitiveStore store,String project,String name)throws Exception{
+        JSONObject rows=store.scopedHostPropertyRecords(project,PREDICATE);JSONObject found=null;
+        for(var it=rows.keys();it.hasNext();){
+            JSONObject r=rows.getJSONObject(it.next());
+            if(!name.equals(r.optString("subject"))||!r.optBoolean("active",true))continue;
+            if(!SCHEMA.equals(r.optString("native_origin"))||found!=null)throw new SecurityException("Ambiguous retained project competence.");
+            found=r;
+        }
+        return found;
+    }
+    static JSONObject review(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String originalConversation,String name,
+                             String task,String resultPin,String expectedPriorRecord,ControlNativeCognition.Kernel call)throws Exception{
+        if(project.isBlank()||originalConversation.isBlank()||!alias(name))throw new SecurityException("Choose exact original project skill identity.");
+        Origin original=origin(tasks,store,project,originalConversation,task,resultPin,call,true);
+        JSONObject prior=active(store,project,name);
+        String previous=prior==null?"":prior.getString("id");
+        if(!previous.equals(expectedPriorRecord==null?"":expectedPriorRecord))throw new SecurityException("Existing project competence revision changed; select exact predecessor.");
+        if(prior!=null){
+            String old=prior.getJSONObject("value").getString("artifactDigest");
+            if(old.equals(original.artifact.getString("digest")))throw new SecurityException("Exact competence is already retained.");
+            if(!"native-computation".equals(original.kind)||!old.equals(original.replacedBaselineDigest))
+                throw new SecurityException("A whole-workflow independent differential improvement is required to replace an active project competence.");
+        }
+        JSONObject scope=new JSONObject().put("schema",AUTH).put("project",project).put("originalConversation",originalConversation)
+            .put("retentionAction",prior==null?"retain":"replace").put("alias",name).put("originTaskId",task).put("originResultPin",resultPin)
+            .put("artifactKind",original.kind).put("artifactDigest",original.artifact.getString("digest"))
+            .put("qualificationReceiptPin",original.qualificationPin).put("descriptor",original.descriptor)
+            .put("sourceDependencies",original.sources).put("hostEvidenceTaskDependencies",new JSONArray().put(task))
+            .put("expectedPriorRecord",previous).put("expectedPriorRecordPin",prior==null?"":pin(prior))
+            .put("historicalSourceValuesCopiedIntoRegistry",false).put("externalEffectsAuthorized",false);
+        for(int i=0;i<original.workDependencies.length();i++)scope.getJSONArray("hostEvidenceTaskDependencies").put(original.workDependencies.getString(i));
+        scope.put("hostEvidenceTaskDependencies",unique(scope.getJSONArray("hostEvidenceTaskDependencies")));
+        return scope.put("reviewDigest",pin(scope));
+    }
+    static JSONObject reviewRollback(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String name,String activeId,String restoredId,
+                                     ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject current=active(store,project,name);
+        if(current==null||!activeId.equals(current.getString("id"))||
+            !restoredId.equals(current.getJSONObject("value").optString("predecessorRecord")))
+            throw new SecurityException("Select the exact retained rollback predecessor of the current competence.");
+        JSONObject prior=store.scopedHostPropertyRecords(project,PREDICATE).optJSONObject(restoredId);
+        if(prior==null||prior.optBoolean("active",true)||!SCHEMA.equals(prior.optString("native_origin"))||!name.equals(prior.optString("subject")))
+            throw new SecurityException("Original independently qualified rollback competence is unavailable.");
+        JSONObject old=prior.getJSONObject("value");decisionCurrent(store,project,old);
+        Origin original=origin(tasks,store,project,old.getString("originConversation"),old.getString("originTaskId"),old.getString("originResultPin"),call,true);
+        if(!old.getString("artifactDigest").equals(original.artifact.getString("digest"))||
+            !old.getString("qualificationReceiptPin").equals(original.qualificationPin))
+            throw new SecurityException("Original rollback competence source assessment was revoked.");
+        JSONObject scope=new JSONObject().put("schema",AUTH).put("project",project).put("originalConversation",original.conversation)
+            .put("retentionAction","rollback").put("alias",name).put("originTaskId",original.task).put("originResultPin",original.resultPin)
+            .put("artifactKind",original.kind).put("artifactDigest",original.artifact.getString("digest")).put("qualificationReceiptPin",original.qualificationPin)
+            .put("descriptor",original.descriptor).put("sourceDependencies",original.sources)
+            .put("hostEvidenceTaskDependencies",new JSONArray().put(original.task))
+            .put("expectedPriorRecord",activeId).put("expectedPriorRecordPin",pin(current)).put("rollbackTargetRecord",restoredId).put("rollbackTargetRecordPin",pin(prior))
+            .put("historicalSourceValuesCopiedIntoRegistry",false).put("externalEffectsAuthorized",false);
+        for(int i=0;i<original.workDependencies.length();i++)scope.getJSONArray("hostEvidenceTaskDependencies").put(original.workDependencies.getString(i));
+        scope.put("hostEvidenceTaskDependencies",unique(scope.getJSONArray("hostEvidenceTaskDependencies")));
+        return scope.put("reviewDigest",pin(scope));
+    }
+    static JSONObject admit(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject scope,ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject fresh="rollback".equals(scope.optString("retentionAction"))?
+            reviewRollback(tasks,store,scope.getString("project"),scope.getString("alias"),scope.getString("expectedPriorRecord"),scope.getString("rollbackTargetRecord"),call):
+            review(tasks,store,scope.getString("project"),scope.getString("originalConversation"),scope.getString("alias"),
+                scope.getString("originTaskId"),scope.getString("originResultPin"),scope.getString("expectedPriorRecord"),call);
+        if(!pin(fresh).equals(pin(scope)))throw new SecurityException("Original project competence retention review changed.");
+        return new JSONObject().put("operation",OP).put("hostProjectCompetenceAuthority",AUTH).put("reviewedProjectCompetence",fresh)
+            .put("project",fresh.getString("project")).put("sourceDependencies",fresh.getJSONArray("sourceDependencies"))
+            .put("hostEvidenceTaskDependencies",fresh.getJSONArray("hostEvidenceTaskDependencies")).put("memory_bytes",128L<<20);
+    }
+    private static JSONObject value(JSONObject scope)throws Exception{
+        return new JSONObject().put("schema",SCHEMA).put("project",scope.getString("project")).put("alias",scope.getString("alias"))
+            .put("originConversation",scope.getString("originalConversation")).put("originTaskId",scope.getString("originTaskId"))
+            .put("originResultPin",scope.getString("originResultPin")).put("artifactKind",scope.getString("artifactKind")).put("artifactDigest",scope.getString("artifactDigest"))
+            .put("qualificationReceiptPin",scope.getString("qualificationReceiptPin")).put("descriptor",scope.getJSONObject("descriptor"))
+            .put("sourceDependencies",scope.getJSONArray("sourceDependencies")).put("hostEvidenceTaskDependencies",scope.getJSONArray("hostEvidenceTaskDependencies"))
+            .put("predecessorRecord",scope.getString("expectedPriorRecord")).put("retentionAction",scope.getString("retentionAction"))
+            .put("rollbackRestoredRecord",scope.optString("rollbackTargetRecord",""))
+            .put("ownerRetentionDecisionSource","project-competence-approval:"+scope.getString("reviewDigest"))
+            .put("historicalSourceValuesCopiedIntoRegistry",false)
+            .put("externalEffectsAuthorized",false);
+    }
+    static JSONObject quantum(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
+        if(!OP.equals(request.optString("operation"))||!AUTH.equals(request.optString("hostProjectCompetenceAuthority")))
+            throw new SecurityException("Exact approved project competence retention required.");
+        JSONObject scope=request.getJSONObject("reviewedProjectCompetence");
+        String project=scope.getString("project"),name=scope.getString("alias");
+        JSONObject retained=value(scope);String id="project-competence:"+pin(retained);
+        JSONObject already=store.scopedHostPropertyRecords(project,PREDICATE).optJSONObject(id);
+        if(already!=null&&already.optBoolean("active",true)&&pin(already.getJSONObject("value")).equals(pin(retained))){
+            // Exact idempotent Work recovery must still validate original source.
+            live(tasks,store,project,already,call);
+            return result(id,retained);
+        }
+        JSONObject expected=admit(tasks,store,scope,call),stable=new JSONObject(request.toString());
+        for(String k:new String[]{"requestId","grant","memoryBytes"})stable.remove(k);
+        if(!pin(expected).equals(pin(stable)))throw new SecurityException("Exact approved project competence request changed.");
+        // Original Work receipt may itself be the only qualified source
+        // (e.g. a blind local experiment). Store the actual owner-reviewed
+        // retention decision as an evidence anchor, not copied source data.
+        String decisionId=retained.getString("ownerRetentionDecisionSource");
+        JSONObject decision=new JSONObject().put("schema","asterion.control.project-competence-owner-retention-decision/1")
+            .put("reviewDigest",scope.getString("reviewDigest")).put("originTaskId",scope.getString("originTaskId"))
+            .put("originResultPin",scope.getString("originResultPin")).put("artifactDigest",scope.getString("artifactDigest"))
+            .put("qualificationReceiptPin",scope.getString("qualificationReceiptPin")).put("retentionAction",scope.getString("retentionAction"))
+            .put("originalProjectScopeApproved",true).put("rawHistoricalSourceValuesRetained",false).put("externalEffectsAuthorized",false);
+        store.apply("source.put",new JSONObject().put("id",decisionId).put("kind","owner_decision").put("project",project)
+            .put("title","Owner reviewed reusable project competence").put("revision",decisionId).put("text",decision.toString())
+            .put("retention","project").put("sourceRoots",scope.getJSONArray("sourceDependencies")),"project:"+project);
+        JSONArray supports=new JSONArray(scope.getJSONArray("sourceDependencies").toString()).put(decisionId);
+        JSONArray previous=new JSONArray();String p=scope.getString("expectedPriorRecord");if(!p.isEmpty())previous.put(p);
+        JSONObject record=new JSONObject().put("id",id).put("project",project).put("subject",name).put("predicate",PREDICATE)
+            .put("native_origin",SCHEMA).put("value",retained).put("epistemic","inference").put("source_ids",supports)
+            .put("supersedes",previous);
+        store.apply("native.context.publish",new JSONObject().put("context",record),"project:"+project);
+        JSONObject current=active(store,project,name);
+        if(current==null||!id.equals(current.optString("id"))||!pin(current.getJSONObject("value")).equals(pin(retained)))
+            throw new SecurityException("Project competence retention did not establish exact active registry record.");
+        return result(id,retained);
+    }
+    private static JSONObject result(String id,JSONObject retained)throws Exception{
+        return new JSONObject().put("schema",SCHEMA).put("state","project-competence-retained").put("recordId",id).put("descriptor",retained.getJSONObject("descriptor"))
+            .put("sourceDependencies",new JSONArray(retained.getJSONArray("sourceDependencies").toString()).put(retained.getString("ownerRetentionDecisionSource")))
+            .put("hostEvidenceTaskDependencies",retained.getJSONArray("hostEvidenceTaskDependencies"))
+            .put("actualProjectCompetencePointerRetained",true).put("actualPreviouslyQualifiedCompetenceRestored","rollback".equals(retained.optString("retentionAction")))
+            .put("historicalSourceValuesCopiedIntoRegistry",false)
+            .put("externalEffectsAuthorized",false).put("complete",true).put("objectiveComplete",false);
+    }
+    private static Origin live(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,JSONObject record,ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject v=record.getJSONObject("value");
+        if(!record.optBoolean("active",true)||!SCHEMA.equals(record.optString("native_origin"))||!SCHEMA.equals(v.optString("schema"))||
+            !("project-competence:"+pin(v)).equals(record.optString("id"))||!project.equals(v.optString("project")))
+            throw new SecurityException("Original retained project competence record changed.");
+        decisionCurrent(store,project,v);
+        Origin original=origin(tasks,store,project,v.getString("originConversation"),v.getString("originTaskId"),v.getString("originResultPin"),call,false);
+        if(!original.artifact.getString("digest").equals(v.getString("artifactDigest"))||!original.qualificationPin.equals(v.getString("qualificationReceiptPin"))||
+            !pin(original.descriptor).equals(pin(v.getJSONObject("descriptor"))))
+            throw new SecurityException("Original retained competence assessment changed.");
+        return original;
+    }
+    private static void decisionCurrent(ControlCognitiveStore store,String project,JSONObject v)throws Exception{
+        String decisionId=v.getString("ownerRetentionDecisionSource");
+        JSONObject decision=store.sourceSnapshot(decisionId);
+        if(decision==null||!"owner_decision".equals(decision.optString("kind"))||!project.equals(decision.optString("project")))
+            throw new SecurityException("Original project competence retention decision withdrawn.");
+        JSONObject basis=new JSONObject(decision.getString("text"));
+        if(!v.getString("artifactDigest").equals(basis.optString("artifactDigest"))||
+            !v.getString("originResultPin").equals(basis.optString("originResultPin"))||!basis.optBoolean("originalProjectScopeApproved"))
+            throw new SecurityException("Original project competence retention basis changed.");
+    }
+    private record Item(JSONObject record,Origin origin,int relevance){}
+    private static int relevance(JSONObject descriptor,String alias,String objective){
+        String lower=objective.toLowerCase(Locale.ROOT),body=(alias+" "+descriptor.optString("originalObjective")+" "+descriptor.optString("outputShape")).toLowerCase(Locale.ROOT);
+        int score=lower.contains(alias)?100:0;
+        for(String w:lower.split("[^\\p{L}\\p{N}]+"))if(w.length()>3&&body.contains(w))score+=5;
+        return score;
+    }
+    static JSONObject catalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String objective,int limit,ControlNativeCognition.Kernel call)throws Exception{
+        return catalog(tasks,store,project,objective,limit,6L*1024*1024,call);
+    }
+    static JSONObject catalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String objective,int limit,long maximumCapsuleBytes,ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject rows=store.scopedHostPropertyRecords(project,PREDICATE);ArrayList<Item> candidates=new ArrayList<>();
+        for(var it=rows.keys();it.hasNext();){
+            JSONObject r=rows.getJSONObject(it.next());if(!r.optBoolean("active",true))continue;
+            try{
+                Origin origin=live(tasks,store,project,r,call);
+                candidates.add(new Item(r,origin,relevance(origin.descriptor,r.getString("subject"),objective)));
+            }catch(InterruptedException stopped){throw stopped;}catch(Exception withdrawn){/* Do not expose stale capability. */}
+        }
+        candidates.sort(Comparator.comparingInt(Item::relevance).reversed().thenComparing(x->x.record.optString("subject")));
+        JSONObject capsules=new JSONObject();JSONArray descriptors=new JSONArray(),pins=new JSONArray();long bytes=0;
+        LinkedHashSet<String> roots=new LinkedHashSet<>();
+        for(Item item:candidates){
+            if(descriptors.length()>=Math.max(1,Math.min(32,limit)))break;
+            String name=item.record.getString("subject");Origin original=item.origin;
+            JSONArray sourcePins=new JSONArray(original.sources.toString()).put(item.record.getJSONObject("value").getString("ownerRetentionDecisionSource"));
+            JSONObject identity=new JSONObject().put("recordId",item.record.getString("id")).put("recordPin",pin(item.record))
+                .put("originTaskId",original.task).put("originResultPin",original.resultPin).put("artifactDigest",original.artifact.getString("digest"))
+                .put("sourceDependencies",sourcePins);
+            descriptors.put(new JSONObject(original.descriptor.toString()).put("alias",name).put("sourceWorkIdentity",identity)
+                .put("currentProjectScoped",true).put("externalEffectsAuthorized",false));
+            if("native-computation".equals(original.kind)&&bytes+original.artifact.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=Math.min(6L*1024*1024,Math.max(0,maximumCapsuleBytes))){
+                capsules.put("project:"+name,original.artifact);pins.put(identity);bytes+=original.artifact.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                for(int j=0;j<sourcePins.length();j++)roots.add(sourcePins.getString(j));
+            }
+        }
+        return new JSONObject().put("schema","asterion.control.transient-qualified-project-competence-catalog/1").put("project",project)
+            .put("capsules",capsules).put("descriptors",descriptors).put("capsulePins",pins).put("sourceDependencies",new JSONArray(roots))
+            .put("historicalValuesAreNotInvocationDefaults",true).put("externalEffectsAuthorized",false);
+    }
+    static void validateCatalog(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,JSONObject catalog,ControlNativeCognition.Kernel call)throws Exception{
+        if(!project.equals(catalog.optString("project"))||!"asterion.control.transient-qualified-project-competence-catalog/1".equals(catalog.optString("schema"))||
+            !Boolean.FALSE.equals(catalog.opt("externalEffectsAuthorized")))throw new SecurityException("Original project competence catalog scope changed.");
+        JSONObject rows=store.scopedHostPropertyRecords(project,PREDICATE),caps=catalog.getJSONObject("capsules");
+        JSONArray pins=catalog.getJSONArray("capsulePins");
+        if(caps.length()!=pins.length())throw new SecurityException("Original project competence catalog pins missing.");
+        LinkedHashSet<String> roots=new LinkedHashSet<>();
+        for(int i=0;i<pins.length();i++){
+            JSONObject p=pins.getJSONObject(i),r=rows.optJSONObject(p.getString("recordId"));
+            if(r==null||!pin(r).equals(p.getString("recordPin")))throw new SecurityException("Retained project competence was withdrawn or revised.");
+            Origin o=live(tasks,store,project,r,call);JSONObject cap=caps.optJSONObject("project:"+r.getString("subject"));
+            JSONArray support=new JSONArray(o.sources.toString()).put(r.getJSONObject("value").getString("ownerRetentionDecisionSource"));
+            if(cap==null||!pin(cap).equals(pin(o.artifact))||!o.resultPin.equals(p.getString("originResultPin"))||
+                !support.toString().equals(p.getJSONArray("sourceDependencies").toString()))
+                throw new SecurityException("Original exact project competence capsule changed.");
+            for(int j=0;j<support.length();j++)roots.add(support.getString(j));
+        }
+        if(!new JSONArray(roots).toString().equals(catalog.getJSONArray("sourceDependencies").toString()))
+            throw new SecurityException("Original project competence source support changed.");
+    }
+    static JSONObject recipe(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String name,String recordId,ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject r=active(store,project,name);
+        if(r==null||!recordId.equals(r.getString("id")))throw new SecurityException("Select exact current reusable project research/work method.");
+        Origin o=live(tasks,store,project,r,call);
+        if("native-computation".equals(o.kind))throw new SecurityException("Use executable native competence rather than research recipe.");
+        return new JSONObject().put("artifactKind",o.kind).put("artifact",o.artifact).put("originTaskId",o.task).put("originResultPin",o.resultPin)
+            .put("requiresFreshOriginalSourceBindings",true).put("historicalSourceTruthQualified",false).put("externalEffectsAuthorized",false);
+    }
+}

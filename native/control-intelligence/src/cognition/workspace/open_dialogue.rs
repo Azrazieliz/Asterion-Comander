@@ -847,6 +847,14 @@ mod recurrent_coordination;
 /// Shared open relation decoding for an interrogative complement. The graph
 /// keeps original utterance byte spans; the matrix speech-act operator, not
 /// a synthetic question mark or rewritten sentence, supplies the question.
+/// Independent lexical/role reading of the proposition embedded under an
+/// actual grammatical modal. The modal token and external assertion force
+/// are accounted by the caller, never silently dropped as an ordinary fact.
+pub(super) fn modal_content_candidates(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let mut lex=LexicalRecovery::new(memory);let mut rows=derive_with_mode(s,model,graph,rank,memory,ask,cancel,&mut lex)?;
+ if rows.is_empty(){rows.extend(event_frame_mode(s,model,graph,rank,memory,cancel,&mut lex,ask,false)?);}
+ let mut seen=BTreeSet::new();rows.retain(|r|structurally_admitted(r)&&seen.insert(r["meaning"]["atoms"].to_string()));Ok(rows)
+}
 pub(super) fn embedded_question_candidates(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let mut lexical=LexicalRecovery::new(memory);
  let mut rows=derive_with_mode(s,model,graph,rank,memory,true,cancel,&mut lexical)?;

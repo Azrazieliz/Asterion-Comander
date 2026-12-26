@@ -129,6 +129,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  if let Some(r)=super::repository_semantic_search::documented::try_run(&task,c)?{route_results.push(json!({"route":"actual-original-documentary-repository-source-repair","result":r}));}}
  else if super::repository_system_invention::examples(&objective).is_ok_and(|r|r.len()>=3)&&(!q["reviewedSourceRepositories"].is_null()||!q["reviewedInventedAlgorithms"].is_null()){
  match super::repository_system_invention::run(q,c){Ok(r)=>route_results.push(json!({"route":"original-examples-source-system-invention","result":r})),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>route_results.push(json!({"route":"original-examples-source-system-invention","unresolved":e}))}}
+ else if let Some(project)=super::plain_goal_state_architecture::run(q,&objective,&contract,&mut budget,c)?{route_results.push(json!({"route":"plain-original-goal-direct-state-architecture-source-project","result":project}));}
  else if let Some(project)=super::plain_goal_lifecycle_source::run(q,&objective,&contract,&mut budget,c)?{route_results.push(json!({"route":"plain-original-goal-direct-lifecycle-source-project","result":project}));}
  else if let Some(workflow)=source_sequence(q,&objective,&stages,&catalog,&mut budget,c)?{route_results.push(json!({"route":"original-source-role-workflow","result":workflow}));}
  else{let admission=super::probe_original_construction(&objective,&root,memory,c)?;result["otherNativeSourceConstructionAdmission"]=json!(admission);

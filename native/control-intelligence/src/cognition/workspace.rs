@@ -44,12 +44,14 @@ mod product_dialogue;
 mod integration_dialogue;
 mod observed_relational_dialogue;
 mod native_skill_dialogue;
+mod project_competence_dialogue;
 mod hybrid_workflow_dialogue;
 mod research_explanatory_dialogue;
 mod operational_self_dialogue;
 mod visual_page_translation;
 mod visual_augmentation;
 mod visual_source_atlas;
+mod semantic_scene_creation;
 mod semantic_publication;
 mod visual_artifact_dialogue;
 mod visual_semantic_discourse;
@@ -75,6 +77,7 @@ struct Interaction{
     knowledge:ReasonState,operators:Vec<planning::Operator>,phase:String,
     #[serde(default)] discourse:Value,
     #[serde(default,skip_serializing_if="Value::is_null")] project_intent_continuity:Value,
+    #[serde(default,skip_serializing_if="Value::is_null")] project_competence_catalog:Value,
     #[serde(default,skip_serializing_if="Value::is_null")] compound:Value,
     #[serde(default)] learning:adaptation::Learning,
     #[serde(default,skip_serializing_if="Option::is_none")] context_feedback_parent:Option<String>,
@@ -104,10 +107,10 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if let Some(cp)=q.get("checkpoint"){
         if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
         let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
-        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
+        if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
-        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity"]{
+        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog"]{
             if let Some(value)=q.get(key){if s.input_bindings.get(key)!=Some(&input_hash(value)?){return Err(format!("E_REVISION: interaction {key} changed while resuming"));}}
         }
         s.knowledge.validate_resume()?;return Ok(s);
@@ -125,6 +128,17 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
         .unwrap_or(digest("control.interaction.objective",&json!({"source":source,"text":text}))?);
     let discourse=q.get("discourse").cloned().unwrap_or(Value::Null);
     let project_intent_continuity=dialogue::project_intent_projection(q.get("projectIntentContinuity"))?;
+    let project_competence_catalog=q["projectCompetenceCatalog"].clone();
+    if !project_competence_catalog.is_null(){
+        if project_competence_catalog["schema"]!="asterion.control.transient-qualified-project-competence-catalog/1"||
+            project_competence_catalog["externalEffectsAuthorized"]!=false||
+            project_competence_catalog["historicalValuesAreNotInvocationDefaults"]!=true||
+            !project_competence_catalog["capsules"].as_object().is_some_and(|m|m.len()<=16&&
+                project_competence_catalog["capsulePins"].as_array().is_some_and(|x|x.len()==m.len())){
+            return Err("E_SCOPE: exact host-revalidated transient project competence catalog required".into());
+        }
+        for cap in project_competence_catalog["capsules"].as_object().unwrap().values(){super::native_skill::validate_capsule(cap)?;}
+    }
     let learning:adaptation::Learning=q.get("nativeLearning").map(|v|decode(v,"retained neural state")).transpose()?.unwrap_or_default();
     let paraphrase_parent=learning.paraphrase.parent(&text)?;
     let objective_parent=objective_understanding::parent(&text,&discourse)?;
@@ -144,8 +158,9 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if q.get("integrationCatalog").is_some(){initial["integrationCatalog"]=integration_catalog.clone();}
     if q.get("objectiveAnalysisAuthorized").is_some(){initial["objectiveAnalysisAuthorized"]=json!(objective_analysis_authorized);}
     if q.get("projectIntentContinuity").is_some(){initial["projectIntentContinuity"]=project_intent_continuity.clone();}
+    if q.get("projectCompetenceCatalog").is_some(){initial["projectCompetenceCatalog"]=project_competence_catalog.clone();}
     let input_bindings=initial.as_object().unwrap().iter().map(|(key,value)|Ok((key.clone(),input_hash(q.get(key).unwrap_or(value))?))).collect::<Result<BTreeMap<_,_>,String>>()?;
-    Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,project_intent_continuity,learning,input_bindings,time,revision_receipt:Value::Null,
+    Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,project_intent_continuity,project_competence_catalog,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
         context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
         compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None})
@@ -190,6 +205,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     if let Some(root)=s.discourse["lastOriginalConstruction"]["sourceRoot"].as_str(){sources.insert(root.to_owned());}
     sources.extend(original_construction::roots(s).map(str::to_owned));
     sources.extend(native_skill_dialogue::roots(s).map(str::to_owned));
+    sources.extend(s.answers["projectCompetenceBinding"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
     sources.extend(hybrid_workflow_dialogue::roots(s).map(str::to_owned));
     sources.extend(operational_self_dialogue::roots(s).map(str::to_owned));
     sources.extend(dialogue::discourse_roots(s));
@@ -930,6 +946,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "original-native-construction"=>original_construction::advance(s,grant,cancel)?,
         "original-native-program-execution"=>original_construction::advance_run(s,grant,cancel)?,
         "native-computation-skill-execution"=>native_skill_dialogue::advance(s,grant,cancel)?,
+        "project-competence-workflow"=>project_competence_dialogue::advance(s,grant,cancel)?,
         "conversation-sequence"=>dialogue::sequence_advance(s,grant,cancel)?,
         "research-claim-comparison"=>research_compare::advance(s,grant,cancel)?,
         "integration-document-report"=>{integration_dialogue::report(s,grant,cancel)?;},
@@ -949,6 +966,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&operational_self_dialogue::begin(s)?{return Ok(());}
             if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_interface_feedback::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&semantic_scene_creation::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_output_dialogue::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_artifact_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_relation_reasoning::answer(s,grant,cancel)?{return Ok(());}
@@ -1014,6 +1032,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::long_form_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::topic_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::sequence_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::modal_context_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::structural_priority(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::rule_first(s,grant,cancel)?{return Ok(());}
@@ -1031,6 +1050,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&research_explanatory_dialogue::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&hybrid_workflow_dialogue::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&native_skill_dialogue::begin(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&project_competence_dialogue::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&integration_dialogue::run_skill(s)?{return Ok(());}
             if s.pending.is_none()&&integration_dialogue::create_skill(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&original_construction::begin(s,grant,cancel)?{return Ok(());}
@@ -2141,6 +2161,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let portfolio_budget=limit.saturating_sub(s.total_work-before).min(32768);dialogue::portfolio_observe(&mut s,&grant,portfolio_budget,cancel);
     dialogue::conversation_graph_observe(&mut s);
     dialogue::source_event_observe(&mut s);
+    let modal_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::modal_context_observe(&mut s,modal_budget,cancel);
     let argument_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::argument_discourse_observe(&mut s,&grant,argument_budget,cancel);
     let intent_budget=limit.saturating_sub(s.total_work-before).min(16384);dialogue::intent_context_observe(&mut s,&grant,intent_budget,cancel);
     dialogue::conversational_gap(&mut s);

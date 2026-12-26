@@ -22,7 +22,10 @@ fn select_projects(s:&Interaction,text:&str)->Result<Option<Vec<Value>>,String>{
  Ok((!chosen.is_empty()).then_some(chosen))
 }
 fn parse_port(text:&str)->Option<(&str,&str)>{let (stage,path)=text.trim().split_once(':')?;if stage.starts_with("step")&&(path.is_empty()||path.starts_with('/')){Some((stage,path))}else{None}}
-fn definition(s:&Interaction,name:&str)->Result<Option<Value>,String>{let Some(v)=s.discourse[CATALOG].get(name).cloned()else{return Ok(None);};native_skill::validate_capsule(&v)?;Ok(Some(v))}
+fn definition(s:&Interaction,name:&str)->Result<Option<Value>,String>{
+ let Some(v)=s.discourse[CATALOG].get(name).cloned().or_else(||s.project_competence_catalog["capsules"].get(name).cloned())else{return Ok(None);};
+ native_skill::validate_capsule(&v)?;Ok(Some(v))
+}
 fn make(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}let original=s.text.trim();let lower=original.to_ascii_lowercase();
  let composing=lower.starts_with("compose native skill ");let Some(rest)=lower.strip_prefix("create native skill ").or_else(||lower.strip_prefix("create computation skill ")).or_else(||lower.strip_prefix("build native skill ")).or_else(||lower.strip_prefix("compose native skill "))else{return Ok(false);};
@@ -67,9 +70,13 @@ fn run(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
   for b in &mut bindings{if b["requestId"]=="latest"{if observations.len()!=1{return Err("E_SCOPE: multiple retained connector observations; identify the exact request".into());}b["requestId"]=observations[0]["receipt"]["requestId"].clone();}}
   crate::cognition::native_skill_observation::start(&json!({"requestId":request,"capsule":cap,"inputs":input["inputs"],"observations":observations,"observationBindings":bindings,"grant":grant}),cancel)?
  }else{native_skill::start(&json!({"requestId":request,"capsule":cap,"inputs":input,"grant":grant}),cancel)?};
- let mut roots=cap["body"]["stages"].as_array().into_iter().flatten().filter_map(|s|s["sourceRoot"].as_str()).chain(cap["body"]["creationSource"].as_str()).chain(cap["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>();
+ let project_selected=s.project_competence_catalog["capsules"].get(&name).is_some_and(|v|v==&cap);
+ let mut roots=if project_selected{s.project_competence_catalog["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>()}
+ else{cap["body"]["stages"].as_array().into_iter().flatten().filter_map(|s|s["sourceRoot"].as_str()).chain(cap["body"]["creationSource"].as_str()).chain(cap["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>()};
  roots.extend(r["observationBindingReceipt"]["body"]["bindings"].as_array().into_iter().flatten().filter_map(|v|v["sourceRoot"].as_str()));
- s.meaning=json!({"act":"run-native-computation-skill","composition":"portable-native-skill-execution/1","source":s.source,"utteranceSource":s.source,"skillDigest":cap["digest"],"operandSources":roots});s.answers=json!({"status":"native-computation-skill-running","skillName":name,"skillDigest":cap["digest"],"requestId":request,"observationBindingReceipt":r["observationBindingReceipt"],"externalEffectsAuthorized":false});s.pending=Some(r["checkpoint"].clone());s.phase="native-computation-skill-execution".into();s.blocker=Value::Null;s.responses.clear();s.response_meanings.clear();s.response_index=0;Ok(true)
+ s.meaning=json!({"act":"run-native-computation-skill","composition":"portable-native-skill-execution/1","source":s.source,"utteranceSource":s.source,"skillDigest":cap["digest"],"operandSources":roots});s.answers=json!({"status":"native-computation-skill-running","skillName":name,"skillDigest":cap["digest"],"requestId":request,"observationBindingReceipt":r["observationBindingReceipt"],"externalEffectsAuthorized":false});if project_selected{s.answers["projectCompetenceBinding"]=json!({"project":s.project_competence_catalog["project"],
+ "selectedProjectCapsulePins":s.project_competence_catalog["capsulePins"],"sourceDependencies":s.project_competence_catalog["sourceDependencies"],"historicalValuesReused":false});}
+ s.pending=Some(r["checkpoint"].clone());s.phase="native-computation-skill-execution".into();s.blocker=Value::Null;s.responses.clear();s.response_meanings.clear();s.response_index=0;Ok(true)
 }
 /// Explicit owner request; Android's paired host still verifies draft identity or exact approval.
 fn registry(s:&mut Interaction)->Result<bool,String>{

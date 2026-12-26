@@ -6,12 +6,14 @@ use std::sync::atomic::{AtomicBool,Ordering};
 use super::{digest,resident_bytes};
 const PIXEL_EDIT:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_pixel_edit.js"),"\n",include_str!("visual_pixel_edit_page.js"));
 const PIXEL_EDIT_HASH:&str="K3VGuFtK7xnAgc8CF1f04W0PT62TBfy+bNJdgVuqdcM=";
+const SEMANTIC_SCENE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_semantic_scene.js"),"\n",include_str!("visual_spatial_renderer.js"),"\n",include_str!("visual_semantic_scene_page.js"));
+const SEMANTIC_SCENE_HASH:&str="6tL5q47+B/GZiwsNuDSERVOqzkPrq2sEb1DcjACISOY=";
 const STORYBOARD:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_storyboard.js"),"\n",include_str!("visual_storyboard_page.js"));
-const STORYBOARD_HASH:&str="INX+WZKxD6a2o1LdD48gLYQfxcZWW4IuU13m9zDitBE=";
+const STORYBOARD_HASH:&str="rOQ/kBOw40SwhZjbTu6lKWWA5HT8EVdg9jbBYB7bD3U=";
 const ARTIFACT:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_artifact.js"),"\n",include_str!("visual_artifact_page.js"));
-const ARTIFACT_HASH:&str="vtgqbnMDltZwNRTRnmKl+5W8ZmYRYWlOIvEvO3JK0qg=";
+const ARTIFACT_HASH:&str="TtvqmRRG5CthhlsCwW6t4YEi0KKcjT4omidXxjXv8rQ=";
 const CONCEPTUAL:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_conceptual_page.js"));
-const CONCEPTUAL_HASH:&str="KRlkPSVTr5elAPH4dcTDZn0iO9NOiyePr71JMrFQHtE=";
+const CONCEPTUAL_HASH:&str="eoNq6oOWN5QX3NwjXUZfwsz8uX2rtLLm6UdcmQEfz60=";
 const INTERFACE:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_interface_goal.js"),"\n",include_str!("visual_interface_runtime.js"),"\n",include_str!("visual_interface_page.js"));
 const INTERFACE_HASH:&str="WZLVSbpTfvt7U5budYRwz2z7pKmr/qFNMVE3tKkCz0s=";
 const REVIEWED_DESIGN:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_reviewed_design.js"),"\n",include_str!("visual_reviewed_design_page.js"));
@@ -38,7 +40,7 @@ const FIGURE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!
 const FIGURE_HASH:&str="2+OSS17TkCZQO3uody/kAQ366EenOzDDz9odGv4atqA=";
 const ARGUMENT:&str=concat!(include_str!("visual_argument.js"),"\n",include_str!("visual_page.js"));
 const ARGUMENT_HASH:&str="Dafxvk33fhodnjyxwiWe2poUOecUX4v87zrlAxmrUzU=";
-fn executable(kind:&str)->(&'static str,&'static str){match kind{"storyboard"|"reviewed-storyboard"=>(STORYBOARD,STORYBOARD_HASH),"editorial-publication"=>(PUBLICATION,PUBLICATION_HASH),"local-image-edit"|"reviewed-image-edit"=>(PIXEL_EDIT,PIXEL_EDIT_HASH),"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact"=>(ARTIFACT,ARTIFACT_HASH),"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"=>(CONCEPTUAL,CONCEPTUAL_HASH),"interaction-design"|"reviewed-interaction-design"=>(INTERFACE,INTERFACE_HASH),"reviewed-visual-design"=>(REVIEWED_DESIGN,REVIEWED_DESIGN_HASH),"editorial-design"=>(EDITORIAL,EDITORIAL_HASH),"constructive-illustration"=>(CONSTRUCT,CONSTRUCT_HASH),"notation-scene"=>(RECOMPOSE,RECOMPOSE_HASH),"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
+fn executable(kind:&str)->(&'static str,&'static str){match kind{"semantic-scene"=>(SEMANTIC_SCENE,SEMANTIC_SCENE_HASH),"storyboard"|"reviewed-storyboard"=>(STORYBOARD,STORYBOARD_HASH),"editorial-publication"=>(PUBLICATION,PUBLICATION_HASH),"local-image-edit"|"reviewed-image-edit"=>(PIXEL_EDIT,PIXEL_EDIT_HASH),"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact"=>(ARTIFACT,ARTIFACT_HASH),"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"=>(CONCEPTUAL,CONCEPTUAL_HASH),"interaction-design"|"reviewed-interaction-design"=>(INTERFACE,INTERFACE_HASH),"reviewed-visual-design"=>(REVIEWED_DESIGN,REVIEWED_DESIGN_HASH),"editorial-design"=>(EDITORIAL,EDITORIAL_HASH),"constructive-illustration"=>(CONSTRUCT,CONSTRUCT_HASH),"notation-scene"=>(RECOMPOSE,RECOMPOSE_HASH),"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
 fn bounded_text(v:&Value,max:usize)->bool{v.as_str().is_some_and(|s|s.len()<=max&&!s.contains('\0'))}
 fn safe_number(v:&Value)->bool{v.as_f64().is_some_and(|x|x.is_finite()&&x.abs()<=9_007_199_254_740_991.0)}
 fn err(s:&str)->String{format!("E_INPUT: visual document: {s}")}
@@ -51,6 +53,10 @@ fn validate(s:&Value)->Result<(&'static str,usize),String>{
  if matches!(s["kind"].as_str(),Some("conceptual-illustration"|"learned-conceptual-illustration"|"visual-artifact"|"learned-visual-artifact")){
    if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&s["title"],180){return Err(err("bounded original conceptual illustration objective required"));}
    return Ok((match s["kind"].as_str(){Some("learned-conceptual-illustration")=>"learned-conceptual-illustration",Some("visual-artifact")=>"visual-artifact",Some("learned-visual-artifact")=>"learned-visual-artifact",_=>"conceptual-illustration"},s["prose"].as_str().unwrap().len()/8+1));
+ }
+ if s["kind"]=="semantic-scene"{
+   if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&s["title"],180){return Err(err("bounded original semantic visual scene required"));}
+   return Ok(("semantic-scene",s["prose"].as_str().unwrap().len()/8+1));
  }
  if s["kind"]=="storyboard"{
    if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&s["title"],180){return Err(err("bounded original temporal visual objective required"));}
@@ -149,6 +155,7 @@ pub(crate) fn compose_author(q:&Value,cancel:&AtomicBool,reviewed:bool,author:&V
 /// Only the authenticated native dialogue route supplies the independent
 /// original-objective obligation inventory; public direct input cannot forge it.
 pub(crate) fn compose_pixel_edit(q:&Value,cancel:&AtomicBool,reviewed:bool,contract:Option<&Value>)->Result<Value,String>{package(q,cancel,reviewed,None,contract,None)}
+pub(crate) fn compose_semantic_scene(q:&Value,cancel:&AtomicBool,plan:&Value,author:&Value)->Result<Value,String>{package(q,cancel,false,Some(author),None,Some(plan))}
 pub(crate) fn compose_semantic_publication(q:&Value,cancel:&AtomicBool,lineage:&Value)->Result<Value,String>{package(q,cancel,false,None,None,Some(lineage))}
 fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>,contract:Option<&Value>,lineage:Option<&Value>)->Result<Value,String>{
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: visual document".into());}
@@ -192,7 +199,7 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>,contr
  if source_mem>6<<20||source_mem.saturating_mul(8).saturating_add(((script.len()+PAGE.len())*10)as u64)>memory{
   return Err("E_RESOURCE: visual source and closed document do not fit memory grant".into());}
  if kind=="abstract"&&!brief.to_ascii_lowercase().split(|c:char|!c.is_alphabetic()).any(|w|matches!(w,"abstract"|"nonfigurative"|"nonrepresentational")){return Err(err("only explicitly abstract original illustration is currently established"));}
- let mut projected_source=source.clone();if let Some(author)=author.filter(|_|matches!(kind,"storyboard"|"reviewed-storyboard"|"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"|"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact")){
+ let mut projected_source=source.clone();if let Some(author)=author.filter(|_|matches!(kind,"semantic-scene"|"storyboard"|"reviewed-storyboard"|"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"|"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact")){
   if resident_bytes(author)?>128<<10{return Err("E_RESOURCE: owner visual decision projection exceeds admitted bounds".into());}
   projected_source["authorVisualPreferenceEvidence"]=author.clone();
  }
@@ -201,6 +208,10 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>,contr
    contract["generatedCandidateConsulted"]!=false||contract["actualObjectiveFulfillmentEstablished"]!=false||contract["externalEffectsAuthorized"]!=false{return Err("E_EVIDENCE: edited original objective obligation inventory changed".into());}
   if resident_bytes(contract)?>256<<10{return Err("E_RESOURCE: original objective evidence contract exceeds the visual edit document bound".into());}
   projected_source["sourceObligationContract"]=contract.clone();
+ }
+ if let Some(plan)=lineage.filter(|_|kind=="semantic-scene"){
+  if plan["schema"]!="asterion.control.original-semantic-scene-objective/1"||plan["originalObjective"]!=source["prose"]||plan["originalSource"]!=root||plan["originalObjectiveFulfillmentEstablished"]!=false||plan["externalEffectsAuthorized"]!=false||plan["actors"].as_array().is_none_or(|v|v.is_empty()||v.len()>6){return Err("E_EVIDENCE: original semantic scene plan changed".into());}
+  if resident_bytes(plan)?>160<<10{return Err("E_RESOURCE: native semantic scene source plan exceeds admitted bounds".into());}projected_source["semanticScenePlan"]=plan.clone();
  }
  if let Some(lineage)=lineage.filter(|_|kind=="editorial-publication"){
   if lineage["schema"]!="asterion.control.semantic-publication-lineage/1"||lineage["originalObjective"]!=brief||lineage["sourceRoot"]!=root||lineage["sourceCopy"]!=source["prose"]||lineage["actualSourceTraceVerified"]!=true||lineage["worldTruthEstablished"]!=false||lineage["externalEffectsAuthorized"]!=false{return Err("E_EVIDENCE: original semantic publication lineage changed".into());}
