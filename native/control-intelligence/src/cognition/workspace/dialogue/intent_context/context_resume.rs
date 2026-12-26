@@ -21,28 +21,44 @@ fn lexical_senses(language:&str,form:&str,pos:&str,english:&mut control_language
  let part=match pos{"v"=>"VERB","a"=>"ADJ","r"=>"ADV",_=>"NOUN"};
  Ok(dictionary.english_senses(language,form,Some(part),cancel)?.iter().filter_map(|r|r["englishSourceSynset"].as_str().map(str::to_owned)).collect())
 }
-fn concepts(language:&str,model:&control_language_structure::StructureModel,n:&Value,english:&mut control_language_structure::lexical_knowledge::Bank,dictionary:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeMap<String,Value>,String>{
- let part=match pos(n){"VERB"=>"v","NOUN"=>"n","ADJ"=>"a","ADV"=>"r",_=>return Ok(BTreeMap::new())};
+#[derive(Default)]
+struct ContextConceptCache{anchors:BTreeMap<(String,String),BTreeSet<String>>,senses:BTreeMap<(String,String),BTreeSet<String>>,roles:BTreeMap<(String,String),BTreeMap<String,Value>>}
+fn cached_senses(cache:&mut ContextConceptCache,language:&str,form:&str,pos:&str,english:&mut control_language_structure::lexical_knowledge::Bank,dictionary:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeSet<String>,String>{
+ let key=(form.into(),pos.into());if let Some(row)=cache.senses.get(&key){return Ok(row.clone());}let row=lexical_senses(language,form,pos,english,dictionary,cancel)?;if cache.senses.len()<512{cache.senses.insert(key,row.clone());}Ok(row)
+}
+fn concepts(language:&str,model:&control_language_structure::StructureModel,n:&Value,cache:&mut ContextConceptCache,english:&mut control_language_structure::lexical_knowledge::Bank,dictionary:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeMap<String,Value>,String>{
+ let part=match pos(n){"VERB"=>"v","NOUN"=>"n","ADJ"=>"a","ADV"=>"r",_=>return Ok(BTreeMap::new())};let key=(word(n).to_lowercase(),part.to_owned());if let Some(row)=cache.roles.get(&key){let mut result=row.clone();for value in result.values_mut(){value["sourceSpan"]=n["byteSpan"].clone();}return Ok(result);}
  let mut forms=BTreeSet::from([word(n).to_lowercase()]);if let Some(space)=&model.semantic{forms.extend(space.lemmas(word(n)));}
- let mut out=BTreeMap::new();for form in forms{let senses=lexical_senses(language,&form,part,english,dictionary,cancel)?;if senses.is_empty(){continue;}
-  for(kind,anchors)in OPS{let mut overlaps=vec![];for a in anchors{let source=english.original_candidates(a,part,cancel)?.into_keys().collect::<BTreeSet<_>>();let common=source.intersection(&senses).cloned().collect::<Vec<_>>();if !common.is_empty(){overlaps.push(json!({"anchor":a,"originalSynsetIds":common}));}}
+ let mut out=BTreeMap::new();for form in forms{let senses=cached_senses(cache,language,&form,part,english,dictionary,cancel)?;if senses.is_empty(){continue;}
+  for(kind,anchors)in OPS{let mut overlaps=vec![];for a in anchors{let anchor_key=((*a).to_owned(),part.to_owned());if !cache.anchors.contains_key(&anchor_key){cache.anchors.insert(anchor_key.clone(),english.original_candidates(a,part,cancel)?.into_keys().collect());}let source=&cache.anchors[&anchor_key];let common=source.intersection(&senses).cloned().collect::<Vec<_>>();if !common.is_empty(){overlaps.push(json!({"anchor":a,"originalSynsetIds":common}));}}
    if !overlaps.is_empty(){out.insert(kind.into(),json!({"sourceLemma":form,"sourceSpan":n["byteSpan"],"sourceLanguage":language,"originalSenseOverlap":overlaps}));}
   }
  }
- Ok(out)
+ if cache.roles.len()<256{cache.roles.insert(key,out.clone());}Ok(out)
 }
-fn source_reading(s:&Interaction,language:&str,model:&control_language_structure::StructureModel,g:&Value,english:&mut control_language_structure::lexical_knowledge::Bank,dictionary:&mut control_language_structure::interlingual_bank::Bank,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+fn source_reading(s:&Interaction,language:&str,model:&control_language_structure::StructureModel,g:&Value,cache:&mut ContextConceptCache,english:&mut control_language_structure::lexical_knowledge::Bank,dictionary:&mut control_language_structure::interlingual_bank::Bank,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  let Some(nodes)=g["tokens"].as_array()else{return Ok(None);};let Some(root)=nodes.iter().find(|n|n["head"]==0)else{return Ok(None);};let Some(rid)=id(root)else{return Ok(None);};
  let question=s.text.trim_end().ends_with(['?','？'])||nodes.iter().any(|n|n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int")));
  let imperative=pos(root)=="VERB"&&(!children(nodes,rid).any(|n|rel(n)=="nsubj")||root["tag"].as_str().is_some_and(|t|t.contains("Mood=Imp")));
  if !question&&!imperative{return Ok(None);}
+ // This operation requires a matrix discourse operator, a recognized
+ // contextual subordinate clause or a referential fragment. Check the
+ // exact local structural roles first; unrelated nominal lexical scans
+ // cannot produce an operator outside these scopes.
+ let mut local_operation=false;
+ for n in nodes.iter().filter(|n|id(n)==Some(rid)||n["head"].as_u64()==Some(rid)&&matches!(rel(n),"advmod"|"amod"|"obj"|"nsubj")){
+  let roles=concepts(language,model,n,cache,english,dictionary,cancel)?;if ["explain","reconsider","continue","compare"].iter().any(|k|roles.contains_key(*k)){local_operation=true;break;}
+ }
+ let possible_conditional=question&&children(nodes,rid).any(|n|rel(n)=="advcl"&&pos(n)=="VERB");
+ let possible_fragment=question&&matches!(pos(root),"NOUN"|"PROPN"|"PRON"|"ADV"|"ADJ");
+ if !local_operation&&!possible_conditional&&!possible_fragment{return Ok(None);}
  let mut operators=BTreeMap::new();let mut reference_tokens=vec![];let mut deictic=false;let mut explicit_previous=false;let mut temporal_qualifiers=BTreeMap::<String,Value>::new();let mut nominal_spans=vec![];
  for n in nodes{
   let mut generic_nominal=false;
   if n["tag"].as_str().is_some_and(|t|t.contains("PronType=Dem")||pos(n)=="PRON"&&t.contains("PronType=Prs")&&t.contains("Person=3"))||language=="en"&&pos(n)=="PRON"&&matches!(word(n).to_ascii_lowercase().as_str(),"it"|"they"|"them"|"this"|"that"|"those"){deictic=true;reference_tokens.push(json!({"sourceSpan":n["byteSpan"],"sourceText":word(n),"role":"demonstrative-reference"}));}
   if n["tag"].as_str().is_some_and(|t|t.contains("Poss=Yes"))&&pos(n)=="DET"{reference_tokens.push(json!({"sourceSpan":n["byteSpan"],"sourceText":word(n),"role":"possessive-reference"}));}
   if matches!(pos(n),"VERB"|"ADV"|"ADJ"|"NOUN"){
-   let roles=concepts(language,model,n,english,dictionary,cancel)?;generic_nominal=roles.contains_key("refer")||id(n)==Some(rid)&&!roles.is_empty();
+   let roles=concepts(language,model,n,cache,english,dictionary,cancel)?;generic_nominal=roles.contains_key("refer")||id(n)==Some(rid)&&!roles.is_empty();
    for(k,v)in roles{if k=="refer"{reference_tokens.push(v);}else if matches!(k.as_str(),"prior-reference"|"previous-reference"|"latest-reference"|"current-reference"){
     // The acquired temporal adjective/adverb must qualify a reference or
     // the matrix operation, rather than a new independent event clause.
@@ -52,7 +68,7 @@ fn source_reading(s:&Interaction,language:&str,model:&control_language_structure
   }
   if matches!(pos(n),"NOUN"|"PROPN")&&!matches!(rel(n),"compound"|"flat"|"fixed"){
    let Some(i)=id(n)else{continue;};let ids=subtree(nodes,i);if nodes.iter().any(|q|id(q).is_some_and(|j|ids.contains(&j))&&pos(q)=="VERB"){continue;}
-   if let Some((a,b))=span(nodes,&ids,&s.text){nominal_spans.push(json!({"originalText":s.text.get(a..b),"sourceSpan":[a,b],"head":word(n),"originalPartOfSpeech":pos(n),"genericContextReference":generic_nominal,"originalNominalSynsets":lexical_senses(language,&word(n).to_lowercase(),"n",english,dictionary,cancel)?}));}
+   if let Some((a,b))=span(nodes,&ids,&s.text){nominal_spans.push(json!({"originalText":s.text.get(a..b),"sourceSpan":[a,b],"head":word(n),"originalPartOfSpeech":pos(n),"genericContextReference":generic_nominal,"originalNominalSynsets":cached_senses(cache,language,&word(n).to_lowercase(),"n",english,dictionary,cancel)?}));}
   }
  }
  // Conditional clause is allowed to supply a new isolated assumption;
@@ -217,7 +233,7 @@ pub(super) fn begin_document_reference(s:&mut Interaction,grant:&Value,cancel:&A
  let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(&language,memory)?};let model=if let Some(pack)=pack{&pack.model}else if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}}else{return Ok(false);};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let mut contextual=graph["tokens"].as_array().into_iter().flatten().any(|n|n["tag"].as_str().is_some_and(|t|t.contains("PronType=Dem")||t.contains("PronType=Prs")&&t.contains("Person=3")));
  if !contextual&&memory/4>=control_language_structure::lexical_knowledge::minimum_verification_memory()?{let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut dictionary=control_language_structure::interlingual_bank::Bank::new(memory/2);
-  for n in graph["tokens"].as_array().into_iter().flatten().filter(|n|matches!(pos(n),"ADJ"|"ADV")).take(4){let roles=concepts(&language,model,n,&mut english,&mut dictionary,cancel)?;if ["prior-reference","previous-reference","latest-reference","current-reference"].iter().any(|k|roles.contains_key(*k)){contextual=true;break;}}
+  let mut cache=ContextConceptCache::default();for n in graph["tokens"].as_array().into_iter().flatten().filter(|n|matches!(pos(n),"ADJ"|"ADV")).take(4){let roles=concepts(&language,model,n,&mut cache,&mut english,&mut dictionary,cancel)?;if ["prior-reference","previous-reference","latest-reference","current-reference"].iter().any(|k|roles.contains_key(*k)){contextual=true;break;}}
  }
  if !contextual{return Ok(false);}begin_mode(s,grant,cancel,true)
 }
@@ -227,9 +243,9 @@ fn begin_mode(s:&mut Interaction,grant:&Value,cancel:&AtomicBool,document_only:b
  let language=if matches!(s.language.as_str(),"fr"|"de"|"ja"){s.language.clone()}else if s.language=="auto"{automatic_language::candidates(s,grant)?.languages.first().cloned().unwrap_or_else(||"en".into())}else{"en".into()};
  let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(&language,memory)?};let model=if let Some(pack)=pack{&pack.model}else{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)}};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut dictionary=control_language_structure::interlingual_bank::Bank::new(memory/2);
- let Some(first)=source_reading(s,&language,model,&graph,&mut english,&mut dictionary,memory,cancel)?else{return Ok(false);};let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
+ let mut cache=ContextConceptCache::default();let Some(first)=source_reading(s,&language,model,&graph,&mut cache,&mut english,&mut dictionary,memory,cancel)?else{return Ok(false);};let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
  let key=|v:&Value|json!([v["operation"],v["conditional"]["assumptions"],v["temporalReferenceScope"],v["sourceNominalSpans"].as_array().into_iter().flatten().filter(|r|r["genericContextReference"]!=true).map(|r|&r["sourceSpan"]).collect::<Vec<_>>()]).to_string();let mut readings=BTreeMap::from([(key(&first),first)]);
- for row in lattice["hypotheses"].as_array().into_iter().flatten(){if let Some(r)=source_reading(s,&language,model,&row["graph"],&mut english,&mut dictionary,memory,cancel)?{readings.entry(key(&r)).or_insert(r);}}
+ for row in lattice["hypotheses"].as_array().into_iter().flatten(){if let Some(r)=source_reading(s,&language,model,&row["graph"],&mut cache,&mut english,&mut dictionary,memory,cancel)?{readings.entry(key(&r)).or_insert(r);}}
  if readings.len()!=1{return Ok(false);}let witness=readings.into_values().next().unwrap();let choices=candidates(s,&witness,&mut english,cancel)?;if choices.is_empty()||document_only&&choices.iter().any(|r|r["record"]["kind"]!="document-question"){return Ok(false);}
  if witness["operation"]=="compare"&&choices.len()==2{return compare(s,&choices.iter().map(|r|r["record"].clone()).collect::<Vec<_>>(),&witness,grant,cancel);}
  if choices.len()==1&&choices[0]["sourceLexicalTopicProposals"].as_array().is_none_or(|v|v.is_empty()){return replay(s,&choices[0]["record"],&witness,grant,cancel);}

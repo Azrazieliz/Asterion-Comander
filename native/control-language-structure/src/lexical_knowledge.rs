@@ -60,8 +60,20 @@ impl Bank{
         }
         let row=self.cache.get_mut(&id).unwrap();row.age=self.age;Ok(&row.value)
     }
-    fn lexical(&mut self,key:&str,cancel:&AtomicBool)->Result<Value>{Ok(self.shard("lexemes",key,cancel)?[key].clone())}
-    fn concept(&mut self,key:&str,cancel:&AtomicBool)->Result<Value>{Ok(self.shard("synsets",key,cancel)?[key].clone())}
+    fn record(&mut self,kind:&str,key:&str,cancel:&AtomicBool)->Result<Value>{
+        let id=format!("{kind}:{}",bucket(key));let row=&manifest()?["buckets"][&id];
+        let raw=row["decodedBytes"].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or("E_INTEGRITY: lexical original record extent")?;
+        let estimate=(raw as u64).saturating_mul(8).saturating_add(row["bytes"].as_u64().ok_or("E_INTEGRITY: lexical original record packed extent")?).saturating_add(512<<10);
+        let digest=row["sha256"].as_str().ok_or("E_INTEGRITY: lexical original record source identity")?;
+        let number=|field:&str|row[field].as_u64().and_then(|v|usize::try_from(v).ok()).ok_or("E_INTEGRITY: original lexical record location");
+        let part=number("part")?;let start=number("offset")?;let len=number("bytes")?;
+        let encoded=packed::PARTS.get(part).and_then(|p|p.get(start..start.checked_add(len)?)).ok_or("E_INTEGRITY: original lexical record bytes")?;
+        while self.used.saturating_add(estimate)>self.memory&&!self.cache.is_empty(){let oldest=self.cache.iter().min_by_key(|(_,r)|r.age).map(|(k,_)|k.clone()).unwrap();self.used=self.used.saturating_sub(self.cache.remove(&oldest).unwrap().estimated);}
+        let memory=self.memory.saturating_sub(self.used);let result=crate::shared_source_shard_cache::original_record(digest,key,raw,estimate,memory,cancel,||crate::shared_source_shard_cache::original_raw_record(digest,key,encoded,raw,estimate,None,memory,cancel));
+        match result{Err(e)if e.starts_with("E_RESOURCE")=>Ok(self.shard(kind,key,cancel)?[key].clone()),value=>value}
+    }
+    fn lexical(&mut self,key:&str,cancel:&AtomicBool)->Result<Value>{self.record("lexemes",key,cancel)}
+    fn concept(&mut self,key:&str,cancel:&AtomicBool)->Result<Value>{self.record("synsets",key,cancel)}
     /// Exact original source concept by its current source identity. The
     /// interlingual lexicon independently verifies its original shared ILI.
     pub fn original_concept(&mut self,synset:&str,cancel:&AtomicBool)->Result<Option<Value>>{

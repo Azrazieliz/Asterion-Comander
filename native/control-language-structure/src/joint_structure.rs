@@ -49,29 +49,45 @@ fn tag_lattice(model:&StructureModel,tokens:&[Token],width:usize,c:&AtomicBool)-
  // An early categorical error may suppress every globally top independent
  // sequence. A separate single-site frontier keeps the strongest alternatives
  // outside that beam, ranked by their actual score deficit, not by a verb list.
- let baseline=beam.first().cloned().ok_or("E_STRUCTURE: empty native tag lattice")?;let mut contrast=vec![];
- for (i,site) in sites.iter().enumerate(){for &(tag,score) in site.iter().skip(1){let mut tags=baseline.tags.clone();tags[i]=tag;contrast.push(Tagged{tags,score:baseline.score+score-site[0].1});}}
- contrast.sort_by(|a,b|b.score.total_cmp(&a.score).then(a.tags.cmp(&b.tags)));let mut known=beam.iter().map(|r|r.tags.clone()).collect::<BTreeSet<_>>();
- for row in contrast{if beam.len()>=width.saturating_mul(2){break;}if known.insert(row.tags.clone()){beam.push(row);}}
+ let baseline=beam.first().cloned().ok_or("E_STRUCTURE: empty native tag lattice")?;
+ // Single-site frontier only allocates full tag assignments that actually
+ // enter the retained beam. Ranking is exactly the original full vector
+ // lexicographic tie-break, because only the two modified sites can differ.
+ let mut contrast=vec![];
+ for (i,site) in sites.iter().enumerate(){for &(tag,score) in site.iter().skip(1){contrast.push((i,tag,baseline.score+score-site[0].1));}}
+ contrast.sort_by(|a,b|b.2.total_cmp(&a.2).then_with(||{
+  let first=a.0.min(b.0);let second=a.0.max(b.0);let at=|row:&(usize,usize,f64),i:usize|if row.0==i{row.1}else{baseline.tags[i]};
+  at(a,first).cmp(&at(b,first)).then_with(||at(a,second).cmp(&at(b,second)))
+ }));
+ let mut known=beam.iter().map(|r|r.tags.clone()).collect::<BTreeSet<_>>();
+ for (i,tag,score) in contrast{if beam.len()>=width.saturating_mul(2){break;}let mut tags=baseline.tags.clone();tags[i]=tag;if known.insert(tags.clone()){beam.push(Tagged{tags,score});}}
  Ok((beam,lattice))
 }
 // Exact per-utterance packed feature index shared across grammatical
 // alternatives. Repeated features (including absent rows) avoid millions
 // of binary searches over the same immutable trained table, while scoring
 // still accumulates every original coefficient in its original order.
-struct PackedFeatureIndex{rows:std::collections::HashMap<u64,Option<usize>>,limit:usize,lookups:u64,reused:u64}
+struct PackedFeatureIndex{
+ rows:std::collections::HashMap<u64,Option<usize>>,limit:usize,lookups:u64,reused:u64,
+ score_rows:std::collections::HashMap<Vec<u64>,std::sync::Arc<[i64]>>,score_budget:u64,score_bytes:u64,score_lookups:u64,score_reused:u64
+}
 impl PackedFeatureIndex{
- fn new(limit:usize)->Self{Self{rows:std::collections::HashMap::new(),limit,lookups:0,reused:0}}
- fn scores(&mut self,model:&SparseWeights,features:&[u64])->Vec<i64>{
-  if model.keys.is_empty()||self.limit==0{return model.scores(features);}
-  let mut scores=vec![0i64;model.classes];
-  for &id in features{
+ fn new(limit:usize,score_budget:u64)->Self{Self{rows:std::collections::HashMap::new(),limit,lookups:0,reused:0,score_rows:std::collections::HashMap::new(),score_budget,score_bytes:0,score_lookups:0,score_reused:0}}
+ fn scores(&mut self,model:&SparseWeights,features:&[u64])->std::sync::Arc<[i64]>{
+  // Exact feature sequence is the cache key; hash collisions still compare
+  // all feature IDs. The model and grant are immutable for this search.
+  self.score_lookups=self.score_lookups.saturating_add(1);if let Some(row)=self.score_rows.get(features){self.score_reused=self.score_reused.saturating_add(1);return row.clone();}
+  let mut scores=if model.keys.is_empty()||self.limit==0{model.scores(features)}else{vec![0i64;model.classes]};
+  if !model.keys.is_empty()&&self.limit>0{for &id in features{
     self.lookups=self.lookups.saturating_add(1);
     let at=if let Some(row)=self.rows.get(&id){self.reused=self.reused.saturating_add(1);*row}
     else{let row=model.keys.binary_search(&id).ok();if self.rows.len()<self.limit{self.rows.insert(id,row);}row};
     if let Some(i)=at{model.accumulate_packed_row(i,&mut scores);}
-  }
-  scores
+  }}
+  let output:std::sync::Arc<[i64]>=scores.into();
+  let cost=(features.len()as u64).saturating_add(output.len()as u64).saturating_mul(8).saturating_add(256).saturating_mul(2);
+  if self.score_rows.len()<8192&&self.score_bytes.saturating_add(cost)<=self.score_budget{self.score_bytes+=cost;self.score_rows.insert(features.to_vec(),output.clone());}
+  output
  }
 }
 fn parse_for(model:&StructureModel,tokens:&[Token],tags:&[usize],width:usize,index:&mut PackedFeatureIndex,c:&AtomicBool)->Result<Vec<Parse>>{
@@ -82,7 +98,7 @@ fn parse_for(model:&StructureModel,tokens:&[Token],tags:&[usize],width:usize,ind
   for row in beam{if row.state.done(){finished.push(row);continue;}
    let scores=index.scores(&model.parser,&state_features(&row.state,tokens,tags,&model.tags,&model.relations));let allowed=(0..scores.len()).filter(|&i|row.state.legal(action(i),root)).collect::<Vec<_>>();
    if allowed.is_empty(){continue;}
-   let mut ranked=log_weights(&scores,&allowed);ranked.sort_by(|a,b|b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+   let mut ranked=log_weights(&scores,&allowed);let order=|a:&(usize,f64),b:&(usize,f64)|b.1.total_cmp(&a.1).then(a.0.cmp(&b.0));if ranked.len()>width{ranked.select_nth_unstable_by(width,order);ranked.truncate(width);}ranked.sort_by(order);
    let mut top:Option<(usize,i64)>=None;let mut next_score:Option<i64>=None;
    for &i in &allowed{let v=scores[i];if top.is_none_or(|(_,old)|v>old){next_score=top.map(|(_,old)|old);top=Some((i,v));}else if next_score.is_none_or(|old|v>old){next_score=Some(v);}}
    for &(id,score) in ranked.iter().take(width){let mut child=row.clone();child.score+=score;child.steps+=1;
@@ -91,7 +107,8 @@ fn parse_for(model:&StructureModel,tokens:&[Token],tags:&[usize],width:usize,ind
    }
   }
   if next.is_empty(){break;}
-  next.sort_by(|a,b|b.score.total_cmp(&a.score));let mut seen=BTreeSet::new();next.retain(|p|seen.insert((p.state.stack.clone(),p.state.buffer.clone(),p.state.heads.clone(),p.state.relations.clone())));next.truncate(width);beam=next;
+  next.sort_by(|a,b|b.score.total_cmp(&a.score));let mut retained:Vec<Parse>=Vec::with_capacity(width);
+  for p in next{if retained.len()>=width{break;}if retained.iter().any(|q|q.state.stack==p.state.stack&&q.state.buffer==p.state.buffer&&q.state.heads==p.state.heads&&q.state.relations==p.state.relations){continue;}retained.push(p);}beam=retained;
   // Finished paths have no additional nonpositive transition scores. Once
   // the retained complete frontier dominates every partial path, no later
   // extension of this beam can improve it.
@@ -105,10 +122,10 @@ fn syntax_uncached(model:&StructureModel,text:&str,width:usize,maximum_graphs:us
  let per_state=(tokens.len()as u64).saturating_mul(192).saturating_add(4096);
  let minimum=per_state.saturating_mul(width as u64).saturating_mul(width as u64).saturating_add((tokens.len()as u64).saturating_mul(width as u64).saturating_mul(maximum_graphs as u64).saturating_mul(1024)).saturating_add(1<<20);
  if minimum>memory{return Err(format!("E_RESOURCE: joint syntax hypothesis workspace requires {minimum} bytes"));}
- let max_index_entries=(memory.saturating_sub(minimum)/128).min(32768) as usize;
- let index_extent=(max_index_entries as u64).saturating_mul(128);
- reserve_syntax_workspace(memory,minimum.saturating_add(index_extent));
- let mut feature_index=PackedFeatureIndex::new(max_index_entries);
+ let spare=memory.saturating_sub(minimum);let max_index_entries=(spare/256).min(32768) as usize;
+ let index_extent=(max_index_entries as u64).saturating_mul(128);let score_budget=spare.saturating_sub(index_extent).min(4<<20);
+ reserve_syntax_workspace(memory,minimum.saturating_add(index_extent).saturating_add(score_budget));
+ let mut feature_index=PackedFeatureIndex::new(max_index_entries,score_budget);
  let (tagged,lattice)=tag_lattice(model,&tokens,width,c)?;
  let mut candidates=vec![];let mut completed=0usize;
  for row in tagged.iter(){cancelled(c)?;for tree in parse_for(model,&tokens,&row.tags,width,&mut feature_index,c)?{completed+=1;let joint=row.score+tree.score;candidates.push((joint,row.score,tree.score,row.tags.clone(),tree));}}
@@ -125,7 +142,7 @@ fn syntax_uncached(model:&StructureModel,text:&str,width:usize,maximum_graphs:us
  for i in 0..candidates.len(){if selected.len()>=maximum_graphs{break;}if selected_indices.insert(i){selected.push(i);}}
  let mut hypotheses=vec![];for i in selected{let (joint,tag,structure,tags,tree)=&candidates[i];let graph=render_structure(model,text,&tokens,tags,&tree.state,&tree.margins,c)?;hypotheses.push(json!({"graph":graph,"tagLogScore":tag,"transitionLogScore":structure,"jointRelativeLogScore":joint,"transitionSteps":tree.steps,"originalJointRank":i,"coarsePosTopologyRetained":true,"meaningEstablished":false}));}
  let baseline=analyze(model,text,memory,c)?;
- Ok((json!({"schema":"asterion.control.joint-structure-hypotheses/1","modelRevision":model.revision,"originalSha256":hash(text.as_bytes()),"originalGreedyStructure":baseline,"tagLattice":lattice,"retainedTagAssignments":tagged.len(),"distinctCoarsePosAssignmentsRetained":coarse_paths.len(),"distinctRoleTopologiesRetained":role_paths.len(),"structuralDiversitySelection":true,"completeNativeStructuresScored":completed,"exactPackedFeatureIndexLookups":feature_index.lookups,"exactPackedFeatureIndexReused":feature_index.reused,"hypotheses":hypotheses,"exactWholeSearch":false,"candidateActivated":false,"externalModel":false,"meaningEstablished":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false}),minimum))
+ Ok((json!({"schema":"asterion.control.joint-structure-hypotheses/1","modelRevision":model.revision,"originalSha256":hash(text.as_bytes()),"originalGreedyStructure":baseline,"tagLattice":lattice,"retainedTagAssignments":tagged.len(),"distinctCoarsePosAssignmentsRetained":coarse_paths.len(),"distinctRoleTopologiesRetained":role_paths.len(),"structuralDiversitySelection":true,"completeNativeStructuresScored":completed,"exactPackedFeatureIndexLookups":feature_index.lookups,"exactPackedFeatureIndexReused":feature_index.reused,"exactTransitionScoreLookups":feature_index.score_lookups,"exactTransitionScoresReused":feature_index.score_reused,"exactTransitionScoreMemoEstimatedBytes":feature_index.score_bytes,"hypotheses":hypotheses,"exactWholeSearch":false,"candidateActivated":false,"externalModel":false,"meaningEstablished":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false}),minimum))
 }
 fn cached_structure<F>(key:SyntaxKey,memory:u64,c:&AtomicBool,compute:F)->Result<(Value,u64)> where F:FnOnce()->Result<(Value,u64)>{
  if c.load(std::sync::atomic::Ordering::Acquire){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache.entries.clear();cache.bytes=0;});cancelled(c)?;}let budget=cache_budget(memory);
