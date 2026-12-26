@@ -5,6 +5,7 @@
 //! assessment, never fabricated from the repaired candidate.
 use super::{compiler_diagnostic_adapter as adapter,compiler_source_repair,digest,nonempty,transfer_learning::Budget};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::AtomicBool};
+#[path="compiler_failure_graph.rs"] mod failure_graph;
 const PLAN:&str="asterion.control.reviewed-project-verification-plan/1";
 fn select_artifact(a:&Value)->Result<Value,String>{
  if a["schema"]=="asterion.control.whole-project-original-goal/1"{let rows=a["nativeEngineeringRouteResults"].as_array().into_iter().flatten().filter_map(|r|r.get("result")).filter(|r|r["generatedFiles"].as_array().is_some_and(|x|!x.is_empty())||r["candidateSnapshot"]["files"].as_array().is_some_and(|x|!x.is_empty())||r["actualSourceTransaction"]["sourceEdits"].as_array().is_some_and(|x|!x.is_empty())).collect::<Vec<_>>();
@@ -79,9 +80,10 @@ fn advance(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
  let mut result=json!({"schema":"asterion.control.project-compiler-repair-continuation/1","originalObjective":body["originalObjective"],"actualSourceExecutionExperience":experience,"originalObligationContract":body["originalObligationContract"],"generation":generation,"actualRetainedWorkerReceiptHistory":history,"missingOriginalProbeCount":missing,"failedOriginalProbeCount":failed,"regressedPreviouslyMatchedProbeIds":regressions,"actualCandidateDerivedAssessmentObservation":r["candidateDerivedAssessmentObservation"],"candidateDerivedAssessmentUsedToQualifyIndependentOriginalOutcome":false,"actualHostExecutionAuthenticatedByNative":false,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});
  if !regressions.is_empty(){result["state"]=json!("native-project-candidate-regresses-original-assessed-behavior");return Ok(result);}
  if r["exitCode"]==0{
- if missing==0&&failed==0&&r["independentAcceptanceExitCode"]==0{result["state"]=json!("reported-actual-candidate-compilation-and-original-behavior-qualified");result["compiledCandidateSourceManifest"]=body["candidateSourceManifest"].clone();}else{result["state"]=json!("reported-build-complete-original-behavior-unresolved");result["freshIndependentAssessmentRequiredBeforeBehavioralRepair"]=json!(true);}
+ if missing==0&&failed==0&&r["independentAcceptanceExitCode"]==0{result["state"]=json!("reported-actual-candidate-compilation-and-original-behavior-qualified");result["compiledCandidateSourceManifest"]=body["candidateSourceManifest"].clone();}else{result["state"]=json!("reported-build-complete-original-behavior-unresolved");let diagnosis=failure_graph::diagnose(&body,&checks,&Value::Null,&current,b,c,true)?;
+ if diagnosis["isolatedBehavioralSourceRepairAlternatives"].as_array().is_some_and(|x|!x.is_empty()){result["state"]=json!("native-worker-behavior-guided-source-repair-alternatives-proposed");result["freshIndependentAssessmentRequiredAfterBehavioralRepair"]=json!(true);}else{result["freshIndependentAssessmentRequiredBeforeBehavioralRepair"]=json!(true);}result["actualSourceFailureChainDiagnosis"]=diagnosis;result["receipt"]=b.receipt();}
  return Ok(result);}
- let normalized=adapter::normalize(&r,&current,b,c)?;let repaired=compiler_source_repair::propose(&normalized,&current,b,c)?;
+ let normalized=adapter::normalize(&r,&current,b,c)?;let diagnosis=failure_graph::diagnose(&body,&checks,&normalized,&current,b,c,false)?;result["actualSourceFailureChainDiagnosis"]=diagnosis;let repaired=compiler_source_repair::propose(&normalized,&current,b,c)?;
  result["actualCompilerDiagnostics"]=normalized;result["isolatedSourceRepair"]=repaired.clone();
  if repaired["candidateSourceManifest"]==body["candidateSourceManifest"]||repaired["actualSourceTransaction"].as_array().is_none_or(|x|x.is_empty()){result["state"]=json!("native-compiler-diagnostic-source-repair-unresolved");return Ok(result);}
  if history.iter().any(|v|v["sourceManifest"]==repaired["candidateSourceManifest"]){result["state"]=json!("native-compiler-repair-cycle-detected");return Ok(result);}

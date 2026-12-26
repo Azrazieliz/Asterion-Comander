@@ -1,0 +1,30 @@
+// Expressive composition is a source-grounded, conditional visual hypothesis.
+// Independent perceptual channels combine continuously; no scene-specific
+// template or claim to know the viewer's emotional response is introduced.
+const CVExpressiveComposition=(()=>{
+ const cl=(v,a,b)=>Math.max(a,Math.min(b,v)),hash=s=>{let h=2166136261;for(const c of String(s)){h=Math.imul(h^c.codePointAt(0),16777619)>>>0;}return h;};
+ const vocabulary=[
+  [/\b(?:calm|serene|tranquil|still|meditative|gentle)\b/gi,[-.65,-.35,-.4,-.28]],
+  [/\b(?:urgent|tense|energetic|kinetic|restless|dramatic)\b/gi,[.7,.45,.45,.28]],
+  [/\b(?:melancholy|somber|solemn|grief|desolate)\b/gi,[-.2,-.55,-.25,-.2]],
+  [/\b(?:joyful|playful|exuberant|celebratory|vibrant)\b/gi,[.45,.65,.25,.35]],
+  [/\b(?:delicate|fragile|ethereal|airy|weightless)\b/gi,[-.35,-.3,-.4,-.5]],
+  [/\b(?:resilient|resilience|enduring|grounded|stable|strength)\b/gi,[-.15,.1,.4,.18]],
+  [/\b(?:mysterious|enigmatic|uncertain|ambiguous)\b/gi,[.15,-.25,.25,-.1]],
+  [/\b(?:intimate|tender|comforting|welcoming|hopeful)\b/gi,[-.3,.25,-.28,.05]],
+  [/\b(?:isolated|lonely|solitary|emptiness|vastness)\b/gi,[-.1,-.2,-.25,-.65]],
+  [/\b(?:chaotic|turbulent|conflict|opposition|disruptive)\b/gi,[.8,.2,.6,.35]]
+ ];
+ function compile(model){const text=model.brief===model.source?(model.source||''):(model.brief||'')+'\n'+(model.source||''),cues=[],metaphors=[];let vector=[0,0,0,0];
+  for(const [re,weights]of vocabulary)for(const m of text.matchAll(re)){const prior=text.slice(Math.max(0,m.index-24),m.index),neg=/\b(?:not|avoid|never|without)\s+(?:too\s+|very\s+)?$/i.test(prior),intensity=/\b(?:very|deeply|extremely|highly)\s+$/i.test(prior)?1.35:/\b(?:slightly|subtly|somewhat)\s+$/i.test(prior)?.5:1;const effect=weights.map(v=>v*intensity*(neg?-.5:1));vector=vector.map((v,i)=>v+effect[i]);cues.push({text:m[0],sourceSpan:[m.index,m.index+m[0].length],negated:neg,conditionalVisualChannelContribution:effect});}
+  // Bind an authored metaphor by a uniquely resolved source subject. The
+  // target describes intended association, not another literal scene actor.
+  for(const clause of text.split(/[.!?;\n]/)){const m=clause.match(/^\s*(.+?)\s+(?:symboli[sz]es|represents|evokes|serves as a metaphor for)\s+(.+?)\s*$/i);if(!m)continue;const subject=m[1].replace(/^(?:the|a|an)\s+/i,'').trim().toLowerCase(),nodes=model.nodes.filter(n=>n.normalized===subject||n.aliases?.includes(subject));if(nodes.length===1)metaphors.push({actorId:nodes[0].id,originalSubject:m[1],authoredAssociation:m[2],conditionalAssociationNotPhysicalIdentity:true});}
+  for(const association of model.authoredMetaphorClauses||[])if(association.actorId&&!metaphors.some(v=>v.actorId===association.actorId&&v.authoredAssociation===association.association))metaphors.push({actorId:association.actorId,originalSubject:association.subject,authoredAssociation:association.association,source:association.source,conditionalAssociationNotPhysicalIdentity:true});
+  const [energy,chroma,contrast,density]=vector.map(v=>Math.tanh(v*.75)),hasIntent=cues.length>0||metaphors.length>0,assignments={},degree=n=>model.relations.filter(r=>r.a===n.id||r.b===n.id).length;
+  const rank=[...model.nodes].sort((a,b)=>degree(b)-degree(a)||String(a.id).localeCompare(String(b.id))),base=model.p?.tone==='warm'?32:205,focus=rank[0]?.id;
+  for(const [i,n]of rank.entries()){const meaning=n.meaning||{},lock=!!(meaning.explicitColor||n.referenceAnchors?.length||n.referenceAmbiguity?.length||model.p?.toneConstrained||n.modifiers?.some(v=>['matte','glass','metallic','transparent','translucent','dark','bright','light','luminous','glowing'].includes(v))),geometryLocked=!!(meaning.geometry&&meaning.geometry!=='invented-contour'||n.referenceAnchors?.length||meaning.explicitSymmetry),neighbours=model.relations.filter(r=>r.a===n.id||r.b===n.id),support=neighbours.some(r=>['support','contain','inside','collect'].includes(r.kind)),opposition=neighbours.some(r=>['separated','split','overlap','behind','front'].includes(r.kind)),sign=i%2?1:-1,offset=sign*(12+i*7)*(1+.65*chroma)+(opposition?sign*22*Math.max(0,contrast):0);assignments[n.id]={colorLocked:lock,geometryLocked,conditionalHue:((base+offset)%360+360)%360,conditionalSaturation:cl(55+chroma*29+(n.id===focus?8:0),22,90),conditionalLightnessShift:cl((n.id===focus?4:0)+contrast*7*(i%2?-1:1),-13,13),conditionalContourAmplitude:cl(.07+energy*.047+(support?.015:0),.02,.16),conditionalGradientAngle:cl(45+energy*40+sign*contrast*20,0,90),conditionalGraphRole:{degree:degree(n),support,opposition},authoredAssociation:metaphors.find(m=>m.actorId===n.id)||null};}
+  return{schema:'asterion.control.expressive-composition-hypothesis/1',originalObjectiveText:text,sourceCues:cues,authoredMetaphors:metaphors,conditionalVisualChannels:{energy,chroma,contrast,density},conceptStyleHypotheses:assignments,hasExplicitExpressiveIntent:hasIntent,conditionalFocalActor:focus,conditionalTargetForegroundFraction:cl(.4+density*.22,.16,.7),conditionalTargetSaturation:cl(.45+chroma*.24,.12,.8),actualEmotionalResponseEstablished:false,professionalQualityEstablished:false};}
+ function evaluate(plan,metrics){if(!plan?.hasExplicitExpressiveIntent||!metrics)return{available:false,loss:0};const center=metrics.weightedSaliencyCenter||[.5,.5],actualDensity=metrics.foregroundFraction,actualSaturation=metrics.meanForegroundSaturation,energy=plan.conditionalVisualChannels.energy,targetEdgeEnergy=cl(.14+energy*.075,.04,.3),actualEdgeEnergy=metrics.meanForegroundNeighborDifference,items=[{channel:'foreground-density',target:plan.conditionalTargetForegroundFraction,observed:actualDensity},{channel:'visible-chroma',target:plan.conditionalTargetSaturation,observed:actualSaturation},{channel:'contrast-transition-energy',target:targetEdgeEnergy,observed:actualEdgeEnergy}].filter(v=>Number.isFinite(v.observed));for(const v of items)v.deficit=Math.abs(v.target-v.observed);return{available:items.length>0,sourceChannelObservations:items,actualWeightedCenter:center,loss:items.reduce((sum,v)=>sum+v.deficit,0)/Math.max(1,items.length),actualMoodRecognitionEstablished:false};}
+ return{compile,evaluate};
+})();

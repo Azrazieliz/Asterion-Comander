@@ -10,7 +10,7 @@ fn suspended(state:&Value,blocker:Value)->Result<Value,String>{Ok(json!({"schema
  "progress":{"stage":state["phase"],"editCandidate":state["at"],"assessmentCase":state["case"],"assessmentEntry":state["entry"]},"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 fn finish(state:&Value,status:&str,detail:Value)->Result<Value,String>{let mut result=json!({"schema":"asterion.control.objective-source-repair/1","state":status,"complete":true,"objectiveComplete":false,"detail":detail,"originalObjectiveEvidence":state["report"],"candidate":state["proposal"],"selectedEdit":state["selectedEdit"],"selectedEdits":state["selectedEdits"],"searchDepth":state["depth"],"candidateRejections":state["candidateRejections"],"targetRankingHypotheses":state["targetRanks"],"originalSnapshotModified":false,"independentSourceEvaluationEstablished":false,"independentlyAuthoredCases":false,"generalEngineeringQualified":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});if state["authoredMode"]==true{result["repairFromOriginalAuthoredEvidence"]=json!(true);result["originalAuthoredRepairEvidence"]=super::repository_authored_repair::summary(&state["report"]["sourceEntries"],&state["assessment"]);}Ok(result)}
 fn escape(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
-fn variants(program:&Value,binding:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
+pub(super) fn variants(program:&Value,binding:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
  let (nodes,_)=analysis::inspect_nodes(program,None)?;
  let prefix=if program["body"]["op"]=="call"&&program["functions"].get(program["body"]["name"].as_str().unwrap_or("")).is_some(){format!("/functions/{}/body",escape(program["body"]["name"].as_str().unwrap()))}else{"/body".into()};
  let mut variants=vec![];
@@ -109,7 +109,7 @@ fn apply(program:&mut Value,mutation:&Value)->Result<(),String>{
  else{if node[field]!=mutation["before"]{return Err("E_REVISION: original edit operand changed".into());}node[field]=mutation["after"].clone();}
  Ok(())
 }
-fn materialize(original:&Value,edits:&Value)->Result<Value,String>{
+pub(super) fn materialize(original:&Value,edits:&Value)->Result<Value,String>{
  let mut program=original.clone();
  for mutation in edits.as_array().ok_or("E_CHECKPOINT: edit sequence")?{apply(&mut program,mutation)?;}
  analysis::pure_closed(&program)?;Ok(program)

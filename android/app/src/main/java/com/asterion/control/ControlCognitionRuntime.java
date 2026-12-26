@@ -101,6 +101,7 @@ public final class ControlCognitionRuntime {
         String operation=operation(request);
         // Pre-upgrade queued records must not open a capture or persist its response.
         requireDurableOperation(operation);
+        if(operation.startsWith(ControlSequenceWork.PREFIX)&&!operation.endsWith(".capacity")&&!operation.endsWith(".inspect"))throw new SecurityException("sequence_candidates_require_owner_selected_local_work");
         if(request.has("reviewedSources")||request.has("reviewedSourcePins"))
             throw new SecurityException("reviewed_source_evidence_requires_owner_selection");
         String invocation="work:"+execution.taskId()+":"+execution.attempt();
@@ -166,7 +167,8 @@ public final class ControlCognitionRuntime {
             }
             if(ControlReviewedWorkflowLearning.retained(request))ControlReviewedWorkflowLearning.validateCurrent(tasks,cognition,request);
             execution.checkpoint(execution.checkpoint().put("operation",operation).put("last_started_at_ms",System.currentTimeMillis()));
-            JSONObject result=operation.equals("competence.construct")?constructCompetence(request,execution):
+            JSONObject result=ControlSequenceWork.operation(operation)?ControlSequenceWork.run(app,cognition,request,execution,this::cognitiveQuantum):
+                operation.equals("competence.construct")?constructCompetence(request,execution):
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum,null)):
                 operation.equals(ControlHybridWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlHybridWork.quantum(app,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlPublicResearchWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlPublicResearchWork.quantum(app,quantum,this::cognitiveQuantum)):
@@ -382,6 +384,10 @@ public final class ControlCognitionRuntime {
                 if(value<=0||value!=physicalInteger(copy.opt(field)))throw new IllegalArgumentException("positive_exact_physical_grant_required:"+field);}}
     }
     public String submit(JSONObject specification)throws Exception{return submit(specification,false);}
+    String submitSequenceWork(String project,String language,java.util.List<String> fit,java.util.List<String> selection,java.util.List<String> heldout,JSONObject configuration)throws Exception{
+        JSONObject request=ControlSequenceWork.request(app,cognition,project,language,fit,selection,heldout,configuration);
+        return submit(new JSONObject().put("objective","Train and independently assess an owner-selected native communication candidate").put("request",request),true);
+    }
     String submitRetainedCorpus(String project,String language,java.util.List<String> fit,java.util.List<String> selection)throws Exception{
         JSONObject request=ControlCorpusAcquisition.request(cognition,project,language,fit,selection);
         return submit(new JSONObject().put("objective","Learn from owner-admitted original language corpora").put("request",request),true);
@@ -1514,6 +1520,8 @@ public final class ControlCognitionRuntime {
         JSONObject spec=new JSONObject(specification.toString()),request=spec.getJSONObject("request");normalizeConversation(request);
         validateCognitiveGrants(specification.getJSONObject("request"),request,corpusAuthority);
         String operation=operation(request);requireDurableOperation(operation);
+        if(ControlSequenceWork.operation(operation)){if(!corpusAuthority)throw new SecurityException("owner_selected_sequence_work_required");ControlSequenceWork.hydrate(app,cognition,request);}
+        else if(operation.startsWith(ControlSequenceWork.PREFIX)&&!operation.endsWith(".capacity")&&!operation.endsWith(".inspect"))throw new SecurityException("sequence_candidates_require_owner_selected_local_work");
         if(ControlHybridWork.OPERATION.equals(operation)!=hybridAuthority)throw new SecurityException("hybrid_work_requires_exact_owner_admission");
         if(ControlPublicResearchWork.OPERATION.equals(operation)!=publicResearchAuthority||(!publicResearchAuthority&&request.has("hostPublicResearchAuthority"))||(publicResearchAuthority&&!ControlPublicResearchWork.AUTHORITY.equals(request.opt("hostPublicResearchAuthority"))))throw new SecurityException("public_research_requires_exact_owner_admission");
         boolean experiment=reviewedToolAuthority==ReviewedToolAuthority.MODEL_EXPERIMENT;if(ControlProjectIntervention.OP.equals(operation)!=experiment||(!experiment&&request.has("hostProjectInterventionAuthority"))||(experiment&&!ControlProjectIntervention.AUTH.equals(request.opt("hostProjectInterventionAuthority"))))throw new SecurityException("separate_project_experiment_review_required");
@@ -1790,6 +1798,8 @@ public final class ControlCognitionRuntime {
     }
     private long resourceReservation(JSONObject request){
         String operation=operation(request);long bytes=request.toString().getBytes(StandardCharsets.UTF_8).length;
+        if(ControlSequenceWork.operation(operation)){JSONObject scope=request.optJSONObject("sequenceScope"),cfg=scope==null?null:scope.optJSONObject("configuration");if(cfg==null)return -1;long d=cfg.optLong("width"),depth=cfg.optLong("depth"),vocab=cfg.optLong("vocabulary");if(d<8||d>2048||depth<1||depth>24||vocab<258||vocab>65536)return -1;long parameters=vocab*d+depth*(2*d*d+d)+vocab+(cfg.optLong("attention_heads")>0?4*d*d:0);return Math.max(128L<<20,parameters*64+scope.optLong("sourceBytes")*64);}
+
         if(ControlNativeCognition.OPERATION.equals(operation)){
             try{
                 JSONObject records=cognition.evidenceMetadata().getJSONObject("records");
@@ -1901,6 +1911,7 @@ public final class ControlCognitionRuntime {
         if(ControlDocumentObjectiveWork.OPERATION.equals(operation)||request.has("hostDocumentObjectiveAuthority"))throw new SecurityException("document_objective_requires_durable_owner_admission");
         if(ControlSourceCompetence.operation(operation))throw new SecurityException("source_competence_requires_owner_admitted_durable_work");
         if(ControlSourceSuccession.operation(operation))throw new SecurityException("source_succession_requires_owner_admitted_durable_work");
+        if(ControlSequenceWork.operation(operation)||operation.startsWith(ControlSequenceWork.PREFIX)&&!operation.endsWith(".capacity")&&!operation.endsWith(".inspect"))throw new SecurityException("sequence_candidates_require_owner_selected_local_work");
         if(ControlCorpusAcquisition.retained(request))throw new SecurityException("retained_corpus_requires_owner_admitted_work");
         if(ControlRepositoryAcquisition.retained(request))throw new SecurityException("retained_repository_requires_owner_admitted_work");
         if(ControlLanguageTrial.retained(request))throw new SecurityException("retained_language_trial_requires_owner_admitted_work");

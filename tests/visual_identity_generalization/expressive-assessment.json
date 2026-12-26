@@ -1,0 +1,132 @@
+{
+  "schema": "asterion.control.expressive-source-plan-unit-assessment/1",
+  "actualSourceCompilerExecuted": true,
+  "syntheticObservedMetricsOnly": true,
+  "actualEmotionRecognitionEstablished": false,
+  "cases": [
+    {
+      "noun": "reservoir",
+      "firstChannels": {
+        "energy": -0.7959638616217392,
+        "chroma": -0.22127846789844396,
+        "contrast": -0.46994519893303754,
+        "density": -0.39059333869513074
+      },
+      "secondChannels": {
+        "energy": 0.874053287886007,
+        "chroma": 0.7818063576087741,
+        "contrast": 0.8551470292769646,
+        "density": 0.7013741309383126
+      },
+      "metaphor": [
+        {
+          "actorId": "concept-1",
+          "originalSubject": "The red reservoir",
+          "authoredAssociation": "resilience",
+          "source": {
+            "text": "The red reservoir symbolizes resilience",
+            "start": 72,
+            "end": 111
+          },
+          "conditionalAssociationNotPhysicalIdentity": true
+        }
+      ],
+      "explicitColorProtected": true,
+      "baselineLoss": 0.40291155214339525,
+      "candidateLoss": 0.013232429873876803
+    },
+    {
+      "noun": "weather observatory",
+      "firstChannels": {
+        "energy": -0.7959638616217392,
+        "chroma": -0.22127846789844396,
+        "contrast": -0.46994519893303754,
+        "density": -0.39059333869513074
+      },
+      "secondChannels": {
+        "energy": 0.874053287886007,
+        "chroma": 0.7818063576087741,
+        "contrast": 0.8551470292769646,
+        "density": 0.7013741309383126
+      },
+      "metaphor": [
+        {
+          "actorId": "concept-1",
+          "originalSubject": "The red weather observatory",
+          "authoredAssociation": "resilience",
+          "source": {
+            "text": "The red weather observatory symbolizes resilience",
+            "start": 92,
+            "end": 141
+          },
+          "conditionalAssociationNotPhysicalIdentity": true
+        }
+      ],
+      "explicitColorProtected": true,
+      "baselineLoss": 0.40291155214339525,
+      "candidateLoss": 0.013232429873876803
+    },
+    {
+      "noun": "memory archive",
+      "firstChannels": {
+        "energy": -0.7959638616217392,
+        "chroma": -0.22127846789844396,
+        "contrast": -0.46994519893303754,
+        "density": -0.39059333869513074
+      },
+      "secondChannels": {
+        "energy": 0.874053287886007,
+        "chroma": 0.7818063576087741,
+        "contrast": 0.8551470292769646,
+        "density": 0.7013741309383126
+      },
+      "metaphor": [
+        {
+          "actorId": "concept-1",
+          "originalSubject": "The red memory archive",
+          "authoredAssociation": "resilience",
+          "source": {
+            "text": "The red memory archive symbolizes resilience",
+            "start": 82,
+            "end": 126
+          },
+          "conditionalAssociationNotPhysicalIdentity": true
+        }
+      ],
+      "explicitColorProtected": true,
+      "baselineLoss": 0.40291155214339525,
+      "candidateLoss": 0.013232429873876803
+    },
+    {
+      "noun": "signal relay",
+      "firstChannels": {
+        "energy": -0.7959638616217392,
+        "chroma": -0.22127846789844396,
+        "contrast": -0.46994519893303754,
+        "density": -0.39059333869513074
+      },
+      "secondChannels": {
+        "energy": 0.874053287886007,
+        "chroma": 0.7818063576087741,
+        "contrast": 0.8551470292769646,
+        "density": 0.7013741309383126
+      },
+      "metaphor": [
+        {
+          "actorId": "concept-1",
+          "originalSubject": "The red signal relay",
+          "authoredAssociation": "resilience",
+          "source": {
+            "text": "The red signal relay symbolizes resilience",
+            "start": 78,
+            "end": 120
+          },
+          "conditionalAssociationNotPhysicalIdentity": true
+        }
+      ],
+      "explicitColorProtected": true,
+      "baselineLoss": 0.40291155214339525,
+      "candidateLoss": 0.013232429873876803
+    }
+  ]
+}

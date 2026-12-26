@@ -1,0 +1,111 @@
+{
+  "sourceLocalCheckpoint": "6301a8e23d36616fc4b19f431ba3cb1569685e0c",
+  "sourceTree": "3c686d171a6bfd6ee7937d90dc5018afbda89660",
+  "publishedCheckpoint": "27a281444e369842af58dead7710ef55f3828510",
+  "actualHostLinkPassed": true,
+  "compiledHostManifestChangeOnly": "crate-type=[\"rlib\"] (host-only; no native source corrections)",
+  "actualHostBinarySha256": "6b26bd8aef1720afe1860be85f0c8fc0745bfb967c06da8ffd554effb5e9a31d",
+  "actualCompilerLogSha256": "70ef24903d5c062e5169b6ecc4094d20fb12a18e8cb233d1ab05db2221a5b791",
+  "rawNativeCapacityObservationSha256": "50611215abe87ee88d08efbd97ea047ddaad29a380ff011b60328a2059afabae",
+  "actualNativeCapacityCalls": [
+    {
+      "request": {
+        "operation": "cognition.language.causal_sequence.capacity"
+      },
+      "actualResult": {
+        "ok": true,
+        "result": {
+          "activeTrainableSequenceGeneratorParameters": 0,
+          "coefficientInventoryBasis": "audited shipped decoded asset scalar lengths; resident counts read from actual loaded model arrays",
+          "components": [
+            {
+              "component": "en-structure-distributional",
+              "residentCoefficientSlots": 0,
+              "shippedCoefficientSlots": 11314576
+            },
+            {
+              "component": "en-contextual-semantics",
+              "residentCoefficientSlots": 0,
+              "shippedCoefficientSlots": 1413450
+            },
+            {
+              "component": "en-discourse-boundary",
+              "residentCoefficientSlots": 0,
+              "shippedCoefficientSlots": 21838
+            },
+            {
+              "component": "de-structure-distributional",
+              "residentCoefficientSlots": 0,
+              "shippedCoefficientSlots": 5923087
+            },
+            {
+              "component": "fr-structure-distributional",
+              "residentCoefficientSlots": 0,
+              "shippedCoefficientSlots": 7861489
+            },
+            {
+              "component": "ja-structure-distributional",
+              "residentCoefficientSlots": 0,
+              "shippedCoefficientSlots": 6906898
+            },
+            {
+              "component": "source-language-id",
+              "residentCoefficientSlots": 0,
+              "shippedCoefficientSlots": 160000
+            }
+          ],
+          "externalModel": false,
+          "normalDialogueGenerationEngine": "source-bound compositional symbolic realization with separately learned structural and semantic components",
+          "researchPairClassifierArchitecturesParameterTotal": 1874123,
+          "researchPairClassifiersActive": false,
+          "residentCoefficientSlots": 0,
+          "sequenceCandidateActivation": "untrained/unqualified; explicit candidate operation only",
+          "shippedCoefficientSlots": 33601338
+        }
+      }
+    },
+    {
+      "request": {
+        "operation": "cognition.language.causal_sequence.inspect",
+        "config": {
+          "width": 2048,
+          "depth": 24,
+          "context": 4096,
+          "vocabulary": 65536,
+          "attention_heads": 32
+        }
+      },
+      "actualResult": {
+        "ok": true,
+        "result": {
+          "architecture": "causal stacked recurrent sequence with optional trainable multi-head attention; tied learned multilingual byte-piece embeddings and full-vocabulary softmax",
+          "attentionHeads": 32,
+          "candidateActivated": false,
+          "configuredContext": 4096,
+          "ordinaryDialoguePathPreserved": true,
+          "parameterCountAtVocabularyLimit": 352436224,
+          "trainingBytesLowerBound": 4229234688,
+          "weightsBytesF32": 1409744896
+        }
+      }
+    },
+    {
+      "request": {
+        "operation": "cognition.language.causal_sequence.generate",
+        "prompt": "Hello",
+        "grant": {
+          "memoryBytes": 67108864,
+          "work": 100000
+        }
+      },
+      "actualResult": {
+        "error": "E_INPUT: trained candidate checkpoint required",
+        "ok": false
+      }
+    }
+  ],
+  "actualTrainingPerformed": false,
+  "candidateActivated": false,
+  "actualGeneralConversationQualificationEstablished": false,
+  "actualAndroidBuildEstablished": false
+}
