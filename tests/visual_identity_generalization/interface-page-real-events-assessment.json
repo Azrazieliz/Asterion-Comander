@@ -1,0 +1,675 @@
+{
+  "schema": "asterion.control.actual-integrated-ui-event-assessment/1",
+  "originalObjective": "Design a clear, spacious local laboratory instrument calibration workspace. Prioritize Labs.",
+  "originalSource": "Labs have name required, location required. Instruments have name required, serial unique, status (Ready, Due, Out of service), notes. Calibrations have name required, date required, result (Pass, Fail), reading numeric, notes. Each Instrument belongs to Lab. Each Calibration belongs to Instrument. Create Labs. Browse Labs. Create Instruments. Browse Instruments. Update Instruments. Filter Instruments by status. Search Instruments. Create Calibrations. Browse Calibrations. Update Calibrations. Summarize Calibrations by result. Do not remove Instruments. Do not remove Calibrations.",
+  "actualPageEventHandlersExecuted": true,
+  "actualSourceCompilerAndRuntimeExecuted": true,
+  "actualRenderedDomMarkupCaptured": true,
+  "browserCssLayoutAndPixelRenderEstablished": false,
+  "geometryObservationCallbacksIntentionallyNotExecuted": 14,
+  "sourceRecordsInsertedByFixtureUserEventsOnly": true,
+  "snapshots": [
+    {
+      "name": "initial",
+      "heading": "Labs",
+      "nav": [
+        {
+          "id": "view-lab",
+          "label": "Labs",
+          "active": true
+        },
+        {
+          "id": "view-instrument",
+          "label": "Instruments",
+          "active": false
+        },
+        {
+          "id": "view-calibration",
+          "label": "Calibrations",
+          "active": false
+        },
+        {
+          "id": "overview-calibration",
+          "label": "Calibration overview",
+          "active": false
+        },
+        {
+          "id": "capture-instrument",
+          "label": "New instrument",
+          "active": false
+        },
+        {
+          "id": "capture-calibration",
+          "label": "New calibration",
+          "active": false
+        },
+        {
+          "id": "relation-instrument-lab-reference",
+          "label": "Instruments by lab",
+          "active": false
+        },
+        {
+          "id": "relation-calibration-instrument-reference",
+          "label": "Calibrations by instrument",
+          "active": false
+        }
+      ],
+      "actualMainMarkupText": "Labs0 local labsNew lab  No labs yetThe local workspace starts empty. No example records were invented.New lab",
+      "actualEvidenceSummary": "31 source-linked / inferred requirements · 8 derived views · 0 unresolved requirements."
+    },
+    {
+      "name": "lab-created",
+      "heading": "Labs",
+      "nav": [
+        {
+          "id": "view-lab",
+          "label": "Labs",
+          "active": true
+        },
+        {
+          "id": "view-instrument",
+          "label": "Instruments",
+          "active": false
+        },
+        {
+          "id": "view-calibration",
+          "label": "Calibrations",
+          "active": false
+        },
+        {
+          "id": "overview-calibration",
+          "label": "Calibration overview",
+          "active": false
+        },
+        {
+          "id": "capture-instrument",
+          "label": "New instrument",
+          "active": false
+        },
+        {
+          "id": "capture-calibration",
+          "label": "New calibration",
+          "active": false
+        },
+        {
+          "id": "relation-instrument-lab-reference",
+          "label": "Instruments by lab",
+          "active": false
+        },
+        {
+          "id": "relation-calibration-instrument-reference",
+          "label": "Calibrations by instrument",
+          "active": false
+        }
+      ],
+      "actualMainMarkupText": "Labs1 local labNew lab Local item created. North teaching laboratoryLocation: Building B · floor 2North teaching laboratoryNameNorth teaching laboratoryLocationBuilding B · floor 2",
+      "actualEvidenceSummary": "31 source-linked / inferred requirements · 8 derived views · 0 unresolved requirements."
+    },
+    {
+      "name": "instrument-created",
+      "heading": "New instrument",
+      "nav": [
+        {
+          "id": "view-lab",
+          "label": "Labs",
+          "active": false
+        },
+        {
+          "id": "view-instrument",
+          "label": "Instruments",
+          "active": false
+        },
+        {
+          "id": "view-calibration",
+          "label": "Calibrations",
+          "active": false
+        },
+        {
+          "id": "overview-calibration",
+          "label": "Calibration overview",
+          "active": false
+        },
+        {
+          "id": "capture-instrument",
+          "label": "New instrument",
+          "active": true
+        },
+        {
+          "id": "capture-calibration",
+          "label": "New calibration",
+          "active": false
+        },
+        {
+          "id": "relation-instrument-lab-reference",
+          "label": "Instruments by lab",
+          "active": false
+        },
+        {
+          "id": "relation-calibration-instrument-reference",
+          "label": "Calibrations by instrument",
+          "active": false
+        }
+      ],
+      "actualMainMarkupText": "New instrument1 local instrument Local item created. New instrumentEssential informationName *Lab *Select labNorth teaching laboratoryAdditional detailsStatusSelect statusReadyDueOut of serviceSerialNotesCreate instrumentCancel",
+      "actualEvidenceSummary": "31 source-linked / inferred requirements · 8 derived views · 0 unresolved requirements."
+    },
+    {
+      "name": "missing-reference-rejected",
+      "heading": "New calibration",
+      "nav": [
+        {
+          "id": "view-lab",
+          "label": "Labs",
+          "active": false
+        },
+        {
+          "id": "view-instrument",
+          "label": "Instruments",
+          "active": false
+        },
+        {
+          "id": "view-calibration",
+          "label": "Calibrations",
+          "active": false
+        },
+        {
+          "id": "overview-calibration",
+          "label": "Calibration overview",
+          "active": false
+        },
+        {
+          "id": "capture-instrument",
+          "label": "New instrument",
+          "active": false
+        },
+        {
+          "id": "capture-calibration",
+          "label": "New calibration",
+          "active": true
+        },
+        {
+          "id": "relation-instrument-lab-reference",
+          "label": "Instruments by lab",
+          "active": false
+        },
+        {
+          "id": "relation-calibration-instrument-reference",
+          "label": "Calibrations by instrument",
+          "active": false
+        }
+      ],
+      "actualMainMarkupText": "New calibration0 local calibrations  New calibrationEssential informationName *Instrument *Select instrumentPrecision reference thermometerInstrument is required.Date *Additional detailsResultSelect resultPassFailReadingNotesCorrect the indicated local fields.Create calibrationCancel",
+      "actualEvidenceSummary": "31 source-linked / inferred requirements · 8 derived views · 0 unresolved requirements."
+    },
+    {
+      "name": "calibration-created",
+      "heading": "New calibration",
+      "nav": [
+        {
+          "id": "view-lab",
+          "label": "Labs",
+          "active": false
+        },
+        {
+          "id": "view-instrument",
+          "label": "Instruments",
+          "active": false
+        },
+        {
+          "id": "view-calibration",
+          "label": "Calibrations",
+          "active": false
+        },
+        {
+          "id": "overview-calibration",
+          "label": "Calibration overview",
+          "active": false
+        },
+        {
+          "id": "capture-instrument",
+          "label": "New instrument",
+          "active": false
+        },
+        {
+          "id": "capture-calibration",
+          "label": "New calibration",
+          "active": true
+        },
+        {
+          "id": "relation-instrument-lab-reference",
+          "label": "Instruments by lab",
+          "active": false
+        },
+        {
+          "id": "relation-calibration-instrument-reference",
+          "label": "Calibrations by instrument",
+          "active": false
+        }
+      ],
+      "actualMainMarkupText": "New calibration1 local calibration Local item created. New calibrationEssential informationName *Instrument *Select instrumentPrecision reference thermometerDate *Additional detailsResultSelect resultPassFailReadingNotesCreate calibrationCancel",
+      "actualEvidenceSummary": "31 source-linked / inferred requirements · 8 derived views · 0 unresolved requirements."
+    },
+    {
+      "name": "related-calibrations",
+      "heading": "Calibrations by instrument",
+      "nav": [
+        {
+          "id": "view-lab",
+          "label": "Labs",
+          "active": false
+        },
+        {
+          "id": "view-instrument",
+          "label": "Instruments",
+          "active": false
+        },
+        {
+          "id": "view-calibration",
+          "label": "Calibrations",
+          "active": false
+        },
+        {
+          "id": "overview-calibration",
+          "label": "Calibration overview",
+          "active": false
+        },
+        {
+          "id": "capture-instrument",
+          "label": "New instrument",
+          "active": false
+        },
+        {
+          "id": "capture-calibration",
+          "label": "New calibration",
+          "active": false
+        },
+        {
+          "id": "relation-instrument-lab-reference",
+          "label": "Instruments by lab",
+          "active": false
+        },
+        {
+          "id": "relation-calibration-instrument-reference",
+          "label": "Calibrations by instrument",
+          "active": true
+        }
+      ],
+      "actualMainMarkupText": "Calibrations by instrument1 local calibration  Precision reference thermometer1 calibrationsDecember reference check",
+      "actualEvidenceSummary": "31 source-linked / inferred requirements · 8 derived views · 0 unresolved requirements."
+    },
+    {
+      "name": "record-drilldown",
+      "heading": "Calibrations",
+      "nav": [
+        {
+          "id": "view-lab",
+          "label": "Labs",
+          "active": false
+        },
+        {
+          "id": "view-instrument",
+          "label": "Instruments",
+          "active": false
+        },
+        {
+          "id": "view-calibration",
+          "label": "Calibrations",
+          "active": true
+        },
+        {
+          "id": "overview-calibration",
+          "label": "Calibration overview",
+          "active": false
+        },
+        {
+          "id": "capture-instrument",
+          "label": "New instrument",
+          "active": false
+        },
+        {
+          "id": "capture-calibration",
+          "label": "New calibration",
+          "active": false
+        },
+        {
+          "id": "relation-instrument-lab-reference",
+          "label": "Instruments by lab",
+          "active": false
+        },
+        {
+          "id": "relation-calibration-instrument-reference",
+          "label": "Calibrations by instrument",
+          "active": false
+        }
+      ],
+      "actualMainMarkupText": "Calibrations1 local calibrationNew calibration  December reference checkResult: FailInstrument: Precision reference thermometerDate: 2026-12-26December reference checkNameDecember reference checkDate2026-12-26ResultFailReading0.35Notes—InstrumentPrecision reference thermometerEdit calibration",
+      "actualEvidenceSummary": "31 source-linked / inferred requirements · 8 derived views · 0 unresolved requirements."
+    },
+    {
+      "name": "calibration-updated",
+      "heading": "Calibrations",
+      "nav": [
+        {
+          "id": "view-lab",
+          "label": "Labs",
+          "active": false
+        },
+        {
+          "id": "view-instrument",
+          "label": "Instruments",
+          "active": false
+        },
+        {
+          "id": "view-calibration",
+          "label": "Calibrations",
+          "active": true
+        },
+        {
+          "id": "overview-calibration",
+          "label": "Calibration overview",
+          "active": false
+        },
+        {
+          "id": "capture-instrument",
+          "label": "New instrument",
+          "active": false
+        },
+        {
+          "id": "capture-calibration",
+          "label": "New calibration",
+          "active": false
+        },
+        {
+          "id": "relation-instrument-lab-reference",
+          "label": "Instruments by lab",
+          "active": false
+        },
+        {
+          "id": "relation-calibration-instrument-reference",
+          "label": "Calibrations by instrument",
+          "active": false
+        }
+      ],
+      "actualMainMarkupText": "Calibrations1 local calibrationNew calibration Local changes saved. December reference checkResult: PassInstrument: Precision reference thermometerDate: 2026-12-26December reference checkNameDecember reference checkDate2026-12-26ResultPassReading0.04Notes—InstrumentPrecision reference thermometerEdit calibration",
+      "actualEvidenceSummary": "31 source-linked / inferred requirements · 8 derived views · 0 unresolved requirements."
+    },
+    {
+      "name": "computed-overview",
+      "heading": "Calibration overview",
+      "nav": [
+        {
+          "id": "view-lab",
+          "label": "Labs",
+          "active": false
+        },
+        {
+          "id": "view-instrument",
+          "label": "Instruments",
+          "active": false
+        },
+        {
+          "id": "view-calibration",
+          "label": "Calibrations",
+          "active": false
+        },
+        {
+          "id": "overview-calibration",
+          "label": "Calibration overview",
+          "active": true
+        },
+        {
+          "id": "capture-instrument",
+          "label": "New instrument",
+          "active": false
+        },
+        {
+          "id": "capture-calibration",
+          "label": "New calibration",
+          "active": false
+        },
+        {
+          "id": "relation-instrument-lab-reference",
+          "label": "Instruments by lab",
+          "active": false
+        },
+        {
+          "id": "relation-calibration-instrument-reference",
+          "label": "Calibrations by instrument",
+          "active": false
+        }
+      ],
+      "actualMainMarkupText": "Calibration overviewComputed from local entries, not example metrics.  Calibrations in this local workspace1Pass1",
+      "actualEvidenceSummary": "31 source-linked / inferred requirements · 8 derived views · 0 unresolved requirements."
+    },
+    {
+      "name": "undo-restores-fail",
+      "heading": "Calibration overview",
+      "nav": [
+        {
+          "id": "view-lab",
+          "label": "Labs",
+          "active": false
+        },
+        {
+          "id": "view-instrument",
+          "label": "Instruments",
+          "active": false
+        },
+        {
+          "id": "view-calibration",
+          "label": "Calibrations",
+          "active": false
+        },
+        {
+          "id": "overview-calibration",
+          "label": "Calibration overview",
+          "active": true
+        },
+        {
+          "id": "capture-instrument",
+          "label": "New instrument",
+          "active": false
+        },
+        {
+          "id": "capture-calibration",
+          "label": "New calibration",
+          "active": false
+        },
+        {
+          "id": "relation-instrument-lab-reference",
+          "label": "Instruments by lab",
+          "active": false
+        },
+        {
+          "id": "relation-calibration-instrument-reference",
+          "label": "Calibrations by instrument",
+          "active": false
+        }
+      ],
+      "actualMainMarkupText": "Calibration overviewComputed from local entries, not example metrics. Previous local change restored. Calibrations in this local workspace1Fail1",
+      "actualEvidenceSummary": "31 source-linked / inferred requirements · 8 derived views · 0 unresolved requirements."
+    }
+  ],
+  "actualActionReceipts": [
+    {
+      "action": "navigate",
+      "entity": null,
+      "accepted": true,
+      "receipt": {
+        "kind": "navigate",
+        "route": "view-lab"
+      },
+      "reason": null,
+      "revision": 0
+    },
+    {
+      "action": "create",
+      "entity": "lab",
+      "accepted": true,
+      "receipt": {
+        "kind": "create",
+        "entity": "lab",
+        "id": "lab-1",
+        "validatedFields": [
+          "name",
+          "location"
+        ],
+        "revision": 1,
+        "externalEffectsExecuted": false
+      },
+      "reason": null,
+      "revision": 1
+    },
+    {
+      "action": "navigate",
+      "entity": null,
+      "accepted": true,
+      "receipt": {
+        "kind": "navigate",
+        "route": "capture-instrument"
+      },
+      "reason": null,
+      "revision": 1
+    },
+    {
+      "action": "create",
+      "entity": "instrument",
+      "accepted": true,
+      "receipt": {
+        "kind": "create",
+        "entity": "instrument",
+        "id": "instrument-2",
+        "validatedFields": [
+          "name",
+          "serial",
+          "status",
+          "notes",
+          "lab-reference"
+        ],
+        "revision": 2,
+        "externalEffectsExecuted": false
+      },
+      "reason": null,
+      "revision": 2
+    },
+    {
+      "action": "navigate",
+      "entity": null,
+      "accepted": true,
+      "receipt": {
+        "kind": "navigate",
+        "route": "capture-calibration"
+      },
+      "reason": null,
+      "revision": 2
+    },
+    {
+      "action": "create",
+      "entity": "calibration",
+      "accepted": false,
+      "receipt": null,
+      "reason": "Correct the indicated local fields.",
+      "revision": 2
+    },
+    {
+      "action": "create",
+      "entity": "calibration",
+      "accepted": true,
+      "receipt": {
+        "kind": "create",
+        "entity": "calibration",
+        "id": "calibration-3",
+        "validatedFields": [
+          "name",
+          "date",
+          "result",
+          "reading",
+          "notes",
+          "instrument-reference"
+        ],
+        "revision": 3,
+        "externalEffectsExecuted": false
+      },
+      "reason": null,
+      "revision": 3
+    },
+    {
+      "action": "navigate",
+      "entity": null,
+      "accepted": true,
+      "receipt": {
+        "kind": "navigate",
+        "route": "relation-calibration-instrument-reference"
+      },
+      "reason": null,
+      "revision": 3
+    },
+    {
+      "action": "navigate",
+      "entity": null,
+      "accepted": true,
+      "receipt": {
+        "kind": "navigate",
+        "route": "view-calibration"
+      },
+      "reason": null,
+      "revision": 3
+    },
+    {
+      "action": "select",
+      "entity": "calibration",
+      "accepted": true,
+      "receipt": {
+        "kind": "select",
+        "id": "calibration-3"
+      },
+      "reason": null,
+      "revision": 3
+    },
+    {
+      "action": "update",
+      "entity": "calibration",
+      "accepted": true,
+      "receipt": {
+        "kind": "update",
+        "entity": "calibration",
+        "id": "calibration-3",
+        "validatedFields": [
+          "name",
+          "date",
+          "result",
+          "reading",
+          "notes",
+          "instrument-reference"
+        ],
+        "revision": 4,
+        "externalEffectsExecuted": false
+      },
+      "reason": null,
+      "revision": 4
+    },
+    {
+      "action": "navigate",
+      "entity": null,
+      "accepted": true,
+      "receipt": {
+        "kind": "navigate",
+        "route": "overview-calibration"
+      },
+      "reason": null,
+      "revision": 4
+    },
+    {
+      "action": "undo",
+      "entity": null,
+      "accepted": true,
+      "receipt": {
+        "kind": "undo",
+        "revision": 5,
+        "externalEffectsExecuted": false
+      },
+      "reason": null,
+      "revision": 5
+    }
+  ]
+}

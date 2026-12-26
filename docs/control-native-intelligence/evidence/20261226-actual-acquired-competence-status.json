@@ -1,6 +1,6 @@
 {
   "schema": "asterion.control.actual-acquired-intelligence-evidence/1",
-  "asOf": "2026-12-26 19:54 CET",
+  "asOf": "2026-12-26 20:05 CET",
   "actualAcquiredOrExecutedCapabilities": [
     {
       "capability": "Whole persistent library CLI within native relational lifecycle family",
@@ -36,6 +36,19 @@
       "actualEvidence": "567 fitting original lemmas; independent entire-lemma heldout 147/166 correct (88.55%). Target lemma excluded from both witnesses. Runtime correction integration awaiting actual end-to-end qualification.",
       "evidence": "20261226-actual-french-source-lemma-transfer-assessment.json",
       "ordinaryConversationRepairEstablished": false
+    },
+    {
+      "capability": "Complete source-derived printable community seed library guide",
+      "actualEvidence": "actual 8-page selectable-text A4 PDF, all 33 original source blocks retained, actual raster all 126 source-bearing text lines passed independent paint checks, visual contact sheet inspected; comparatively plain and not frontier-quality",
+      "actualPdfSha256": "417f2d15ddec708551ebedf72bb04dc88e2922a784115d8c1a641cae64413821",
+      "actualAndroidDeviceRenderingEstablished": false
+    },
+    {
+      "capability": "Source-generated unfamiliar laboratory calibration interactive workspace",
+      "actualEvidence": "actual integrated interface runtime in DOM adapter; eight derived views, 13 observed action receipts incl 12 accepted transitions and one missing required relation rejected; record creation/linking, drill-down, edit, calculated summary and undo exercised",
+      "actualStandaloneHtmlSha256": "3e0fcb23dbe232d6f40383879686b7d6d8acc54847b4db86399f4b0aa39f3288",
+      "actualBrowserRenderingEstablished": false,
+      "actualAndroidDeviceExecutionEstablished": false
     }
   ],
   "actualUnqualifiedCapabilities": [

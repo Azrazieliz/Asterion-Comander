@@ -1,0 +1,1109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-X6ShGiqt4J6cDjJ4ve3pvSARtD0BgzXQJ4iU2UsaN5c='; style-src 'unsafe-inline'; img-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Control · Visual document</title><style>
+*{box-sizing:border-box}body{margin:0;color:#282629;background:#f7f6f1;font:15px/1.45 system-ui,sans-serif}
+article{max-width:1120px;margin:0 auto;padding:clamp(0px,2.1vw,25px)}figure{margin:0}svg{display:block;max-width:100%;height:auto}figcaption{padding:15px 20px 19px;background:#fffdf8}figcaption strong{font:500 clamp(20px,4.2vw,34px)/1.1 Georgia,serif}figcaption p{margin:4px 0 0;color:#52484b}
+footer{display:flex;align-items:center;gap:12px;padding:12px 4px;color:#56504c}footer small{flex:1}
+button,summary{font:inherit;cursor:pointer;color:#292b2e}button{border:1px solid #93928d;border-radius:4px;background:transparent;padding:6px 12px}button:hover,button:focus-visible{background:#e5e3de}button:disabled{opacity:.5}
+details{padding:11px 14px;overflow:auto}summary{font-weight:550}table{border-collapse:collapse;font-variant-numeric:tabular-nums;margin:10px 0}th,td{text-align:left;padding:5px 12px 5px 0;vertical-align:top}th{border-bottom:1px solid #a9aaa5}tr[aria-current=true]{outline:2px solid #744753}
+noscript,aside{display:block;padding:18px}#stage{visibility:hidden;position:absolute;left:0;top:0;pointer-events:none}
+@media print{footer,details{display:none}article{padding:0}}
+</style></head>
+<body><article><figure id="art"></figure><aside id="state" role="status">Preparing the visual from its original source…</aside><footer><small id="note">Local visual document</small><button id="save" type="button" disabled>Save SVG</button></footer></article><noscript>Local scripting is required to compose and measure this visual. No network connection is used.</noscript>
+<script type="application/json" id="original">{"brief":"Design a clear, spacious local laboratory instrument calibration workspace. Prioritize Labs.","source":{"kind":"interaction-design","title":"LabCal | Instrument calibration workspace","prose":"Labs have name required, location required. Instruments have name required, serial unique, status (Ready, Due, Out of service), notes. Calibrations have name required, date required, result (Pass, Fail), reading numeric, notes. Each Instrument belongs to Lab. Each Calibration belongs to Instrument. Create Labs. Browse Labs. Create Instruments. Browse Instruments. Update Instruments. Filter Instruments by status. Search Instruments. Create Calibrations. Browse Calibrations. Update Calibrations. Summarize Calibrations by result. Do not remove Instruments. Do not remove Calibrations."}}</script><script>// Source-span-preserving objective constraint primitives. These functions do
+// not infer permission, external effects or real-world truth. They compile a
+// bounded natural-language quantity/scope expression into explicit constraints
+// that another solver can satisfy, reject, or leave unresolved.
+const CVObjective=(()=>{
+ const NUM={zero:0,no:0,none:0,one:1,a:1,an:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12};
+ const numeral='(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[0-9]+)';
+ const n=s=>Object.hasOwn(NUM,s.toLowerCase())?NUM[s.toLowerCase()]:Number(s);
+ function span(source,start,end){while(start<end&&/\s/.test(source[start]))start++;while(end>start&&/\s/.test(source[end-1]))end--;return{text:source.slice(start,end),start,end};}
+ function clauses(source){
+  let out=[],start=0,quote=false;
+  for(let i=0;i<source.length;i++){const ch=source[i];if(ch==='"'&&(i===0||source[i-1]!=='\\'))quote=!quote;
+   if(!quote&&(/[;\n]/.test(ch)||ch==='.'&&!(/\d/.test(source[i-1]||'')&&/\d/.test(source[i+1]||'')))){const v=span(source,start,i);if(v.text)out.push(v);start=i+1;}
+  }
+  if(quote)throw Error('An unclosed quotation makes the visual objective ambiguous.');
+  const v=span(source,start,source.length);if(v.text)out.push(v);return out;
+ }
+ function featureSegments(source,start,end){
+  let result=[],cursor=start,quote=false,connector='base';
+  // Protect "between N and M" and "one or two" before splitting conjunctions.
+  const text=source.slice(start,end),ranges=[...text.matchAll(new RegExp('\\bbetween\\s+'+numeral+'\\s+and\\s+'+numeral+'\\b|\\b'+numeral+'\\s+or\\s+'+numeral+'\\b','gi'))].map(m=>[start+m.index,start+m.index+m[0].length]);
+  const separators=/\b(?:with|without|but|and|or|except)\b|,/gi;separators.lastIndex=0;
+  let previous=start;
+  for(const m of text.matchAll(separators)){const at=start+m.index;
+   for(let i=previous;i<at;i++)if(source[i]==='"'&&source[i-1]!=='\\')quote=!quote;
+   previous=at+m[0].length;if(quote||ranges.some(([a,b])=>at>=a&&at<b))continue;
+   const v=span(source,cursor,at);if(v.text)result.push({...v,connector});
+   connector=m[0].toLowerCase();cursor=at+m[0].length;
+  }
+  const v=span(source,cursor,end);if(v.text)result.push({...v,connector});return result;
+ }
+ function quantity(text,{negatedScope=false,plural=false,max=12}={}){
+  const s=text.toLowerCase(),extract=(regex,convert,mode)=>{const m=s.match(regex);if(!m)return null;const [lo,hi]=convert(m);return{min:lo,max:hi,mode,explicit:true,source:m[0],localSpan:[m.index,m.index+m[0].length]};};
+  const b=(m)=>[n(m[1]),n(m[2])],fixed=m=>[n(m[1]),n(m[1])];
+  const r=extract(new RegExp('\\bbetween\\s+('+numeral+')\\s+and\\s+('+numeral+')\\b'),b,'interval')
+   ||extract(new RegExp('\\bfrom\\s+('+numeral+')\\s+to\\s+('+numeral+')\\b'),b,'interval')
+   ||extract(new RegExp('\\b('+numeral+')\\s+or\\s+('+numeral+')\\b'),m=>[Math.min(n(m[1]),n(m[2])),Math.max(n(m[1]),n(m[2]))],'alternatives')
+   ||extract(new RegExp('\\b(?:at least|no fewer than|not fewer than|minimum(?: of)?)\\s+('+numeral+')\\b'),m=>[n(m[1]),max],'lower-bound')
+   ||extract(new RegExp('\\b(?:at most|up to|no more than|not more than|maximum(?: of)?)\\s+('+numeral+')\\b'),m=>[0,n(m[1])],'upper-bound')
+   ||extract(new RegExp('\\b(?:exactly|precisely)\\s+('+numeral+')\\b'),fixed,'exact')
+   ||extract(/\b(?:no|none|zero|not any)\b/,()=>[0,0],'absence')
+   ||extract(new RegExp('\\b('+numeral+')\\b'),fixed,'exact')
+   ||extract(/\b(?:a|an)\b/,()=>[1,1],'exact');
+  if(/\b(?:about|approximately|roughly|several|many|few|not exactly|more than|fewer than)\b/.test(s)){
+   const supported=r&&['lower-bound','upper-bound'].includes(r.mode);
+   if(!supported)return{unresolved:'Unbounded or non-representable quantity expression',explicit:false};
+  }
+  if(negatedScope){
+   if(r&&r.min>0)return{unresolved:'A negative feature scope conflicts with a positive count',explicit:true};
+   return{min:0,max:0,mode:'scoped-absence',explicit:!!r,source:r?.source||null,localSpan:r?.localSpan||null};
+  }
+  if(r){
+   if(!Number.isInteger(r.min)||!Number.isInteger(r.max)||r.min<0||r.max<r.min||r.max>max)return{unresolved:'Quantity is contradictory or outside the bounded geometry domain',explicit:true};
+   if(r.mode==='alternatives'){const m=s.match(new RegExp('\\b('+numeral+')\\s+or\\s+('+numeral+')\\b'));r.allowed=[n(m[1]),n(m[2])];}
+   return r;
+  }
+  if(/\b(?:not|except|unless|neither|nor|either)\b/.test(s))return{unresolved:'Unresolved negation or alternative scope',explicit:false};
+  return{min:plural?2:1,max:plural?max:1,mode:'indefinite',explicit:false,source:null,localSpan:null};
+ }
+ // A lexical modifier's polarity belongs to its local clause, not the
+ // whole request. Quoted labels and quoted original content are not styling
+ // instructions. Conjunction carries exclusion only where there is no new
+ // affirmative connector; ambiguous alternatives are kept unresolved.
+ function qualifiers(text,definitions){
+  const found=[];let quote=false;
+  for(let i=0;i<text.length;i++)if(text[i]==='"'&&text[i-1]!=='\\')quote=!quote;
+  if(quote)throw Error('An unclosed quotation makes objective attributes ambiguous.');
+  const quoted=[...text.matchAll(/"[^"]*"/g)].map(m=>[m.index,m.index+m[0].length]);
+  for(const [domain,values]of Object.entries(definitions))for(const [value,pattern]of Object.entries(values)){
+   const re=new RegExp(pattern.source,pattern.flags.includes('g')?pattern.flags:pattern.flags+'g');
+   for(const m of text.matchAll(re)){
+    if(quoted.some(([a,b])=>m.index>=a&&m.index<b))continue;
+    const prefix=text.slice(Math.max(0,m.index-110),m.index),left=prefix.split(/[.;,!:]/).at(-1).split(/\b(?:but|rather|instead|with|use|make|and then)\b/i).at(-1);
+    const negative=/\b(?:not|no|without|avoid|exclude|neither|nor)\b(?!\s+only\b)[^.;,!:]{0,62}$/i.test(left);
+    found.push({domain,value,polarity:negative?'exclude':'require',source:{text:m[0],start:m.index,end:m.index+m[0].length}});
+   }
+  }
+  found.sort((a,b)=>a.source.start-b.source.start);
+  const conflict=[];
+  for(const [domain,values]of Object.entries(definitions)){
+   const rs=found.filter(v=>v.domain===domain),positive=[...new Set(rs.filter(v=>v.polarity==='require').map(v=>v.value))];
+   if(positive.length>1)conflict.push({domain,reason:'Incompatible positive attribute choices',sources:rs.filter(v=>v.polarity==='require').map(v=>v.source)});
+   for(const value of Object.keys(values))if(rs.some(v=>v.value===value&&v.polarity==='require')&&rs.some(v=>v.value===value&&v.polarity==='exclude'))conflict.push({domain,value,reason:'Both required and excluded',sources:rs.filter(v=>v.value===value).map(v=>v.source)});
+  }
+  const choose=(domain,fallback)=>{const rs=found.filter(v=>v.domain===domain),positive=rs.find(v=>v.polarity==='require');
+   if(positive)return positive.value;
+   const excluded=new Set(rs.filter(v=>v.polarity==='exclude').map(v=>v.value));
+   if(!excluded.has(fallback))return fallback;
+   return Object.keys(definitions[domain]||{}).find(v=>!excluded.has(v))||null;
+  };
+  return{requirements:found,conflicts:conflict,choose};
+ }
+ function matches(selector,item){return Object.entries(selector).every(([k,v])=>v===null||v===undefined||item[k]===v);}
+ function satisfies(q,count){return count>=q.min&&count<=q.max&&(!q.allowed||q.allowed.includes(count));}
+ // Finite count constraint synthesis. Each assignment is validated against
+ // *all* overlapping scoped requirements, not only the feature that caused
+ // generation. Addition cannot repair a previously exceeded upper bound.
+ function solve(requirements,variables,{limit=12,states=20000}={}){
+  const constraints=requirements.map(r=>({...r,indices:variables.map((v,i)=>matches(r.selector,v)?i:-1).filter(i=>i>=0)}));
+  for(const r of constraints)if(r.quantity.min>0&&!r.indices.length)return{state:'unrepresented',reason:'No available constructive operator represents a positive requirement.',conflictSources:[r.source]};
+  const counts=new Uint8Array(variables.length),seen=new Set();let visits=0,best=null,exhausted=false;
+  const totals=()=>constraints.map(r=>r.indices.reduce((s,i)=>s+counts[i],0));
+  function visit(cost){
+   if(cost>=(best?.cost??Infinity)||visits++>=states){if(visits>=states)exhausted=true;return;}
+   const hash=Array.from(counts).join(',');if(seen.has(hash))return;seen.add(hash);
+   const v=totals();if(constraints.some((r,i)=>v[i]>r.quantity.max))return;
+   const per=new Map();for(let i=0;i<counts.length;i++){const group=variables[i].operation;per.set(group,(per.get(group)||0)+counts[i]);}
+   if([...per.values()].some(n=>n>limit))return;
+   const unmet=constraints.map((r,i)=>({r,i})).filter(({r,i})=>!satisfies(r.quantity,v[i]));
+   if(!unmet.length){best={cost,counts:[...counts],v};return;}
+   // Choose the most constrained unsatisfied cardinality domain. Every
+   // branch must advance its count; alternatives never leak through a range.
+   unmet.sort((a,b)=>a.r.indices.length-b.r.indices.length||b.r.quantity.min-v[b.i]-(a.r.quantity.min-v[a.i]));
+   const q=unmet[0].r;
+   const choices=q.indices.filter(i=>counts[i]<(variables[i].max??limit)).sort((a,b)=>{
+    const score=i=>variables[i].cost+(counts[i]===0?.12:0)-.08*unmet.filter(({r})=>r.indices.includes(i)).length;
+    return score(a)-score(b);
+   });
+   for(const i of choices){counts[i]++;visit(cost+variables[i].cost+(counts[i]===1?.12:0));counts[i]--;}
+  }
+  visit(0);
+  if(!best)return{state:exhausted?'search-unresolved':'contradictory',reason:exhausted?'Bounded count search could not establish a solution.':'No assignment satisfies all scoped cardinality requirements.',conflictSources:requirements.map(r=>r.source),statesExamined:visits};
+  const groups=variables.map((v,i)=>({...v,n:best.counts[i]})).filter(v=>v.n);
+  return{state:'satisfied',groups,statesExamined:visits,optimalityEstablished:!exhausted,requirements:constraints.map((r,i)=>({source:r.source,selector:r.selector,quantity:r.quantity,intendedCount:best.v[i],satisfied:satisfies(r.quantity,best.v[i]),interpretationOrigin:r.origin}))};
+ }
+ return{span,clauses,featureSegments,quantity,qualifiers,matches,satisfies,solve};
+})();
+
+// Common source-anchored visual representation. The same grounded node/edge
+// graph and measured visual regions apply to DOM screens, multi-page SVG
+// documents, symbolic artworks and relational diagrams. Observations never
+// infer physical objects, world relations or subjective quality.
+const CVVisualRepresentation=(()=>{
+ const clean=s=>String(s??'').replace(/\s+/gu,'').trim(),finite=Number.isFinite,cl=(v,a,b)=>Math.max(a,Math.min(b,v)),area=b=>Math.max(0,b[2]-b[0])*Math.max(0,b[3]-b[1]),union=(a,b)=>a?[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]:b.slice(),intersection=(a,b)=>[Math.max(a[0],b[0]),Math.max(a[1],b[1]),Math.min(a[2],b[2]),Math.min(a[3],b[3])],center=b=>[(b[0]+b[2])/2,(b[1]+b[3])/2];
+ function validate(graph){if(!Array.isArray(graph.nodes)||graph.nodes.length>512||!Array.isArray(graph.constraints)||graph.constraints.length>1024)throw Error('Bounded original visual representation required.');const ids=new Set(graph.nodes.map(n=>n.id));if(ids.size!==graph.nodes.length||graph.nodes.some(n=>typeof n.id!=='string'||!n.id))throw Error('Visual source identity conflict.');if(graph.constraints.some(c=>!ids.has(c.a)||c.b!==undefined&&!ids.has(c.b)))throw Error('Constraint references an absent original visual identity.');return ids;}
+ // Adapters select actual source-tagged elements. This function observes the
+ // final DOM, after any common transform and layout revision, never predicts.
+ function observe(surfaces){const fragments=[],relations=[],actualSurfaces=[];for(const [ordinal,s]of surfaces.entries()){const root=s.root.getBoundingClientRect(),rootStyle=getComputedStyle(s.root),width=root.width,height=root.height;if(width<=0||height<=0)continue;actualSurfaces.push({id:s.id,ordinal,width,height,temporaryEvaluationVisibilityHidden:rootStyle.visibility==='hidden'});const bounds=n=>{const b=n.getBoundingClientRect();return[(b.left-root.left)/width,(b.top-root.top)/height,(b.right-root.left)/width,(b.bottom-root.top)/height];};for(const entry of s.nodes||[]){const e=entry.element;if(!e||!e.isConnected)continue;const box=bounds(e),style=getComputedStyle(e),visible=area(box)>0&&(style.visibility!=='hidden'||rootStyle.visibility==='hidden')&&style.display!=='none'&&Number(style.opacity)>0;fragments.push({sourceId:entry.id,surfaceId:s.id,surfaceOrdinal:ordinal,bounds:box,visible,actualText:entry.measureText?e.textContent:null,actualFontSize:parseFloat(style.fontSize)||null,sourceFragmentOrder:entry.order??null,role:entry.role||null,actualClipFraction:area(box)?1-area(intersection(box,[0,0,1,1]))/area(box):1});}for(const entry of s.relations||[]){const e=entry.element;if(!e||!e.isConnected)continue;const box=bounds(e);relations.push({id:entry.id,from:entry.from,to:entry.to,kind:entry.kind,negative:entry.negative??null,surfaceId:s.id,actualBounds:box,visible:Math.max(box[2]-box[0],box[3]-box[1])>0&&box[2]>=0&&box[3]>=0&&box[0]<=1&&box[1]<=1});}}
+  return{actualSurfaces,fragments,relations,actualDomGeometryObserved:true};}
+ function assess(graph,observed){const ids=validate(graph),byId=new Map(),unbound=[],issues=[],receipts=[],actualIds=new Set();for(const f of observed.fragments||[]){if(!ids.has(f.sourceId)){unbound.push(f.sourceId);continue;}if(!Array.isArray(f.bounds)||f.bounds.length!==4||!f.bounds.every(finite)||!f.visible||area(intersection(f.bounds,[0,0,1,1]))<=0)continue;actualIds.add(f.sourceId);if(!byId.has(f.sourceId))byId.set(f.sourceId,[]);byId.get(f.sourceId).push(f);}
+  const nodeMeasurements=graph.nodes.map(n=>{const fs=(byId.get(n.id)||[]),per=new Map();for(const f of fs){const p=per.get(f.surfaceId)||{surfaceId:f.surfaceId,ordinal:f.surfaceOrdinal,bounds:null,fragmentCount:0,actualVisibleArea:0,largestTextFont:0};p.bounds=union(p.bounds,f.bounds);p.fragmentCount++;p.actualVisibleArea+=area(intersection(f.bounds,[0,0,1,1]));p.largestTextFont=Math.max(p.largestTextFont,f.actualFontSize||0);per.set(f.surfaceId,p);}const ordered=fs.slice().sort((a,b)=>(a.sourceFragmentOrder??a.surfaceOrdinal*100000+a.bounds[1]*1000+a.bounds[0])-(b.sourceFragmentOrder??b.surfaceOrdinal*100000+b.bounds[1]*1000+b.bounds[0])),actualText=ordered.filter(v=>v.actualText!==null).map(v=>v.actualText).join(''),exactText=n.expectedText===undefined?null:clean(actualText)===clean(n.expectedText);if(!fs.length)issues.push({kind:'original-source-node-not-observed',sourceId:n.id});if(exactText===false)issues.push({kind:'original-source-text-mismatch',sourceId:n.id});const clip=fs.reduce((max,f)=>Math.max(max,f.actualClipFraction||0),0);if(clip>.025&&n.allowClipping!==true)issues.push({kind:'original-visual-fragment-clipped',sourceId:n.id,actualClipFraction:clip});return{id:n.id,role:n.role,visibleFragments:fs.length,actualRegions:[...per.values()].sort((a,b)=>a.ordinal-b.ordinal),actualSourceCopyEquivalent:exactText,maximumObservedClipFraction:clip,sourceIdentityBoundByProducerTagNotSemanticRecognition:true};});const measured=new Map(nodeMeasurements.map(n=>[n.id,n]));
+  for(const c of graph.constraints){const a=measured.get(c.a),b=measured.get(c.b),pair=a?.actualRegions.flatMap(x=>b?.actualRegions.filter(y=>y.surfaceId===x.surfaceId).map(y=>[x,y])||[])||[];let value=null,deficit=null,threshold=c.tolerance??.02;
+   if(c.kind==='encoded-relation'){const matches=(observed.relations||[]).filter(v=>v.id===c.id&&v.visible&&v.from===c.a&&v.to===c.b&&(c.negative===undefined||v.negative===c.negative));value=matches.length;deficit=matches.length===1?0:1;threshold=0;}
+   else if(c.kind==='sequence'){const A=a?.actualRegions[0],B=b?.actualRegions[0];if(A&&B){value=(B.ordinal-A.ordinal)+(B.bounds[1]-A.bounds[1])*.9+(B.bounds[0]-A.bounds[0])*.01;deficit=Math.max(0,-value);}}
+   else if(c.kind==='prominence'){const A=a?.actualRegions[0],B=b?.actualRegions[0];if(A&&B){value=c.measure==='font'?A.largestTextFont/Math.max(1,B.largestTextFont):A.actualVisibleArea/Math.max(1e-8,B.actualVisibleArea);deficit=Math.max(0,(c.minimumRatio||1.1)-value);}}
+   else if(pair.length){const [A,B]=pair[0],x=A.bounds,y=B.bounds,ac=center(x),bc=center(y);if(c.kind==='left')value=y[0]-x[2];else if(c.kind==='right')value=x[0]-y[2];else if(c.kind==='above')value=y[1]-x[3];else if(c.kind==='below')value=x[1]-y[3];else if(c.kind==='aligned-horizontal')value=Math.abs(ac[1]-bc[1]);else if(c.kind==='aligned-vertical')value=Math.abs(ac[0]-bc[0]);else if(c.kind==='inside-bounds')value=Math.min(x[0]-y[0],x[1]-y[1],y[2]-x[2],y[3]-x[3]);else if(c.kind==='non-overlap')value=area(intersection(x,y))/Math.max(1e-8,Math.min(area(x),area(y)));else if(c.kind==='adjacent')value=Math.hypot(Math.max(0,y[0]-x[2],x[0]-y[2]),Math.max(0,y[1]-x[3],x[1]-y[3]));if(value!==null)deficit=['left','right','above','below','inside-bounds'].includes(c.kind)?Math.max(0,(c.minimumGap||0)-value):Math.max(0,value-(c.maximum||0));}
+   const established=deficit!==null&&deficit<=threshold,receipt={...c,actualMeasuredValue:value,actualResidual:deficit,actualTolerance:threshold,established,actualCommonSurfaceCount:pair.length,physicalWorldRelationshipEstablished:false};receipts.push(receipt);if(!established&&c.hard!==false)issues.push({kind:'original-visual-constraint-unresolved',constraintId:c.id||null,sourceRelation:c.kind,a:c.a,b:c.b,actualResidual:deficit});}
+  const signature=JSON.stringify({nodes:graph.nodes.map(n=>[n.id,n.expectedText??null]).sort(),constraints:graph.constraints.map(c=>[c.id,c.kind,c.a,c.b,c.negative??null,c.hard??true,c.tolerance??null,c.maximum??null,c.minimumGap??null,c.minimumRatio??null,c.measure??null]).sort()}),loss=issues.length*10+receipts.reduce((v,r)=>v+(r.actualResidual===null?1:cl(r.actualResidual,0,3)),0);return{schema:'asterion.control.cross-medium-source-visual-representation/1',sourceGraphSignature:signature,actualSurfaceObservations:observed.actualSurfaces||[],actualSourceNodeMeasurements:nodeMeasurements,actualOriginalConstraintEvidence:receipts,actualVisibleSourceIds:[...actualIds].sort(),unboundObservedRegionIds:unbound,actualHardIssues:issues,actualConstraintLoss:loss,allRequiredSourceRegionsAndConstraintsObserved:issues.length===0,actualDomGeometryObserved:observed.actualDomGeometryObserved===true,professionalQualityEstablished:false,physicalObjectIdentityEstablished:false};}
+ function compare(base,candidate){const same=base.sourceGraphSignature===candidate.sourceGraphSignature,retained=base.actualVisibleSourceIds.every(id=>candidate.actualVisibleSourceIds.includes(id)),safe=same&&retained&&candidate.actualHardIssues.length<=base.actualHardIssues.length;return{sourceGraphUnchanged:same,previouslyVisibleSourceScopeRetained:retained,actualHardConstraintCountNotIncreased:safe,baselineLoss:base.actualConstraintLoss,candidateLoss:candidate.actualConstraintLoss,acceptedImprovement:safe&&candidate.actualConstraintLoss+1e-6<base.actualConstraintLoss};}
+ return{observe,assess,compare};
+})();
+
+// One editable design identity derived from original objective attributes and
+// source-qualified preference, shared by publications and live interfaces.
+// Color/type/rhythm are independent reusable parameters, not domain templates.
+const CVDesignIdentity=(()=>{
+ const cl=(v,a,b)=>Math.max(a,Math.min(v,b)),hash=s=>{let h=2166136261;for(const c of s){h=Math.imul(h^c.codePointAt(0),16777619)>>>0;}return h;};
+ function rgb(h,s,l){h=((h%360)+360)%360/60;s/=100;l/=100;const c=(1-Math.abs(2*l-1))*s,x=c*(1-Math.abs(h%2-1)),m=l-c/2;return(h<1?[c,x,0]:h<2?[x,c,0]:h<3?[0,c,x]:h<4?[0,x,c]:h<5?[x,0,c]:[c,0,x]).map(v=>Math.round((v+m)*255));}
+ const hex=v=>'#'+v.map(x=>Math.round(cl(x,0,255)).toString(16).padStart(2,'0')).join(''),read=s=>/^#[0-9a-f]{6}$/i.test(s)?[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)):null;
+ const lum=v=>v.map(x=>{x/=255;return x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4;}).reduce((a,v,i)=>a+v*[0.2126,0.7152,0.0722][i],0),contrast=(a,b)=>{const x=lum(a),y=lum(b);return(Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);};
+ function parseColor(s){const v=read(s);if(v)return v;const m=s.match(/^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/i);if(!m||m[4]!==undefined&&Number(m[4])<0.98)return null;return[Number(m[1]),Number(m[2]),Number(m[3])];}
+ function derive(q,options={}){const text=q.brief||'',source=q.source||{},sourceTitle=source.title||options.title||'',owner=source.authorVisualPreferenceEvidence||null;
+  const lexical=CVObjective.qualifiers(text,{ground:{dark:/\b(dark|midnight|nocturnal)\b/i,light:/\b(light|bright|ivory)\b/i},temperature:{warm:/\b(warm|earthy|amber|cream)\b/i,cool:/\b(cool|icy|neutral)\b/i},density:{compact:/\b(compact|dense|information-rich)\b/i,spacious:/\b(spacious|airy|minimal|restrained)\b/i},type:{serif:/\b(?<!sans-)serif\b/i,sans:/\b(sans-serif|technical|modern|clinical)\b/i},tone:{calm:/\b(calm|quiet|refined|elegant|premium)\b/i,expressive:/\b(bold|dramatic|energetic|urgent|striking)\b/i},geometry:{angular:/\b(angular|faceted|sharp)\b/i,soft:/\b(soft|rounded|organic)\b/i}});
+  const applied=[],pick=(domain,map,fallback)=>{if(lexical.requirements.some(r=>r.domain===domain))return lexical.choose(domain,fallback);for(const r of owner?.orders||[]){const chosen=Object.entries(map).find(([_,v])=>v===r.preferredFeature),other=Object.entries(map).find(([_,v])=>v===r.otherFeature);if(chosen&&other){applied.push({...r,derivedDomain:domain,chosenDefault:chosen[0]});return chosen[0];}}return fallback;};
+  const ground=pick('ground',{dark:'dark background',light:'light background'},options.dark?'dark':'light'),temperature=pick('temperature',{warm:'warm palette',cool:'cool palette'},'cool'),density=options.densityOverride||pick('density',{compact:'compact design',spacious:'spacious design'},options.density||'balanced'),type=pick('type',{serif:'serif typography',sans:'sans-serif typography'},options.kind==='publication'?'serif':'sans'),tone=pick('tone',{calm:'restrained forms',expressive:'expressive forms'},'calm'),geometry=pick('geometry',{angular:'angular forms',soft:'smooth forms'},'soft');
+  const dark=ground==='dark',seed=hash(sourceTitle+' '+text),hues={red:4,coral:12,orange:29,amber:40,gold:47,green:138,teal:173,cyan:192,blue:218,indigo:247,purple:279,rose:336},hueRules=CVObjective.qualifiers(text,{hue:Object.fromEntries(Object.keys(hues).map(k=>[k,new RegExp('\\b'+k+'\\b','i')]))}),requiredHues=[...new Set(hueRules.requirements.filter(v=>v.polarity==='require').map(v=>v.value))],excludedHues=[...new Set(hueRules.requirements.filter(v=>v.polarity==='exclude').map(v=>v.value))],conflictingHues=requiredHues.filter(v=>excludedHues.includes(v));
+  const actualBasis=source.sourceActualAppearanceBasis,measured=actualBasis?.explicitSourcePaletteRequested===true&&actualBasis?.paletteGroups?.length?actualBasis.paletteGroups[0]:null;function measuredHue(p){if(!Array.isArray(p?.meanRgb)||p.meanRgb.length!==3)return null;const[r,g,b]=p.meanRgb.map(v=>v/255),hi=Math.max(r,g,b),lo=Math.min(r,g,b),d=hi-lo;if(d<0.08)return null;return((hi===r?(g-b)/d:hi===g?(b-r)/d+2:(r-g)/d+4)*60+360)%360;}
+  const explicitHue=requiredHues.find(v=>!excludedHues.includes(v)),sourceHue=measuredHue(measured),forbidden=h=>excludedHues.some(v=>Math.min(Math.abs(h-hues[v]),360-Math.abs(h-hues[v]))<24);let hue=explicitHue?hues[explicitHue]:sourceHue!==null?sourceHue:temperature==='warm'?20+seed%42:156+seed%105;if(forbidden(hue)){const replacement=[...Array(12)].map((_,i)=>(hue+i*30)%360).find(v=>!forbidden(v));if(replacement!==undefined)hue=replacement;}const sat=tone==='expressive'?64:42;
+  const bg=rgb(hue,temperature==='warm'?20:10,dark?9:97),surface=rgb(hue,temperature==='warm'?12:7,dark?14:100),ink=rgb(hue,12,dark?94:12),muted=rgb(hue,10,dark?74:36),line=rgb(hue,13,dark?35:82),sub=rgb(hue,25,dark?22:92);
+  let accent=rgb(hue,sat,dark?69:34);for(let l=0;l<14&&(contrast(accent,bg)<4.5||contrast(accent,surface)<4.5);l++)accent=rgb(hue,sat,dark?69+l*2:34-l*2);const white=[255,255,255],black=[14,20,23],onaccent=contrast(accent,white)>=contrast(accent,black)?white:black,warn=rgb(8,52,dark?79:32);
+  const palette={bg:hex(bg),surface:hex(surface),ink:hex(ink),muted:hex(muted),line:hex(line),accent:hex(accent),onaccent:hex(onaccent),sub:hex(sub),warn:hex(warn)},family=type==='serif'?'Georgia, Times New Roman, serif':'system-ui, sans-serif',base=density==='compact'?14:density==='spacious'?16:15,scale=tone==='expressive'?1.32:1.24,spacing=density==='compact'?6:density==='spacious'?12:8,radius=geometry==='angular'?3:tone==='calm'?10:14;
+  return{schema:'asterion.control.shared-editable-design-identity/1',originalObjective:text,sourceStyleRequirements:lexical.requirements,unresolvedStyleConflicts:[...lexical.conflicts,...conflictingHues.map(v=>({domain:"hue",reason:"Same original hue required and excluded",hue:v}))],appliedScopedOwnerOrders:applied,originalSourceVisualReferenceEvidence:source.reference?.sourceRoots||[],palette,typography:{family,base,small:Math.max(11,Math.round(base/scale)),title:Math.round(base*scale**3),section:Math.round(base*scale**2),lineHeight:density==='compact'?1.35:1.5},rhythm:{spacing,radius,density,tone},ground,temperature,geometry,styleSeed:seed,explicitOriginalHue:explicitHue?{name:explicitHue,hue:hues[explicitHue]}:null,originalHueRequirements:hueRules.requirements,secondaryRequiredPaletteHues:requiredHues.filter(v=>v!==explicitHue).map(v=>({name:v,hue:hues[v]})),actualMeasuredSourcePigmentBasis:!explicitHue&&sourceHue!==null?measured:null,actualPaletteContrast:{inkOnBackground:contrast(ink,bg),mutedOnBackground:contrast(muted,bg),accentOnBackground:contrast(accent,bg),onAccent:contrast(onaccent,accent)},professionalQualityEstablished:false,sourceWorldTruthEstablished:false,externalEffectsAuthorized:false};
+ }
+ return{derive,parseColor,contrast};
+})();
+
+// Shared objective-to-presentation plan. Original information nodes and
+// workflow dependencies are independent from visual medium. Explicit source
+// sequence can control app navigation; authored document order is retained.
+const CVSemanticPresentation=(()=>{
+ const words=s=>(String(s||'').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]),norm=s=>words(s).join(' '),esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\@@SCRIPT@@');
+ function derive(objective,nodes,edges=[],{preserveOrder=false}={}){const original=String(objective||''),rows=nodes.map((n,i)=>({...n,ordinal:i})),valid=new Set(rows.map(n=>n.id)),mentions=[],requirements=[],unresolved=[],relations=[];
+  for(const n of rows)for(const label of [...new Set([n.label,...(n.aliases||[])])].filter(Boolean)){const phrase=String(label).trim();if(!phrase)continue;for(const m of original.matchAll(new RegExp('(?<![\\p{L}\\p{N}])'+esc(phrase)+'(?![\\p{L}\\p{N}])','giu')))mentions.push({id:n.id,start:m.index,end:m.index+m[0].length,text:m[0]});}
+  // Longest exact phrase wins only if it denotes a unique actual node. No
+  // invented destination or lexical substitution is accepted.
+  const spans=new Map();for(const m of mentions){const key=m.start+':'+m.end;if(!spans.has(key))spans.set(key,[]);spans.get(key).push(m);}const unique=[...spans.values()].filter(v=>new Set(v.map(x=>x.id)).size===1).map(v=>v[0]).filter(v=>!mentions.some(x=>x.start<=v.start&&x.end>=v.end&&x.end-x.start>v.end-v.start)).sort((a,b)=>a.start-b.start);
+  const add=(a,b,kind,evidence)=>{if(!valid.has(a)||!valid.has(b)||a===b)return;const existing=relations.find(r=>r.a===a&&r.b===b&&r.kind===kind);if(existing)existing.evidence.push(evidence);else relations.push({a,b,kind,evidence:[evidence]});};
+  for(const e of edges)add(e.a,e.b,e.kind||'related',{origin:'original-structure',source:e.source||null});
+  const priorities=new Map(rows.map(n=>[n.id,0]));for(const m of unique){const start=Math.max(0,m.start-35),prefix=original.slice(start,m.start),suffix=original.slice(m.end,m.end+30);if(/\b(?:prioritize|prioritise|highlight|emphasize|emphasise|focus on|lead with|start with|begin with|first show)\s+(?:the\s+)?$/i.test(prefix)||/^\s+(?:is|should be)\s+(?:the\s+)?(?:priority|primary|main focus)\b/i.test(suffix)){if(/\b(?:not|never|avoid|do not)\s+(?:\w+\s+){0,2}$/i.test(prefix))continue;const witness={kind:'explicit-focus',id:m.id,source:{start,end:m.end,text:original.slice(start,m.end)}};requirements.push(witness);priorities.set(m.id,3);}}
+  for(let i=1;i<unique.length;i++){const a=unique[i-1],b=unique[i],gap=original.slice(a.end,b.start);if(gap.length>65||/[.!?;]/.test(gap)||/\b(?:not|never|avoid|without)\b/i.test(gap))continue;const reverse=/^\s+(?:should come\s+|comes\s+|is\s+)?after\s+(?:the\s+)?$/i.test(gap),forward=/^\s*(?:,\s*)?(?:then|before|followed by|and then)\s+(?:the\s+)?$/i.test(gap);if(reverse||forward){const source={start:a.start,end:b.end,text:original.slice(a.start,b.end)};add(reverse?b.id:a.id,reverse?a.id:b.id,'sequence',{origin:'explicit-objective',source});requirements.push({kind:'explicit-sequence',from:reverse?b.id:a.id,to:reverse?a.id:b.id,source});}}
+  const sequence=relations.filter(e=>e.kind==='sequence'),ordered=[],pending=new Set(rows.map(n=>n.id));while(pending.size){const options=rows.filter(n=>pending.has(n.id)&&!sequence.some(e=>e.b===n.id&&pending.has(e.a))).sort((a,b)=>priorities.get(b.id)-priorities.get(a.id)||a.ordinal-b.ordinal);if(!options.length){unresolved.push({kind:'sequence-cycle',nodes:[...pending],sourceRelations:sequence});ordered.push(...rows.filter(n=>pending.has(n.id)).map(n=>n.id));break;}ordered.push(options[0].id);pending.delete(options[0].id);}
+  const base=rows.map(n=>n.id),chosen=preserveOrder?base:ordered;return{schema:'asterion.control.semantic-presentation-plan/1',originalObjective:original,sourceNodeIds:base,actualOriginalMentionBindings:unique,explicitPresentationRequirements:requirements,originalRelationshipGraph:relations,conditionalVisualPriority:Object.fromEntries(priorities),recommendedOrder:ordered,selectedPresentationOrder:chosen,preservedOriginalDocumentOrder:preserveOrder,unresolved,objectiveFulfillmentEstablished:false};}
+ function evaluate(plan,bindings){const ordered=bindings.filter(b=>b.visible).sort((a,b)=>a.position-b.position),actual=new Map(ordered.map((v,i)=>[v.id,{...v,index:i}]));const receipts=plan.explicitPresentationRequirements.map(r=>{const a=actual.get(r.id||r.from),b=actual.get(r.to);if(r.kind==='explicit-sequence')return{...r,actualPositions:a&&b?[a.position,b.position]:null,observedEstablished:a&&b?a.position<=b.position:null};return{...r,actualPosition:a?.position??null,actualPriority:a?.prominence??null,observedEstablished:a?!!a.prominence||a.index===0:null};});return{schema:'asterion.control.semantic-presentation-observation/1',originalNodeCoverage:plan.sourceNodeIds.map(id=>({id,observedVisible:actual.has(id)})),explicitGoalObservations:receipts,unresolved:receipts.filter(v=>v.observedEstablished===null),actualGoalFailures:receipts.filter(v=>v.observedEstablished===false),professionalQualityEstablished:false};}
+ return{derive,evaluate};
+})();
+
+// Cross-medium objective-grounded evaluation of actual visible geometry.
+// Adapters supply observed bounds, not template intentions. The same scoring
+// works for document pages, interactive screens, and arbitrary textual forms.
+const CVLayoutEvidence=(()=>{
+ const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+ function goals(brief){return CVObjective.qualifiers(brief||'',{density:{compact:/\b(compact|dense|information-rich)\b/i,spacious:/\b(spacious|airy|generous spacing|breathing room)\b/i},hierarchy:{strong:/\b(clear hierarchy|strong hierarchy|prominent headings|distinct headings)\b/i},legibility:{large:/\b(large text|large type|large font|easy to read|easy-to-read)\b/i}});}
+ function evaluate(brief,surfaces){const intent=goals(brief),observations=[],issues=[];let loss=0,n=0;
+  for(const s of surfaces){const rows=s.elements.filter(v=>v.bounds.every(Number.isFinite)&&v.bounds[2]>0&&v.bounds[3]>0&&v.fontSize>0),body=rows.filter(v=>v.role==='body'),heads=rows.filter(v=>v.role==='heading');if(!rows.length)continue;
+   const median=a=>{const r=a.slice().sort((x,y)=>x-y);return r[Math.floor(r.length/2)]??null;},bodySize=median(body.map(v=>v.fontSize)),headingSize=median(heads.map(v=>v.fontSize)),ratios=[],gaps=[];
+   for(const a of rows){const [x,y,w,h]=a.bounds;const below=rows.filter(b=>b!==a&&b.bounds[1]>=y+h-.5&&Math.min(x+w,b.bounds[0]+b.bounds[2])-Math.max(x,b.bounds[0])>Math.min(w,b.bounds[2])*.35).sort((a,b)=>a.bounds[1]-b.bounds[1])[0];if(below)gaps.push(Math.max(0,below.bounds[1]-y-h)/a.fontSize);if(a.role==='body')ratios.push(w/a.fontSize);}
+   const gap=median(gaps),hierarchy=bodySize&&headingSize?headingSize/bodySize:null,minBody=body.length?Math.min(...body.map(v=>v.fontSize)):null,readability=median(ratios);const measured={surfaceId:s.id,observedElementCount:rows.length,observedBodyMedianFontSize:bodySize,observedMinimumBodyFontSize:minBody,observedHeadingToBodyRatio:hierarchy,observedVerticalGapInEm:gap,observedMedianBodyLineWidthInEm:readability};observations.push(measured);
+   for(const r of intent.requirements){if(r.polarity!=='require')continue;let deficit=null;if(r.domain==='density'&&gap!==null)deficit=r.value==='spacious'?Math.max(0,.35-gap):Math.max(0,gap-1.1);else if(r.domain==='hierarchy'&&hierarchy!==null)deficit=Math.max(0,1.3-hierarchy);else if(r.domain==='legibility'&&minBody!==null)deficit=Math.max(0,18-minBody)/18;if(deficit!==null){loss+=cl(deficit,0,3);n++;if(deficit>.02)issues.push({surfaceId:s.id,originalRequirement:r,actualDeficit:deficit});}}
+  }return{schema:'asterion.control.cross-medium-layout-geometry/1',originalObjective:brief,originalStyleRequirements:intent.requirements,unresolvedStyleConflicts:intent.conflicts,observations,measuredObjectiveDeficits:issues,actualComparableConstraintCount:n,objectiveGeometryLoss:n?loss/n:0,professionalQualityEstablished:false};}
+ // Only compare candidates retaining the complete original semantic scope.
+ function compare(a,b,baseIds,candidateIds){const canonical=x=>JSON.stringify([...new Set(x)].sort()),scope=canonical(baseIds)===canonical(candidateIds),sameCount=a.actualComparableConstraintCount===b.actualComparableConstraintCount;return{sourceScopePreserved:scope,comparableObservationCountPreserved:sameCount,baselineObjectiveLoss:a.objectiveGeometryLoss,candidateObjectiveLoss:b.objectiveGeometryLoss,actualObjectiveGeometryImproved:scope&&sameCount&&a.actualComparableConstraintCount>0&&b.objectiveGeometryLoss+0.005<a.objectiveGeometryLoss};}
+ return{evaluate,compare};
+})();
+
+// Actual DOM feedback for arbitrary semantic interface structures. Every
+// candidate transforms the same source-derived controls and content; no mock
+// records, hidden controls or application-specific layouts are introduced.
+const CVAdaptiveLayout=(()=>{
+ const cls=(root,sel)=>root.querySelector(sel),cl=(v,a,b)=>Math.max(a,Math.min(v,b));
+ function signature(root){return [...root.querySelectorAll('button,input,select,textarea,[data-route],[data-field],[data-working-surface]')].map(n=>({tag:n.tagName,id:n.id,name:n.name||'',label:n.getAttribute('aria-label')||n.textContent.trim(),route:n.dataset.route||'',field:n.dataset.field||'',disabled:!!n.disabled}));}
+ function background(n,root){for(let e=n;e&&e!==root.parentElement;e=e.parentElement){const v=CVDesignIdentity.parseColor(getComputedStyle(e).backgroundColor);if(v)return v;}return[255,255,255];}
+ function measure(root,identity,baseline,candidate,objective,model){const edge=root.getBoundingClientRect(),controls=[...root.querySelectorAll('button,input,select,textarea')].filter(n=>n.getClientRects().length),issues=[],contrastChecks=[],content=signature(root),same=JSON.stringify(content)===JSON.stringify(baseline),small=edge.width<650;
+  if(!same)issues.push({kind:'source-control-identity-changed'});if(root.scrollWidth>Math.ceil(edge.width)+2)issues.push({kind:'root-horizontal-overflow',actualWidth:root.scrollWidth,available:edge.width});
+  for(const n of controls){const b=n.getBoundingClientRect(),name=n.textContent.trim()||n.name||n.getAttribute('aria-label')||n.placeholder||'',style=getComputedStyle(n),fg=CVDesignIdentity.parseColor(style.color),bg=background(n,root);if(b.width<1||b.height<1)issues.push({kind:'invisible-control',label:name});if(!name)issues.push({kind:'missing-control-label'});if(n.disabled)continue;
+   if(b.left<edge.left-1||b.right>edge.right+1){const scroller=n.closest('.tablewrap');if(!scroller)issues.push({kind:'control-horizontal-escape',label:name,actualBounds:[b.left-edge.left,b.right-edge.left]});}
+   if(small&&n.tagName!=='INPUT'&&b.height<40)issues.push({kind:'small-touch-control',label:name,height:b.height});if(fg){const ratio=CVDesignIdentity.contrast(fg,bg);contrastChecks.push({label:name,computedForeground:fg,computedBackground:bg,measuredRatio:ratio});if(ratio<4.5)issues.push({kind:'weak-control-text-contrast',label:name,ratio});}}
+  const blocks=[...root.querySelectorAll('h1,h2,h3,.record-name,.field label,.caption')].filter(n=>n.getClientRects().length).slice(0,120),blockBounds=[];for(const n of blocks){const b=n.getBoundingClientRect(),st=getComputedStyle(n);if(!n.closest('.tablewrap')&&(b.left<edge.left-1||b.right>edge.right+1))issues.push({kind:'visible-content-horizontal-escape',text:n.textContent.slice(0,80)});blockBounds.push({text:n.textContent.slice(0,100),role:n.tagName,actualBounds:[b.left-edge.left,b.top-edge.top,b.width,b.height],computedFontSize:parseFloat(st.fontSize),computedWeight:st.fontWeight});}
+  const nav=cls(root,'.nav')?.getBoundingClientRect(),main=cls(root,'.main')?.getBoundingClientRect(),work=cls(root,'.work')?.getBoundingClientRect(),primary=cls(root,'.pagehead .primary'),title=cls(root,'.pagehead h2'),primaryVisible=!primary||primary.getClientRects().length>0,navCost=nav&&main?candidate.navigation==='side'?nav.width/Math.max(1,edge.width):nav.height/Math.max(1,innerHeight):0,readableWidth=main?.width??edge.width,unused=Math.max(0,edge.width-readableWidth-(candidate.navigation==='side'?(nav?.width||0):0))/Math.max(1,edge.width);
+  if(!primaryVisible)issues.push({kind:'primary-action-not-visible'});const objectiveGeometry=CVLayoutEvidence.evaluate(objective,[{id:'active-interface',elements:[...root.querySelectorAll('h1,h2,h3,p,label,.record-name,.caption,button')].filter(n=>n.getClientRects().length).slice(0,240).map(n=>{const b=n.getBoundingClientRect();return{bounds:[b.x,b.y,b.width,b.height],role:/^H[123]$/.test(n.tagName)?'heading':'body',fontSize:parseFloat(getComputedStyle(n).fontSize)};})}]);const representationGraph={nodes:model.routes.map(r=>({id:r.id,role:r.role,expectedText:r.label})),constraints:(model.presentation?.explicitPresentationRequirements||[]).filter(r=>r.kind==='explicit-sequence').map((r,i)=>({id:'interface-sequence-'+i,a:r.from,b:r.to,kind:'sequence',tolerance:.00001,source:r.source}))},representation=CVVisualRepresentation.assess(representationGraph,CVVisualRepresentation.observe([{id:'current-screen',root,nodes:[...root.querySelectorAll('.nav [data-route]')].map(n=>({id:n.dataset.route,element:n,measureText:true}))}]));const hard=issues.filter(x=>x.kind!=='small-touch-control').length,soft=issues.filter(x=>x.kind==='small-touch-control').length,loss=hard*100+soft*4+representation.actualConstraintLoss*5+objectiveGeometry.objectiveGeometryLoss*8+navCost*0.8+unused*0.35+Math.max(0,250-readableWidth)*0.02;
+  return{schema:'asterion.control.actual-responsive-layout-observation/1',candidate,actualViewport:[edge.width,innerHeight],actualControlCount:controls.length,sourceControlSignaturePreserved:same,actualContentBounds:blockBounds,actualInteractiveContrast:contrastChecks,actualLayoutIssues:issues,actualObjectiveGeometryEvidence:objectiveGeometry,actualUnifiedVisualRepresentation:representation,actualPrimaryActionVisible:primaryVisible,actualHierarchyHeadingSize:title?parseFloat(getComputedStyle(title).fontSize):null,actualPrimaryActionSize:primary?parseFloat(getComputedStyle(primary).fontSize):null,actualWorkExtent:work?[work.width,work.height]:null,loss,hard,passMeasuredConstraints:hard===0&&soft===0,professionalQualityEstablished:false};
+ }
+ function applyIdentity(root,id){for(const[k,v]of Object.entries(id.palette))root.style.setProperty('--'+k,v);root.style.setProperty('--cv-type',id.typography.family);root.style.setProperty('--cv-base',id.typography.base+'px');root.style.setProperty('--cv-title',id.typography.title+'px');root.style.setProperty('--cv-section',id.typography.section+'px');root.style.setProperty('--cv-small',id.typography.small+'px');root.style.setProperty('--cv-radius',id.rhythm.radius+'px');root.style.setProperty('--cv-leading',id.typography.lineHeight);}
+ function apply(root,c,id){if(id){root.style.setProperty('--cv-base',Math.round(id.typography.base*c.fontScale)+'px');root.style.setProperty('--cv-title',Math.round(id.typography.title*c.fontScale*c.hierarchyScale)+'px');root.style.setProperty('--cv-section',Math.round(id.typography.section*c.fontScale*c.hierarchyScale)+'px');root.style.setProperty('--cv-small',Math.round(id.typography.small*c.fontScale)+'px');}root.dataset.cvNavigation=c.navigation;root.dataset.cvWork=c.work;root.dataset.cvDensity=c.density;root.style.setProperty('--cv-rail',c.rail+'px');root.style.setProperty('--cv-gap',c.gap+'px');root.style.setProperty('--cv-pad',c.pad+'px');root.style.setProperty('--cv-control',c.control+'px');root.style.setProperty('--cv-editor',c.editor+'px');}
+ function styles(){return `
+ .cvapp{font-family:var(--cv-type,system-ui);font-size:var(--cv-base,15px);line-height:var(--cv-leading,1.48)}
+ .cvapp .apphead{padding:var(--cv-pad,16px);gap:var(--cv-gap,12px)}.cvapp .main{padding:var(--cv-pad,24px);max-width:1440px}
+ .cvapp .brand-title{font-size:clamp(17px,2.4vw,var(--cv-section,24px))}.cvapp .pagehead h2{font-size:var(--cv-title,32px)}
+ .cvapp .caption,.cvapp .muted,.cvapp .tools label{font-size:var(--cv-small,13px)}
+ .cvapp button{min-height:var(--cv-control,42px);border-radius:var(--cv-radius,9px);padding:7px max(9px,var(--cv-gap,12px))}
+ .cvapp .surface,.cvapp .editor,.cvapp .detail,.cvapp .lane{border-radius:var(--cv-radius,9px)}
+ .cvapp .work,.cvapp .pagehead,.cvapp .tools,.cvapp .actions,.cvapp .board{gap:var(--cv-gap,12px)}
+ .cvapp[data-cv-navigation=side] .frame{grid-template-columns:var(--cv-rail,185px) minmax(0,1fr)}
+ .cvapp[data-cv-navigation=side] .nav{display:flex;flex-direction:column;align-items:stretch;border-right:1px solid var(--line);border-bottom:none;padding:var(--cv-gap,12px)}
+ .cvapp[data-cv-navigation=top] .frame{grid-template-columns:minmax(0,1fr)}
+ .cvapp[data-cv-navigation=top] .nav{flex-direction:row;align-items:center;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line);padding:var(--cv-gap,12px)}
+ .cvapp[data-cv-work=split] .work.has-editor{grid-template-columns:minmax(0,1fr) minmax(200px,var(--cv-editor,320px))}
+ .cvapp[data-cv-work=stack] .work.has-editor{grid-template-columns:minmax(0,1fr)}
+ .cvapp[data-cv-density=compact] .record,.cvapp[data-cv-density=compact] td,.cvapp[data-cv-density=compact] th{padding-top:7px;padding-bottom:7px}
+ .cvapp[data-cv-density=spacious] .record,.cvapp[data-cv-density=spacious] td,.cvapp[data-cv-density=spacious] th{padding-top:14px;padding-bottom:14px}
+ .cvapp .editor h3,.cvapp .detail h3{font-size:var(--cv-section,19px)}.cvapp .brand-mark{border-radius:var(--cv-radius,9px)}
+ `;}
+ function optimize(root,model,identity){applyIdentity(root,identity);const width=Math.floor(root.getBoundingClientRect().width)||innerWidth,baseline=signature(root),explicitNav=model.style.sourceAttributeConstraints?.find(v=>v.domain==='navigation'&&v.polarity==='require'),explicitDensity=model.style.sourceAttributeConstraints?.find(v=>v.domain==='density'&&v.polarity==='require'),n=model.routes.length,workHasEditor=!!cls(root,'.work.has-editor'),navs=width<760?['top']:explicitNav?[explicitNav.value]:n>2?['side','top']:['top','side'],works=workHasEditor&&width>860?['split','stack']:['stack'],densities=explicitDensity?[explicitDensity.value]:['balanced',identity.rhythm.density==='compact'?'compact':'spacious'],candidates=[];
+  const navMeasured=[...root.querySelectorAll('.nav button')].map(v=>Math.max(0,v.scrollWidth)),rail=cl(Math.max(164,...navMeasured)+22,164,246);let best=null;
+  const fitGoals=CVLayoutEvidence.evaluate(model.originalObjective,[]).originalStyleRequirements;const fontScales=fitGoals.some(r=>r.domain==='legibility'&&r.polarity==='require')?[1,1.3]:[1],hierarchyScales=fitGoals.some(r=>r.domain==='hierarchy'&&r.polarity==='require')?[1,1.2]:[1];for(const navigation of navs)for(const work of works)for(const density of [...new Set(densities)])for(const fontScale of fontScales)for(const hierarchyScale of hierarchyScales){const spacing=identity.rhythm.spacing,gap=density==='compact'?Math.max(7,spacing):density==='spacious'?spacing*1.7:spacing*1.25,pad=cl(width*(density==='compact'?0.022:0.032),10,density==='spacious'?32:24),candidate={navigation,work,density,fontScale,hierarchyScale,rail:Math.round(rail),gap:Math.round(gap),pad:Math.round(pad),control:width<650?44:density==='compact'?38:42,editor:cl(Math.floor(width*0.33),250,370),responsiveProjectionOfExplicitNavigation:width<760&&explicitNav?.value==='side'};apply(root,candidate,identity);const measured=measure(root,identity,baseline,candidate,model.originalObjective,model),penalty=Number(navigation!==model.style.navigation)*0.08+Number(density!==identity.rhythm.density)*0.05+Number(workHasEditor&&width>1000&&work==='stack')*0.10,score=measured.loss+penalty;candidates.push({candidate,actualLayoutIssues:measured.actualLayoutIssues,actualViewport:measured.actualViewport,sourceControlSignaturePreserved:measured.sourceControlSignaturePreserved,actualObjectiveGeometryEvidence:measured.actualObjectiveGeometryEvidence,actualUnifiedVisualRepresentation:measured.actualUnifiedVisualRepresentation,actualMeasuredLoss:score});if(!best||score<best.score)best={candidate,score};}
+  if(!best)return null;apply(root,best.candidate,identity);const selected=measure(root,identity,baseline,best.candidate,model.originalObjective,model);return{schema:'asterion.control.adaptive-semantic-interface-layout/1',originalDerivedRoute:model.routes.find(r=>root.querySelector('[aria-current=page]')?.dataset.route===r.id),designIdentity:identity,actualCandidateLayoutObservations:candidates,selectedActualLayout:selected,sourceControlsPreserved:selected.sourceControlSignaturePreserved,professionalQualityEstablished:false,objectiveFulfillmentEstablished:false};}
+ return{styles,optimize};
+})();
+
+// Domain-independent task decomposition from admitted entity, field and
+// operation evidence. No example records, additional permissions or implicit
+// external effects are introduced. A route is a composed task, not a skin.
+const CVInteractionPlan=(()=>{
+ const supports=(e,op)=>e.operations.some(a=>a.op===op)&&!e.forbidden.some(a=>a.op===op&&a.fieldId===null),ops=(e,...k)=>e.operations.filter(v=>k.includes(v.op)),reqs=(e,...k)=>ops(e,...k).map(v=>v.requirementId);
+ function derive(entities,relations,baseRoutes,baseComponents,objective){const routes=baseRoutes.map(v=>({...v})),components=baseComponents.map(v=>({...v})),byEntity=new Map(entities.map(e=>[e.id,e])),hierarchy={},workflows=[],unresolved=[];
+  for(const e of entities){const explicit=ops(e,'create','update','search','filter','sort','compare','aggregate').filter(a=>a.explicit),fieldWeight=f=>Number(f.id===e.labelField)*12+Number(f.required)*4+Number(f.type==='reference')*3+explicit.filter(a=>a.fieldId===f.id).length*6+Number(['enum','date','number'].includes(f.type))*2-Number(f.type==='textarea')*2;
+   const ranked=e.fields.map((f,i)=>({id:f.id,score:fieldWeight(f),ordinal:i,required:f.required,type:f.type,source:f.source})).sort((a,b)=>b.score-a.score||a.ordinal-b.ordinal),primary=ranked.filter(v=>v.id!==e.labelField).slice(0,3).map(v=>v.id),groups=[{id:'essentials',label:'Essential information',fields:ranked.filter(v=>v.required||v.id===e.labelField).map(v=>v.id)},{id:'relationships',label:'Relationships',fields:ranked.filter(v=>v.type==='reference'&&!v.required&&v.id!==e.labelField).map(v=>v.id)},{id:'additional',label:'Additional details',fields:ranked.filter(v=>!v.required&&v.id!==e.labelField&&v.type!=='reference').map(v=>v.id)}].filter(g=>g.fields.length);
+   hierarchy[e.id]={labelField:e.labelField,rankedOriginalFields:ranked,summaryFields:primary,editorGroups:groups,allOriginalFieldsRetained:groups.flatMap(g=>g.fields).length===e.fields.length};
+   const collection=routes.find(r=>r.entity===e.id&&r.role==='collection'),create=ops(e,'create').some(v=>v.explicit),read=supports(e,'read');
+   if(collection){collection.summaryFields=primary;collection.informationHierarchy=hierarchy[e.id];if(!read&&!supports(e,'create')){unresolved.push({entity:e.id,reason:'Collection has no admitted browse or capture operation'});}}
+   // Explicit capture with dependencies or several required fields deserves
+   // a dedicated uncluttered screen; compact simple records retain inline add.
+   if(create&&(e.fields.filter(f=>f.required).length>=3||e.fields.some(f=>f.type==='reference')||!read)){const id='capture-'+e.id,r={id,entity:e.id,role:'capture',label:'New '+e.name.toLowerCase(),kind:'task-form',informationHierarchy:hierarchy[e.id],sourceRequirements:reqs(e,'create')};routes.push(r);components.push({id:'capture-form-'+e.id,route:id,role:'task-editor',kind:'typed-form',requirements:r.sourceRequirements});if(collection){workflows.push({from:collection.id,to:id,kind:'capture',sourceRequirements:r.sourceRequirements},{from:id,to:collection.id,kind:'review-created-record',sourceRequirements:reqs(e,'read')});}}
+   if(collection&&supports(e,'aggregate')){const summary=routes.find(r=>r.entity===e.id&&r.role==='aggregate');if(summary)workflows.push({from:collection.id,to:summary.id,kind:'overview',sourceRequirements:reqs(e,'aggregate')});}
+  }
+  // Parent-specific collection screens compose admitted relations with real
+  // local records. Permission to browse each endpoint is necessary.
+  for(const relation of relations){const a=byEntity.get(relation.from),b=byEntity.get(relation.to);if(!a||!b||!supports(a,'read')||!supports(b,'read'))continue;const source=routes.find(r=>r.role==='collection'&&r.entity===a.id),parent=routes.find(r=>r.role==='collection'&&r.entity===b.id);if(!source||!parent)continue;const id='relation-'+a.id+'-'+relation.field,r={id,entity:a.id,parentEntity:b.id,relationField:relation.field,role:'relationship',label:a.plural+' by '+b.name.toLowerCase(),kind:'related-collections',sourceRequirements:[relation.requirementId,...reqs(a,'read'),...reqs(b,'read')].filter(Boolean)};routes.push(r);components.push({id:'relationship-surface-'+id,route:id,role:'relationship-surface',kind:'grouped-live-records',requirements:r.sourceRequirements});workflows.push({from:source.id,to:id,kind:'related-context',sourceRequirements:r.sourceRequirements},{from:parent.id,to:id,kind:'related-context',sourceRequirements:r.sourceRequirements},{from:id,to:source.id,kind:'open-related-record',sourceRequirements:reqs(a,'read')},{from:id,to:parent.id,kind:'open-parent-record',sourceRequirements:reqs(b,'read')});}
+  const identities=new Set(routes.map(r=>r.id));if(identities.size!==routes.length)throw Error('Derived task route identity conflict');return{schema:'asterion.control.objective-interaction-composition/1',originalObjective:objective,routes,components,informationHierarchy:hierarchy,workflowEdges:workflows,unresolved,externalEffectsAuthorized:false,originalRecordsSynthesized:0};}
+ function relatedGroups(route,childRows,parentRows){if(route.role!=='relationship')throw Error('Relationship route required');const map=new Map(parentRows.map(p=>[p.id,{parent:p,children:[]}])) ,unassigned=[];for(const child of childRows){const group=map.get(child.values[route.relationField]);if(group)group.children.push(child);else unassigned.push(child);}return{groups:[...map.values()],unassigned,actualChildCount:childRows.length,actualParentCount:parentRows.length,exactLocalChildIdentityRetained:[...map.values()].flatMap(v=>v.children).length+unassigned.length===childRows.length};}
+ function assess(plan,observed){const rows=plan.routes.map(r=>({routeId:r.id,role:r.role,sourceRequirements:r.sourceRequirements||plan.components.filter(v=>v.route===r.id).flatMap(v=>v.requirements),actualNavigationVisible:observed.routeIds.includes(r.id),actualCurrentRoute:r.id===observed.activeRoute,actualCurrentSurfaceMounted:r.id===observed.activeRoute?observed.surfaceRole===r.role:null}));const requirements=[...new Set(rows.flatMap(r=>r.sourceRequirements))].map(id=>({id,routeIds:rows.filter(r=>r.sourceRequirements.includes(id)).map(r=>r.routeId),actualNavigationReachable:rows.some(r=>r.sourceRequirements.includes(id)&&r.actualNavigationVisible)}));return{schema:'asterion.control.observed-task-route-coverage/1',routes:rows,requirements,missingNavigation:rows.filter(r=>!r.actualNavigationVisible),activeSurfaceMismatch:rows.some(r=>r.actualCurrentSurfaceMounted===false),actualInteractionExecutionEstablished:false,professionalQualityEstablished:false};}
+ return{derive,relatedGroups,assess};
+})();
+
+// Natural-language interaction objectives -> bounded typed requirements and a
+// novel component/navigation graph. Source spans survive every inference.
+// The generated prototype operates only on explicit local user entries.
+const CVInterfaceGoal=(()=>{
+ const words=s=>(s.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]);
+ const singular=s=>{const v=s.trim().toLowerCase();return /(?:ss|us|is|series|species|news)$/.test(v)?v:v.replace(/ies$/,'y').replace(/s$/,'');};
+ const slug=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'');
+ const key=s=>slug(singular(s));
+ const display=s=>s.replace(/[-_]/g,' ').replace(/^./u,v=>v.toUpperCase());
+ const same=(a,b)=>key(a)===key(b);
+ const VERBS={create:/\b(?:create|add|record|register|capture|enter|log|collect|new)\b/i,read:/\b(?:view|browse|review|inspect|open|read|see|list|display)\b/i,
+  update:/\b(?:edit|update|change|modify|correct|mark|move|complete|approve)\b/i,remove:/\b(?:delete|remove|discard|erase)\b/i,
+  search:/\b(?:search|find|look up)\b/i,filter:/\b(?:filter|narrow|only show)\b/i,sort:/\b(?:sort|order|rank)\b/i,
+  compare:/\b(?:compare|contrast|side.by.side)\b/i,aggregate:/\b(?:summarize|summarise|count|total|overview|dashboard|group)\b/i,
+  export:/\b(?:export|download)\b/i};
+ const allVerbs=Object.values(VERBS).map(r=>r.source).join('|'),behaviorRe=new RegExp(allVerbs,'gi');
+ const cleanEntity=v=>v.trim().replace(/^(?:an?|the|my|their|your|new|existing|all|individual|selected)\s+/i,'').replace(/^(?:each|every)\s+/i,'').replace(/["'“”]/g,'').trim();
+ function phraseParts(text,offset=0){
+  let depth=0,quote=false,start=0,result=[];
+  const protectedRanges=[...text.matchAll(/\bbetween\s+-?\d+(?:\.\d+)?\s+and\s+-?\d+(?:\.\d+)?/gi)].map(m=>[m.index,m.index+m[0].length]);
+  const push=end=>{const t=text.slice(start,end),trim=t.trim();if(trim){const s=offset+start+t.indexOf(trim);result.push({text:trim,start:s,end:s+trim.length});}};
+  for(let i=0;i<text.length;i++){const ch=text[i];if(ch==='"'&&text[i-1]!=='\\')quote=!quote;if(quote)continue;if(ch==='(')depth++;else if(ch===')')depth--;
+   if(depth===0&&!protectedRanges.some(([a,b])=>i>=a&&i<b)&&(ch===','||/^\s+and\s+/i.test(text.slice(i)))){push(i);const m=text.slice(i).match(/^\s+and\s+/i);if(m)i+=m[0].length-1;start=i+1;}
+  }
+  push(text.length);return result;
+ }
+ function determineType(name,part){
+  const n=name.toLowerCase(),s=part.text.toLowerCase();
+  if(/\b(?:boolean|yes\/no|checkbox|true\/false)\b/.test(s)||/^(?:is |has |enabled|active flag|checked)/.test(n))return'boolean';
+  if(/\b(?:date|deadline|due date|birthday|day)\b/.test(n)||/\bdate field\b/.test(s))return'date';
+  if(/\b(?:time|duration|hours|minutes)\b/.test(n))return /\bduration|hours|minutes\b/.test(n)?'number':'time';
+  if(/\b(?:number|quantity|amount|price|cost|count|score|rating|weight|size|distance|temperature|percentage|balance|capacity)\b/.test(n)||/\b(?:numeric|integer|decimal)\b/.test(s))return'number';
+  if(/\b(?:email)\b/.test(n))return'email';
+  if(/\b(?:description|notes?|comment|details|summary|message|content|text body)\b/.test(n))return'textarea';
+  return'text';
+ }
+ function field(part,source){
+  let text=part.text.trim(),enumValues=null;
+  const paren=text.match(/\(([^()]*)\)/),options=text.match(/\b(?:one of|options?|values?)\s*[:=]?\s*(.+)$/i);
+  if(paren&&/[,|/]|\bor\b/i.test(paren[1]))enumValues=paren[1].split(/[,|/]|\bor\b/i).map(v=>v.trim()).filter(Boolean);
+  else if(options)enumValues=options[1].split(/[,|/]|\bor\b/i).map(v=>v.trim()).filter(Boolean);
+  const required=/\brequired\b|\bmandatory\b/i.test(text),unique=/\bunique\b/i.test(text),optional=/\boptional\b/i.test(text);
+  text=text.replace(/\([^()]*\)/g,'').replace(/\b(?:one of|options?|values?)\s*[:=]?.*$/i,'').replace(/\b(?:required|mandatory|optional|unique|numeric|integer|decimal|boolean)\b/gi,'').replace(/\b(?:field|fields)\b/gi,'').trim();
+  const bounds=part.text.match(/\bbetween\s+(-?\d+(?:\.\d+)?)\s+and\s+(-?\d+(?:\.\d+)?)/i);
+  if(bounds)text=text.replace(bounds[0],'').trim();
+  text=text.replace(/\bnonnegative\b/gi,'').replace(/^(?:a|an|the)\s+/i,'').trim();
+  if(!text||text.length>64||required&&optional)return{error:'Unresolved or conflicting field definition',source:part};
+  if(enumValues&&(enumValues.length<2||enumValues.length>12||new Set(enumValues.map(v=>v.toLowerCase())).size!==enumValues.length))return{error:'Ambiguous field alternatives',source:part};
+  const type=enumValues?'enum':determineType(text,part),limits=bounds?[Number(bounds[1]),Number(bounds[2])]:/\bnonnegative\b/i.test(part.text)?[0,null]:null;
+  if(limits&&(type!=='number'||limits[1]!==null&&limits[0]>limits[1]))return{error:'Numeric limits cannot be bound to the field',source:part};
+  return{id:slug(text),label:display(text),type,enumValues,required:required&&!optional,unique,limits,explicit:true,source};
+ }
+ function matchEntity(text,entities){
+  const hay=words(text),found=[];
+  for(const e of entities){const variants=[words(e.name),words(e.plural),words(singular(e.name))].filter(x=>x.length);
+   if(variants.some(v=>hay.some((_,i)=>v.every((t,j)=>hay[i+j]===t))))found.push(e);}
+  return found;
+ }
+ function inferEntityPart(text){
+  let x=cleanEntity(text).replace(/\s+(?:by|in|from|for|using|on|at|with)\b.*$/i,'').trim();
+  if(!x||x.length>70||words(x).length>5||/\b(?:and|or|when|then|that|which|must|can)\b/.test(x))return null;
+  return x;
+ }
+ function compile(input){
+  const raw=input.source.prose,clauses=CVObjective.clauses(raw),entities=[],requirements=[],unresolved=[],declared=new Set();
+  if(clauses.length>64)throw Error('Use a bounded interaction objective with at most sixty-four independent clauses.');
+  const find=name=>entities.find(e=>same(e.name,name));
+  const require=(kind,source,target,detail={})=>{const r={id:'requirement-'+(requirements.length+1),kind,source,target,...detail};requirements.push(r);return r.id;};
+  const addEntity=(name,source,explicit=true)=>{
+   name=cleanEntity(name);let e=find(name);if(e)return e;if(!name||name.length>64||entities.length>=8)throw Error('The entity scope is unresolved or exceeds the interface prototype domain.');
+   const noun=singular(name);e={id:key(noun),name:display(noun),plural:display(name.endsWith('s')?name:noun+'s'),fields:[],operations:[],forbidden:[],source,explicit};
+   entities.push(e);require('entity',source,e.id,{explicit});return e;
+  };
+  const addField=(e,f,part)=>{
+   if(f.error){unresolved.push({source:part,reason:f.error});return;}
+   if(!f.id||['id','__proto__','prototype','constructor'].includes(f.id)){unresolved.push({source:part,reason:'Reserved or empty field identity'});return;}
+   const prior=e.fields.find(v=>v.id===f.id);
+   if(prior){if(prior.type!==f.type||JSON.stringify(prior.enumValues)!==JSON.stringify(f.enumValues)){unresolved.push({source:part,reason:'Conflicting field representations',entity:e.id});}return;}
+   e.fields.push(f);require('field',part,e.id,{field:f.id,type:f.type,explicit:f.explicit});
+  };
+  function addOp(e,op,source,{explicit=true,negative=false,fieldId=null}={}){
+   const list=negative?e.forbidden:e.operations;if(!list.some(v=>v.op===op&&v.fieldId===fieldId)){const req=require(negative?'excluded-operation':'operation',source,e.id,{operation:op,fieldId,explicit,negative});list.push({op,fieldId,requirementId:req,source,explicit});}
+  }
+  // Acquire entities and fields before action binding. These are clauses of
+  // ordinary objectives, not a required UI schema or prescribed screen list.
+  for(const clause of clauses){
+   const t=clause.text;
+   const declaration=t.match(/^(?:(?:each|every|an?|the)\s+)?(.{1,64}?)\s+(?:has|have|contains|includes|stores|consists of)\s+(.+)$/i)||
+    t.match(/\b(?:track|manage|record|collect|maintain|store|organize|organise|create|add|register)\s+(.{1,64}?)\s+(?:with|including|containing)\s+(.+)$/i);
+   if(declaration&&!/\b(?:screen|interface|app|application|workspace|dashboard|view)\b/i.test(declaration[1])){
+    const name=inferEntityPart(declaration[1]);if(!name){unresolved.push({source:clause,reason:'Entity declaration has unresolved scope'});continue;}
+    const e=addEntity(name,clause),body=declaration[2],bodyStart=clause.end-body.length;
+    for(const part of phraseParts(body,bodyStart))addField(e,field(part,part),part);
+    const verb=Object.entries(VERBS).find(([_,re])=>re.test(t.slice(0,t.indexOf(declaration[1]))));if(verb)addOp(e,verb[0],clause);
+    if(/\bmanage|maintain\b/i.test(t.slice(0,t.indexOf(declaration[1])))){addOp(e,'create',clause,{explicit:false});addOp(e,'update',clause,{explicit:false});}
+    declared.add(clause.start);continue;
+   }
+   const named=t.match(/^(?:the\s+)?(?:entities|collections|records|workspaces)\s*(?::|are|include)\s*(.+)$/i);
+   if(named){for(const v of phraseParts(named[1],clause.end-named[1].length)){const name=inferEntityPart(v.text);if(name)addEntity(name,v);else unresolved.push({source:v,reason:'Unresolved named entity'});}declared.add(clause.start);}
+  }
+  // Independently infer the minimal data entity from an acquisition action if
+  // the user has not listed entities. Never synthesize domain facts or entries.
+  if(!entities.length)for(const clause of clauses){
+   const m=clause.text.match(/\b(?:manage|track|record|collect|organize|organise|maintain|register|store|browse)\s+([^.;]+?)(?:\s+(?:with|by|in|and|for|using)\b|$)/i);
+   if(m){const name=inferEntityPart(m[1]);if(name){addEntity(name,clause,false);break;}}
+  }
+  if(!entities.length)return{state:'unresolved',source:raw,requirements,unresolved:[...unresolved,{source:{text:raw,start:0,end:raw.length},reason:'The objective does not identify a local data entity or interaction subject.'}],entities,relations:[],routes:[]};
+  const relations=[];
+  for(const clause of clauses){
+   if(declared.has(clause.start))continue;
+   const t=clause.text,relation=t.match(/^(?:each\s+)?(.+?)\s+(?:belongs to|relates to|is linked to|is assigned to|references)\s+(.+)$/i);
+   if(relation){const a=find(cleanEntity(relation[1])),b=find(cleanEntity(relation[2]));if(!a||!b||a===b){unresolved.push({source:clause,reason:'Relationship target or multiplicity unresolved'});continue;}
+    const f={id:b.id+'-reference',label:b.name,type:'reference',referenceEntity:b.id,required:/\bbelongs to\b/i.test(t),unique:false,explicit:true,source:clause};addField(a,f,clause);relations.push({from:a.id,to:b.id,field:f.id,source:clause,requirementId:require('relationship',clause,a.id,{other:b.id,field:f.id,explicit:true})});continue;}
+   const matches=[...t.matchAll(new RegExp(behaviorRe.source,'gi'))];
+   if(!matches.length){
+    if(/\b(?:manage|track|maintain|organize|organise)\b/i.test(t)){const es=matchEntity(t,entities);if(es.length===1){addOp(es[0],'create',clause,{explicit:false});addOp(es[0],'update',clause,{explicit:false});continue;}}
+    if(/\b(?:navigate|navigation|switch between|mobile|responsive|simple|professional|accessible|layout|theme|visual|interface|workspace|person|people|users|volunteers)\b/i.test(t)&&!/(?:must|should)\s+(?:send|sync|fetch|notify|connect|execute)/i.test(t))continue;
+    unresolved.push({source:clause,reason:'No supported local interaction meaning established'});continue;
+   }
+   for(let i=0;i<matches.length;i++){
+    const m=matches[i],end=matches[i+1]?.index??t.length,chunk=t.slice(m.index,end),prefix=t.slice(Math.max(0,m.index-40),m.index).split(/[,;]|\b(?:but|rather|instead|then)\b/i).at(-1),
+     negative=/\b(?:not|never|no|without|avoid|exclude|cannot|mustn't)\b[^,;]{0,40}$/i.test(prefix),op=Object.entries(VERBS).find(([_,re])=>re.test(m[0]))?.[0];
+    if(!op)continue;
+    let es=matchEntity(chunk,entities);if(!es.length)es=matchEntity(t,entities);if(!es.length&&entities.length===1)es=entities;
+    const source={text:chunk.trim(),start:clause.start+m.index,end:clause.start+m.index+chunk.trim().length,clauseSpan:[clause.start,clause.end]};
+    if(es.length!==1){unresolved.push({source,reason:'Operation target is absent or ambiguous',operation:op});continue;}
+    const e=es[0],fields=e.fields.filter(f=>words(f.label).every(w=>words(chunk).includes(w)));
+    if(['filter','sort','aggregate','compare'].includes(op)&&fields.length>1&&op!=='compare'){unresolved.push({source,reason:'Operation field selection is ambiguous',operation:op,entity:e.id});continue;}
+    addOp(e,op,source,{negative,fieldId:fields.length===1?fields[0].id:null});
+   }
+   if(/\b(?:sync|network|remote|send email|notify|background|download from|upload to|connect to|payment|authentication|login)\b/i.test(t))unresolved.push({source:clause,reason:'External or background integration is outside this locally executable prototype.'});
+  }
+  for(const e of entities){
+   if(!e.fields.length){const f={id:'label',label:e.name+' name',type:'text',required:true,unique:false,enumValues:null,explicit:false,source:e.source};addField(e,f,e.source);}
+   const label=e.fields.find(f=>/\b(name|title|label|subject)\b/i.test(f.label)&&f.type==='text')||e.fields.find(f=>f.type==='text')||e.fields[0];e.labelField=label.id;
+   if(!e.operations.some(v=>v.op==='read')&&!e.forbidden.some(v=>v.op==='read'))addOp(e,'read',e.source,{explicit:false});
+   for(const a of e.operations.filter(a=>e.forbidden.some(b=>b.op===a.op&&(b.fieldId===null||a.fieldId===b.fieldId))))unresolved.push({source:a.source,reason:'An operation is both required and excluded',entity:e.id,operation:a.op});
+   e.operations=e.operations.filter(a=>!e.forbidden.some(b=>b.op===a.op&&(b.fieldId===null||a.fieldId===b.fieldId)));
+   if(e.fields.length>20)throw Error('Entity field scope exceeds the bounded prototype domain.');
+  }
+  const routes=[],components=[];
+  for(const e of entities){
+   const ops=new Set(e.operations.map(v=>v.op)),enumeration=e.fields.find(f=>f.type==='enum'&&/\b(status|stage|state|phase|category)\b/i.test(f.label)),date=e.fields.find(f=>f.type==='date');
+   // Different tasks derive genuinely different working surfaces. Explicit
+   // comparison is a table; stage-oriented updating is a board; chronological
+   // duties become a timeline; text-heavy review uses a detail list.
+   const alternatives=[{kind:'table',score:(ops.has('compare')?8:0)+(e.fields.length>4?3:0)+1},
+    {kind:'board',score:enumeration?(ops.has('update')?6:2)+(ops.has('aggregate')?2:0)+e.operations.filter(a=>a.fieldId===enumeration.id&&['update','filter','aggregate'].includes(a.op)).length*2:-Infinity},
+    {kind:'timeline',score:date?(ops.has('sort')||ops.has('review')?6:3):-Infinity},
+    {kind:'detail-list',score:e.fields.filter(f=>f.type==='textarea').length*3+(ops.has('read')?2:0)+2}].sort((a,b)=>b.score-a.score);
+   const main={id:'view-'+e.id,entity:e.id,role:'collection',label:e.plural,kind:alternatives[0].kind,alternatives,stageField:enumeration?.id||null,dateField:date?.id||null};
+   routes.push(main);components.push({id:'surface-'+e.id,route:main.id,role:'working-surface',kind:main.kind,requirements:e.operations.filter(a=>['read','compare','sort','filter','search','aggregate'].includes(a.op)).map(a=>a.requirementId)});
+   if(ops.has('create')||ops.has('update'))components.push({id:'editor-'+e.id,route:main.id,role:'contextual-editor',kind:'typed-form',requirements:e.operations.filter(a=>['create','update'].includes(a.op)).map(a=>a.requirementId)});
+   if(ops.has('aggregate'))routes.push({id:'overview-'+e.id,entity:e.id,role:'aggregate',label:e.name+' overview',kind:'computed-overview'});
+  }
+  const reference=input.source.reference||null;
+  let appearance={sourceReferenceUsed:false,referenceNodeIds:[],inferredReferenceDensity:null,referenceNavigationHypothesis:null};
+  if(reference?.kind==='reviewed-visual-design'&&reference.newImageRead===false&&reference.worldTruthEstablished===false){
+   const n=reference.sourceNodes||[],text=n.filter(v=>v.componentKind==='admitted-text-line'),left=text.filter(v=>v.normalizedSourceBounds?.[0]<.16&&v.normalizedSourceBounds?.[2]<.36),
+    top=text.filter(v=>v.normalizedSourceBounds?.[1]<.16);
+   appearance={sourceReferenceUsed:n.length>0,referenceNodeIds:n.map(v=>v.id),referenceRoots:reference.sourceRoots,
+    inferredReferenceDensity:n.length>20?'compact':'balanced',referenceNavigationHypothesis:left.length>=Math.max(3,top.length*1.5)?'side':top.length>=3?'top':null,
+    referencePixelReconstructionEstablished:false,sourceTextUsedAsLocalRecords:false};
+  }
+  const shared=input.source.sharedVisualGoalEvidence;
+  if(appearance.sourceReferenceUsed&&shared?.schema==='asterion.control.shared-source-visual-goal-evidence/1'&&shared.sourceTruthOrObjectiveFulfillmentEstablished===false&&shared.externalActionOrExtraCaptureAuthorized===false){
+   const roots=new Set(appearance.referenceRoots),cards=(shared.candidateVisualGoalGroundings||[]).filter(v=>roots.has(v.sourceNode?.source));
+   appearance.goalEvidence={sourceRoots:[...roots],candidateSourceNodes:cards.map(v=>({id:v.sourceNode.id,sourceRoot:v.sourceNode.source,exactObjectiveTermMatches:v.exactObjectiveTermMatches,conditionalLexicalRelationMatches:v.conditionalLexicalRelationMatches,semanticAlignmentAloneNotSourceTruth:true})),
+    unresolvedObjectiveTerms:shared.unresolvedObjectiveTerms,independentOpenEvidenceQuestions:shared.independentOpenEvidenceQuestions,sourceTruthOrObjectiveFulfillmentEstablished:false};
+  }
+  const visual=CVObjective.qualifiers(input.brief,{theme:{dark:/\b(dark|midnight)\b/i,light:/\b(light|bright)\b/i},density:{compact:/\b(compact|dense)\b/i,spacious:/\b(spacious|airy|minimal)\b/i},navigation:{side:/\b(sidebar|side navigation)\b/i,top:/\b(top navigation|tabs)\b/i}});
+  if(visual.conflicts.length)unresolved.push({source:{text:input.brief,start:0,end:input.brief.length},reason:'Conflicting visual interface attributes',conflicts:visual.conflicts});
+  const style={theme:visual.choose('theme','light'),density:visual.choose('density',appearance.inferredReferenceDensity||'balanced'),
+   navigation:visual.choose('navigation',appearance.referenceNavigationHypothesis||(routes.length>3?'side':'top')),appearance,sourceAttributeConstraints:visual.requirements};
+  const taskComposition=CVInteractionPlan.derive(entities,relations,routes,components,input.brief);
+  routes.splice(0,routes.length,...taskComposition.routes);components.splice(0,components.length,...taskComposition.components);
+  for(const u of taskComposition.unresolved)unresolved.push({reason:u.reason,entity:u.entity});
+  const coverage=requirements.map(r=>({...r,derivedRouteIds:routes.filter(v=>v.entity===r.target).map(v=>v.id),derivedComponentIds:components.filter(v=>v.requirements.includes(r.id)||['entity','field','relationship'].includes(r.kind)&&routes.some(route=>route.id===v.route&&route.entity===r.target)).map(v=>v.id),intentionallyExcluded:r.kind==='excluded-operation'}));
+  const presentation=CVSemanticPresentation.derive(input.brief,routes.map(r=>({id:r.id,label:r.label,aliases:r.role==='collection'?[entities.find(e=>e.id===r.entity)?.name]:[]})),relations.map(v=>({a:routes.find(r=>r.entity===v.from&&r.role==='collection')?.id,b:routes.find(r=>r.entity===v.to&&r.role==='collection')?.id,kind:'source-reference-dependency',source:v.source})).concat(taskComposition.workflowEdges.map(v=>({a:v.from,b:v.to,kind:v.kind,source:v.sourceRequirements}))));
+  const rank=new Map(presentation.selectedPresentationOrder.map((id,i)=>[id,i]));routes.sort((a,b)=>rank.get(a.id)-rank.get(b.id));
+  for(const u of presentation.unresolved)unresolved.push({reason:'Conflicting explicit workflow presentation order',source:u.sourceRelations});
+  return{state:unresolved.length?'partially-interpreted':'interpreted',source:raw,originalObjective:input.brief,title:input.source.title||'Local interaction design',
+   entities,relations,routes,components,requirements:coverage,unresolved,style,presentation,taskComposition,localOnly:true,externalEffectsAuthorized:false,sourceRecordsSynthesized:0};
+ }
+ return{compile,display,key};
+})();
+
+// Local, deterministic state machine interpreted from a derived interaction
+// graph. No host/network effects, credentials, or implicit external access.
+const CVInterfaceRuntime=(()=>{
+ const clone=v=>JSON.parse(JSON.stringify(v));
+ const fail=reason=>({ok:false,reason});
+ const nextState=model=>({schema:'asterion.control.local-interface-state/1',records:Object.fromEntries(model.entities.map(e=>[e.id,[]])),nextId:1,route:model.routes[0]?.id||null,selected:null,revision:0});
+ function create(model){
+  const entities=new Map(model.entities.map(e=>[e.id,e])),routes=new Map(model.routes.map(r=>[r.id,r]));
+  let state=nextState(model),history=[],navHistory=[];
+  const fieldPermitted=(e,op,id)=>e.operations.some(a=>a.op===op&&(a.fieldId===null||a.fieldId===id))&&!e.forbidden.some(a=>a.op===op&&(a.fieldId===null||a.fieldId===id));
+  const permitted=(e,op)=>e.operations.some(a=>a.op===op)&&!e.forbidden.some(a=>a.op===op&&a.fieldId===null);
+  const fields=(e,input,existing=null)=>{
+   if(!input||typeof input!=='object'||Array.isArray(input))return{errors:{form:'Provide typed local values.'}};
+   const values={},errors={};
+   if(Object.keys(input).some(k=>!e.fields.some(f=>f.id===k)))errors.form='Unrecognized local field.';
+   for(const f of e.fields){
+    const raw=Object.hasOwn(input,f.id)?input[f.id]:existing?.[f.id]??(f.type==='boolean'?false:'');
+    if(raw===''||raw===null||raw===undefined){if(f.required)errors[f.id]=f.label+' is required.';values[f.id]=f.type==='boolean'?false:null;continue;}
+    let v=raw;
+    if(f.type==='boolean'){if(typeof raw!=='boolean')errors[f.id]='Choose true or false.';}
+    else if(f.type==='number'){
+     if(typeof raw!=='number'&&!/^[+-]?\d+(?:\.\d+)?$/.test(String(raw)))errors[f.id]='Enter a valid number.';
+     v=Number(raw);if(!Number.isFinite(v))errors[f.id]='Enter a finite number.';
+     if(f.limits&&(v<f.limits[0]||f.limits[1]!==null&&v>f.limits[1]))errors[f.id]='Enter a value within the specified range.';
+    }else if(f.type==='enum'){
+     if(!f.enumValues.includes(raw))errors[f.id]='Choose one of the defined values.';
+    }else if(f.type==='date'){
+     if(typeof raw!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(raw)||!Number.isFinite(Date.parse(raw))||new Date(raw).toISOString().slice(0,10)!==raw)errors[f.id]='Enter a valid calendar date.';
+    }else if(f.type==='time'){
+     if(typeof raw!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(raw))errors[f.id]='Enter a valid time.';
+    }else if(f.type==='reference'){
+     if(typeof raw!=='string'||!state.records[f.referenceEntity]?.some(r=>r.id===raw))errors[f.id]='Select an existing '+entities.get(f.referenceEntity)?.name.toLowerCase()+'.';
+    }else{
+     if(typeof raw!=='string'||raw.length>(f.type==='textarea'?8000:512))errors[f.id]='Enter bounded text.';
+     if(f.type==='email'&&typeof raw==='string'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw))errors[f.id]='Enter an email address.';
+     v=typeof raw==='string'?raw.trim():raw;if(f.required&&!v)errors[f.id]=f.label+' is required.';
+    }
+    if(f.unique&&!errors[f.id]&&state.records[e.id].some(r=>r.id!==existing?.id&&r.values[f.id]===v))errors[f.id]='This value must be unique.';
+    values[f.id]=v;
+   }
+   return{values,errors};
+  };
+  function commit(candidate,receipt){const old=clone(state);candidate.revision=state.revision+1;history.push(old);if(history.length>50)history.shift();state=candidate;return{ok:true,receipt:{...receipt,revision:state.revision,externalEffectsExecuted:false}};}
+  function dispatch(action){
+   if(!action||typeof action.kind!=='string')return fail('Invalid local interaction.');
+   if(action.kind==='navigate'){
+    const r=routes.get(action.route);if(!r)return fail('Unknown derived view.');
+    if(state.route!==r.id)navHistory.push({route:state.route,selected:state.selected});state={...state,route:r.id,selected:null};return{ok:true,receipt:{kind:'navigate',route:r.id}};
+   }
+   if(action.kind==='back'){const previous=navHistory.pop();if(!previous)return fail('No previous view.');state={...state,...previous};return{ok:true,receipt:{kind:'back',route:state.route}};}
+   if(action.kind==='undo'){
+    if(!history.length)return fail('No local change to undo.');const old=history.pop(),route=state.route,revision=state.revision;
+    state={...old,route,selected:null,revision:revision+1};return{ok:true,receipt:{kind:'undo',revision:state.revision,externalEffectsExecuted:false}};
+   }
+   const e=entities.get(action.entity);if(!e)return fail('Unknown derived local entity.');
+   const rows=state.records[e.id],row=rows.find(v=>v.id===action.id);
+   if(action.kind==='select'){if(!row||!permitted(e,'read'))return fail('The selected item is unavailable.');state={...state,selected:row.id};return{ok:true,receipt:{kind:'select',id:row.id}};}
+   if(!['create','update','remove'].includes(action.kind)||!permitted(e,action.kind))return fail('The requested operation was not derived or was explicitly excluded.');
+   if(action.kind!=='create'&&!row)return fail('The record no longer exists.');
+   const candidate=clone(state);
+   if(action.kind==='remove'){
+    if(action.confirmed!==true)return fail('Confirm this local removal.');
+    for(const entity of model.entities)for(const f of entity.fields.filter(f=>f.referenceEntity===e.id))if(state.records[entity.id].some(r=>r.values[f.id]===row.id))return fail('Another local item references this record; remove or change that reference first.');
+    candidate.records[e.id]=candidate.records[e.id].filter(r=>r.id!==row.id);candidate.selected=null;
+    return commit(candidate,{kind:'remove',entity:e.id,id:row.id});
+   }
+   if(action.kind==='update')for(const [id,value]of Object.entries(action.values||{})){const old=row.values[id];if(!fieldPermitted(e,'update',id)&&String(value??'')!==String(old??''))return{ok:false,reason:'The original objective did not permit changing this field.',fieldErrors:{[id]:'This field is outside the derived update scope.'}};}
+   const r=fields(e,action.values,row?{id:row.id,...row.values}:null);
+   if(Object.keys(r.errors).length)return{ok:false,reason:'Correct the indicated local fields.',fieldErrors:r.errors};
+   const id=action.kind==='create'?e.id+'-'+candidate.nextId++:row.id;
+   const newRecord={id,values:r.values};
+   if(action.kind==='create')candidate.records[e.id].push(newRecord);else candidate.records[e.id]=candidate.records[e.id].map(v=>v.id===row.id?newRecord:v);
+   candidate.selected=id;return commit(candidate,{kind:action.kind,entity:e.id,id,validatedFields:Object.keys(r.values)});
+  }
+  function view(entity,{query='',filterField=null,filterValue=null,sortField=null,descending=false}={}){
+   const e=entities.get(entity);if(!e)return[];let rows=state.records[entity].slice();
+   if(query&&permitted(e,'search')){const q=query.toLowerCase();rows=rows.filter(r=>Object.entries(r.values).some(([id,v])=>fieldPermitted(e,'search',id)&&typeof v==='string'&&v.toLowerCase().includes(q)));}
+   if(filterField&&fieldPermitted(e,'filter',filterField)&&e.fields.some(f=>f.id===filterField))rows=rows.filter(r=>String(r.values[filterField]??'')===String(filterValue??''));
+   if(sortField&&fieldPermitted(e,'sort',sortField)&&e.fields.some(f=>f.id===sortField))rows.sort((a,b)=>{const x=a.values[sortField],y=b.values[sortField],d=x==null?1:y==null?-1:typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y));return descending?-d:d;});
+   return clone(rows);
+  }
+  function aggregate(entity,field){
+   const e=entities.get(entity);if(!e||!permitted(e,'aggregate'))return null;
+   const rows=state.records[entity],f=e.fields.find(f=>f.id===field&&fieldPermitted(e,'aggregate',field)),groups=new Map();
+   if(f)for(const row of rows){const key=String(row.values[f.id]??'Unspecified');groups.set(key,(groups.get(key)||0)+1);}
+   const numeric=f?.type==='number'?rows.map(r=>r.values[f.id]).filter(v=>typeof v==='number'&&Number.isFinite(v)):null;
+   return{recordCount:rows.length,groups:[...groups].map(([value,count])=>({value,count})),numericSum:numeric?numeric.reduce((a,b)=>a+b,0):null};
+  }
+  return{dispatch,view,aggregate,get state(){return clone(state);},get canUndo(){return history.length>0;},get canBack(){return navHistory.length>0;},permitted,fieldPermitted};
+ }
+ return{create};
+})();
+
+// A render review package is independently inspectable original source bytes,
+// not the producer's self-evaluation. Actual SVG/DOM assets are inert data and
+// source image pins can be matched against a separately reviewed original PNG.
+const CVRenderReviewPackage=(()=>{
+ const bytes=s=>new TextEncoder().encode(s),sha=async v=>{const b=typeof v==='string'?bytes(v):v;return[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('');};
+ function objective(q){const exact=q.source.semanticScenePlan?.originalObjective||q.source.semanticPublicationLineage?.originalObjective||q.originalRequest;return{originalRequestLead:q.brief,originalSourceCopy:q.source.prose||'',originalObjective:exact||[q.brief,q.source.prose].filter(Boolean).join('\n'),exactOriginalUtteranceRetained:typeof exact==='string',originalSourceRoot:q.originalSourceRoot||q.source.semanticScenePlan?.originalSource||q.source.semanticPublicationLineage?.sourceRoot||null};}
+ async function rasterPin(canvas,name){const data=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,canvas.width,canvas.height),raw=new Uint8Array(canvas.width*canvas.height*3),framed=new Uint8Array(raw.length+8),dv=new DataView(framed.buffer);dv.setUint32(0,canvas.width);dv.setUint32(4,canvas.height);for(let i=0,j=0;i<data.data.length;i+=4,j+=3){raw[j]=data.data[i];raw[j+1]=data.data[i+1];raw[j+2]=data.data[i+2];}framed.set(raw,8);const png=await new Promise(r=>canvas.toBlob(r,'image/png'));return{name,mime:'image/png',actualProducerRasterExtent:[canvas.width,canvas.height],producerGeneratedPngFileSha256:png?await sha(new Uint8Array(await png.arrayBuffer())):null,producerDecodedRgbSha256:await sha(raw),producerWidthHeightRgbSha256:await sha(framed),independentlyReviewedRasterMatchEstablished:false};}
+ async function create(q,kind,{svgs=[],canvases=[],dom=null,program={},producerEvidence={}}={}){
+  const original=objective(q),assets=[],omitted=[];let total=0;for(const [i,svg]of svgs.entries()){const text=typeof svg==='string'?svg:new XMLSerializer().serializeToString(svg),size=bytes(text).length,name='page-'+(i+1)+'.svg',pin=await sha(text);if(omitted.length||total+size>240000){omitted.push({name,sha256:pin,size});continue;}assets.push({name,mime:'image/svg+xml',source:text,sha256:pin,bytes:size,actualGeneratedSourceSerialized:true});total+=size;}
+  if(dom){const clone=dom.cloneNode(true);for(const n of clone.querySelectorAll('input,textarea,select')){n.removeAttribute('value');n.removeAttribute('checked');if(n.tagName==='TEXTAREA')n.textContent='';for(const o of n.querySelectorAll('option')){o.removeAttribute('selected');o.removeAttribute('value');o.textContent='[Local choice omitted]';}}for(const n of clone.querySelectorAll('[data-record-id],tr.selected')){n.removeAttribute('data-record-id');n.textContent='[Local record content omitted from review]';}for(const n of clone.querySelectorAll('tbody td,.detail .field p,.record-name,.record-details,.receipt'))n.textContent='[Local record content omitted]';for(const n of clone.querySelectorAll('.detail h3'))n.textContent='Selected local item';for(const n of clone.querySelectorAll('.evidence'))n.remove();const text=clone.outerHTML,size=bytes(text).length,pin=await sha(text);if(size+total<=240000){assets.push({name:'current-interface-structure.html',mime:'text/html',source:text,sha256:pin,bytes:size,actualGeneratedSourceSerialized:true,redactedLocalRecordContent:true});total+=size;}else omitted.push({name:'current-interface-structure.html',sha256:pin,size});}
+  const rasterPins=[];for(const [i,canvas]of canvases.entries())rasterPins.push(await rasterPin(canvas,'render-'+(i+1)+'.png'));
+  const objectivePin=await sha(original.originalObjective),sourcePin=await sha(original.originalSourceCopy),programString=JSON.stringify(program),evidenceString=JSON.stringify(producerEvidence);const p=bytes(programString).length<=95000?program:{omittedByBound:true,sha256:await sha(programString)},e=bytes(evidenceString).length<=75000?producerEvidence:{omittedByBound:true,sha256:await sha(evidenceString)};
+  return{schema:'asterion.control.original-visual-render-package/1',artifactKind:kind,original,originalObjectiveSha256:objectivePin,originalSourceCopySha256:sourcePin,actualSerializedAssets:assets,omittedSerializedAssets:omitted,actualProducerRasterPins:rasterPins,editableProgram:p,producerObservationEvidence:e,producerClaimsAreNotIndependentVerification:true,actualIndependentRasterReviewEstablished:false,originalObjectiveFulfillmentEstablished:false,professionalQualityEstablished:false,externalEffectsAuthorized:false,renderPackageContainsNoExecutionAuthority:true};
+ }
+ async function save(q,kind,options){const p=await create(q,kind,options),text=JSON.stringify(p);if(bytes(text).length>510000)throw Error('The review package exceeds the bounded native document intake size; export a smaller subset.');const url=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='control-original-visual-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+ return{create,save};
+})();
+
+// State/task-specific application interface synthesis from the native original
+// objective transition contract. This is a local executable prototype, not
+// generated production app runtime or external authority.
+const CVStateInterface=(()=>{
+ const clone=v=>JSON.parse(JSON.stringify(v)),name=s=>String(s).replace(/_/g,' ').replace(/^./u,x=>x.toUpperCase()),ident=s=>typeof s==='string'&&/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(s);
+ function span(bytes,range){if(!Array.isArray(range)||range.length!==2||!range.every(Number.isSafeInteger)||range[0]<0||range[1]<=range[0]||range[1]>bytes.length)return null;try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes.slice(range[0],range[1]));}catch(_){return null;}}
+ const typed=(v,t)=>t==='boolean'?typeof v==='boolean':t==='integer'&&Number.isSafeInteger(v);
+ function compile(q){
+  const p=q.source.nativeStateInterfaceProjection,original=q.originalRequest||q.source.prose;
+  if(p?.schema!=='asterion.control.original-state-interaction-projection/1'||p.originalObjective!==original||p.externalEffectsAuthorized!==false||p.actualOriginalSemanticComprehensionEstablished!==false||p.actualGeneratedApplicationExecuted!==false||p.publicationAuthorized!==false)throw Error('An intact native original workflow projection is required.');
+  const bytes=new TextEncoder().encode(original),fields=new Map(),edges=[],states=new Map();
+  if(!Array.isArray(p.inferredStateFields)||!Array.isArray(p.inferredTransitionSourceContract)||p.inferredTransitionSourceContract.length<2||p.inferredTransitionSourceContract.length>64)throw Error('Native workflow contract is incomplete.');
+  for(const f of p.inferredStateFields){const source=span(bytes,f.sourceSpan);if(!ident(f.name)||fields.has(f.name)||!typed(f.initial,f.type)||!source)throw Error('Invalid original workflow field.');fields.set(f.name,{...f,originalSourceText:source,label:name(f.name)});}
+  const initial=p.inferredInitialState;if(!ident(initial?.state)||initial.revision!==0||Object.keys(initial.fields||{}).length!==fields.size||[...fields].some(([k,f])=>initial.fields[k]!==f.initial))throw Error('Inconsistent initial native workflow state.');
+  const keys=new Set(),getState=id=>{if(!states.has(id))states.set(id,{id,label:name(id),outgoing:[],incoming:[],fieldRoles:[]});return states.get(id);};getState(initial.state);
+  for(const [i,t] of p.inferredTransitionSourceContract.entries()){
+   const source=span(bytes,t.sourceSpan),key=t.fromState+'::'+t.event;
+   if(!source||![t.fromState,t.toState,t.event].every(ident)||keys.has(key)||!Array.isArray(t.guards)||!Array.isArray(t.effects))throw Error('Ambiguous native workflow transition.');
+   for(const g of t.guards){const f=fields.get(g.field);if(!f||!typed(g.value,f.type)||!['==','!=','<','<=','>','>='].includes(g.operator)||f.type==='boolean'&&!['==','!='].includes(g.operator))throw Error('Original guard cannot be interpreted as a typed comparison.');}
+   for(const e of t.effects){const f=fields.get(e.field);if(!f||!['set','add','reset'].includes(e.operation)||e.operation==='set'&&!typed(e.value,f.type)||e.operation==='add'&&(!Number.isSafeInteger(e.value)||f.type!=='integer'))throw Error('Original effect cannot be interpreted as a typed local operation.');}
+   keys.add(key);const e={...t,id:'transition-'+i,label:name(t.event),originalSourceText:source};edges.push(e);getState(e.fromState).outgoing.push(e);getState(e.toState).incoming.push(e);
+  }
+  // Strongly connected components and shortest graph distances derive
+  // navigation topology and purpose-specific layouts from arbitrary states.
+  const sorted=[...states.keys()],reach=new Map();
+  for(const id of sorted){const d=new Map([[id,0]]),queue=[id];while(queue.length){const a=queue.shift();for(const e of states.get(a).outgoing)if(!d.has(e.toState)){d.set(e.toState,d.get(a)+1);queue.push(e.toState);}}reach.set(id,d);}
+  const initialReach=reach.get(initial.state),groups=[],unassigned=new Set(sorted);
+  while(unassigned.size){const seed=unassigned.values().next().value,group=sorted.filter(v=>reach.get(seed).has(v)&&reach.get(v).has(seed));groups.push(group);for(const v of group)unassigned.delete(v);}
+  for(const st of states.values()){
+   const looping=groups.some(g=>g.includes(st.id)&&(g.length>1||st.outgoing.some(e=>e.toState===st.id))),guarded=st.outgoing.filter(e=>e.guards.length),effects=st.outgoing.flatMap(e=>e.effects),fieldRoles=[];
+   for(const f of fields.values()){const useGuards=st.outgoing.filter(e=>e.guards.some(g=>g.field===f.name)),useEffects=st.outgoing.filter(e=>e.effects.some(g=>g.field===f.name));if(useGuards.length||useEffects.length)fieldRoles.push({field:f.name,role:useGuards.length&&useEffects.length?'decision-and-outcome':useGuards.length?'decision-condition':'event-outcome',guardTransitions:useGuards.map(e=>e.id),effectTransitions:useEffects.map(e=>e.id),importance:useGuards.length*3+useEffects.length*2});}
+   fieldRoles.sort((a,b)=>b.importance-a.importance);
+   let layout=st.outgoing.length===0?'terminal-receipt':guarded.length>=2||st.outgoing.length>=3?'conditional-decision':looping&&effects.length?'live-state-monitor':st.outgoing.length===1?'focused-progression':'branch-navigation';
+   st.fieldRoles=fieldRoles;st.layout=layout;st.graphReachable=initialReach.has(st.id);st.depth=initialReach.get(st.id)??null;st.looping=looping;st.stateSources=[...new Set([...st.incoming,...st.outgoing].map(e=>e.originalSourceText))];
+  }
+  return{source:p,original,initial:clone(initial),fields,states,edges,groups,title:q.source.title||'Original workflow',unresolved:p.unresolvedOriginalClauses||[],graphReachableCount:initialReach.size,actualSourceContractQualified:true};
+ }
+ function compare(g,current){const x=current.fields[g.field],y=g.value;switch(g.operator){case'==':return x===y;case'!=':return x!==y;case'<':return x<y;case'<=':return x<=y;case'>':return x>y;case'>=':return x>=y;default:return false;}}
+ function stateKey(s){return JSON.stringify([s.state,s.fields]);}
+ function create(model){
+  let current=clone(model.initial),history=[],observed=[];
+  const eventFor=(state,event)=>model.states.get(state)?.outgoing.find(t=>t.event===event);
+  function next(before,event){const t=eventFor(before.state,event);if(!t)return{ok:false,reason:'That action is not available in the current workflow state.'};const conditions=t.guards.map(g=>({field:g.field,operator:g.operator,expected:g.value,actual:before.fields[g.field],met:compare(g,before)}));if(conditions.some(g=>!g.met))return{ok:false,reason:'The original transition condition is not met.',conditions,transition:t.id};
+   const after=clone(before),effects=[];for(const e of t.effects){const f=model.fields.get(e.field),old=after.fields[e.field],v=e.operation==='set'?e.value:e.operation==='reset'?f.initial:old+e.value;if(!typed(v,f.type))return{ok:false,reason:'The resulting local field exceeds the exact supported numeric range.',transition:t.id};after.fields[e.field]=v;effects.push({field:e.field,operation:e.operation,before:old,after:v});}
+   after.state=t.toState;after.revision++;return{ok:true,after,receipt:{transition:t.id,event,fromState:before.state,toState:after.state,conditions,effects,originalSourceText:t.originalSourceText,externalEffectsExecuted:false}};
+  }
+  function dispatch(event){const before=clone(current),r=next(before,event);if(r.ok){history.push(before);if(history.length>80)history.shift();current=r.after;}observed.push({event,before,after:clone(current),accepted:r.ok,receipt:r.receipt||null,reason:r.reason||null});if(observed.length>80)observed.shift();return r;}
+  function reset(){current=clone(model.initial);history=[];observed=[];return clone(current);}
+  return{dispatch,preview:event=>next(current,event),next,reset,get current(){return clone(current);},get observed(){return clone(observed);}};
+ }
+ // Independent source-contract interpreter for replaying actual UI event
+ // receipts and exploratory bounded traces. This does not evaluate unseen
+ // original-language requirements or production code.
+ function expected(model,before,event){
+  const row=model.source.inferredTransitionSourceContract.find(t=>t.fromState===before.state&&t.event===event);if(!row)return{accepted:false,after:clone(before)};
+  const conditions=row.guards.every(g=>{const x=before.fields[g.field],y=g.value;return g.operator==='=='?x===y:g.operator==='!='?x!==y:g.operator==='<'?x<y:g.operator==='<='?x<=y:g.operator==='>'?x>y:g.operator==='>='&&x>=y;});
+  if(!conditions)return{accepted:false,after:clone(before)};
+  const after=clone(before);for(const e of row.effects){const f=model.source.inferredStateFields.find(v=>v.name===e.field);const value=e.operation==='reset'?f.initial:e.operation==='set'?e.value:after.fields[e.field]+e.value;if(!typed(value,f.type))return{accepted:false,after:clone(before)};after.fields[e.field]=value;}
+  after.state=row.toState;after.revision+=1;return{accepted:true,after};
+ }
+ function replay(model,observed){return observed.map(r=>{const x=expected(model,r.before,r.event),passed=x.accepted===r.accepted&&stateKey(x.after)===stateKey(r.after)&&x.after.revision===r.after.revision;return{actualUiEvent:r.event,actualBefore:r.before,actualAfter:r.after,independentExpectedAfter:x.after,independentExpectedAccepted:x.accepted,actualSourceContractReplayMatches:passed,actualUiEventObserved:true};});}
+ function evaluate(model,runtime,limit=96){
+  const queue=[{state:model.initial,events:[]}],seen=new Set(),transitions=new Map(),guardBlocked=[],mismatches=[];let examined=0;
+  while(queue.length&&examined<limit){const {state,events}=queue.shift(),key=stateKey(state);if(seen.has(key)||events.length>12)continue;seen.add(key);examined++;
+   for(const edge of model.states.get(state.state).outgoing){const actual=runtime.next(state,edge.event),wanted=expected(model,state,edge.event),after=actual.ok?actual.after:state,pass=actual.ok===wanted.accepted&&stateKey(after)===stateKey(wanted.after)&&after.revision===wanted.after.revision;
+    if(!pass)mismatches.push({sourceTransition:edge.id,events:[...events,edge.event],actual,independentExpected:wanted});
+    if(actual.ok){if(!transitions.has(edge.id))transitions.set(edge.id,{sourceTransition:edge.id,actualNativeContractTrace:[...events,edge.event],observedLocalBefore:state,observedLocalAfter:after});if(!seen.has(stateKey(after)))queue.push({state:after,events:[...events,edge.event]});}
+    else if(edge.guards.length&&!guardBlocked.some(v=>v.sourceTransition===edge.id))guardBlocked.push({sourceTransition:edge.id,localState:state,actualRejectedGuard:true,originalConditions:edge.guards});
+   }
+  }
+  return{sourceContractTransitionCount:model.edges.length,actualExploratoryLocalStates:examined,executedLocalTransitionWitnesses:[...transitions.values()],actualBlockedGuardWitnesses:guardBlocked,unreachedOriginalSourceTransitions:model.edges.filter(e=>!transitions.has(e.id)).map(e=>e.id),independentContractReplayMismatches:mismatches,boundedExplorationIncomplete:queue.length>0,actualUserFacingRuntimeExplorationNotProductionExecution:true,originalObjectiveFulfillmentEstablished:false};
+ }
+ return{compile,create,evaluate,replay,name};
+})();
+
+(()=>{
+ const q=JSON.parse(document.getElementById('original').textContent);if(!q.source.nativeStateInterfaceProjection)return;
+ const host=document.getElementById('art'),stateNode=document.getElementById('state'),note=document.getElementById('note'),save=document.getElementById('save'),h=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
+ const add=(p,t,s='',c='')=>{const n=h(t,s,c);p.append(n);return n;},button=(text,action,cls='')=>{const b=h('button',text,cls);b.type='button';b.onclick=action;return b;},fmt=v=>typeof v==='boolean'?(v?'Yes':'No'):String(v);
+ let model,runtime;try{model=CVStateInterface.compile(q);runtime=CVStateInterface.create(model);}catch(e){stateNode.textContent=e.message;note.textContent='Original state interface projection unresolved.';return;}
+ const identity=CVDesignIdentity.derive(q,{kind:'interface',title:model.title}),style=h('style');
+ style.textContent=`
+ .stateapp{--bg:#f4f6f7;--surface:#fff;--fg:#172626;--muted:#4b6061;--accent:#176854;--line:#c8d3d0;background:var(--bg);color:var(--fg);width:100%;border:1px solid var(--line);border-radius:16px;overflow:hidden;text-align:left;font-size:var(--body,16px)}.stateapp *{box-sizing:border-box}.stateapp header{display:flex;justify-content:space-between;align-items:center;padding:18px 24px;border-bottom:1px solid var(--line);background:var(--surface);gap:10px}.stateapp h1,.stateapp h2,.stateapp h3,.stateapp p{margin:0;color:inherit}.stateapp h1{font-size:clamp(20px,3vw,26px);font-weight:680;letter-spacing:-.03em}.stateapp h2{font-size:clamp(30px,5vw,48px);font-weight:680;line-height:1.04;letter-spacing:-.042em}.stateapp h3{font-size:19px;font-weight:650;letter-spacing:-.02em}.stateapp p{line-height:1.55}.stateapp .muted{color:var(--muted);font-size:.87em}.stateapp .label{font-weight:650;font-size:.81em;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}.stateapp button{font:inherit;min-height:44px;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:10px 15px;cursor:pointer;text-align:left}.stateapp button.primary{background:var(--accent);color:var(--onaccent);border-color:var(--accent)}.stateapp button:disabled{opacity:.55;cursor:not-allowed}.stateapp button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.stateapp .shell{padding:clamp(18px,4vw,36px);max-width:1180px;margin:0 auto}.stateapp .shell.focused-progression,.stateapp .shell.terminal-receipt{max-width:740px}.stateapp .hero{display:grid;gap:12px;max-width:74ch;margin-bottom:26px}.stateapp .workspace{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:18px;align-items:start}.stateapp .decision-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}.stateapp .panel,.stateapp .decision{background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:18px;display:grid;gap:12px;min-width:0}.stateapp .decision h3{font-size:22px}.stateapp .decision button{width:100%}.stateapp .decision .target{font-size:.85em;color:var(--muted)}.stateapp .fieldrow{display:flex;justify-content:space-between;gap:10px;align-items:baseline;border-bottom:1px solid var(--line);padding:11px 0}.stateapp .fieldrow:last-child{border-bottom:0}.stateapp .fieldrow strong{font-size:24px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.stateapp .metric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:18px}.stateapp .metric{background:var(--surface);border:1px solid var(--line);padding:14px;border-radius:12px}.stateapp .metric strong{display:block;font-size:clamp(26px,4vw,42px);font-variant-numeric:tabular-nums;line-height:1.15;overflow-wrap:anywhere}.stateapp .path{display:flex;gap:9px;align-items:center;overflow:auto;padding:12px 0 25px;scrollbar-width:thin}.stateapp .path .pathitem{border:1px solid var(--line);border-radius:24px;padding:7px 12px;white-space:nowrap;font-size:.83em;background:var(--surface)}.stateapp .path .pathitem.current{border-color:var(--accent);color:var(--accent);font-weight:700}.stateapp .path .pathitem.past{color:var(--muted)}.stateapp .condition{padding:8px 10px;border-left:3px solid var(--line);font-size:.88em;color:var(--muted);background:var(--bg)}.stateapp .condition[data-met=true]{border-color:var(--accent);color:var(--fg)}.stateapp .statusline{margin:0 0 16px;min-height:22px;color:var(--muted);font-size:.9em}.stateapp .evidence{margin-top:22px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px}.stateapp .evidence pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;font-size:12px}.stateapp .top-actions{display:flex;gap:8px;align-items:center}.stateapp .terminal-symbol{font-size:45px;color:var(--accent);line-height:1}.stateapp .terminal-receipt .panel{margin-top:15px}.stateapp .state-graph{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}.stateapp .graph-node{padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);display:grid;gap:5px}.stateapp .graph-node.current{border-color:var(--accent)} .stateapp[data-layout-profile=stacked] .workspace{grid-template-columns:minmax(0,1fr)}.stateapp[data-layout-profile=stacked] .decision-grid{grid-template-columns:minmax(0,1fr)}.stateapp[data-layout-profile=side-conditions] .workspace{grid-template-columns:minmax(0,1.35fr) minmax(0,.8fr)}.stateapp[data-layout-profile=side-conditions] .decision-grid{grid-template-columns:minmax(0,1fr)}.stateapp[data-layout-profile=wide-options] .workspace{grid-template-columns:minmax(0,1fr)}.stateapp[data-layout-profile=wide-options] .decision-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))} @media(max-width:500px){.stateapp header{padding:12px 16px;align-items:flex-start}.stateapp .top-actions button{padding:10px}.stateapp .shell{padding:16px}.stateapp .hero{margin-bottom:18px}.stateapp .workspace{grid-template-columns:minmax(0,1fr)}}`;
+ document.head.append(style);const app=h('section','','stateapp');host.replaceChildren(app);stateNode.style.display='none';
+ for(const [k,v]of Object.entries({bg:'bg',surface:'surface',fg:'ink',muted:'muted',accent:'accent',line:'line',onaccent:'onaccent'})){const c=identity.palette[v];if(c)app.style.setProperty('--'+k,c);}
+ app.style.fontFamily=identity.typography?.family||'system-ui,sans-serif';app.style.setProperty('--body',(identity.typography?.base||16)+'px');
+ let latest=null,feedback='',showGraph=false,report=null,layoutKey='',layoutReview=null;const exploratory=CVStateInterface.evaluate(model,runtime);
+ function dl(value,name){const u=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'})),a=h('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);}
+ function fieldPanel(parent,st,current,metric=false){
+  const relevant=st.fieldRoles.length?st.fieldRoles:[...model.fields.values()].map(f=>({field:f.name,role:'current-local-value'}));if(!relevant.length)return;
+  const panel=add(parent,'section','',metric?'metric-grid':'panel');panel.dataset.stateFieldPanel=st.id;if(!metric)add(panel,'h3','Current conditions and outcomes');
+  for(const role of relevant){const f=model.fields.get(role.field),card=add(panel,'div','',metric?'metric':'fieldrow');card.dataset.stateField=f.name;card.dataset.fieldRole=role.role;const a=add(card,'div');add(a,'span',f.label,'label');if(!metric)add(a,'p',CVStateInterface.name(role.role.replace(/-/g,'_')),'muted');add(card,'strong',fmt(current.fields[f.name]));}
+ }
+ function choose(edge){const r=runtime.dispatch(edge.event);latest=r;feedback=r.ok?CVStateInterface.name(edge.event)+' → '+model.states.get(r.after.state).label:r.reason;render();queueMicrotask(()=>app.querySelector('[data-current-state-heading]')?.focus());}
+ function actionPanel(parent,st,current,layout){
+  if(!st.outgoing.length)return;
+  const wrap=add(parent,'div','',layout==='focused-progression'?'panel':'decision-grid');
+  for(const edge of st.outgoing){const preview=runtime.preview(edge.event),card=add(wrap,'section','',layout==='focused-progression'?'':'decision');card.dataset.stateTransition=edge.id;
+   add(card,'h3',edge.label);add(card,'p',model.states.get(edge.toState).label,'target');
+   for(const g of edge.guards){const sample=current.fields[g.field],actual=preview.conditions?.find(v=>v.field===g.field&&v.operator===g.operator&&v.expected===g.value)||preview.receipt?.conditions?.find(v=>v.field===g.field&&v.operator===g.operator&&v.expected===g.value),n=add(card,'p',model.fields.get(g.field).label+' '+g.operator+' '+fmt(g.value)+' · current '+fmt(sample),'condition');n.dataset.met=String(actual?.met===true);}
+   if(preview.ok&&preview.receipt.effects.length){const block=add(card,'div');add(block,'p','Local result if chosen','label');for(const e of preview.receipt.effects)add(block,'p',model.fields.get(e.field).label+': '+fmt(e.before)+' → '+fmt(e.after),'muted');}
+   const b=button(edge.label,()=>choose(edge),preview.ok?'primary':'');b.dataset.event=edge.event;b.dataset.sourceTransition=edge.id;b.disabled=!preview.ok;if(!preview.ok)b.title=preview.reason;card.append(b);
+  }
+ }
+ function breadcrumb(shell,current){const path=add(shell,'div','','path');path.setAttribute('aria-label','Observed local workflow history');const ids=[model.initial.state,...runtime.observed.filter(r=>r.accepted).map(r=>r.after.state)];for(const [i,id]of ids.slice(-8).entries()){if(i)path.append(h('span','→','muted'));add(path,'span',model.states.get(id)?.label||id,'pathitem'+(i===Math.min(ids.length,8)-1?' current':' past'));}}
+ function graph(parent,current){const g=add(parent,'section','','panel');add(g,'h3','Workflow structure');add(g,'p','Navigation follows original events; this map is not a shortcut into an arbitrary state.','muted');const row=add(g,'div','','state-graph');for(const s of [...model.states.values()].sort((a,b)=>(a.depth??999)-(b.depth??999)||a.id.localeCompare(b.id))){const n=add(row,'div','','graph-node'+(s.id===current.state?' current':''));n.dataset.graphState=s.id;add(n,'strong',s.label);add(n,'span',s.graphReachable?CVStateInterface.name(s.layout.replace(/-/g,'_')):'Not graph-reachable','muted');for(const e of s.outgoing)add(n,'span',e.label+' → '+model.states.get(e.toState).label,'muted');}}
+
+ // Actual responsive layout comparison over the same rendered state/events.
+ // Candidate arrangements change only geometry; every source control and
+ // current guard status must remain identical.
+ const rgb=v=>{const m=String(v).match(/rgba?\(\s*([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)/);return m?[+m[1],+m[2],+m[3]]:null;},luma=v=>v.map(x=>{x/=255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;}).reduce((a,b,i)=>a+b*[.2126,.7152,.0722][i],0),contrast=(a,b)=>{const x=luma(a),y=luma(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+ function layoutMeasure(st){
+  const outer=app.getBoundingClientRect(),controls=[...app.querySelectorAll('button[data-event]')],rows=controls.map(n=>{const b=n.getBoundingClientRect(),cs=getComputedStyle(n),a=rgb(cs.color),bg=rgb(cs.backgroundColor),ratio=a&&bg?contrast(a,bg):null;
+   return{sourceTransition:n.dataset.sourceTransition,event:n.dataset.event,actualGuardDisabled:n.disabled,actualControlBounds:[b.left-outer.left,b.top-outer.top,b.width,b.height],actualComputedContrast:ratio,actualVisible:b.width>0&&b.height>0&&cs.visibility!=='hidden'&&cs.display!=='none'};});
+  let issues=0;const actualFields=[...app.querySelectorAll('[data-state-field]')].map(n=>({field:n.dataset.stateField,role:n.dataset.fieldRole,bounds:n.getBoundingClientRect()}));
+  for(const r of rows){const[x,y,w,h]=r.actualControlBounds;if(!r.actualVisible||x<-.5||x+w>outer.width+.5||w<40||h<40||!r.actualGuardDisabled&&r.actualComputedContrast!==null&&r.actualComputedContrast<4.2)issues++;}
+  const overflow=app.scrollWidth>app.clientWidth+2;
+  const distances=[];for(const e of st.outgoing){const control=rows.find(r=>r.sourceTransition===e.id);if(!control)continue;for(const guard of e.guards){const f=actualFields.find(v=>v.field===guard.field);if(f){const[x,y,w,h]=control.actualControlBounds,b=f.bounds,dx=x+w/2-(b.left-outer.left+b.width/2),dy=y+h/2-(b.top-outer.top+b.height/2);distances.push(Math.hypot(dx,dy)/Math.max(1,outer.width));}}}
+  const sourceSignature=rows.map(r=>[r.sourceTransition,r.event,r.actualGuardDisabled]),fieldSignature=actualFields.map(f=>[f.field,f.role]);const proximity=distances.reduce((a,b)=>a+b,0)/Math.max(1,distances.length);
+  const surfaceLength=app.querySelector('[data-state-layout]')?.getBoundingClientRect().height||outer.height;
+  return{actualControlLayout:rows,actualFieldLayout:actualFields.map(f=>({field:f.field,role:f.role,bounds:[f.bounds.x-outer.left,f.bounds.y-outer.top,f.bounds.width,f.bounds.height]})),sourceSignature,fieldSignature,actualOuterOverflow:overflow,actualControlIssues:issues,actualGuardConditionProximity:proximity,actualSurfaceHeight:surfaceLength,score:(overflow?100:0)+issues*10+proximity*.7+surfaceLength/Math.max(400,outer.width)*.2};
+ }
+ function optimizeLayout(st,current){
+  const key=st.id+':'+current.revision+':'+Math.round(app.getBoundingClientRect().width)+':'+showGraph;if(key===layoutKey&&layoutReview)return layoutReview;layoutKey=key;
+  const width=app.getBoundingClientRect().width,profiles=width>=760?['wide-options','side-conditions','stacked']:['stacked','wide-options'];
+  app.dataset.layoutProfile=profiles[0];const baseline=layoutMeasure(st);let best={profile:profiles[0],measurement:baseline},candidates=[];
+  for(const profile of profiles){app.dataset.layoutProfile=profile;const r=layoutMeasure(st),preserved=JSON.stringify(r.sourceSignature)===JSON.stringify(baseline.sourceSignature)&&JSON.stringify(r.fieldSignature)===JSON.stringify(baseline.fieldSignature);candidates.push({profile,actualMeasuredLayout:r,originalControlsAndGuardStatesPreserved:preserved});if(preserved&&r.score+.01<best.measurement.score)best={profile,measurement:r};}
+  app.dataset.layoutProfile=best.profile;layoutReview={schema:'asterion.control.independent-state-interface-layout/1',originalState:st.id,actualViewportWidth:width,candidates,selectedProfile:best.profile,selectedActualMeasurement:best.measurement,measuredImprovement:best.measurement.score+.01<baseline.score,sourceEventsOrDataChanged:false,professionalQualityEstablished:false};return layoutReview;
+ }
+ function inspect(st,current){
+  const adaptive=optimizeLayout(st,current);
+  const controls=[...app.querySelectorAll('button[data-event]')],actual=controls.map(b=>{const e=st.outgoing.find(t=>t.id===b.dataset.sourceTransition),rect=b.getBoundingClientRect(),css=getComputedStyle(b);return{event:b.dataset.event,sourceTransition:b.dataset.sourceTransition,actualVisibleControl:rect.width>0&&rect.height>0&&css.display!=='none'&&css.visibility!=='hidden',actualDisabled:b.disabled,actualControlSizeCssPx:[rect.width,rect.height],matchesOriginalEventLabel:b.textContent===e?.label,measuredGuardMatchesNativeRuntime:b.disabled!==runtime.preview(b.dataset.event).ok};});
+  const required=st.outgoing.map(e=>({sourceTransition:e.id,actualVisibleAndCorrectControl:actual.some(r=>r.sourceTransition===e.id&&r.actualVisibleControl&&r.matchesOriginalEventLabel&&r.measuredGuardMatchesNativeRuntime)}));
+  const fields=[...app.querySelectorAll('[data-state-field]')].map(n=>n.dataset.stateField),fieldCoverage=st.fieldRoles.map(f=>({sourceField:f.field,role:f.role,actualFieldRendered:fields.includes(f.field)})),viewport=app.getBoundingClientRect(),scrollOverflow=app.scrollWidth>app.clientWidth+2;
+  const replay=CVStateInterface.replay(model,runtime.observed),issues=[];
+  if(required.some(r=>!r.actualVisibleAndCorrectControl))issues.push('Original event control not visible or guard mismatch');if(fieldCoverage.some(r=>!r.actualFieldRendered))issues.push('Original decision/outcome field not represented');if(actual.some(r=>r.actualControlSizeCssPx[1]<40))issues.push('Small event touch target');if(scrollOverflow)issues.push('Outer surface overflow');if(adaptive.selectedActualMeasurement.actualControlIssues)issues.push('Actual responsive control geometry or computed contrast unresolved');if(identity.unresolvedStyleConflicts?.length)issues.push('Original visual style constraints conflict');if(replay.some(r=>!r.actualSourceContractReplayMatches))issues.push('Observed event does not match independently replayed original transition contract');
+  const actualScene=app.querySelector('[data-state-layout]');
+  report={schema:'asterion.control.native-state-interface-measured-evidence/1',originalObjective:model.original,actualCurrentState:current,derivedSceneLayout:st.layout,actualRenderedSceneLayout:actualScene?.dataset.stateLayout,actualCurrentEventControls:actual,actualOriginalStateControlCoverage:required,actualOriginalRelevantFieldCoverage:fieldCoverage,sourceGraph:model.edges.map(e=>({id:e.id,sourceSpan:e.sourceSpan,fromState:e.fromState,toState:e.toState,event:e.event,guards:e.guards,effects:e.effects})),nativeUnresolvedOriginalClauses:model.unresolved,actualLocalUserEventReplay:replay,boundedSourceContractExploration:exploratory,actualViewportCssPx:[viewport.width,viewport.height],independentActualLayoutOptimization:adaptive,actualMeasuredIssues:issues,actualRenderedLocalInterfaceMeasured:true,actualMeasuredCurrentScenePass:issues.length===0,professionalQualityEstablished:false,originalObjectiveFulfillmentEstablished:false,externalEffectsExecuted:false};
+  note.textContent=issues.length?'Actual current interface has unresolved measured issues':'Actual state-specific controls and local event receipts measured. Production quality unverified.';
+  document.dispatchEvent(new CustomEvent('control-visual-rendered',{detail:report}));
+ }
+ function render(){layoutKey='';const current=runtime.current,st=model.states.get(current.state);app.replaceChildren();
+  const head=add(app,'header'),brand=add(head,'div');add(brand,'h1',model.title);add(brand,'p','Source-derived local workflow','muted');const top=add(head,'div','','top-actions');top.append(button(showGraph?'Hide map':'Workflow map',()=>{showGraph=!showGraph;render();}),button('Reset preview',()=>{runtime.reset();latest=null;feedback='Local preview reset.';render();}));
+  const shell=add(app,'main','','shell '+st.layout);shell.dataset.stateLayout=st.layout;
+  breadcrumb(shell,current);const hero=add(shell,'div','','hero');add(hero,'p',st.layout==='terminal-receipt'?'End of this original path':st.looping?'Active workflow state':'Current step','label');if(st.layout==='terminal-receipt')add(hero,'span','✓','terminal-symbol');const title=add(hero,'h2',st.label);title.dataset.currentStateHeading='true';title.tabIndex=-1;
+  add(hero,'p',st.layout==='terminal-receipt'?'The original workflow defines no further event from this state.':st.outgoing.length===1?'Continue through the original available action.':'Choose an available action. Original conditions determine its availability.','muted');
+  const status=add(shell,'p',feedback,'statusline');status.setAttribute('role','status');
+  if(st.layout==='live-state-monitor'){fieldPanel(shell,st,current,true);actionPanel(shell,st,current,st.layout);}
+  else if(st.layout==='terminal-receipt'){fieldPanel(shell,st,current);if(latest?.receipt){const panel=add(shell,'section','','panel');add(panel,'h3','Observed local completion');add(panel,'p',CVStateInterface.name(latest.receipt.event)+' → '+st.label);}}
+  else if(st.layout==='focused-progression'){actionPanel(shell,st,current,st.layout);fieldPanel(shell,st,current);}
+  else{const work=add(shell,'div','','workspace');actionPanel(work,st,current,st.layout);fieldPanel(work,st,current);}
+  if(showGraph)graph(shell,current);
+  const evid=add(shell,'details','','evidence');add(evid,'summary','Original workflow and measured prototype evidence');add(evid,'p',model.edges.length+' original transition candidates · '+exploratory.executedLocalTransitionWitnesses.length+' locally exercised transitions in bounded independent replay · '+model.unresolved.length+' unresolved original clauses.');add(evid,'p','The native contract is a source-derived interpretation, not a fully qualified implementation or external authorization.');add(evid,'pre',JSON.stringify({originalCurrentStateSources:st.stateSources,sourceSpecificActions:st.outgoing,nativeUnresolvedOriginalClauses:model.unresolved,observedLocalEvents:runtime.observed},null,2));
+  requestAnimationFrame(()=>inspect(st,current));
+ }
+ save.textContent='Export editable workflow and actual evidence';save.disabled=false;save.onclick=()=>dl({schema:'asterion.control.editable-state-interface/1',original:q,derivedScenePrograms:[...model.states.values()],sourceTransitionContract:model.source.inferredTransitionSourceContract,actualLocalInteractionEvidence:report,actualProductionRuntimeEstablished:false,externalEffectsAuthorized:false},'control-state-workflow.json');
+ render();new ResizeObserver(()=>inspect(model.states.get(runtime.current.state),runtime.current)).observe(app);
+})();
+
+// Source-bound typed dataflow interaction design. Actual selected local data
+// is interpreted through the original native stage contract; no source files
+// are invented, no remote access or production qualification is inferred.
+const CVDataflowInterface=(()=>{
+ const clone=v=>JSON.parse(JSON.stringify(v)),name=s=>String(s).replace(/_/g,' ').replace(/^./u,x=>x.toUpperCase()),ident=s=>typeof s==='string'&&/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(s);
+ const allowed=new Set(['string','integer','number','boolean','nullable-string','nullable-integer','nullable-number','nullable-boolean']),formats=new Set(['json','csv','tsv']),own=(o,k)=>Object.hasOwn(o,k),obj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ function span(bytes,range){if(!Array.isArray(range)||range.length!==2||!range.every(Number.isSafeInteger)||range[0]<0||range[1]<=range[0]||range[1]>bytes.length)return null;try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes.slice(range[0],range[1]));}catch(_){return null;}}
+ const validSchema=s=>obj(s)&&Object.keys(s).length<=128&&Object.entries(s).every(([k,t])=>ident(k)&&allowed.has(t)),sameSchema=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.entries(a).every(([k,v])=>b[k]===v);
+ const keysOk=(k,s)=>Array.isArray(k)&&k.every(v=>own(s,v))&&new Set(k).size===k.length;
+ const valueOk=(v,t)=>t?.startsWith('nullable-')&&v===null||({'string':()=>typeof v==='string','integer':()=>Number.isSafeInteger(v),'number':()=>typeof v==='number'&&Number.isFinite(v),'boolean':()=>typeof v==='boolean'}[String(t).replace(/^nullable-/,'')]?.()||false);
+ function compile(q){
+  const p=q.source.nativeDataflowInterfaceProjection,original=q.originalRequest||q.source.prose;
+  if(p?.schema!=='asterion.control.original-dataflow-interaction-projection/1'||p.originalObjective!==original||p.externalEffectsAuthorized!==false||p.publicationAuthorized!==false||p.actualGeneratedApplicationExecuted!==false||p.actualOriginalSourceFilesRead!==false||p.actualOriginalOutputFilesWritten!==false)throw Error('An intact native original dataflow projection is required.');
+  const a=p.inferredTypedMultiModuleArchitecture,bytes=new TextEncoder().encode(original);
+  if(!obj(a?.originalNamedSources)||!formats.has(a.originalOutputFormat)||!Array.isArray(a.stages)||!a.stages.length||a.stages.length>64)throw Error('The original dataflow architecture is unresolved.');
+  const sources=new Map();for(const [id,s]of Object.entries(a.originalNamedSources)){if(!ident(id)||!formats.has(s.format)||!validSchema(s.fields)||!Object.keys(s.fields).length)throw Error('Invalid original typed source declaration.');sources.set(id,{...s,id,label:name(id)});}
+  if(!sources.has(a.initialSource))throw Error('Original initial source missing.');
+  let current=sources.get(a.initialSource).fields;
+  const stages=[];
+  for(const [i,s]of a.stages.entries()){
+   const text=span(bytes,s.originalSourceSpan),m=s.derivedMechanism,si=s.typedInput,so=s.typedOutput;
+   if(!text||text!==s.exactOriginalClause||!validSchema(si)||!validSchema(so)||!sameSchema(current,si)||!obj(m))throw Error('Original dataflow stage source/schema changed.');
+   const op=m.operation;let layout='structured-table';
+   if(op==='filter'){if(!own(si,m.field)||!['eq','ne','lt','le','gt','ge'].includes(m.comparator)||typeof m.exclude!=='boolean')throw Error('Original filter mechanism unresolved.');layout='selection-comparison';}
+   else if(op==='distinct'||op==='sort'){if(!keysOk(m.keys,si)||!m.keys.length)throw Error('Original ordering or identity key unresolved.');layout=op==='distinct'?'identity-review':'ordered-results';}
+   else if(op==='derive'){const operand=v=>obj(v)&&(own(v,'sourceField')&&own(si,v.sourceField)||own(v,'originalLiteral')&&typeof v.originalLiteral==='number');if(own(si,m.targetField)||!own(so,m.targetField)||!operand(m.left)||!operand(m.right)||!['+','-','*','/'].includes(m.operator))throw Error('Original derived computation unresolved.');layout='calculation-review';}
+   else if(op==='group-and-aggregate'){if(!keysOk(m.keys,si)||!Array.isArray(m.aggregates)||!m.aggregates.length||m.aggregates.some(v=>!['count','sum','mean','min','max'].includes(v.operation)||v.inputField!==null&&!own(si,v.inputField)||!own(so,v.targetField)||!span(bytes,v.sourceSpan)))throw Error('Original aggregation mechanism unresolved.');layout='aggregate-analysis';}
+   else if(op==='limit'){if(!Number.isSafeInteger(m.count)||m.count<0)throw Error('Original result extent unresolved.');layout='selection-comparison';}
+   else if(op==='project'){if(!keysOk(m.fields,si)||!m.fields.length)throw Error('Original field projection unresolved.');layout='schema-comparison';}
+   else if(op==='join'){const other=sources.get(m.rightSource);if(!other||!own(si,m.leftKey)||!own(other.fields,m.rightKey)||typeof m.leftJoin!=='boolean')throw Error('Original typed source join unresolved.');layout='input-relationship';}
+   else throw Error('Unsupported original dataflow operation: '+op);
+   stages.push({...s,id:'stage-'+i,ordinal:i+1,sourceText:text,layout,operation:op,label:name(op.replace(/-/g,'_')),newFields:Object.keys(so).filter(k=>!own(si,k)),removedFields:Object.keys(si).filter(k=>!own(so,k))});current=so;
+  }
+  return{original,p,sources,initialSource:a.initialSource,outputFormat:a.originalOutputFormat,stages,outputSchema:current,unresolved:p.unresolvedOriginalRequirements||[],title:q.source.title||'Original dataflow'};
+ }
+ // Strict bounded JSON intake rejects duplicate keys, unsafe integer precision
+ // loss, and nonfinite numbers instead of silently adopting JSON.parse behavior.
+ function strictJson(s){
+  let i=0,nodes=0;const ws=()=>{while(/\s/u.test(s[i]||'')&&i<s.length)i++;},fail=()=>{throw Error('Invalid original JSON data near character '+i);};
+  function value(depth=0){if(depth>32||++nodes>300000)throw Error('Original data structure exceeds local preview bounds.');ws();const c=s[i];
+   if(c==='"'){const start=i++;while(i<s.length){const v=s[i++];if(v==='\\'){i++;continue;}if(v==='"'){try{return JSON.parse(s.slice(start,i));}catch(_){fail();}}}fail();}
+   if(c==='{'){i++;const o=Object.create(null),keys=new Set();ws();if(s[i]==='}'){i++;return o;}while(i<s.length){ws();if(s[i]!=='"')fail();const k=value(depth+1);if(keys.has(k))throw Error('Duplicate original JSON field: '+k);keys.add(k);ws();if(s[i++]!==':')fail();o[k]=value(depth+1);ws();const end=s[i++];if(end==='}')return o;if(end!==',')fail();}fail();}
+   if(c==='['){i++;const a=[];ws();if(s[i]===']'){i++;return a;}while(i<s.length){a.push(value(depth+1));ws();const end=s[i++];if(end===']')return a;if(end!==',')fail();}fail();}
+   for(const [literal,v]of [['true',true],['false',false],['null',null]])if(s.slice(i,i+literal.length)===literal){i+=literal.length;return v;}
+   const m=/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(s.slice(i));if(m){i+=m[0].length;const v=Number(m[0]);if(!Number.isFinite(v)||!/[.eE]/.test(m[0])&&!Number.isSafeInteger(v))throw Error('Original number exceeds exact local numeric preview range.');return v;}fail();
+  }
+  const v=value();ws();if(i!==s.length)fail();return v;
+ }
+ function separated(s,delimiter){
+  const rows=[];let row=[],cell='',quoted=false,closed=false,started=false;
+  const push=()=>{row.push(cell);cell='';closed=false;started=false;},finish=()=>{push();rows.push(row);row=[];if(rows.length>10001)throw Error('Original source exceeds local row bound.');};
+  for(let i=0;i<s.length;i++){const c=s[i];if(quoted){if(c==='"'){if(s[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else cell+=c;continue;}
+   if(closed&&c!==delimiter&&c!=='\r'&&c!=='\n')throw Error('Unexpected content after quoted field.');
+   if(c==='"'&&!started){quoted=true;started=true;continue;}if(c==='"')throw Error('Quote in original unquoted field.');if(c===delimiter){push();continue;}if(c==='\n'||c==='\r'){if(c==='\r'&&s[i+1]==='\n')i++;finish();continue;}started=true;cell+=c;
+  }
+  if(quoted)throw Error('Original delimited input has unclosed quote.');if(row.length||cell||started||closed)finish();
+  const header=rows.shift();if(!header?.length||header.some(v=>!v)||new Set(header).size!==header.length)throw Error('Original input header missing or duplicated.');
+  return rows.map((r,i)=>{if(r.length!==header.length)throw Error('Unexpected column count in original row '+(i+2));return Object.fromEntries(header.map((k,j)=>[k,r[j]]));});
+ }
+ function normalize(rows,schema,textual=false){
+  if(!Array.isArray(rows)||rows.length>10000)throw Error('Original data must be a bounded array of records.');
+  return rows.map((r,i)=>{if(!obj(r))throw Error('Original row '+(i+1)+' is not a record.');const out=Object.fromEntries(Object.entries(r));
+   for(const [k,t]of Object.entries(schema)){if(!own(r,k))throw Error('Original row '+(i+1)+' is missing '+k);let v=r[k];const kind=t.replace(/^nullable-/,'');if(t.startsWith('nullable-')&&(v===null||textual&&v===''))v=null;else if(textual){if(kind==='number'||kind==='integer'){if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(v.trim())||kind==='integer'&&!/^[+-]?\d+$/.test(v.trim()))throw Error('Invalid original number at row '+(i+1)+': '+k);v=Number(v);}else if(kind==='boolean'){if(!['true','false','1','0'].includes(String(v).toLowerCase()))throw Error('Invalid original boolean at row '+(i+1)+': '+k);v=['true','1'].includes(String(v).toLowerCase());}}
+    if(!valueOk(v,t))throw Error('Original field '+k+' in row '+(i+1)+' does not match '+t+' or exceeds exact local range.');out[k]=v;
+   }return out;
+  });
+ }
+ async function intake(file,source){
+  if(file.size>5*1024*1024)throw Error('Original selected file exceeds local preview bound.');const bytes=new Uint8Array(await file.arrayBuffer());let text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(text.charCodeAt(0)===0xfeff)text=text.slice(1);
+  const rows=source.format==='json'?strictJson(text):separated(text,source.format==='csv'?',':'\t'),normalized=normalize(rows,source.fields,source.format!=='json'),digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  return{sourceId:source.id,originalFileName:file.name,originalFileBytes:file.size,actualOriginalFileSha256:digest,rows:normalized,actualOriginalTypedRows:normalized.length,rawSelectedDataNotUploaded:true};
+ }
+ function cmp(a,b){if(a===null&&b===null)return 0;if(typeof a!==typeof b||a===null||b===null)return null;if(a===b)return 0;if(typeof a==='string'){const x=[...a],y=[...b];for(let i=0;i<Math.min(x.length,y.length);i++){const d=x[i].codePointAt(0)-y[i].codePointAt(0);if(d)return Math.sign(d);}return Math.sign(x.length-y.length);}if(typeof a==='number'||typeof a==='boolean')return a<b?-1:1;return null;}
+ const key=(r,ks)=>JSON.stringify(ks.map(k=>r[k])),operand=(r,o)=>own(o,'sourceField')?r[o.sourceField]:o.originalLiteral;
+ function arithmetic(a,op,b,t){if(typeof a!=='number'||typeof b!=='number')throw Error('Original numeric operand missing.');const v=op==='+'?a+b:op==='-'?a-b:op==='*'?a*b:op==='/'&&b!==0?a/b:NaN;if(!valueOk(v,t))throw Error('Derived numeric value exceeds exact local preview range.');return v;}
+ function filterPredicate(v,o){const d=cmp(v,o.originalValue),good=o.comparator==='eq'?d===0:o.comparator==='ne'?d!==0:o.comparator==='lt'?d===-1:o.comparator==='le'?d===-1||d===0:o.comparator==='gt'?d===1:d===1||d===0;return good!==o.exclude;}
+ function execute(rows,stage,inputs,model){
+  const m=stage.derivedMechanism,op=m.operation;let out=[];
+  if(op==='filter')out=rows.filter(r=>filterPredicate(r[m.field],m));
+  else if(op==='distinct'){const seen=new Set();for(const r of rows){const k=key(r,m.keys);if(!seen.has(k)){seen.add(k);out.push(r);}}}
+  else if(op==='sort'){if(rows.some(r=>m.keys.some(k=>r[k]===null)))throw Error('Original sort key has unsupported null ordering.');out=rows.map((r,i)=>({r,i})).sort((a,b)=>{for(const k of m.keys){const d=cmp(a.r[k],b.r[k]);if(d)return m.descending?-d:d;}return a.i-b.i;}).map(r=>r.r);}
+  else if(op==='derive')out=rows.map(r=>({...r,[m.targetField]:arithmetic(operand(r,m.left),m.operator,operand(r,m.right),stage.typedOutput[m.targetField])}));
+  else if(op==='limit')out=rows.slice(0,m.count);
+  else if(op==='project')out=rows.map(r=>Object.fromEntries(m.fields.map(k=>[k,r[k]])));
+  else if(op==='group-and-aggregate'){
+   const groups=new Map();for(const r of rows){const k=key(r,m.keys);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}if(!m.keys.length&&!groups.size)groups.set('[]',[]);
+   for(const [k,group]of groups){const result=Object.fromEntries(m.keys.map((f,i)=>[f,JSON.parse(k)[i]]));for(const a of m.aggregates){const values=a.inputField===null?[]:group.map(r=>r[a.inputField]);let v;
+    if(a.operation==='count')v=a.inputField===null?group.length:values.filter(x=>x!==null).length;
+    else if(a.operation==='sum'||a.operation==='mean'){let sum=0;for(const x of values)sum=arithmetic(sum,'+',x,a.operation==='mean'?'number':stage.typedOutput[a.targetField]);if(a.operation==='mean'&&!values.length)throw Error('Original mean of empty group.');v=a.operation==='mean'?arithmetic(sum,'/',values.length,'number'):sum;}
+    else{if(!values.length)throw Error('Original extremum of empty group.');v=values[0];for(const x of values.slice(1)){const d=cmp(x,v);if(d===null)throw Error('Original extremum comparison has unresolved type.');if(d===(a.operation==='min'?-1:1))v=x;}}
+    result[a.targetField]=v;
+   }out.push(result);}
+  }else if(op==='join'){
+   const other=inputs.get(m.rightSource).rows,right=model.sources.get(m.rightSource),fields=Object.keys(right.fields).filter(k=>k!==m.rightKey).map(k=>[k,own(stage.typedInput,k)?m.rightSource+'_'+k:k]),index=new Map();
+   for(const r of other){const k=key(r,[m.rightKey]);if(!index.has(k))index.set(k,[]);index.get(k).push(r);}
+   for(const r of rows){const matched=index.get(key(r,[m.leftKey]))||[];if(!matched.length&&m.leftJoin){if(fields.some(([,z])=>own(r,z)))throw Error('Original joined field conflicts with source record.');out.push({...r,...Object.fromEntries(fields.map(([,z])=>[z,null]))});}for(const peer of matched){if(fields.some(([,z])=>own(r,z)))throw Error('Original joined field conflicts with source record.');out.push({...r,...Object.fromEntries(fields.map(([k,z])=>[z,peer[k]]))});if(out.length>10000)throw Error('Original join exceeds local preview result extent.');}if(out.length>10000)throw Error('Original join exceeds local preview result extent.');}
+  }
+  return normalize(out,stage.typedOutput);
+ }
+ // Independent structural checks on actual stage output. Source typed schema,
+ // row order, subset, key multiplicity and original arithmetic are distinct.
+ function assess(before,after,stage,inputs){
+  const m=stage.derivedMechanism,op=m.operation,checks=[],add=(kind,pass,expected,actual)=>checks.push({kind,pass,expected,actual});
+  const canon=r=>JSON.stringify(Object.keys(r).sort().map(k=>[k,r[k]])),a=before.map(canon),b=after.map(canon);
+  add('actual-output-typed-schema',after.every(r=>Object.entries(stage.typedOutput).every(([k,t])=>own(r,k)&&valueOk(r[k],t))),Object.keys(stage.typedOutput).length,after.length);
+  if(op==='filter'){const expected=before.filter(r=>filterPredicate(r[m.field],m)).map(canon);add('original-filter-source-subsequence',JSON.stringify(expected)===JSON.stringify(b),expected.length,b.length);}
+  else if(op==='distinct'){const seen=new Set(),expected=[];for(let i=0;i<before.length;i++){const k=key(before[i],m.keys);if(!seen.has(k)){seen.add(k);expected.push(a[i]);}}add('first-original-key-occurrence-retained',JSON.stringify(expected)===JSON.stringify(b),seen.size,b.length);}
+  else if(op==='sort'){let ordered=true;for(let i=1;i<after.length;i++){let d=0;for(const k of m.keys){d=cmp(after[i-1][k],after[i][k]);if(d)break;}if(d&&((m.descending&&d<0)||(!m.descending&&d>0)))ordered=false;}add('original-key-order-and-record-multiplicity',ordered&&JSON.stringify(a.slice().sort())===JSON.stringify(b.slice().sort()),a.length,b.length);}
+  else if(op==='derive'){let match=before.length===after.length;for(let i=0;i<before.length&&match;i++){const row=after[i],original=Object.fromEntries(Object.entries(row).filter(([k])=>k!==m.targetField));match=canon(original)===a[i]&&row[m.targetField]===arithmetic(operand(before[i],m.left),m.operator,operand(before[i],m.right),stage.typedOutput[m.targetField]);}add('original-derived-value-and-source-fields-retained',match,a.length,b.length);}
+  else if(op==='limit')add('original-prefix-bounded',JSON.stringify(a.slice(0,m.count))===JSON.stringify(b),Math.min(a.length,m.count),b.length);
+  else if(op==='project')add('original-projection-only-requested-fields',after.length===before.length&&after.every((r,i)=>Object.keys(r).length===m.fields.length&&m.fields.every(k=>r[k]===before[i][k])),m.fields.length,after.length);
+  else if(op==='group-and-aggregate'){const expected=new Map();for(const r of before){const k=key(r,m.keys);if(!expected.has(k))expected.set(k,[]);expected.get(k).push(r);}if(!m.keys.length&&!expected.size)expected.set('[]',[]);add('actual-group-key-representation',after.length===expected.size&&new Set(after.map(r=>key(r,m.keys))).size===expected.size&&after.every(r=>expected.has(key(r,m.keys))),expected.size,after.length);
+   for(const ag of m.aggregates){let pass=true;for(const r of after){const group=expected.get(key(r,m.keys))||[],values=ag.inputField===null?[]:group.map(v=>v[ag.inputField]);let n;if(ag.operation==='count')n=ag.inputField===null?group.length:values.filter(v=>v!==null).length;else if(ag.operation==='sum'||ag.operation==='mean'){n=values.reduce((s,v)=>s+v,0);if(ag.operation==='mean')n/=values.length;}else n=values.reduce((v,x)=>cmp(x,v)===(ag.operation==='min'?-1:1)?x:v,values[0]);if(r[ag.targetField]!==n)pass=false;}add('original-aggregate-value:'+ag.targetField,pass,ag.operation,after.length);}
+  }else if(op==='join'){const other=inputs.get(m.rightSource).rows,typed=stage.typedInput,originalRightFields=Object.keys(stage.typedOutput).filter(k=>!own(typed,k)),groups=new Map();for(const peer of other){const k=key(peer,[m.rightKey]);(groups.get(k)||groups.set(k,[]).get(k)).push(peer);}let expected=0,actualPairs=new Map();for(const r of after){const k=canon(r);actualPairs.set(k,(actualPairs.get(k)||0)+1);}let preserved=true;for(const r of before){const matching=groups.get(key(r,[m.leftKey]))||[];const witnesses=matching.length?matching:m.leftJoin?[null]:[];for(const peer of witnesses){const row={...r};for(const col of originalRightFields){const sourceCol=col.startsWith(m.rightSource+'_')&&own(typed,col.slice(m.rightSource.length+1))?col.slice(m.rightSource.length+1):col;row[col]=peer===null?null:peer[sourceCol];}const k=canon(row),n=actualPairs.get(k)||0;if(!n)preserved=false;else actualPairs.set(k,n-1);expected++;}}add('original-join-row-and-pair-multiplicity',after.length===expected&&preserved&&[...actualPairs.values()].every(v=>v===0),expected,after.length);}
+  return checks;
+ }
+ function run(model,inputs){let rows=inputs.get(model.initialSource)?.rows;if(!rows)throw Error('Select all required original input files first.');const receipts=[],results=[];for(const stage of model.stages){const before=rows;try{rows=execute(before,stage,inputs,model);const checks=assess(before,rows,stage,inputs);const receipt={sourceStage:stage.id,originalClause:stage.sourceText,actualInputRowCount:before.length,actualOutputRowCount:rows.length,actualInputFields:Object.keys(stage.typedInput),actualOutputFields:Object.keys(stage.typedOutput),independentActualStageChecks:checks,actualSourceContractStagePass:checks.every(v=>v.pass)};receipts.push(receipt);results.push({stage,before:before.slice(0,60),after:rows.slice(0,60),actualFullInputRowCount:before.length,actualFullOutputRowCount:rows.length,boundedPreview:true,receipt});if(!receipt.actualSourceContractStagePass)return{ok:false,receipts,results,error:'Independent local stage check did not qualify.'};}catch(e){return{ok:false,receipts,results,error:String(e.message||e),failedStage:stage.id};}}
+  return{ok:true,receipts,results,output:rows,actualOriginalLocalSourceDataExecuted:true,productionRuntimeQualified:false,externalEffectsExecuted:false};
+ }
+ function serialize(rows,format,schema){if(format==='json')return JSON.stringify(rows,null,2);const delimiter=format==='tsv'?'\t':',',keys=[...new Set([...Object.keys(schema),...rows.flatMap(r=>Object.keys(r))])],field=v=>{const s=v===null?'':typeof v==='object'?JSON.stringify(v):String(v??'');return s.includes(delimiter)||/["\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};return[keys.map(field).join(delimiter),...rows.map(r=>keys.map(k=>field(r[k])).join(delimiter))].join('\r\n')+'\r\n';}
+ return{compile,intake,run,serialize,name};
+})();
+
+(()=>{
+ const q=JSON.parse(document.getElementById('original').textContent);if(!q.source.nativeDataflowInterfaceProjection)return;
+ const host=document.getElementById('art'),stateNode=document.getElementById('state'),note=document.getElementById('note'),save=document.getElementById('save'),h=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;},add=(p,t,s='',c='')=>{const n=h(t,s,c);p.append(n);return n;},button=(text,action,cls='')=>{const b=h('button',text,cls);b.type='button';b.onclick=action;return b;},fmt=v=>v===null?'Null':typeof v==='object'?JSON.stringify(v):String(v??'');
+ let model;try{model=CVDataflowInterface.compile(q);}catch(e){stateNode.textContent=e.message;note.textContent='Original dataflow interface projection unresolved.';return;}
+ const identity=CVDesignIdentity.derive(q,{kind:'interface',title:model.title}),style=h('style');
+ style.textContent=`
+ .flowapp{--bg:#f4f6f7;--surface:#fff;--fg:#172626;--muted:#4b6061;--accent:#176854;--line:#c8d3d0;--onaccent:#fff;background:var(--bg);color:var(--fg);width:100%;border:1px solid var(--line);border-radius:16px;overflow:hidden;text-align:left}.flowapp *{box-sizing:border-box}.flowapp header{padding:18px 24px;border-bottom:1px solid var(--line);background:var(--surface);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.flowapp h1,.flowapp h2,.flowapp h3,.flowapp p{margin:0;color:inherit}.flowapp h1{font-size:clamp(20px,3vw,27px);font-weight:680;letter-spacing:-.03em}.flowapp h2{font-size:clamp(25px,4vw,36px);font-weight:680;line-height:1.12;letter-spacing:-.035em}.flowapp h3{font-size:18px;font-weight:650;letter-spacing:-.02em}.flowapp p{line-height:1.5}.flowapp .muted{color:var(--muted);font-size:.86em}.flowapp .label{font-size:.78em;color:var(--muted);text-transform:uppercase;letter-spacing:.045em;font-weight:650}.flowapp button,.flowapp input[type=file]{font:inherit;min-height:44px;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px 14px;cursor:pointer;max-width:100%;text-align:left}.flowapp button.primary{background:var(--accent);color:var(--onaccent);border-color:var(--accent)}.flowapp button:disabled{opacity:.55;cursor:not-allowed}.flowapp button:focus-visible,.flowapp input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.flowapp .shell{padding:clamp(16px,3vw,32px);max-width:1380px;margin:0 auto}.flowapp .sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}.flowapp .panel,.flowapp .source-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:grid;gap:10px;min-width:0}.flowapp .source-card .source-schema{display:flex;flex-wrap:wrap;gap:5px}.flowapp .chip{display:inline-block;background:var(--sub);padding:4px 8px;border-radius:20px;font-size:.81em;overflow-wrap:anywhere;max-width:100%}.flowapp .source-card input{width:100%}.flowapp .source-status{overflow-wrap:anywhere;min-height:34px}.flowapp .pipeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:8px;margin:20px 0}.flowapp .stage-tab{display:grid;gap:5px;padding:11px 12px;min-width:0}.flowapp .stage-tab[aria-current=step]{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.flowapp .stage-tab strong{overflow-wrap:anywhere}.flowapp .stage-tab .ordinal{font-size:.78em;color:var(--muted)}.flowapp .stage-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:20px 0 14px}.flowapp .metric-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:16px}.flowapp .metric{padding:13px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}.flowapp .metric strong{display:block;font-size:clamp(26px,4vw,38px);font-variant-numeric:tabular-nums;line-height:1.2}.flowapp .comparison{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}.flowapp .comparison.stacked{grid-template-columns:minmax(0,1fr)}.flowapp .tablewrap{overflow:auto;max-width:100%;min-width:0;border:1px solid var(--line);border-radius:9px}.flowapp table{border-collapse:collapse;width:100%;font-size:.88em;font-variant-numeric:tabular-nums}.flowapp th,.flowapp td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere;max-width:240px}.flowapp th{white-space:nowrap;background:var(--bg);font-weight:650;color:var(--muted)}.flowapp tr:last-child td{border-bottom:0}.flowapp .formula{font-size:clamp(19px,3vw,26px);font-weight:630;overflow-wrap:anywhere;padding:16px;background:var(--sub);border-radius:9px}.flowapp .chart{width:100%;height:auto;max-height:430px}.flowapp .field-list{display:flex;flex-wrap:wrap;gap:6px}.flowapp .receipt{min-height:20px;margin-top:12px;color:var(--muted)}.flowapp .evidence{border-top:1px solid var(--line);margin-top:24px;padding-top:12px;color:var(--muted)}.flowapp pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;font-size:12px}.flowapp[data-flow-layout=overview] .pipeline{grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr))}.flowapp[data-flow-layout=sequence] .pipeline{grid-template-columns:minmax(0,1fr)}.flowapp[data-flow-layout=sequence] .stage-tab{grid-template-columns:40px minmax(0,1fr) auto;align-items:center}.flowapp[data-flow-layout=sequence] .comparison{grid-template-columns:minmax(0,1fr)}@media(max-width:620px){.flowapp header{padding:13px 15px}.flowapp .shell{padding:15px}.flowapp .comparison{grid-template-columns:minmax(0,1fr)}.flowapp .stage-header{flex-direction:column}.flowapp .pipeline{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}}`;
+ document.head.append(style);const app=h('section','','flowapp');host.replaceChildren(app);stateNode.style.display='none';
+ for(const [k,v]of Object.entries({bg:'bg',surface:'surface',fg:'ink',muted:'muted',accent:'accent',line:'line',onaccent:'onaccent',sub:'sub'})){const c=identity.palette[v];if(c)app.style.setProperty('--'+k,c);}app.style.fontFamily=identity.typography?.family||'system-ui,sans-serif';
+ let inputs=new Map(),errors=new Map(),loading=new Set(),result=null,selected=0,status='',report=null,layoutKey='',layoutReview=null;
+ const NS='http://www.w3.org/2000/svg',E=(t,a={},s)=>{const n=document.createElementNS(NS,t);for(const[k,v]of Object.entries(a))n.setAttribute(k,v);if(s!==undefined)n.textContent=String(s);return n;};
+ const dl=(text,type,name)=>{const u=URL.createObjectURL(new Blob([text],{type})),a=h('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);};
+ function metric(p,label,v){const n=add(p,'div','','metric');add(n,'span',label,'label');add(n,'strong',String(v));return n;}
+ function schema(p,label,fields){const n=add(p,'section','','panel');add(n,'h3',label);const list=add(n,'div','','field-list');for(const[k,v]of Object.entries(fields))add(list,'span',k+' · '+v,'chip');return n;}
+ function table(parent,title,rows,schema,slot,total){
+  const panel=add(parent,'section','','panel');panel.dataset.tableSlot=slot;add(panel,'h3',title);add(panel,'p',Math.min(16,rows.length)+' visible rows of '+total+' actual local rows','muted');if(!rows.length){add(panel,'p','No rows in this local result.','muted');return;}
+  const wrap=add(panel,'div','','tablewrap');wrap.tabIndex=0;wrap.setAttribute('aria-label',title+' local data preview');const t=add(wrap,'table'),head=add(t,'thead'),hr=add(head,'tr'),fields=[...new Set([...Object.keys(schema),...rows.slice(0,16).flatMap(r=>Object.keys(r))])].slice(0,24);
+  for(const k of fields){const th=add(hr,'th',CVDataflowInterface.name(k));th.dataset.field=k;th.setAttribute('scope','col');}
+  const body=add(t,'tbody');for(const [i,row]of rows.slice(0,16).entries()){const tr=add(body,'tr');tr.dataset.previewRow=i;for(const k of fields){const cell=add(tr,'td',fmt(row[k]));cell.dataset.field=k;}}
+ }
+ function bars(parent,stage,rows){
+  const m=stage.derivedMechanism,ag=m.aggregates.find(a=>['integer','number'].includes(stage.typedOutput[a.targetField]));if(!ag||!rows.length)return;
+  const data=rows.slice(0,10).map((r,i)=>({i,label:m.keys.map(k=>fmt(r[k])).join(' / ')||'All selected rows',value:r[ag.targetField]}));if(data.some(r=>typeof r.value!=='number'||!Number.isFinite(r.value)))return;
+  const panel=add(parent,'section','','panel');add(panel,'h3',CVDataflowInterface.name(ag.targetField));add(panel,'p','First '+data.length+' actual aggregate result rows · full values remain in the table','muted');
+  const W=600,H=42+data.length*30,x0=200,x1=510,lo=Math.min(0,...data.map(r=>r.value)),hi=Math.max(0,...data.map(r=>r.value)),scale=v=>x0+(x1-x0)*(v-lo)/(hi-lo||1),baseline=scale(0),svg=E('svg',{xmlns:NS,viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Actual local aggregate comparison',class:'chart','data-actual-chart-field':ag.targetField,'data-chart-baseline':baseline,'data-chart-min':lo,'data-chart-max':hi});svg.append(E('line',{x1:baseline,x2:baseline,y1:8,y2:H-12,stroke:identity.palette.line}));
+  for(const row of data){const y=12+row.i*30,x=scale(row.value);svg.append(E('text',{x:0,y:y+15,fill:identity.palette.ink,'font-size':14},row.label.length>24?row.label.slice(0,22)+'…':row.label),E('rect',{x:Math.min(baseline,x),y,width:Math.abs(x-baseline),height:18,rx:2,fill:identity.palette.accent,'data-chart-row':row.i,'data-chart-value':row.value}),E('text',{x:W-5,y:y+15,'text-anchor':'end',fill:identity.palette.ink,'font-size':14,'data-chart-number':row.i},row.value));}
+  panel.append(svg);
+ }
+ async function selectFile(source,file){if(!file)return;loading.add(source.id);errors.delete(source.id);inputs.delete(source.id);result=null;status='Validating original local input…';render();try{const receipt=await CVDataflowInterface.intake(file,source);inputs.set(source.id,receipt);status=receipt.originalFileName+' validated locally.';}catch(e){errors.set(source.id,String(e.message||e));status='Original input validation failed.';}finally{loading.delete(source.id);render();}}
+ function execute(){if(inputs.size!==model.sources.size||loading.size)return;status='';result=CVDataflowInterface.run(model,inputs);selected=result.ok?model.stages.length-1:Math.max(0,model.stages.findIndex(s=>s.id===result.failedStage));status=result.ok?'Original local dataflow completed.':result.error;render();}
+ function sourceUI(shell){const section=add(shell,'section','','sources');section.setAttribute('aria-label','Original typed input sources');for(const source of model.sources.values()){const card=add(section,'section','','source-card');card.dataset.sourceCard=source.id;add(card,'span',source.format.toUpperCase()+' source','label');add(card,'h3',source.label);const fields=add(card,'div','','source-schema');for(const[k,v]of Object.entries(source.fields).slice(0,12))add(fields,'span',k+' · '+v,'chip');if(Object.keys(source.fields).length>12)add(fields,'span','+'+(Object.keys(source.fields).length-12)+' typed fields','chip');
+   const label=add(card,'label','Select original local '+source.format.toUpperCase()+' data');const input=add(label,'input');input.type='file';input.accept='.'+source.format;input.dataset.sourceInput=source.id;input.setAttribute('aria-label','Select original '+source.label);input.disabled=loading.has(source.id);input.onchange=()=>selectFile(source,input.files[0]);
+   const receipt=inputs.get(source.id);add(card,'p',loading.has(source.id)?'Reading selected local file…':errors.get(source.id)||(!receipt?'No source data selected.':receipt.originalFileName+' · '+receipt.actualOriginalTypedRows+' validated rows'),'source-status muted');}}
+ function stageUI(shell){const stage=model.stages[selected],observed=result?.results?.find(x=>x.stage.id===stage.id),head=add(shell,'div','','stage-header'),titles=add(head,'div');add(titles,'span','Stage '+stage.ordinal+' of '+model.stages.length,'label');add(titles,'h2',stage.label);add(titles,'p',stage.sourceText,'muted');
+  if(!observed){const compare=add(shell,'div','','comparison');schema(compare,'Required input fields',stage.typedInput);schema(compare,'Derived output fields',stage.typedOutput);add(shell,'p','Select the real original data and run the local pipeline to inspect actual stage results.','muted');return;}
+  const rec=observed.receipt,metrics=add(shell,'div','','metric-row');metric(metrics,'Actual input rows',rec.actualInputRowCount);metric(metrics,'Actual output rows',rec.actualOutputRowCount);metric(metrics,'Derived fields',stage.newFields.length);metric(metrics,'Retired fields',stage.removedFields.length);
+  const surface=add(shell,'div');surface.dataset.stageLayout=stage.layout;
+  if(stage.layout==='aggregate-analysis'){bars(surface,stage,observed.after);table(surface,'Actual aggregate output',observed.after,stage.typedOutput,'after',rec.actualOutputRowCount);}
+  else if(stage.layout==='ordered-results'){table(surface,'Actual ordered records',observed.after,stage.typedOutput,'after',rec.actualOutputRowCount);const p=add(surface,'section','','panel');add(p,'p','Original ordering: '+stage.derivedMechanism.keys.join(' → ')+(stage.derivedMechanism.descending?' · descending':' · ascending'),'muted');}
+  else if(stage.layout==='calculation-review'){const m=stage.derivedMechanism,operand=v=>v.sourceField||fmt(v.originalLiteral),p=add(surface,'section','','panel');add(p,'span','Original derived calculation','label');add(p,'p',m.targetField+' = '+operand(m.left)+' '+m.operator+' '+operand(m.right),'formula');table(surface,'Actual calculated records',observed.after,stage.typedOutput,'after',rec.actualOutputRowCount);}
+  else if(stage.layout==='input-relationship'){const m=stage.derivedMechanism,p=add(surface,'section','','panel');add(p,'span','Original input relationship','label');add(p,'p',m.leftKey+' ↔ '+m.rightSource+'.'+m.rightKey+(m.leftJoin?' · retain unmatched left rows':' · matched rows'),'formula');table(surface,'Actual joined result',observed.after,stage.typedOutput,'after',rec.actualOutputRowCount);}
+  else if(stage.layout==='schema-comparison'){const p=add(surface,'div','','comparison');schema(p,'Original input schema',stage.typedInput);schema(p,'Derived output schema',stage.typedOutput);table(surface,'Actual projected result',observed.after,stage.typedOutput,'after',rec.actualOutputRowCount);}
+  else{const p=add(surface,'div','','comparison');table(p,'Before this stage',observed.before,stage.typedInput,'before',rec.actualInputRowCount);table(p,'After this stage',observed.after,stage.typedOutput,'after',rec.actualOutputRowCount);}
+  const checks=add(shell,'details','','evidence');add(checks,'summary','Independent actual stage checks');for(const r of rec.independentActualStageChecks)add(checks,'p',(r.pass?'✓ ':'Unresolved: ')+r.kind+' · expected '+fmt(r.expected)+' · actual '+fmt(r.actual),'muted');
+ }
+ function layoutMeasure(){const box=app.getBoundingClientRect(),controls=[...app.querySelectorAll('button[data-stage-control],button[data-run-control],input[data-source-input]')].map(n=>{const b=n.getBoundingClientRect(),s=getComputedStyle(n);return{id:n.dataset.stageControl||n.dataset.runControl||n.dataset.sourceInput,bounds:[b.left-box.left,b.top-box.top,b.width,b.height],actualVisible:b.width>0&&b.height>0&&s.visibility!=='hidden'&&s.display!=='none',disabled:n.disabled,label:n.textContent||n.getAttribute('aria-label')};}),issues=controls.filter(r=>!r.actualVisible||r.bounds[0]<-.5||r.bounds[0]+r.bounds[2]>box.width+.5||r.bounds[3]<40).length,overflow=app.scrollWidth>app.clientWidth+2;
+  const fields=[...app.querySelectorAll('[data-table-slot]')].map(n=>{const b=n.getBoundingClientRect();return{slot:n.dataset.tableSlot,bounds:[b.left-box.left,b.top-box.top,b.width,b.height]};}),height=app.querySelector('.shell')?.getBoundingClientRect().height||box.height;
+  return{actualControlLayout:controls,actualDataPreviewLayout:fields,actualOuterOverflow:overflow,actualControlIssues:issues,sourceControlSignature:controls.map(v=>[v.id,v.label,v.disabled]),actualSurfaceHeight:height,score:(overflow?100:0)+issues*10+height/Math.max(400,box.width)*.2};}
+ function optimize(){const key=selected+':'+Math.round(app.getBoundingClientRect().width)+':'+inputs.size+':'+Number(!!result);if(key===layoutKey&&layoutReview)return layoutReview;layoutKey=key;app.dataset.flowLayout='overview';const baseline=layoutMeasure(),candidates=[];let best={profile:'overview',m:baseline};for(const profile of ['overview','sequence']){app.dataset.flowLayout=profile;const m=layoutMeasure(),same=JSON.stringify(m.sourceControlSignature)===JSON.stringify(baseline.sourceControlSignature);candidates.push({profile,actualMeasurement:m,originalControlsPreserved:same});if(same&&m.score+.01<best.m.score)best={profile,m};}app.dataset.flowLayout=best.profile;return layoutReview={candidates,selectedProfile:best.profile,selectedActualMeasurement:best.m,actualLayoutImprovement:best.m.score+.01<baseline.score,sourceDataChanged:false};}
+ function inspect(){const adaptive=optimize(),stage=model.stages[selected],observed=result?.results?.find(x=>x.stage.id===stage.id),issues=[],sourceFiles=[...inputs.values()].map(({rows,...v})=>v),actualTables=[];
+  for(const p of app.querySelectorAll('[data-table-slot]')){const slot=p.dataset.tableSlot,expected=slot==='before'?observed?.before:observed?.after,actualRows=[...p.querySelectorAll('tr[data-preview-row]')];let pass=!!expected&&actualRows.length===Math.min(16,expected.length);
+   for(const tr of actualRows)for(const td of tr.querySelectorAll('td[data-field]'))if(td.textContent!==fmt(expected?.[Number(tr.dataset.previewRow)]?.[td.dataset.field]))pass=false;
+   actualTables.push({slot,actualVisiblePreviewRows:actualRows.length,sourcePreviewRowCount:expected?.length??0,actualRenderedCellValuesPreserved:pass});if(!pass)issues.push('Actual rendered preview differs from locally executed stage data.');}
+  const actualChart=app.querySelector('[data-actual-chart-field]');let chart=null;
+  if(actualChart&&observed){const field=actualChart.dataset.actualChartField,min=Number(actualChart.dataset.chartMin),max=Number(actualChart.dataset.chartMax),base=Number(actualChart.dataset.chartBaseline),rows=[...actualChart.querySelectorAll('[data-chart-row]')].map(n=>{const i=Number(n.dataset.chartRow),v=observed.after[i]?.[field],w=Number(n.getAttribute('width')),expected=Math.abs(200+310*(v-min)/(max-min||1)-base);return{actualRowIndex:i,actualRenderedValue:Number(n.dataset.chartValue),actualBarWidth:w,expectedWidthFromLocalData:expected,matchesActualLocalData:Number(n.dataset.chartValue)===v&&Math.abs(w-expected)<.01};});chart={field,actualChartBars:rows,actualRenderedChartPreservesMeasuredValues:rows.every(r=>r.matchesActualLocalData)};if(!chart.actualRenderedChartPreservesMeasuredValues)issues.push('Actual rendered chart value mismatch.');}
+  if(adaptive.selectedActualMeasurement.actualOuterOverflow||adaptive.selectedActualMeasurement.actualControlIssues)issues.push('Actual responsive control geometry unresolved.');
+  const sourceControls=[...app.querySelectorAll('[data-source-input]')].map(n=>n.dataset.sourceInput),stageControls=[...app.querySelectorAll('[data-stage-control]')].map(n=>n.dataset.stageControl);if(sourceControls.length!==model.sources.size||stageControls.length!==model.stages.length)issues.push('Original source or stage navigation missing.');
+  report={schema:'asterion.control.native-dataflow-interface-evidence/1',originalObjective:model.original,actualSelectedFileReceipts:sourceFiles,nativeOriginalStageContract:model.stages,actualLocalStageExecutionReceipts:result?.receipts||[],nativeUnresolvedOriginalRequirements:model.unresolved,actualSourceInputControls:sourceControls,actualDerivedStageControls:stageControls,actualSelectedStage:stage.id,actualRenderedStageLayout:app.querySelector('[data-stage-layout]')?.dataset.stageLayout||null,actualRenderedDataPreview:actualTables,actualRenderedAggregateChart:chart,independentActualLayoutOptimization:adaptive,actualMeasuredIssues:issues,actualLocalSourceExecutionQualified:result?.ok===true,actualCurrentRenderedInterfaceMeasured:true,actualProductionRuntimeQualified:false,professionalQualityEstablished:false,originalObjectiveFulfillmentEstablished:false,externalEffectsExecuted:false};
+  note.textContent=issues.length?'Actual current dataflow interface has unresolved measurements.':'Measured source controls and actual local stage display; professional and production quality unverified.';document.dispatchEvent(new CustomEvent('control-visual-rendered',{detail:report}));
+ }
+ function render(){layoutKey='';app.replaceChildren();const head=add(app,'header'),brand=add(head,'div');add(brand,'h1',model.title);add(brand,'p','Original local typed dataflow','muted');const actions=add(head,'div');const run=button('Run original workflow',execute,'primary');run.dataset.runControl='run';run.disabled=inputs.size!==model.sources.size||loading.size>0;actions.append(run);
+  const shell=add(app,'main','','shell');sourceUI(shell);const pipeline=add(shell,'nav','','pipeline');pipeline.setAttribute('aria-label','Original derived dataflow stages');for(const [i,stage]of model.stages.entries()){const b=button('',()=>{selected=i;render();},'stage-tab');b.dataset.stageControl=stage.id;b.setAttribute('aria-current',selected===i?'step':'false');add(b,'span',String(stage.ordinal).padStart(2,'0'),'ordinal');add(b,'strong',stage.label);const r=result?.receipts?.find(v=>v.sourceStage===stage.id);add(b,'span',r?r.actualOutputRowCount+' rows':'Source stage','muted');pipeline.append(b);}
+  const receipt=add(shell,'p',status,'receipt');receipt.setAttribute('role','status');stageUI(shell);
+  const exportPanel=add(shell,'section','','panel');add(exportPanel,'h3','Original requested output · '+model.outputFormat.toUpperCase());const exportButton=button('Save actual local result',()=>{if(result?.ok)dl(CVDataflowInterface.serialize(result.output,model.outputFormat,model.outputSchema),model.outputFormat==='json'?'application/json':'text/plain','control-result.'+model.outputFormat);},'primary');exportButton.disabled=!result?.ok;exportPanel.append(exportButton);
+  const d=add(shell,'details','','evidence');add(d,'summary','Original source requirements and actual execution evidence');add(d,'p',model.stages.length+' exact source-linked stages · '+model.unresolved.length+' unresolved original clauses.');add(d,'pre',JSON.stringify({originalStageContracts:model.stages,originalUnresolvedRequirements:model.unresolved,actualLocalStageReceipts:result?.receipts||[]},null,2));requestAnimationFrame(inspect);
+ }
+ save.textContent='Export editable dataflow and actual evidence';save.disabled=false;save.onclick=()=>dl(JSON.stringify({schema:'asterion.control.editable-dataflow-interface/1',original:q,actualInterfaceEvidence:report,originalLocalDataNotIncluded:true,actualProductionRuntimeQualified:false,externalEffectsAuthorized:false},null,2),'application/json','control-dataflow-interface.json');
+ render();new ResizeObserver(inspect).observe(app);
+})();
+
+(()=>{
+ const q=JSON.parse(document.getElementById('original').textContent),host=document.getElementById('art'),stateNode=document.getElementById('state');if(q.source.nativeStateInterfaceProjection||q.source.nativeDataflowInterfaceProjection)return;
+ const h=(tag,text='',classes='')=>{const e=document.createElement(tag);if(text)e.textContent=text;if(classes)e.className=classes;return e;};
+ const add=(parent,tag,text='',classes='')=>{const n=h(tag,text,classes);parent.append(n);return n;};
+ const btn=(text,action,classes='')=>{const b=h('button',text,classes);b.type='button';b.onclick=action;return b;};
+ const emit=(name,detail)=>document.dispatchEvent(new CustomEvent(name,{detail}));
+ let model,runtime,editing=null,filters=new Map(),sessionError='',lastReceipt=null,designIdentity=null,layoutEvidence=null,lastLayoutKey='',designDensityOverride=null;
+ try{model=CVInterfaceGoal.compile(q);if(!model.routes.length)throw Error(model.unresolved.map(x=>x.reason).join(' · '));runtime=CVInterfaceRuntime.create(model);}
+ catch(e){stateNode.textContent=e.message;document.getElementById('note').textContent='No local interface objective was established.';emit('control-visual-unresolved',{reason:e.message});return;}
+ const css=h('style');css.textContent=`
+ body{background:#edf1ef;margin:0;color:#172d32;font:15px/1.48 system-ui,sans-serif}
+ article{max-width:none;padding:0;margin:0}article>footer{display:none!important}figure{margin:0}
+ .cvapp{--bg:#edf1ef;--surface:#fff;--ink:#172d32;--muted:#526660;--line:#cbd8d3;--accent:#175f55;--onaccent:#fff;--sub:#e1eeea;--warn:#923c2e;min-height:100vh;background:var(--bg);color:var(--ink)}
+ .cvapp.dark{--bg:#141e25;--surface:#202f39;--ink:#eef5f1;--muted:#b3c9c5;--line:#50676e;--accent:#93e5c7;--onaccent:#15352e;--sub:#2c483f;--warn:#ffb6a4}
+ .cvapp *{box-sizing:border-box}.cvapp h1,.cvapp h2,.cvapp h3,.cvapp p{margin:0}.cvapp button,.cvapp input,.cvapp select,.cvapp textarea{font:inherit;color:inherit}
+ .cvapp button{cursor:pointer;min-height:38px;border:1px solid var(--line);border-radius:8px;padding:8px 13px;background:var(--surface);text-align:left;white-space:normal}
+ .cvapp button:hover{border-color:var(--accent);background:var(--sub)}.cvapp button:focus-visible,.cvapp input:focus-visible,.cvapp select:focus-visible,.cvapp textarea:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+ .cvapp button.primary{background:var(--accent);color:var(--onaccent);border-color:transparent;font-weight:650}.cvapp button.danger{color:var(--warn)}
+ .cvapp button:disabled{opacity:.5;cursor:default}.cvapp .apphead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 26px;background:var(--surface);border-bottom:1px solid var(--line)}
+ .cvapp .brand{display:grid;grid-template-columns:30px minmax(0,1fr);align-items:center;gap:12px;min-width:0}.cvapp .brand-mark{width:26px;height:26px;border:2px solid var(--accent);border-radius:9px;display:grid;place-items:center}
+ .cvapp .brand-mark:before{content:"";width:12px;height:12px;background:var(--accent);border-radius:3px;transform:rotate(45deg)}.cvapp .brand-title{font-size:clamp(18px,2.2vw,24px);font-weight:680;overflow-wrap:anywhere;letter-spacing:-.02em}
+ .cvapp .caption,.cvapp .muted{color:var(--muted);font-size:13px}.cvapp .frame{min-height:calc(100vh - 76px);display:grid;grid-template-columns:minmax(0,1fr)}
+ .cvapp.side .frame{grid-template-columns:minmax(160px,220px) minmax(0,1fr)}.cvapp .nav{display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:12px 24px;border-bottom:1px solid var(--line);background:var(--surface)}
+ .cvapp.side .nav{display:flex;flex-direction:column;align-items:stretch;padding:18px 12px;border-right:1px solid var(--line);border-bottom:none;justify-content:flex-start}
+ .cvapp .nav button{border-color:transparent;background:transparent}.cvapp .nav button[aria-current=page]{background:var(--sub);color:var(--accent);font-weight:680;border-color:var(--line)}
+ .cvapp .main{width:100%;max-width:1320px;padding:24px clamp(14px,3vw,34px);margin:0 auto;min-width:0}.cvapp .pagehead{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:18px}
+ .cvapp .pagehead h2{font-size:clamp(24px,3vw,33px);font-weight:680;letter-spacing:-.025em;line-height:1.2}.cvapp .actions,.cvapp .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+ .cvapp .tools{padding:10px 0 16px}.cvapp .tools label{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:13px}.cvapp input:not([type=checkbox]),.cvapp textarea,.cvapp select{border:1px solid var(--line);border-radius:7px;background:var(--surface);min-width:0;max-width:100%;padding:9px 10px}
+ .cvapp .work{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}.cvapp .work.has-editor{grid-template-columns:minmax(0,1fr) minmax(265px,370px)}
+ .cvapp .surface,.cvapp .editor,.cvapp .detail{background:var(--surface);border:1px solid var(--line);border-radius:12px;min-width:0}.cvapp .editor,.cvapp .detail{padding:18px}
+ .cvapp .editor h3,.cvapp .detail h3{margin-bottom:13px;font-size:19px;font-weight:660;letter-spacing:-.01em}.cvapp .field{display:grid;gap:4px;margin-bottom:13px}.cvapp .field label{font-size:13px;font-weight:620}.cvapp .field textarea{min-height:88px;resize:vertical}.cvapp .field .error{font-size:13px;color:var(--warn);min-height:0}
+ .cvapp .form-group h4{font-size:14px;color:var(--muted);margin:18px 0 10px}.cvapp .relation-surface{padding:16px;display:grid;gap:14px}.cvapp .related-group{border:1px solid var(--line);border-radius:8px;padding:12px;display:grid;gap:8px}.cvapp .related-header{display:flex;align-items:center;justify-content:space-between;gap:10px}.cvapp .field input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}.cvapp .form-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:18px}
+ .cvapp .empty{padding:38px 22px;display:grid;gap:9px;justify-items:start}.cvapp .empty h3{font-size:20px;font-weight:650}.cvapp .tablewrap{overflow:auto;max-width:100%}.cvapp table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin:0}
+ .cvapp th,.cvapp td{text-align:left;padding:13px 15px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}.cvapp th{color:var(--muted);font-size:12px;font-weight:650;white-space:nowrap}.cvapp tr:last-child td{border-bottom:0}
+ .cvapp tr.selected,.cvapp .record.selected{background:var(--sub)}.cvapp .record{display:grid;gap:5px;align-items:start;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:16px;text-align:left;width:100%;background:var(--surface)}
+ .cvapp .record:last-child{border-bottom:0}.cvapp .record-name{font-weight:680;font-size:16px;overflow-wrap:anywhere}.cvapp .record-details{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--muted)}
+ .cvapp .board{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;background:transparent;border:0}.cvapp .lane{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+ .cvapp .lane-title{padding:12px 14px;background:var(--sub);font-weight:650;display:flex;justify-content:space-between;gap:5px;align-items:baseline}.cvapp .lane-empty{padding:15px;color:var(--muted);font-size:13px}
+ .cvapp .date-heading{padding:12px 15px;background:var(--sub);font-weight:650}.cvapp .summary{padding:20px;display:grid;gap:13px}.cvapp .measure{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:10px 0}.cvapp .measure strong{font-size:22px;font-variant-numeric:tabular-nums}.cvapp .bars{display:grid;gap:8px}.cvapp .bar-row{display:grid;grid-template-columns:minmax(85px,1fr) minmax(0,2fr) 40px;gap:10px;align-items:center}.cvapp .bar{height:9px;border-radius:4px;background:var(--sub);overflow:hidden}.cvapp .bar>span{display:block;height:100%;background:var(--accent);border-radius:4px}
+ .cvapp .receipt{min-height:20px;padding:8px 0;font-size:13px;color:var(--muted)}.cvapp .receipt.error{color:var(--warn)}.cvapp .evidence{margin-top:22px;padding:13px;background:var(--surface);border:1px solid var(--line);border-radius:10px;font-size:13px}
+ .cvapp .evidence pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,monospace}.cvapp.compact .main{padding-top:16px}.cvapp.compact .record,.cvapp.compact td,.cvapp.compact th{padding-top:8px;padding-bottom:8px}
+ @media(max-width:850px){.cvapp .work.has-editor{grid-template-columns:minmax(0,1fr)}.cvapp.side .frame{grid-template-columns:minmax(0,1fr)}.cvapp.side .nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px}}
+ @media(max-width:480px){.cvapp .apphead{padding:12px 14px}.cvapp .brand{grid-template-columns:24px minmax(0,1fr);gap:8px}.cvapp .brand-mark{width:22px;height:22px}.cvapp .pagehead{flex-direction:column;gap:12px}.cvapp .main{padding:18px 12px}.cvapp .nav{padding:9px 12px}.cvapp button{min-height:42px}.cvapp .bar-row{grid-template-columns:minmax(70px,1fr) minmax(0,1fr) 30px}}
+ @media(prefers-reduced-motion:reduce){.cvapp *{scroll-behavior:auto!important;transition:none!important}}
+ `;document.head.append(css);const adaptiveStyle=h("style");adaptiveStyle.textContent=CVAdaptiveLayout.styles();document.head.append(adaptiveStyle);
+ const app=h('div','','cvapp '+(model.style.theme==='dark'?'dark ':'')+(model.style.navigation==='side'?'side ':'')+(model.style.density==='compact'?'compact':''));host.replaceChildren(app);stateNode.style.display='none';
+ function route(){return model.routes.find(r=>r.id===runtime.state.route)||model.routes[0];}
+ function entity(){return model.entities.find(e=>e.id===route().entity);}
+ function fieldValue(e,f,v){
+  if(v===null||v===undefined||v==='')return'—';
+  if(f.type==='boolean')return v?'Yes':'No';
+  if(f.type==='reference'){const target=model.entities.find(x=>x.id===f.referenceEntity),r=runtime.state.records[f.referenceEntity]?.find(x=>x.id===v);return r?String(r.values[target.labelField]??r.id):'Reference unavailable';}
+  return String(v);
+ }
+ function recordName(e,r){return fieldValue(e,e.fields.find(f=>f.id===e.labelField),r.values[e.labelField])==='—'?r.id:fieldValue(e,e.fields.find(f=>f.id===e.labelField),r.values[e.labelField]);}
+ const permission=(e,op)=>runtime.permitted(e,op);
+ function action(a,{renderNow=true}={}){const r=runtime.dispatch(a);lastReceipt=r.ok?r.receipt:null;sessionError=r.ok?'':r.reason;if(r.ok&&renderNow)render();emit('control-interface-action',{action:a.kind,entity:a.entity||null,accepted:r.ok,receipt:r.receipt||null,reason:r.reason||null,revision:runtime.state.revision});return r;}
+ function navigate(r){editing=null;action({kind:'navigate',route:r.id});}
+ function startEdit(e,r=null){const capture=!r&&model.routes.find(v=>v.entity===e.id&&v.role==='capture');if(capture&&route().id!==capture.id){navigate(capture);queueMicrotask(()=>app.querySelector('.editor input,.editor select,.editor textarea')?.focus());return;}editing={entity:e.id,id:r?.id||null};sessionError='';render();queueMicrotask(()=>app.querySelector('.editor input,.editor select,.editor textarea')?.focus());}
+ function select(e,r){editing=null;action({kind:'select',entity:e.id,id:r.id});}
+ function filter(e){if(!filters.has(e.id))filters.set(e.id,{query:'',filterField:null,filterValue:null,sortField:null});return filters.get(e.id);}
+ function allowedFields(e,op){const rs=e.operations.filter(a=>a.op===op);return e.fields.filter(f=>rs.some(a=>a.fieldId===null||a.fieldId===f.id)&&runtime.fieldPermitted(e,op,f.id));}
+ function toolbar(e,main){
+  const f=filter(e),box=h('div','','tools'),append=(label,control)=>{const l=h('label',label+' ');l.append(control);box.append(l);};
+  if(permission(e,'search')){const input=h('input');input.type='search';input.placeholder='Search '+e.plural.toLowerCase();input.value=f.query;input.setAttribute('aria-label','Search '+e.plural);input.oninput=()=>{f.query=input.value;renderWorkingSurface(e);};append('Search',input);}
+  if(permission(e,'filter')){
+   const fields=allowedFields(e,'filter'),pick=h('select'),value=h('select');
+   const addOpt=(p,label,val)=>{const o=h('option',label);o.value=val;p.append(o);};
+   addOpt(pick,'All fields','');for(const fd of fields)addOpt(pick,fd.label,fd.id);pick.value=f.filterField||'';
+   const populate=()=>{value.replaceChildren();addOpt(value,'All values','');const fd=e.fields.find(x=>x.id===f.filterField);if(!fd)return;const values=fd.enumValues||[...new Set(runtime.state.records[e.id].map(r=>r.values[fd.id]).filter(v=>v!==null&&v!==undefined))];for(const v of values)addOpt(value,fieldValue(e,fd,v),String(v));value.value=f.filterValue??'';};
+   pick.onchange=()=>{f.filterField=pick.value||null;f.filterValue=null;populate();renderWorkingSurface(e);};value.onchange=()=>{f.filterValue=value.value||null;renderWorkingSurface(e);};populate();append('Filter',pick);append('Value',value);
+  }
+  if(permission(e,'sort')){const pick=h('select'),o=h('option','Original order');o.value='';pick.append(o);for(const fd of allowedFields(e,'sort')){const x=h('option',fd.label);x.value=fd.id;pick.append(x);}pick.value=f.sortField||'';pick.onchange=()=>{f.sortField=pick.value||null;renderWorkingSurface(e);};append('Sort',pick);}
+  if(box.childNodes.length)main.append(box);
+ }
+ function renderWorkingSurface(e){const target=app.querySelector('[data-working-surface]');if(!target)return;const r=route(),f={...filter(e)};if(f.filterValue===null)f.filterField=null;let rows=permission(e,'read')?runtime.view(e.id,f):[];
+  target.replaceChildren();target.className='surface';target.dataset.layout=r.kind;
+  if(!permission(e,'read')){const empty=add(target,'div','','empty');add(empty,'h3','Browsing is not part of this objective.');if(permission(e,'create'))empty.append(btn('New '+e.name.toLowerCase(),()=>startEdit(e),'primary'));return;}
+  if(!rows.length&&r.kind!=='board'){const empty=add(target,'div','','empty');add(empty,'h3',runtime.state.records[e.id].length?'No matching items':'No '+e.plural.toLowerCase()+' yet');add(empty,'p',runtime.state.records[e.id].length?'Revise the search or filter.':'The local workspace starts empty. No example records were invented.','muted');if(permission(e,'create'))empty.append(btn('New '+e.name.toLowerCase(),()=>startEdit(e),'primary'));return;}
+  const recordButton=r=>{const b=btn('',()=>select(e,r),'record'+(runtime.state.selected===r.id?' selected':''));b.dataset.recordId=r.id;add(b,'span',recordName(e,r),'record-name');const d=add(b,'div','','record-details');for(const fd of (model.taskComposition?.informationHierarchy[e.id]?.summaryFields||e.fields.filter(x=>x.id!==e.labelField).slice(0,3).map(x=>x.id)).map(id=>e.fields.find(x=>x.id===id)).filter(Boolean))add(d,'span',fd.label+': '+fieldValue(e,fd,r.values[fd.id]));return b;};
+  if(r.kind==='board'){target.className='surface board';const fd=e.fields.find(f=>f.id===r.stageField),values=[...fd.enumValues,null];for(const value of values){const list=rows.filter(x=>x.values[fd.id]===value),lane=add(target,'section','','lane');lane.dataset.stage=String(value??'unassigned');const title=add(lane,'h3','','lane-title');add(title,'span',value??'Unassigned');add(title,'span',String(list.length),'muted');if(!list.length)add(lane,'p','No items in this group.','lane-empty');for(const record of list)lane.append(recordButton(record));}return;}
+  if(r.kind==='timeline'){const fd=e.fields.find(f=>f.id===r.dateField);rows.sort((a,b)=>String(a.values[fd.id]||'9999').localeCompare(String(b.values[fd.id]||'9999')));let last=null;for(const row of rows){const date=fieldValue(e,fd,row.values[fd.id]);if(date!==last){add(target,'h3',date,'date-heading');last=date;}target.append(recordButton(row));}return;}
+  if(r.kind==='table'){const wrap=add(target,'div','','tablewrap'),table=add(wrap,'table'),head=add(table,'thead'),hr=add(head,'tr');for(const fd of e.fields){const th=add(hr,'th',fd.label);th.scope='col';}const body=add(table,'tbody');for(const row of rows){const tr=add(body,'tr','',''+(runtime.state.selected===row.id?'selected':''));for(const fd of e.fields){const td=add(tr,'td');if(fd.id===e.labelField){const b=btn(fieldValue(e,fd,row.values[fd.id]),()=>select(e,row));b.dataset.recordId=row.id;td.append(b);}else td.textContent=fieldValue(e,fd,row.values[fd.id]);}}return;}
+  for(const row of rows)target.append(recordButton(row));
+ }
+ function form(e,row){
+  const panel=h('section','','editor');panel.dataset.editor=e.id;add(panel,'h3',(row?'Edit ':'New ')+e.name.toLowerCase());const form=add(panel,'form'),inputs=new Map(),errors=new Map();
+  const groups=model.taskComposition?.informationHierarchy[e.id]?.editorGroups||[{label:'Information',fields:e.fields.map(f=>f.id)}];for(const g of groups){const section=add(form,'section','','form-group');section.dataset.fieldGroup=g.id||'all';if(groups.length>1)add(section,'h4',g.label);for(const f of g.fields.map(id=>e.fields.find(v=>v.id===id)).filter(Boolean)){
+   const wrap=add(section,'div','','field'),label=add(wrap,'label',f.label+(f.required?' *':'')),id='field-'+e.id+'-'+f.id;label.htmlFor=id;
+   let input;if(f.type==='enum'||f.type==='reference'){input=h('select');const o=h('option','Select '+f.label.toLowerCase());o.value='';input.append(o);const opts=f.type==='enum'?f.enumValues.map(v=>[v,v]):runtime.state.records[f.referenceEntity].map(r=>[r.id,recordName(model.entities.find(e=>e.id===f.referenceEntity),r)]);for(const[v,t]of opts){const o=h('option',t);o.value=v;input.append(o);}}
+   else if(f.type==='textarea'){input=h('textarea');input.maxLength=8000;}
+   else{input=h('input');input.type=f.type==='boolean'?'checkbox':f.type==='number'?'number':['date','time','email'].includes(f.type)?f.type:'text';if(f.type==='number'){input.step='any';if(f.limits){input.min=String(f.limits[0]);if(f.limits[1]!==null)input.max=String(f.limits[1]);}}else if(f.type==='text')input.maxLength=512;}
+   input.id=id;input.name=f.id;if(row&&!runtime.fieldPermitted(e,'update',f.id))input.disabled=true;if(f.type==='boolean')input.checked=row?.values[f.id]===true;else input.value=row?.values[f.id]??'';
+   wrap.append(input);const err=add(wrap,'p','','error');err.id=id+'-error';input.setAttribute('aria-describedby',err.id);errors.set(f.id,err);inputs.set(f.id,input);
+  }}
+  const global=add(form,'p','','error'),actions=add(form,'div','','form-actions'),submit=h('button',row?'Save changes':'Create '+e.name.toLowerCase(),'primary');submit.type='submit';actions.append(submit,btn('Cancel',()=>{editing=null;sessionError='';render();}));
+  form.noValidate=true;form.onsubmit=event=>{event.preventDefault();const values={};for(const f of e.fields){const i=inputs.get(f.id);values[f.id]=f.type==='boolean'?i.checked:i.value;}
+   const r=action({kind:row?'update':'create',entity:e.id,id:row?.id,values},{renderNow:false});
+   for(const[id,err]of errors){err.textContent=r.fieldErrors?.[id]||'';inputs.get(id).setAttribute('aria-invalid',r.fieldErrors?.[id]?'true':'false');}
+   if(!r.ok){global.textContent=r.fieldErrors?.form||r.reason;inputs.get(Object.keys(r.fieldErrors||{})[0])?.focus();return;}
+   editing=null;render();
+  };return panel;
+ }
+ function detail(e,row){const panel=h('section','','detail');add(panel,'h3',recordName(e,row));for(const f of e.fields){const block=add(panel,'div','','field');add(block,'label',f.label);add(block,'p',fieldValue(e,f,row.values[f.id]));}
+  const actions=add(panel,'div','','form-actions');if(permission(e,'update'))actions.append(btn('Edit '+e.name.toLowerCase(),()=>startEdit(e,row),'primary'));
+  if(permission(e,'remove'))actions.append(btn('Remove…',()=>{const confirm=add(panel,'div','','field');confirm.replaceChildren(h('p','Remove this local item? You can undo it.'));const yes=btn('Confirm removal',()=>action({kind:'remove',entity:e.id,id:row.id,confirmed:true}),'danger');confirm.append(yes,btn('Keep item',()=>confirm.remove()));yes.focus();},'danger'));
+  return panel;
+ }
+ function openRecord(e,row){const target=model.routes.find(v=>v.entity===e.id&&v.role==='collection');if(!target||!permission(e,'read'))return;editing=null;const n=action({kind:'navigate',route:target.id},{renderNow:false});if(n.ok)action({kind:'select',entity:e.id,id:row.id});else render();}
+ function relationSurface(r,main){const child=entity(),parent=model.entities.find(e=>e.id===r.parentEntity),surface=add(main,'section','','surface relation-surface');surface.dataset.taskSurface='relationship';if(!parent||!permission(child,'read')||!permission(parent,'read')){add(surface,'p','This relationship is outside the admitted read scope.');return;}const actual=CVInteractionPlan.relatedGroups(r,runtime.view(child.id),runtime.view(parent.id));surface.dataset.relatedRecordCount=String(actual.actualChildCount);surface.dataset.relatedIdentityPreserved=String(actual.exactLocalChildIdentityRetained);
+  const rowButton=(e,record)=>{const b=btn(recordName(e,record),()=>openRecord(e,record),'record');b.dataset.recordId=record.id;return b;};
+  for(const group of actual.groups){const box=add(surface,'section','','related-group'),header=add(box,'div','','related-header');header.append(rowButton(parent,group.parent));add(header,'span',String(group.children.length)+' '+child.plural.toLowerCase(),'muted');if(!group.children.length)add(box,'p','No related local entries.','muted');for(const row of group.children)box.append(rowButton(child,row));}
+  if(actual.unassigned.length){const box=add(surface,'section','','related-group');add(box,'h3','Unassigned');for(const row of actual.unassigned)box.append(rowButton(child,row));}if(!actual.groups.length&&!actual.unassigned.length)add(surface,'p','No local '+parent.plural.toLowerCase()+' or '+child.plural.toLowerCase()+' yet.','muted');}
+ function overview(e,main){const field=e.operations.find(a=>a.op==='aggregate')?.fieldId||e.fields.find(f=>f.type==='enum')?.id||null,result=runtime.aggregate(e.id,field),box=add(main,'section','','surface summary');box.dataset.taskSurface='aggregate';if(!result){add(box,'p','This aggregate operation is unavailable.');return;}
+  const total=add(box,'div','','measure');add(total,'span',e.plural+' in this local workspace');add(total,'strong',String(result.recordCount));
+  if(result.numericSum!==null){const x=add(box,'div','','measure');add(x,'span','Sum of '+e.fields.find(f=>f.id===field).label);add(x,'strong',String(result.numericSum));}
+  if(result.groups.length){const bars=add(box,'div','','bars');for(const g of result.groups){const row=add(bars,'div','','bar-row');add(row,'span',g.value);const bar=add(row,'div','','bar');bar.setAttribute('aria-label',g.value+': '+g.count);const fill=add(bar,'span');fill.style.width=100*g.count/Math.max(1,result.recordCount)+'%';add(row,'strong',String(g.count));}}
+ }
+ function evidence(main){
+  const d=add(main,'details','','evidence');add(d,'summary','Design and interaction evidence');add(d,'p',model.requirements.length+' source-linked / inferred requirements · '+model.routes.length+' derived views · '+model.unresolved.length+' unresolved requirements.');
+  if(model.unresolved.length)add(d,'pre',JSON.stringify(model.unresolved,null,2));
+  add(d,'pre',JSON.stringify({routes:model.routes,components:model.components,requirements:model.requirements,reference:model.style.appearance},null,2));
+  const buttons=add(d,'div','','actions');
+  const density=add(d,'select');density.setAttribute('aria-label','Presentation density');for(const[v,t]of [['auto','Objective-derived density'],['balanced','Balanced density'],['compact','Compact density'],['spacious','Spacious density']]){const n=add(density,'option',t);n.value=v;}density.value=designDensityOverride||'auto';density.onchange=()=>{const explicit=model.style.sourceAttributeConstraints?.find(r=>r.domain==='density'&&r.polarity==='require');if(explicit&&density.value!=='auto'&&density.value!==explicit.value){sessionError='This conflicts with the original explicit density objective.';density.value=designDensityOverride||'auto';return;}designDensityOverride=density.value==='auto'?null:density.value;lastLayoutKey='';inspect();};
+
+  buttons.append(btn('Save design graph',()=>download(JSON.stringify({schema:'asterion.control.derived-local-interface/1',originalObjective:model.originalObjective,originalSource:model.source,graph:model,editableDesignIdentity:designIdentity,actualResponsiveLayoutEvidence:layoutEvidence},null,2),'application/json','control-interface-design.json')));
+  buttons.append(btn('Export current interface review package',()=>CVRenderReviewPackage.save(q,'interaction-design',{dom:app,program:{originalDerivedModel:model,currentRoute:runtime.state.route,designIdentity,sourceControlSignature:layoutEvidence?.selectedActualLayout?.sourceControlSignaturePreserved},producerEvidence:layoutEvidence||{}}).catch(e=>{sessionError=e.message;})));
+  if(model.entities.some(e=>permission(e,'export')))buttons.append(btn('Export permitted local data',()=>{const data=Object.fromEntries(model.entities.filter(e=>permission(e,'export')).map(e=>[e.id,runtime.state.records[e.id]]));download(JSON.stringify(data,null,2),'application/json','control-interface-data.json');}));
+ }
+ function download(text,type,name){const u=URL.createObjectURL(new Blob([text],{type})),a=h('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);}
+ function inspect(){
+  const width=Math.floor(app.getBoundingClientRect().width),key=JSON.stringify([width,runtime.state.revision,runtime.state.route,editing,designDensityOverride]);if(lastLayoutKey!==key){lastLayoutKey=key;designIdentity=CVDesignIdentity.derive(q,{kind:'interface',title:model.title,dark:model.style.theme==='dark',density:model.style.density,densityOverride:designDensityOverride});layoutEvidence=CVAdaptiveLayout.optimize(app,model,designIdentity);}
+  const boundary=app.getBoundingClientRect(),issues=[],controls=[...app.querySelectorAll('button,input,select,textarea')].filter(n=>n.getClientRects().length);
+  for(const c of controls){const b=c.getBoundingClientRect();if(b.width<0.5||b.height<0.5)issues.push('Non-visible interactive control: '+(c.textContent||c.name));if(!c.textContent.trim()&&!c.name&&!c.getAttribute('aria-label')&&!c.placeholder)issues.push('Unlabelled interactive control');}
+  const overflow=app.scrollWidth>Math.ceil(boundary.width)+2;
+  const navBindings=[...app.querySelectorAll('.nav [data-route]')].map(n=>{const b=n.getBoundingClientRect();return{id:n.dataset.route,visible:b.width>0&&b.height>0&&b.right<=boundary.right+1,position:b.top*10000+b.left,prominence:n.getAttribute('aria-current')==='page'};});const presentation=model.presentation?CVSemanticPresentation.evaluate(model.presentation,navBindings):null;
+  const taskCoverage=model.taskComposition?CVInteractionPlan.assess(model.taskComposition,{routeIds:navBindings.filter(v=>v.visible).map(v=>v.id),activeRoute:runtime.state.route,surfaceRole:app.querySelector('[data-task-surface]')?.dataset.taskSurface}):null;
+  const report={kind:'objective-derived-local-interface',originalObjective:q.brief,originalSource:q.source.prose,intentInterpretation:model.state,
+   requirements:model.requirements,unresolvedRequirements:model.unresolved,derivedEntities:model.entities,derivedRoutes:model.routes,derivedComponents:model.components,visualPolicy:model.style,editableDesignIdentity:designIdentity,actualResponsiveLayoutEvidence:layoutEvidence,semanticPresentationPlan:model.presentation,actualSemanticPresentationEvidence:presentation,objectiveTaskComposition:model.taskComposition,actualSemanticTaskCoverage:taskCoverage,
+   actualDomObserved:true,viewport:[Math.round(boundary.width),innerHeight],interactiveControls:controls.length,layoutIssues:issues,horizontalOverflow:overflow,
+   localStateRevision:runtime.state.revision,actualRecordCount:Object.values(runtime.state.records).reduce((n,r)=>n+r.length,0),latestLocalActionReceipt:lastReceipt,
+   sourceRecordsSynthesized:0,externalEffectsExecuted:false,professionalQualityEstablished:false,passMeasuredConstraints:!overflow&&!issues.length&&(layoutEvidence?.selectedActualLayout?.passMeasuredConstraints??false)&&!designIdentity?.unresolvedStyleConflicts?.length,objectiveFulfillmentEstablished:false};
+  emit('control-visual-rendered',report);
+ }
+ function render(){
+  const r=route(),e=entity(),s=runtime.state;lastLayoutKey='';app.replaceChildren();
+  const head=add(app,'header','','apphead'),brand=add(head,'div','','brand'),mark=add(brand,'div','','brand-mark');mark.setAttribute('aria-hidden','true');const title=add(brand,'div');add(title,'h1',model.title,'brand-title');add(title,'p','Local interactive workspace','caption');
+  const top=add(head,'div','','actions');if(runtime.canBack)top.append(btn('Back',()=>{editing=null;action({kind:'back'});}));const undo=btn('Undo',()=>{editing=null;action({kind:'undo'});});undo.disabled=!runtime.canUndo;top.append(undo);
+  const frame=add(app,'div','','frame'),nav=add(frame,'nav','','nav');nav.setAttribute('aria-label','Derived workspace views');for(const v of model.routes){const b=btn(v.label,()=>navigate(v));b.dataset.route=v.id;b.setAttribute('aria-current',v.id===r.id?'page':'false');nav.append(b);}
+  const main=add(frame,'main','','main'),ph=add(main,'div','','pagehead'),heading=add(ph,'div');add(heading,'h2',r.label);add(heading,'p',r.role==='aggregate'?'Computed from local entries, not example metrics.':s.records[e.id].length+' local '+(s.records[e.id].length===1?e.name.toLowerCase():e.plural.toLowerCase()),'muted');
+  if(r.role==='collection'&&permission(e,'create')){const a=add(ph,'div','','actions');a.append(btn('New '+e.name.toLowerCase(),()=>startEdit(e),'primary'));}
+  const status=add(main,'p',sessionError||(!lastReceipt?'':lastReceipt.kind==='create'?'Local item created.':lastReceipt.kind==='update'?'Local changes saved.':lastReceipt.kind==='remove'?'Local item removed.':lastReceipt.kind==='undo'?'Previous local change restored.':''),'receipt'+(sessionError?' error':''));status.setAttribute('role','status');
+  if(r.role==='aggregate')overview(e,main);else if(r.role==='relationship')relationSurface(r,main);else if(r.role==='capture'){const panel=form(e,null);panel.dataset.taskSurface='capture';main.append(panel);}else{
+   toolbar(e,main);const row=s.records[e.id].find(v=>v.id===s.selected),edit=editing?.entity===e.id,showDetail=!!row&&!edit;
+   const work=add(main,'div','','work'+(edit||showDetail?' has-editor':'')),surface=add(work,'section','','surface');surface.dataset.workingSurface=e.id;surface.dataset.taskSurface='collection';
+   if(edit)work.append(form(e,editing.id?s.records[e.id].find(v=>v.id===editing.id):null));else if(showDetail)work.append(detail(e,row));
+   renderWorkingSurface(e);
+  }
+  evidence(main);requestAnimationFrame(inspect);
+ }
+ render();new ResizeObserver(()=>requestAnimationFrame(inspect)).observe(app);
+})();
+</script></body></html>
