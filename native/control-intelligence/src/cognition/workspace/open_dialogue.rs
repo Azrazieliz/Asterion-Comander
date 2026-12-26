@@ -98,7 +98,7 @@ fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureMode
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
  let Some(verb)=nodes.iter().find(|n|n["id"].as_u64()==Some(root)&&n["partOfSpeech"]=="VERB"&&n["head"]==0)else{return Ok(vec![]);};
  let tag=verb["tag"].as_str().unwrap_or("");if tag.contains("Mood=Imp")||tag.contains("VerbForm=Ger")||tag.contains("VerbForm=Part"){return Ok(vec![]);}
- let mut subj=None;let mut obj=None;let mut negative=false;let mut correction=false;let mut additive=vec![];let mut covered=BTreeSet::from([root]);
+ let mut subj=None;let mut obj=None;let mut negative=false;let mut correction=false;let mut additive=vec![];let mut current_time_scope=vec![];let mut covered=BTreeSet::from([root]);
  for child in nodes.iter().filter(|n|n["head"].as_u64()==Some(root)){
   let Some(id)=child["id"].as_u64()else{return Ok(vec![]);};let relation=child["relation"].as_str().unwrap_or("");let word=child["surface"].as_str().unwrap_or("").to_lowercase();
   match relation{
@@ -108,6 +108,11 @@ fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureMode
    "advmod"|"neg" if matches!(word.as_str(),"not"|"n't")&&!negative=>{negative=true;covered.insert(id);},
    "advmod"|"discourse" if !ask&&!correction&&matches!(word.as_str(),"actually"|"rather"|"no"|"correction")&&child["byteSpan"][0].as_u64().and_then(|v|s.text.get(..v as usize)).is_some_and(|v|v.trim().is_empty())=>{
     correction=true;covered.insert(id);for n in nodes.iter().filter(|n|n["head"].as_u64()==Some(id)){if n["relation"]!="punct"{return Ok(vec![]);}if let Some(token)=n["id"].as_u64(){covered.insert(token);}}
+   },
+   "advmod" if ask=>{
+    let mut anchors=BTreeSet::new();for a in ["now","currently","presently","at present"]{anchors.extend(lex.bank.original_candidates(a,"r",cancel)?.into_keys());}
+    let original=lex.bank.original_candidates(&word,"r",cancel)?.into_keys().filter(|v|anchors.contains(v)).collect::<Vec<_>>();
+    if original.is_empty()||nodes.iter().any(|n|n["head"]==id){return Ok(vec![]);}covered.insert(id);current_time_scope.push(json!({"sourceSpan":child["byteSpan"],"surface":word,"originalContemporaryReferenceSynsets":original,"actualTimeIfSupplied":s.time,"noAbsoluteTimeInvented":true}));
    },
    "advmod" if !ask=>{
     let mut anchors=BTreeSet::new();for a in ["also","too","as well"]{anchors.extend(lex.bank.original_candidates(a,"r",cancel)?.into_keys());}
@@ -142,6 +147,7 @@ fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureMode
   let atom=Atom{predicate:predicate.into(),arguments:vec![a_term.clone(),b_term.clone()],negative};if atom.validate(!ask).is_err(){continue;}
   let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"sourceRoleParticipants":[participant_witness(nodes,left,&ap,&a_term,"subject"),participant_witness(nodes,right,&bp,&b_term,"object")]});
   if evidence["ownerLexicalSource"].is_object(){meaning["sourceOwnerLexicalEvidence"]=evidence["ownerLexicalSource"].clone();}
+  if !current_time_scope.is_empty(){meaning["sourceCurrentTemporalScope"]=json!({"actualOriginalMarkers":current_time_scope,"currentRetainedContextOnly":true,"exactTimeIfSupplied":s.time});}
   if !additive.is_empty(){meaning["sourceAdditiveScope"]=json!({"actualSourceMarkers":additive,"assertedPropositionPreserved":true,"otherAlternativesNotInferred":true});}
   if correction{
    // Explicit correction must target one actual prior focused owner fact.

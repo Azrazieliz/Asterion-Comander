@@ -25,6 +25,7 @@ mod source_layering_dialogue;
 mod source_preview_text_dialogue;
 mod source_screen_tracking_dialogue;
 mod source_preview_current_dialogue;
+mod source_tracking_semantic_association;
 mod semantic_visual_scene_dialogue;
 mod visual_interface_feedback;
 mod visual_output_dialogue;
@@ -987,6 +988,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&screen_scene::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_screen_tracking_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_preview_current_dialogue::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&source_tracking_semantic_association::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::prepare_question_agenda(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_page_translation::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&operational_self_dialogue::begin(s)?{return Ok(());}
