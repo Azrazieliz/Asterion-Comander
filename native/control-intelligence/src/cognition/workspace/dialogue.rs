@@ -913,6 +913,16 @@ pub(super) fn document_grounded_statement(s:&Interaction,text:&str,cancel:&Atomi
     if !ok{return Ok(None);}
     Ok(Some(json!({"meaning":{"act":"assert","atoms":atoms},"sourceRoleEvidence":{"basis":"pure-shared-dialogue-composition-and-exact-original-argument-and-predicate-coverage","originalText":original,"observedPredicateSurface":middle,"attributedSubject":left,"attributedObject":right},"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
 }
+/// Admit an attributed temporal/causal description through the same
+/// native event grammar, with an isolated original document source identity.
+/// This never promotes the described occurrences to user-world knowledge.
+pub(super) fn document_event_statement(text:&str,root:&str,offset:u64,model:&Value,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let source=format!("utterance:{}",digest("control.source-document-event-scope",&json!([root]))?);
+ let mut isolated=open(&json!({"text":text,"sourceId":source,"sourceTextOriginOffset":offset,"language":"en","model":model,"objectiveAnalysisAuthorized":false}),cancel)?;
+ if !event_reasoning::begin(&mut isolated,&json!({"memoryBytes":memory}),cancel)?||isolated.phase!="interpret"||isolated.meaning["act"]!="assert"{return Ok(None);}
+ let atoms=atoms(&isolated.meaning)?;if atoms.is_empty()||atoms.iter().any(|a|a.validate(true).is_err())||!atoms.iter().any(|a|matches!(a.predicate.as_str(),"event_before"|"event_overlap"|"event_temporal_association"|"event_reported_cause"|"event_reported_contrast")){return Ok(None);}
+ Ok(Some(json!({"meaning":{"act":"assert","atoms":atoms},"sourceRoleEvidence":isolated.interpretations,"actualSource":root,"sharedStructuralInterpreter":true,"attributedEventDescriptionNotOccurrenceProof":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})))
+}
 /// Independent compositional reading of a bounded ordinary question. It
 /// cannot query source truth or authorize execution. Extra semantic flags
 /// (negation scopes beyond the atom, restrictions, explanations, etc.) must
@@ -1095,6 +1105,16 @@ pub(super) fn realize_scoped_leaf(s:&Interaction,atom:&Value,grant:&Value,cancel
  if let Some(row)=open_realization::realize(s,atom,grant,cancel)?{return Ok(row["text"].as_str().map(str::to_owned));}
  if let Ok(a)=decode::<Atom>(atom,"verified semantic frame surface"){if let Some(row)=surface_graph::realize_atom(s,&a,grant,cancel)?{return Ok(row["text"].as_str().map(str::to_owned));}}
  Ok(None)
+}
+/// A document inference may be asked for in a different language from
+/// the original source. Only a source-qualified exact semantic replay can
+/// realize a translated conclusion; otherwise the caller may show source
+/// language evidence as such instead of claiming translation.
+pub(super) fn realize_document_conclusion(s:&Interaction,atom:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{
+ let Ok(a)=decode::<Atom>(atom,"attributed source conclusion")else{return Ok(None);};
+ if matches!(s.language.as_str(),"fr"|"de"){return Ok(foreign_roles::render_original_atom(s,&a,grant,cancel)?.and_then(|v|v["text"].as_str().map(str::to_owned)));}
+ if s.language=="ja"{return Ok(japanese_roles::render_original_atom(s,&a,grant,cancel)?.and_then(|v|v["text"].as_str().map(str::to_owned)));}
+ realize_scoped_leaf(s,atom,grant,cancel)
 }
 pub(super) fn scoped_subject_label(s:&Interaction,name:&str)->String{let label=addressed(s,name);let mut chars=label.chars();chars.next().map(|c|format!("{}{}",c.to_uppercase(),chars.as_str())).unwrap_or_default()}
 pub(super) fn render_open(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{

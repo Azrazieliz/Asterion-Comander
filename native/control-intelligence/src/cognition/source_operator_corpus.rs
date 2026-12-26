@@ -56,6 +56,10 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
         }else{paths(&doc,"",&mut programs,0,&q["grant"],c)?;}
         let mut seen=BTreeSet::new();
         for(pointer,program,projection) in programs{
+            if projection["requiresExactPriorAndCurrentHostWorkerReceiptAuthentication"]==true&&
+                (row["sourceKind"]!="reviewed-actual-compiler-revision-experience"||row["originalSourceOperatorOnly"]!=true||row["actualPairedCompilerRevisionEvidenceRevalidated"]!=true||upstream(row)?.is_empty()){
+                return Err("E_SCOPE: exact authenticated original paired compiler revision operator source required".into());
+            }
             let program_sha=sha(&program.to_string());
             let typed_identity=sha(&json!([program_sha,projection["inputTypes"]]).to_string());
             if !seen.insert(typed_identity.clone()){continue;}

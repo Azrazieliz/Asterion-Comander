@@ -24,7 +24,8 @@ final class ControlVisualTemporalEvidence {
     }
     record Comparison(JSONObject originalMeasurement,java.util.List<JSONObject> semanticProjections){}
     static JSONObject compare(byte[] first,byte[] second,int width,int height,BooleanSupplier cancelled)throws Exception{return compare(first,second,width,height,0,null,null,cancelled).originalMeasurement();}
-    static Comparison compare(byte[] first,byte[] second,int width,int height,long elapsedUs,String objective,JSONObject leaseClock,BooleanSupplier cancelled)throws Exception{
+    static Comparison compare(byte[] first,byte[] second,int width,int height,long elapsedUs,String objective,JSONObject leaseClock,BooleanSupplier cancelled)throws Exception{return compare(first,second,width,height,elapsedUs,objective,leaseClock,null,null,cancelled);}
+    static Comparison compare(byte[] first,byte[] second,int width,int height,long elapsedUs,String objective,JSONObject leaseClock,JSONObject priorDelta,JSONObject priorOcr,BooleanSupplier cancelled)throws Exception{
         Sample a=null,b=null;try{a=sample(first,width,height,cancelled);b=sample(second,width,height,cancelled);stop(cancelled);
             JSONArray frames=new JSONArray();for(Sample s:new Sample[]{a,b}){JSONArray bytes=new JSONArray();for(byte pixel:s.rgb)bytes.put(pixel&255);frames.put(new JSONObject().put("width",s.width).put("height",s.height).put("rgb",bytes));}
             JSONObject result=NativeControlKernel.call(new JSONObject().put("operation","cognition.vision.temporal.compare").put("frames",frames).put("grant",new JSONObject().put("memoryBytes",192L<<20).put("patchSearchRadius",12).put("patchComparisons",800000)));
@@ -40,9 +41,18 @@ final class ControlVisualTemporalEvidence {
             // Exactly the legacy pair's already reviewed sampled RGB values.
             // OCR candidates remain source-scoped and provisional, rather
             // than asserting that UI elements appeared or disappeared.
-            if(objective!=null&&elapsedUs>0){try{JSONObject text=ControlPreviewTextTransitions.inspect(a.width,a.height,a.rgb,b.rgb,a.hash,b.hash,cancelled);if(text!=null)result.put("actualOriginalPreviewTextTransitions",text);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}}
+            if(objective!=null&&elapsedUs>0){try{JSONObject text=ControlPreviewTextTransitions.inspect(a.width,a.height,a.rgb,b.rgb,a.hash,b.hash,priorOcr,leaseClock==null?null:leaseClock.optString("actualPriorReviewedPreviewPairRoot",null),cancelled);if(text!=null)result.put("actualOriginalPreviewTextTransitions",text);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}}
+            boolean selectiveReuse=false;
+            if(objective!=null&&elapsedUs>0&&leaseClock!=null){try{
+                JSONObject request=new JSONObject().put("operation","cognition.vision.preview_delta").put("frames",frames).put("objective",objective).put("grant",new JSONObject().put("memoryBytes",192L<<20).put("changedRegionRankLimit",3));
+                String predecessor=leaseClock.optString("actualPriorReviewedPreviewPairRoot","");if(priorDelta!=null&&predecessor.matches("reviewed-preview:[a-f0-9]{64}")&&a.hash.equals(priorDelta.optString("actualLaterSampledRgbSha256")))request.put("priorPairRoot",predecessor).put("priorDelta",priorDelta);
+                JSONObject delta=NativeControlKernel.call(request);stop(cancelled);JSONArray extent=delta.optJSONArray("actualSampledSourceExtent");
+                if(!"asterion.control.selective-source-preview-delta/1".equals(delta.optString("schema"))||!a.hash.equals(delta.optString("actualEarlierSampledRgbSha256"))||!b.hash.equals(delta.optString("actualLaterSampledRgbSha256"))||extent==null||extent.length()!=2||extent.optInt(0)!=a.width||extent.optInt(1)!=a.height||!Boolean.FALSE.equals(delta.opt("sourceCaptureOrPersistenceAuthorized"))||!Boolean.FALSE.equals(delta.opt("newExecutionAuthorized")))throw new SecurityException("native_preview_selective_delta_source_scope");
+                if(Boolean.TRUE.equals(delta.opt("actualPriorSameEndpointAndViewportReceiptAdmitted"))&&(priorDelta==null||!predecessor.matches("reviewed-preview:[a-f0-9]{64}")))throw new SecurityException("native_preview_prior_delta_scope");
+                result.put("actualSelectiveOriginalPreviewRegionDelta",delta);selectiveReuse=Boolean.TRUE.equals(delta.opt("selectiveRegionObservationCanAvoidRepeatedFullObjectiveObserver"));
+            }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Broader existing observation remains available. */}}
             java.util.List<JSONObject> projections=java.util.List.of();
-            if(objective!=null&&elapsedUs>0&&!(a.hash.equals(b.hash)&&leaseClock!=null&&"previous-explicitly-reviewed-pair-endpoint".equals(leaseClock.optString("actualEarlierEndpointAuthority")))){try{
+            if(objective!=null&&elapsedUs>0&&!selectiveReuse){try{
                 String root="reviewed-preview:"+ControlCognitiveTasks.requestSha256(result);
                 var semantic=ControlSourceVisualObjectiveEvidence.inspect(java.util.List.of(
                     new ControlSourceVisualObjectiveEvidence.Frame(0,0,a.width,a.height,a.rgb,a.hash),
@@ -98,6 +108,7 @@ final class ControlVisualTemporalEvidence {
             if(!"asterion.control.actual-preview-ocr-transitions/1".equals(textTransitions.optString("schema"))||!first.equals(textTransitions.optString("actualEarlierSampledRgbSha256"))||!second.equals(textTransitions.optString("actualLaterSampledRgbSha256"))||!Boolean.FALSE.equals(textTransitions.opt("physicalControlIdentityConfirmed"))||!Boolean.FALSE.equals(textTransitions.opt("unmatchedCandidateMeansConfirmedAppearanceOrDisappearance")))throw new SecurityException("temporal_preview_text_source_scope");
             previewFact(facts,root,"text-transition","preview_original_ocr_transition_hypothesis",new JSONArray().put(root).put(textTransitions),true);
         }
+        JSONObject delta=result.optJSONObject("actualSelectiveOriginalPreviewRegionDelta");if(delta!=null){if(!"asterion.control.selective-source-preview-delta/1".equals(delta.optString("schema"))||!first.equals(delta.optString("actualEarlierSampledRgbSha256"))||!second.equals(delta.optString("actualLaterSampledRgbSha256"))||!Boolean.FALSE.equals(delta.opt("sourceCaptureOrPersistenceAuthorized"))||!Boolean.FALSE.equals(delta.opt("newExecutionAuthorized")))throw new SecurityException("preview_selective_delta_scope");previewFact(facts,root,"selective-source-region-delta","preview_original_selective_region_delta_hypothesis",new JSONArray().put(root).put(delta),true);}
         String text=result.getString("answer");
         return new JSONObject().put("sourceRoot",root).put("sourceRevision",revision)
             .put("sourceSha256",hash(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)))

@@ -90,9 +90,13 @@ fn evidence(q:&Value,c:&AtomicBool)->R<Vec<Evidence>>{
         stop(c)?;let id=st(x,"sourceId")?;let kind=st(x,"sourceKind")?;let scope=st(x,"sourceScopeDigest")?;
         let raw=st(x,"sourceJson")?;let digest=st(x,"sourceSha256")?;
         if !seen.insert(id)||!hex(scope)||!hex(digest)||sha(raw)!=digest||raw.len()>512*1024||
-            !matches!(kind,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation"|"reviewed-actual-source-experience")
+            !matches!(kind,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation"|"reviewed-actual-source-experience"|"reviewed-actual-compiler-revision-experience")
             ||x["externalEffectsAuthorized"]!=false||x["originalSourceSelected"]!=true{
             return Err("E_SCOPE: exact separately selected structured original source evidence".into());
+        }
+        if kind=="reviewed-actual-compiler-revision-experience"||x["originalSourceOperatorOnly"]==true{
+            if kind!="reviewed-actual-compiler-revision-experience"||x["originalSourceOperatorOnly"]!=true||x["actualPairedCompilerRevisionEvidenceRevalidated"]!=true{return Err("E_SCOPE: exact authenticated original revision operator required".into());}
+            continue; // historical source transformation is not current task data
         }
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original structured evidence document")?;
         if !doc.is_object()&&!doc.is_array(){return Err("E_TYPE: original structured source object or array".into());}

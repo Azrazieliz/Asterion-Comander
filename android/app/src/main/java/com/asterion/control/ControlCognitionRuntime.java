@@ -1296,6 +1296,9 @@ public final class ControlCognitionRuntime {
     JSONObject reviewProjectCompetenceFromWork(String taskId,String resultPin,String alias)throws Exception{
         return ControlProjectCompetence.reviewFromWork(tasks,cognition,taskId,resultPin,alias,this::cognitiveQuantum);
     }
+    JSONObject reviewProjectCompetenceFromWork(String taskId,String resultPin,String alias,String artifactDigest)throws Exception{
+        return ControlProjectCompetence.reviewFromWork(tasks,cognition,taskId,resultPin,alias,artifactDigest,this::cognitiveQuantum);
+    }
     JSONObject reviewProjectCompetenceRollbackFromWork(String taskId,String resultPin)throws Exception{
         return ControlProjectCompetence.reviewRollbackFromWork(tasks,cognition,taskId,resultPin,this::cognitiveQuantum);
     }
@@ -1462,7 +1465,10 @@ public final class ControlCognitionRuntime {
             JSONObject experience=result.optJSONObject("actualSourceExecutionExperience");
             if(experience==null||experience.optJSONArray("actualOriginalObservedRecords")==null||experience.getJSONArray("actualOriginalObservedRecords").length()==0||!result.optString("actualPairedWorkerReceiptSha256").equals(experience.optString("actualWorkerReceiptSha256")))continue;
             String id=row.getString("id"),pin=ControlCognitiveTasks.requestSha256(result);
-            if(tasks.reviewedResultCurrent(id,pin,project,conversation))choices.put(new JSONObject().put("kind","source-experience").put("taskId",id).put("resultPin",pin).put("name","Execution experience: "+row.optString("objective","original source observations")));
+            if(tasks.reviewedResultCurrent(id,pin,project,conversation)){
+                choices.put(new JSONObject().put("kind","source-experience").put("taskId",id).put("resultPin",pin).put("name","Execution experience: "+row.optString("objective","original source observations")));
+                if(ControlProjectCompilerContinuation.hasRevisionStudy(row))choices.put(new JSONObject().put("kind",ControlProjectCompilerContinuation.REVISION_STUDY_KIND).put("taskId",id).put("resultPin",pin).put("name","Compiler revision mechanism: "+row.optString("objective","original source repair")));
+            }
         }
         JSONArray relation=ControlOriginalRelationStudySources.choices(tasks,project,conversation,rows);for(int i=0;i<relation.length();i++)choices.put(relation.getJSONObject(i));
         return choices;

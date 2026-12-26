@@ -3365,13 +3365,27 @@ StringBuilder digest=new StringBuilder(64);
         if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
         try{
             WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))return;
+            JSONArray choices=ControlProjectCompetence.retentionStudyChoices(result);
+            if(choices.length()>1){
+                String[] labels=new String[choices.length()];for(int i=0;i<choices.length();i++){JSONObject choice=choices.getJSONObject(i);String title=choice.getString("name");if(title.length()>160)title=title.substring(0,157)+"…";labels[i]=title+" · "+choice.getString("artifactDigest").substring(0,12);}
+                track(new AlertDialog.Builder(this).setTitle("Choose the exact independently assessed capability").setItems(labels,(d,which)->{
+                    if(!owner.current(state))return;JSONObject choice=choices.optJSONObject(which);if(choice!=null)retainOriginalProjectCompetenceSelection(owner,choice.optString("artifactDigest"),choice.optBoolean("componentOnly"),sheet);
+                }).setNegativeButton("Cancel",null).create(),sheet);return;
+            }
+            JSONObject choice=choices.length()==1?choices.getJSONObject(0):null;
+            retainOriginalProjectCompetenceSelection(owner,choice==null?"":choice.getString("artifactDigest"),choice!=null&&choice.optBoolean("componentOnly"),sheet);
+        }catch(Exception changed){showNotice("Reopen the original assessed competence.");}
+    }
+    private void retainOriginalProjectCompetenceSelection(WorkOwner owner,String artifactDigest,boolean componentOnly,WorkEvidence sheet){
+        if(!alive||!started||!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+        try{
             EditText name=editor("Reusable name, e.g. source-analysis",false);
-            track(new AlertDialog.Builder(this).setTitle("Retain this genuinely assessed capability?")
-                .setMessage("The same project intelligence can reuse its qualified computation or source-backed research method in later objectives. No historical input values or permission to access new sources is copied.")
+            track(new AlertDialog.Builder(this).setTitle(componentOnly?"Retain this independently assessed component?":"Retain this genuinely assessed capability?")
+                .setMessage(componentOnly?"This exact component passed its separate original assessment. Retaining it does not establish that the complete original goal was solved. Later tasks still require fresh inputs.":"The same project intelligence can reuse its qualified computation or source-backed research method in later objectives. No historical input values or permission to access new sources is copied.")
                 .setView(name).setNegativeButton("Cancel",null).setPositiveButton("Review",(d,k)->{
                     if(!owner.current(state))return;String alias=name.getText().toString().strip().toLowerCase(java.util.Locale.ROOT);
                     if(!alias.matches("[a-z0-9][a-z0-9_-]{0,62}")){showNotice("Use a short name with letters, digits, hyphens or underscores.");return;}
-                    perform(()->runtime.reviewProjectCompetenceFromWork(owner.id(),owner.exactResultDigest(),alias),scope->{
+                    perform(()->runtime.reviewProjectCompetenceFromWork(owner.id(),owner.exactResultDigest(),alias,artifactDigest),scope->{
                         if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
                         JSONObject descriptor=scope.optJSONObject("descriptor");String details=descriptor==null?"":descriptor.optString("originalObjective","");
                         track(new AlertDialog.Builder(this).setTitle("Retain "+alias+"?").setMessage(details+"\n\n"+("replace".equals(scope.optString("retentionAction"))?"A qualified differential improvement will replace the exact prior revision; it remains available for rollback.":"The independently assessed source and original Work will remain live dependencies."))

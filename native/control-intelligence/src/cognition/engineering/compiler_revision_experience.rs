@@ -37,7 +37,7 @@ pub(super) fn qualified(plan:&Value,body:&Value,current:&BTreeMap<String,String>
     prior["approvedPlanSha256"]!=b["actualPriorApprovedPlanSha256"]||prior["compilerExitCode"]!=b["actualPriorCompilerExitCode"]||
     prior["compilerExitCode"].as_i64().is_none_or(|v|v==0)||now["compilerExitCode"]!=0||acceptance_exit.as_i64()!=Some(0)||
     now["workerReceiptSha256"]==prior["workerReceiptSha256"]||!hex(&now["workerReceiptSha256"])||
-    now["workerProfileSha256"]!=prior["workerProfileSha256"]||now["approvedPlanSha256"]!=plan["planSha256"]||
+    now["workerProfileSha256"]!=prior["workerProfileSha256"]||now["workerImageDigest"]!=prior["workerImageDigest"]||now["workerImageDigest"].as_str().is_none_or(str::is_empty)||now["approvedPlanSha256"]!=plan["planSha256"]||
     prior["sourceManifest"]!=b["beforeSourceManifest"]||now["sourceManifest"]!=b["afterSourceManifest"]||
     body["candidateSourceManifest"]!=b["afterSourceManifest"]||body["sourceRepairDigest"]!=b["frozenSourceEditDigest"]{return Ok(None);}
  if matched.is_empty()||independent_witnesses.is_empty()||now["actualReportedProbeObservations"].as_array().is_none_or(|a|a.is_empty()||a.iter().any(|r|r["matched"]!=true)){return Ok(None);}

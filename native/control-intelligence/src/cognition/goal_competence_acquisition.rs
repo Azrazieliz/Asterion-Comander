@@ -54,6 +54,7 @@ fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
     for r in q["sourceObservations"].as_array().ok_or("E_TYPE: exact original source observations")?{
         stop(c)?;let id=st(r,"sourceId")?;let scope=st(r,"sourceScopeDigest")?;let digest=st(r,"sourceSha256")?;let raw=st(r,"sourceJson")?;
         let partition=if fit.contains(id){"fit"}else if eval.contains(id){"evaluation"}else{continue};
+        if r["originalSourceOperatorOnly"]==true||r["sourceKind"]=="reviewed-actual-compiler-revision-experience"{return Err("E_SCOPE: historical original revision operators cannot supply current fit or independent outcome labels".into());}
         if partition=="evaluation"&&(r["providerReportedOnly"]==true||r["sourceKind"]=="reviewed-partner-outcome-observation"){
             return Err("E_EVIDENCE: a provider's own typed outcome claim cannot independently qualify newly learned competence".into());
         }

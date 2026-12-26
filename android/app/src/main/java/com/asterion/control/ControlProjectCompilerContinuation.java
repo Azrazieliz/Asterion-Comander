@@ -4,6 +4,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.TreeSet;
 import java.util.Set;
 
 /** Exact retained original Work source draft -> reviewed compiler plan ->
@@ -101,6 +103,206 @@ final class ControlProjectCompilerContinuation {
         JSONArray tasksDeps=new JSONArray().put(scope.getString("candidateTask"));if(scope.has("priorCompilerTask"))tasksDeps.put(scope.getString("priorCompilerTask"));
         return new JSONObject().put("operation",OP).put("hostProjectCompilerContinuationAuthority",AUTH).put("reviewedProjectCompilerContinuation",fresh).put("project",scope.getString("project")).put("sourceDependencies",deps).put("hostEvidenceTaskDependencies",tasksDeps).put("memory_bytes",Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L));
     }
+    static final String REVISION_STUDY_KIND="source-revision-experience";
+    private static boolean same(Object a,Object b)throws Exception{
+        return ControlCognitiveTasks.requestSha256(new JSONObject().put("value",a==null?JSONObject.NULL:a)).equals(ControlCognitiveTasks.requestSha256(new JSONObject().put("value",b==null?JSONObject.NULL:b)));
+    }
+    private static JSONObject checkedWorkerReceipt(String raw,String sha,JSONObject plan)throws Exception{
+        JSONObject body=checkedPlan(plan),r=new JSONObject(raw);
+        if(!NexusLibraryProtocol.sha(sha)||!hash(raw).equals(sha)||!"asterion.control.isolated-project-verification-observation/1".equals(r.opt("schema"))||
+            !plan.getString("planSha256").equals(r.opt("approvedPlanSha256"))||!same(body.getJSONObject("candidateSourceManifest"),r.optJSONObject("sourceManifest"))||
+            !body.getString("requiredWorkerProfileKind").equals(r.opt("workerProfileKind"))||!"isolated_container".equals(r.opt("runnerKind"))||
+            !Boolean.FALSE.equals(r.opt("newBuildAuthorized"))||!Boolean.FALSE.equals(r.opt("originalRepositoryModified"))||!Boolean.FALSE.equals(r.opt("publicationAuthorized"))||
+            !Boolean.FALSE.equals(r.opt("externalEffectsAuthorized"))||!NexusLibraryProtocol.sha(r.optString("workerProfileSha256"))||
+            !hash(r.getString("diagnosticText")).equals(r.opt("diagnosticSha256"))||!(r.opt("exitCode") instanceof Number))
+            throw new SecurityException("Exact original isolated compiler receipt changed.");
+        if(body.has("previousWorkerProfileSha256")&&!body.getString("previousWorkerProfileSha256").equals(r.opt("workerProfileSha256")))throw new SecurityException("Original compiler worker profile changed.");
+        return r;
+    }
+    private static JSONObject readWorkerReceipt(Context app,String pair,JSONObject plan,String receipt)throws Exception{
+        JSONObject found=ControlIntegrationServices.priorBuildRead(app,pair,"projects.whole_project_compiler_receipt",workerFields(plan).put("receipt_sha",receipt)),payload=found.getJSONObject("payload");
+        String raw=payload.getString("receiptJson");
+        if(!"asterion.control.previous-whole-project-compiler-selection/1".equals(payload.opt("schema"))||!Boolean.FALSE.equals(payload.opt("newBuildAuthorized"))||!receipt.equals(payload.opt("receiptSha256"))||!receipt.equals(hash(raw)))throw new SecurityException("Exact prior original worker receipt unavailable.");
+        checkedWorkerReceipt(raw,receipt,plan);return new JSONObject().put("receiptSha256",receipt).put("receiptJson",raw);
+    }
+    private static Object pointer(Object value,String path)throws Exception{
+        if(path.isEmpty())return value;if(!path.startsWith("/"))throw new SecurityException("Original probe JSON pointer changed.");
+        Object at=value;for(String raw:path.substring(1).split("/",-1)){
+            for(int i=0;i<raw.length();i++)if(raw.charAt(i)=='~'){if(++i>=raw.length()||raw.charAt(i)!='0'&&raw.charAt(i)!='1')throw new SecurityException("Invalid original probe pointer.");}
+            String key=raw.replace("~1","/").replace("~0","~");
+            if(at instanceof JSONObject object){if(!object.has(key))throw new SecurityException("Original observed field absent.");at=object.get(key);}
+            else if(at instanceof JSONArray array){if(!key.matches("0|[1-9][0-9]*"))throw new SecurityException("Original observed index invalid.");at=array.get(Integer.parseInt(key));}
+            else throw new SecurityException("Original observed field absent.");
+        }return at;
+    }
+    private static boolean probeMatches(JSONObject entry,Object expected,Object actual)throws Exception{
+        if(!"complete-return-with-independent-projection".equals(entry.opt("returnMode")))return same(expected,actual);
+        if(!(expected instanceof JSONObject labels))return false;
+        JSONArray paths=entry.getJSONArray("returnProjection");Set<String> seen=new HashSet<>();
+        if(paths.length()==0||paths.length()!=labels.length()||paths.length()>32)return false;
+        for(int i=0;i<paths.length();i++){String p=paths.getString(i);if(!p.startsWith("/")||!seen.add(p)||!labels.has(p)||!same(labels.get(p),pointer(actual,p)))return false;}
+        return true;
+    }
+    /** Revalidate every independent original expectation against exact actual
+     * reported output, not merely a previous native matched flag. The
+     * independent evidence document and all witness source revisions must
+     * still exist in the exact current project. */
+    private static JSONArray verifyRevisionProbes(ControlCognitiveStore store,String project,JSONObject plan,JSONObject raw,JSONObject summary,JSONObject witnesses,JSONArray matched)throws Exception{
+        JSONObject body=checkedPlan(plan);JSONArray probes=body.getJSONArray("independentProbePlan"),actual=raw.getJSONArray("probeOutcomes"),claims=summary.getJSONArray("actualReportedProbeObservations");
+        if(probes.length()==0||probes.length()!=actual.length()||probes.length()!=claims.length()||probes.length()!=matched.length())throw new SecurityException("Original independent compiler outcomes incomplete.");
+        HashMap<String,JSONObject> byProbe=new HashMap<>(),byClaim=new HashMap<>();
+        Set<String> matchedIds=new HashSet<>();for(int i=0;i<matched.length();i++)if(!matchedIds.add(matched.getString(i)))throw new SecurityException("Duplicate original matched probe identity.");
+        for(int i=0;i<actual.length();i++){JSONObject row=actual.getJSONObject(i);if(!row.has("actual")||byProbe.put(row.getString("probeId"),row)!=null)throw new SecurityException("Ambiguous actual compiler observation.");}
+        for(int i=0;i<claims.length();i++){JSONObject row=claims.getJSONObject(i);if(byClaim.put(row.getString("probeId"),row)!=null)throw new SecurityException("Ambiguous original compiler comparison.");}
+        TreeSet<String> roots=new TreeSet<>();
+        for(int i=0;i<probes.length();i++){JSONObject probe=probes.getJSONObject(i),p=probe.getJSONObject("body"),e=p.getJSONObject("originalEvidence");String id=probe.getString("id"),root=e.getString("sourceRoot"),pin=e.getString("sourceSha256");
+            JSONObject a=byProbe.remove(id),claim=byClaim.remove(id);
+            if(a==null||claim==null||!matchedIds.remove(id)||!Boolean.TRUE.equals(claim.opt("matched"))||!same(p.get("expected"),claim.get("originalExpected"))||
+                !same(a.get("actual"),claim.get("actualReportedWorkerOutcome"))||!probeMatches(p.getJSONObject("entry"),p.get("expected"),a.get("actual"))||
+                !pin.equals(witnesses.opt(root))||!NexusLibraryProtocol.sha(pin))throw new SecurityException("Original independent compiler outcome comparison changed.");
+            JSONObject original=store.sourceSnapshot(root);if(original==null||!pin.equals(original.optString("sha256"))||!pin.equals(hash(original.getString("text"))))throw new SecurityException("Original independent compiler assessment source changed.");
+            roots.add(root);
+        }
+        if(!byProbe.isEmpty()||!byClaim.isEmpty()||!matchedIds.isEmpty()||roots.size()!=witnesses.length())throw new SecurityException("Original independent compiler outcome scope changed.");
+        JSONObject metadata=store.sourceMetadataFor(roots);for(String root:roots){JSONObject m=metadata.optJSONObject(root);if(m==null||!project.equals(m.optString("project"))||!m.optString("conversation_id","").isEmpty()||!Set.of("project","owner_decision").contains(m.optString("kind")))throw new SecurityException("Current project-scope independent compiler source required.");}
+        return new JSONArray(roots);
+    }
+    private static HashMap<String,String> sourceFiles(JSONObject planBody)throws Exception{
+        HashMap<String,String> files=new HashMap<>();JSONArray a=planBody.getJSONArray("candidateSourceFiles");
+        for(int i=0;i<a.length();i++){JSONObject f=a.getJSONObject(i);if(files.put(f.getString("path"),f.getString("source"))!=null)throw new SecurityException("Ambiguous original compiler source file.");}return files;
+    }
+    private static byte[] exactSlice(byte[] bytes,int a,int z)throws Exception{
+        if(a<0||z<a||z>bytes.length)throw new SecurityException("Original source edit byte extent changed.");
+        return java.util.Arrays.copyOfRange(bytes,a,z);
+    }
+    private static void verifyRevisionEdits(JSONObject oldBody,JSONObject newBody,JSONObject edge)throws Exception{
+        HashMap<String,String> old=sourceFiles(oldBody),now=sourceFiles(newBody);if(!old.keySet().equals(now.keySet()))throw new SecurityException("Original compiler revision file inventory changed.");
+        Set<String> changed=new HashSet<>();for(String p:old.keySet())if(!old.get(p).equals(now.get(p)))changed.add(p);
+        JSONArray tx=edge.getJSONArray("actualSourceTransaction"),edits=edge.getJSONArray("exactSourceExpressionEdits");
+        HashMap<String,java.util.List<JSONObject>> byFile=new HashMap<>();
+        for(int i=0;i<edits.length();i++){JSONObject e=edits.getJSONObject(i);byFile.computeIfAbsent(e.getString("path"),k->new java.util.ArrayList<>()).add(e);}
+        Set<String> seen=new HashSet<>();
+        for(int i=0;i<tx.length();i++){
+            JSONObject f=tx.getJSONObject(i);String path=f.getString("path"),before=f.getString("beforeSource"),after=f.getString("afterSource");
+            if(!seen.add(path)||!changed.contains(path)||!before.equals(old.get(path))||!after.equals(now.get(path))||!hash(before).equals(f.opt("beforeSha256"))||!hash(after).equals(f.opt("afterSha256")))throw new SecurityException("Exact original adjacent source transaction changed.");
+            java.util.List<JSONObject> part=byFile.remove(path);if(part==null||part.isEmpty())throw new SecurityException("Exact original source edit span missing.");
+            part.sort((a,b)->{int cmp=Integer.compare(b.optInt("startByte",-1),a.optInt("startByte",-1));return cmp!=0?cmp:Integer.compare(b.optInt("endByte",-1),a.optInt("endByte",-1));});
+            byte[] original=before.getBytes(StandardCharsets.UTF_8),revised=original;int last=original.length+1;Set<Integer> inserted=new HashSet<>();
+            for(JSONObject edit:part){int a=edit.getInt("startByte"),z=edit.getInt("endByte");byte[] oldSpan=edit.getString("exactBefore").getBytes(StandardCharsets.UTF_8),replacement=edit.getString("replacement").getBytes(StandardCharsets.UTF_8);
+                if(z>last||a==z&&!inserted.add(a)||!java.util.Arrays.equals(exactSlice(original,a,z),oldSpan))throw new SecurityException("Exact original compiler edit bytes changed or overlap.");
+                java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();out.write(exactSlice(revised,0,a));out.write(replacement);out.write(exactSlice(revised,z,revised.length));revised=out.toByteArray();last=a;
+            }
+            if(!java.util.Arrays.equals(revised,after.getBytes(StandardCharsets.UTF_8)))throw new SecurityException("Actual original compiler source edits do not reproduce the successful source.");
+        }
+        if(!seen.equals(changed)||!byFile.isEmpty())throw new SecurityException("Original compiler revision omitted source changes.");
+        JSONObject diagnostics=edge.getJSONObject("actualOriginalCompilerDiagnostics");if(!same(oldBody.getJSONObject("candidateSourceManifest"),diagnostics.getJSONObject("exactSourceManifest")))throw new SecurityException("Original compiler diagnostic source scope changed.");
+        JSONArray rows=diagnostics.getJSONArray("diagnostics");for(int i=0;i<rows.length();i++){JSONObject d=rows.getJSONObject(i);String path=d.getString("path"),source=old.get(path);
+            if(source==null||!hash(source).equals(d.opt("sourceSha256"))||!Boolean.TRUE.equals(d.opt("extentVerifiedFromExactSource"))||
+               !java.util.Arrays.equals(exactSlice(source.getBytes(StandardCharsets.UTF_8),d.getInt("startByte"),d.getInt("endByte")),d.getString("exactToken").getBytes(StandardCharsets.UTF_8)))throw new SecurityException("Exact original compiler diagnostic source span changed.");
+        }
+    }
+    private static void verifyFailedRevisionProbes(JSONObject plan,JSONObject raw,JSONObject summary)throws Exception{
+        JSONArray probes=checkedPlan(plan).getJSONArray("independentProbePlan"),actual=raw.optJSONArray("probeOutcomes"),claims=summary.getJSONArray("actualReportedProbeObservations");
+        if(actual==null)actual=new JSONArray();
+        if(claims.length()!=probes.length())throw new SecurityException("Original failed compiler comparison scope changed.");
+        HashMap<String,JSONObject> byProbe=new HashMap<>(),byClaim=new HashMap<>();
+        for(int i=0;i<actual.length();i++){JSONObject a=actual.getJSONObject(i);if(!a.has("actual")||byProbe.put(a.getString("probeId"),a)!=null)throw new SecurityException("Ambiguous actual prior compiler outcome.");}
+        for(int i=0;i<claims.length();i++){JSONObject a=claims.getJSONObject(i);if(byClaim.put(a.getString("probeId"),a)!=null)throw new SecurityException("Ambiguous prior compiler comparison.");}
+        for(int i=0;i<probes.length();i++){JSONObject probe=probes.getJSONObject(i),p=probe.getJSONObject("body");String id=probe.getString("id");JSONObject a=byProbe.remove(id),claim=byClaim.remove(id);
+            Object result=a==null?JSONObject.NULL:a.get("actual");boolean matched=false;
+            if(a!=null)try{matched=probeMatches(p.getJSONObject("entry"),p.get("expected"),result);}catch(SecurityException missingOrWrongObservable){matched=false;}
+            if(claim==null||!same(p.get("expected"),claim.get("originalExpected"))||!same(result,claim.get("actualReportedWorkerOutcome"))||!Boolean.valueOf(matched).equals(claim.opt("matched")))throw new SecurityException("Original prior compiler behavior comparison changed.");
+        }
+        if(!byProbe.isEmpty()||!byClaim.isEmpty())throw new SecurityException("Unexpected original prior compiler outcomes.");
+    }
+    /** Both exact reviewed plans, failed and successful worker receipts,
+     * and actual source/probe comparisons bind an optional portable
+     * revision experience. No compiler invocation or new authority. */
+    private static JSONObject revisionPair(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject scope,JSONObject result,
+            JSONObject suppliedBefore,JSONObject suppliedAfter)throws Exception{
+        JSONObject artifact=result.getJSONObject("actualQualifiedCompilerRevisionExperience"),b=artifact.getJSONObject("body"),edge=b.getJSONObject("pendingRevisionEdge"),e=edge.getJSONObject("body");
+        if(!"asterion.control.actual-qualified-compiler-revision-experience/1".equals(b.opt("schema"))||!NexusLibraryProtocol.sha(artifact.optString("digest"))||
+            !Boolean.TRUE.equals(b.opt("actualAdjacentCompilerFailureToSuccessObserved"))||!Boolean.TRUE.equals(b.opt("actualOriginalIndependentBehaviorChecksAllMatched"))||
+            !Boolean.FALSE.equals(b.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(b.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(b.opt("publicationAuthorized"))||
+            !"reported-actual-candidate-compilation-and-original-behavior-qualified".equals(result.opt("state"))||
+            !Boolean.TRUE.equals(result.opt("actualPairedWorkerReceiptSourceMatched"))||!scope.getJSONObject("choice").getString("receiptSha256").equals(result.opt("actualPairedWorkerReceiptSha256")))
+            throw new SecurityException("Actual original compiler revision experience not qualified.");
+        // The immediately prior Work was the failed generation and proposed
+        // this exact next isolated plan. Reopen its actual previous plan.
+        Prior repaired=prior(tasks,store,scope.getString("priorCompilerTask"),scope.getString("priorCompilerResultPin"));
+        JSONObject failedTask=repaired.task,failedResult=failedTask.getJSONObject("result"),failedScope=repaired.scope;
+        String pair=scope.getString("pair"),project=scope.getString("project");
+        if(!pair.equals(ControlIntegrationServices.pairedScope(app))||!pair.equals(failedScope.opt("pair"))||
+            !"advance".equals(failedScope.opt("stage"))||!Boolean.TRUE.equals(failedResult.opt("actualPairedWorkerReceiptSourceMatched"))||
+            !same(failedScope.getJSONObject("independentEvaluationDocument"),scope.getJSONObject("independentEvaluationDocument")))
+            throw new SecurityException("Original adjacent compiler worker scope changed.");
+        String priorConversation=failedTask.getJSONObject("request").optString("conversation_id","");
+        if(!tasks.reviewedResultCurrent(scope.getString("priorCompilerTask"),scope.getString("priorCompilerResultPin"),project,priorConversation))throw new SecurityException("Original prior compiler Work revoked.");
+        Prior failed=prior(tasks,store,failedScope.getString("priorCompilerTask"),failedScope.getString("priorCompilerResultPin"));
+        if(!tasks.reviewedResultCurrent(failedScope.getString("priorCompilerTask"),failedScope.getString("priorCompilerResultPin"),project,failed.task.getJSONObject("request").optString("conversation_id","")))throw new SecurityException("Original failed source plan Work revoked.");
+        JSONObject oldPlan=failed.plan,newPlan=repaired.plan,oldBody=checkedPlan(oldPlan),newBody=checkedPlan(newPlan);
+        if(!same(newBody.getJSONObject("pendingActualCompilerRevisionEdge"),edge)||newBody.getInt("generation")!=oldBody.getInt("generation")+1||
+            !oldPlan.getString("planSha256").equals(newBody.opt("previousReviewedPlanSha256"))||!same(oldBody.getJSONArray("independentProbePlan"),newBody.getJSONArray("independentProbePlan"))||
+            !same(oldBody.getJSONObject("candidateSourceManifest"),e.getJSONObject("beforeSourceManifest"))||!same(newBody.getJSONObject("candidateSourceManifest"),e.getJSONObject("afterSourceManifest"))||
+            !same(failedResult.getJSONObject("actualCompilerDiagnostics"),e.getJSONObject("actualOriginalCompilerDiagnostics"))||
+            !same(failedResult.getJSONObject("isolatedSourceRepair").getJSONArray("actualSourceTransaction"),e.getJSONArray("actualSourceTransaction"))||
+            !same(failedResult.getJSONObject("isolatedSourceRepair").getJSONArray("exactSourceExpressionEdits"),e.getJSONArray("exactSourceExpressionEdits")))
+            throw new SecurityException("Original source revision transaction or diagnostic scope changed.");
+        verifyRevisionEdits(oldBody,newBody,e);
+        String beforeSha=failedScope.getJSONObject("choice").getString("receiptSha256"),afterSha=scope.getJSONObject("choice").getString("receiptSha256");
+        if(beforeSha.equals(afterSha)||!beforeSha.equals(failedResult.opt("actualPairedWorkerReceiptSha256"))||
+            !beforeSha.equals(e.opt("actualPriorFailedWorkerReceiptSha256")))throw new SecurityException("Actual distinct adjacent compiler receipts required.");
+        JSONObject beforeReceipt=suppliedBefore==null?readWorkerReceipt(app,pair,oldPlan,beforeSha):suppliedBefore,afterReceipt=suppliedAfter;
+        if(afterReceipt==null||!beforeSha.equals(beforeReceipt.opt("receiptSha256"))||!afterSha.equals(afterReceipt.opt("receiptSha256")))throw new SecurityException("Original actual paired compiler receipt identity changed.");
+        String beforeRaw=beforeReceipt.getString("receiptJson"),afterRaw=afterReceipt.getString("receiptJson");
+        if(beforeRaw.getBytes(StandardCharsets.UTF_8).length+afterRaw.getBytes(StandardCharsets.UTF_8).length>384*1024)throw new SecurityException("Original compiler receipt pair exceeds portable evidence budget.");
+        JSONObject oldReceipt=checkedWorkerReceipt(beforeRaw,beforeSha,oldPlan),newReceipt=checkedWorkerReceipt(afterRaw,afterSha,newPlan);
+        JSONObject oldSummary=b.getJSONObject("actualBeforeWorkerReceipt"),newSummary=b.getJSONObject("actualAfterWorkerReceipt");
+        if(oldReceipt.getInt("exitCode")==0||newReceipt.getInt("exitCode")!=0||newReceipt.getInt("independentAcceptanceExitCode")!=0||
+           !oldReceipt.getString("workerProfileSha256").equals(newReceipt.opt("workerProfileSha256"))||
+           !same(oldReceipt.opt("workerImageDigest"),newReceipt.opt("workerImageDigest"))||oldReceipt.optString("workerImageDigest").isBlank()||
+           !oldReceipt.getString("diagnosticSha256").equals(e.getJSONObject("actualOriginalCompilerDiagnostics").opt("diagnosticSha256"))||
+           !same(newSummary.getJSONArray("matchedOriginalProbeIds"),b.getJSONArray("actualOriginalMatchedProbeIds")))throw new SecurityException("Original actual compiler failure/success comparison changed.");
+        for(int i=0;i<2;i++){JSONObject receipt=i==0?oldReceipt:newReceipt,summary=i==0?oldSummary:newSummary,plan=i==0?oldPlan:newPlan;
+            String receiptSha=i==0?beforeSha:afterSha;
+            if(!receiptSha.equals(summary.opt("workerReceiptSha256"))||!plan.getString("planSha256").equals(summary.opt("approvedPlanSha256"))||
+                !same(receipt.getJSONObject("sourceManifest"),summary.getJSONObject("sourceManifest"))||receipt.getInt("exitCode")!=summary.getInt("compilerExitCode")||
+                !receipt.getString("workerProfileSha256").equals(summary.opt("workerProfileSha256"))||!same(receipt.opt("workerImageDigest"),summary.opt("workerImageDigest")))throw new SecurityException("Original actual compiler receipt summary changed.");
+        }
+        verifyFailedRevisionProbes(oldPlan,oldReceipt,oldSummary);
+        JSONArray roots=verifyRevisionProbes(store,project,newPlan,newReceipt,newSummary,b.getJSONObject("actualIndependentOriginalSourceWitnesses"),b.getJSONArray("actualOriginalMatchedProbeIds"));
+        return new JSONObject().put("schema","asterion.control.host-authenticated-compiler-revision-pair/1").put("artifactDigest",artifact.getString("digest"))
+            .put("priorCompilerTask",scope.getString("priorCompilerTask")).put("priorCompilerResultPin",scope.getString("priorCompilerResultPin"))
+            .put("beforePlanSha256",oldPlan.getString("planSha256")).put("afterPlanSha256",newPlan.getString("planSha256"))
+            .put("beforeReceipt",beforeReceipt).put("afterReceipt",afterReceipt).put("originalIndependentSourceRoots",roots)
+            .put("actualPairedWorkerReceiptSourcesRevalidated",true).put("originalIndependentOutcomeComparisonsRevalidated",true).put("externalEffectsAuthorized",false);
+    }
+    static boolean hasRevisionStudy(JSONObject task){
+        JSONObject r=task==null?null:task.optJSONObject("result");
+        return r!=null&&r.optJSONObject("actualQualifiedCompilerRevisionExperience")!=null&&r.optJSONObject("hostAuthenticatedCompilerRevisionPair")!=null&&r.optJSONObject("hostAuthenticatedCompilerRevisionPair").optBoolean("actualPairedWorkerReceiptSourcesRevalidated");
+    }
+    static JSONObject revisionStudySource(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,String id,String resultPin)throws Exception{
+        if(!tasks.reviewedResultCurrent(id,resultPin,project,conversation))throw new SecurityException("Original current compiler revision Work withdrawn.");
+        JSONObject t=settled(tasks,id,resultPin),result=t.getJSONObject("result"),request=t.getJSONObject("request");
+        if(!hasRevisionStudy(t)||!OP.equals(request.optString("operation"))||!AUTH.equals(request.optString("hostProjectCompilerContinuationAuthority")))throw new SecurityException("Original authenticated compiler revision Work required.");
+        JSONObject scope=request.getJSONObject("reviewedProjectCompilerContinuation"),reviewed=admit(app,tasks,store,scope);
+        if(!project.equals(reviewed.getString("project"))||!tasks.reviewedResultCurrent(scope.getString("priorCompilerTask"),scope.getString("priorCompilerResultPin"),project,conversation))throw new SecurityException("Original adjacent compiler source scope withdrawn.");
+        JSONObject saved=result.getJSONObject("hostAuthenticatedCompilerRevisionPair"),rechecked=revisionPair(app,tasks,store,scope,result,saved.getJSONObject("beforeReceipt"),saved.getJSONObject("afterReceipt"));
+        if(!same(saved,rechecked))throw new SecurityException("Original paired compiler revision authentication changed.");
+        JSONObject artifact=result.getJSONObject("actualQualifiedCompilerRevisionExperience"),witnesses=artifact.getJSONObject("body").getJSONObject("actualIndependentOriginalSourceWitnesses");
+        TreeSet<String> pins=new TreeSet<>(),roots=new TreeSet<>();for(var it=witnesses.keys();it.hasNext();){String root=it.next();roots.add(root);pins.add(witnesses.getString(root));}
+        pins.add(saved.getJSONObject("beforeReceipt").getString("receiptSha256"));pins.add(saved.getJSONObject("afterReceipt").getString("receiptSha256"));
+        JSONArray deps=reviewed.getJSONArray("sourceDependencies");for(int i=0;i<deps.length();i++)roots.add(deps.getString(i));
+        JSONArray work=reviewed.getJSONArray("hostEvidenceTaskDependencies");TreeSet<String> workIds=new TreeSet<>();workIds.add(id);for(int i=0;i<work.length();i++)workIds.add(work.getString(i));
+        String text=artifact.toString();if(text.getBytes(StandardCharsets.UTF_8).length>512*1024||pins.size()>96)throw new SecurityException("Exact original compiler revision operator evidence too large.");
+        JSONObject identity=new JSONObject().put("taskId",id).put("resultPin",resultPin).put("artifactDigest",artifact.getString("digest"))
+            .put("beforeWorkerReceiptSha256",saved.getJSONObject("beforeReceipt").getString("receiptSha256")).put("afterWorkerReceiptSha256",saved.getJSONObject("afterReceipt").getString("receiptSha256")).put("originalIndependentSources",witnesses);
+        String scopePin=ControlCognitiveTasks.requestSha256(identity);
+        if(!tasks.reviewedResultCurrent(id,resultPin,project,conversation))throw new SecurityException("Original compiler revision source withdrawn.");
+        return new JSONObject().put("sourceId","revision-experience:"+id+":"+scopePin).put("sourceKind","reviewed-actual-compiler-revision-experience")
+            .put("scopeDigest",scopePin).put("name","Compiler revision mechanism: "+t.optString("objective","original source repair")).put("sourceJson",text)
+            .put("originalIndependentWitnessSha256s",new JSONArray(pins)).put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(workIds));
+    }
     static JSONObject quantum(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostProjectCompilerContinuationAuthority")))throw new SecurityException("Reviewed original compiler continuation required.");
         for(String key:new String[]{"plan","workerObservation","candidateArtifact","originalSourceFiles","independentEvaluationDocument"})if(request.has(key))throw new SecurityException("Caller-directed compiler evidence or execution authority not admitted.");
@@ -125,6 +327,10 @@ final class ControlProjectCompilerContinuation {
             if(!"asterion.control.project-compiler-repair-continuation/1".equals(result.opt("schema"))||!Boolean.FALSE.equals(result.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized")))throw new SecurityException("Unexpected compiler continuation result.");
             JSONObject next=result.optJSONObject("nextReviewedWorkerPlan");if(next!=null)checkedPlan(next);
             result.put("actualPairedWorkerReceiptSourceMatched",true).put("actualPairedWorkerReceiptSha256",receipt);
+            if(result.optJSONObject("actualQualifiedCompilerRevisionExperience")!=null){
+                try{JSONObject pairProof=revisionPair(app,tasks,store,scope,result,null,new JSONObject().put("receiptSha256",receipt).put("receiptJson",raw));result.put("hostAuthenticatedCompilerRevisionPair",pairProof);}
+                catch(Exception unavailable){result.put("hostCompilerRevisionExperienceAdmissionBlocked",true);}
+            }
         }
         admit(app,tasks,store,scope);return result.put("complete",true).put("objectiveComplete",false);
     }

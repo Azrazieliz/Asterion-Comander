@@ -1,0 +1,99 @@
+//! Bounded forward composition of exact source-grounded premises and rules.
+//! The proof DAG is separate from world knowledge. Current direct user claims
+//! can establish or oppose a prerequisite, but never silently overwrite an
+//! attributed document claim. Neither causal identification nor chronology
+//! follows from the order of ordinary conversational turns.
+use super::*;
+const MAX_NODES:usize=96;
+const MAX_JOIN:usize=1536;
+const MAX_DEPTH:usize=6;
+const FIELD:&str="sourceDocumentConditionalDiscourse";
+#[derive(Clone)]
+struct Node{atom:Atom,roots:BTreeSet<String>,parents:Vec<usize>,rule:Option<usize>,leaf:Value,depth:usize}
+struct RuleRow{premises:Vec<Atom>,conclusion:Atom,receipt:Value}
+fn receipt_key(receipt:&Value)->String{json!([receipt["actualOriginalSourceRoot"],receipt["actualOriginalSourceSha256"],receipt["exactOriginalClauseByteSpan"],receipt["exactOriginalClauseSha256"]]).to_string()}
+fn receipt_valid(receipt:&Value,docs:&Value)->bool{
+ let Some((a,b))=receipt["exactOriginalClauseByteSpan"][0].as_u64().zip(receipt["exactOriginalClauseByteSpan"][1].as_u64())else{return false;};
+ let Some(raw)=receipt["exactOriginalClauseText"].as_str()else{return false;};
+ let read=&receipt["actualIndependentNativeSemanticReading"];
+ receipt["exactOriginalClauseSha256"]==sha(raw)&&receipt["sourceMeaningState"]=="conditional-native-reading"&&receipt["externalEffectsAuthorized"]==false&&read["externalEffectsAuthorized"]==false&&read["actualSource"]==receipt["actualOriginalSourceRoot"]&&docs.as_array().into_iter().flatten().any(|d|d["sourceId"]==receipt["actualOriginalSourceRoot"]&&d["sourceSha256"]==receipt["actualOriginalSourceSha256"]&&d["sourceScopeDigest"]==receipt["actualOriginalSourceScopeDigest"]&&d["originalText"].as_str().and_then(|t|t.get(a as usize..b as usize))==Some(raw))
+}
+/// Retain only exact source receipts, not derived claims, and only while the
+/// current reviewed source grant independently contains the same bytes.
+pub(super) fn retain(s:&mut Interaction,composition:&Value){
+ let v=&composition["revalidatedOriginalClauseReceipts"];if !v.is_array(){return;}
+ if !s.discourse.is_object(){s.discourse=json!({});}
+ s.discourse[FIELD]=json!({"schema":"asterion.control.source-document-conditional-discourse/1","originalRequestSource":s.source,"receipts":v,"languageModelRevision":s.model["revision"],"sourcePermissionNotInferredFromHistory":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+}
+fn original_pin(receipt:&Value)->Value{json!({"actualOriginalSourceRoot":receipt["actualOriginalSourceRoot"],"actualOriginalSourceSha256":receipt["actualOriginalSourceSha256"],"actualOriginalSourceScopeDigest":receipt["actualOriginalSourceScopeDigest"],"exactOriginalClauseByteSpan":receipt["exactOriginalClauseByteSpan"],"exactOriginalClauseSha256":receipt["exactOriginalClauseSha256"]})}
+fn owner_leaf(s:&Interaction,atom:&Atom,roots:&[String],id:&str)->Value{json!({"actualCurrentOwnerFactId":id,"atom":atom,"sourceRoots":roots,"actualCurrentKnowledgeRevision":s.knowledge.revision,"directOwnerEvidenceNotDocumentStatement":true})}
+fn has_ancestor(nodes:&[Node],ids:&[usize],atom:&Atom)->bool{
+ let mut stack=ids.to_vec();let mut seen=BTreeSet::new();
+ while let Some(i)=stack.pop(){if !seen.insert(i){continue;}if nodes[i].atom==*atom{return true;}stack.extend(nodes[i].parents.iter().copied());}false
+}
+fn proof_nodes(nodes:&[Node],target:usize)->BTreeSet<usize>{let mut out=BTreeSet::new();let mut pending=vec![target];while let Some(i)=pending.pop(){if out.insert(i){pending.extend(nodes[i].parents.iter().copied());}}out}
+fn temporal_paths(nodes:&[Node],current:&BTreeSet<String>,c:&AtomicBool)->Result<Vec<Value>,String>{
+ let edges=nodes.iter().enumerate().filter(|(_,n)|n.rule.is_none()&&!n.atom.negative&&n.atom.predicate=="event_before"&&n.atom.arguments.len()==2&&n.atom.arguments.iter().all(|v|v.as_str().is_some_and(|id|id.starts_with("event:")))).map(|(i,_)|i).collect::<Vec<_>>();
+ let mut paths=Vec::<Vec<usize>>::new();for i in &edges{paths.push(vec![*i]);}
+ let mut cursor=0;let mut result=vec![];let mut seen=BTreeSet::new();
+ while cursor<paths.len()&&paths.len()<128&&result.len()<12{stop(c)?;let path=paths[cursor].clone();cursor+=1;let first=&nodes[path[0]].atom;let last=&nodes[*path.last().unwrap()].atom;
+  if path.len()>1&&first.arguments[0]!=last.arguments[1]&&path.iter().any(|i|current.contains(&receipt_key(&nodes[*i].leaf))){
+   let key=json!([first.arguments[0],last.arguments[1],path]).to_string();if seen.insert(key){
+    let contrary=path.iter().any(|i|nodes.iter().any(|r|r.atom==nodes[*i].atom.opposite()||r.atom.predicate=="event_before"&&!r.atom.negative&&r.atom.arguments==vec![nodes[*i].atom.arguments[1].clone(),nodes[*i].atom.arguments[0].clone()]))||nodes.iter().any(|r|r.atom.predicate=="event_before"&&!r.atom.negative&&r.atom.arguments==vec![last.arguments[1].clone(),first.arguments[0].clone()]);
+    let roots=path.iter().flat_map(|i|nodes[*i].roots.iter().cloned()).collect::<BTreeSet<_>>();
+    result.push(json!({"earlierSourceScopedEvent":first.arguments[0],"laterSourceScopedEvent":last.arguments[1],"strictTemporalSourceSteps":path.iter().map(|i|json!({"atom":nodes[*i].atom,"originalSourceReceipt":original_pin(&nodes[*i].leaf)})).collect::<Vec<_>>(),"sourceRoots":roots,"exactEventIdentityRequired":true,"contraryOrderingEvidence":contrary,"causalIdentificationEstablished":false,"actualOccurrenceEstablished":false}));
+   }
+  }
+  if path.len()>=MAX_DEPTH{continue;}for i in &edges{if path.contains(i)||nodes[*i].atom.arguments[0]!=last.arguments[1]||path.iter().any(|j|nodes[*j].atom.arguments[0]==nodes[*i].atom.arguments[1]){continue;}let mut p=path.clone();p.push(*i);paths.push(p);if paths.len()>=128{break;}}
+ }
+ Ok(result)
+}
+pub(super) fn compose(s:&Interaction,receipts:&BTreeMap<String,Value>,c:&AtomicBool)->Result<Value,String>{
+ let docs=s.evidence.explanatory_documents()?;let mut selected=BTreeMap::new();
+ for receipt in receipts.values(){if receipt_valid(receipt,&docs){selected.insert(receipt_key(receipt),receipt.clone());}}
+ let current_keys=selected.keys().cloned().collect::<BTreeSet<_>>();let previous=&s.discourse[FIELD];
+ // Prior language interpretations are reusable only with identical native
+ // source model revision and exact currently authorized source content.
+ if previous["schema"]=="asterion.control.source-document-conditional-discourse/1"&&previous["languageModelRevision"]==s.model["revision"]{
+  for receipt in previous["receipts"].as_array().into_iter().flatten().take(12){if selected.len()>=16{break;}if receipt_valid(receipt,&docs){selected.entry(receipt_key(receipt)).or_insert_with(||receipt.clone());}}
+ }
+ let mut nodes=Vec::<Node>::new();let mut rules=Vec::<RuleRow>::new();let mut persisted=vec![];let mut receipt_bytes=0usize;
+ for receipt in selected.into_values(){stop(c)?;let cost=serde_json::to_vec(&receipt).map_err(|e|e.to_string())?.len();if cost>64<<10||receipt_bytes.saturating_add(cost)>192<<10{continue;}receipt_bytes+=cost;persisted.push(receipt.clone());let Some(root)=receipt["actualOriginalSourceRoot"].as_str()else{continue;};let m=&receipt["actualIndependentNativeSemanticReading"]["meaning"];
+  if m["act"]=="assert"{for atom in m["atoms"].as_array().into_iter().flatten().filter_map(|v|decode::<Atom>(v,"original source assertion").ok()).filter(|a|a.validate(true).is_ok()).take(16){if nodes.len()>=MAX_NODES/2{break;}nodes.push(Node{atom,roots:BTreeSet::from([root.into()]),parents:vec![],rule:None,leaf:receipt.clone(),depth:0});}}
+  if m["act"]=="rule"{if let(Ok(premises),Ok(conclusion))=(decode::<Vec<Atom>>(&m["premises"],"original conditional premises"),decode::<Atom>(&m["conclusion"],"original conditional conclusion")){if !premises.is_empty()&&premises.len()<=8&&premises.iter().all(|a|a.validate(false).is_ok())&&conclusion.validate(false).is_ok()&&rules.len()<24{rules.push(RuleRow{premises,conclusion,receipt});}}}
+ }
+ // Owner evidence is projected only by exact rule/statement signature.
+ // Current native store supplies the surviving source roots after revisions.
+ let keys=rules.iter().flat_map(|r|r.premises.iter().chain(std::iter::once(&r.conclusion))).chain(nodes.iter().map(|n|&n.atom)).map(|a|(a.predicate.clone(),a.arguments.len())).collect::<BTreeSet<_>>();
+ let mut owner_seen=BTreeSet::new();
+ for f in s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&!f.sources.is_empty()&&f.sources.iter().all(|id|registered_utterance(id))&&keys.contains(&(f.atom.predicate.clone(),f.atom.arguments.len()))).take(32){
+  if nodes.len()>=MAX_NODES/2||f.atom.validate(true).is_err(){break;}if !owner_seen.insert(json!([f.atom,f.sources]).to_string()){continue;}
+  nodes.push(Node{atom:f.atom.clone(),roots:f.sources.iter().cloned().collect(),parents:vec![],rule:None,leaf:owner_leaf(s,&f.atom,&f.sources,&f.id),depth:0});
+ }
+ let mut seen=BTreeSet::new();let mut attempts=0usize;let mut bounded=false;let mut derived=vec![];
+ for _ in 0..MAX_DEPTH{
+  let before=nodes.len();
+  'rules:for (ri,r) in rules.iter().enumerate(){stop(c)?;let mut joins=vec![(Bindings::new(),Vec::<usize>::new())];
+   for premise in &r.premises{let mut next=vec![];for (binding,parents) in joins{for (i,n) in nodes.iter().enumerate(){if n.atom.predicate!=premise.predicate||n.atom.arguments.len()!=premise.arguments.len()||n.atom.negative!=premise.negative{continue;}if attempts>=MAX_JOIN{bounded=true;break 'rules;}attempts+=1;let mut b=binding.clone();if semantic::unify_atom(premise,&n.atom,&mut b)?{let mut p=parents.clone();p.push(i);next.push((b,p));if next.len()>=24{bounded=true;break;}}}if next.len()>=24{break;}}joins=next;if joins.is_empty(){break;}}
+   for (binding,parents) in joins{if nodes.len()>=MAX_NODES{bounded=true;break 'rules;}let atom=semantic::substitute_atom(&r.conclusion,&binding)?;if atom.validate(true).is_err()||has_ancestor(&nodes,&parents,&atom){continue;}let depth=parents.iter().map(|i|nodes[*i].depth).max().unwrap_or(0)+1;if depth>MAX_DEPTH{bounded=true;continue;}
+    let mut roots=parents.iter().flat_map(|i|nodes[*i].roots.iter().cloned()).collect::<BTreeSet<_>>();if let Some(root)=r.receipt["actualOriginalSourceRoot"].as_str(){roots.insert(root.into());}
+    let mut ps=parents.clone();ps.sort_unstable();ps.dedup();let key=json!([atom,ri,ps]).to_string();if !seen.insert(key){continue;}
+    let i=nodes.len();nodes.push(Node{atom,roots,parents,rule:Some(ri),leaf:Value::Null,depth});derived.push((i,binding));
+   }
+  }
+  if before==nodes.len()||attempts>=MAX_JOIN||nodes.len()>=MAX_NODES{break;}
+ }
+ let mut implications=vec![];let mut unresolved=vec![];
+ // Conflict is tested after all derivations, including opposite conclusions
+ // and every transitive premise, so late alternatives invalidate no evidence.
+ let opposites=nodes.iter().map(|n|n.atom.key()).collect::<BTreeSet<_>>();
+ derived.sort_by_key(|(i,_)|(std::cmp::Reverse(nodes[*i].depth),*i));
+ for(i,binding) in derived.into_iter().take(12){let n=&nodes[i];let indices=proof_nodes(&nodes,i);let contrary=indices.iter().any(|j|opposites.contains(&nodes[*j].atom.opposite().key()));
+  if !indices.iter().any(|j|{let v=&nodes[*j];current_keys.contains(&receipt_key(&v.leaf))||v.rule.is_some_and(|r|current_keys.contains(&receipt_key(&rules[r].receipt)))}){continue;}
+  let proof=indices.iter().map(|j|{let v=&nodes[*j];json!({"node":j,"atom":v.atom,"parents":v.parents,"originalSourceRuleReceipt":v.rule.map(|r|original_pin(&rules[r].receipt)),"exactSourceOrCurrentOwnerReceipt":if v.leaf["actualOriginalSourceRoot"].is_string(){original_pin(&v.leaf)}else{v.leaf.clone()},"sourceRoots":v.roots,"contraryEvidencePresent":opposites.contains(&v.atom.opposite().key())})}).collect::<Vec<_>>();
+  let r=&rules[n.rule.unwrap()];
+  implications.push(json!({"conditionalConclusion":n.atom,"actualGroundedSourcePremises":n.parents.iter().map(|p|json!({"atom":nodes[*p].atom,"proofNode":p})).collect::<Vec<_>>(),"originalSourceRuleReceipt":original_pin(&r.receipt),"actualJointSourceBinding":binding,"actualSourcePrerequisiteProofGraph":proof,"actualChainDepth":n.depth,"sourceRoots":n.roots,"crossSourceConditionalImplication":n.roots.len()>1,"contrarySourcePremiseEvidence":contrary,"sourceTruthIndependentlyEstablished":false,"worldFactsAsserted":false,"causalIdentificationEstablished":false}));
+ }
+ for (ri,r) in rules.iter().enumerate(){if !current_keys.contains(&receipt_key(&r.receipt))||nodes.iter().any(|n|n.rule==Some(ri)){continue;}let missing=r.premises.iter().filter(|p|!nodes.iter().any(|n|{let mut b=Bindings::new();semantic::unify_atom(p,&n.atom,&mut b).unwrap_or(false)})).collect::<Vec<_>>();unresolved.push(json!({"originalRuleReceipt":original_pin(&r.receipt),"unestablishedPremises":missing,"jointBindingUnestablished":missing.is_empty(),"absenceIsFalse":false}));}
+ let temporal=temporal_paths(&nodes,&current_keys,c)?;Ok(json!({"schema":"asterion.control.exact-source-prerequisite-composition/1","revalidatedOriginalClauseReceipts":persisted,"implications":implications,"actualStrictTemporalSourceChains":temporal,"unresolvedOriginalRulePremises":unresolved,"actualJoinAttempts":attempts,"boundedSearchIncomplete":bounded,"sourcePermissionsRevalidated":true,"currentOwnerRevisionsNotOverwritten":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))
+}

@@ -75,6 +75,7 @@ final class ControlImageTextRecognition {
             base=candidate;return base;
         }
     }
+    static String loadedModelRevision(){ControlVisualGlyphModel m=base;return m==null?"":m.revision;}
     static ControlVisualTextLines.Result inspect(int w,int h,byte[] rgb,BooleanSupplier cancelled)throws InterruptedException{
         return ControlVisualTextLines.inspect(w,h,rgb,ControlImageTextRecognition::model,cancelled);
     }

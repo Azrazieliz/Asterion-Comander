@@ -25,6 +25,10 @@ final class ControlGoalWorkflowSynthesis {
         if(pointers!=null)row.put("selectedPointers",pointers);
         observations.put(row);
     }
+    private static void requireCurrentOutcomeSources(Selected selected)throws Exception{
+        for(int i=0;i<selected.observations.length();i++)if(selected.observations.getJSONObject(i).optBoolean("originalSourceOperatorOnly"))
+            throw new SecurityException("Historical compiler revision evidence is available as an original operator in Learn & solve, not as fresh current outcomes.");
+    }
     private static Selected select(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,String project,String conversation,JSONArray refs,
                                    ControlNativeCognition.Kernel call,boolean replayContracts)throws Exception{
         if(refs.length()>16)throw new SecurityException("Select at most 16 exact original sources.");
@@ -98,6 +102,18 @@ final class ControlGoalWorkflowSynthesis {
                 if(observations.length()!=before+1)throw new SecurityException("Original native relation observation exceeds structured study extent.");
                 observations.getJSONObject(observations.length()-1).put("actualNativeRelationWorkRevalidated",true).put("originalIndependentWitnessSha256s",projection.getJSONArray("originalIndependentWitnessSha256s")).put("originalRelationWorkResultPin",resultPin);
                 work.add(id);extent+=text.length();
+            }else if(ControlProjectCompilerContinuation.REVISION_STUDY_KIND.equals(kind)){
+                String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");if(!seen.add(id))throw new SecurityException("Choose one original revision evidence projection per settled Work source.");
+                JSONObject revision=ControlProjectCompilerContinuation.revisionStudySource(app,ts,store,project,conversation,id,resultPin);
+                String text=revision.getString("sourceJson");int before=observations.length();
+                source(observations,scopes,revision.getString("sourceId"),revision.getString("sourceKind"),revision.getString("scopeDigest"),revision.getString("name"),text,null);
+                if(observations.length()!=before+1)throw new SecurityException("Exact original compiler revision exceeds operator study extent.");
+                observations.getJSONObject(observations.length()-1).put("originalSourceOperatorOnly",true).put("actualPairedCompilerRevisionEvidenceRevalidated",true)
+                    .put("originalIndependentWitnessSha256s",revision.getJSONArray("originalIndependentWitnessSha256s")).put("originalRevisionWorkResultPin",resultPin);
+                JSONArray revisionRoots=revision.getJSONArray("sourceDependencies"),revisionWorks=revision.getJSONArray("hostEvidenceTaskDependencies");
+                for(int j=0;j<revisionRoots.length();j++)roots.add(revisionRoots.getString(j));
+                for(int j=0;j<revisionWorks.length();j++)work.add(revisionWorks.getString(j));
+                extent+=text.length();
             }else if("source-experience".equals(kind)){
                 String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");
                 if(!seen.add(id)||!ts.reviewedResultCurrent(id,resultPin,project,conversation))throw new SecurityException("Select actual current source execution experience.");
@@ -392,7 +408,7 @@ final class ControlGoalWorkflowSynthesis {
     }
     static JSONObject crossProjectLearningBasis(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,String project,String conversation,
             JSONArray selectedSources,JSONObject originLease,ControlNativeCognition.Kernel call,boolean replayContracts)throws Exception{
-        Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,replayContracts);
+        Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,replayContracts);requireCurrentOutcomeSources(evidence);
         boolean computation="native-computation".equals(originLease.optString("artifactKind"));
         if(computation&&(evidence.observations.length()==0||evidence.explanatoryDocuments.length()!=0)||
             !computation&&evidence.observations.length()+evidence.explanatoryDocuments.length()==0)
@@ -492,11 +508,13 @@ final class ControlGoalWorkflowSynthesis {
             boolean structured=row.has("sourceJson"),previous=historicalRoots.contains(id)||historicalContentPins.contains(row.getString("sourceSha256"));
             String kind=scope.getString("sourceKind"),label=scope.optString("name",id);
             boolean evaluation=structured&&!previous&&!row.optBoolean("providerReportedOnly")&&(java.util.Set.of("reviewed-original-document","reviewed-connector-observation").contains(kind)||"reviewed-actual-source-experience".equals(kind)&&row.optBoolean("actualPairedWorkerExecutionEvidenceRevalidated")||"reviewed-original-visual-observation".equals(kind)&&row.optBoolean("actualNativeRelationWorkRevalidated"));
-            JSONArray allowed=new JSONArray().put("goalSourceIds");
-            if(structured&&!row.optBoolean("providerReportedOnly"))allowed.put("fitSourceIds").put("operatorSourceIds");
-            if(evaluation)allowed.put("competenceEvaluationSourceIds").put("wholeGoalEvaluationSourceIds");
+            boolean operatorOnly=row.optBoolean("originalSourceOperatorOnly");
+            JSONArray allowed=new JSONArray();if(operatorOnly){allowed.put("operatorSourceIds");}
+            else{allowed.put("goalSourceIds");if(structured&&!row.optBoolean("providerReportedOnly"))allowed.put("fitSourceIds").put("operatorSourceIds");}
+            if(evaluation&&!operatorOnly)allowed.put("competenceEvaluationSourceIds").put("wholeGoalEvaluationSourceIds");
             String l=label.toLowerCase(java.util.Locale.ROOT),proposed="goalSourceIds";
-            if(evaluation&&l.matches("(?s).*(whole[- ]?goal|end[- ]?to[- ]?end|final[- ]?outcome|independent[- ]?goal).*"))proposed="wholeGoalEvaluationSourceIds";
+            if(operatorOnly)proposed="operatorSourceIds";
+            else if(evaluation&&l.matches("(?s).*(whole[- ]?goal|end[- ]?to[- ]?end|final[- ]?outcome|independent[- ]?goal).*"))proposed="wholeGoalEvaluationSourceIds";
             else if(evaluation&&l.matches("(?s).*(hold[- ]?out|validation|assessment|test[- ]?cases).*"))proposed="competenceEvaluationSourceIds";
             else if(structured&&!row.optBoolean("providerReportedOnly")&&l.matches("(?s).*(training|construction|fit[- ]?cases|examples).*"))proposed="fitSourceIds";
             else if(structured&&!row.optBoolean("providerReportedOnly")&&l.matches("(?s).*(operator|source[- ]?program|algorithm|mechanism).*"))proposed="operatorSourceIds";
@@ -565,7 +583,7 @@ final class ControlGoalWorkflowSynthesis {
     }
     static JSONObject sourceSynthesisBasis(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,String project,String conversation,
             JSONArray selectedSources,ControlNativeCognition.Kernel call,boolean replayContracts)throws Exception{
-        Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,replayContracts);
+        Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,replayContracts);requireCurrentOutcomeSources(evidence);
         if(evidence.observations.length()+evidence.explanatoryDocuments.length()==0)throw new SecurityException("No selected original source body can be synthesized.");
         return new JSONObject().put("sourceBasisDigest",sourceSynthesisPin(evidence)).put("sourceDependencies",evidence.sourceDependencies)
             .put("hostEvidenceTaskDependencies",evidence.evidenceDependencies);
@@ -574,7 +592,7 @@ final class ControlGoalWorkflowSynthesis {
             JSONObject scope,ControlNativeCognition.Kernel call)throws Exception{
         String project=scope.getString("project"),conversation=scope.getString("conversation"),objective=scope.getString("originalObjective");
         JSONArray refs=scope.getJSONArray("reviewedSourceRefs");
-        Selected actual=select(app,ts,store,project,conversation,refs,call,true);
+        Selected actual=select(app,ts,store,project,conversation,refs,call,true);requireCurrentOutcomeSources(actual);
         String basis=sourceSynthesisPin(actual);
         if(!basis.equals(scope.getString("sourceBasisDigest")))throw new SecurityException("Original source synthesis review changed.");
         // This independently constructed research method originates only

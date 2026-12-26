@@ -164,7 +164,7 @@ const CVConceptual=(()=>{
   const generatedVectorPath=best.vectorContours.map(points=>'M'+points.map(([x,y])=>x.toFixed(3)+' '+y.toFixed(3)).join('L')+'Z').join('');return{asset:{name:n.id,png:best.scene.toDataURL('image/png').split(',')[1],generatedVectorPath},program:{id:n.id,label:n.label,meaning:n.meaning,selected:best.index,profile:best.profile,actualTopology:best.measured,attempts,ink:best.ink,baseHue:best.baseHue,
    contourPoints:best.points,generatedVectorPath,learnedContourOperatorsUsed:false,learnedPaletteBasis:learnedPigment||null,learnedModelDigest:learned?.digest||null,generatedOriginalProgram:true,expressiveStyleHypothesis:expressive||null,realWorldLikenessEstablished:false}};
  }
- function spatialPlan(m){
+ function spatialPlan(m,compositionField=null){
   const idx=id=>m.nodes.findIndex(n=>n.id===id),constraints=[],evidence=[],spatial=new Set(['contain','inside','left','right','above','below','behind','front','overlap','larger','smaller']);
   const add=(a,b,op,source,origin)=>{const x=idx(a),y=idx(b);if(x<0||y<0||x===y)return;if(!constraints.some(c=>c.x===x&&c.y===y&&c.op===op)){constraints.push({x,y,op,source});evidence.push({x,y,op,origin,source});}};
   for(const group of m.originalRepeatedSpatialGroups||[]){const members=group.members.map(idx).filter(i=>i>=0);if(members.length>=3){const entry={x:members[0],y:members[1],members,op:'repeated-interval',axis:group.axis,source:group.source,origin:'original-spatial-objective'};constraints.push(entry);evidence.push(entry);}}
@@ -180,12 +180,12 @@ const CVConceptual=(()=>{
   for(const a of m.nodes.filter(n=>n.meaning.sizeIntent==='large'))for(const b of m.nodes.filter(n=>n.meaning.sizeIntent==='small'))add(a.id,b.id,'larger','relative size adjective convention','inferred-size-convention');
   const functional=m.relations.filter(r=>!(spatial.has(r.kind)||CVConstraintGraph.supported(r.kind))&&!r.conditional),axis=m.p.orientation==='portrait'?'above':'left';
   const can=(a,b,op)=>{const x=idx(a),y=idx(b),queue=[y],seen=new Set();while(queue.length){const v=queue.pop();if(v===x)return false;if(seen.has(v))continue;seen.add(v);for(const r of constraints)if(r.op===op&&r.x===v)queue.push(r.y);}return true;};
-  for(const r of functional){let a=r.a,b=r.b;if(r.kind==='collect')[a,b]=[b,a];if(r.kind==='adjacent')continue;
+  for(const r of functional){if(compositionField&&!m.p.labels&&/\b(?:artwork|artistic|illustration|fine art|art print|metaphor)\b/i.test([m.brief,m.source].join(' '))&&!/\b(?:diagram|schematic|arrow|arrows|flowchart)\b/i.test([m.brief,m.source].join(' ')))continue;let a=r.a,b=r.b;if(r.kind==='collect')[a,b]=[b,a];if(r.kind==='adjacent')continue;
    if(!constraints.some(c=>(c.x===idx(a)&&c.y===idx(b)||c.x===idx(b)&&c.y===idx(a))&&(['left','above','inside-aperture','overlap','behind'].includes(c.op)||CVConstraintGraph.supported(c.op)))&&can(a,b,axis))add(a,b,axis,'visual flow convention for '+r.id,'inferred-design-convention');
   }
   // Give otherwise unconnected concepts a deterministic, explicitly inferred
   // ordering so the visual composer has a starting spatial structure.
-  if(m.nodes.length>1&&!constraints.length)for(let i=1;i<m.nodes.length;i++)add(m.nodes[i-1].id,m.nodes[i].id,axis,'independent concept ordering','inferred-design-convention');
+  if(m.nodes.length>1&&!constraints.length&&!compositionField)for(let i=1;i<m.nodes.length;i++)add(m.nodes[i-1].id,m.nodes[i].id,axis,'independent concept ordering','inferred-design-convention');
   // Explicit adjacency has no direction; the visual route must evaluate the
   // relation as proximity rather than turning it into an asserted direction.
   return{constraints,evidence};
@@ -302,10 +302,10 @@ const CVConceptual=(()=>{
  async function renderPrepared(prepared,stage,{width,viewModel=null,viewSemantics=null,layoutRestarts,layoutTurns,fixedBackground=null,fixedBackgroundMinimum=null}={}){
   const {input,model:original,requiresLearned,learnedCount,learnedVocabulary,sourceFilesObservedThisOpen}=prepared,m=viewModel||original,ids=new Set(m.nodes.map(n=>n.id)),constructed=prepared.constructed.filter(v=>ids.has(v.program.id));
   if(constructed.length!==m.nodes.length)throw Error('A projected view changed an original visual program identity.');
-  const plan=spatialPlan(m),data={brief:m.brief+' '+m.p.ground+' '+m.p.orientation,source:{title:m.title,kind:'source-illustration',assets:m.nodes.map(n=>constructed.find(v=>v.program.id===n.id).asset)}};
+  const compositionField=typeof CVCompositionField==='undefined'?null:CVCompositionField.compile(m,{projected:!!viewModel||!!viewSemantics}),plan=spatialPlan(m,compositionField),data={brief:m.brief+' '+m.p.ground+' '+m.p.orientation,source:{title:m.title,kind:'source-illustration',assets:m.nodes.map(n=>constructed.find(v=>v.program.id===n.id).asset)}};
   // The shared aperture/mask solver validates real transformed raster
   // contours from invented glyph programs, not nominal object rectangles.
-  const scene=await CVAssembly.compose(data,stage,{width,layoutRestarts,layoutTurns,fixedBackground,fixedBackgroundMinimum,revision:{constraints:plan.constraints,locked:[],affected:m.nodes.map((_,i)=>i),removed:[],added:plan.constraints,survivors:[],original:'derived conceptual composition'}});
+  const scene=await CVAssembly.compose(data,stage,{width,layoutRestarts,layoutTurns,fixedBackground,fixedBackgroundMinimum,compositionField,revision:{constraints:plan.constraints,locked:[],affected:m.nodes.map((_,i)=>i),removed:[],added:plan.constraints,survivors:[],original:'derived conceptual composition'}});
   const decoration=decorate(scene,m,m.nodes.map(n=>constructed.find(v=>v.program.id===n.id).program)),labelBoxes=[];let clipped=0,overlap=0;
   for(const t of scene.svg.querySelectorAll('[data-concept-label]')){const b=t.getBBox();if(b.x<0||b.y<0||b.x+b.width>scene.svg.viewBox.baseVal.width||b.y+b.height>scene.svg.viewBox.baseVal.height)clipped++;for(const a of labelBoxes)if(Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)>.7&&Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>.7)overlap++;labelBoxes.push(b);}
   const report={kind:'invented-conceptual-visual-language',originalObjective:input.brief,originalConceptProse:input.source.prose,
@@ -323,7 +323,7 @@ const CVConceptual=(()=>{
    }catch(e){report.independentPaintedComposition={state:'raster-critique-unavailable',reason:String(e.message||e),professionalQualityEstablished:false};}
   }
   const geometryKinds=new Set(['left','right','above','below','aligned-horizontal','aligned-vertical','adjacent','inside','contain']),visualGraph={nodes:m.nodes.map(n=>({id:n.id,role:'original-concept'})),constraints:m.relations.filter(r=>geometryKinds.has(r.kind)).map(r=>({id:r.id,a:r.kind==='contain'?r.b:r.a,b:r.kind==='contain'?r.a:r.b,kind:['inside','contain'].includes(r.kind)?'inside-bounds':r.kind,maximum:r.kind==='adjacent'?.12:undefined,hard:false,source:r.source}))};report.actualUnifiedVisualRepresentation=CVVisualRepresentation.assess(visualGraph,CVVisualRepresentation.observe([{id:'final-artwork',root:scene.svg,nodes:[...scene.svg.querySelectorAll('[data-concept]')].map(n=>({id:n.dataset.concept,element:n}))}]));
-  return{svg:scene.svg,model:m,report};
+  if(compositionField){report.actualFinalRenderedCompositionField=CVCompositionField.finalEvidence(compositionField,report.actualUnifiedVisualRepresentation);report.conditionalCompositionalGrammarPreservedOnlyAsMeasured=!!report.actualFinalRenderedCompositionField;}return{svg:scene.svg,model:m,report};
  }
  async function compose(input,stage,options={}){const prepared=await prepare(input,options);return renderPrepared(prepared,stage,options);}
  return{model,descriptor,bindMention,shapeMeaning,spatialPlan,prepare,renderPrepared,compose};
