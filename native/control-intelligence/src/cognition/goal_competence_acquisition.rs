@@ -539,6 +539,8 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                     "eventRole":v["originalObservedStateTracePlan"]["body"]["eventInputRole"],"outputMode":v["originalObservedStateTracePlan"]["body"]["outputMode"],
                     "observationOnlyRolesExcluded":v["originalObservedStateTracePlan"]["body"]["excludedObservationOnlyInputRoles"],
                     "actualTransitionFitObservationCount":v["originalObservedStateTracePlan"]["body"]["actualOriginalFitTransitionCases"].as_array().map(Vec::len).unwrap_or(0),
+                    "derivedFromActualAdjacentOriginalPrefixObservations":v["originalObservedStateTracePlan"]["body"]["derivedFromObservedAdjacentPrefixesRatherThanAvailableFullTrace"]==true,
+                    "actualAdjacentOriginalSourceWitnesses":v["originalObservedStateTracePlan"]["body"]["actualOriginalAdjacentPrefixSourceWitnesses"],
                     "independentWholeSequenceEvaluationEstablished":true})}else{Value::Null},
                 "sourceDisjointEvaluationPassed":true,"historicalEvaluationLabelsFedIntoConstruction":false,
                 "requiresHostOriginalSourceAuthenticationBeforeRetention":true,"activationAuthorized":false,

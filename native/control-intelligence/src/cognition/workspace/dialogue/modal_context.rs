@@ -43,7 +43,7 @@ fn readings(s:&Interaction,model:&control_language_structure::StructureModel,g:&
 fn content_atoms(v:&Value)->Vec<Atom>{v["contentMeaning"]["atoms"].as_array().into_iter().flatten().filter_map(atom).collect()}
 fn actual_assessment(s:&Interaction,atoms:&[Atom],budget:&mut u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let scan=s.knowledge.beliefs.len().max(1)as u64;let mut out=vec![];
- for a in atoms{if cancel.load(Ordering::Acquire)||*budget<scan||!s.knowledge.complete()||a.validate(true).is_err(){continue;}if a.predicate.starts_with("event_"){continue;}*budget=budget.saturating_sub(scan);
+ for a in atoms{if cancel.load(Ordering::Acquire)||*budget<scan||!s.knowledge.complete()||a.validate(false).is_err(){continue;}if a.predicate.starts_with("event_"){continue;}*budget=budget.saturating_sub(scan);
   let proof=s.knowledge.query(a,s.time)?;out.push(json!({"contentAtom":a,"actualContentProof":proof,"contentProofDoesNotEstablishModalScope":true,"actualCapabilityOrPermissionInferred":false}));
  }Ok(out)
 }
@@ -57,7 +57,15 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
  let mut unique=BTreeMap::new();for(rank,g)in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){for r in readings(s,model,g,rank,memory,cancel)?{unique.entry(candidate_key(&r)).or_insert(r);}}
- if unique.len()!=1{return Ok(false);}let reading=unique.into_values().next().unwrap();let atoms=content_atoms(&reading);let ask=reading["originalQuestion"]==true;
+ // An orthographic modal analysis has independent exact bare predicate,
+ // source nominal roles and original auxiliary order. It may recover a
+ // scoped modal when the dependency tagger treated it as a lexical verb.
+ if unique.is_empty(){for recovered in control_language_structure::orthographic_clause::decode_modal(model,&s.text,&graph,memory,s.text.trim_end().ends_with('?'),cancel)?{
+  for mut r in readings(s,model,&recovered["nativeRoleGraph"],0,memory,cancel)?{
+   r["independentOrthographicModalEvidence"]=recovered.clone();unique.entry(candidate_key(&r)).or_insert(r);
+  }
+ }}
+ if unique.len()!=1{return Ok(false);}let reading=unique.into_values().next().unwrap();s.language="en".into();let atoms=content_atoms(&reading);let ask=reading["originalQuestion"]==true;
  let mut budget=grant["work"].as_u64().unwrap_or(0).min(8192);let before=budget;let actual=actual_assessment(s,&atoms,&mut budget,cancel)?;
  let mut prior=rows(s);let related=prior.iter().filter(|r|comparable(&atoms,&content_atoms(&r["reading"]))).cloned().collect::<Vec<_>>();
  let mut message=String::new();let mut perspective=Value::Null;
@@ -66,6 +74,12 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
   else{message.push_str("You previously described this under these modal conditions: ");message.push_str(&related.iter().map(|r|r["originalText"].as_str().unwrap_or("")).collect::<Vec<_>>().join(" / "));message.push_str(". Those are your reported conditions, not independent proof of the outcome.");}
   if let [q]=atoms.as_slice(){if let Some((description,p))=event_reasoning::perspective_evidence(s,q,grant,cancel)?{message.push_str(&format!(" {description}"));perspective=p;}}
   for a in actual.iter().filter(|a|matches!(a["actualContentProof"]["status"].as_str(),Some("supported"|"refuted"))){if let Some(p)=atom(&a["contentAtom"]){let t=text(s,&p,grant,cancel)?;message.push_str(&format!(" For the underlying occurrence, the recorded evidence is {} ({t}).",a["actualContentProof"]["status"].as_str().unwrap_or("unresolved")));}}
+  for a in &actual{
+   let proof=&a["actualContentProof"];if proof["status"]!="bindings"{continue;}
+   let mut names=BTreeSet::new();let contrary=proof["negative"].as_array().into_iter().flatten().filter_map(|r|r["bindings"].get("answer")).map(Value::to_string).collect::<BTreeSet<_>>();
+   for r in proof["positive"].as_array().into_iter().flatten(){if let Some(v)=r["bindings"].get("answer"){if !contrary.contains(&v.to_string()){if let Some(name)=v.as_str(){names.insert(scoped_subject_label(s,name));}}}}
+   if !names.is_empty(){message.push_str(&format!(" For the underlying recorded relationship itself, the supported matches are {}. That evidence is not by itself proof of permission, capacity or obligation.",names.into_iter().collect::<Vec<_>>().join(", ")));}
+  }
  }else{
   let record=seal(json!({"schema":SCHEMA,"originalSource":s.source,"originalText":s.text,"reading":reading,"actualContentAssessment":actual,"contentAssertedAsFact":false,"externalEffectsAuthorized":false}))?;
   prior.insert(0,record);prior.truncate(32);if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FIELD]=json!(prior);

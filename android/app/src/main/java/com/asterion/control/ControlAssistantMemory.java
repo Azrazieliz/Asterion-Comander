@@ -1009,7 +1009,7 @@ final class ControlAssistantMemory {
         }finally{helper.close();}}
         java.util.ArrayList<HistoricalOwnerPassage> out=new java.util.ArrayList<>();java.util.HashSet<String> unique=new java.util.HashSet<>();
         for(AssistantMemorySearch.Hit hit:search.selectedHits()){
-            if(request.isCancelled())throw new InterruptedException("historical_owner_recall_cancelled");if(!unique.add(hit.id)||out.size()>=4||hit.score<9)continue;String pin=pins.get(hit.id);if(pin==null)continue;
+            if(request.isCancelled())throw new InterruptedException("historical_owner_recall_cancelled");if(!unique.add(hit.id)||out.size()>=4||hit.score<9&&!search.distinctiveExactMatch(hit.excerpt))continue;String pin=pins.get(hit.id);if(pin==null)continue;
             int start=hit.length<=4096?0:hit.start,end=hit.length<=4096?hit.length:hit.end;String passagePin=hit.length<=4096?pin:ControlReviewedEvidence.sha(hit.excerpt);
             HistoricalOwnerPassage exact=readPinnedHistoricalOwner(c,project,hit.id,pin,start,end,passagePin);if(exact!=null)out.add(exact);else partial=true;
         }

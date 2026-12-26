@@ -87,6 +87,12 @@ final class AssistantMemorySearch {
             start=safeEnd(content,end-OVERLAP);
         }
     }
+    /** A single substantial exact source term can identify a named topic
+     * even when a natural recall question otherwise contains common words.
+     * This is retrieval relevance, never a proof of referent identity. */
+    boolean distinctiveExactMatch(String content){
+        boolean[] found={false};terms(content,term->{int n=term.codePointCount(0,term.length());if(query.contains(term)&&(n>=6||n>=3&&term.chars().anyMatch(Character::isDigit)))found[0]=true;});return found[0];
+    }
     boolean matchesMetadata(String source){return score(source)>0;}
     boolean mightMatch(byte[] filter){
         for(String term:query)if(ProjectSourceIndex.contains(filter,term))return true;

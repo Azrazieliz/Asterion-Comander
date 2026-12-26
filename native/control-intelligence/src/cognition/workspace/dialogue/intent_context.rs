@@ -65,6 +65,12 @@ fn rebuild(s:&Interaction,old:&[Value])->Result<Vec<Value>,String>{
   let mut c=vec![];for a in r["reading"]["contentMeaning"]["atoms"].as_array().into_iter().flatten().filter_map(atom){if !a.predicate.starts_with("event_"){add_condition(&mut c,a,"reported-modal-content",json!({"originalSource":src,"possibleModalScopes":r["reading"]["possibleScopes"],"possibleNegationScopes":r["reading"]["possibleNegationScopes"],"contentProofDoesNotEstablishModalForce":true}));}}
   ingest(&mut out,old,"modal",src,src,text,c,&r["reading"]["originalSourceObligationContract"],roots(&r),json!({"originalModalReading":r["reading"],"actualUnderlyingContentAssessment":r["actualContentAssessment"],"modalTruthEstablished":false,"permissionsOrExecutionInferred":false}))?;
  }
+ for r in conditional_goal::rows(s){
+  let(Some(src),Some(text))=(r["originalSource"].as_str(),r["originalText"].as_str())else{continue;};let reading=&r["conditionalGoalReading"];let mut c=vec![];
+  for a in reading["desiredContent"]["atoms"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"conditional-desired-goal-content",json!({"originalSource":src,"originalVolitionalScope":reading["originalVolitionalMatrix"],"matrixNegated":reading["matrixNegated"]}));}
+  for guard in reading["scopedGuards"].as_array().into_iter().flatten(){for a in guard["content"]["atoms"].as_array().into_iter().flatten().filter_map(atom){add_condition(&mut c,a,"original-conditional-goal-guard",json!({"originalSource":src,"originalScopeEdge":guard["originalScopeEdge"],"guardNotExecutionAuthority":true}));}}
+  ingest(&mut out,old,"conditional-goal",src,src,text,c,&reading["originalSourceObligationContract"],roots(&r),json!({"originalConditionalGoal":reading,"currentConditionalGoalAssessment":r["currentAssessment"],"actualGoalOrExecutionNotEstablished":true}))?;
+ }
  // Explicit counterfactual assumptions are scoped to their original scenario,
  // never inserted into ordinary knowledge or merely guessed from wording.
  if s.meaning["act"]=="counterfactual-query"&&registered_utterance(&s.source){

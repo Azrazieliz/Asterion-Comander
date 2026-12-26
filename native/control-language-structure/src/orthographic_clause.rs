@@ -4,6 +4,8 @@
 //! morphology, grammatical agreement and acquired role-order statistics
 //! provide a separate compositional reading rather than accepting that tree.
 use super::{StructureModel,Result,lexical_knowledge::Bank,morphology,narrative_surface};
+mod modal;
+pub fn decode_modal(model:&StructureModel,original:&str,baseline:&Value,memory:u64,force_question:bool,cancel:&AtomicBool)->Result<Vec<Value>>{modal::decode_modal(model,original,baseline,memory,force_question,cancel)}
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::{OnceLock,atomic::{AtomicBool,Ordering}}};
 const SOURCE:&str=include_str!("../assets/native-narrative-english-surface.json");
 static PROFILE:OnceLock<Result<Value>>=OnceLock::new();

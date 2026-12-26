@@ -35,6 +35,55 @@ pub(super) fn suspected_observation_only_roles(fit:&[Value],mapping:&Value)->Vec
  }}
  out.into_iter().collect()
 }
+/// A full state trace is not required when original independent fit
+/// observations actually cover adjacent prefixes of the same event process.
+/// Missing steps are never interpolated: only exact one-event prefix edges,
+/// consistent initial/context roles, and real observed final states enter
+/// the transition corpus. Holdout whole sequences are not consulted.
+fn detect_prefix_observations(fit:&[Value],mapping:&Value,cancel:&AtomicBool)->R<Option<Value>>{
+ let roles=mapping["inputRoles"].as_array().ok_or("E_TYPE: actual original prefix process roles")?;
+ let output_values=fit.iter().map(|r|&r["output"]).collect::<Vec<_>>();let Ok(state_shape)=native_skill::shape(&output_values)else{return Ok(None);};if t(&state_shape).is_none(){return Ok(None);}
+ let arrays=roles.iter().filter(|r|r["shape"]["kind"]=="array").filter_map(|r|r["role"].as_str()).collect::<Vec<_>>();let mut candidates=Vec::new();
+ for event in arrays{
+    if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original prefix process role alignment".into());}
+    if !fit.iter().all(|row|row["input"][event].as_array().is_some_and(|v|v.len()<=256)){continue;}
+    let empty=fit.iter().filter(|row|row["input"][event].as_array().is_some_and(Vec::is_empty)).collect::<Vec<_>>();if empty.is_empty(){continue;}
+    let initial_candidates=roles.iter().filter_map(|r|r["role"].as_str()).filter(|name|*name!=event&&empty.iter().all(|r|r["input"].get(*name)==Some(&r["output"]))).collect::<Vec<_>>();
+    let initial=if initial_candidates.len()==1{json!({"kind":"actual-original-input-role","role":initial_candidates[0]})}else if initial_candidates.is_empty()&&empty.iter().all(|r|r["output"]==empty[0]["output"]){json!({"kind":"observed-fit-invariant-initial-state","value":empty[0]["output"],"actualIndependentInitialStateQualificationPending":true})}else{continue;};
+    let initial_role=initial["role"].as_str();let mut excluded=BTreeSet::new();
+    for name in roles.iter().filter_map(|r|r["role"].as_str()){
+        if name==event||Some(name)==initial_role{continue;}
+        if fit.iter().all(|r|r["input"][name]==r["output"]){excluded.insert(name.to_owned());}
+    }
+    let context=roles.iter().filter_map(|r|r["role"].as_str()).filter(|name|*name!=event&&Some(*name)!=initial_role&&!excluded.contains(*name)).map(str::to_owned).collect::<Vec<_>>();
+    // Group exact process prefixes by original external initial/context
+    // values. Identical prefix inputs with conflicting observed outcomes
+    // are not usable transition evidence.
+    let mut prefixes=BTreeMap::<String,usize>::new();let mut pieces=Vec::new();let mut consistent=true;
+    for (i,row) in fit.iter().enumerate(){
+      if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original prefix process witness".into());}
+      let events=row["input"][event].as_array().unwrap();let init=initial_role.map(|name|row["input"][name].clone()).unwrap_or_else(||initial["value"].clone());
+      let context_value=context.iter().map(|name|(name.clone(),row["input"][name.as_str()].clone())).collect::<BTreeMap<_,_>>();
+      let key=sha(&json!([init,context_value,events]).to_string());
+      if let Some(prior)=prefixes.insert(key,i){if fit[prior]["output"]!=row["output"]{consistent=false;break;}}
+      pieces.push((init,context_value,events));
+    }
+    if !consistent{continue;}
+    let mut transitions=Vec::new();let mut unique=BTreeMap::new();let mut source_pairs=Vec::new();
+    for (i,(init,context_value,events)) in pieces.iter().enumerate(){
+      if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: exact original adjacent event prefix".into());}
+      if events.is_empty(){continue;}let at=events.len()-1;let prior=sha(&json!([init,context_value,&events[..at]]).to_string());let Some(&p)=prefixes.get(&prior)else{continue;};
+      let before=&fit[p];let after=&fit[i];let x=json!({"state":before["output"],"event":events[at],"index":at,"prefix":&events[..at],"context":context_value});let y=&after["output"];
+      let pin=sha(&x.to_string());if let Some(old)=unique.insert(pin,y.clone()){if old!=*y{consistent=false;break;}continue;}
+      let id=sha(&json!([before["id"],after["id"],event,at]).to_string());
+      transitions.push(json!({"id":id,"sourceRoot":after["sourceRoot"],"partition":"fit","input":x,"output":y}));
+      source_pairs.push(json!({"transitionId":id,"actualEarlierPrefixCaseId":before["id"],"actualLaterPrefixCaseId":after["id"],"actualEarlierOriginalSourceRoot":before["sourceRoot"],"actualLaterOriginalSourceRoot":after["sourceRoot"],"actualExactOneEventPrefixWitness":true}));
+    }
+    if !consistent||transitions.len()<4||transitions.len()>2048||transitions.iter().map(|r|r["output"].to_string()).collect::<BTreeSet<_>>().len()<2{continue;}
+    let body=json!({"schema":"asterion.control.observed-original-transition-role-study/1","eventInputRole":event,"observedTraceRole":null,"outputMode":"final-state","initialState":initial,"stateShape":state_shape,"contextRoles":context,"excludedObservationOnlyInputRoles":excluded,"actualOriginalFitTransitionCases":transitions,"actualOriginalAdjacentPrefixSourceWitnesses":source_pairs,"derivedFromObservedAdjacentPrefixesRatherThanAvailableFullTrace":true,"independentOriginalWholeSequenceAssessmentRequired":true,"heldOutLabelsUsedInTransitionDerivation":false});candidates.push(seal(&body));
+ }
+ if candidates.len()==1{Ok(candidates.pop())}else{Ok(None)}
+}
 /// Detect a unique actual observed state-history alignment from fit cases
 /// alone. No target domain/event/state names or holdout outcomes are used
 /// to choose the interface. An aligned original after-state trace is an
@@ -100,7 +149,7 @@ pub(super) fn detect(fit:&[Value],mapping:&Value,cancel:&AtomicBool)->R<Option<V
    candidates.push(seal(&body));
   }
  }
- if candidates.len()==1{Ok(candidates.pop())}else{Ok(None)}
+ if candidates.len()==1{Ok(candidates.pop())}else if candidates.is_empty(){detect_prefix_observations(fit,mapping,cancel)}else{Ok(None)}
 }
 pub(super) fn sanitized_mapping(mapping:&Value,plan:&Value)->R<Value>{
  let b=unseal(plan)?;let mut result=mapping.clone();
@@ -126,6 +175,16 @@ fn transition_grammar(grammar:&Value,plan:&Value,mapping:&Value)->R<Value>{
  let mut transition_mapping=mapping.clone();transition_mapping["inputRoles"]=json!(fields);transition_mapping["outputShape"]=b["stateShape"].clone();
  let mut out=grammar.clone();out["start"]=json!(t(&b["stateShape"]).ok_or("E_TYPE: original transition result shape")?);
  let mut paths=Vec::new();for(name,ty)in shape["fields"].as_object().unwrap(){input_projections(ty,&format!("/{}",esc(name)),&mut paths);}
+ let admitted_paths=paths.iter().map(|(p,_)|p.as_str()).collect::<BTreeSet<_>>();
+ fn exact_transition_inputs(v:&Value,admitted:&BTreeSet<&str>)->bool{
+  if v["op"]=="const"{return true;}
+  if v["op"]=="input"{return v["path"].as_str().is_some_and(|p|p.is_empty()||admitted.contains(p));}
+  match v{Value::Object(m)=>m.iter().all(|(k,child)|v["op"]=="match"&&k=="pattern"||exact_transition_inputs(child,admitted)),Value::Array(a)=>a.iter().all(|child|exact_transition_inputs(child,admitted)),_=>true}
+ }
+ // The old whole-sequence external interface is not the local transition
+ // interface. Preserve reusable actual source operators but retire candidate
+ // terminals reading nonexistent or observation-only original input paths.
+ out["productions"].as_array_mut().ok_or("E_TYPE: actual original grammar productions")?.retain(|r|exact_transition_inputs(&r["template"],&admitted_paths));
  let root=format!("original-observed-transition-interface:{}",plan["digest"].as_str().unwrap_or(""));
  let source=mapping["fitTable"]["sourceId"].clone();
  for(path,kind)in paths{
