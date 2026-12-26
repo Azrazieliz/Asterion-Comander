@@ -1,0 +1,11 @@
+# Conversation purpose across changing evidence
+
+Post-recovery native source mechanism, not yet integrated host-qualified.
+
+A conversation needs to remember what was being worked out, not just recognize the most recent noun. This shared ordinary Chat mechanism retains the last 12 separately grounded read-only question purposes, including conjunctive factual questions, open-binding questions, counts and alternatives. It retains the original source question, independently established semantic reading, verified outcome snapshot and original source dependencies. The purpose graph records structural overlap between different questions without asserting any new relationship about the world.
+
+An actual new owner-attributed statement or rule follows the live rule dependency graph to determine which earlier question purposes may have changed. The mechanism revisits affected original questions through the same bounded native conjunctive/alternative/count query verifier. It reports a changed answer, changed supported matches/count, or changed support for an unresolved conjunct, even after an unrelated topic intervenes. Mere changes of proof identity do not trigger repeating the same conclusion. Finite resource grants bound re-evaluation; unsupported/incomplete reasoning does not become an answer. No prior action or capability invocation is retained or executed.
+
+Withdrawing source evidence deletes any dependent saved outcome and proof roots; withdrawing the question's own meaning sources deletes its reading. Current evidence must independently establish every reported result. Unknown is never false and a newly contradictory source remains conflicting, not a substituted convenient answer.
+
+Prepared one direct multi-turn host gate: `tests/relative_conjunction_actual/verify_conversation_purpose_revision.py`. It asks two earlier questions of different semantic purpose, then an unrelated third question. The user supplies new actual evidence; the mechanism must revisit both affected earlier purposes through the actual proof engine and update their distinct answer shapes (truth status and open binding set), without revisiting the unrelated one or creating further facts. Contrary evidence subsequently must produce a conflict rather than quietly retaining the old answer. Ordinary integrated execution and device qualification are pending.

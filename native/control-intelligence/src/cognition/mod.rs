@@ -39,7 +39,9 @@ use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
 
 pub(crate) mod integration;
+mod binary_compatibility;
 mod integration_report;
+mod contract_source;
 mod project_observation_study;
 mod project_build_observation;
 mod private_evidence_workbook;
@@ -66,6 +68,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
             "generalIntelligenceQualified":false,"targetDeviceQualified":false,
             "independentRetentionAuthority":"existing host cognition and task stores"}));
     }
+    if matches!(op,"cognition.reverse.inspect"|"cognition.reverse.compare"){return binary_compatibility::execute(request,cancel);}
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
     if op=="cognition.vision.original_scene_motion"{return control_perception_core::original_scene_motion::run(request,cancel);}
     if op=="cognition.vision.document_viewport"{return control_perception_core::document_viewport::run(request,cancel);}
@@ -142,6 +145,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.integration.report"{return integration_report::create(request,cancel);}
     if op=="cognition.operational_self.query"{return operational_self::execute(request,cancel);}
     if op=="cognition.integration.private_project.intervene"{return project_observation_study::intervention::step(request,cancel,|q|match q["operation"].as_str(){Some("cognition.engineering.analyze")=>engineering::execute_cancelable(q,cancel),Some("cognition.program.run"|"cognition.program.resume")=>continuation::execute_cancelable(q,cancel),_=>Err("E_SCOPE: closed-project comparison child".into())});}
+    if op=="cognition.integration.original_contract.plan"{return contract_source::step(request,cancel);}
     if op=="cognition.integration.private_project.observation_study"{return project_observation_study::step(request,cancel,|q|match q["operation"].as_str(){Some("cognition.engineering.analyze")=>engineering::execute_cancelable(q,cancel),Some("cognition.program.run"|"cognition.program.resume")=>continuation::execute_cancelable(q,cancel),_=>Err("E_SCOPE: closed-project comparison child".into())});}
     if op=="cognition.integration.private_evidence.workbook"{return private_evidence_workbook::prepare(request,cancel);}
     if op=="cognition.integration.project.observed_build"{return project_build_observation::verify(request);}

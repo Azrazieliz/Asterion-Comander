@@ -4,6 +4,7 @@
 use super::{analysis,digest,program,transfer_learning::Budget};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 #[path="active_latent_project_study.rs"] pub(super) mod active;
+#[path="latent_operator_composition.rs"] pub(super) mod composition;
 #[derive(Clone,Debug,PartialEq,Eq)]enum Write{Hold,Forget,Field(String)}
 #[derive(Clone,Debug,PartialEq,Eq)]enum Read{Before,Present,Event(String),Literal(Value)}
 #[derive(Clone,Debug,PartialEq,Eq)]struct Model{mode:String,keys:Vec<String>,rules:BTreeMap<String,(Write,Read)>}

@@ -197,6 +197,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
         }
     }
     sources.extend(dialogue::question_agenda_roots(s).map(str::to_owned));
+    sources.extend(dialogue::conversation_purpose_roots(s));
     if !s.source.is_empty(){sources.insert(s.source.clone());}
     for key in ["evidence","sourceWorks"]{if let Some(rows)=s.model[key].as_array(){sources.extend(rows.iter().filter_map(Value::as_str).map(str::to_owned));}}
     for e in s.experiences.values(){sources.extend(e.dependencies.iter().cloned());}sources
@@ -236,10 +237,12 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     if compound::active(s)||s.meaning["act"]=="compound-comprehension"||s.meaning["composition"]=="acquired-compound-goal/1"{s.compound=Value::Null;s.meaning=Value::Null;}
     s.pending=None;s.interpretations=Value::Null;s.answers=Value::Null;s.response_meanings.clear();s.response_index=0;s.responses.clear();s.plan=Value::Null;s.capability_plans=Value::Null;s.blocker=Value::Null;s.experiences.clear();
     let history=dialogue::surviving_history(s,&removed);
+    let source_purposes=dialogue::surviving_conversation_purposes(s,&removed,!rules.is_empty());
     let pragmatic=dialogue::pragmatic_retained(s,&removed);
     let learned_reasoning=dialogue::learned_reasoning_retained(s,&removed);
     let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
+    if source_purposes.as_array().is_some_and(|v|!v.is_empty()){s.discourse["sourceDialoguePurposes"]=source_purposes;}
     if let Some(fields)=pragmatic.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
     if let Some(fields)=learned_reasoning.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
     operational_self_dialogue::retract(s,&removed);
@@ -2071,6 +2074,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     dialogue::concept_induction_feedback(&mut s,feedback_budget,cancel);
     dialogue::pragmatic_finalize(&mut s,&grant,cancel);
     dialogue::evidence_inquiry_feedback(&mut s,feedback_budget,cancel);
+    let purpose_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::conversation_purpose_observe(&mut s,&grant,purpose_budget,cancel);
     dialogue::conversational_gap(&mut s);
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
     if !answer.is_empty()&&s.answers["reviewedSourceQuery"].is_object(){
@@ -2200,7 +2204,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if !discourse.is_object(){discourse=json!({});}
         discourse["contextLearningControlSource"]=json!(control_source);
     }
-    dialogue::carry_question_agenda(&s,&mut discourse);dialogue::retain_priority_question(&s,&mut discourse);
+    dialogue::carry_question_agenda(&s,&mut discourse);dialogue::retain_priority_question(&s,&mut discourse);dialogue::retain_conversation_purposes(&s,&mut discourse);
     if s.discourse["record_ids"].is_array(){discourse["record_ids"]=s.discourse["record_ids"].clone();}
     // An ordinary grounded reply updates the entity focus, not the last
     // observed partner outcome. Retain the host's read-only receipt snapshot;

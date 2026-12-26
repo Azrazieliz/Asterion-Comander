@@ -1250,3 +1250,9 @@ mod discourse_question_agenda;
 pub(super) fn prepare_question_agenda(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{discourse_question_agenda::prepare(s,grant,cancel)}
 pub(super) fn carry_question_agenda(s:&Interaction,out:&mut Value){discourse_question_agenda::carry(s,out)}
 pub(super) fn question_agenda_roots(s:&Interaction)->impl Iterator<Item=&str>{discourse_question_agenda::roots(s)}
+
+mod discourse_purpose;
+pub(super) fn conversation_purpose_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=discourse_purpose::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["conversationPurposeReviewError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
+pub(super) fn retain_conversation_purposes(s:&Interaction,d:&mut Value){discourse_purpose::carry(s,d)}
+pub(super) fn conversation_purpose_roots(s:&Interaction)->BTreeSet<String>{discourse_purpose::roots(s)}
+pub(super) fn surviving_conversation_purposes(s:&Interaction,removed:&BTreeSet<String>,rules_removed:bool)->Value{discourse_purpose::surviving(s,removed,rules_removed)}

@@ -87,17 +87,23 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
    };(retract,changed)}else{(vec![],Value::Null)};
   (assumptions,retract,query,json!({"originalAssumptionSpan":[premise_start,premise_start+new.len()],"querySpan":if carried{Value::Null}else{json!([source_offset+source.len()-query.len(),source_offset+source.len()])},"oldMentionSpan":old.and_then(|v|{let at=premise_start+premise.rfind(v)?;Some(json!([at,at+v.len()]))}),"assumptionSourceEvidence":premise_evidence,"exactReplacementEvidence":changed,"currentBaseRevision":s.knowledge.revision}),json!(s.source))
  };
+ let mut extra_purposes=vec![];let mut primary_excluded=Value::Null;
  let (queries,query_evidence)=if carried{
-  let prior=&s.discourse["meaning"];let prior_source=s.discourse["source"].as_str().filter(|v|registered_utterance(v));
-  if s.discourse["independentFocus"]!=true||prior["act"]!="query"||prior_source.is_none(){reject(s,"scenario-query-focus",json!({"detail":"No independently established prior question is available. State what you want to examine in this hypothetical."}));return Ok(true);}
-  (atoms(prior)?,json!({"basis":"exact prior query graph retained","priorQuerySource":prior_source,"priorQueryAtoms":prior["atoms"]}))
+  let purposes=super::discourse_purpose::hypothetical_purposes(s,&assumptions,&retract);
+  if let Some(primary)=purposes.first(){let rows=decode::<Vec<Atom>>(&primary["query"],"earlier original conversational purpose")?;primary_excluded=primary["excludedBinding"].clone();extra_purposes=purposes.iter().skip(1).cloned().collect();
+   (rows,json!({"basis":"source-purpose-graph affected earlier read-only questions","priorQuerySource":primary["originalSource"],"priorQuestionText":primary["originalText"],"priorQueryAtoms":primary["query"],"queryIdentity":primary["queryIdentity"],"separateAffectedPurposeCount":purposes.len(),"notAssumingMostRecentTopic":true}))
+  }else{let prior=&s.discourse["meaning"];let prior_source=s.discourse["source"].as_str().filter(|v|registered_utterance(v));
+   if s.discourse["independentFocus"]!=true||prior["act"]!="query"||prior_source.is_none(){reject(s,"scenario-query-focus",json!({"detail":"No independently established prior question is available. State what you want to examine in this hypothetical."}));return Ok(true);}primary_excluded=prior["excludedBinding"].clone();
+   (atoms(prior)?,json!({"basis":"exact prior query graph retained","priorQuerySource":prior_source,"priorQueryAtoms":prior["atoms"]}))}
  }else{
-  let Some(rows)=reading(s,query,true,memory,cancel)?else{return Ok(false);};rows
+  let Some(rows)=reading(s,query,true,memory,cancel)?else{return Ok(false);};primary_excluded=rows.1["meaning"]["excludedBinding"].clone();rows
  };
  if queries.is_empty()||assumptions.is_empty(){return Ok(false);}
  for a in assumptions.iter().chain(&retract){a.validate(true)?;}
  let mut evidence=evidence;evidence["querySourceEvidence"]=query_evidence;
  s.meaning=json!({"act":"counterfactual-query","atoms":queries,"assumptions":assumptions,"retract":retract,"replaceOpposites":true,"composition":SCHEMA,"scenarioSource":scenario_source,"scenarioSourceEvidence":evidence,"factualContextUnmodified":true,"externalEffectsAuthorized":false});
+ if !primary_excluded.is_null(){s.meaning["queryExcluded"]=primary_excluded;}
+ if !extra_purposes.is_empty(){s.meaning["conversationPurposes"]=json!(extra_purposes);}
  s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceScopePreserved":true,"externalEffectsAuthorized":false}]);
  s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();experience(s,"language.hypothetical-scenario-composition",1,Some(true),Value::Null);Ok(true)
 }
@@ -126,5 +132,7 @@ pub(super) fn complete(s:&mut Interaction,result:&Value)->Option<String>{
  let original=if evidence["originalAssumptionEvidence"].is_object(){evidence["originalAssumptionEvidence"].clone()}else{json!({"originalAssumptionSpan":evidence["originalAssumptionSpan"],"oldMentionSpan":evidence["oldMentionSpan"],"assumptionSourceEvidence":evidence["assumptionSourceEvidence"],"exactReplacementEvidence":evidence["exactReplacementEvidence"],"baseRevision":evidence["currentBaseRevision"]})};
  let receipt=json!({"schema":SCHEMA,"scenarioSource":s.meaning["scenarioSource"],"assumptions":s.meaning["assumptions"],"retract":s.meaning["retract"],"originalAssumptionEvidence":original,"factualContextUnmodified":true});
  s.discourse["lastHypothetical"]=receipt;
- Some(format!("In the factual context: {}. Under the stated hypothetical: {}. That alternative is conditional on your assumptions, not an observed change.",describe(s,&result["factual"]),describe(s,&result["alternative"])))
+ let mut text=if let Some(original)=evidence["querySourceEvidence"]["priorQuestionText"].as_str(){format!("For your earlier question, “{original}”: factual context: {}. Under the stated hypothetical: {}.",describe(s,&result["factual"]),describe(s,&result["alternative"]))}else{format!("In the factual context: {}. Under the stated hypothetical: {}.",describe(s,&result["factual"]),describe(s,&result["alternative"]))};
+ for row in result["conversationPurposeComparisons"].as_array().into_iter().flatten(){let Some(original)=row["originalQuestionText"].as_str()else{continue;};text.push_str(&format!("\nFor “{original}”: factual context: {}. Under the same hypothetical: {}.",describe(s,&row["factual"]),describe(s,&row["alternative"])));}
+ text.push_str(" These alternatives are conditional on your assumptions, not observed changes.");Some(text)
 }
