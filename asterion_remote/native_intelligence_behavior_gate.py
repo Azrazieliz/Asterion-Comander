@@ -194,7 +194,7 @@ class NativeIntelligenceBehaviorGate:
                             if not isinstance(prefix,list) or len(prefix)!=last:return
                             selected={k:context[k] for k in _CONTEXT_KEYS}
                             item={'caseIndex':i,'inputCaseDigest':case['inputCaseDigest'],'predecessorRuntimeIdentity':runtime_identity,
-                                  'prefixTurnReceipts':prefix,'prefixContext':selected,'prefixContextSha256':_json_pin(selected)}
+                                  'prefixTurnReceipts':prefix,'prefixContext':selected,'prefixContextSha256':_json_pin(selected),'registeredOrdinaryUtteranceIdentities':state.get('registeredOrdinaryUtteranceIdentities') is True}
                             n=len(_line(item))
                             if n>2*1024*1024 or handoff_bytes+n>8*1024*1024 or len(handoffs)>=16:
                                 handoff_skipped.append({'caseId':case['caseId'],'reason':'independent continuity evidence resource extent'});return
@@ -203,7 +203,7 @@ class NativeIntelligenceBehaviorGate:
                             i=item['caseIndex'];case=input_cases[i];turns=case['request']['turns'];last=len(turns)-1
                             if item['inputCaseDigest']!=case['inputCaseDigest'] or item['prefixContextSha256']!=_json_pin(item['prefixContext']) or len(item['prefixTurnReceipts'])!=last:
                                 raise RuntimeError('exact actual predecessor continuity input changed')
-                            turn=turns[last];source=f'independent-suite:{self.input_digest}:{i}:{last}'
+                            turn=turns[last];source_basis=f'independent-suite:{self.input_digest}:{i}:{last}';source='utterance:'+_hash(source_basis.encode('utf-8')) if item['registeredOrdinaryUtteranceIdentities'] else source_basis
                             grant={'memoryBytes':192<<20,'work':20000,'transitions':16,'steps':4000000,'primitiveWork':150000000}
                             q={'operation':'cognition.interact','requestId':f'continuity-{i}-{last}','sourceId':source,
                                'objectiveId':source+':objective','grant':grant,'text':turn['text'],
@@ -229,9 +229,9 @@ class NativeIntelligenceBehaviorGate:
                                 assessments.append({'originalObservablePointer':ptr,'actualValuePresent':value is not _MISSING,
                                     'actualObservedValueSha256':None if value is _MISSING else _json_pin(value),'matchedIndependentOracle':_matches(value,assertion)})
                             return {'caseId':case['caseId'],'predecessorRuntimeIdentity':item['predecessorRuntimeIdentity'],
-                                'successorRuntimeIdentity':runtime_identity,'actualOriginalPrefixContextSha256':item['prefixContextSha256'],
+                                'successorRuntimeIdentity':runtime_identity,'actualOriginalPrefixContextSha256':item['prefixContextSha256'],'registeredOrdinaryUtteranceIdentities':item['registeredOrdinaryUtteranceIdentities'],
                                 'exactOriginalFinalTurnSha256':_json_pin(turn),'originalInputWitness':oracle_cases[i]['originalInputWitness'],'independentOriginalOracleWitness':oracle_cases[i]['independentOriginalOracleWitness'],'actualSuccessorState':actual.get('state'),
-                                'actualFinalOutcomeComparisons':assessments,'candidateContinuedOriginalContext':actual.get('state') not in ('actual-native-executor-failure','actual-native-continuation-no-progress','awaiting-action','suspended',None) and bool(assessments) and all(a['matchedIndependentOracle'] for a in assessments),
+                                'actualFinalOutcomeComparisons':assessments,'candidateContinuedOriginalContext':item['registeredOrdinaryUtteranceIdentities'] and actual.get('state') not in ('actual-native-executor-failure','actual-native-continuation-no-progress','awaiting-action','suspended',None) and bool(assessments) and all(a['matchedIndependentOracle'] for a in assessments),
                                 'rawPredecessorContextRetainedInReceipt':False,'productionMemoryModified':False}
 
                         while True:

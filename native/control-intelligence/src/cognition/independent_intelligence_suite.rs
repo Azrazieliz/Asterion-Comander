@@ -269,7 +269,7 @@ fn run_common(q:&Value,c:&AtomicBool,input_only:bool)->R<Value>{
     }
     let cases=b["cases"].as_array().filter(|r|!r.is_empty()&&r.len()<=128).ok_or("E_EVIDENCE: independent behavior suite cases missing")?;
     let mut state=if q["suiteCheckpoint"].is_null(){json!({"schema":"asterion.control.independent-intelligence-suite-cursor/1","suiteDigest":suite["digest"],
-        "runtimeIdentity":q["isolatedRuntimeIdentity"],"at":0,"child":null,"turn":0,"context":null,"turnReceipts":[],"caseReceipts":[]})}else{
+         "runtimeIdentity":q["isolatedRuntimeIdentity"],"registeredOrdinaryUtteranceIdentities":true,"at":0,"child":null,"turn":0,"context":null,"turnReceipts":[],"caseReceipts":[]})}else{
         let cp=&q["suiteCheckpoint"];if cp["digest"]!=sha(&cp["body"].to_string()){return Err("E_INTEGRITY: independent behavior suite cursor changed".into());}cp["body"].clone()
     };
     if state["suiteDigest"]!=suite["digest"]||state["runtimeIdentity"]!=q["isolatedRuntimeIdentity"]{return Err("E_SCOPE: immutable independent suite/runtime identity changed".into());}
@@ -280,7 +280,7 @@ fn run_common(q:&Value,c:&AtomicBool,input_only:bool)->R<Value>{
             "suiteDigest":if input_only{&b["fullSuiteDigest"]}else{&suite["digest"]},
             "inputSuiteDigest":if input_only{suite["digest"].clone()}else{Value::Null},
             "isolatedRuntimeIdentity":q["isolatedRuntimeIdentity"],"actualCaseReceipts":state["caseReceipts"],
-            "actualCasesExecuted":at,"candidatePassClaimIsNotIndependentVerdict":true,
+            "actualCasesExecuted":at,"registeredOrdinaryUtteranceIdentities":state["registeredOrdinaryUtteranceIdentities"]==true,"candidatePassClaimIsNotIndependentVerdict":true,
             "independentOracleValuesDisclosed":!input_only,"externalEffectsAuthorized":false});
         return Ok(json!({"state":"actual-native-intelligence-suite-run-completed","runReceipt":seal(&b),"externalEffectsAuthorized":false}));
     }
@@ -302,7 +302,12 @@ fn run_common(q:&Value,c:&AtomicBool,input_only:bool)->R<Value>{
         let turns=req["turns"].as_array().ok_or("E_TYPE: original ordinary suite turns")?;
         let i=state["turn"].as_u64().ok_or("E_TYPE: ordinary suite turn position")? as usize;
         let turn=turns.get(i).ok_or("E_INTEGRITY: original ordinary suite turn missing")?;
-        let source=format!("independent-suite:{}:{at}:{i}",st(suite,"digest")?);
+        let source_basis=format!("independent-suite:{}:{at}:{i}",st(suite,"digest")?);
+        // Same original host-recognized ordinary utterance identity shape as
+        // the app's canonical conversation, derived from the exact frozen
+        // independent input and stable across predecessor/successor runtimes.
+        // Old in-flight suite cursors preserve their earlier exact identity.
+        let source=if state["registeredOrdinaryUtteranceIdentities"]==true{format!("utterance:{}",sha(&source_basis))}else{source_basis};
         let mut run=json!({"operation":"cognition.interact","requestId":format!("suite-{at}-{i}"),"sourceId":source,
             "objectiveId":format!("{source}:objective"),"grant":grant});
         if state["child"].is_null(){
@@ -416,7 +421,8 @@ pub(super) fn compare_runs(q:&Value,c:&AtomicBool)->R<Value>{
     let corrected=domains.values().map(|r|r.2).sum::<usize>();let regressions=domains.values().map(|r|r.3).sum::<usize>();
     let coverage=["conversation","perception","software-engineering","native-workflow"].iter().all(|d|domains.contains_key(*d));
     let domain_scores=domains.into_iter().map(|(d,(n,p,f,r))|json!({"domain":d,"actualCases":n,"candidatePassed":p,"originalFailuresCorrected":f,"regressions":r})).collect::<Vec<_>>();
-    let qualified=input_only&&coverage&&total==passed&&corrected>0&&regressions==0&&b["candidateConstructionProvenanceComplete"]==true&&b["missingOriginalOutcomeEvidence"].as_array().is_some_and(Vec::is_empty)&&
+    let real_ordinary_identity=old["registeredOrdinaryUtteranceIdentities"]==true&&new["registeredOrdinaryUtteranceIdentities"]==true;
+    let qualified=input_only&&real_ordinary_identity&&coverage&&total==passed&&corrected>0&&regressions==0&&b["candidateConstructionProvenanceComplete"]==true&&b["missingOriginalOutcomeEvidence"].as_array().is_some_and(Vec::is_empty)&&
         b["distinctIndependentOracleSources"].as_array().is_some_and(|r|r.len()>=2)&&
         b["missingFreshInputDomains"].as_array().is_some_and(Vec::is_empty);
     let report=json!({"schema":"asterion.control.actual-independent-intelligence-suite-differential/1","suiteDigest":suite["digest"],
@@ -425,7 +431,7 @@ pub(super) fn compare_runs(q:&Value,c:&AtomicBool)->R<Value>{
         "previouslyCorrectOriginalCaseRegressions":regressions,"candidatePassedCases":passed,"actualCaseCount":total,
         "allFourIntelligenceDomainSourcesCovered":coverage,"frozenOriginalBehaviorSuiteImprovementQualified":qualified,
         "candidateSelfReportedPassClaimUsedForDecision":false,"independentOracleValuesDisclosedToEvaluatedRuntimes":!input_only,
-        "actualIndependentInputOnlyWorkerRuns":input_only,"nextSourceRevisionObjectives":goals,
+        "actualIndependentInputOnlyWorkerRuns":input_only,"actualRegisteredOrdinaryUtteranceIdentitiesUsed":real_ordinary_identity,"nextSourceRevisionObjectives":goals,
         "generalIntelligenceQualified":false,"productionKernelActivationAuthorized":false,"externalEffectsAuthorized":false});
     Ok(json!({"state":if qualified{"actual-original-intelligence-suite-improvement-qualified"}else{"actual-original-intelligence-suite-revision-required"},
         "report":seal(&report),"externalEffectsAuthorized":false}))

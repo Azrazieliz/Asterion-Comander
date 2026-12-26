@@ -591,10 +591,21 @@ public final class AssistantActivity extends Activity {
                     if(!m.text.isBlank())tools.addView(iconControl("copy","Copy message",()->copyMessage(c,m)));
                     if(m.role.equals("user")){
                         if(!m.text.isBlank()&&m.sourceId.isEmpty()&&!m.visual)secondary.add(new TurnAction("Develop project from objective",()->developOriginalProject(c,m)));
+                        if(ControlAssistantPreferences.saveHistory(this)&&!m.text.isBlank()&&m.sourceId.isEmpty()&&m.reviewedSources==null&&!m.visual)
+                            secondary.add(new TurnAction("Keep statement in project understanding",()->reviewProjectStatement(c,m)));
+                        if(!m.text.isBlank()&&!m.visual&&m.reviewedSources!=null&&m.reviewedSources.project.equals(c.project))
+                            secondary.add(new TurnAction("Develop original-source study",()->studyOriginalProjectSources(c,m)));
                         if(i+1<c.messages.size()&&c.messages.get(i+1).visual)secondary.add(new TurnAction("New image question",this::chooseImage));
                         else if((m.sourceId.isEmpty()||m.sourceProject.equals(c.project))&&(m.reviewedSources==null||m.reviewedSources.project.equals(c.project)))tools.addView(iconControl("edit","Edit message",()->edit(index)));
                     }
                     else{
+                        if(index>0&&m.nativeWholeProjectProposal!=null&&"completed".equals(m.state)&&"user".equals(c.messages.get(index-1).role)){
+                            AssistantConversation.Message original=c.messages.get(index-1);
+                            try{String pin=NexusLibraryProtocol.hash(original.text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                                if(pin.equals(m.nativeWholeProjectProposal.optString("originalObjectiveSha256"))||NexusLibraryProtocol.hash(original.text.strip().getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(m.nativeWholeProjectProposal.optString("originalObjectiveSha256")))
+                                    turn.addView(control("Develop original software",()->developOriginalProject(c,original)));
+                            }catch(Exception invalid){}
+                        }
                         if(!m.text.isBlank()&&m.state.equals("completed"))tools.addView(answerAudioControl(c,m));
                         if(m.visual){
                             if(!m.visualEvidence.isBlank()){
@@ -2470,6 +2481,52 @@ public final class AssistantActivity extends Activity {
     /** Direct ordinary objective→software Work, without requiring the user
      * to retype a spec, select a predefined domain generator or import a repo
      * when they explicitly intend to create a new project from scratch. */
+    private void reviewProjectStatement(AssistantConversation owner,AssistantConversation.Message message){
+        if(!idle()||session.conversation!=owner||!owner.messages.contains(message)||!"user".equals(message.role)||!ControlAssistantPreferences.saveHistory(this))return;
+        try{
+            AssistantConversation.Review review=owner.review();String digest=NexusLibraryProtocol.hash(message.text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            new AlertDialog.Builder(this).setTitle("Keep this original statement or correction in "+owner.project+"?")
+                .setMessage("Control will retain only your selected wording as an original project source and derive its meaning locally. It may inform future conversations and Elysium in this project. The rest of the conversation is not shared. Older conflicting sources remain distinguishable; no external action is authorized.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Retain in project",(d,k)->{
+                    if(!idle()||!review.matches(session.conversation))return;
+                    session.work.execute(()->{
+                        JSONObject retained=null;try{retained=ControlCognitionRuntime.get(this).retainOriginalProjectStatement(owner.project,owner.id,message.id,digest);}catch(Exception unavailable){}
+                        final JSONObject exact=retained;runOnUiThread(()->{
+                            if(!alive||!review.matches(session.conversation))return;
+                            if(exact==null){notice("The exact retained owner statement changed or is unavailable.");return;}
+                            notice("native_document_acquisition".equals(exact.optString("analysis_status"))?"Original statement retained; local project understanding is being acquired.":"Original statement retained. Native meaning acquisition remains unresolved.");
+                        });
+                    });
+                }).show();
+        }catch(Exception changed){notice("Original statement changed.");}
+    }
+    private void studyOriginalProjectSources(AssistantConversation owner,AssistantConversation.Message message){
+        if(!idle()||session.conversation!=owner||!owner.messages.contains(message))return;AssistantConversation.Review review=owner.review();String objective=message.text;
+        session.work.execute(()->{
+            JSONArray docs=null;try{docs=ControlCognitionRuntime.get(this).sourceSystemInventionChoices(owner.project);}catch(Exception unavailable){}
+            final JSONArray ready=docs;runOnUiThread(()->{
+                if(!alive||!idle()||!review.matches(session.conversation))return;
+                if(ready==null||ready.length()==0){notice("Retain the original project documents first.");return;}
+                try{
+                    String[] labels=new String[ready.length()];boolean[] checked=new boolean[ready.length()];
+                    java.util.Set<String> originalPins=new java.util.HashSet<>();AssistantProjectSelection selection=message.reviewedSources;
+                    if(selection!=null)for(var ref:selection.refs)originalPins.add(ref.sha256());
+                    for(int i=0;i<labels.length;i++){JSONObject row=ready.getJSONObject(i);labels[i]=row.getString("name");checked[i]=originalPins.contains(row.optString("sourceSha256"));}
+                    new AlertDialog.Builder(this).setTitle("Study the exact original project sources").setMultiChoiceItems(labels,checked,(d,j,on)->checked[j]=on)
+                        .setNegativeButton("Cancel",null).setPositiveButton("Synthesize evidence",(d,k)->{
+                            if(!idle()||!review.matches(session.conversation))return;try{
+                                JSONArray refs=new JSONArray();for(int i=0;i<checked.length;i++)if(checked[i])refs.put(new JSONObject().put("kind","document").put("source",ready.getJSONObject(i)));
+                                if(refs.length()==0||refs.length()>16){notice("Choose one to sixteen distinct original sources.");return;}
+                                session.work.execute(()->{
+                                    String id=null;try{ControlCognitionRuntime runtime=ControlCognitionRuntime.get(this);id=runtime.submitOriginalSourceSynthesis(runtime.reviewOriginalSourceSynthesis(owner.project,owner.id,objective,refs));}catch(Exception unavailable){}
+                                    final String queued=id;runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice(queued==null?"The exact original study sources are unavailable.":"Original source synthesis queued in Work. Retain the derived method separately if useful.");});
+                                });
+                            }catch(Exception changed){notice("Original source selection changed.");}
+                        }).show();
+                }catch(Exception changed){notice("Original source choices are unavailable.");}
+            });
+        });
+    }
     private void developOriginalProject(AssistantConversation owner,AssistantConversation.Message message){
         if(!idle()||session.conversation!=owner||!owner.messages.contains(message)||message.text.isBlank())return;AssistantConversation.Review review=owner.review();String objective=message.text;
         AssistantProjectSelection selection=message.reviewedSources;java.util.List<AssistantProjectSelection.RepositoryRef> repos=selection!=null&&selection.project.equals(owner.project)?selection.repositories:java.util.List.of();

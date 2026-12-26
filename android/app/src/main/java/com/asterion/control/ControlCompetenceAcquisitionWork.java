@@ -19,7 +19,7 @@ final class ControlCompetenceAcquisitionWork {
             String x=a.getString(i);if(x.isBlank()||!ids.add(x))throw new SecurityException("Exact distinct original source identities required.");
         }return new JSONArray(ids);
     }
-    private static JSONArray sourceRefs(ControlCognitiveStore store,String project,JSONArray refs)throws Exception{
+    static JSONArray sourceRefs(ControlCognitiveStore store,String project,JSONArray refs)throws Exception{
         if(refs.length()==0||refs.length()>16)throw new SecurityException("Select bounded actual original acquisition source references.");
         JSONArray out=new JSONArray();
         for(int i=0;i<refs.length();i++){

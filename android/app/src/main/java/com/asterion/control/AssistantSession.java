@@ -730,6 +730,7 @@ final class AssistantSession {
                     if(result==null)result=new JSONObject();
                     ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
                     final JSONObject nativeVisual=AssistantNativeVisual.fromResult(result,admittedPrompt);
+                    final JSONObject wholeProject=ControlCognitivePresentation.wholeProjectProposal(result,admittedPrompt);
                 final JSONObject nativePublication=AssistantNativePublication.fromResult(result,admittedPrompt);
                     final String nativeSearch=ControlCognitivePresentation.nativeResearchQuery(result);
                     final String nativeQuestionSha=ControlCognitivePresentation.nativeResearchQuestionSha256(result);
@@ -814,7 +815,7 @@ final class AssistantSession {
                             (nativeReturned&&!summary.isEmpty()?"\n\n"+summary:"");
                         boolean delivered=target.update(generation,answer,deliveryState);
                         if(delivered&&!stopped){
-                            response.nativeVisual=nativeVisual;response.nativePublication=nativePublication;
+                            response.nativeVisual=nativeVisual;response.nativePublication=nativePublication;response.nativeWholeProjectProposal=wholeProject;
                             if(!frameEvidence.isEmpty())response.visualEvidence=frameEvidence;
                             if(nextContext!=null&&nextContext.optJSONObject("knowledge")!=null&&nextContext.optJSONObject("selfModel")!=null){
                                 reviewedCognition=nextContext;reviewedValidation=validation;reviewedScope=scope;
@@ -937,6 +938,7 @@ final class AssistantSession {
                 JSONObject nextContext=retain?null:result.optJSONObject("context");
                 ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
                 final JSONObject nativeVisual=AssistantNativeVisual.fromResult(result,exact);
+                final JSONObject wholeProject=ControlCognitivePresentation.wholeProjectProposal(result,exact);
                 final JSONObject nativePublication=AssistantNativePublication.fromResult(result,exact);
                 String antecedents="";
                 if("unresolved".equals(reply.state())&&!request.isCancelled()){
@@ -952,7 +954,7 @@ final class AssistantSession {
                         (!request.isCancelled()?priorReferenceNote:"")+
                         (incompleteRetrieval&&!request.isCancelled()?"\n\nProject memory retrieval was incomplete this turn.":"")+
                         (incompleteWorkRecall&&!request.isCancelled()?"\n\nWork recall was incomplete this turn.":""),shown.state());
-                    if(delivered&&!request.isCancelled()&&conversation==target&&project.equals(target.project)){response.nativeVisual=nativeVisual;response.nativePublication=nativePublication;}
+                    if(delivered&&!request.isCancelled()&&conversation==target&&project.equals(target.project)){response.nativeVisual=nativeVisual;response.nativePublication=nativePublication;response.nativeWholeProjectProposal=wholeProject;}
                     // Stop can win after native return but before this callback. Do not remember
                     // a turn that the owner never received, or discard history on a contextless reply.
                     if(delivered&&conversation==target&&project.equals(target.project)&&scope.equals(transientConversation)

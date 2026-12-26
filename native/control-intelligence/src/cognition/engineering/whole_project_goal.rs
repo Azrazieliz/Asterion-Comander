@@ -113,6 +113,30 @@ fn source_sequence(q:&Value,objective:&str,stages:&[(usize,usize)],catalog:&[Own
  let (files,target,complete)=super::repository_system_invention::package_inferred_source_workflow(&p,state,&input_shape,&output_shape,objective,&independent,effects.as_ref())?;
  result["generatedFiles"]=json!(files);result["targetLanguageSelection"]=target;result["completeTargetSourcePackage"]=json!(complete);result["effectArchitecture"]=json!(effects);result["inferredDurableStateField"]=json!(state);result["actualCompilationEstablished"]=json!(false);result["receipt"]=b.receipt();Ok(Some(result))
 }
+/// A general original software objective can be offered to the project
+/// engine even when the specialized construction mechanisms do not cover it.
+/// This is scoped intent evidence only, not a generated application.
+pub(super) fn probe_ordinary_intent(original:&str,root:&str,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{
+ if original.len()>8192{return Ok(None);}
+ let terms=original.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>();
+ let directive=terms.iter().take(7).any(|x|matches!(x.as_str(),"create"|"build"|"write"|"implement"|"develop"|"code"|"construct"|"design"|"make"|"créer"|"développer"|"concevoir"|"implémenter"|"programmer"));
+ let software=terms.iter().any(|x|matches!(x.as_str(),"application"|"app"|"software"|"program"|"repository"|"project"|"system"|"tool"|"service"|"platform"|"client"|"server"|"website"|"extension"|"module"|"logiciel"|"programme"|"projet"|"système"|"outil"));
+ if !directive||!software{return Ok(None);}
+ if terms.first().is_some_and(|x|matches!(x.as_str(),"why"|"what"|"how"|"when"|"which"|"where"|"explain"|"describe"|"pourquoi"|"comment"|"quel"|"quand"|"explique"))&&!terms.iter().take(4).any(|x|x=="please"||x=="svp"){return Ok(None);}
+ use control_language_structure::{embedded,embedded_boundary,embedded_semantic,objective as language};
+ let contract=if memory>=48<<20{
+    match (||{let model=embedded::model(memory)?;let semantic=embedded_semantic::model(model,memory)?;let boundary=embedded_boundary::model(memory)?;
+      language::source_contract(model,Some(semantic),Some(boundary),original,memory,c)})(){
+      Ok(v)=>v,Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>Value::Null
+    }
+ }else{Value::Null};
+ if contract.is_null()&&terms.iter().take(7).any(|x|matches!(x.as_str(),"not"|"never"|"avoid"|"dont"|"don"|"pas"|"jamais")){return Ok(None);}
+ if contract["candidateObligations"].as_array().into_iter().flatten().any(|r|r["negativeDirectiveSignal"]==true&&r["predictedParent"]==0&&r["originalPredicate"].as_str().is_some_and(|x|matches!(x.to_lowercase().as_str(),"create"|"build"|"write"|"implement"|"develop"|"code"|"construct"|"design"))){return Ok(None);}
+ Ok(Some(json!({"schema":"asterion.control.ordinary-whole-project-intent-proposal/1","originalObjective":original,"originalObjectiveSha256":hash(original),"sourceRoot":root,
+    "originalObligationContract":contract,"sourceStructureInterpretationEstablished":contract.is_object(),"actualSoftwareProjectSignal":true,"directedConstructionSignal":true,
+    "originalObjectiveFullyUnderstood":false,"actualSourceCandidateConstructed":false,"projectWorkerReviewRequired":true,
+    "productionActivationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false})))
+}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;
  let mut resumed=None;

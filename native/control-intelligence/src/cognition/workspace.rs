@@ -51,6 +51,7 @@ mod project_competence_dialogue;
 mod hybrid_workflow_dialogue;
 mod research_explanatory_dialogue;
 mod research_source_dialogue;
+pub(super) fn source_synthesis_work(q:&Value,c:&AtomicBool)->Result<Value,String>{research_source_dialogue::work(q,c)}
 mod project_research_transfer;
 mod operational_self_dialogue;
 mod visual_page_translation;
@@ -152,7 +153,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
             }
             for m in methods.values(){
                 if m["digest"]!=asterion_store::persistence::hash(m["body"].to_string().as_bytes())||
-                    !matches!(m["body"]["schema"].as_str(),Some("asterion.control.source-work-skill/1"|"asterion.control.reusable-explanatory-research-skill/1"|"asterion.control.relational-discriminative-abstraction/1")){
+                    !matches!(m["body"]["schema"].as_str(),Some("asterion.control.source-work-skill/1"|"asterion.control.reusable-explanatory-research-skill/1"|"asterion.control.relational-discriminative-abstraction/1"|"asterion.control.portable-source-synthesis-method/1")){
                     return Err("E_INTEGRITY: exact inert retained project method changed".into());
                 }
             }
@@ -1055,6 +1056,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::owner_lexeme_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::intent_context_review(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::judgment_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::structural_analogy_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::concept_induction_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::long_form_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::topic_first(s)?{return Ok(());}
@@ -1953,6 +1955,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 proposal["utteranceSource"]=json!(s.source);proposal["knowledgeRevision"]=json!(s.knowledge.revision);
                 s.answers["analogicalHypothesis"]=proposal;
             }
+            dialogue::source_structural_analogy(s,grant,cancel)?;
             experience(s,"semantic.analogy",1,Some(s.answers.get("analogicalHypothesis").is_some()),Value::Null);s.pending=None;s.blocker=Value::Null;s.phase="realize".into();
         },
         "plan"=>{

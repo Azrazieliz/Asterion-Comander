@@ -362,6 +362,23 @@ int shown=0;
     /** The workspace accumulates answer clauses as it realizes them. An
      * unfinished receipt can therefore contain convincing but partial text.
      * Chat, recovered turns and Native work must share the same decision. */
+    static JSONObject wholeProjectProposal(JSONObject envelope,String exactObjective){
+        if(envelope==null)return null;
+        try{
+            JSONObject r=INTERACTION.equals(envelope.opt("schema"))?envelope:envelope.optJSONObject("result");
+            if(r==null||!INTERACTION.equals(r.opt("schema"))||!"answered".equals(r.opt("state")))return null;
+            JSONObject answers=r.getJSONObject("answers"),meaning=r.getJSONObject("meaning"),grounding=r.getJSONObject("grounding"),p=answers.getJSONObject("wholeProjectIntent");
+            String objective=p.getString("originalObjective"),source=p.getString("sourceRoot"),pin=p.getString("originalObjectiveSha256");
+            if(!"original-whole-project-intent-review".equals(answers.opt("status"))||!"construct-original-whole-project".equals(meaning.opt("act"))||
+               !"asterion.control.ordinary-whole-project-intent-proposal/1".equals(p.opt("schema"))||!source.equals(meaning.opt("utteranceSource"))||!source.equals(grounding.opt("utteranceSource"))||
+               !NexusLibraryProtocol.hash(objective.getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(pin)||!pin.equals(meaning.opt("originalObjectiveSha256"))||
+               exactObjective!=null&&!objective.equals(exactObjective)&&!objective.equals(exactObjective.strip())||
+               !Boolean.FALSE.equals(p.opt("actualSourceCandidateConstructed"))||!Boolean.TRUE.equals(p.opt("projectWorkerReviewRequired"))||
+               !Boolean.FALSE.equals(p.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(p.opt("publicationAuthorized"))||
+               !Boolean.FALSE.equals(p.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted")))return null;
+            return new JSONObject().put("sourceRoot",source).put("originalObjectiveSha256",pin).put("reviewRequired",true);
+        }catch(Exception invalid){return null;}
+    }
     static Reply interaction(JSONObject envelope){
         if("asterion.control.original-temporal-visual-evidence/1".equals(envelope.opt("schema"))){
             JSONArray hashes=envelope.optJSONArray("sourceFrameHashes"),pairs=envelope.optJSONArray("pairComparisons");
@@ -672,6 +689,9 @@ int shown=0;
                 Boolean.FALSE.equals(answers.opt("publicationAuthorized"))&&Boolean.FALSE.equals(grounding.opt("worldEffectsExecuted"))&&Boolean.valueOf(complete).equals(answers.opt("actualExecutionEstablished"))&&
                 "answered".equals(result.opt("state"))&&(!complete||answers.has("actualResult"))&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"completed");
             message="The exact native project execution receipt could not be verified.";
+        }else if("original-whole-project-intent-review".equals(status)){
+            if(wholeProjectProposal(envelope,null)!=null&&result.opt("answer") instanceof String text&&!text.isBlank())return new Reply(inertAnswer(text),"completed");
+            message="The original software objective requires review.";
         }else if("original-native-source-constructed".equals(status)||"original-native-construction-unresolved".equals(status)){
             JSONObject meaning=result.optJSONObject("meaning"),candidate=answers==null?null:answers.optJSONObject("candidate");
             if(meaning!=null&&"construct-original-native-mechanism".equals(meaning.opt("act"))&&

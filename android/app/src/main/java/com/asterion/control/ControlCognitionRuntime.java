@@ -179,6 +179,7 @@ public final class ControlCognitionRuntime {
                 operation.equals(ControlSourceSystemInvention.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSourceSystemInvention.quantum(cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlIndexedSystemInvention.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlIndexedSystemInvention.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlCompetenceAcquisitionWork.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlCompetenceAcquisitionWork.quantum(app,tasks,cognition,nativeCognition,quantum,this::cognitiveQuantum)):
+                operation.equals(ControlSourceSynthesisWork.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSourceSynthesisWork.quantum(app,tasks,cognition,nativeCognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlProjectCompetence.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlProjectCompetence.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlIndependentSuiteWork.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlIndependentSuiteWork.quantum(app,tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlSelfUpgradeAssessment.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSelfUpgradeAssessment.quantum(app,tasks,quantum,this::cognitiveQuantum)):
@@ -1247,6 +1248,13 @@ public final class ControlCognitionRuntime {
         return submit(new JSONObject().put("objective",scope.getJSONObject("originalGoalDraft").getJSONObject("body").getString("originalObjective")).put("request",req),
             false,false,false,false,false,false,false,false,ReviewedToolAuthority.PROJECT_COMPETENCE_ACQUISITION);
     }
+    JSONObject reviewOriginalSourceSynthesis(String project,String conversation,String objective,JSONArray selectedSources)throws Exception{
+        return ControlSourceSynthesisWork.review(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,this::cognitiveQuantum);
+    }
+    String submitOriginalSourceSynthesis(JSONObject scope)throws Exception{
+        JSONObject req=ControlSourceSynthesisWork.admit(app,tasks,cognition,nativeCognition,scope,this::cognitiveQuantum);
+        return submit(new JSONObject().put("objective",scope.getString("originalObjective")).put("request",req),false,false,false,false,false,false,false,false,ReviewedToolAuthority.ORIGINAL_SOURCE_SYNTHESIS);
+    }
     JSONObject reviewProjectCompetenceFromWork(String taskId,String resultPin,String alias)throws Exception{
         return ControlProjectCompetence.reviewFromWork(tasks,cognition,taskId,resultPin,alias,this::cognitiveQuantum);
     }
@@ -1429,7 +1437,7 @@ public final class ControlCognitionRuntime {
     String submitObservedProjectStudy(JSONObject scope,JSONObject selected)throws Exception{JSONObject o=scope.getJSONObject("projectOrigin"),p=prepareObservedProjectStudy(o.getString("taskId"),o.getString("ownerResultDigest"),scope.getJSONObject("originalDocument"));ControlObservedProjectStudy.checkSelection(p,selected);JSONObject r=ControlObservedProjectStudy.admit(tasks,nativeCognition,cognition,scope,selected);return submit(new JSONObject().put("objective","Compare the exact original project with an independent dataset").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.OBSERVED_PROJECT_STUDY);}
     JSONArray observedBuildChoices(String id,String pin)throws Exception{return ControlObservedProjectBuild.choices(app,tasks,cognition,id,pin);}
     String observeExistingBuild(JSONObject s)throws Exception{JSONObject r=ControlObservedProjectBuild.admit(app,tasks,cognition,s);return submit(new JSONObject().put("objective","Inspect a previously authorized build for this exact product draft").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.PRIOR_PROJECT_BUILD);}
-    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION,REPOSITORY_ALGORITHM_EXTENSION,NATURAL_SOURCE_PROJECT,WHOLE_PROJECT_GOAL,PROJECT_COMPILER_CONTINUATION,INDEXED_SYSTEM_INVENTION,SELF_EVOLUTION_BUNDLE,SELF_EVOLUTION_RUNTIME,SELF_SOURCE_OBJECTIVE,SELF_UPGRADE_ASSESSMENT,INDEPENDENT_INTELLIGENCE_SUITE,PROJECT_COMPETENCE_ACQUISITION,PROJECT_COMPETENCE_RETENTION}
+    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION,REPOSITORY_ALGORITHM_EXTENSION,NATURAL_SOURCE_PROJECT,WHOLE_PROJECT_GOAL,PROJECT_COMPILER_CONTINUATION,INDEXED_SYSTEM_INVENTION,SELF_EVOLUTION_BUNDLE,SELF_EVOLUTION_RUNTIME,SELF_SOURCE_OBJECTIVE,SELF_UPGRADE_ASSESSMENT,INDEPENDENT_INTELLIGENCE_SUITE,PROJECT_COMPETENCE_ACQUISITION,PROJECT_COMPETENCE_RETENTION,ORIGINAL_SOURCE_SYNTHESIS}
     JSONArray privateMeasuredSkills(String project)throws Exception{return ControlPrivateLabSkill.choices(tasks,cognition,project);}
     String runPrivateMeasuredSkill(String project,JSONObject selected,JSONObject inputs)throws Exception{JSONObject s=ControlPrivateLabSkill.prepare(tasks,cognition,project,selected,inputs),request=ControlPrivateLabSkill.admit(tasks,cognition,s);return submit(new JSONObject().put("objective","Use my locally learned skill: "+selected.getString("title")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.MEASURED_SKILL);}
     JSONObject prepareMeasurementLab(String project,JSONObject construction,JSONObject blind,String objective,boolean independent)throws Exception{return ControlMeasurementLabWork.prepare(cognition,project,construction,blind,objective,independent);}
@@ -1470,6 +1478,10 @@ public final class ControlCognitionRuntime {
         }
         boolean archived=reviewedToolAuthority==ReviewedToolAuthority.ARCHIVED_RESEARCH_PAIR;if(ControlArchivedResearchStudy.OP.equals(operation)!=archived||(!archived&&request.has("hostArchivedResearchAuthority"))||(archived&&!ControlArchivedResearchStudy.AUTH.equals(request.opt("hostArchivedResearchAuthority"))))throw new SecurityException("separate archived history selection required");
         if(archived){JSONObject a=ControlArchivedResearchStudy.admit(tasks,request.getJSONObject("reviewedHistory"));if(!a.getString("project").equals(request.opt("project"))||!a.getJSONArray("hostEvidenceTaskDependencies").toString().equals(request.getJSONArray("hostEvidenceTaskDependencies").toString()))throw new SecurityException("original research tasks changed");}
+        boolean sourceSynthesis=reviewedToolAuthority==ReviewedToolAuthority.ORIGINAL_SOURCE_SYNTHESIS;
+        if(ControlSourceSynthesisWork.NATIVE.equals(operation)||ControlSourceSynthesisWork.OP.equals(operation)!=sourceSynthesis||(!sourceSynthesis&&request.has("hostSourceSynthesisAuthority")))
+            throw new SecurityException("exact_original_source_synthesis_review_required");
+        if(sourceSynthesis)ControlSourceSynthesisWork.requireAdmitted(request);
         boolean projectAcquire=reviewedToolAuthority==ReviewedToolAuthority.PROJECT_COMPETENCE_ACQUISITION,
             projectRetain=reviewedToolAuthority==ReviewedToolAuthority.PROJECT_COMPETENCE_RETENTION;
         if(ControlCompetenceAcquisitionWork.OP.equals(operation)!=projectAcquire||(!projectAcquire&&request.has("hostCompetenceAcquisitionAuthority"))||
@@ -1801,6 +1813,7 @@ public final class ControlCognitionRuntime {
         if(ControlContractWork.OP.equals(operation)||request.has("hostContractGetAuthority"))throw new SecurityException("select and approve the concrete public GET");
         if(ControlContractEvidenceWork.OP.equals(operation)||ControlContractEvidenceWork.NATIVE.equals(operation)||request.has("hostContractEvidenceAuthority"))throw new SecurityException("select exact settled service evidence for a local report");
         if(ControlArchivedResearchStudy.OP.equals(operation)||request.has("hostArchivedResearchAuthority"))throw new SecurityException("select both original research tasks");
+        if(ControlSourceSynthesisWork.OP.equals(operation)||ControlSourceSynthesisWork.NATIVE.equals(operation)||request.has("hostSourceSynthesisAuthority"))throw new SecurityException("exact_original_source_synthesis_review_required");
         if(ControlCompetenceAcquisitionWork.OP.equals(operation)||ControlProjectCompetence.OP.equals(operation)||request.has("hostCompetenceAcquisitionAuthority")||
             request.has("hostProjectCompetenceAuthority")||request.has("projectCompetenceCatalog"))
             throw new SecurityException("exact_original_project_competence_work_review_required");
@@ -2900,6 +2913,29 @@ public final class ControlCognitionRuntime {
             .put("objectiveComplete",false).put("blocked",true).put("ok",false).put("provider_completed",false)
             .put("blockKind","conflicting_partner_observations").put("postconditions_independently_verified",false)
             .put("error","The partner returned conflicting reports. Review the original operation before taking another action.");
+    }
+    /** Explicitly reviewed owner statement/correction becomes a reusable
+     * attributed project source, not a copied private conversation context.
+     * The shared native document-acquisition path derives its claims; new
+     * project chats (including canonical Elysium dialogue) can use them
+     * together with prior retained project sources. */
+    JSONObject retainOriginalProjectStatement(String project,String conversation,String messageId,String expectedSha)throws Exception{
+        if(project==null||project.isBlank()||conversation==null||conversation.isBlank()||messageId==null||messageId.isBlank()||!NexusLibraryProtocol.sha(expectedSha))
+            throw new SecurityException("Exact original project statement selection required.");
+        AssistantConversation original=ControlAssistantMemory.loadConversation(app,conversation);
+        if(!project.equals(original.project))throw new SecurityException("Original statement project changed.");
+        AssistantConversation.Message selected=null;
+        for(AssistantConversation.Message m:original.messages)if(messageId.equals(m.id)){if(selected!=null)throw new SecurityException("Ambiguous original statement identity.");selected=m;}
+        if(selected==null||!"user".equals(selected.role)||selected.text==null||selected.text.isBlank()||selected.text.length()>8192||
+            !selected.sourceId.isEmpty()||selected.reviewedSources!=null||selected.visual||!sha256(selected.text).equals(expectedSha))
+            throw new SecurityException("Exact original plain-text owner statement changed.");
+        String uri="asterion-owner-project://statement/"+java.net.URLEncoder.encode(conversation,StandardCharsets.UTF_8.name())+"/"+java.net.URLEncoder.encode(messageId,StandardCharsets.UTF_8.name());
+        JSONObject request=new JSONObject().put("operation","source.acquire").put("project",project).put("retention","project")
+            .put("title","Owner project statement").put("uri",uri).put("revision",expectedSha).put("sha256",expectedSha).put("language","auto")
+            .put("content",selected.text).put("analyze_source",true);
+        return acquireSource(request).put("originalOwnerStatementExplicitlySharedInProject",true)
+            .put("rawOtherConversationContextCopied",false).put("actualNativeMeaningRequiresSourceAcquisition",true)
+            .put("olderConflictingClaimsNotSilentlyDeleted",true).put("externalEffectsAuthorized",false);
     }
     JSONObject retainRepositoryFile(String project,String repository,String revision,String path,String original,String digest)throws Exception{
         if(project==null||project.isBlank()||repository==null||repository.isBlank()||revision==null||revision.isBlank()||path==null||path.isBlank()||original==null||digest==null||!digest.matches("[a-f0-9]{64}"))

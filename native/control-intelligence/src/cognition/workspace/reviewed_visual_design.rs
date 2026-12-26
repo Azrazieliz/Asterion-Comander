@@ -20,6 +20,62 @@ fn edge(a:&str,b:&str,root:&str,directed:bool,label:&str,kind:&str,fact:&str,ori
 fn words(v:&str)->Vec<String>{v.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_owned).collect()}
 fn page_selector(query:&[String])->Option<u64>{query.windows(2).find_map(|p|if p[0]=="page"{p[1].parse().ok()}else{None})}
 
+
+// Bind goal-relevant semantic source observations to editable components by
+// actual source identity or a same-raster localized measurement, never label
+// similarity alone. A source component must remain represented even if it is
+// not foregrounded for the requested explanation.
+fn iou(a:[f64;4],b:[f64;4])->f64{
+ let o=(a[2].min(b[2])-a[0].max(b[0])).max(0.)*(a[3].min(b[3])-a[1].max(b[1])).max(0.);
+ let u=(a[2]-a[0])*(a[3]-a[1])+(b[2]-b[0])*(b[3]-b[1])-o;
+ if u>0.{o/u}else{0.}
+}
+fn bind_geometry(component:&Value,graph:&Value)->Option<Value>{
+ if component["sourceRoot"]!=graph["source"]{return None;}
+ let shared=component["sourceFactIds"].as_array().into_iter().flatten().filter(|id|graph["witnesses"].as_array().is_some_and(|v|v.contains(id))).cloned().collect::<Vec<_>>();
+ if component["id"]==graph["id"]&&!shared.is_empty(){return Some(json!({"kind":"exact-source-node-and-fact-identity","sharedFactIds":shared}));}
+ let w=&component["originalWitness"];
+ let raster=w["actualOriginalRasterSha256"].as_str().or_else(||w["originalRasterSha256"].as_str())?;
+ let a=rect(&component["normalizedSourceBounds"])?;
+ for m in graph["measurements"].as_array().into_iter().flatten(){
+  if m["kind"]!="source-relative-image-region-box"||m["actualOriginalRasterSha256"]!=raster{continue;}
+  let Some(b)=rect(&m["normalizedBounds"])else{continue;};
+  let overlap=iou(a,b);
+  if overlap>=0.78{return Some(json!({"kind":"same-original-raster-localized-source-binding","actualOriginalRasterSha256":raster,"componentSourceBounds":a,"independentSourceBoxWitness":m,"originalRegionOverlap":overlap,"sharedFactIds":shared,"conditionalSemanticCorrespondence":true}));}
+ }
+ None
+}
+fn semantic_design_basis(s:&Interaction,nodes:&[Value],edges:&[Value],grant:&Value,c:&AtomicBool)->Result<Value,String>{
+ let Some(graph)=super::visual_context_graph::goal_evidence(s,&s.text,grant,c)?else{return Ok(Value::Null);};
+ let mut direct=vec![]; let mut candidate_map=BTreeMap::<String,Vec<(String,f64)>>::new();
+ for row in graph["candidateVisualGoalGroundings"].as_array().into_iter().flatten(){check(c)?;let g=&row["sourceNode"];let Some(gid)=g["id"].as_str()else{continue;};
+  let exact=row["exactObjectiveTermMatchScore"].as_u64().unwrap_or(0);
+  let lexical=row["conditionalLexicalRelationMatches"].as_array().map(Vec::len).unwrap_or(0);
+  let dense=row["separateOwnedVisualLanguageAlignment"].as_f64().filter(|v|v.is_finite()&&*v>0.10);
+  if exact==0&&lexical==0&&dense.is_none(){continue;}
+  let mut matches=vec![];
+  for n in nodes{if let Some(proof)=bind_geometry(n,g){let Some(id)=n["id"].as_str()else{continue;};let quality=if proof["kind"]=="exact-source-node-and-fact-identity"{1.0}else{proof["originalRegionOverlap"].as_f64().unwrap_or(0.)};matches.push((id.to_owned(),quality,proof));}}
+  matches.sort_by(|a,b|b.1.total_cmp(&a.1));
+  let Some(best)=matches.first()else{continue;};
+  let unique=matches.get(1).is_none_or(|v|best.1-v.1>=0.08);
+  if !unique{direct.push(json!({"goalSourceNode":gid,"competingSourceComponentIds":matches.iter().take(4).map(|v|&v.0).collect::<Vec<_>>(),"sourceBindingQualified":false,"actualGoalSourceEvidence":row}));continue;}
+  let score=(if exact>0{0.52+(exact.min(4)as f64)*0.07}else if lexical>0{0.39+(lexical.min(3)as f64)*0.06}else{0.22+dense.unwrap_or(0.).clamp(0.,1.)*0.25})*best.1;
+  candidate_map.entry(best.0.clone()).or_default().push((gid.to_owned(),score));
+  direct.push(json!({"sourceComponentId":best.0,"goalSourceNode":gid,"sourceBindingQualified":true,"actualOriginalSourceBinding":best.2,"actualGoalSourceEvidence":{"exactOriginalObjectiveTerms":row["exactObjectiveTermMatches"],"conditionalLexicalTerms":row["conditionalLexicalRelationMatches"],"conditionalOwnedLanguageAlignment":dense,"sourceDerivedLanguage":row["sourceDerivedLanguage"],"actualOriginalSourceWitnessIds":g["witnesses"]},"conditionalDesignRelevance":score,"sourceSemanticTruthEstablished":false}));
+ }
+ let mut hierarchy=Vec::new();
+ for n in nodes{check(c)?;let id=n["id"].as_str().unwrap_or_default();
+  let primary=candidate_map.get(id).into_iter().flatten().map(|v|v.1).fold(0.,f64::max);
+  let mut context=vec![];
+  for e in edges.iter().filter(|e|e["from"]==id||e["to"]==id){let peer=if e["from"]==id{e["to"].as_str()}else{e["from"].as_str()};let Some(peer)=peer else{continue;};
+   let weight=candidate_map.get(peer).into_iter().flatten().map(|v|v.1).fold(0.,f64::max);
+   if weight>0.{context.push(json!({"associatedSourceComponent":peer,"conditionalRelatedGoalRelevance":weight*0.56,"originalRelationWitness":e,"verifiedMeaningDependencyEstablished":false}));}
+  }
+  let related=context.iter().filter_map(|v|v["conditionalRelatedGoalRelevance"].as_f64()).fold(0.,f64::max);
+  hierarchy.push(json!({"sourceComponentId":id,"directGoalRelevance":primary,"conditionalContextRelevance":related,"goalRelevance":primary.max(related),"contextualGoalRelationWitnesses":context,"allSourceContentMustRemainRepresented":true}));
+ }
+ Ok(json!({"schema":"asterion.control.source-bound-visual-design-meaning/1","originalDesignObjective":s.text,"goalSourceBindings":direct,"sourceComponentHierarchy":hierarchy,"unresolvedOriginalObjectiveTerms":graph["unresolvedObjectiveTerms"],"originalEvidenceQuestions":graph["independentOpenEvidenceQuestions"],"conditionalSourceMeaningNotVerifiedIdentity":true,"sourceTruthOrObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false}))
+}
 pub(super) fn source(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<(String,Value)>,String>{
  let q=words(&s.text);let has=|ws:&[&str]|q.iter().any(|w|ws.contains(&w.as_str()));
  let create=q.iter().take(3).any(|w|matches!(w.as_str(),"make"|"design"|"redesign"|"create"|"compose"|"recompose"|"draw"|"format"|"visualize"|"visualise"|"illustrate"));
@@ -136,7 +192,8 @@ pub(super) fn source(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<(
  let ids=nodes.iter().filter_map(|n|n["id"].as_str()).collect::<BTreeSet<_>>();if ids.len()!=nodes.len(){return Err("E_EVIDENCE: duplicate visual component identity".into());}
  scan=scan.saturating_add((nodes.len()as u64+edges.len()as u64)*32);
  if scan>grant["work"].as_u64().unwrap_or(10000){return Err("E_RESOURCE: reviewed visual component projection work".into());}
+ let semantic_basis=semantic_design_basis(s,&nodes,&edges,grant,c)?;
  let title=s.text.split('"').nth(1).filter(|v|!v.trim().is_empty()&&v.len()<=180).unwrap_or("Reviewed visual redesign");
  Ok(Some((s.text.clone(),json!({"kind":"reviewed-visual-design","title":title,"sourceRoots":roots,"sourceGroups":groups,"sourceNodes":nodes,"sourceRelations":edges,"unresolvedSourceElements":unresolved,
-  "sourceScanWork":scan,"newImageRead":false,"pixelReconstructionAuthorized":false,"worldTruthEstablished":false,"originalEvidenceModified":false,"externalEffectsAuthorized":false}))))
+  "sourceScanWork":scan,"sourceBoundDesignMeaning":semantic_basis,"newImageRead":false,"pixelReconstructionAuthorized":false,"worldTruthEstablished":false,"originalEvidenceModified":false,"externalEffectsAuthorized":false}))))
 }

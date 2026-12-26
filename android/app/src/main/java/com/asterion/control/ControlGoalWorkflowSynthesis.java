@@ -368,6 +368,41 @@ final class ControlGoalWorkflowSynthesis {
         }
         return new ResearchOrigins(studies,pins,deps);
     }
+    private static String sourceSynthesisPin(Selected selected)throws Exception{
+        return pin(new JSONObject().put("sourceObservations",selected.observations).put("sourceScopes",selected.scopes).put("originalExplanatoryDocuments",selected.explanatoryDocuments)
+            .put("sourceDependencies",selected.sourceDependencies).put("hostEvidenceTaskDependencies",selected.evidenceDependencies));
+    }
+    static JSONObject sourceSynthesisBasis(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,String project,String conversation,
+            JSONArray selectedSources,ControlNativeCognition.Kernel call,boolean replayContracts)throws Exception{
+        Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,replayContracts);
+        if(evidence.observations.length()+evidence.explanatoryDocuments.length()==0)throw new SecurityException("No selected original source body can be synthesized.");
+        return new JSONObject().put("sourceBasisDigest",sourceSynthesisPin(evidence)).put("sourceDependencies",evidence.sourceDependencies)
+            .put("hostEvidenceTaskDependencies",evidence.evidenceDependencies);
+    }
+    static JSONObject sourceSynthesis(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            JSONObject scope,ControlNativeCognition.Kernel call)throws Exception{
+        String project=scope.getString("project"),conversation=scope.getString("conversation"),objective=scope.getString("originalObjective");
+        JSONArray refs=scope.getJSONArray("reviewedSourceRefs");
+        Selected actual=select(app,ts,store,project,conversation,refs,call,true);
+        String basis=sourceSynthesisPin(actual);
+        if(!basis.equals(scope.getString("sourceBasisDigest")))throw new SecurityException("Original source synthesis review changed.");
+        // This independently constructed research method originates only
+        // from the separately selected original sources. Ordinary dialogue
+        // can subsequently transfer it with explicit retained-method pins.
+        JSONObject q=new JSONObject().put("operation",ControlSourceSynthesisWork.NATIVE).put("objective",objective)
+            .put("objectiveSource","reviewed-source-synthesis:"+scope.getString("reviewDigest")).put("sourceObservations",actual.observations)
+            .put("sourceScopes",actual.scopes).put("originalExplanatoryDocuments",actual.explanatoryDocuments)
+            .put("externalEffectsAuthorized",false)
+            .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("work",100_000L).put("steps",100_000L));
+        JSONObject catalog=ControlIntegrationServices.contextCatalog(app,"research "+objective,call);if(catalog!=null)q.put("catalog",catalog);
+        JSONObject result=call.call(q);
+        Selected current=select(app,ts,store,project,conversation,refs,call,false);
+        if(!sourceSynthesisPin(current).equals(basis)||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+            !Boolean.FALSE.equals(result.opt("sourceTruthIndependentlyEstablished")))throw new SecurityException("Original source synthesis evidence changed.");
+        return result.put("sourceBasisDigest",basis).put("sourceDependencies",actual.sourceDependencies).put("hostEvidenceTaskDependencies",actual.evidenceDependencies)
+            .put("hostSourceSynthesisMethodInputsRevalidated",true).put("hostSelectedOriginalSourcesRevalidated",true);
+    }
+
     /** Exact source-bound explanatory research preview, hypothesis comparison
      * and fresh evidence revision. This route never performs an intervention,
      * public fetch, or activation of a learned hypothesis as an action. */
@@ -466,8 +501,66 @@ final class ControlGoalWorkflowSynthesis {
                 row.put("sourceDisjointSkillAssessmentReported",true).put("portableSkillDigest",r.getJSONObject("capsule").optString("digest"))
                     .put("independentAssessmentReceiptDigest",pin(r.getJSONObject("independentAssessment")));
             }
+            if("competence-independent-evaluation-failed".equals(r.optString("state"))&&r.optJSONObject("failureLearningReceipt")!=null){
+                JSONObject f=r.getJSONObject("failureLearningReceipt"),b=f.optJSONObject("body"),m=r.optJSONObject("selectedMapping");
+                if(b!=null&&"asterion.control.original-competence-failure/1".equals(b.optString("schema"))&&f.optString("digest").matches("[0-9a-f]{64}")){
+                    row.put("actualFailedCompetenceLearningBasis",new JSONObject().put("failureLearningReceiptDigest",f.getString("digest"))
+                        .put("originalGoalDigest",b.optString("goalDigest")).put("originalObjective",b.optString("originalObjective"))
+                        .put("failedCandidateDigest",b.optString("failedCandidateDigest")).put("originalFieldRole",m==null?"":m.optString("fieldRole"))
+                        .put("previousFitSourceSha256",b.optJSONObject("previousFitTable")==null?"":b.getJSONObject("previousFitTable").optString("sourceSha256"))
+                        .put("previousEvaluationSourceSha256",b.optJSONObject("previousEvaluationTable")==null?"":b.getJSONObject("previousEvaluationTable").optString("sourceSha256"))
+                        .put("freshIndependentAssessmentRequired",true));
+                }
+            }
             JSONObject body=r.optJSONObject("body"),research=body==null?null:body.optJSONObject("reusableResearchSkill");
             if(research!=null)row.put("researchSkillDigest",research.optString("digest"));
+            if(body!=null&&"asterion.control.original-source-research-synthesis/1".equals(body.optString("schema"))&&
+                "source-synthesis-original-evidence-reviewed".equals(r.optString("state"))&&Boolean.TRUE.equals(r.opt("hostSelectedOriginalSourcesRevalidated"))){
+                JSONObject method=body.optJSONObject("portableMethodCandidate");
+                if(method!=null)row.put("sourceSynthesisMethodDigest",method.optString("digest"));
+                JSONArray gaps=body.optJSONArray("nextResearchObjectives"),selected=new JSONArray();
+                if(gaps!=null)for(int j=0;j<Math.min(12,gaps.length());j++){JSONObject gap=gaps.getJSONObject(j);
+                    selected.put(new JSONObject().put("facetId",gap.optString("facetId")).put("originalFacet",gap.optString("originalFacet"))
+                        .put("nextOriginalResearchObjective",gap.optString("nextOriginalResearchObjective")).put("reason",gap.optString("reason")));}
+                row.put("sourceSynthesisBasisDigest",r.optString("sourceBasisDigest")).put("actualOriginalResearchGaps",selected);
+            }
+            // Only exact stored outcomes from recognized original differential
+            // evaluation routes enter strategy revision. Diagnostic strings
+            // are observations, never executed or treated as requirements.
+            JSONArray actualFailures=new JSONArray();
+            if("asterion.control.self-upgrade-worker-assessment/1".equals(r.optString("schema"))&&r.optString("actualWorkerReceiptSha256").matches("[0-9a-f]{64}")){
+                JSONArray diagnostics=r.optJSONArray("actualOutstandingWorkerDiagnostics");
+                if(diagnostics!=null)for(int j=0;j<Math.min(12,diagnostics.length());j++){JSONObject d=diagnostics.getJSONObject(j);
+                    if(!(d.opt("actualCandidateExitCode") instanceof Number)||d.optInt("actualCandidateExitCode")==0)continue;
+                    actualFailures.put(new JSONObject().put("kind","actual-worker-verification-failure").put("originalBehaviorRole",d.optString("verificationProfile","original verification profile"))
+                        .put("actualCandidateExitCode",d.getInt("actualCandidateExitCode")).put("actualBaselineExitCode",d.optInt("actualBaselineExitCode"))
+                        .put("actualDiagnosticSha256",sha(d.optString("originalCandidateDiagnosticText"))).put("actualWorkerReceiptSha256",r.getString("actualWorkerReceiptSha256"))
+                        .put("originalSourceUpgradeTransport",d.optString("sourceUpgradeTransport")));}
+                JSONArray cases=r.optJSONArray("actualOutstandingIndependentBehaviorObjectives");
+                if(cases!=null)for(int j=0;j<Math.min(12,cases.length());j++){JSONObject x=cases.getJSONObject(j);
+                    JSONArray outcomes=x.optJSONArray("actualCandidateUnmetOriginalOutcomes"),paths=new JSONArray();
+                    if(outcomes!=null)for(int k=0;k<Math.min(8,outcomes.length());k++){String path=outcomes.getJSONObject(k).optString("originalObservablePointer");if(path.startsWith("/")&&path.length()<=512)paths.put(path);}
+                    actualFailures.put(new JSONObject().put("kind","actual-independent-behavior-failure").put("originalBehaviorRole",x.optString("domain")+" / "+x.optString("originalCaseId"))
+                        .put("originalCaseId",x.optString("originalCaseId")).put("originalOutcomePointers",paths).put("actualCaseEvidenceDigest",pin(x))
+                        .put("actualWorkerReceiptSha256",r.getString("actualWorkerReceiptSha256")));}
+                JSONArray continuity=r.optJSONArray("actualOutstandingCrossVersionConversationContinuity");
+                if(continuity!=null)for(int j=0;j<Math.min(8,continuity.length());j++){JSONObject x=continuity.getJSONObject(j);
+                    actualFailures.put(new JSONObject().put("kind","actual-cross-version-context-continuity-failure").put("originalBehaviorRole","conversation continuity / "+x.optString("caseId"))
+                        .put("originalCaseId",x.optString("caseId")).put("actualCaseEvidenceDigest",pin(x)).put("actualWorkerReceiptSha256",r.getString("actualWorkerReceiptSha256")));}
+            }
+            if("whole-workflow-revision-not-qualified".equals(r.optString("state"))&&r.optJSONObject("originalOutcomeAssessment")!=null){
+                JSONArray trials=r.optJSONArray("actualFullGraphDifferentialReceipts");
+                if(trials!=null)for(int j=0;j<Math.min(12,trials.length());j++){JSONObject trial=trials.getJSONObject(j);
+                    JSONArray comparisons=trial.optJSONArray("originalOutcomeComparisons");if(comparisons==null)continue;
+                    for(int k=0;k<Math.min(8,comparisons.length());k++){JSONObject x=comparisons.getJSONObject(k);
+                        if(!Boolean.FALSE.equals(x.opt("candidateMatched")))continue;
+                        actualFailures.put(new JSONObject().put("kind","actual-whole-workflow-original-outcome-failure")
+                            .put("originalBehaviorRole",x.optString("originalOutcomeRole",x.optString("outputPath","original workflow output")))
+                            .put("originalInputSha256",trial.optString("originalInputSha256")).put("actualOriginalComparisonDigest",pin(x))
+                            .put("actualDifferentialReceiptDigest",pin(trial)).put("actualPreviouslyCorrectBehaviorRegressed",x.optBoolean("baselineMatched")));}
+                }
+            }
+            if(actualFailures.length()>0)row.put("actualOriginalFailureBasis",actualFailures);
             out.put(row);
         }
         return out;
@@ -506,7 +599,7 @@ final class ControlGoalWorkflowSynthesis {
             // operation with JSON carried in a continuation.
             String[] allowed={"publicInputs","publicInputsDeclared","originalObjectiveConstraintsReviewed",
                 "connectorPublicInputs","connectorPublicInputsDeclared","fitSourceIds","evaluationSourceIds","operatorSourceIds","scopeDigest","selectedMappingDigest",
-                "checkpoint","constructionCheckpoint","reviewedEvidenceGraphJoins","evidenceGraphScopeDigest","priorEvidenceGraph","knowledgeRevision","priorKnowledgeRevision","transferAbstraction","selectedAbstractionDigest","selectedTransferDigest","abstractionTransferScopeDigest","differentialCheckpoint","priorFailureTaskId","priorFailureResultPin","previousFailureDiagnosticReviewed","selectedStudy","researchSkill","selectedHypothesisSkills","priorAgenda","skillAssessmentCheckpoint"};
+                "selectedStrategyDigest","reviewedFirstStrategyStage","checkpoint","constructionCheckpoint","reviewedEvidenceGraphJoins","evidenceGraphScopeDigest","priorEvidenceGraph","knowledgeRevision","priorKnowledgeRevision","transferAbstraction","selectedAbstractionDigest","selectedTransferDigest","abstractionTransferScopeDigest","differentialCheckpoint","priorFailureTaskId","priorFailureResultPin","previousFailureDiagnosticReviewed","selectedStudy","researchSkill","selectedHypothesisSkills","priorAgenda","skillAssessmentCheckpoint"};
             java.util.Set<String> accepted=java.util.Set.of(allowed);
             for(var keys=continuationInputs.keys();keys.hasNext();){String key=keys.next();if(!accepted.contains(key))throw new SecurityException("Unexpected discovery continuation field.");q.put(key,continuationInputs.get(key));}
         }

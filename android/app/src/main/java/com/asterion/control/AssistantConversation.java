@@ -23,6 +23,7 @@ final class AssistantConversation {
         String visualEvidence="";
         JSONObject nativePublication; // exact source-bound native publication export
         JSONObject nativeVisual; // bounded, data-only visual from an actual delivered native answer
+        JSONObject nativeWholeProjectProposal; // current process exact native source proposal, never restored from text
         // A reviewed-source research proposal is actionable only with its
         // live native source lease. Never restore this from message text.
         String reviewedResearchQuery="",reviewedResearchQuestionSha256="";

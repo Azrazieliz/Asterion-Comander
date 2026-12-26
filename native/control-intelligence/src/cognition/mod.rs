@@ -81,6 +81,7 @@ mod independent_intelligence_suite;
 mod independent_case_acquisition;
 mod upgrade_failure_revision;
 mod next_discovery_supervisor;
+mod discovery_strategy;
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;
     if op=="cognition.inspect"{

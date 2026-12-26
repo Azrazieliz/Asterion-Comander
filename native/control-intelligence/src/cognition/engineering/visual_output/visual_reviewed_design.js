@@ -38,6 +38,8 @@ const CVReviewedDesign=(()=>{
  }
  function conceptGraph(input,changes={}){
   const source=input.source,{nodes,groups}=verify(source),p=policy(input.brief,changes),components=[],mapping=new Map(),terms=new Set(words(p.focus.join(' '))),degrees=new Map();
+  const native=source.sourceBoundDesignMeaning?.schema==='asterion.control.source-bound-visual-design-meaning/1'&&source.sourceBoundDesignMeaning.sourceTruthOrObjectiveFulfillmentEstablished===false?source.sourceBoundDesignMeaning:null;
+  const sourceHierarchy=new Map((native?.sourceComponentHierarchy||[]).filter(v=>nodes.has(v.sourceComponentId)&&v.allSourceContentMustRemainRepresented===true).map(v=>[v.sourceComponentId,v]));
   for(const e of source.sourceRelations){degrees.set(e.from,(degrees.get(e.from)||0)+1);degrees.set(e.to,(degrees.get(e.to)||0)+1);}
   for(const [gid,g]of groups){
    const rows=[...nodes.values()].filter(n=>n.sourceGroup===gid).sort((a,b)=>a.normalizedSourceBounds[1]-b.normalizedSourceBounds[1]||a.normalizedSourceBounds[0]-b.normalizedSourceBounds[0]),
@@ -57,14 +59,16 @@ const CVReviewedDesign=(()=>{
     const labels=v.nodes.flatMap(x=>x.originalLabels.map(l=>({...l,sourceNodeId:x.id}))),id='component-'+components.length;
     const matches=words(labels.map(l=>l.text).join(' ')).filter(x=>terms.has(x)).length,
       degree=v.nodes.reduce((n,x)=>n+(degrees.get(x.id)||0),0),sourceArea=area(v.box),largest=Math.max(...v.nodes.map(n=>n.normalizedSourceBounds[3]-n.normalizedSourceBounds[1])),
-      priority=changes.priority?.[id]??clamp(.30+.25*Math.min(1,largest/unitHeight/2)+.18*Math.min(1,degree/3)+.10*Math.sqrt(sourceArea)+.24*matches+(v.kind==='source-heading'?.18:0),.1,1);
-    const c={...v,id,labels,sourceNodeIds:v.nodes.map(n=>n.id),sourceFactIds:[...new Set(v.nodes.flatMap(n=>n.sourceFactIds))],priority,focusMatches:matches,sourceGroup:g,originalCenter:center(v.box)};
+      sourceSemanticMeaning=v.nodes.map(n=>sourceHierarchy.get(n.id)).filter(Boolean),
+      directGoalRelevance=Math.max(0,...sourceSemanticMeaning.map(n=>Number(n.directGoalRelevance)||0)),contextGoalRelevance=Math.max(0,...sourceSemanticMeaning.map(n=>Number(n.conditionalContextRelevance)||0)),
+      priority=changes.priority?.[id]??clamp(.22+.20*Math.min(1,largest/unitHeight/2)+.13*Math.min(1,degree/3)+.09*Math.sqrt(sourceArea)+.22*matches+.37*directGoalRelevance+.16*contextGoalRelevance+(v.kind==='source-heading'?.18:0),.1,1);
+    const c={...v,id,labels,sourceNodeIds:v.nodes.map(n=>n.id),sourceFactIds:[...new Set(v.nodes.flatMap(n=>n.sourceFactIds))],priority,focusMatches:matches,directGoalRelevance,contextGoalRelevance,sourceSemanticMeaning,sourceGroup:g,originalCenter:center(v.box)};
     for(const n of v.nodes)mapping.set(n.id,id);components.push(c);
    }
   }
   const relations=source.sourceRelations.map((e,i)=>({...e,id:'relation-'+(i+1),fromComponent:mapping.get(e.from),toComponent:mapping.get(e.to)}));
   if(relations.some(e=>!e.fromComponent||!e.toComponent||e.fromComponent===e.toComponent))throw Error('A source relationship would be lost in component consolidation.');
-  return{source,p,components,relations,mapping,groups:[...groups.values()],changes};
+  return{source,p,components,relations,semanticDesignMeaning:native,mapping,groups:[...groups.values()],changes};
  }
  function wrap(text,max,size,weight=400){
   ctx.font=weight+' '+size+'px sans-serif';const m=v=>ctx.measureText(v).width,lines=[];let t='';
@@ -127,6 +131,68 @@ const CVReviewedDesign=(()=>{
   const baseHeight=y+gap,ratio=width/baseHeight,goal=model.p.orientation==='landscape'?1.5:model.p.orientation==='portrait'?.75:1;
   return{profile,kind,slots,cols,rowBands,initialCost:initial,layoutCost:best,baseHeight,titleLines,headerSize,
    measuredObjective:best+.8*Math.abs(Math.log(ratio/goal))};
+ }
+
+ // Generalized semantic reading flow. Source-evidenced goal components seed
+ // the narrative; original conditional relations keep directly connected
+ // context near them. Width allocation is derived from actual text wrapping
+ // and priority, not a domain-specific card template.
+ function semanticFlow(model,width,profile){
+  if(model.p.preserveArrangement||!model.components.some(c=>c.directGoalRelevance>.32))return null;
+  const gap=profile.gap,margin=profile.margin,cols=profile.cols,cw=(width-2*margin-(cols-1)*gap)/cols;
+  if(cw<profile.body*8+2*profile.pad)return null;
+  const links=new Map();for(const e of model.relations){(links.get(e.fromComponent)||links.set(e.fromComponent,new Set()).get(e.fromComponent)).add(e.toComponent);(links.get(e.toComponent)||links.set(e.toComponent,new Set()).get(e.toComponent)).add(e.fromComponent);}
+  const remaining=new Map(model.components.map(c=>[c.id,c])),order=[],readAffinity=(a,b)=>a&&b?(links.get(a.id)?.has(b.id)?0.38:0)+(a.group===b.group?0.10:0):0;
+  while(remaining.size){const last=order.at(-1),ranked=[...remaining.values()].map(c=>({c,score:c.priority+readAffinity(last,c)+c.directGoalRelevance*.3})).sort((a,b)=>b.score-a.score||a.c.originalCenter[1]-b.c.originalCenter[1]||a.c.id.localeCompare(b.c.id));const c=ranked[0].c;order.push(c);remaining.delete(c.id);}
+  // Enumerate all row-span partitions bounded by 4 columns. Dynamic
+  // programming minimizes wrap/height, wasted width, and hierarchy loss.
+  const dp=Array(order.length+1).fill(null);dp[order.length]={cost:0,rows:[]};
+  const W=n=>n*cw+(n-1)*gap;
+  for(let i=order.length-1;i>=0;i--){
+   const explore=(taken,used,rows)=>{
+    if(rows.length&&dp[i+taken]){
+     const height=Math.max(...rows.map(r=>r.card.height)),wasted=cols-used,group=rows.map(r=>r.card);
+     const unequal=rows.reduce((z,r)=>z+(height-r.card.height)*r.span/cols,0);
+     const semCost=rows.reduce((z,r)=>z+(r.card.directGoalRelevance>.32?Math.max(0,Math.ceil(r.card.directGoalRelevance*cols)-r.span)*profile.body*1.1:0),0);
+     const relatedCost=(group.length>1?group.slice(1).reduce((z,c,j)=>z-readAffinity(group[j],c)*profile.body,0):0);
+     const cost=height+gap+wasted*profile.body*.72+unequal*.36+semCost+relatedCost+dp[i+taken].cost;
+     if(!dp[i]||cost<dp[i].cost)dp[i]={cost,rows:[rows,...dp[i+taken].rows]};
+    }
+    if(i+taken>=order.length||used>=cols)return;
+    for(let span=1;span<=cols-used;span++){
+     const c=order[i+taken];if(span===cols&&taken>0)continue;
+     // A wide focal block may be useful for complex copy; other nodes only
+     // receive extra span when their measured wrapping cost warrants it.
+     const r=card(c,W(span),profile);explore(taken+1,used+span,[...rows,{card:r,span}]);
+    }
+   };explore(0,0,[]);
+  }
+  if(!dp[0])return null;
+  const headerSize=clamp(width*.055,25,48),titleLines=wrap(model.source.title||'Reviewed visual design',width-2*margin,headerSize,700);
+  let y=margin+titleLines.length*headerSize*1.27+profile.body*2.7;
+  const slots=[],rowBands=[];
+  for(const row of dp[0].rows){const height=Math.max(...row.map(r=>r.card.height));let x=margin;rowBands.push(y);
+   for(const r of row){slots.push({...r.card,x,y,slotHeight:height,derivedSpan:r.span});x+=r.card.width+gap;}y+=height+gap;}
+  const baseHeight=y+gap,ratio=width/baseHeight,goal=model.p.orientation==='landscape'?1.5:model.p.orientation==='portrait'?.75:1;
+  const location=new Map(slots.map(c=>[c.id,c])),dist=(a,b)=>Math.hypot((a.x+a.width/2-b.x-b.width/2)/width,(a.y+a.slotHeight/2-b.y-b.slotHeight/2)/baseHeight);
+  let relationCost=0;for(const e of model.relations){const a=location.get(e.fromComponent),b=location.get(e.toComponent);if(a&&b)relationCost+=dist(a,b)*.23;}
+  const semanticPlacementCost=slots.reduce((z,c)=>z+c.directGoalRelevance*c.y/baseHeight*.8,0);
+  return{profile,kind:'semantic-hierarchy-flow',slots,cols,rowBands,initialCost:dp[0].cost/width,layoutCost:relationCost+semanticPlacementCost,baseHeight,titleLines,headerSize,measuredObjective:relationCost+semanticPlacementCost+.8*Math.abs(Math.log(ratio/goal)),nativeMeaningUsed:true};
+ }
+ function actualHierarchy(svg,plan,model){
+  const view=svg.viewBox.baseVal,rows=[];
+  for(const c of model.components){const g=[...svg.querySelectorAll('[data-component-id]')].find(v=>v.dataset.componentId===c.id);if(!g)continue;
+   const box=g.querySelector('[data-component-boundary]')?.getBBox();if(!box)continue;
+   const text=[...g.querySelectorAll('text[data-source-node]')].filter(v=>v.dataset.sourceNode),norm=v=>v.replace(/\s+/gu,''),originalCopy=c.sourceNodeIds.map(id=>{const expected=c.labels.filter(v=>v.sourceNodeId===id).map(v=>(v.epistemic==='conditional-class-hypothesis'?'Possible: ':'')+v.text).join(' '),actual=text.filter(v=>v.dataset.sourceNode===id).map(v=>v.textContent).join(' ');return {sourceNodeId:id,originalExpectedText:expected,actualSerializedVisibleLabelText:actual,actualCopyPreserved:norm(expected)===norm(actual),unlabeledRegion:!expected};}),font=Math.max(0,...text.map(t=>Number(t.getAttribute('font-size'))||0));
+   rows.push({sourceComponentId:c.id,sourceNodeIds:c.sourceNodeIds,directConditionalGoalRelevance:c.directGoalRelevance,contextConditionalGoalRelevance:c.contextGoalRelevance,actualRenderedComponentBounds:[box.x,box.y,box.width,box.height],actualRenderedAreaFraction:box.width*box.height/(view.width*view.height),actualLargestSourceTextFontSize:font,actualOriginalLabelCount:text.length,actualSourceCopyEvidence:originalCopy,actualRenderedReadingOrder:plan.slots.findIndex(v=>v.id===c.id)});
+  }
+  const main=rows.filter(v=>v.directConditionalGoalRelevance>.32),support=rows.filter(v=>v.directConditionalGoalRelevance<.15);
+  // A larger card is not intrinsically better. This measures whether the
+  // chosen design actually gives goal-bound concepts readable early emphasis.
+  const paired=[];for(const a of main)for(const b of support)paired.push({primary:a.sourceComponentId,support:b.sourceComponentId,primaryReadEarlier:a.actualRenderedReadingOrder<b.actualRenderedReadingOrder,primaryHasLargerTypography:a.actualLargestSourceTextFontSize>b.actualLargestSourceTextFontSize,actualRelativeArea:a.actualRenderedAreaFraction/Math.max(1e-8,b.actualRenderedAreaFraction)});
+  const actualRelationCoverage=model.relations.map(e=>{const g=[...svg.querySelectorAll('[data-source-relation]')].find(v=>v.dataset.sourceRelation===e.id);return {originalRelationId:e.id,actualOriginalSourceWitness:e.originalWitness,actualRenderedConditionalPathPresent:!!g?.querySelector('path[data-conditional-relation="true"]'),originalDependencyTruthEstablished:false};});
+  const allActualCopyPreserved=rows.every(r=>r.actualSourceCopyEvidence.every(v=>v.actualCopyPreserved)),allActualRelationsRepresented=actualRelationCoverage.every(r=>r.actualRenderedConditionalPathPresent);
+  return{actualRenderedComponents:rows,actualRenderedRelationCoverage:actualRelationCoverage,allActualCopyPreserved,allActualRelationsRepresented,actualGoalHierarchyPairs:paired,goalHierarchyMeaningConditional:true,primaryComponentCount:main.length,primaryEarlierPairFraction:paired.length?paired.filter(x=>x.primaryReadEarlier).length/paired.length:null,originalSourceNodesRetained:rows.flatMap(r=>r.sourceNodeIds).length===model.source.sourceNodes.length,humanUnderstandingOrProfessionalQualityEstablished:false};
  }
  const segHit=(a,b,r)=>{
   if(Math.abs(a.x-b.x)<.001)return a.x>r.x+1&&a.x<r.x+r.width-1&&Math.max(a.y,b.y)>r.y+1&&Math.min(a.y,b.y)<r.y+r.slotHeight-1;
@@ -215,21 +281,23 @@ const CVReviewedDesign=(()=>{
    profiles=[];
   for(const cols of w<480?[1,2]:[1,2,3,4])for(const kind of ['source-rows','source-columns','focus']){
    const p={cols,body:Math.round(base),margin:Math.max(18,Math.round(w*.05)),pad:model.p.density==='compact'?10:15,gap:model.p.density==='compact'?26:40};
-   const plan=arrange(model,w,p,kind);if(plan)profiles.push(plan);
+   const plan=arrange(model,w,p,kind);if(plan)profiles.push(plan);if(kind==='focus'){const semantic=semanticFlow(model,w,p);if(semantic)profiles.push(semantic);}
   }
   profiles.sort((a,b)=>{if(model.p.preserveArrangement){const pa=arrangements(model,a).established,pb=arrangements(model,b).established;if(pa!==pb)return pb-pa;}return a.measuredObjective-b.measuredObjective;});
   if(!profiles.length)throw Error('No readable source component layout fits the local surface.');
   let best=null,proof=[];for(const plan of profiles.slice(0,5)){
-   const r=draw(model,plan,w);stage.replaceChildren(r.svg);const q=inspect(r,plan,w,model);
+   const r=draw(model,plan,w);stage.replaceChildren(r.svg);const q=inspect(r,plan,w,model);q.actualSemanticHierarchy=actualHierarchy(r.svg,plan,model);q.pass=q.pass&&q.actualSemanticHierarchy.originalSourceNodesRetained&&q.actualSemanticHierarchy.allActualCopyPreserved&&q.actualSemanticHierarchy.allActualRelationsRepresented;
    proof.push({columns:plan.cols,proposal:plan.kind,quality:q});
-   if(!best||q.pass&&!best.quality.pass)best={r,plan,quality:q};
-   if(q.pass)break;
+   const hierarchyGain=q.actualSemanticHierarchy.primaryEarlierPairFraction;
+   const strongerHierarchy=typeof hierarchyGain==='number'&&hierarchyGain>(best?.quality.actualSemanticHierarchy?.primaryEarlierPairFraction??-1)+.05;
+   if(!best||q.pass&&!best.quality.pass||q.pass&&best.quality.pass&&!model.p.preserveArrangement&&strongerHierarchy)best={r,plan,quality:q};
+   if(q.pass&&!model.components.some(c=>c.directGoalRelevance>.32))break;
   }
   stage.replaceChildren(best.r.svg);
   const represented=new Set(model.components.flatMap(c=>c.sourceNodeIds)),sourceComplete=represented.size===input.source.sourceNodes.length;
   const report={kind:'reviewed-source-component-design',originalObjective:input.brief,sourceRoots:input.source.sourceRoots,sourceGroups:model.groups,
-   intendedDesignPolicy:model.p,derivedConceptComponents:model.components.map(({nodes,...c})=>c),sourceNodeLineage:Object.fromEntries(model.mapping),originalRelations:model.relations,
-   chosenLayout:{variant:best.plan.kind,columns:best.plan.cols,initialGraphLayoutCost:best.plan.initialCost,optimizedGraphLayoutCost:best.plan.layoutCost,placements:best.plan.slots.map(c=>({id:c.id,x:c.x,y:c.y,w:c.width,h:c.slotHeight,priority:c.priority}))},
+   intendedDesignPolicy:model.p,sourceBoundSemanticDesignMeaning:model.semanticDesignMeaning,independentActualGoalHierarchyEvidence:best.quality.actualSemanticHierarchy,derivedConceptComponents:model.components.map(({nodes,...c})=>c),sourceNodeLineage:Object.fromEntries(model.mapping),originalRelations:model.relations,
+   chosenLayout:{variant:best.plan.kind,columns:best.plan.cols,initialGraphLayoutCost:best.plan.initialCost,optimizedGraphLayoutCost:best.plan.layoutCost,placements:best.plan.slots.map(c=>({id:c.id,x:c.x,y:c.y,w:c.width,h:c.slotHeight,priority:c.priority,derivedSpan:c.derivedSpan||1}))},
    layoutCandidates:profiles.map(p=>({variant:p.kind,cols:p.cols,initialCost:p.initialCost,optimizedCost:p.layoutCost,measuredObjective:p.measuredObjective})),actualGeometryCandidatesInspected:proof,
    renderedConnectorRoutes:best.r.routes.map(({id,pts,hits,crossings,conditionalDirection})=>({id,pts,hits,crossings,conditionalDirection})),
    actualGeometry:best.quality,originalSourceNodesRepresented:represented.size,sourceComplete,unresolvedSourceElements:input.source.unresolvedSourceElements,

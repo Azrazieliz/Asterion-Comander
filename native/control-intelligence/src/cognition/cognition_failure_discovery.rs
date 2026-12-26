@@ -240,7 +240,7 @@ pub(super) fn replay(q:&Value,c:&AtomicBool)->R<Value>{
         "actualReplyId":body["actualReplyId"],"originalReplySha256":body["actualDeliveredTextSha256"]}));
     let mut state=if q["replayCheckpoint"].is_null(){
         json!({"schema":"asterion.control.isolated-cognition-failure-replay/1","originalFailureDigest":failure["digest"],
-            "turnDigest":sha(&json!(turns).to_string()),"replayLanguageMode":"auto","at":0,"child":null,"context":null,"receipts":[]})
+            "turnDigest":sha(&json!(turns).to_string()),"replayLanguageMode":"auto","registeredOrdinaryUtteranceIdentities":true,"at":0,"child":null,"context":null,"receipts":[]})
     }else{
         let cp=&q["replayCheckpoint"];if cp["digest"]!=sha(&cp["body"].to_string()){return Err("E_INTEGRITY: original cognition replay cursor changed".into());}
         cp["body"].clone()
@@ -257,11 +257,12 @@ pub(super) fn replay(q:&Value,c:&AtomicBool)->R<Value>{
             "actualNativeTurnReceipts":receipts,"selectedPrefixRepliesReproduced":prefix_match,
             "originalFailedReplyBytesReproduced":last["actualReplyBytesReproduced"],
             "originalNativeFailurePhase":last["actualNativePhase"],"actualNativeMeaning":last["actualNativeMeaning"],
-            "historicalContextIdentityEstablished":false,"historicalSpeechLocaleReconstructed":false,"actualReplayLanguageAdmission":state["replayLanguageMode"].as_str().unwrap_or("original-legacy-default"),"actualOriginalFailureCauseEstablished":false,
+            "historicalContextIdentityEstablished":false,"historicalSpeechLocaleReconstructed":false,"actualReplayLanguageAdmission":state["replayLanguageMode"].as_str().unwrap_or("original-legacy-default"),"actualRegisteredOrdinaryUtteranceIdentitiesUsed":state["registeredOrdinaryUtteranceIdentities"]==true,"actualOriginalFailureCauseEstablished":false,
             "requiresIndependentExpectedOutcome":true,"newRetentionAuthorityGranted":false,"externalEffectsAuthorized":false}));
     }
     let turn=&turns[at];let text=st(turn,"text")?;
-    let source=format!("isolated-failure-replay:{}:{at}",st(failure,"digest")?);
+    let basis=format!("isolated-failure-replay:{}:{at}",st(failure,"digest")?);
+    let source=if state["registeredOrdinaryUtteranceIdentities"]==true{format!("utterance:{}",sha(&basis))}else{basis};
     let mut request=json!({"operation":"cognition.interact","sourceId":source,"objectiveId":format!("{source}:objective"),
         "requestId":format!("replay-{at}"),"grant":q["grant"]});
     if state["replayLanguageMode"]=="auto"{request["language"]=json!("auto");}

@@ -73,7 +73,13 @@ final class ControlProjectCompetence {
             kind="source-work-method";
         }else{
             JSONObject body=result.optJSONObject("body");
-            if(body!=null&&"asterion.control.explanatory-research-agenda/1".equals(body.optString("schema"))){
+            if(body!=null&&"asterion.control.original-source-research-synthesis/1".equals(body.optString("schema"))&&
+                "source-synthesis-original-evidence-reviewed".equals(state)&&Boolean.TRUE.equals(full.opt("hostSourceSynthesisMethodInputsRevalidated"))){
+                artifact=body.optJSONObject("portableMethodCandidate");kind="conditional-source-synthesis-method";
+                if(artifact!=null&&artifact.getJSONObject("body").getJSONArray("actualObservedRoleSchemas").length()>0)
+                    assessment=new JSONObject().put("originalSynthesisDigest",result.getString("digest"))
+                        .put("actualOriginalSourceWitnessesEstablished",true).put("methodNotOutcomeQualification",true).put("sourceTruthIndependentlyEstablished",false);
+            }else if(body!=null&&"asterion.control.explanatory-research-agenda/1".equals(body.optString("schema"))){
                 artifact=body.optJSONObject("reusableResearchSkill");kind="conditional-research-method";
                 if(artifact!=null)assessment=new JSONObject().put("originalAgendaDigest",result.optString("digest"))
                     .put("sourceTruthIndependentlyEstablished",false).put("methodNotOutcomeQualification",true);
@@ -127,7 +133,8 @@ final class ControlProjectCompetence {
         String state=r.optString("state");JSONObject body=r.optJSONObject("body");
         return java.util.Set.of("acquired-source-derived-workflow-competence","composite-skill-independent-assessment-passed","whole-workflow-differential-improvement-qualified").contains(state)
             ||full.optJSONObject("sourceWorkSkill")!=null&&full.optBoolean("originalObservationsReplayed")
-            ||body!=null&&("asterion.control.explanatory-research-agenda/1".equals(body.opt("schema"))&&body.optJSONObject("reusableResearchSkill")!=null
+            ||body!=null&&("asterion.control.original-source-research-synthesis/1".equals(body.opt("schema"))&&body.optJSONObject("portableMethodCandidate")!=null&&full.optBoolean("hostSourceSynthesisMethodInputsRevalidated")
+            ||"asterion.control.explanatory-research-agenda/1".equals(body.opt("schema"))&&body.optJSONObject("reusableResearchSkill")!=null
             ||"asterion.control.knowledge-competence-revision/1".equals(body.opt("schema"))&&body.optJSONObject("selectedReusableAbstraction")!=null);
     }
     static JSONObject reviewFromWork(ControlCognitiveTasks tasks,ControlCognitiveStore store,String task,String resultPin,String name,ControlNativeCognition.Kernel call)throws Exception{

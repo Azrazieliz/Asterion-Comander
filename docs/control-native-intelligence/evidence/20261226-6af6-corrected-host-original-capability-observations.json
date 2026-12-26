@@ -1,0 +1,946 @@
+{
+  "schema": "asterion.control.independent-host-capability-observation/1",
+  "originalSourceCommit": "6af6764f6e6d574b94e9753b5757458a7ada144f",
+  "originalSourceTree": "af07282aeda7d0b1965b46a215e24845abb3ec4d",
+  "frozenSourceCorrection": "Two literal newlines escaped in research_explanatory_agenda.rs; diff SHA256 a3afe4c64d41fd9ce5938275d4a693691883274079e183eb33d82a9141b40bbc",
+  "hostOnlyPackagingAdjustment": "crate-type rlib only; no source logic change",
+  "command": "cargo build --locked --offline --bin control-kernel",
+  "buildExit": 0,
+  "buildElapsed": "7m 22s",
+  "buildLogSha256": "1df75a1061c5218c5b77f41270a4abf7595c3152cd017101feff9e041755bc6c",
+  "hostBinarySha256": "a717b5f3d8eb893ecee8425639448d7772a124e231ae93b142f2bcdaca1fc953",
+  "actualConversationObservation": {
+    "rawResponseSha256": "0e5005972fb6a0a4c666c7bd5fc06fa40cfd5d3122ae8bc8581418bfeae3b8b6",
+    "turns": [
+      {
+        "input": "Our community library lends tablets to visitors. It does not lend headphones.",
+        "state": "answered",
+        "answer": "I couldn't establish a reliable meaning for these clauses.\nPlease clarify: Our community library lends tablets to visitors. | It does not lend headphones.",
+        "blocker": null
+      },
+      {
+        "input": "What do we lend and what do we not lend?",
+        "state": "unresolved",
+        "answer": null,
+        "blocker": {
+          "detail": {
+            "actualMeaningKnown": false,
+            "contextualCandidateCount": 0,
+            "learningObjectiveCount": 0
+          },
+          "kind": "linguistic-acquisition-required"
+        }
+      },
+      {
+        "input": "En fait, la bibliothèque prête aussi des écouteurs.",
+        "state": "unresolved",
+        "answer": null,
+        "blocker": {
+          "detail": {
+            "actualMeaningKnown": false,
+            "contextualCandidateCount": 0,
+            "learningObjectiveCount": 0
+          },
+          "kind": "linguistic-acquisition-required"
+        }
+      },
+      {
+        "input": "What changed about our lending policy, and what can visitors borrow now?",
+        "state": "unresolved",
+        "answer": null,
+        "blocker": {
+          "detail": {
+            "actualMeaningKnown": false,
+            "contextualCandidateCount": 0,
+            "learningObjectiveCount": 0
+          },
+          "kind": "linguistic-acquisition-required"
+        }
+      }
+    ],
+    "priorNativeContextCarried": true,
+    "ordinaryConversationEstablished": false,
+    "qualification": "Noncanonical arbitrary source identity bypassed registered ordinary interaction routes; superseded by registered-source replay below."
+  },
+  "actualWholeProjectObservation": {
+    "route": "cognition.engineering.project.solve_original_goal",
+    "originalObjective": "Create a community library lending application in Python. Let volunteers register visitors and equipment, check out an available item, reject duplicate loans, record returns, and persist the lending history so it remains when the program restarts. Provide a usable command-line interface, clear errors and an overview of overdue items. Derive the architecture and implementation yourself.",
+    "rawResponseSha256": "63821003be86ec2949409dcc11d94ab18a5f25d61c58cfa8ce497dc380f94e81",
+    "actualState": "native-original-goal-architecture-needs-unresolved-requirement-meaning",
+    "actualCandidateObligations": [
+      {
+        "originalPredicate": "Create",
+        "originalArgumentRoles": [
+          {
+            "role": "obj",
+            "originalText": "community"
+          },
+          {
+            "role": "obj",
+            "originalText": "library"
+          },
+          {
+            "role": "obj",
+            "originalText": "lending"
+          },
+          {
+            "role": "obj",
+            "originalText": "application"
+          },
+          {
+            "role": "obj",
+            "originalText": "Python"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "lending",
+        "originalArgumentRoles": [
+          {
+            "role": "obj",
+            "originalText": "application"
+          },
+          {
+            "role": "obj",
+            "originalText": "Python"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "Let",
+        "originalArgumentRoles": [
+          {
+            "role": "obj",
+            "originalText": "volunteers"
+          },
+          {
+            "role": "xcomp",
+            "originalText": "register"
+          },
+          {
+            "role": "xcomp",
+            "originalText": "visitor"
+          },
+          {
+            "role": "xcomp",
+            "originalText": "equipment"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "check"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "available"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "item"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "reject"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "duplicate"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "loans"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "record"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "returns"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "persist"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "lending"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "history"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "so"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "it"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "remains"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "when"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "program"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "restarts"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "register",
+        "originalArgumentRoles": [
+          {
+            "role": "obj",
+            "originalText": "visitor"
+          },
+          {
+            "role": "obj",
+            "originalText": "equipment"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "equipment",
+        "originalArgumentRoles": []
+      },
+      {
+        "originalPredicate": "check",
+        "originalArgumentRoles": [
+          {
+            "role": "obj",
+            "originalText": "available"
+          },
+          {
+            "role": "obj",
+            "originalText": "item"
+          },
+          {
+            "role": "obj",
+            "originalText": "reject"
+          },
+          {
+            "role": "obj",
+            "originalText": "duplicate"
+          },
+          {
+            "role": "obj",
+            "originalText": "loans"
+          },
+          {
+            "role": "obj",
+            "originalText": "record"
+          },
+          {
+            "role": "obj",
+            "originalText": "returns"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "persist"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "lending"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "history"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "so"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "it"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "remains"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "when"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "program"
+          },
+          {
+            "role": "parataxis",
+            "originalText": "restarts"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "reject",
+        "originalArgumentRoles": []
+      },
+      {
+        "originalPredicate": "returns",
+        "originalArgumentRoles": [
+          {
+            "role": "compound",
+            "originalText": "record"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "persist",
+        "originalArgumentRoles": [
+          {
+            "role": "obj",
+            "originalText": "lending"
+          },
+          {
+            "role": "obj",
+            "originalText": "history"
+          },
+          {
+            "role": "advcl",
+            "originalText": "so"
+          },
+          {
+            "role": "advcl",
+            "originalText": "it"
+          },
+          {
+            "role": "advcl",
+            "originalText": "remains"
+          },
+          {
+            "role": "advcl",
+            "originalText": "when"
+          },
+          {
+            "role": "advcl",
+            "originalText": "program"
+          },
+          {
+            "role": "advcl",
+            "originalText": "restarts"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "remains",
+        "originalArgumentRoles": [
+          {
+            "role": "advmod",
+            "originalText": "so"
+          },
+          {
+            "role": "nsubj",
+            "originalText": "it"
+          },
+          {
+            "role": "ccomp",
+            "originalText": "when"
+          },
+          {
+            "role": "ccomp",
+            "originalText": "program"
+          },
+          {
+            "role": "ccomp",
+            "originalText": "restarts"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "restarts",
+        "originalArgumentRoles": [
+          {
+            "role": "advmod",
+            "originalText": "when"
+          },
+          {
+            "role": "compound",
+            "originalText": "program"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "Provide",
+        "originalArgumentRoles": [
+          {
+            "role": "obj",
+            "originalText": "usable"
+          },
+          {
+            "role": "obj",
+            "originalText": "command"
+          },
+          {
+            "role": "obj",
+            "originalText": "line"
+          },
+          {
+            "role": "obj",
+            "originalText": "interface"
+          },
+          {
+            "role": "obj",
+            "originalText": "clear"
+          },
+          {
+            "role": "obj",
+            "originalText": "errors"
+          },
+          {
+            "role": "obj",
+            "originalText": "overview"
+          },
+          {
+            "role": "obj",
+            "originalText": "overdue"
+          },
+          {
+            "role": "obj",
+            "originalText": "items"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "errors",
+        "originalArgumentRoles": [
+          {
+            "role": "amod",
+            "originalText": "clear"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "overview",
+        "originalArgumentRoles": [
+          {
+            "role": "nmod",
+            "originalText": "overdue"
+          },
+          {
+            "role": "nmod",
+            "originalText": "items"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "Derive",
+        "originalArgumentRoles": [
+          {
+            "role": "obj",
+            "originalText": "architecture"
+          },
+          {
+            "role": "obj",
+            "originalText": "implementation"
+          },
+          {
+            "role": "obl:unmarked",
+            "originalText": "yourself"
+          }
+        ]
+      },
+      {
+        "originalPredicate": "implementation",
+        "originalArgumentRoles": []
+      }
+    ],
+    "actualSourceEngineeringRoutes": [],
+    "independentWholeProjectConstructionEstablished": false
+  },
+  "notes": [
+    "These original ordinary objectives were first run against 2e35, then replayed once as end-to-end regression evidence on this compiled checkpoint.",
+    "The new whole-project route returned a partially interpreted original obligation graph, but no concrete source route was selected.",
+    "The 53d3 lexical acquisition and subsequent source improvements were not in this executable. No Android execution, speech recognition/voice qualification, or frontier-level general intelligence claimed."
+  ],
+  "actualRegisteredConversationObservation": {
+    "rawResponseSha256": "bb554027a18254347bb2d8a0d870a7f359272829385d00881d45681a58003805",
+    "actualRegisteredOrdinaryUtteranceIdentity": true,
+    "priorNativeContextCarried": true,
+    "ordinaryConversationEstablished": false,
+    "turns": [
+      {
+        "input": "Our community library lends tablets to visitors. It does not lend headphones.",
+        "sourceId": "utterance:e6147ab111eb7d40fddfe7ebbe2a83626cd0fb685cae4d556c8d437b397d6eb4",
+        "state": "answered",
+        "answer": "I couldn't establish a reliable meaning for these clauses.\nPlease clarify: Our community library lends tablets to visitors. | It does not lend headphones.",
+        "blocker": null
+      },
+      {
+        "input": "What do we lend and what do we not lend?",
+        "sourceId": "utterance:be744272d9a9eef5d71c37f4a26b603e2e32789f86a69f8b327ac168da6add30",
+        "state": "answered",
+        "answer": "I could not establish that relationship from the information available.\nI could not establish that relationship from the information available.",
+        "blocker": null
+      },
+      {
+        "input": "En fait, la bibliothèque prête aussi des écouteurs.",
+        "sourceId": "utterance:0c639806820169265fbf24025e7c903d46d9f8e64920a7eb382ec7f936802f21",
+        "state": "unresolved",
+        "answer": "I understood that you intended a correction, but could not uniquely connect it to an earlier attributed statement. I have kept the earlier information unchanged.",
+        "blocker": {
+          "detail": {
+            "earlierFactsPreserved": true,
+            "originalSourceReading": {
+              "clauseSpan": [
+                9,
+                54
+              ],
+              "foreignMeaning": {
+                "act": "assert",
+                "atoms": [
+                  {
+                    "arguments": [
+                      "la bibliothèque",
+                      "des écouteurs"
+                    ],
+                    "negative": false,
+                    "predicate": "fr:prêter"
+                  }
+                ],
+                "composition": "asterion.control.native-multilingual-role-frame/1",
+                "foreignRoleShape": {
+                  "additiveScopeMarkers": [
+                    {
+                      "additiveAlternativePresuppositionNotAsserted": true,
+                      "originalAdditiveSynsetWitnesses": [
+                        {
+                          "englishOriginalConcept": {
+                            "originalSynset": {
+                              "definition": [
+                                "to a degree exceeding normal or proper limits"
+                              ],
+                              "ili": "i18417",
+                              "members": [
+                                "excessively",
+                                "overly",
+                                "to a fault",
+                                "too"
+                              ],
+                              "partOfSpeech": "r",
+                              "sourceFile": "src/yaml/adv.degree.json"
+                            },
+                            "originalSynsetFileSha256": "c4a8b04186489ef66b294d6c49460d0c5d609ed3f547ea27a4eb06026133b8b1",
+                            "semanticMeaningEstablished": false,
+                            "sourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                            "synset": "00047930-r"
+                          },
+                          "englishSourceSynset": "00047930-r",
+                          "exactSharedOriginalIli": true,
+                          "foreignSourceRows": [
+                            {
+                              "englishSourceSynsets": [
+                                "00047930-r"
+                              ],
+                              "foreignSourceSurface": "aussi",
+                              "foreignSourceSynset": "00047392-r",
+                              "ili": "i18417",
+                              "partOfSpeech": "r"
+                            }
+                          ],
+                          "ili": "i18417",
+                          "partOfSpeech": "r",
+                          "sourceLanguage": "fr",
+                          "sourceRoleEquivalenceQualified": false
+                        },
+                        {
+                          "englishOriginalConcept": {
+                            "originalSynset": {
+                              "definition": [
+                                "in addition"
+                              ],
+                              "ili": "i18418",
+                              "members": [
+                                "besides",
+                                "too",
+                                "also",
+                                "likewise",
+                                "as well"
+                              ],
+                              "partOfSpeech": "r",
+                              "sourceFile": "src/yaml/adv.focus.json"
+                            },
+                            "originalSynsetFileSha256": "84f5bb65cf1cf3b0c2a3dc1dfc5578008c2d02bbc5a777e6187b613f28338d91",
+                            "semanticMeaningEstablished": false,
+                            "sourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                            "synset": "00048072-r"
+                          },
+                          "englishSourceSynset": "00048072-r",
+                          "exactSharedOriginalIli": true,
+                          "foreignSourceRows": [
+                            {
+                              "englishSourceSynsets": [
+                                "00048072-r"
+                              ],
+                              "foreignSourceSurface": "aussi",
+                              "foreignSourceSynset": "00047534-r",
+                              "ili": "i18418",
+                              "partOfSpeech": "r"
+                            }
+                          ],
+                          "ili": "i18418",
+                          "partOfSpeech": "r",
+                          "sourceLanguage": "fr",
+                          "sourceRoleEquivalenceQualified": false
+                        }
+                      ],
+                      "originalText": "aussi",
+                      "sourceMarkerSpan": [
+                        24,
+                        29
+                      ]
+                    }
+                  ],
+                  "case": null,
+                  "completeSourceCoverage": true,
+                  "externalModel": false,
+                  "formProfiles": [
+                    {
+                      "mood": "Ind",
+                      "number": "Sing",
+                      "observations": 4,
+                      "person": "3",
+                      "surface": "prête",
+                      "tense": "Pres"
+                    }
+                  ],
+                  "generalLanguageQualified": false,
+                  "language": "fr",
+                  "nativeModelRevision": "db966e36a84241c68979d6a8de9ac07d2ff9be7fe0cf809910a3d7e0e3ca54ee",
+                  "negativeMarkers": [],
+                  "sourceAdditiveFocusAmbiguous": true,
+                  "sourceAttestedCount": 4,
+                  "sourceFitSha256": "867e8f3a47f0ebf06eb6c3f1b5ae3e0672c54cda7da4ee867e2ec44e1461ab78",
+                  "sourceLemma": "prêter",
+                  "sourceObjectSpan": [
+                    30,
+                    44
+                  ],
+                  "sourceObservedForm": "prête",
+                  "sourcePredicateSpan": [
+                    17,
+                    23
+                  ],
+                  "sourceRoleOrder": {
+                    "alternatives": 5,
+                    "observations": 1752,
+                    "roles": [
+                      "subject",
+                      "predicate",
+                      "object"
+                    ]
+                  },
+                  "sourceSubjectSpan": [
+                    0,
+                    16
+                  ],
+                  "sourceTokensCovered": [
+                    1,
+                    2,
+                    3,
+                    5,
+                    6,
+                    7,
+                    4
+                  ],
+                  "structureRank": 0,
+                  "surfaceInventoryRevision": "4987130abbcd0568c44422a01c22128962a73eff1d189991b868148f88576a7f"
+                },
+                "multilingualDiscourseReferences": [],
+                "sourceAdditiveScope": {
+                  "actualSourceMarkers": [
+                    {
+                      "additiveAlternativePresuppositionNotAsserted": true,
+                      "originalAdditiveSynsetWitnesses": [
+                        {
+                          "englishOriginalConcept": {
+                            "originalSynset": {
+                              "definition": [
+                                "to a degree exceeding normal or proper limits"
+                              ],
+                              "ili": "i18417",
+                              "members": [
+                                "excessively",
+                                "overly",
+                                "to a fault",
+                                "too"
+                              ],
+                              "partOfSpeech": "r",
+                              "sourceFile": "src/yaml/adv.degree.json"
+                            },
+                            "originalSynsetFileSha256": "c4a8b04186489ef66b294d6c49460d0c5d609ed3f547ea27a4eb06026133b8b1",
+                            "semanticMeaningEstablished": false,
+                            "sourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                            "synset": "00047930-r"
+                          },
+                          "englishSourceSynset": "00047930-r",
+                          "exactSharedOriginalIli": true,
+                          "foreignSourceRows": [
+                            {
+                              "englishSourceSynsets": [
+                                "00047930-r"
+                              ],
+                              "foreignSourceSurface": "aussi",
+                              "foreignSourceSynset": "00047392-r",
+                              "ili": "i18417",
+                              "partOfSpeech": "r"
+                            }
+                          ],
+                          "ili": "i18417",
+                          "partOfSpeech": "r",
+                          "sourceLanguage": "fr",
+                          "sourceRoleEquivalenceQualified": false
+                        },
+                        {
+                          "englishOriginalConcept": {
+                            "originalSynset": {
+                              "definition": [
+                                "in addition"
+                              ],
+                              "ili": "i18418",
+                              "members": [
+                                "besides",
+                                "too",
+                                "also",
+                                "likewise",
+                                "as well"
+                              ],
+                              "partOfSpeech": "r",
+                              "sourceFile": "src/yaml/adv.focus.json"
+                            },
+                            "originalSynsetFileSha256": "84f5bb65cf1cf3b0c2a3dc1dfc5578008c2d02bbc5a777e6187b613f28338d91",
+                            "semanticMeaningEstablished": false,
+                            "sourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                            "synset": "00048072-r"
+                          },
+                          "englishSourceSynset": "00048072-r",
+                          "exactSharedOriginalIli": true,
+                          "foreignSourceRows": [
+                            {
+                              "englishSourceSynsets": [
+                                "00048072-r"
+                              ],
+                              "foreignSourceSurface": "aussi",
+                              "foreignSourceSynset": "00047534-r",
+                              "ili": "i18418",
+                              "partOfSpeech": "r"
+                            }
+                          ],
+                          "ili": "i18418",
+                          "partOfSpeech": "r",
+                          "sourceLanguage": "fr",
+                          "sourceRoleEquivalenceQualified": false
+                        }
+                      ],
+                      "originalText": "aussi",
+                      "sourceMarkerSpan": [
+                        24,
+                        29
+                      ]
+                    }
+                  ],
+                  "assertedPropositionPreserved": true,
+                  "otherAlternativesNotInferred": true
+                }
+              },
+              "language": "fr",
+              "markerEvidence": {
+                "delimitedRepairMarker": true,
+                "languageEvidence": {
+                  "generalLanguageIdentificationQualified": false,
+                  "independentOriginalSourceLexicalMembership": {
+                    "contextMeaningEstablished": false,
+                    "exactSourceLexicalMembershipOnly": true,
+                    "externalModel": false,
+                    "language": "fr",
+                    "mappedOriginalSourceSenseRows": [
+                      {
+                        "englishSourceSynsets": [
+                          "00670017-v"
+                        ],
+                        "foreignSourceSurface": "prêter",
+                        "foreignSourceSynset": "00668099-v",
+                        "ili": "i25064",
+                        "partOfSpeech": "v"
+                      },
+                      {
+                        "englishSourceSynsets": [
+                          "02174335-v"
+                        ],
+                        "foreignSourceSurface": "prêter",
+                        "foreignSourceSynset": "02169891-v",
+                        "ili": "i32604",
+                        "partOfSpeech": "v"
+                      },
+                      {
+                        "englishSourceSynsets": [
+                          "02329178-v"
+                        ],
+                        "foreignSourceSurface": "prêter",
+                        "foreignSourceSynset": "02324182-v",
+                        "ili": "i33357",
+                        "partOfSpeech": "v"
+                      },
+                      {
+                        "englishSourceSynsets": [
+                          "02351720-v"
+                        ],
+                        "foreignSourceSurface": "prêter",
+                        "foreignSourceSynset": "02346724-v",
+                        "ili": "i33472",
+                        "partOfSpeech": "v"
+                      },
+                      {
+                        "englishSourceSynsets": [
+                          "02493705-v"
+                        ],
+                        "foreignSourceSurface": "prêter",
+                        "foreignSourceSynset": "02488056-v",
+                        "ili": "i34161",
+                        "partOfSpeech": "v"
+                      },
+                      {
+                        "englishSourceSynsets": [
+                          "02742266-v"
+                        ],
+                        "foreignSourceSurface": "prêter",
+                        "foreignSourceSynset": "02736391-v",
+                        "ili": "i35350",
+                        "partOfSpeech": "v"
+                      }
+                    ],
+                    "originalLemma": "prêter",
+                    "originalSourceLemmaAttested": true,
+                    "originalUnmappedSourceSenseRows": [],
+                    "sourceLexicalDataSha256": "6effab15723bbb482f2922d42eb1db37c8586984ce7735ebfe0a096000b69f86",
+                    "sourceOriginalDataProvenance": {
+                      "attribution": "WOLF (Wordnet Libre du Français), OMW original tab source",
+                      "commit": "406bf83b3c507a3d1f26e88252d5d66893fd36bf",
+                      "license": "CeCILL-C",
+                      "originalCiliLicense": "CC BY 4.0",
+                      "originalCiliMappingCommit": "a895d7ecb18019dda3443f98901e59d81ce8722b",
+                      "sourceNotExternalModel": true
+                    }
+                  },
+                  "languageEvidenceNotContentFilter": true,
+                  "sourceCandidateIdentification": {
+                    "absoluteSourceCharacterCoverage": 1.0,
+                    "absoluteSourceWordCoverage": 0.875,
+                    "bestCandidate": "fr",
+                    "externalModel": false,
+                    "generalLanguageIdentificationQualified": false,
+                    "language": "fr",
+                    "rankedLanguages": [
+                      {
+                        "language": "fr",
+                        "sourceEvidenceScore": 10.062472073750277
+                      },
+                      {
+                        "language": "de",
+                        "sourceEvidenceScore": -13.534287349418664
+                      },
+                      {
+                        "language": "en",
+                        "sourceEvidenceScore": -19.66572625455336
+                      },
+                      {
+                        "language": "ja",
+                        "sourceEvidenceScore": -58.38179478586394
+                      }
+                    ],
+                    "relativeSourceEvidenceQualified": true,
+                    "routingRequiresIndependentSourceMeaning": true,
+                    "schema": "asterion.control.native-source-language-identification/1",
+                    "sourceCalibrationLengthClass": "medium",
+                    "sourceEvidenceMargin": 23.59675942316894,
+                    "sourceEvidenceQualified": true,
+                    "sourceFeatureCoverage": 0.9738562091503268,
+                    "sourceKnownFeatures": 149,
+                    "sourceModelRevision": "8df85eb2ff532c7e30c07c744b85c14bec34ca9c280d9d0365ea0ba9058187cf",
+                    "sourceTotalFeatures": 153,
+                    "unseenLanguageRejectionUniversallyQualified": false
+                  },
+                  "sourceLanguageCandidateIndependentlyStructurallyRead": true
+                },
+                "originalMarkerText": "En fait",
+                "originalSourceLexicalSenses": [
+                  {
+                    "englishOriginalConcept": {
+                      "originalSynset": {
+                        "definition": [
+                          "in reality or actuality"
+                        ],
+                        "ili": "i19140",
+                        "members": [
+                          "in fact",
+                          "in point of fact",
+                          "as a matter of fact"
+                        ],
+                        "partOfSpeech": "r",
+                        "sourceFile": "src/yaml/adv.speaker_oriented.json"
+                      },
+                      "originalSynsetFileSha256": "5a7aef6dcf03d08ef6503d5fb6db07c5231153bdbf865309956938d3545a8963",
+                      "semanticMeaningEstablished": false,
+                      "sourceRoot": "original-lexical-bank:126d271824ccfb57a991bbdfdf4d73b2662bda54b461a010b1aed83eb2a04597",
+                      "synset": "00149927-r"
+                    },
+                    "englishSourceSynset": "00149927-r",
+                    "exactSharedOriginalIli": true,
+                    "foreignSourceRows": [
+                      {
+                        "englishSourceSynsets": [
+                          "00149927-r"
+                        ],
+                        "foreignSourceSurface": "en fait",
+                        "foreignSourceSynset": "00148869-r",
+                        "ili": "i19140",
+                        "partOfSpeech": "r"
+                      }
+                    ],
+                    "ili": "i19140",
+                    "partOfSpeech": "r",
+                    "sourceLanguage": "fr",
+                    "sourceRoleEquivalenceQualified": false
+                  }
+                ],
+                "sourceSenseIsNotRoleEquivalence": true
+              },
+              "originalSource": "utterance:0c639806820169265fbf24025e7c903d46d9f8e64920a7eb382ec7f936802f21",
+              "originalText": "En fait, la bibliothèque prête aussi des écouteurs.",
+              "schema": "asterion.control.cross-context-source-correction/1"
+            }
+          },
+          "kind": "cross-context-correction-target"
+        }
+      },
+      {
+        "input": "What changed about our lending policy, and what can visitors borrow now?",
+        "sourceId": "utterance:591a169591dfda5855a47555e51521fa0bb9a6606e2b630e5150ce62fdef5340",
+        "state": "unresolved",
+        "answer": "I can identify the subject matter as borrow, but I haven't reliably established the complete request. Can you clarify the intended outcome or the specific relationship you want me to address?",
+        "blocker": {
+          "detail": {
+            "actualMeaningKnown": false,
+            "contextualCandidateCount": 0,
+            "learningObjectiveCount": 0
+          },
+          "kind": "linguistic-acquisition-required"
+        }
+      }
+    ],
+    "actualPartialCapabilities": [
+      "Coordinated positive and negative questions interpreted, but prior facts were absent.",
+      "French additive correction recognized with original predicate fr:prêter and unable to attach to earlier attributed fact."
+    ],
+    "unresolved": "The initial English clauses did not establish reliable meaning, so the subsequent correction and final cross-turn summary did not succeed."
+  }
+}

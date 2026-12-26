@@ -8,7 +8,7 @@ fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn words(v:&str)->BTreeSet<String>{
  let mut split=String::new();let mut lower=false;
  for ch in v.chars(){if lower&&ch.is_uppercase(){split.push(' ');}split.push(if ch.is_alphanumeric(){ch.to_lowercase().next().unwrap_or(ch)}else{' '});lower=ch.is_lowercase();}
- split.split_whitespace().filter(|w|w.len()>2&&!matches!(*w,"the"|"and"|"for"|"from"|"with"|"what"|"which"|"about"|"these"|"those"|"compare"|"summarize"|"synthesize"|"research"|"sources"|"source"|"documents"|"document"|"evidence"|"findings"|"report"|"overview")).map(str::to_owned).collect()
+ split.split_whitespace().filter(|w|w.len()>2&&!matches!(*w,"the"|"and"|"for"|"from"|"with"|"what"|"which"|"about"|"these"|"those"|"compare"|"summarize"|"synthesize"|"research"|"sources"|"source"|"documents"|"document"|"evidence"|"findings"|"report"|"overview"|"all"|"everything"|"main"|"key"|"points"|"highlights"|"using"|"please"|"use")).map(str::to_owned).collect()
 }
 fn stop(c:&AtomicBool)->R<()>{if c.load(std::sync::atomic::Ordering::Acquire){Err("E_CANCELLED: original source synthesis".into())}else{Ok(())}}
 #[derive(Clone)]
@@ -35,13 +35,16 @@ fn matching(f:&[Facet],terms:&BTreeSet<String>)->Vec<String>{
 }
 fn escape(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn leaf_name(path:&str)->String{path.rsplit('/').find(|p|!p.is_empty()&&!p.bytes().all(|c|c.is_ascii_digit())).unwrap_or("").replace("~1","/").replace("~0","~")}
-fn structured(v:&Value,path:&str,scope:&Value,pointers:Option<&Vec<Value>>,facets:&[Facet],out:&mut Vec<Value>,depth:u8,c:&AtomicBool)->R<()>{
+fn structured(v:&Value,path:&str,scope:&Value,pointers:Option<&Vec<Value>>,facets:&[Facet],hints:&BTreeSet<String>,out:&mut Vec<Value>,depth:u8,c:&AtomicBool)->R<()>{
  stop(c)?;if depth>16||out.len()>=160{return Ok(());}
  let selected=|p:&str|pointers.is_none_or(|ps|ps.iter().filter_map(Value::as_str).any(|r|r.is_empty()||p==r||p.strip_prefix(r).is_some_and(|x|x.starts_with('/'))));
  if !selected(path)&&!pointers.is_some_and(|ps|ps.iter().filter_map(Value::as_str).any(|r|path.is_empty()||r.strip_prefix(path).is_some_and(|x|x.starts_with('/')))){return Ok(());}
  match v{
-  Value::Object(m)=>for (k,v)in m{structured(v,&format!("{path}/{}",escape(k)),scope,pointers,facets,out,depth+1,c)?;},
-  Value::Array(a)=>for(i,v)in a.iter().take(128).enumerate(){structured(v,&format!("{path}/{i}"),scope,pointers,facets,out,depth+1,c)?;},
+  Value::Object(m)=>{
+   let mut entries=m.iter().collect::<Vec<_>>();
+   entries.sort_by_key(|(k,_)|{let terms=words(k);(std::cmp::Reverse(facets.iter().map(|f|f.terms.intersection(&terms).count()).sum::<usize>()),std::cmp::Reverse(hints.intersection(&terms).count()))});
+   for (k,v)in entries{structured(v,&format!("{path}/{}",escape(k)),scope,pointers,facets,hints,out,depth+1,c)?;}},
+  Value::Array(a)=>for(i,v)in a.iter().take(128).enumerate(){structured(v,&format!("{path}/{i}"),scope,pointers,facets,hints,out,depth+1,c)?;},
   Value::String(t) if t.len()>1024=>{},
   Value::Null=>{},
   _=>{
@@ -69,7 +72,7 @@ fn observed_fields(s:&Interaction,facets:&[Facet],out:&mut Vec<Value>,c:&AtomicB
   }
  }Ok(())
 }
-fn source_readings(model:&Value,documents:&Value,facets:&[Facet],memory:u64,c:&AtomicBool)->R<Vec<Value>>{
+fn source_readings(model:&Value,documents:&Value,facets:&[Facet],hints:&BTreeSet<String>,memory:u64,c:&AtomicBool)->R<Vec<Value>>{
  struct Passage<'a>{id:&'a str,pin:&'a str,scope:&'a str,start:usize,text:&'a str,rank:usize,coverage:Vec<String>}
  let mut per_source=BTreeMap::<String,Vec<Passage>>::new();
  for row in documents.as_array().into_iter().flatten(){
@@ -84,7 +87,8 @@ fn source_readings(model:&Value,documents:&Value,facets:&[Facet],memory:u64,c:&A
    let end=if i<text.len(){i+ch.len_utf8()}else{i};let raw=&text[start..end];let t=raw.trim();let a=start+(raw.len()-raw.trim_start().len());start=end;
    if !(8..=2048).contains(&t.len()){continue;}
    let terms=words(t);let coverage=matching(facets,&terms);if coverage.is_empty(){continue;}
-   let rank=facets.iter().map(|f|f.terms.intersection(&terms).count()).sum::<usize>()+coverage.len();
+   let objective_rank=facets.iter().map(|f|f.terms.intersection(&terms).count()).sum::<usize>()+coverage.len();
+   let rank=objective_rank.saturating_mul(8)+hints.intersection(&terms).count().min(7);
    passages.push(Passage{id,pin,scope,start:a,text:t,rank,coverage});
    if passages.len()>96{passages.sort_by_key(|p|std::cmp::Reverse(p.rank));passages.truncate(48);}
   }
@@ -199,6 +203,31 @@ fn transfer_profile(objective:&str,competence:&Value,current:&Value)->Value{
  out.sort_by_key(|r|(std::cmp::Reverse(r["literalRoleSchemaOverlap"].as_u64().unwrap_or(0)),std::cmp::Reverse(r["literalObjectiveOverlap"].as_u64().unwrap_or(0))));
  json!(out.into_iter().take(6).collect::<Vec<_>>())
 }
+/// Retained methods can influence bounded reading order only after all
+/// current selected source byte identities are disjoint from acquisition.
+/// Original-objective coverage remains primary: old role words cannot add
+/// an unrelated passage, decide a claim, or substitute a new source value.
+fn reading_hints(objective:&str,competence:&Value,original:&Value,docs:&Value,fields:&[Value])->(BTreeSet<String>,Vec<Value>){
+ let fresh=original.as_array().into_iter().flatten().chain(docs.as_array().into_iter().flatten()).filter_map(|r|r["sourceSha256"].as_str())
+   .chain(fields.iter().filter_map(|r|r["source"]["sourceSha256"].as_str())).collect::<BTreeSet<_>>();
+ let mut hints=BTreeSet::new();let mut receipts=Vec::new();let intent=words(objective);
+ for(name,method)in competence["methods"].as_object().into_iter().flatten(){
+  let b=&method["body"];
+  if b["schema"]!="asterion.control.portable-source-synthesis-method/1"||method["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||
+   b["observedValuesRetained"]!=false||b["historicalAuthorityRetained"]!=false{continue;}
+  let historical=b["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+  if fresh.is_empty()||historical.is_empty()||!fresh.is_disjoint(&historical){continue;}
+  let terms=words(b["originalObjective"].as_str().unwrap_or(""));
+  if !intent.is_empty()&&intent.is_disjoint(&terms){continue;}
+  let roles=b["actualObservedRoleSchemas"].as_array().into_iter().flatten().flat_map(|r|words(r["fieldRole"].as_str().or_else(||r["predicateRole"].as_str()).unwrap_or(""))).collect::<BTreeSet<_>>();
+  if roles.is_empty(){continue;}
+  let Some(pin)=competence["methodPins"].as_array().into_iter().flatten().find(|r|r["artifactDigest"]==method["digest"])else{continue;};
+  hints.extend(roles.iter().cloned());
+  receipts.push(json!({"retainedMethod":name,"retainedMethodDigest":method["digest"],"retainedMethodPin":pin,"freshOriginalSourceByteDisjoint":true,
+     "actualTransferredValueFreeRoleTerms":roles,"limitedToRankingOriginalFieldAndRelevantPassageReadOrder":true,"historicalResultUsed":false,"authorizationReused":false}));
+ }
+ (hints,receipts)
+}
 fn objective_contract(objective:&str,existing:&Value,memory:u64,c:&AtomicBool)->R<Value>{
  if existing["originalObjective"]==objective{return Ok(existing.clone());}
  let result=(||->R<Value>{let model=control_language_structure::embedded::model(memory)?;
@@ -210,6 +239,7 @@ fn objective_contract(objective:&str,existing:&Value,memory:u64,c:&AtomicBool)->
 fn build(objective:&str,original_source:&Value,contract:Value,original:&Value,scopes:&Value,docs:&Value,model:&Value,
  catalog:&Value,competence:&Value,mut fields:Vec<Value>,memory:u64,c:&AtomicBool)->R<Option<(Value,BTreeSet<String>)>>{
  let facets=facets(objective,&contract);
+ let (hints,mut used_methods)=reading_hints(objective,competence,original,docs,&fields);
  for r in original.as_array().into_iter().flatten(){
   stop(c)?;let raw=r["sourceJson"].as_str().ok_or("E_EVIDENCE: original structured research source")?;
   if r["sourceSha256"].as_str()!=Some(sha(raw).as_str())||r["originalSourceSelected"]!=true{return Err("E_EVIDENCE: original structured research source changed".into());}
@@ -217,10 +247,15 @@ fn build(objective:&str,original_source:&Value,contract:Value,original:&Value,sc
   let scope=json!({"sourceId":r["sourceId"],"sourceKind":r["sourceKind"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]});
   let selected=r.get("selectedPointers").map(|v|v.as_array().ok_or("E_SCOPE: exact selected source pointers")).transpose()?;
   if let Some(selected)=selected{if selected.is_empty()||selected.iter().any(|p|p.as_str().is_none_or(|p|v.pointer(p).is_none())){return Err("E_SCOPE: selected original source field missing".into());}}
-  structured(&v,"",&scope,selected,&facets,&mut fields,0,c)?;
+  structured(&v,"",&scope,selected,&facets,&hints,&mut fields,0,c)?;
  }
- let readings=source_readings(model,docs,&facets,memory,c)?;
+ let readings=source_readings(model,docs,&facets,&hints,memory,c)?;
  if readings.is_empty()&&fields.is_empty(){return Ok(None);}
+ // Distinguish a nominated method from one whose role terms actually had
+ // a relevant fresh source opportunity under this bounded reading pass.
+ let actual_fresh_terms=readings.iter().flat_map(|r|words(r["originalSpan"].as_str().unwrap_or("")))
+   .chain(fields.iter().flat_map(|r|words(r["fieldPath"].as_str().unwrap_or("")))).collect::<BTreeSet<_>>();
+ used_methods.retain(|r|r["actualTransferredValueFreeRoleTerms"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|w|actual_fresh_terms.contains(w)));
  let groups=relation_groups(&readings);
  let mut gaps=Vec::new();let mut coverage=Vec::new();
  for f in &facets{
@@ -242,7 +277,7 @@ fn build(objective:&str,original_source:&Value,contract:Value,original:&Value,sc
  let transfer=transfer_profile(objective,competence,&method);
  let body=json!({"schema":"asterion.control.original-source-research-synthesis/1","originalObjective":objective,"originalObjectiveSource":original_source,
    "sourceObligationContract":contract,"actualOriginalScopeDescriptions":scopes,"exactOriginalPassages":readings,"actualTypedFieldWitnesses":fields,
-   "sourceRelationSynthesis":groups,"candidateObjectiveFacetCoverage":coverage,"nextResearchObjectives":gaps,"portableMethodCandidate":method,"freshProjectMethodTransfer":transfer,
+   "sourceRelationSynthesis":groups,"candidateObjectiveFacetCoverage":coverage,"nextResearchObjectives":gaps,"portableMethodCandidate":method,"freshProjectMethodTransfer":transfer,"actualProjectMethodReadingPriorTransfer":used_methods,
    "sourceTruthIndependentlyEstablished":false,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
  Ok(Some((body,roots)))
 }
@@ -280,7 +315,35 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
  let Some((body,roots))=build(&objective,&json!(s.source),contract,&original,&scopes,&docs,&s.model,&s.integration_catalog,&s.project_competence_catalog,fields,memory,c)?else{return Ok(false);};
  let answer=render(&body,&roots);
  s.meaning=json!({"act":"source-grounded-research-synthesis","composition":"original-objective-multisource-synthesis/1","utteranceSource":s.source,"operandSources":roots});
- s.answers=json!({"status":"source-grounded-research-synthesis","synthesis":{"body":body,"digest":sha(&body.to_string())},"externalEffectsAuthorized":false});
+ let method_dependencies=body["actualProjectMethodReadingPriorTransfer"].as_array().into_iter().flatten()
+    .flat_map(|r|r["retainedMethodPin"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ s.answers=json!({"status":"source-grounded-research-synthesis","synthesis":{"body":body,"digest":sha(&body.to_string())},
+    "projectCompetenceBinding":{"sourceDependencies":method_dependencies,"historicalValuesReused":false},"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":answer}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  Ok(true)
+}
+
+pub(super) fn work(q:&Value,c:&AtomicBool)->R<Value>{
+ if q["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: original source synthesis is pure".into());}
+ let objective=q["objective"].as_str().filter(|t|!t.trim().is_empty()&&t.len()<=4096).ok_or("E_INPUT: exact original source synthesis objective")?;
+ let original=q["sourceObservations"].as_array().ok_or("E_TYPE: selected original source observations")?;
+ let docs=q["originalExplanatoryDocuments"].as_array().ok_or("E_TYPE: selected original textual documents")?;
+ let scopes=q["sourceScopes"].as_array().ok_or("E_TYPE: actual original source scopes")?;
+ if original.len()>32||docs.len()>8||scopes.len()>40||original.len()+docs.len()==0{return Err("E_SCOPE: bounded original source synthesis selection".into());}
+ let mut seen=BTreeSet::new();
+ for r in original.iter().chain(docs){
+  let id=r["sourceId"].as_str().ok_or("E_SCOPE: original research source identity")?;
+  if !seen.insert(id)||r["externalEffectsAuthorized"]!=false||r["originalSourceSelected"]!=true||
+    !scopes.iter().any(|x|x["sourceId"]==id&&x["scopeDigest"]==r["sourceScopeDigest"]&&x["ownerSelected"]==true&&x["externalEffectsAuthorized"]==false){
+   return Err("E_SCOPE: exact selected source synthesis extent".into());
+  }
+ }
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+ let contract=objective_contract(objective,&Value::Null,memory,c)?;
+ let model=super::super::language::execute_cancelable(&json!({"operation":"cognition.language.bootstrap"}),c)?;
+ let Some((body,roots))=build(objective,&q["objectiveSource"],contract,&q["sourceObservations"],&q["sourceScopes"],&q["originalExplanatoryDocuments"],&model["model"],
+  &q["catalog"],&q["projectCompetenceCatalog"],vec![],memory,c)?else{return Ok(json!({"state":"source-synthesis-no-relevant-original-witness","externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false,"complete":true}));};
+ let response=render(&body,&roots);
+ Ok(json!({"state":"source-synthesis-original-evidence-reviewed","body":body,"digest":sha(&body.to_string()),"response":response,
+   "actualOriginalSourceWitnessesEstablished":true,"sourceTruthIndependentlyEstablished":false,"methodOutcomeIndependentlyQualified":false,"externalEffectsAuthorized":false,"complete":true}))
 }

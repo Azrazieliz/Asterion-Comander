@@ -44,6 +44,7 @@ pub mod visual_language_context;
 mod open_visual_temporal_language;
 mod open_visual_locality_language;
 mod source_objective_visual_references;
+pub mod source_reflective_context;
 
 mod visual_active_context;
 

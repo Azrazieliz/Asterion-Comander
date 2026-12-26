@@ -55,6 +55,7 @@ mod source_effect_history;
 mod whole_project_goal;
 mod repository_architecture_repair;
 mod plain_goal_lifecycle_source;
+mod natural_requirement_frames;
 mod plain_goal_state_architecture;
 mod compiler_diagnostic_adapter;
 mod compiler_source_repair;
@@ -210,6 +211,9 @@ pub(crate) fn probe_conditional_project(original:&str,root:&str,projects:&Value,
 pub(crate) fn probe_protocol_goal_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{protocol_goal_planner::probe(original,root,projects)}
 pub(crate) fn probe_multi_skill_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{declarative_transition_invention::probe_multi_skill_planning(original,root,projects)}
 pub(crate) fn probe_learned_state_planning(original:&str,root:&str,projects:&Value)->Result<Option<Value>,String>{declarative_transition_invention::probe_learned_state_planning(original,root,projects)}
+pub(crate) fn probe_whole_project_intent(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ whole_project_goal::probe_ordinary_intent(original,root,memory,cancel)
+}
 pub(crate) fn probe_original_construction(original:&str,root:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if let Some(contract)=declarative_transition_invention::probe_planning(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.minimum-cost-planning","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
  if let Some(contract)=relational_fixed_point_invention::probe(original,root)?{return Ok(Some(json!({"operation":"cognition.engineering.project.relational-fixed-point","contract":contract,"publicationAuthorized":false,"externalEffectsAuthorized":false})));}
