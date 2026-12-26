@@ -262,3 +262,24 @@ pub(super) fn explanation_summary(s:&Interaction)->Option<String>{
  if !s.meaning["excludedBinding"].is_null(){text.push_str(" The original exclusions still apply.");}
  Some(text)
 }
+
+/// Re-enter the actual original native question from the shared thought
+/// context, preserving projection, exclusions, original temporal scope and
+/// original evidence identity rather than inventing a new query.
+pub(super) fn resume_identity(s:&mut Interaction,identity:&str,explain:bool,requested_language:&str,source_witness:&Value)->Result<bool,String>{
+ let Some(r)=entries(s).into_iter().find(|r|r["queryIdentity"]==identity)else{return Ok(false);};
+ let time:Option<i64>=decode(&r["originalTime"],"retained original query time")?;s.time=time;
+ if explain{
+  choose(s,&r)?;s.language=requested_language.to_owned();s.meaning["requestedResponseLanguage"]=json!(requested_language);
+ }else{
+  let mut meaning=r["query"].clone();if meaning["act"]=="scoped-quantified-query"{meaning.as_object_mut().map(|m|m.remove("atoms"));}
+  if meaning["excludedBinding"].is_null(){meaning.as_object_mut().map(|m|m.remove("excludedBinding"));}
+  meaning["sharedIntentReplay"]=json!({"queryIdentity":identity,"originalSource":r["originalSource"],"originalText":r["originalText"],"originalTime":r["originalTime"],"meaningRoots":r["meaningRoots"],"previousOutcome":r["lastOutcome"],"originalQueryPreserved":true});
+  s.meaning=meaning;s.language=r["originalLanguage"].as_str().filter(|v|*v!="auto").unwrap_or(requested_language).to_owned();s.phase="interpret".into();s.pending=None;s.blocker=Value::Null;
+ }
+ s.meaning["selectedIntentIdentity"]=json!(identity);s.meaning["contextualResumeWitness"]=source_witness.clone();s.meaning["requestedResponseLanguage"]=json!(requested_language);
+ s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"retainedOriginalQuestionSource":r["originalSource"],"sourceMeaningReplayed":true}]);Ok(true)
+}
+/// Read an exact original semantic question for an isolated hypothetical
+/// follow-up. No stored outcome or assumption is promoted to a new fact.
+pub(super) fn query_identity(s:&Interaction,identity:&str)->Option<Value>{entries(s).into_iter().find(|r|r["queryIdentity"]==identity)}

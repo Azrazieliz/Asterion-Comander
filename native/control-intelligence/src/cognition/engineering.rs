@@ -33,6 +33,7 @@ mod repository_objective_repair;
 mod repository_repair_competition;
 mod repository_semantic_search;
 mod repository_system_invention;
+mod self_upgrade_observation;
 mod self_evolution_bundle;
 mod source_failure_evolution;
 mod source_port_inventory;
@@ -46,6 +47,7 @@ mod inferred_state_workflow;
 mod repository_algorithm_extension;
 mod natural_source_project;
 mod ordinary_language_ir;
+mod foreign_source_project_revision;
 mod repository_missing_callable;
 mod repository_autodiscovery;
 mod repository_investigation;
@@ -395,6 +397,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.project.invent_source_system" => repository_system_invention::run(request,cancel),
         "cognition.engineering.self.evolution_bundle.qualify" => self_evolution_bundle::qualify(request,cancel),
         "cognition.engineering.self.source_failure_evolution" => source_failure_evolution::run(request,cancel),
+        "cognition.engineering.self.source_upgrade.assess_worker" => self_upgrade_observation::assess(request),
         "cognition.engineering.self.evolution_bundle.runtime_transition" => self_evolution_bundle::runtime_transition(request,cancel),
         "cognition.engineering.self.evolution_bundle.rollback" => self_evolution_bundle::rollback(request,cancel),
         "cognition.engineering.project.learned-state-goal-planning" => declarative_transition_invention::construct_learned_state_planning(request,cancel),

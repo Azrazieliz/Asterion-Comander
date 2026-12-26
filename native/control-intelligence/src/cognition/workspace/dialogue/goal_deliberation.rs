@@ -65,3 +65,8 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut roots=source_roots(&s.discourse[FIELD]);if let Some(root)=s.discourse[FIELD]["goalSource"].as_str(){roots.insert(root.to_owned());}roots.extend(goal_agenda::roots(s));roots}
 pub(super) fn retained_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Value{goal_agenda::surviving(s,removed)}
 pub(super) fn agenda_observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool){if let Err(detail)=goal_agenda::observe(s,budget,cancel){if s.answers.is_object(){s.answers["goalAgendaObservationError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
+
+pub(super) fn resume_identity(s:&mut Interaction,identity:&str,witness:&Value)->Result<bool,String>{
+ let Some(mut meaning)=goal_agenda::resume_identity(s,identity)else{return Ok(false);};meaning["selectedIntentIdentity"]=json!(identity);meaning["contextualResumeWitness"]=witness.clone();
+ s.meaning=meaning;s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"priorObjectiveReplayed":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();Ok(true)
+}

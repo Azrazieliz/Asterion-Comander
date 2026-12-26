@@ -53,6 +53,7 @@ mod semantic_publication;
 mod visual_artifact_dialogue;
 mod visual_semantic_discourse;
 mod visual_relation_reasoning;
+mod visual_practical_context;
 mod research_compare;
 mod original_construction;
 mod paraphrase_feedback;
@@ -945,6 +946,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&visual_output_dialogue::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_artifact_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_relation_reasoning::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_practical_context::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_semantic_discourse::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&stereo_depth_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_visual_scene_dialogue::answer(s,grant,cancel)?{return Ok(());}
@@ -979,6 +981,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::conversation_graph_choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_reference_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::intent_context_choose(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::context_resume_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::role_equivalence_teach(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::interlingual_class_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::contrastive_pending(s)&&dialogue::interpret(s,grant,cancel)?{return Ok(());}
@@ -995,6 +998,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::author_adaptation_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pragmatic_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::goal_deliberation_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::context_resume_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::intent_context_review(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::judgment_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::concept_induction_first(s)?{return Ok(());}
@@ -1396,6 +1400,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 "retract":s.meaning.get("retract").cloned().unwrap_or(json!([])),
                 "replaceOpposites":s.meaning.get("replaceOpposites").cloned().unwrap_or(json!(false)),
                 "sourceRoot":s.source,"time":time,"grant":{"work":grant["work"],"memoryBytes":limit-held}});
+            if let Some(excluded)=s.meaning.get("queryExcluded").filter(|v|!v.is_null()){request["queryExcluded"]=excluded.clone();}
+            if let Some(purposes)=s.meaning.get("conversationPurposes").filter(|v|v.as_array().is_some_and(|r|!r.is_empty())){request["conversationPurposes"]=purposes.clone();}
             if let Some(cp)=&s.pending{request["checkpoint"]=cp.clone();}
             let result=semantic::execute_cancelable(&request,cancel)?;
             let complete=result["complete"]==true;
@@ -1420,7 +1426,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 if !bindings.is_empty(){answer.push_str(&format!(" Hypothetical bindings: {}.",json!(bindings)));}
                 answer.push_str(" This is an evaluated symbolic alternative, not an observed outcome or a proven causal relationship.");
                 s.answers=json!({"status":"counterfactual-evaluated","hypotheticalComputationComplete":true,
-                    "factual":factual,"alternative":alternative,"assumptions":result["assumptions"],"retractedAtoms":result["retractedAtoms"],
+                    "factual":factual,"alternative":alternative,"assumptions":result["assumptions"],"retractedAtoms":result["retractedAtoms"],"conversationPurposeComparisons":result["conversationPurposeComparisons"],"queryExcluded":s.meaning["queryExcluded"],
                     "baseModified":false,"causalIdentificationEstablished":false,"externalEffectsAuthorized":false});
                 if let Some(reply)=dialogue::scenario_complete(s,&result){answer=reply;}
                 s.responses.push(json!({"state":"conditional","text":answer}));s.blocker=Value::Null;s.phase="done".into();
@@ -2132,6 +2138,10 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let publication_budget=limit.saturating_sub(s.total_work-before).min(32768);semantic_publication::observe(&mut s,&grant,publication_budget,cancel);
     visual_artifact_dialogue::observe(&mut s);
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+    if let Some(text)=s.answers["sourceConversationalTurnPlan"]["compositionalDirectAnswer"]["text"].as_str().filter(|v|!v.is_empty()){
+        let supplemental=s.responses.iter().filter(|r|r["basis"].as_str().is_some_and(|b|matches!(b,"source-task-continuity"|"source-deliberation-portfolio"|"native-typed-next-inquiry"|"source-partial-turn-clarification"|"earlier-competing-intent-reassessment"|"frozen-source-hypothesis-evaluation"|"native-adaptive-source-rhetorical-plan"))).filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+        answer=if supplemental.is_empty(){text.to_owned()}else{format!("{text}\n{supplemental}")};
+    }
     if s.meaning["explain"]==true||s.meaning["purposeExplanation"].is_object()||s.meaning["conversationIntent"]["explanatoryPurpose"]==true||s.answers["status"]=="causal-model-evaluated"{if let Some(text)=s.answers["argumentDiscourse"]["text"].as_str().filter(|v|!v.is_empty()){answer=text.to_owned();}}
     if s.phase=="done"{
         if let Some(summary)=s.answers["purposeExplanation"]["summary"].as_str(){

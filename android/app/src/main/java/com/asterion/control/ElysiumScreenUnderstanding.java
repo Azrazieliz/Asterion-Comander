@@ -32,6 +32,8 @@ final class ElysiumScreenUnderstanding {
         private volatile boolean closed;
         private JSONObject reviewed,discourse;
         private final LinkedHashMap<String,JSONObject> temporalSources=new LinkedHashMap<>();
+        private final LinkedHashMap<String,JSONObject> nativeVisualSources=new LinkedHashMap<>();
+        private int nativeVisualAttempts;
         private final HashSet<String> utteranceSources=new HashSet<>(),acquiredAnalyses=new HashSet<>();
         private Lease(Context app,CaptureService.Frame frame,ControlScreenContext.Session capture,long captureSession){
             this.app=app.getApplicationContext();this.capture=capture;this.captureSession=captureSession;generation=frame.generation;frozenElapsed=frame.capturedElapsedMs;
@@ -44,13 +46,25 @@ final class ElysiumScreenUnderstanding {
             return frame!=null&&frame.generation==generation&&CaptureService.observationSession(frame)==capture&&!closed;
         }
         @Override public synchronized void close(){
-            closed=true;if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}reviewed=null;discourse=null;temporalSources.clear();utteranceSources.clear();acquiredAnalyses.clear();
+            closed=true;if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}reviewed=null;discourse=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();nativeVisualAttempts=0;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
             if(cancelled.getAsBoolean()||!current())throw new InterruptedException("elysium_screen_observation_revoked");
         }
         private synchronized byte[] copyFrame(BooleanSupplier cancelled)throws InterruptedException{
             check(cancelled);if(encoded==null)throw new InterruptedException("elysium_screen_frame_retired");return encoded.clone();
+        }
+        private String nativeObjectiveKey(String question){return "native-visual:"+question.strip().toLowerCase(java.util.Locale.ROOT);}
+        private void nativeVisual(JSONObject original,byte[] rgb,int w,int h,String shapedPin,String question,BooleanSupplier cancelled)throws Exception{
+            String key=nativeObjectiveKey(question);
+            synchronized(this){check(cancelled);if(nativeVisualAttempts>=3||acquiredAnalyses.contains(key))return;nativeVisualAttempts++;acquiredAnalyses.add(key);}
+            ControlSourceVisualObjectiveEvidence.Result result=ControlSourceVisualObjectiveEvidence.inspectDecoded(rgb,w,h,shapedPin,question,()->cancelled.getAsBoolean()||!current());
+            synchronized(this){check(cancelled);long retained=0;for(JSONObject p:nativeVisualSources.values())retained+=p.toString().length()*2L;
+                java.util.ArrayList<JSONObject> added=new java.util.ArrayList<>();
+                for(JSONObject p:result.sources()){String root=p.getString("sourceRoot");long bytes=p.toString().length()*2L;if(nativeVisualSources.containsKey(root)||nativeVisualSources.size()+added.size()>=8||retained+bytes>6L<<20)continue;retained+=bytes;added.add(p);}
+                ControlSourceVisualObjectiveEvidence.bindSameRaster(original,result.sameDecodedRaster(),added);
+                for(JSONObject p:added)nativeVisualSources.put(p.getString("sourceRoot"),p);
+            }
         }
         private JSONObject inspect(String question,BooleanSupplier cancelled)throws Exception{
             byte[] jpeg=copyFrame(cancelled);Bitmap bitmap=null;byte[] rgb=null;int[] row=null;
@@ -75,6 +89,7 @@ final class ElysiumScreenUnderstanding {
                 try{text=ControlImageTextRecognition.refineDiagramNodes(w,h,rgb,layout,text,stop);}catch(InterruptedException stopped){throw stopped;}catch(RuntimeException|OutOfMemoryError unavailable){}
                 try{text=ControlImageTextRecognition.refineTable(w,h,rgb,text,question,stop);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 JSONObject source=ControlImageEvidence.source(hex.toString(),originalWidth,originalHeight,w,h,measurements,text,icons,layout);
+                try{nativeVisual(source,rgb,w,h,hex.toString(),question,cancelled);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Original frozen measurements remain available. */}
                 check(cancelled);return source;
             }finally{Arrays.fill(jpeg,(byte)0);if(rgb!=null)Arrays.fill(rgb,(byte)0);if(row!=null)Arrays.fill(row,0);if(bitmap!=null)bitmap.recycle();}
         }
@@ -91,9 +106,9 @@ final class ElysiumScreenUnderstanding {
         private void enrich(String question,BooleanSupplier cancelled)throws Exception{
             String pixelKey=ControlImageMeasurements.exactPixelObjective(question)?"pixel:"+question.strip().toLowerCase(java.util.Locale.ROOT):"";
             boolean uiNeed=ControlVisualInterfaceEvidence.applicable(question),sceneNeed=ControlVisualSceneEvidence.applicable(null,question);
-            JSONObject original;boolean pixel,ui,scene;
-            synchronized(this){check(cancelled);original=reviewed;pixel=!pixelKey.isEmpty()&&!acquiredAnalyses.contains(pixelKey);ui=uiNeed&&!acquiredAnalyses.contains("interface");scene=sceneNeed&&!acquiredAnalyses.contains("scene");}
-            if(!pixel&&!ui&&!scene)return;
+            JSONObject original;boolean pixel,ui,scene,nativeNeed;
+            synchronized(this){check(cancelled);original=reviewed;pixel=!pixelKey.isEmpty()&&!acquiredAnalyses.contains(pixelKey);ui=uiNeed&&!acquiredAnalyses.contains("interface");scene=sceneNeed&&!acquiredAnalyses.contains("scene");nativeNeed=nativeVisualAttempts<3&&!acquiredAnalyses.contains(nativeObjectiveKey(question));}
+            if(!pixel&&!ui&&!scene&&!nativeNeed)return;
             byte[] jpeg=copyFrame(cancelled),rgb=null;Bitmap bitmap=null;int[] row=null;
             try{
                 bitmap=BitmapFactory.decodeByteArray(jpeg,0,jpeg.length);if(bitmap==null||bitmap.getWidth()!=expectedWidth||bitmap.getHeight()!=expectedHeight)throw new SecurityException("frozen_visual_raster_changed");
@@ -105,6 +120,7 @@ final class ElysiumScreenUnderstanding {
                 if(pixel){var specific=ControlImageMeasurements.inspect(question,originalWidth,originalHeight,w,h,rgb,stop);addFacts(enriched,ControlImageEvidence.source(hex.toString(),originalWidth,originalHeight,w,h,specific));done.add(pixelKey);}
                 if(ui)try{var measurements=ControlImageMeasurements.inspect(ControlImageMeasurements.DEFAULT_QUESTION,originalWidth,originalHeight,w,h,rgb,stop);ControlVisualInterfaceEvidence.append(enriched,w,h,rgb,measurements,stop);done.add("interface");}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 if(scene)try{ControlVisualSceneEvidence.appendToReviewedSource(enriched,ControlVisualSceneEvidence.inspect(w,h,rgb,stop));done.add("scene");}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
+                if(nativeNeed)try{nativeVisual(enriched,rgb,w,h,hex.toString(),question,cancelled);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}
                 synchronized(this){check(cancelled);reviewed=enriched;acquiredAnalyses.addAll(done);}
             }finally{Arrays.fill(jpeg,(byte)0);if(rgb!=null)Arrays.fill(rgb,(byte)0);if(row!=null)Arrays.fill(row,0);if(bitmap!=null)bitmap.recycle();}
         }
@@ -128,7 +144,7 @@ final class ElysiumScreenUnderstanding {
                 synchronized(this){check(cancelled);temporalSources.put(pair.getString("sourceRoot"),pair);}
             }
             JSONObject prior;Set<String> priorTurns;
-            synchronized(this){check(cancelled);sources.put(reviewed);for(JSONObject v:temporalSources.values())sources.put(v);
+            synchronized(this){check(cancelled);sources.put(reviewed);for(JSONObject v:nativeVisualSources.values())sources.put(v);for(JSONObject v:temporalSources.values())sources.put(v);
                 prior=discourse;priorTurns=Set.copyOf(utteranceSources);}
             String invocation="elysium-screen-"+UUID.randomUUID();
             JSONObject request=new JSONObject().put("operation","cognition.interact").put("objectiveId",invocation).put("requestId",invocation)

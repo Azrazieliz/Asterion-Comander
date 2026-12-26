@@ -1,0 +1,20 @@
+{
+  "schema": "asterion.control.source-tranche/1",
+  "route": "cognition.engineering.project.construct_ordinary_source",
+  "source": {
+    "native/control-intelligence/src/cognition/engineering/foreign_source_project_revision.rs": "ca61961c03731f68a9c6549895c0434a93855cab9f8eae6747f0c4b661587716",
+    "native/control-intelligence/src/cognition/engineering/ordinary_language_ir.rs": "b6725b5de200826c550984bfdd544ca9a9101d751a8ecd2b35921a02fbd7083d",
+    "native/control-intelligence/src/cognition/engineering/natural_source_project.rs": "c8bf2cc243f129c6086f5738b0cbf89b5e715383e5071a7cb0664616303372f4",
+    "native/control-intelligence/src/cognition/engineering/source_port_inventory.rs": "b5fd990bf002c33c3d7ee242674a4ff64e78ca2ddb8015f925eebdbb85a99efa"
+  },
+  "qualification": "source-only; no integrated relink or real host compilation during this tranche",
+  "newMechanism": "existing multilingual source repository comprehension and modification: actual source frontend declared interfaces, compiler-owned body spans, exact qualified source owners, overload signature matching; direct original intent emits ordinary replacement statements into original source bodies without changing function headers, adds ordinary new functions to actual existing Rust/Java/Kotlin/TS owners; existing original qualified Rust/Java/Kotlin calls and TypeScript named imports or source-bound original C/C++ header call routes; exact snapshot and isolated transaction; affected original public closures reimported with same original declared interface before original independently authored cases execute actual candidate and original source",
+  "limitations": [
+    "structured natural-language source declarations required",
+    "existing Rust/Java/Kotlin/TS/C/C++ source profile bounded by actual frontend support",
+    "new C/C++ declaration ABI and arbitrary new foreign modules unresolved",
+    "original scope-qualified source reimport and native execution are not host compiler or runtime equivalence",
+    "unassessed actual affected declarations and unlinked original source in changed modules retained explicitly; original requirement graph not claimed fulfilled",
+    "no writes, deployment, external effects or publishing"
+  ]
+}

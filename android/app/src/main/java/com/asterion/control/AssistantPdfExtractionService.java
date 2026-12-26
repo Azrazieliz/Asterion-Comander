@@ -41,7 +41,16 @@ public final class AssistantPdfExtractionService extends Service {
         out.putString("id",id);
         ParcelFileDescriptor fd=args.getParcelable("pdf"),target=args.getParcelable("output");
         try{
-            int first=args.getInt("first"),last=args.getInt("last");
+            int first=args.getInt("first"),last=args.getInt("last");boolean visual=args.getBoolean("visual");
+            if(visual){
+                if(fd==null||target==null||fd.getStatSize()<5||fd.getStatSize()>MAX_PDF_BYTES)throw new IllegalArgumentException("invalid_pdf_range_or_size");
+                PdfRenderer opened=new PdfRenderer(fd);fd=null;
+                try(PdfRenderer pdf=opened;ParcelFileDescriptor.AutoCloseOutputStream stream=new ParcelFileDescriptor.AutoCloseOutputStream(target)){
+                    target=null;byte[] payload=ControlPdfVisualProjection.project(pdf,args.getString("documentSha256",""),args.getString("objective",""));
+                    try{byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(payload);StringBuilder digest=new StringBuilder();for(byte v:hash)digest.append(String.format(java.util.Locale.ROOT,"%02x",v&255));stream.write(payload);stream.flush();out.putBoolean("ok",true);out.putInt("visual_bytes",payload.length);out.putString("visual_sha256",digest.toString());}
+                    finally{java.util.Arrays.fill(payload,(byte)0);}
+                }
+            }else{
             if(Build.VERSION.SDK_INT<35)throw new IllegalArgumentException("pdf_text_api_unavailable");
             if(fd==null||target==null||fd.getStatSize()<5||fd.getStatSize()>MAX_PDF_BYTES||
                first<1||(last!=0&&last<first))
@@ -76,10 +85,11 @@ public final class AssistantPdfExtractionService extends Service {
                 out.putInt("pages",total);out.putInt("empty_pages",receipt.empty());
                 out.putInt("text_bytes",receipt.bytes());out.putString("text_sha256",receipt.sha256());
             }
+            }
         }catch(Exception failure){
             String reason=failure.getMessage();
             if(reason==null||!java.util.Set.of("pdf_text_api_unavailable","invalid_pdf_range_or_size",
-                "page_range_outside_document","pdf_text_budget","no_extractable_text","invalid_pdf_extraction_receipt").contains(reason))
+                "page_range_outside_document","pdf_text_budget","no_extractable_text","invalid_pdf_extraction_receipt","invalid_pdf_visual_objective","pdf_visual_no_rendered_source_page","pdf_visual_projection_budget").contains(reason))
                 reason="pdf_unreadable_or_encrypted";
             out.putBoolean("ok",false);out.putString("reason",reason);
         }finally{

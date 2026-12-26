@@ -1,0 +1,12 @@
+{
+  "schema": "asterion.control.integrated-native-typecheck/1",
+  "originalCheckpoint": "2e35466b356e9be6838b7971002de966f3225b91",
+  "tree": "cd574a8f01a58bd9e6393dfa8867c10ad602a7aa",
+  "checkCommand": "cargo check --locked --offline --lib --bins",
+  "actualIntegratedTypecheckSucceeded": true,
+  "logSha256": "9671a08fcaf2c6d6bf29f30927523a7a1e4a69f2fc687d0e3159f4137aa50336",
+  "actualFullNativeLinkEstablished": false,
+  "actualAndroidBuildEstablished": false,
+  "actualTargetDeviceQualified": false,
+  "generalIntelligenceQualified": false
+}

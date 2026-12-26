@@ -18,7 +18,10 @@ import java.util.function.BooleanSupplier;
  */
 final class ControlSourceVisualObjectiveEvidence {
     record Frame(long ordinal,long presentationUs,int width,int height,byte[] rgb,String sha){}
-    record Result(List<JSONObject> sources,String provisionalSummary){}
+    record Result(List<JSONObject> sources,String provisionalSummary,JSONObject sameDecodedRaster){
+        Result(List<JSONObject> sources,String provisionalSummary){this(sources,provisionalSummary,null);}
+    }
+    static boolean transientSourceRoot(String root){return root!=null&&(root.startsWith("reviewed-image:")||root.startsWith("reviewed-recording:")||root.startsWith("reviewed-preview:")||root.startsWith("reviewed-visual-language:")||root.startsWith("reviewed-scene-continuity:")||root.startsWith("reviewed-highres-projected-video:")||root.startsWith("reviewed-source-visibility:")||root.startsWith("reviewed-stereo-visual-odometry:")||root.startsWith("reviewed-stereo-source-depth:")||root.startsWith("reviewed-audiovisual-source-context:")||root.startsWith("reviewed-document-visual-panels:")||root.startsWith("reviewed-document-diagram:")||root.startsWith("reviewed-original-document-layout:")||root.startsWith("reviewed-open-visual-concepts:")||root.startsWith("reviewed-visual-source-memory:")||root.startsWith("reviewed-visual-memory-analogy:"));}
     private ControlSourceVisualObjectiveEvidence(){}
     private static void check(BooleanSupplier stop)throws InterruptedException{if(stop.getAsBoolean())throw new InterruptedException("visual_objective_cancelled");}
     private static String hex(byte[] b){final char[] alphabet="0123456789abcdef".toCharArray(),out=new char[b.length*2];for(int i=0;i<b.length;i++){int v=b[i]&255;out[i*2]=alphabet[v>>>4];out[i*2+1]=alphabet[v&15];}String value=new String(out);Arrays.fill(out,'\0');return value;}
@@ -54,9 +57,42 @@ final class ControlSourceVisualObjectiveEvidence {
         return confirmed&&root.equals(expectedPrefix+revision);
     }
     static Result inspectStill(OnDeviceVisionImage source,String objective,BooleanSupplier stop)throws Exception{
-        MessageDigest shaped=MessageDigest.getInstance("SHA-256");shaped.update(java.nio.ByteBuffer.allocate(8).putInt(source.width).putInt(source.height).array());
-        require(source.sha256.equals(hex(shaped.digest(source.rgb))),"native_visual_original_working_raster_changed");
-        return inspect(List.of(new Frame(0,0,source.width,source.height,source.rgb,digest(source.rgb))),"reviewed-image:"+source.sha256,objective,stop);
+        return inspectDecoded(source.rgb,source.width,source.height,source.sha256,objective,stop);
+    }
+    static Result inspectDecoded(byte[] rgb,int width,int height,String shapedPin,String objective,BooleanSupplier stop)throws Exception{
+        MessageDigest shaped=MessageDigest.getInstance("SHA-256");shaped.update(java.nio.ByteBuffer.allocate(8).putInt(width).putInt(height).array());
+        require(shapedPin.equals(hex(shaped.digest(rgb))),"native_visual_original_working_raster_changed");
+        String raw=digest(rgb);Result result=inspect(List.of(new Frame(0,0,width,height,rgb,raw)),"reviewed-image:"+shapedPin,objective,stop);
+        return new Result(result.sources,result.provisionalSummary,new JSONObject().put("reviewedShapeBoundRasterRoot","reviewed-image:"+shapedPin).put("actualNativeRawRasterSha256",raw).put("exactDecodedWidth",width).put("exactDecodedHeight",height));
+    }
+    static void bindSameRaster(JSONObject original,JSONObject sameRaster,java.util.Collection<JSONObject> projections)throws Exception{
+        if(sameRaster==null||projections.isEmpty())return;
+        String root=original.getString("sourceRoot");require(root.equals(sameRaster.getString("reviewedShapeBoundRasterRoot")),"native_visual_original_review_coordinate_scope");
+        JSONArray linked=new JSONArray();java.util.TreeSet<String> roots=new java.util.TreeSet<>();for(JSONObject p:projections)roots.add(p.getString("sourceRoot"));for(String r:roots)linked.put(r);
+        String id=root+":actual-native-decoded-raster-equivalence:"+digest(linked.toString().getBytes(StandardCharsets.UTF_8));JSONArray facts=original.getJSONArray("facts");for(int i=0;i<facts.length();i++)if(id.equals(facts.getJSONObject(i).optString("id")))return;
+        facts.put(new JSONObject().put("id",id).put("atom",new JSONObject().put("predicate","image_original_source_same_decoded_raster_projection_receipt")
+            .put("arguments",new JSONArray().put(root).put(sameRaster.getString("actualNativeRawRasterSha256"))
+                .put(sameRaster.getInt("exactDecodedWidth")).put(sameRaster.getInt("exactDecodedHeight")).put(linked)).put("negative",false))
+            .put("epistemic","observed").put("sources",new JSONArray().put(root)));
+    }
+    record Binding(String originalRoot,String rawPin,int width,int height,java.util.Set<String> projectionRoots){}
+    static Binding screenBinding(JSONObject original)throws Exception{
+        String root=original.getString("sourceRoot"),raw=null;int width=0,height=0;java.util.HashSet<String> linked=new java.util.HashSet<>();JSONArray facts=original.getJSONArray("facts");
+        for(int i=0;i<facts.length();i++){JSONObject f=facts.getJSONObject(i),atom=f.getJSONObject("atom");if(!"image_original_source_same_decoded_raster_projection_receipt".equals(atom.optString("predicate")))continue;
+            JSONArray args=atom.getJSONArray("arguments"),sources=f.getJSONArray("sources");
+            require("observed".equals(f.optString("epistemic"))&&Boolean.FALSE.equals(atom.opt("negative"))&&sources.length()==1&&root.equals(sources.optString(0))&&args.length()==5&&root.equals(args.optString(0)),"screen_native_original_raster_receipt");
+            String p=args.getString(1);int w=args.getInt(2),h=args.getInt(3);require(pin(p)&&w>=64&&h>=64&&w<=2048&&h<=2048&&(raw==null||raw.equals(p)&&width==w&&height==h),"screen_native_mixed_original_raster");
+            raw=p;width=w;height=h;JSONArray refs=args.getJSONArray(4);require(refs.length()>0&&refs.length()<=8,"screen_native_projection_scope");
+            String id=root+":actual-native-decoded-raster-equivalence:"+digest(refs.toString().getBytes(StandardCharsets.UTF_8));require(id.equals(f.getString("id")),"screen_native_projection_receipt_changed");
+            for(int j=0;j<refs.length();j++)linked.add(refs.getString(j));
+        }
+        require(linked.size()<=8,"screen_native_projection_scope");return new Binding(root,raw,width,height,java.util.Set.copyOf(linked));
+    }
+    static boolean verifyBoundScreenProjection(JSONObject projection,Binding binding)throws Exception{
+        String root=projection.getString("sourceRoot"),revision=projection.getString("sourceRevision"),hash=projection.getString("sourceSha256"),content=projection.getString("text");
+        if(binding.rawPin==null||!binding.projectionRoots.contains(root)||!"local-image-measurement".equals(projection.optString("kind"))||!pin(revision)||!pin(hash)||!hash.equals(digest(content.getBytes(StandardCharsets.UTF_8))))return false;
+        JSONObject b=new JSONObject(content);if(!bodyMatches(b,root,revision,Map.of(0L,binding.rawPin),binding.originalRoot))return false;
+        JSONArray facts=projection.getJSONArray("facts");if(facts.length()==0||facts.length()>256||projection.has("rules")&&projection.getJSONArray("rules").length()!=0)return false;for(int j=0;j<facts.length();j++){JSONObject f=facts.getJSONObject(j),atom=f.getJSONObject("atom");JSONArray sources=f.getJSONArray("sources"),args=atom.getJSONArray("arguments");if(!"hypothesis".equals(f.optString("epistemic"))||!Boolean.FALSE.equals(atom.opt("negative"))||sources.length()!=1||!root.equals(sources.optString(0))||!root.equals(args.optString(0))||!f.optString("id").startsWith(root+":"))return false;}return true;
     }
     static Result inspect(List<Frame> selected,String sourceId,String objective,BooleanSupplier stop)throws Exception{
         check(stop);if(selected.isEmpty()||selected.size()>16||objective==null||objective.isBlank())return new Result(List.of(),"");

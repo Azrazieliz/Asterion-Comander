@@ -637,6 +637,8 @@ public final class AssistantActivity extends Activity {
                             if(proposal!=null&&(!m.reviewedEvidence||session.reviewedActionLease(c,m,proposal)!=null))
                                 turn.addView(control("Review proposed action",()->reviewAction(c,m,proposal)));
                         }catch(Exception ignored){}
+                        if(!m.visual&&!sourced&&m.reviewedSources==null&&m.actionRecord==null&&index>0&&java.util.Set.of("completed","failed","unresolved").contains(m.state)&&"user".equals(c.messages.get(index-1).role))
+                            secondary.add(new TurnAction("Investigate incorrect answer",()->reviewOrdinaryFailure(c,m)));
                         if(m.state.equals("completed")||m.state.equals("unresolved"))try{
                             // Source and image prose never gains authority by
                             // containing a fence. A sourced turn may nevertheless
@@ -1744,7 +1746,7 @@ public final class AssistantActivity extends Activity {
     private void chooseImage(){
         if(!idle())return;
         try{
-            openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*"})
+            openSourcePicker(AssistantSourceIntake.Kind.IMAGE,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*","application/pdf"})
                 .addCategory(Intent.CATEGORY_OPENABLE));
         }catch(Exception unavailable){notice("Image picker unavailable.");}
     }
@@ -2301,7 +2303,7 @@ public final class AssistantActivity extends Activity {
             notice("Source not opened. The original conversation or document grant changed.");return;
         }
         switch(attempt.kind){
-            case IMAGE: String mime=getContentResolver().getType(uri);if(mime!=null&&mime.startsWith("video/"))reviewRecordingSource(attempt,uri);else reviewImageSource(attempt,uri);break;
+            case IMAGE: String mime=getContentResolver().getType(uri);if(mime!=null&&mime.startsWith("video/"))reviewRecordingSource(attempt,uri);else if("application/pdf".equals(mime))reviewVisualPdfSource(attempt,uri);else reviewImageSource(attempt,uri);break;
             case PDF: reviewPdfSource(attempt,uri);break;
             case TEXT: reviewProjectTextSource(attempt,uri);break;
         }
@@ -2315,7 +2317,7 @@ public final class AssistantActivity extends Activity {
         EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
         if(question.length()==0)question.setText("What visual movement trajectories are relevant across this recording?");
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label("Control will decode the selected recording locally and analyze consecutive frames in order. Only this file is authorized; no camera or microphone is opened. Audio is not analyzed by this route.",14,DesignSystem.MUTED,false));fields.addView(question);
+        fields.addView(label("Control analyzes the selected recording locally, including all decoded-frame temporal measurements and selected higher-detail visual source windows. Only this file is authorized; no camera or microphone is opened. Audio is not analyzed by this route.",14,DesignSystem.MUTED,false));fields.addView(question);
         AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected recording").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
         review.setOnDismissListener(d->sourceIntake.cancel(attempt));
         review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -2327,11 +2329,26 @@ public final class AssistantActivity extends Activity {
             }review.dismiss();
         }));review.show();
     }
+    private void reviewVisualPdfSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
+        EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
+        if(question.length()==0)question.setText("What do the important figures, text and visual relationships in this document mean?");
+        LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
+        fields.addView(label("Control renders relevant pages in the local isolated PDF worker and analyzes their actual grayscale visuals and original text geometry when available. Ask about a figure or page to focus the analysis. Only this selected file is used; the PDF itself is not imported or retained.",14,DesignSystem.MUTED,false));fields.addView(question);
+        AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected PDF").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
+        review.setOnDismissListener(d->sourceIntake.cancel(attempt));
+        review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String prompt=question.getText().toString().strip();if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>8192){question.setError("Enter a question up to 8192 UTF-8 bytes");return;}
+            String originalDraft=attempt.owner.draft();if(admitSource(attempt,uri)){boolean sent=false;try{sent=session.sendVisualPdf(this,attempt,prompt,uri);}catch(RuntimeException unavailable){notice("PDF visual analysis could not start.");}
+                if(!sent)notice("PDF visual analysis was not admitted. No draft was cleared.");
+                else if(composerOwner==attempt.owner&&attempt.owner.draft().isEmpty()&&composer.getText().toString().equals(originalDraft))composer.setText("");
+            }review.dismiss();
+        }));review.show();
+    }
     private void reviewImageSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
         EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
         if(question.length()==0)question.setText(ControlImageMeasurements.DEFAULT_QUESTION);
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label("Control measures size, color groups and contrast locally. Ask for connected color regions to measure their spatial bounds. For an exact color, enter Pixel (x, y) using zero-based coordinates from the top left. Images over 2048 px per side are sampled. Text and objects are not recognized. History can keep the question and measurements, never the image.",14,muted,false));
+        fields.addView(label("Control analyzes the selected image locally, including measured visual regions, source text candidates and conditional native scene interpretation. Ask about what matters in the image; exact pixel color is also available on the sampled raster. History can keep your question and derived evidence, not the original image.",14,muted,false));
         fields.addView(question);
         AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected image").setView(fields)
             .setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
@@ -2422,6 +2439,29 @@ public final class AssistantActivity extends Activity {
             catch(RuntimeException invalid){stopDictation();notice("Android returned invalid speech data. Draft unchanged.");}
         }
 
+    }
+    private void reviewOrdinaryFailure(AssistantConversation owner,AssistantConversation.Message reply){
+        if(!idle()||session.conversation!=owner||!owner.messages.contains(reply))return;int index=owner.messages.indexOf(reply);if(index<1||!"user".equals(owner.messages.get(index-1).role))return;
+        AssistantConversation.Message original=owner.messages.get(index-1);AssistantConversation.Review review=owner.review();java.util.ArrayList<AssistantConversation.Message> corrections=new java.util.ArrayList<>();java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+        if("failed".equals(reply.state)){corrections.add(null);labels.add("The actual failed reply");}
+        for(int i=index+1;i<owner.messages.size();i++){AssistantConversation.Message m=owner.messages.get(i);if(!"user".equals(m.role)||m.text.isBlank())continue;corrections.add(m);String t=m.text;labels.add(t.length()>160?t.substring(0,157)+"…":t);}
+        if(corrections.isEmpty()){notice("Send your correction in this conversation, then review the original reply to investigate its cause.");return;}
+        new AlertDialog.Builder(this).setTitle("Select the actual correction or failure").setItems(labels.toArray(new String[0]),(d,i)->{
+            if(!idle()||!review.matches(session.conversation))return;try{
+                JSONObject selection=new JSONObject().put("originalRequestId",original.id).put("actualReplyId",reply.id).put("selectedCorrectionId",corrections.get(i)==null?"":corrections.get(i).id).put("reviewActualControlBuiltSource",true);
+                // Replay contiguous exact prior ordinary text turns when
+                // available. Do not reconstruct withdrawn visual/tool sources.
+                int start=index-1;for(int at=index-3;at>=0&&index-1-at<=16;at-=2){AssistantConversation.Message u=owner.messages.get(at),r=owner.messages.get(at+1);if(!"user".equals(u.role)||!"assistant".equals(r.role)||!"completed".equals(r.state)||r.visual||r.actionRecord!=null||r.reviewedEvidence||!u.sourceId.isEmpty()||u.reviewedSources!=null)break;start=at;}
+                if(start<index-1)selection.put("selectedReplayPrefixStartId",owner.messages.get(start).id);
+                new AlertDialog.Builder(this).setTitle("Investigate Control's own failure?").setMessage("Replay the selected original text and retained prior plain-text context locally, then examine the exact built implementation and derive a source-level improvement objective. No message bodies will be retained in the repair basis; no action or upgrade is activated automatically.").setNegativeButton("Cancel",null).setPositiveButton("Investigate",(dd,k)->{
+                    if(!idle()||!review.matches(session.conversation))return;notice("Investigating the original reply and Control's source.");session.work.execute(()->{JSONObject outcome=null;try{outcome=ControlCognitionRuntime.get(this).reviewOrdinaryCognitionFailure(owner.project,owner.id,selection);}catch(Exception unavailable){}final JSONObject ready=outcome;
+                        runOnUiThread(()->{if(!alive||!idle()||!review.matches(session.conversation))return;if(ready==null){notice("The original conversation or self-source investigation is unavailable.");return;}try{JSONObject agenda=ready.getJSONObject("originalSourceDiagnosis");JSONArray candidates=agenda.getJSONObject("body").getJSONArray("candidateCrossComponentRepairObjectives");if(candidates.length()==0){notice("The original failure is retained, but no source repair objective has been independently located yet.");return;}String[] choices=new String[candidates.length()];for(int c=0;c<candidates.length();c++)choices[c]=candidates.getJSONObject(c).getString("repairObjective");
+                            String replayState=ready.getJSONObject("actualIsolatedReplay").optString("state");new AlertDialog.Builder(this).setTitle("Review source repair objectives · "+replayState.replace('_',' ')).setItems(choices,(picker,choice)->{
+                                if(!idle()||!review.matches(session.conversation))return;try{String selected=candidates.getJSONObject(choice).getString("repairProposalDigest");session.work.execute(()->{String work=null;try{work=ControlCognitionRuntime.get(this).submitOrdinaryFailureSourceRepair(owner.project,owner.id,selection,ready.getString("reviewedFailureDigest"),agenda.getString("digest"),selected);}catch(Exception changed){}final String queued=work;runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice(queued==null?"The exact repair basis is no longer available.":"Self-improvement Work queued against the original failure.");});});}catch(Exception changed){notice("Original repair proposal changed.");}
+                            }).setNegativeButton("Close",null).show();}catch(Exception changed){notice("The native failure diagnosis is unavailable.");}});});
+                }).show();
+            }catch(Exception changed){notice("Select the exact original correction again.");}
+        }).setNegativeButton("Cancel",null).show();
     }
     private void reviewLocalWorkProgress(AssistantConversation owner,AssistantConversation.Message message){
         if(!idle()||session.conversation!=owner||!owner.messages.contains(message)||message.reviewedLocalWorkRoot.isBlank())return;

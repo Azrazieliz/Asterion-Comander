@@ -77,6 +77,8 @@ mod knowledge_revision;
 mod knowledge_improvement;
 mod native_workflow_reconfiguration;
 mod cognition_failure_discovery;
+mod independent_intelligence_suite;
+mod upgrade_failure_revision;
 mod next_discovery_supervisor;
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;
@@ -205,6 +207,14 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.integration.self_evolution.discover_failure"{return cognition_failure_discovery::discover(request,cancel);}
     if op=="cognition.integration.self_evolution.replay_failure"{return cognition_failure_discovery::replay(request,cancel);}
     if op=="cognition.integration.self_evolution.qualify_workflow"{return native_workflow_reconfiguration::qualify(request,cancel);}
+    if op=="cognition.integration.self_evolution.prepare_behavior_suite"{return independent_intelligence_suite::prepare(request,cancel);}
+    if op=="cognition.integration.self_evolution.run_behavior_suite"{return independent_intelligence_suite::run(request,cancel);}
+    if op=="cognition.integration.self_evolution.project_behavior_inputs"{return independent_intelligence_suite::project_inputs(request,cancel);}
+    if op=="cognition.integration.self_evolution.run_behavior_inputs"{return independent_intelligence_suite::run_inputs(request,cancel);}
+
+    if op=="cognition.integration.self_evolution.compare_behavior_suite"{return independent_intelligence_suite::compare_runs(request,cancel);}
+    if op=="cognition.integration.self_evolution.discover_upgrade_failure"{return upgrade_failure_revision::discover(request,cancel);}
+
     if op.starts_with("cognition.integration.native_skill."){return native_skill::execute(request,cancel);}
     if op=="cognition.interact"{return workspace::execute_cancelable(request,cancel);}
     Err(format!("E_UNSUPPORTED: native cognitive operation {op}"))

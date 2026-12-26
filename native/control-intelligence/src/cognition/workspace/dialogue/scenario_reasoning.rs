@@ -136,3 +136,5 @@ pub(super) fn complete(s:&mut Interaction,result:&Value)->Option<String>{
  for row in result["conversationPurposeComparisons"].as_array().into_iter().flatten(){let Some(original)=row["originalQuestionText"].as_str()else{continue;};text.push_str(&format!("\nFor “{original}”: factual context: {}. Under the same hypothetical: {}.",describe(s,&row["factual"]),describe(s,&row["alternative"])));}
  text.push_str(" These alternatives are conditional on your assumptions, not observed changes.");Some(text)
 }
+
+pub(super) fn read_context_assumption(s:&Interaction,text:&str,memory:u64,cancel:&AtomicBool)->Result<Option<(Vec<Atom>,Value)>,String>{reading(s,text,false,memory,cancel)}

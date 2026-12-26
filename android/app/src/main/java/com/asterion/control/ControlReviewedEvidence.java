@@ -486,9 +486,21 @@ final class ControlReviewedEvidence {
         if(!("reviewed-image:"+frame.sha256).equals(reviewed.opt("sourceRoot")))throw new SecurityException("visual_interface_requires_exact_reviewed_image");
         ControlVisualInterfaceEvidence.append(reviewed,frame.width,frame.height,frame.rgb,measurements,cancelled);
     }
+    void visualDocument(ControlPdfVisualSourceEvidence.Result result)throws Exception{
+        if(result==null)throw new IllegalStateException("pdf_visual_native_source_missing");
+        imageSummary="Original selected PDF: "+result.renderedPages()+" actual locally rendered relevant page(s) out of "+result.totalPages()+". Original PDF text layer "+(result.originalTextLayerAvailable()?"available where provided":"not available on this platform")+". Uninspected pages and unrecognized source content remain unresolved.";
+        imageEvidence="Original PDF SHA-256 "+result.originalDocumentSha256()+". Actual selected original rendered page count "+result.renderedPages()+"; not document-wide visual completeness.";
+        if(!visualSourceObjective(result.evidence()))throw new IllegalStateException("pdf_visual_native_source_missing");
+    }
     boolean visualSourceObjective(ControlSourceVisualObjectiveEvidence.Result result)throws Exception{
         if(result==null||result.sources().isEmpty())return false;
-        boolean added=false;for(JSONObject projection:result.sources())if(roots.add(projection.getString("sourceRoot"))){sources.put(projection);added=true;}
+        boolean added=false;
+        JSONObject sameRaster=result.sameDecodedRaster();if(sameRaster!=null){
+            JSONObject original=sources.getJSONObject(sources.length()-1);ArrayList<JSONObject> newProjections=new ArrayList<>();
+            for(JSONObject projection:result.sources())if(!roots.contains(projection.getString("sourceRoot")))newProjections.add(projection);
+            ControlSourceVisualObjectiveEvidence.bindSameRaster(original,sameRaster,newProjections);
+        }
+        for(JSONObject projection:result.sources())if(roots.add(projection.getString("sourceRoot"))){sources.put(projection);added=true;}
         if(added&&!result.provisionalSummary().isBlank())imageSummary+="\n\nConditional native interpretation of the selected visual source:\n"+result.provisionalSummary();
         return added;
     }

@@ -168,12 +168,36 @@ fn unknown_move(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<V
  let text=render(s,&next,grant,cancel)?;let intro=match s.language.as_str(){"fr"=>"Pour distinguer les explications possibles, il faudrait vérifier :", "de"=>"Um die möglichen Erklärungen zu unterscheiden, wäre Folgendes zu prüfen:", "ja"=>"考えられる説明を区別するには、次の点を確認する必要があります：",_=>"The most useful missing observation to distinguish the possible explanations is:"};
  Ok(Some(json!({"operator":"source-grounded-next-inquiry","text":format!("{intro} {text}"),"originalMissingObservation":next,"sourceGap":gap,"hypothesisNotFact":true,"externalEffectsAuthorized":false})))
 }
+/// Compose the actual direct answer, not the owner's wording or an unrelated
+/// topic. Conjunction support is taken only from joined native solutions;
+/// partial conjunct evidence stays separate. Every original witness and
+/// original variable binding remains available in the structured answer.
+fn ordinary_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if s.meaning["act"]!="query"||s.meaning["explain"]==true||s.meaning["purposeExplanation"].is_object()||s.answers["closureComplete"]!=true||s.answers["status"]!="supported"{return Ok(None);}
+ let queries=atoms(&s.meaning).unwrap_or_default();if queries.len()<2||queries.len()>12{return Ok(None);}
+ let mut seen=BTreeSet::new();let mut claims=vec![];
+ for row in s.answers["solutions"].as_array().into_iter().flatten().take(6){for e in row["evidence"].as_array().into_iter().flatten(){
+  let Ok(a)=decode::<Atom>(&e["atom"],"actual direct answer proposition")else{continue;};if a.validate(true).is_err()||!seen.insert(a.key()){continue;}
+  let realized=render(s,&a,grant,cancel)?;claims.push(json!({"atom":a,"text":realized,"sources":e["sources"],"epistemic":e["epistemic"],"originalJoinedSolutionBinding":row["bindings"],"originalBelief":e["belief"]}));if claims.len()>=12{break;}
+ }if claims.len()>=12{break;}}
+ if claims.len()<2{return Ok(None);}
+ // Do not collapse distinct WH bindings into an ambiguous list of mixed
+ // conjuncts. Keep binding groups explicit when there are alternatives.
+ let binding_rows=s.answers["solutions"].as_array().into_iter().flatten().filter_map(|r|r["bindings"].as_object()).map(|r|json!(r).to_string()).collect::<BTreeSet<_>>();
+ if binding_rows.len()>1{return Ok(None);}
+ let native=if s.language=="en"{compositional_response::realize(s,&claims,grant,cancel)?}else{None};
+ let(text,witness)=native.unwrap_or_else(||(claims.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(if s.language=="ja"{""}else{" "}),Value::Null));
+ if text.is_empty(){return Ok(None);}
+ let prefix=match s.language.as_str(){"fr"=>"Les éléments disponibles établissent ensemble :","de"=>"Die vorhandenen Belege stützen gemeinsam:","ja"=>"利用できる根拠は、次の関係をまとめて支持しています：",_=>"Taken together, the recorded evidence supports:"};
+ Ok(Some(json!({"operator":"compositional-direct-joined-answer","text":format!("{prefix} {text}"),"originalJoinedClaims":claims,"nativeSurfaceComposition":witness,"actualJoinedSolutionScopePreserved":true,"externalEffectsAuthorized":false})))
+}
 /// A turn plan is a small ordered graph of actual communicative operations.
 /// Direct response, correction effects and optional inquiry remain distinct;
 /// an unproved assertion is never added for conversational smoothness.
 pub(super) fn finalize(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
  if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!registered_utterance(&s.source)||s.answers["sourceConversationalTurnPlan"].is_object(){return Ok(());}
  let mut moves=vec![];let mut text=vec![];
+ let direct_composition=if budget>=64&&!cancel.load(Ordering::Acquire){ordinary_composition(s,grant,cancel)?}else{None};
  for r in &s.responses{if let Some(t)=r["text"].as_str().filter(|v|!v.is_empty()){if !text.contains(&t.to_owned()){text.push(t.to_owned());moves.push(json!({"operator":"existing-native-response","text":t,"basis":r["basis"],"actualResponseReceiptDigest":digest("control.source-turn-response",r).ok(),"verifiedByOriginalRouteNotReclassified":true}));}}}
  if budget>=64&&!cancel.load(Ordering::Acquire){
   if s.answers["status"]=="unknown"&&s.answers["closureComplete"]==true&&s.meaning["act"]=="query"&&matches!(s.language.as_str(),"en"|"auto"){
@@ -194,6 +218,7 @@ pub(super) fn finalize(s:&mut Interaction,grant:&Value,budget:u64,cancel:&Atomic
  }
  let clauses=s.answers["clauses"].as_array().into_iter().flatten().filter_map(|r|Some(json!({"originalSourceText":r.get("originalText").or_else(||r["clause"].get("text"))?,"sourceSpan":r.get("sourceSpan").cloned().unwrap_or_else(||json!([r["clause"]["startByte"],r["clause"]["endByte"]])),"actualAdmittedAct":r["meaning"]["act"],"answerStatus":r["answerReceipt"]["status"],"answered":r["answered"],"separateScope":true}))).collect::<Vec<_>>();
  let downstream= ["semanticTaskContinuityUpdates","goalAgendaUpdates","conversationPurposeUpdates","sharedIntentContextUpdates","generalHypothesisObservationUpdates"].into_iter().filter_map(|k|s.answers.get(k).filter(|v|!v.is_null()).map(|v|json!({"nativeSource":k,"actualReassessment":v}))).collect::<Vec<_>>();
- let source_plan=json!({"schema":SCHEMA,"originalSource":s.source,"originalUtterance":s.text,"sourceSpeechMeaning":s.meaning,"originalSourceObligationContract":source_scope(s),"originalClauseActs":clauses,"actualQueryStatus":s.answers["status"],"communicationMoves":moves,"actualDownstreamReassessments":downstream,"originalResponseRetained":true,"worldFactsAssertedByPlan":false,"externalEffectsAuthorized":false});
+ if let Some(r)=&direct_composition{moves.insert(0,r.clone());}
+ let source_plan=json!({"schema":SCHEMA,"originalSource":s.source,"originalUtterance":s.text,"sourceSpeechMeaning":s.meaning,"originalSourceObligationContract":source_scope(s),"originalClauseActs":clauses,"actualQueryStatus":s.answers["status"],"communicationMoves":moves,"compositionalDirectAnswer":direct_composition,"actualDownstreamReassessments":downstream,"originalResponseRetained":true,"worldFactsAssertedByPlan":false,"externalEffectsAuthorized":false});
  if s.answers.is_null(){s.answers=json!({"status":"source-conversational-partial"});}if s.answers.is_object(){s.answers["sourceConversationalTurnPlan"]=source_plan;}Ok(())
 }

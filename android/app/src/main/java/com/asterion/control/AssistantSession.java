@@ -406,10 +406,18 @@ final class AssistantSession {
         String draft=admitted.owner.draft();boolean consume=!draft.isBlank()&&draft.strip().equals(prompt)&&draft.trim().equals(prompt);
         return send(context,consume?draft:prompt,"",uri,consume,true);
     }
+    boolean sendVisualPdf(Context context,AssistantSourceIntake.Attempt admitted,String prompt,android.net.Uri uri){
+        if(admitted==null||busy()||!admitted.takeAdmission(AssistantSourceIntake.Kind.IMAGE,conversation))return false;
+        String draft=admitted.owner.draft();boolean consume=!draft.isBlank()&&draft.strip().equals(prompt)&&draft.trim().equals(prompt);
+        return send(context,consume?draft:prompt,"",uri,consume,false,true);
+    }
     private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft){
         return send(context,prompt,responseLocale,image,consumeDraft,false);
     }
     private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft,boolean recording){
+        return send(context,prompt,responseLocale,image,consumeDraft,recording,false);
+    }
+    private boolean send(Context context,String prompt,String responseLocale,android.net.Uri image,boolean consumeDraft,boolean recording,boolean visualPdf){
 
         if(busy())return false;
         Context app=context.getApplicationContext();
@@ -591,7 +599,9 @@ final class AssistantSession {
                     if(connection!=null)evidence.automaticConnection(project,target.id,connection);
                     if(reviewedFollowup&&priorCurrent)evidence.reopenConditionalWitnesses(admittedPrior,request::isCancelled);
                     ControlImageMeasurements.Result measurement=null;
-                    if(image!=null&&recording){
+                    if(image!=null&&visualPdf){
+                        evidence.visualDocument(ControlPdfVisualSourceEvidence.inspect(app,image,admittedPrompt,request::isCancelled));
+                    }else if(image!=null&&recording){
                         JSONObject temporal=ControlVideoRecordingEvidence.analyze(app,image,admittedPrompt,request::isCancelled);
                         evidence.recording(temporal);
                     }else if(image!=null){

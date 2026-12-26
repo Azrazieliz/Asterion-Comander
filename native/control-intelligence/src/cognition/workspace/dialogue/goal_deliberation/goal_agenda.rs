@@ -265,3 +265,5 @@ pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<
  if remaining<budget{experience(s,"language.reassess-conversational-goals",budget.saturating_sub(remaining),Some(true),Value::Null);}
  Ok(())
 }
+
+pub(super) fn resume_identity(s:&Interaction,identity:&str)->Option<Value>{let r=entries(s).into_iter().find(|r|r["agendaIdentitySource"]==identity)?;replay(&r)}

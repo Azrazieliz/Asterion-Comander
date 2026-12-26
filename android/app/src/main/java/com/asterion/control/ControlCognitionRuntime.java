@@ -176,6 +176,7 @@ public final class ControlCognitionRuntime {
                 operation.equals(ControlRepositoryAlgorithmExtension.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlRepositoryAlgorithmExtension.quantum(cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlSourceSystemInvention.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSourceSystemInvention.quantum(cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlIndexedSystemInvention.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlIndexedSystemInvention.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
+                operation.equals(ControlSelfUpgradeAssessment.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSelfUpgradeAssessment.quantum(app,tasks,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlSelfSourceWork.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSelfSourceWork.quantum(app,tasks,cognition,quantum,execution,this::cognitiveQuantum)):
                 operation.equals(ControlSelfEvolutionRuntime.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSelfEvolutionRuntime.quantum(tasks,cognition,quantum,execution,this::cognitiveQuantum)):
                 operation.equals(ControlSelfEvolutionBundle.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSelfEvolutionBundle.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
@@ -815,7 +816,7 @@ public final class ControlCognitionRuntime {
         if(offer==null||offer.objective()==null||!"asterion.control.reviewed-local-work/1".equals(offer.objective().opt("schema"))||
             !offer.contextDigest().equals(ControlCognitiveTasks.requestSha256(context)))throw new SecurityException("reviewed_local_work_receipt_required");
         JSONArray originalDependencies=context.getJSONArray("sourceDependencies");
-        for(int i=0;i<originalDependencies.length();i++)if(originalDependencies.getString(i).startsWith("reviewed-image:"))
+        for(int i=0;i<originalDependencies.length();i++)if(ControlSourceVisualObjectiveEvidence.transientSourceRoot(originalDependencies.getString(i)))
             throw new SecurityException("durable_work_requires_retained_original_evidence");
         JSONObject plan=offer.objective().getJSONObject("plan");
         if(reviewedPlan==null||!ControlCognitiveTasks.requestSha256(plan).equals(ControlCognitiveTasks.requestSha256(reviewedPlan)))
@@ -1259,6 +1260,11 @@ public final class ControlCognitionRuntime {
         return ControlGoalWorkflowSynthesis.nextDiscovery(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,selectedWork,
             goalDraft,researchAgenda,priorDiscovery,reviewedDiscovery,selectedActionDigest,continuationInputs,this::cognitiveQuantum);
     }
+    JSONObject prepareIndependentIntelligenceSuite(String project,String conversation,String objective,JSONArray selectedSources,JSONArray inputSourceIds,
+        JSONArray oracleSourceIds,String candidateTaskId,String candidateResultPin,boolean independentlyAuthoredOracleReviewed)throws Exception{
+        return ControlGoalWorkflowSynthesis.prepareIndependentIntelligenceSuite(app,tasks,cognition,project,conversation,objective,selectedSources,
+            inputSourceIds,oracleSourceIds,candidateTaskId,candidateResultPin,independentlyAuthoredOracleReviewed,this::cognitiveQuantum);
+    }
     JSONObject qualifyWholeNativeWorkflow(String project,String conversation,String baselineName,String baselineDigest,JSONArray replacements,
         JSONArray selectedSources,JSONArray assessmentSourceIds,String scopeDigest,String mappingDigest,JSONObject checkpoint)throws Exception{
         return ControlGoalWorkflowSynthesis.qualifyWholeWorkflow(app,tasks,cognition,nativeCognition,project,conversation,baselineName,baselineDigest,
@@ -1290,6 +1296,28 @@ public final class ControlCognitionRuntime {
     }
     JSONArray archivedResearchChoices(String id,String pin)throws Exception{return ControlArchivedResearchStudy.alternatives(tasks,id,pin);}
     String compareArchivedResearch(JSONObject reviewed)throws Exception{JSONObject r=ControlArchivedResearchStudy.admit(tasks,reviewed);return submit(new JSONObject().put("objective","Compare two previously captured original studies").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.ARCHIVED_RESEARCH_PAIR);}
+    JSONObject selfUpgradeAssessmentChoices(String id,String pin)throws Exception{return ControlSelfUpgradeAssessment.choices(app,tasks,id,pin);}
+    String submitSelfUpgradeAssessment(String id,String pin,String pair,String receipt)throws Exception{JSONObject scope=ControlSelfUpgradeAssessment.review(app,tasks,id,pin,pair,receipt),r=ControlSelfUpgradeAssessment.admit(app,tasks,scope);return submit(new JSONObject().put("objective","Assess actual earlier Control source-upgrade verification").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.SELF_UPGRADE_ASSESSMENT);}
+    JSONObject reviewOrdinaryCognitionFailure(String project,String conversation,JSONObject selection)throws Exception{
+        JSONObject failure=ControlCognitionFailureDiscovery.capture(app,tasks,project,conversation,selection,this::cognitiveQuantum);String digest=failure.getString("digest");
+        JSONObject replay=null,cursor=null;String last="";
+        do{replay=ControlCognitionFailureDiscovery.replay(app,tasks,project,conversation,selection,digest,cursor,this::cognitiveQuantum);if(!"suspended".equals(replay.optString("state")))break;cursor=replay.optJSONObject("replayCheckpoint");if(cursor==null||last.equals(cursor.optString("digest")))break;last=cursor.getString("digest");}while(!Thread.currentThread().isInterrupted());
+        JSONObject agenda=ControlCognitionFailureDiscovery.diagnose(app,tasks,cognition,project,conversation,selection,digest,new JSONArray(),this::cognitiveQuantum);
+        return new JSONObject().put("reviewedFailureDigest",digest).put("actualIsolatedReplay",replay).put("originalSourceDiagnosis",agenda);
+    }
+    String submitOrdinaryFailureSourceRepair(String project,String conversation,JSONObject selection,String failureDigest,String agendaDigest,String repairDigest)throws Exception{
+        JSONObject scope=ControlCognitionFailureDiscovery.reviewBuiltRepair(app,tasks,cognition,project,conversation,selection,failureDigest,new JSONArray(),agendaDigest,repairDigest,false,this::cognitiveQuantum);
+        // This scope was just reconstructed from the native original failure
+        // and actual source diagnosis, not supplied by an outside caller.
+        JSONObject r=ControlSelfSourceWork.admit(app,tasks,cognition,scope,this::cognitiveQuantum);
+        return submit(new JSONObject().put("objective",scope.getString("originalObjective")).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.SELF_SOURCE_OBJECTIVE);
+    }
+    JSONObject reviewFailedSelfUpgrade(String id,String pin)throws Exception{return ControlSelfUpgradeFailureDiscovery.review(app,tasks,id,pin,this::cognitiveQuantum);}
+    String submitFailedSelfUpgradeRevision(String id,String pin,String proposalDigest)throws Exception{
+        JSONObject proposal=ControlSelfUpgradeFailureDiscovery.review(app,tasks,id,pin,this::cognitiveQuantum);if(!proposalDigest.equals(proposal.optString("digest")))throw new SecurityException("Original worker failure revision objective changed.");
+        JSONObject scope=ControlSelfSourceWork.reviewRevision(app,proposal),r=ControlSelfSourceWork.admit(app,tasks,cognition,scope,this::cognitiveQuantum);
+        return submit(new JSONObject().put("objective",scope.getString("originalObjective")).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.SELF_SOURCE_OBJECTIVE);
+    }
     JSONObject reviewSelfSourceObjective(String objective,boolean authoredEvidence)throws Exception{return ControlSelfSourceWork.review(app,objective,authoredEvidence);}
     String submitSelfSourceObjective(JSONObject scope)throws Exception{
         JSONObject basis=scope.optJSONObject("failureBasis");if(basis!=null){JSONObject exact=ControlCognitionFailureDiscovery.reviewBuiltRepair(app,tasks,cognition,basis.getString("project"),basis.getString("conversation"),basis.getJSONObject("selection"),basis.getString("reviewedFailureDigest"),basis.getJSONArray("reviewedSourceScopes"),basis.getString("agendaDigest"),basis.getString("selectedRepairDigest"),basis.getBoolean("repairFromOriginalAuthoredEvidence"),this::cognitiveQuantum);if(!ControlCognitiveTasks.requestSha256(exact).equals(ControlCognitiveTasks.requestSha256(scope)))throw new SecurityException("Original failure repair candidate changed before admission.");}
@@ -1321,7 +1349,7 @@ public final class ControlCognitionRuntime {
     String submitObservedProjectStudy(JSONObject scope,JSONObject selected)throws Exception{JSONObject o=scope.getJSONObject("projectOrigin"),p=prepareObservedProjectStudy(o.getString("taskId"),o.getString("ownerResultDigest"),scope.getJSONObject("originalDocument"));ControlObservedProjectStudy.checkSelection(p,selected);JSONObject r=ControlObservedProjectStudy.admit(tasks,nativeCognition,cognition,scope,selected);return submit(new JSONObject().put("objective","Compare the exact original project with an independent dataset").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.OBSERVED_PROJECT_STUDY);}
     JSONArray observedBuildChoices(String id,String pin)throws Exception{return ControlObservedProjectBuild.choices(app,tasks,cognition,id,pin);}
     String observeExistingBuild(JSONObject s)throws Exception{JSONObject r=ControlObservedProjectBuild.admit(app,tasks,cognition,s);return submit(new JSONObject().put("objective","Inspect a previously authorized build for this exact product draft").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.PRIOR_PROJECT_BUILD);}
-    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION,REPOSITORY_ALGORITHM_EXTENSION,NATURAL_SOURCE_PROJECT,INDEXED_SYSTEM_INVENTION,SELF_EVOLUTION_BUNDLE,SELF_EVOLUTION_RUNTIME,SELF_SOURCE_OBJECTIVE}
+    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION,REPOSITORY_ALGORITHM_EXTENSION,NATURAL_SOURCE_PROJECT,INDEXED_SYSTEM_INVENTION,SELF_EVOLUTION_BUNDLE,SELF_EVOLUTION_RUNTIME,SELF_SOURCE_OBJECTIVE,SELF_UPGRADE_ASSESSMENT}
     JSONArray privateMeasuredSkills(String project)throws Exception{return ControlPrivateLabSkill.choices(tasks,cognition,project);}
     String runPrivateMeasuredSkill(String project,JSONObject selected,JSONObject inputs)throws Exception{JSONObject s=ControlPrivateLabSkill.prepare(tasks,cognition,project,selected,inputs),request=ControlPrivateLabSkill.admit(tasks,cognition,s);return submit(new JSONObject().put("objective","Use my locally learned skill: "+selected.getString("title")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.MEASURED_SKILL);}
     JSONObject prepareMeasurementLab(String project,JSONObject construction,JSONObject blind,String objective,boolean independent)throws Exception{return ControlMeasurementLabWork.prepare(cognition,project,construction,blind,objective,independent);}
@@ -1362,6 +1390,9 @@ public final class ControlCognitionRuntime {
         }
         boolean archived=reviewedToolAuthority==ReviewedToolAuthority.ARCHIVED_RESEARCH_PAIR;if(ControlArchivedResearchStudy.OP.equals(operation)!=archived||(!archived&&request.has("hostArchivedResearchAuthority"))||(archived&&!ControlArchivedResearchStudy.AUTH.equals(request.opt("hostArchivedResearchAuthority"))))throw new SecurityException("separate archived history selection required");
         if(archived){JSONObject a=ControlArchivedResearchStudy.admit(tasks,request.getJSONObject("reviewedHistory"));if(!a.getString("project").equals(request.opt("project"))||!a.getJSONArray("hostEvidenceTaskDependencies").toString().equals(request.getJSONArray("hostEvidenceTaskDependencies").toString()))throw new SecurityException("original research tasks changed");}
+        boolean selfUpgradeAssessment=reviewedToolAuthority==ReviewedToolAuthority.SELF_UPGRADE_ASSESSMENT;
+        if(ControlSelfUpgradeAssessment.NATIVE.equals(operation)||ControlSelfUpgradeAssessment.OP.equals(operation)!=selfUpgradeAssessment||(!selfUpgradeAssessment&&request.has("hostSelfUpgradeAssessmentAuthority")))throw new SecurityException("exact_prior_self_upgrade_assessment_review_required");
+        if(selfUpgradeAssessment&&!ControlCognitiveTasks.requestSha256(ControlSelfUpgradeAssessment.admit(app,tasks,request.getJSONObject("reviewedSelfUpgradeAssessment"))).equals(ControlCognitiveTasks.requestSha256(request)))throw new SecurityException("prior_self_upgrade_assessment_review_changed");
         boolean selfSourceObjective=reviewedToolAuthority==ReviewedToolAuthority.SELF_SOURCE_OBJECTIVE;
         if(ControlSelfSourceWork.OP.equals(operation)!=selfSourceObjective||(!selfSourceObjective&&request.has("hostSelfSourceObjectiveAuthority")))throw new SecurityException("exact_built_self_source_objective_review_required");
         if(selfSourceObjective&&!ControlCognitiveTasks.requestSha256(ControlSelfSourceWork.admit(app,tasks,cognition,request.getJSONObject("reviewedSelfSourceObjective"),this::cognitiveQuantum)).equals(ControlCognitiveTasks.requestSha256(request)))throw new SecurityException("built_self_source_review_changed");
@@ -1671,6 +1702,7 @@ public final class ControlCognitionRuntime {
         if(ControlContractWork.OP.equals(operation)||request.has("hostContractGetAuthority"))throw new SecurityException("select and approve the concrete public GET");
         if(ControlContractEvidenceWork.OP.equals(operation)||ControlContractEvidenceWork.NATIVE.equals(operation)||request.has("hostContractEvidenceAuthority"))throw new SecurityException("select exact settled service evidence for a local report");
         if(ControlArchivedResearchStudy.OP.equals(operation)||request.has("hostArchivedResearchAuthority"))throw new SecurityException("select both original research tasks");
+        if(ControlSelfUpgradeAssessment.OP.equals(operation)||ControlSelfUpgradeAssessment.NATIVE.equals(operation)||request.has("hostSelfUpgradeAssessmentAuthority"))throw new SecurityException("exact_prior_self_upgrade_assessment_review_required");
         if(ControlSelfSourceWork.OP.equals(operation)||request.has("hostSelfSourceObjectiveAuthority"))throw new SecurityException("exact_built_self_source_objective_review_required");
         if(ControlSelfEvolutionRuntime.OP.equals(operation)||ControlSelfEvolutionRuntime.NATIVE.equals(operation)||request.has("hostSelfEvolutionRuntimeAuthority"))throw new SecurityException("exact_evolving_runtime_owner_review_required");
         if(ControlSelfEvolutionBundle.OP.equals(operation)||ControlSelfEvolutionBundle.NATIVE.equals(operation)||ControlSelfEvolutionBundle.ROLLBACK.equals(operation)||request.has("hostSelfEvolutionBundleAuthority"))throw new SecurityException("exact_original_self_evolution_requires_owner_review");
@@ -2373,13 +2405,20 @@ public final class ControlCognitionRuntime {
      * enter the shared cognition engine; no other conversation or action grant. */
     JSONObject answerElysiumVisualJob(JSONObject original,JSONObject context,java.util.Set<String> priorTurns,java.util.function.BooleanSupplier cancelled)throws Exception{
         if(original==null||priorTurns==null||cancelled==null||!"cognition.interact".equals(original.opt("operation"))||!"Control".equals(original.opt("project"))||!original.optString("conversation_id").matches("elysium-screen:[0-9a-f-]{36}"))throw new SecurityException("elysium_visual_dialogue_scope");
-        JSONArray sources=original.getJSONArray("reviewedSources");java.util.HashSet<String> roots=new java.util.HashSet<>();boolean image=false;
+        JSONArray sources=original.getJSONArray("reviewedSources");java.util.HashSet<String> roots=new java.util.HashSet<>(),matchedProjections=new java.util.HashSet<>();boolean image=false;
+        if(sources.length()==0)throw new SecurityException("elysium_visual_original_source_missing");
+        JSONObject originalRaster=sources.getJSONObject(0);String originalRoot=originalRaster.getString("sourceRoot"),originalRevision=originalRaster.getString("sourceRevision");
+        if(!"local-image-measurement".equals(originalRaster.getString("kind"))||!originalRoot.equals("reviewed-image:"+originalRevision))throw new SecurityException("elysium_visual_original_source_scope");
+        ControlSourceVisualObjectiveEvidence.Binding binding=ControlSourceVisualObjectiveEvidence.screenBinding(originalRaster);
         for(int i=0;i<sources.length();i++){
             JSONObject source=sources.getJSONObject(i);String root=source.getString("sourceRoot"),revision=source.getString("sourceRevision"),kind=source.getString("kind");
-            boolean raster="local-image-measurement".equals(kind)&&root.equals("reviewed-image:"+revision),pair="local-preview-temporal-measurement".equals(kind)&&root.equals("reviewed-preview:"+revision);
-            if((!raster&&!pair)||!revision.matches("[0-9a-f]{64}")||!roots.add(root)||!NexusLibraryProtocol.hash(source.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(source.opt("sourceSha256")))throw new SecurityException("elysium_visual_original_source_changed");
+            boolean raster=i==0&&root.equals(originalRoot),pair="local-preview-temporal-measurement".equals(kind)&&root.equals("reviewed-preview:"+revision),
+                nativeProjection=i>0&&ControlSourceVisualObjectiveEvidence.verifyBoundScreenProjection(source,binding);
+            if((!raster&&!pair&&!nativeProjection)||!revision.matches("[0-9a-f]{64}")||!roots.add(root)||!NexusLibraryProtocol.hash(source.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)).equals(source.opt("sourceSha256")))throw new SecurityException("elysium_visual_original_source_changed");
             if(raster){if(image)throw new SecurityException("elysium_visual_mixed_capture_scope");image=true;}
+            if(nativeProjection)matchedProjections.add(root);
         }
+        if(!matchedProjections.equals(binding.projectionRoots()))throw new SecurityException("elysium_visual_native_review_scope_changed");
         if(!image||!validElysiumVisualContext(context,roots,priorTurns))throw new SecurityException("elysium_visual_context_changed");
         if(cancelled.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
         JSONObject result=transientInteraction(original,context,cancelled,this::cognitiveQuantum);

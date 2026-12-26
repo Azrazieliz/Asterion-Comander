@@ -6,6 +6,10 @@ use super::*;
 const FIELD:&str="sourceSharedIntentContext";
 const SCHEMA:&str="asterion.control.source-shared-intent-context/1";
 const MAX:usize=32;
+mod context_resume;
+pub(super) fn resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::begin(s,grant,cancel)}
+pub(super) fn choose_resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::choose(s,grant,cancel)}
+pub(super) fn surviving_resume(s:&Interaction,removed:&BTreeSet<String>)->Value{context_resume::surviving(s,removed)}
 fn roots(v:&Value)->BTreeSet<String>{let mut o=BTreeSet::new();fn walk(v:&Value,o:&mut BTreeSet<String>,d:usize){if d>12||o.len()>256{return;}match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"source"|"originalSource"|"utteranceSource"|"taskSource"|"goalSource"|"scenarioSource"|"originalGoalSource"|"originalQuestionSource"){if let Some(id)=v.as_str().filter(|v|!v.is_empty()){o.insert(id.into());}}else if matches!(k.as_str(),"sources"|"sourceRoots"|"meaningRoots"|"proofRoots"|"referenceSources"|"sourceDependencies"){o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else if !matches!(k.as_str(),"generatedFiles"|"code"|"program"|"response"){walk(v,o,d+1);}},Value::Array(a)=>for v in a.iter().take(64){walk(v,o,d+1)},_=>{}}}walk(v,&mut o,0);o}
 fn pin(v:&Value)->Result<String,String>{let mut c=v.clone();c.as_object_mut().map(|o|o.remove("digest"));digest("control.shared-intent-row",&c)}
 fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(pin(&v)?);Ok(v)}
@@ -166,15 +170,21 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
  let old=rows(s);let mut records=rebuild(s,&old)?;let mut remaining=budget;
  reconcile(s,&mut records,grant,&mut remaining,cancel)?;assess_conditions(s,&mut records,&mut remaining,cancel)?;
  records.sort_by_key(|r|(r["originalSource"]!=s.source,if r["kind"]=="task"||r["kind"]=="goal"{0}else if r["kind"]=="competing-interpretations"{1}else{2}));records.truncate(MAX);let edges=graph_links(&records);let active=records.iter().filter(|r|r["originalSource"]==s.source||r["identity"]==s.meaning["reviewedIntentIdentity"]).map(|r|&r["identity"]).collect::<Vec<_>>();
- s.discourse[FIELD]=json!({"schema":SCHEMA,"nodes":records,"edges":edges,"currentSource":s.source,"currentIntentIdentities":active,"originalObjectivesPreserved":true,"assumptionsAreFacts":false,"externalEffectsAuthorized":false});
+ let mut active=active.into_iter().cloned().collect::<Vec<_>>();
+ if let Some(id)=s.meaning["selectedIntentIdentity"].as_str(){if records.iter().any(|r|r["identity"]==id)&&!active.iter().any(|v|v==id){active.push(json!(id));}}
+ for id in s.meaning["selectedIntentIdentities"].as_array().into_iter().flatten(){if records.iter().any(|r|r["identity"]==*id)&&!active.contains(id){active.push(id.clone());}}
+ let mut stack=s.discourse[FIELD]["topicStack"].as_array().cloned().unwrap_or_default();stack.retain(|v|records.iter().any(|r|r["identity"]==v["identity"]));
+ for id in &active{stack.retain(|r|r["identity"]!=*id);if let Some(r)=records.iter().find(|r|r["identity"]==*id){stack.insert(0,json!({"identity":id,"originalSource":r["originalSource"],"lastReferenceSource":s.source,"kind":r["kind"],"originalSourceRoots":r["sourceRoots"],"actualSelectedContext":true}));}}
+ stack.truncate(16);
+ s.discourse[FIELD]=json!({"schema":SCHEMA,"nodes":records,"edges":edges,"currentSource":s.source,"currentIntentIdentities":active,"topicStack":stack,"originalObjectivesPreserved":true,"assumptionsAreFacts":false,"externalEffectsAuthorized":false});
  if remaining<budget{experience(s,"language.shared-source-intent-context",budget-remaining,Some(true),Value::Null);}Ok(())
 }
-pub(super) fn source_roots(s:&Interaction)->BTreeSet<String>{let mut r=rows(s).iter().flat_map(roots).collect::<BTreeSet<_>>();r.extend(roots(&s.discourse["pendingSharedIntentReview"]));r}
+pub(super) fn source_roots(s:&Interaction)->BTreeSet<String>{let mut r=rows(s).iter().flat_map(roots).collect::<BTreeSet<_>>();r.extend(roots(&s.discourse["pendingSharedIntentReview"]));r.extend(context_resume::roots_pending(s));r}
 pub(super) fn surviving_review(s:&Interaction,removed:&BTreeSet<String>)->Value{let pending=&s.discourse["pendingSharedIntentReview"];if roots(pending).is_disjoint(removed){pending.clone()}else{Value::Null}}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{
  let mut records=rows(s);records.retain(|r|r["originalSource"].as_str().is_some_and(|id|!removed.contains(id)));
  for r in &mut records{if !roots(r).is_disjoint(removed){r["conditions"].as_array_mut().map(|c|c.retain(|v|roots(&v["originalSourceEvidence"]).is_disjoint(removed)));if let Some(c)=r["conditions"].as_array_mut(){for v in c{v["actualStatus"]=json!("unassessed");v["lastObservedProofRoots"]=Value::Null;v["lastAssessedRevision"]=Value::Null;}}r["actualOrigin"]["evaluation"]=Value::Null;r["lastReassessment"]=json!({"sourceWithdrawalRequiresReassessment":true});r["sourceRoots"]=json!(roots(r).difference(removed).cloned().collect::<BTreeSet<_>>());if let Ok(updated)=seal(r.clone()){*r=updated;}}}
- let edges=graph_links(&records);json!({"schema":SCHEMA,"nodes":records,"edges":edges,"originalObjectivesPreserved":true,"externalEffectsAuthorized":false})
+ let edges=graph_links(&records);let stack=s.discourse[FIELD]["topicStack"].as_array().into_iter().flatten().filter(|v|roots(v).is_disjoint(removed)&&records.iter().any(|r|r["identity"]==v["identity"])).cloned().collect::<Vec<_>>();json!({"schema":SCHEMA,"nodes":records,"edges":edges,"topicStack":stack,"originalObjectivesPreserved":true,"externalEffectsAuthorized":false})
 }
 
 /// Resolve a source-intent participant only within the latest explicitly
