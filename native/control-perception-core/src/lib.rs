@@ -45,3 +45,5 @@ pub mod visual_language_context;
 mod visual_active_context;
 
 pub mod scene_continuity;
+
+pub mod open_visual_concepts;

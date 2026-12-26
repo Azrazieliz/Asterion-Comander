@@ -33,9 +33,17 @@ impl<'a> Composer<'a>{
   self.restrictive.push(Frame{subject,object,predicate_surface:word(&n).into(),predicate_span:span,negative:neg,copula:false,source_tokens:own});for cid in conj{self.relative(cid,binder,Some(gap),depth+1)?;}self.active.remove(&root);Some(())
  }
  fn quantified_main(&mut self,root:u64)->Option<(String,Frame,Value)>{let predicate=node(self.nodes,root)?.clone();let copula=predicate["partOfSpeech"]=="NOUN";if !copula&&predicate["partOfSpeech"]!="VERB"{return None;}let mut subject=None;let mut object=None;let mut negative=false;let mut own=BTreeSet::from([root]);let mut copula_token=None;
-  for n in children(self.nodes,root){let i=id(n)?;let w=word(n).to_lowercase();match rel(n){"nsubj" if subject.is_none()=>subject=Some(i),"obj" if !copula&&object.is_none()=>object=Some(i),"cop" if copula&&matches!(w.as_str(),"is"|"are"|"was"|"were")=>{own.insert(i);copula_token=Some(i);},"aux" if !copula&&matches!(w.as_str(),"do"|"does"|"did")=>{own.insert(i);},"advmod"|"neg" if matches!(w.as_str(),"not"|"n't"|"never")=>{negative=true;own.insert(i);},"punct" if matches!(w.as_str(),"."|"!")=>{own.insert(i);},"det"|"compound"|"amod"|"flat" if copula=>{},_=>return None}}
-  let subject=subject?;let n=node(self.nodes,subject)?.clone();if n["partOfSpeech"]!="NOUN"{return None;}let det=children(self.nodes,subject).filter(|n|rel(n)=="det"&&grammar_det(&word(n).to_lowercase())).collect::<Vec<_>>();let [quantifier]=det.as_slice()else{return None;};let quantifier_word=word(quantifier).to_lowercase();let relative=children(self.nodes,subject).filter(|n|rel(&n)=="acl:relcl").filter_map(id).collect::<BTreeSet<_>>();let mut exclude=relative.clone();exclude.insert(id(quantifier)?);let (raw,ids,span)=nominal_span(self.nodes,subject,&exclude,&self.s.text)?;self.add_ids(&ids)?;self.add_ids(&BTreeSet::from([id(quantifier)?]))?;let var=json!({"var":format!("quantified_{}",span[0].as_u64()?)});let term=Term{value:var,span:span.clone()};self.class(subject,&term,&raw,&span)?;for cid in relative{self.relative(cid,&term,None,1)?;}
-  let object=if copula{let cop=copula_token?;let mut exclusions=BTreeSet::from([subject,cop]);exclusions.extend(own.iter().filter(|i|**i!=root));let (raw,ids,span)=nominal_span(self.nodes,root,&exclusions,&self.s.text)?;let (label,basis)=self.class_label(root,&raw)?;own.extend(ids);self.evidence.push(json!({"sourceClassConclusionNormalization":basis,"sourceConclusionSpan":span}));Term{value:json!(label),span}}else{self.nominal(object?,1,0,false)?};self.add_ids(&own)?;let predicate_span=if copula{node(self.nodes,copula_token?)?["byteSpan"].clone()}else{predicate["byteSpan"].clone()};let frame=Frame{subject:term,object,predicate_surface:if copula{"be".into()}else{word(&predicate).into()},predicate_span,negative:negative^(quantifier_word=="no"),copula,source_tokens:own};let bound_variable=frame.subject.value.clone();Some((quantifier_word,frame,json!({"quantifierSourceSpan":quantifier["byteSpan"],"boundVariable":bound_variable,"quantifierNegatesConclusion":word(quantifier).eq_ignore_ascii_case("no"),"explicitPredicateNegation":negative,"restrictiveNegationPreserved":true})))
+  for n in children(self.nodes,root){let i=id(n)?;let w=word(n).to_lowercase();match rel(n){"nsubj" if subject.is_none()=>subject=Some(i),"obj" if !copula&&object.is_none()=>object=Some(i),"cop" if copula&&matches!(w.as_str(),"is"|"are"|"was"|"were")=>{own.insert(i);copula_token=Some(i);},"aux" if !copula&&matches!(w.as_str(),"do"|"does"|"did")=>{own.insert(i);},"advmod"|"neg" if matches!(w.as_str(),"not"|"n't"|"never")=>{negative=true;own.insert(i);},"punct" if matches!(w.as_str(),"."|"!"|"?")=>{own.insert(i);},"det"|"compound"|"amod"|"flat" if copula=>{},_=>return None}}
+  let subject=subject?;let n=node(self.nodes,subject)?.clone();if n["partOfSpeech"]!="NOUN"{return None;}let det=children(self.nodes,subject).filter(|n|rel(n)=="det"&&grammar_det(&word(n).to_lowercase())).collect::<Vec<_>>();let [quantifier]=det.as_slice()else{return None;};let quantifier_word=word(quantifier).to_lowercase();let qid=id(quantifier)?;
+  let quantifier_negation=children(self.nodes,qid).filter(|v|matches!(rel(v),"advmod"|"neg")&&word(v).eq_ignore_ascii_case("not")).filter_map(id).collect::<BTreeSet<_>>();
+  if quantifier_negation.len()>1||!quantifier_negation.is_empty()&&!matches!(quantifier_word.as_str(),"all"|"every"|"each"){return None;}
+  // A pre-quantifier negative marker is not a predicate negation. If a
+  // competing dependency analysis attaches it to the verb, retain the
+  // ambiguity instead of flattening "not every" into "every ... not".
+  let qspan=quantifier["byteSpan"][0].as_u64()?;
+  if children(self.nodes,root).any(|v|matches!(rel(v),"advmod"|"neg")&&word(v).eq_ignore_ascii_case("not")&&v["byteSpan"][0].as_u64().is_some_and(|p|p<qspan)){return None;}
+  let relative=children(self.nodes,subject).filter(|n|rel(&n)=="acl:relcl").filter_map(id).collect::<BTreeSet<_>>();let mut exclude=relative.clone();exclude.insert(qid);exclude.extend(&quantifier_negation);let (raw,ids,span)=nominal_span(self.nodes,subject,&exclude,&self.s.text)?;self.add_ids(&ids)?;self.add_ids(&BTreeSet::from([qid]))?;self.add_ids(&quantifier_negation)?;let var=json!({"var":format!("quantified_{}",span[0].as_u64()?)});let term=Term{value:var,span:span.clone()};self.class(subject,&term,&raw,&span)?;for cid in relative{self.relative(cid,&term,None,1)?;}
+  let object=if copula{let cop=copula_token?;let mut exclusions=BTreeSet::from([subject,cop]);exclusions.extend(own.iter().filter(|i|**i!=root));let (raw,ids,span)=nominal_span(self.nodes,root,&exclusions,&self.s.text)?;let (label,basis)=self.class_label(root,&raw)?;own.extend(ids);self.evidence.push(json!({"sourceClassConclusionNormalization":basis,"sourceConclusionSpan":span}));Term{value:json!(label),span}}else{self.nominal(object?,1,0,false)?};self.add_ids(&own)?;let predicate_span=if copula{node(self.nodes,copula_token?)?["byteSpan"].clone()}else{predicate["byteSpan"].clone()};let frame=Frame{subject:term,object,predicate_surface:if copula{"be".into()}else{word(&predicate).into()},predicate_span,negative:negative^(quantifier_word=="no"),copula,source_tokens:own};let bound_variable=frame.subject.value.clone();Some((quantifier_word,frame,json!({"quantifierSourceSpan":quantifier["byteSpan"],"boundVariable":bound_variable,"quantifierNegatesConclusion":word(quantifier).eq_ignore_ascii_case("no"),"explicitPredicateNegation":negative,"quantifierOperatorNegated":!quantifier_negation.is_empty(),"quantifierNegationSourceTokens":quantifier_negation,"restrictiveNegationPreserved":true})))
  }
 }
 fn frame_candidates(model:&control_language_structure::StructureModel,frame:&Frame,lex:&mut LexicalRecovery,memory:u64,cancel:&AtomicBool)->Result<Vec<(Atom,Value)>,String>{let forms=if frame.copula{vec![json!({"lemma":"be","basis":"source explicit copular relation"})]}else{lex.verbs(model,&frame.predicate_surface,memory,cancel)?};let result=forms.into_iter().filter_map(|f|{let atom=Atom{predicate:f["lemma"].as_str()?.into(),arguments:vec![frame.subject.value.clone(),frame.object.value.clone()],negative:frame.negative};atom.validate(false).ok()?;Some((atom.clone(),json!({"atom":atom,"subjectSpan":frame.subject.span,"objectSpan":frame.object.span,"predicateSpan":frame.predicate_span,"sourceTokens":frame.source_tokens,"sourceLexicalEvidence":f}))) }).collect();Ok(result)}
@@ -66,7 +74,64 @@ fn source_segmentation(s:&Interaction,model:&control_language_structure::Structu
  }
  Ok(output)}
 
+mod query_eval;
+fn query_auxiliary(s:&Interaction)->Option<(usize,usize)>{
+ let raw=s.text.trim_start();let prefix=s.text.len()-raw.len();let lead=raw.split_whitespace().next()?;
+ if !matches!(lead.to_lowercase().as_str(),"do"|"does"|"did"|"is"|"are"|"was"|"were"){return None;}
+ let rest=raw.get(lead.len()..)?.trim_start();let start=s.text.len()-rest.len();
+ let words=rest.split_whitespace().take(2).map(str::to_lowercase).collect::<Vec<_>>();
+ if !words.first().is_some_and(|w|grammar_det(w))&&!matches!(words.as_slice(),[a,b]if a=="not"&&grammar_det(b)){return None;}
+ Some((prefix,start))
+}
+fn reading_key(row:&Value)->String{json!([row["quantifier"],row["premises"],row["conclusion"],row["quantifierScope"]["quantifierOperatorNegated"]]).to_string()}
+/// Real scope acquisition from original dependency alternatives and lexical
+/// forms, not a string substitution into a remembered example.
+pub(super) fn query_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto")||!s.text.trim_end().ends_with('?'){return Ok(false);}
+ let Some((aux_start,core_start))=query_auxiliary(s)else{return Ok(false);};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+ let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
+ let direct=control_language_structure::analyze(model,&s.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
+ let mut lex=LexicalRecovery::new(memory);let mut proposals=BTreeMap::new();
+ for(rank,g)in std::iter::once(&direct).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){
+  for row in candidate(s,model,g,rank,&mut lex,memory,cancel)?{proposals.entry(reading_key(&row)).or_insert(row);}
+ }
+ // A relative-clause question may have an outer auxiliary whose attachment
+ // confuses the full dependency graph. The original source core is the
+ // same quantified proposition; do not generate or repair semantic words.
+ if proposals.is_empty(){
+  let core=s.text.get(core_start..).unwrap_or_default().trim_end();
+  let body=core.trim_end_matches('?').trim_end();
+  if body.split_whitespace().next().is_some_and(|w|grammar_det(&w.to_lowercase())){
+   let mut child=s.clone();child.text=format!("{body}.");
+   let direct=control_language_structure::analyze(model,&child.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&child.text,6,8,memory/4,cancel)?;
+   let mut core_rows=vec![];
+   for(rank,g)in std::iter::once(&direct).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){core_rows.extend(candidate(&child,model,g,rank,&mut lex,memory,cancel)?);}
+   if core_rows.is_empty(){core_rows=source_segmentation(&child,model,&direct,&lattice,&mut lex,memory,cancel)?;}
+   for mut row in core_rows{
+    row["sourceCoreSpan"]=json!([core_start,core_start+body.len()]);row["sourceInterrogativeAuxiliarySpan"]=json!([aux_start,core_start]);row["syntheticTerminalBoundaryOnly"]=json!(true);row["sourceSpansRelativeToCore"]=json!(true);
+    proposals.entry(reading_key(&row)).or_insert(row);
+   }
+  }
+ }
+ if proposals.is_empty(){
+  // Recognized quantified question with unresolved structure: do not fall
+  // through to a literal unquantified entity named "every device".
+  reject(s,"quantified-query-source-scope",json!({"originalUtterancePreserved":true,"quantifierBindingEstablished":false}));
+  s.responses.push(json!({"text":"I identified the quantified question, but I could not yet establish its exact restriction and conclusion scopes."}));return Ok(true);
+ }
+ if proposals.len()>4{reject(s,"quantified-source-scope-ambiguity",json!({"candidateCount":proposals.len(),"originalUtterancePreserved":true}));return Ok(true);}
+ let past=s.text.get(aux_start..core_start).unwrap_or_default().trim().to_lowercase();
+ let is_past=matches!(past.as_str(),"did"|"was"|"were");
+ let mut readings=proposals.into_values().collect::<Vec<_>>();
+ for row in &mut readings{row["temporalScope"]=json!({"originalAuxiliary":past,"past":is_past,"evaluationTime":s.time,"timeEstablished":!is_past||s.time.is_some()});}
+ s.meaning=json!({"act":"scoped-quantified-query","composition":"asterion.control.scoped-quantified-query/1","readings":readings,"originalUtteranceSource":s.source,"allOriginalScopeReadingsRetained":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ s.interpretations=json!(readings.iter().map(|row|json!({"sourceQuantifiedEvidence":row,"originalUtteranceSource":s.source,"quantifierScopePreserved":true})).collect::<Vec<_>>());
+ s.pending=None;s.blocker=Value::Null;s.phase="interpret".into();s.language="en".into();experience(s,"language.scoped-quantified-question-acquisition",1,Some(true),Value::Null);Ok(true)
+}
+pub(super) fn query_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{query_eval::finish(s,grant,cancel)}
+pub(super) fn evaluate_scopes(knowledge:&ReasonState,readings:&Value,time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{query_eval::execute(knowledge,readings,time,checkpoint,grant,cancel)}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto")||s.text.trim_end().ends_with('?'){return Ok(false);}let first=s.text.trim_start().split_whitespace().next().unwrap_or("").to_lowercase();if !grammar_det(&first){return Ok(false);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};let direct=control_language_structure::analyze(model,&s.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;let mut lex=LexicalRecovery::new(memory);let mut proposals=BTreeMap::new();for (rank,g) in std::iter::once(&direct).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){for row in candidate(s,model,g,rank,&mut lex,memory,cancel)?{let key=json!([row["quantifier"],row["premises"],row["conclusion"]]).to_string();proposals.entry(key).or_insert(row);}}
- if proposals.is_empty(){for row in source_segmentation(s,model,&direct,&lattice,&mut lex,memory,cancel)?{let key=json!([row["quantifier"],row["premises"],row["conclusion"]]).to_string();proposals.entry(key).or_insert(row);}}if proposals.is_empty(){return Ok(false);}if proposals.len()!=1{reject(s,"quantified-source-scope-ambiguity",json!({"candidateCount":proposals.len(),"originalUtterancePreserved":true}));return Ok(true);}let row=proposals.into_values().next().unwrap();let existential=row["quantifier"]=="some";
+ if proposals.is_empty(){for row in source_segmentation(s,model,&direct,&lattice,&mut lex,memory,cancel)?{let key=json!([row["quantifier"],row["premises"],row["conclusion"]]).to_string();proposals.entry(key).or_insert(row);}}if proposals.is_empty(){return Ok(false);}if proposals.len()!=1{reject(s,"quantified-source-scope-ambiguity",json!({"candidateCount":proposals.len(),"originalUtterancePreserved":true}));return Ok(true);}let row=proposals.into_values().next().unwrap();let existential=row["quantifier"]=="some";if row["quantifierScope"]["quantifierOperatorNegated"]==true{reject(s,"quantifier-operator-negated-assertion",json!({"originalScopePreserved":row,"positiveUniversalNotAsserted":true}));return Ok(true);}
  if existential{s.meaning=json!({"act":"quantified-existence-attributed","composition":SCHEMA,"quantifier":row["quantifier"],"boundConditions":row["premises"],"existentialConclusion":row["conclusion"],"sourceQuantifiedEvidence":row,"namedWitnessEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source}]);s.answers=json!({"status":"attributed-existential-meaning","namedWitnessEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":"I understand this as a statement that at least one member meets those conditions. No particular member has been established from the statement alone, so I have not invented or asserted a named example."}));s.phase="done".into();}else{s.meaning=json!({"act":"rule","composition":SCHEMA,"premises":row["premises"],"conclusion":row["conclusion"],"quantifier":row["quantifier"],"sourceQuantifiedEvidence":row,"rangeRestricted":true,"converseInferred":false,"externalEffectsAuthorized":false});s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceQuantifiedRuleEvidence":row}]);s.responses.push(json!({"text":if row["quantifier"]=="no"{"I understood the universal negative: the conclusion does not apply to a member when the stated restrictions are established."}else{"I understood this as a general rule: the conclusion follows for any member whose original restrictions are established. I have not inferred the converse."}}));s.phase="interpret".into();}
  s.pending=None;s.blocker=Value::Null;s.language="en".into();experience(s,"language.native-quantified-restrictive-source-rule",1,Some(true),Value::Null);Ok(true)}

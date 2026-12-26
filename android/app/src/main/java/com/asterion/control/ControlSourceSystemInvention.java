@@ -1,0 +1,81 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Set;
+
+/** Exact source-only invention scope. User selects original repository
+ * documents, not callable names, generated programs or a persistence port.
+ * The independently sourced assessment document remains distinct from the
+ * objective and the acquired source mechanisms. Nothing is installed. */
+final class ControlSourceSystemInvention {
+    static final String OP="cognition.integration.source_system_invention.work",
+        NATIVE="cognition.engineering.project.invent_source_system",
+        AUTH="asterion.control.owner-reviewed-source-system-invention/1";
+    static JSONArray choices(ControlCognitiveStore store,String project)throws Exception{
+        return ControlDocumentObjectiveWork.choices(store,project);
+    }
+    private static JSONObject budget()throws Exception{
+        return new JSONObject().put("memoryBytes",192L<<20).put("steps",4000000).put("primitiveWork",150000000)
+            .put("maxAssignments",18000).put("maxObservationClasses",3000).put("maxCompositionDepth",3);
+    }
+    static JSONObject review(ControlCognitiveStore store,String project,String objective,JSONArray selected,JSONObject independent)throws Exception{
+        if(project==null||project.isBlank()||objective==null||objective.isBlank()||objective.length()>32768||selected==null||selected.length()==0||selected.length()>8)
+            throw new SecurityException("Original objective and one to eight independently reviewed source repositories required.");
+        Set<String> roots=new HashSet<>(),hashes=new HashSet<>();JSONArray docs=new JSONArray();
+        for(int i=0;i<selected.length();i++){JSONObject doc=ControlDocumentObjectiveWork.scope(store,selected.getJSONObject(i),project);
+            if(!roots.add(doc.getString("sourceRoot"))||!hashes.add(doc.getString("sourceSha256")))throw new SecurityException("Distinct original repository documents required.");docs.put(doc);}
+        JSONObject accepted=null;
+        if(independent!=null){accepted=ControlDocumentObjectiveWork.scope(store,independent,project);
+            if(!roots.add(accepted.getString("sourceRoot"))||!hashes.add(accepted.getString("sourceSha256"))||
+                NexusLibraryProtocol.hash(objective.getBytes(StandardCharsets.UTF_8)).equals(accepted.getString("sourceSha256")))
+                throw new SecurityException("Independent acceptance original must differ from construction sources.");}
+        JSONObject r=new JSONObject().put("schema",AUTH).put("project",project).put("objective",objective)
+            .put("reviewedSourceRepositoryDocuments",docs).put("independentEvaluationDocument",accepted==null?JSONObject.NULL:accepted)
+            .put("localBudget",budget()).put("productionActivationAuthorized",false).put("publicationAuthorized",false).put("externalEffectsAuthorized",false);
+        return r.put("reviewDigest",ControlCognitiveTasks.requestSha256(r));
+    }
+    static JSONObject admit(ControlCognitiveStore store,JSONObject granted)throws Exception{
+        JSONObject fresh=review(store,granted.getString("project"),granted.getString("objective"),granted.getJSONArray("reviewedSourceRepositoryDocuments"),granted.optJSONObject("independentEvaluationDocument"));
+        if(!ControlCognitiveTasks.requestSha256(fresh).equals(ControlCognitiveTasks.requestSha256(granted)))
+            throw new SecurityException("Original reviewed source invention scope changed.");
+        JSONArray docs=fresh.getJSONArray("reviewedSourceRepositoryDocuments"),deps=new JSONArray();for(int i=0;i<docs.length();i++)deps.put(docs.getJSONObject(i).getString("sourceRoot"));
+        JSONObject independent=fresh.optJSONObject("independentEvaluationDocument");if(independent!=null)deps.put(independent.getString("sourceRoot"));
+        return new JSONObject().put("operation",OP).put("hostSourceSystemInventionAuthority",AUTH).put("reviewedSystemInvention",fresh).put("project",fresh.getString("project")).put("sourceDependencies",deps);
+    }
+    private static String load(ControlCognitiveStore store,JSONObject selected)throws Exception{
+        if(!ControlDocumentObjectiveWork.current(store,selected))throw new SecurityException("Original source document revoked.");
+        JSONObject doc=store.sourceSnapshot(selected.getString("sourceRoot"));String text=doc.getString("text");byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
+        if(bytes.length>1024*1024||!NexusLibraryProtocol.hash(bytes).equals(selected.opt("sourceSha256"))||!selected.getString("sourceRevision").equals(doc.opt("revision")))
+            throw new SecurityException("Original reviewed source document changed.");
+        return text;
+    }
+    private static void validateFiles(JSONObject result)throws Exception{
+        JSONArray files=result.optJSONArray("generatedFiles");if(files==null)return;
+        if(files.length()<5||files.length()>32||!NexusLibraryProtocol.sha(result.optString("frozenProgramDigest")))throw new SecurityException("Unexpected source package extent.");
+        Set<String> paths=new HashSet<>();
+        for(int i=0;i<files.length();i++){JSONObject f=files.getJSONObject(i);String path=f.getString("path"),source=f.getString("source");
+            if(path.isBlank()||path.startsWith("/")||path.contains("\\")||path.contains("..")||!paths.add(path)||
+                !NexusLibraryProtocol.hash(source.getBytes(StandardCharsets.UTF_8)).equals(f.opt("sha256")))
+                throw new SecurityException("Generated source package bytes or path changed.");}
+        if(!paths.contains("Cargo.toml")||!paths.contains("src/lib.rs")||!paths.contains("src/main.rs"))throw new SecurityException("Generated source package entry points missing.");
+    }
+    static JSONObject quantum(ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
+        if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostSourceSystemInventionAuthority")))throw new SecurityException("Reviewed original source invention required.");
+        for(String k:new String[]{"program","operators","stateField","reviewedSourceRepositories","independentEvaluationDocument","checkpoint","grant"})if(request.has(k))throw new SecurityException("Caller-directed source machinery not admitted.");
+        JSONObject scope=request.getJSONObject("reviewedSystemInvention"),checked=admit(store,scope);
+        if(!checked.getString("project").equals(request.opt("project")))throw new SecurityException("Original project scope changed.");
+        JSONArray docs=scope.getJSONArray("reviewedSourceRepositoryDocuments"),sources=new JSONArray();
+        for(int i=0;i<docs.length();i++){JSONObject doc=docs.getJSONObject(i),snapshot=new JSONObject(load(store,doc));sources.put(new JSONObject().put("sourceRoot",doc.getString("sourceRoot")).put("snapshot",snapshot));}
+        String root="owner-objective:"+scope.getString("reviewDigest");
+        JSONObject q=new JSONObject().put("operation",NATIVE).put("objective",scope.getString("objective")).put("sourceRoot",root).put("reviewedSourceRepositories",sources).put("grant",scope.getJSONObject("localBudget"));
+        JSONObject independent=scope.optJSONObject("independentEvaluationDocument");if(independent!=null)q.put("independentEvaluationDocument",new JSONObject().put("sourceRoot",independent.getString("sourceRoot")).put("sha256",independent.getString("sourceSha256")).put("text",load(store,independent)));
+        JSONObject r=call.call(q);admit(store,scope);
+        if(!"asterion.control.invented-source-system/1".equals(r.opt("schema"))||!root.equals(r.opt("sourceRoot"))||!scope.getString("objective").equals(r.opt("originalObjective"))||
+            !Boolean.FALSE.equals(r.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(r.opt("publicationAuthorized"))||
+            !Boolean.FALSE.equals(r.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(r.opt("actualTargetPackageCompilationEstablished")))throw new SecurityException("Unexpected native source package authority.");
+        validateFiles(r);return r.put("exactReviewedOriginalSourcesStillLive",true).put("complete",true).put("objectiveComplete",false);
+    }
+}

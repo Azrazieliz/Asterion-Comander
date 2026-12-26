@@ -172,6 +172,7 @@ public final class ControlCognitionRuntime {
                 operation.equals(ControlPublicResearchWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlPublicResearchWork.quantum(app,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlActiveProjectStudy.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlActiveProjectStudy.quantum(tasks,nativeCognition,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlRepositoryDifferentialStudy.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlRepositoryDifferentialStudy.quantum(cognition,quantum,this::cognitiveQuantum)):
+                operation.equals(ControlSourceSystemInvention.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSourceSystemInvention.quantum(cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlObservedProjectStudy.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlObservedProjectStudy.quantum(tasks,nativeCognition,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlObservedProjectBuild.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlObservedProjectBuild.quantum(app,tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlPrivateLabSkill.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlPrivateLabSkill.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
@@ -1213,6 +1214,9 @@ public final class ControlCognitionRuntime {
     JSONObject reuseContractGet(String id,String pin,JSONObject newPublicInputs)throws Exception{return ControlContractWork.reuse(app,tasks,cognition,id,pin,newPublicInputs,this::cognitiveQuantum);}
     JSONObject continueContractGet(String id,String pin)throws Exception{return ControlContractWork.continueReview(app,tasks,cognition,id,pin,this::cognitiveQuantum);}
     String admitContractGet(JSONObject reviewed)throws Exception{JSONObject req=ControlContractWork.admit(app,tasks,cognition,reviewed,this::cognitiveQuantum);return submit(new JSONObject().put("objective",reviewed.getJSONObject("purpose").getString("objective")).put("request",req),false,false,false,false,false,false,false,false,ReviewedToolAuthority.ONE_PUBLIC_CONTRACT_GET);}
+    JSONObject discoverGoalWorkflow(String project,String conversation,String objective,JSONArray selectedSources,JSONObject priorDraft,String reviewedDraftDigest,boolean originalConstraintsReviewed)throws Exception{
+        return ControlGoalWorkflowSynthesis.discover(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,priorDraft,reviewedDraftDigest,originalConstraintsReviewed,this::cognitiveQuantum);
+    }
     JSONArray originalServiceEvidenceChoices(String project,String task,String pin)throws Exception{return ControlContractEvidenceWork.choices(tasks,project,task,pin);}
     JSONObject prepareOriginalServiceEvidence(String project,JSONArray selectedResults,String objective)throws Exception{return ControlContractEvidenceWork.prepare(app,tasks,cognition,project,selectedResults,objective,this::cognitiveQuantum);}
     JSONArray originalServiceSkillFreshChoices(String project,String acquiredReportTask,String acquiredReportPin)throws Exception{
@@ -1227,6 +1231,9 @@ public final class ControlCognitionRuntime {
     }
     JSONArray archivedResearchChoices(String id,String pin)throws Exception{return ControlArchivedResearchStudy.alternatives(tasks,id,pin);}
     String compareArchivedResearch(JSONObject reviewed)throws Exception{JSONObject r=ControlArchivedResearchStudy.admit(tasks,reviewed);return submit(new JSONObject().put("objective","Compare two previously captured original studies").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.ARCHIVED_RESEARCH_PAIR);}
+    JSONArray sourceSystemInventionChoices(String project)throws Exception{return ControlSourceSystemInvention.choices(cognition,project);}
+    JSONObject reviewSourceSystemInvention(String project,String objective,JSONArray selected,JSONObject independent)throws Exception{return ControlSourceSystemInvention.review(cognition,project,objective,selected,independent);}
+    String submitSourceSystemInvention(JSONObject scope)throws Exception{JSONObject r=ControlSourceSystemInvention.admit(cognition,scope);return submit(new JSONObject().put("objective",scope.getString("objective")).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.SOURCE_SYSTEM_INVENTION);}
     JSONObject reviewDocumentedCandidateArtifact(String id,String digest)throws Exception{return ControlRepositoryAcquisition.reviewedDocumentedCandidateArtifact(tasks,cognition,id,digest);}
     JSONArray differentialRepositoryChoices(String project)throws Exception{return ControlRepositoryDifferentialStudy.choices(cognition,project);}
     JSONObject reviewDifferentialRepository(String project,String objective,JSONObject target,JSONObject reference,boolean independentlyReviewed)throws Exception{return ControlRepositoryDifferentialStudy.review(cognition,project,objective,target,reference,independentlyReviewed);}
@@ -1240,7 +1247,7 @@ public final class ControlCognitionRuntime {
     String submitObservedProjectStudy(JSONObject scope,JSONObject selected)throws Exception{JSONObject o=scope.getJSONObject("projectOrigin"),p=prepareObservedProjectStudy(o.getString("taskId"),o.getString("ownerResultDigest"),scope.getJSONObject("originalDocument"));ControlObservedProjectStudy.checkSelection(p,selected);JSONObject r=ControlObservedProjectStudy.admit(tasks,nativeCognition,cognition,scope,selected);return submit(new JSONObject().put("objective","Compare the exact original project with an independent dataset").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.OBSERVED_PROJECT_STUDY);}
     JSONArray observedBuildChoices(String id,String pin)throws Exception{return ControlObservedProjectBuild.choices(app,tasks,cognition,id,pin);}
     String observeExistingBuild(JSONObject s)throws Exception{JSONObject r=ControlObservedProjectBuild.admit(app,tasks,cognition,s);return submit(new JSONObject().put("objective","Inspect a previously authorized build for this exact product draft").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.PRIOR_PROJECT_BUILD);}
-    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY}
+    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION}
     JSONArray privateMeasuredSkills(String project)throws Exception{return ControlPrivateLabSkill.choices(tasks,cognition,project);}
     String runPrivateMeasuredSkill(String project,JSONObject selected,JSONObject inputs)throws Exception{JSONObject s=ControlPrivateLabSkill.prepare(tasks,cognition,project,selected,inputs),request=ControlPrivateLabSkill.admit(tasks,cognition,s);return submit(new JSONObject().put("objective","Use my locally learned skill: "+selected.getString("title")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.MEASURED_SKILL);}
     JSONObject prepareMeasurementLab(String project,JSONObject construction,JSONObject blind,String objective,boolean independent)throws Exception{return ControlMeasurementLabWork.prepare(cognition,project,construction,blind,objective,independent);}
@@ -1281,6 +1288,9 @@ public final class ControlCognitionRuntime {
         }
         boolean archived=reviewedToolAuthority==ReviewedToolAuthority.ARCHIVED_RESEARCH_PAIR;if(ControlArchivedResearchStudy.OP.equals(operation)!=archived||(!archived&&request.has("hostArchivedResearchAuthority"))||(archived&&!ControlArchivedResearchStudy.AUTH.equals(request.opt("hostArchivedResearchAuthority"))))throw new SecurityException("separate archived history selection required");
         if(archived){JSONObject a=ControlArchivedResearchStudy.admit(tasks,request.getJSONObject("reviewedHistory"));if(!a.getString("project").equals(request.opt("project"))||!a.getJSONArray("hostEvidenceTaskDependencies").toString().equals(request.getJSONArray("hostEvidenceTaskDependencies").toString()))throw new SecurityException("original research tasks changed");}
+        boolean sourceSystemInvention=reviewedToolAuthority==ReviewedToolAuthority.SOURCE_SYSTEM_INVENTION;
+        if(ControlSourceSystemInvention.NATIVE.equals(operation)||ControlSourceSystemInvention.OP.equals(operation)!=sourceSystemInvention||(!sourceSystemInvention&&request.has("hostSourceSystemInventionAuthority")))throw new SecurityException("exact_original_source_system_requires_owner_review");
+        if(sourceSystemInvention){JSONObject reviewed=ControlSourceSystemInvention.admit(cognition,request.getJSONObject("reviewedSystemInvention"));if(!ControlCognitiveTasks.requestSha256(reviewed).equals(ControlCognitiveTasks.requestSha256(request)))throw new SecurityException("source_system_invention_scope_or_budget_changed");}
         boolean differentialRepository=reviewedToolAuthority==ReviewedToolAuthority.DIFFERENTIAL_REPOSITORY_STUDY;
         if(ControlRepositoryDifferentialStudy.NATIVE.equals(operation)||ControlRepositoryDifferentialStudy.OP.equals(operation)!=differentialRepository||(!differentialRepository&&request.has("hostRepositoryDifferentialAuthority")))throw new SecurityException("exact_original_repository_pair_requires_owner_review");
         if(differentialRepository){JSONObject reviewed=ControlRepositoryDifferentialStudy.admit(cognition,request.getJSONObject("reviewedRepositoryDifferentialStudy"));if(!ControlCognitiveTasks.requestSha256(reviewed).equals(ControlCognitiveTasks.requestSha256(request)))throw new SecurityException("repository_differential_scope_or_budget_changed");}
@@ -1568,6 +1578,7 @@ public final class ControlCognitionRuntime {
         if(ControlContractWork.OP.equals(operation)||request.has("hostContractGetAuthority"))throw new SecurityException("select and approve the concrete public GET");
         if(ControlContractEvidenceWork.OP.equals(operation)||ControlContractEvidenceWork.NATIVE.equals(operation)||request.has("hostContractEvidenceAuthority"))throw new SecurityException("select exact settled service evidence for a local report");
         if(ControlArchivedResearchStudy.OP.equals(operation)||request.has("hostArchivedResearchAuthority"))throw new SecurityException("select both original research tasks");
+        if(ControlSourceSystemInvention.OP.equals(operation)||ControlSourceSystemInvention.NATIVE.equals(operation)||request.has("hostSourceSystemInventionAuthority"))throw new SecurityException("exact_original_source_system_requires_owner_review");
         if(ControlRepositoryDifferentialStudy.OP.equals(operation)||ControlRepositoryDifferentialStudy.NATIVE.equals(operation)||request.has("hostRepositoryDifferentialAuthority"))throw new SecurityException("exact_original_repository_pair_requires_owner_review");
         if(ControlActiveProjectStudy.OP.equals(operation)||request.has("hostActiveProjectStudyAuthority"))throw new SecurityException("exact_independently_reviewed_original_required");
         if(ControlObservedProjectStudy.OP.equals(operation)||request.has("hostObservedProjectAuthority"))throw new SecurityException("literal_program_dataset_binding_must_be_reviewed");
@@ -3090,6 +3101,11 @@ public final class ControlCognitionRuntime {
     public JSONObject snapshot(){
         try{JSONObject state=cognition.snapshot(),work=tasks.snapshot();JSONArray world=state.optJSONArray("world");if(world==null)world=new JSONArray();
             work.put("persistenceRetryCount",writeAttempts.get()).put("persistenceRetryPending",recoveryScheduled.get());
+            // Keep the canonical conversation and task stores unchanged while
+            // exposing current, exact shared semantic impact to Work/Elysium.
+            try{state.put("semanticTaskImpact",ControlSemanticTaskImpact.project(state,work.optJSONArray("tasks")));}
+            catch(Exception unavailable){state.put("semanticTaskImpact",new JSONObject().put("state","source-reassessment-projection-unavailable"));}
+
             return state.put("world",new JSONObject().put("records",world)).put("tasks",work.optJSONArray("tasks")).put("work",work).put("health",health)
                 .put("native",nativeState).put("capabilities",capabilities(state,work)).put("evolution",evolutionResults(work)).put("persistence_issue",persistenceIssue).put("observed_at_ms",System.currentTimeMillis());
         }catch(Exception failure){try{return new JSONObject().put("error","Cognitive state unavailable").put("tasks",new JSONArray()).put("memory",new JSONArray()).put("capabilities",new JSONArray()).put("native",nativeState);}

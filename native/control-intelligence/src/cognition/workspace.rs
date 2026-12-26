@@ -968,6 +968,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::japanese_case_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::cross_context_correction_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&open_dialogue::scoped_query_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::scenario_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pattern_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::narrative_first(s,grant,cancel)?{return Ok(());}
@@ -1460,7 +1461,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 },
                 "goal"=>{let requested=atoms(&s.meaning)?;if evidence::project_image_relations(s,&requested,grant,cancel)?&&selection::ground_goal(s,grant,time,cancel)?{s.meaning["utteranceSource"]=json!(s.source);s.phase="reason".into();}},
                 "query"|"count-query"|"alternative-query"=>{let requested=atoms(&s.meaning)?;if evidence::project_image_relations(s,&requested,grant,cancel)?{s.phase="reason".into();}},
-                "topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"|"goal-deliberation"=>s.phase="reason".into(),
+                "topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"|"goal-deliberation"|"scoped-quantified-query"=>s.phase="reason".into(),
                 "concept-catalog"=>s.phase="concept-catalog".into(),
                 "apply-concept"=>{match concept_input::prepare(s,grant,cancel){
                     Ok(true)=>match concept_reference(&s.model,&s.meaning,false){Ok(_)=>s.phase="grounded-concept".into(),Err(e)=>reject(s,"operational-concept-evidence",json!({"detail":e}))},
@@ -1476,7 +1477,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "reason"=>{
             dialogue::synchronize_role_projections(s,grant,cancel)?;
-            if !s.meaning["purposeExplanation"].is_object(){
+            if !s.meaning["purposeExplanation"].is_object()&&s.meaning["act"]!="scoped-quantified-query"{
             if !dialogue::taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if !dialogue::interlingual_taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if matches!(s.meaning["act"].as_str(),Some("goal"|"query"|"count-query"|"alternative-query")){
@@ -1672,6 +1673,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         "answer"=>{
             if s.meaning["act"]=="source-reference-under-inquiry"{return open_dialogue::finish_ambiguous_source_reference(s,grant,cancel);}
             if s.meaning["act"]=="goal-deliberation"{return dialogue::goal_deliberation_finish(s,grant,cancel);}
+            if s.meaning["act"]=="scoped-quantified-query"{return open_dialogue::quantified_query_finish(s,grant,cancel);}
             if s.meaning["act"]=="judgment-comparison"{return dialogue::judgment_finish(s,grant,cancel);}
             if dialogue::interlingual_source_query(s,grant,cancel)?{return Ok(());}
             if dialogue::interlingual_class_conditional_query(s,grant,cancel)?{return Ok(());}
@@ -2109,7 +2111,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // A verified answer to a proposed query establishes the answer, not the
     // proposed interpretation. Future references keep the independent focus.
     let updates_discourse=s.phase=="done"&&!read_only_context(&s.meaning)&&!s.answers["reviewedSourceQuery"].is_object()&&
-        matches!(s.meaning["act"].as_str(),Some("assert"|"query"|"count-query"|"alternative-query"|"topic-summary"));
+        matches!(s.meaning["act"].as_str(),Some("assert"|"query"|"count-query"|"alternative-query"|"topic-summary"|"scoped-quantified-query"));
     let mut discourse=if updates_discourse{
         let mut focus=Vec::new();let mut seen=BTreeSet::new();
         for solution in s.answers["solutions"].as_array().into_iter().flatten(){

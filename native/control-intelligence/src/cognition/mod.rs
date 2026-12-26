@@ -59,6 +59,8 @@ mod presence_reflection;
 mod native_skill;
 mod native_skill_observation;
 mod hybrid_workflow;
+mod goal_workflow_discovery;
+mod goal_workflow_adapter;
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;
     if op=="cognition.inspect"{
@@ -79,6 +81,11 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.original_boundary_regions"{return control_perception_core::original_scene_motion::discover_original_boundary_regions(request,cancel);}
     if op=="cognition.vision.original_connected_photo_scene"{let mut source=request.clone();source["nativeConnectedSourceRegions"]=json!(true);return vision::embedded_scene_graph(&source,cancel);}
     if op=="cognition.vision.open_source_visual_language_context"{return control_perception_core::visual_language_context::analyze(request,cancel);}
+    if op=="cognition.vision.open_concept_fit"{return control_perception_core::open_visual_concepts::fit(request,cancel);}
+    if op=="cognition.vision.discover_open_concept_candidates"{return control_perception_core::open_visual_concepts::discover(request,cancel);}
+    if op=="cognition.vision.open_concept_revise"{return control_perception_core::open_visual_concepts::revise(request,cancel);}
+    if op=="cognition.vision.open_concept_rank"{return control_perception_core::open_visual_concepts::rank(request,cancel);}
+    if op=="cognition.vision.open_concept_assess"{return control_perception_core::open_visual_concepts::assess(request,cancel);}
     if op=="cognition.vision.document_viewport"{return control_perception_core::document_viewport::run(request,cancel);}
     if op=="cognition.vision.document_layout"{return control_perception_core::document_layout::analyze(request,cancel);}
     if op=="cognition.vision.document_diagram_topology"{return control_perception_core::document_diagram::analyze(request,cancel);}

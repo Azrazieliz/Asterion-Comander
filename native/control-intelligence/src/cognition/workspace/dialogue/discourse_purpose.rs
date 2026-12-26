@@ -16,9 +16,9 @@ fn seal(r:&Value)->Result<String,String>{let mut a=r.clone();if let Some(o)=a.as
 fn pin(mut r:Value)->Result<Value,String>{r["digest"]=json!(seal(&r)?);Ok(r)}
 fn registered(v:&Value)->bool{v.as_str().is_some_and(registered_utterance)}
 fn evidence_roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();fn walk(v:&Value,o:&mut BTreeSet<String>){match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"sources"|"sourceRoots"|"supportSources"|"constraintSources"|"referenceSources"|"fitSources"|"heldoutSources"){o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else{walk(v,o)}},Value::Array(a)=>for v in a{walk(v,o)},_=>{}}}walk(v,&mut out);out}
-fn read_atoms(r:&Value)->Option<Vec<Atom>>{let a=decode::<Vec<Atom>>(&r["query"]["atoms"],"conversation purpose query").ok()?;if a.is_empty()||a.len()>8||a.iter().any(|q|q.validate(false).is_err()){return None;}Some(a)}
+fn read_atoms(r:&Value)->Option<Vec<Atom>>{let a=decode::<Vec<Atom>>(&r["query"]["atoms"],"conversation purpose query").ok()?;let limit=if r["query"]["act"]=="scoped-quantified-query"{32}else{8};if a.is_empty()||a.len()>limit||a.iter().any(|q|q.validate(false).is_err()){return None;}Some(a)}
 fn valid(r:&Value)->bool{
- if r["schema"]!=SCHEMA||!registered(&r["originalSource"])||r["originalText"].as_str().is_none_or(|v|v.is_empty()||v.len()>4096)||r["digest"].as_str()!=seal(r).ok().as_deref()||r["query"]["act"].as_str().and_then(projection).is_none()||read_atoms(r).is_none(){return false;}
+ if r["schema"]!=SCHEMA||!registered(&r["originalSource"])||r["originalText"].as_str().is_none_or(|v|v.is_empty()||v.len()>4096)||r["digest"].as_str()!=seal(r).ok().as_deref()||(r["query"]["act"].as_str().and_then(projection).is_none()&&!(r["query"]["act"]=="scoped-quantified-query"&&r["query"]["readings"].as_array().is_some_and(|v|(1..=4).contains(&v.len()))))||read_atoms(r).is_none(){return false;}
  if r["worldFactsAsserted"]!=false||r["externalEffectsAuthorized"]!=false||r["meaningRoots"].as_array().is_none_or(|v|v.is_empty()||v.len()>96||!v.iter().all(Value::is_string))||r["proofRoots"].as_array().is_none_or(|v|v.len()>256||!v.iter().all(Value::is_string)){return false;}
  serde_json::to_vec(r).is_ok_and(|v|v.len()<=96<<10)
 }
@@ -32,13 +32,41 @@ fn tuples(v:&Value)->Option<Vec<Value>>{
 /// conflicts, count, actual per-conjunct status. Ignore proof ID churn when
 /// the answer is unchanged. Every fresh proof is still retained in its update.
 fn outcome(a:&Value)->Option<Value>{
+ if a["allOriginalReadingsEvaluated"]==true&&a["absenceIsFalse"]==false{
+  let status=a["status"].as_str()?;if !matches!(status,"supported"|"refuted"|"inconsistent"|"unknown"|"ambiguous"){return None;}
+  let readings=a["readings"].as_array()?;if !(1..=4).contains(&readings.len()){return None;}
+  let mut scoped=vec![];for r in readings{
+   if !matches!(r["status"].as_str(),Some("supported"|"refuted"|"inconsistent"|"unknown")){return None;}
+   scoped.push(json!({"status":r["status"],"operator":r["operator"],"outerNegation":r["outerNegation"],"knownDomainMembers":r["knownDomainMembers"],"knownAffirmativeMembers":r["knownAffirmativeMembers"],"knownContraryMembers":r["knownContraryMembers"],"symbolicEntailmentEstablished":r["symbolicEntailmentEstablished"]}));
+  }
+  return Some(json!({"status":status,"scopedQuantifiedReadings":scoped,"conclusionInvariantAcrossReadings":a["conclusionInvariantAcrossReadings"],"absenceIsFalse":false}));
+ }
  let status=a["status"].as_str()?;if !matches!(status,"supported"|"refuted"|"inconsistent"|"conditional"|"unknown")||a["closureComplete"]!=true||a["absenceIsFalse"]!=false||a["reviewedSourceQuery"].is_object(){return None;}
  let conjuncts=a["conjuncts"].as_array().or_else(||a["alternatives"].as_array())?;if !(1..=8).contains(&conjuncts.len()){return None;}
  let mut states=vec![];for c in conjuncts{let state=c["status"].as_str()?;if !matches!(state,"supported"|"refuted"|"inconsistent"|"conditional"|"unknown"|"bindings"){return None;}let positive=tuples(&c["positive"])?;let negative=tuples(&c["negative"])?;let conditional=tuples(&c["conditional"])?;states.push(json!({"status":state,"positiveBindings":positive,"negativeBindings":negative,"conditionalBindings":conditional}));}
  Some(json!({"status":status,"conjunctStates":states,"supportedBindings":tuples(&a["solutions"])?,"conflictingBindings":tuples(&a["conflicts"])?,"aggregate":a["aggregate"],"absenceIsFalse":false}))
 }
+fn capture_scoped(s:&Interaction,meaning:&Value,answer:&Value,text:&str,span:Value)->Result<Option<Value>,String>{
+  let Some(previous)=outcome(answer)else{return Ok(None);};
+  let Some(readings)=meaning["readings"].as_array().filter(|v|(1..=4).contains(&v.len()))else{return Ok(None);};
+  let mut dependencies=vec![];let mut keys=BTreeSet::new();
+  for reading in readings{
+   let Ok(restrictions)=decode::<Vec<Atom>>(&reading["premises"],"quantifier restriction dependencies")else{return Ok(None);};
+   let Ok(head)=decode::<Atom>(&reading["conclusion"],"quantifier conclusion dependency")else{return Ok(None);};
+   for atom in restrictions.into_iter().chain(std::iter::once(head)){if keys.insert(atom.key()){dependencies.push(atom);}}
+  }
+  if dependencies.is_empty()||dependencies.len()>32{return Ok(None);}
+  let query=json!({"act":"scoped-quantified-query","atoms":dependencies,"readings":readings,"dependencyAtomsNotConjoined":true});
+  let id=digest("control.dialogue-purpose-query",&json!([query,s.time,span]))?;
+  let mut roots=BTreeSet::from([s.source.clone()]);roots.extend(evidence_roots(meaning));if roots.len()>96{return Ok(None);}
+  let mut proven=evidence_roots(answer);let actual=s.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(s.knowledge.rules.iter().flat_map(|r|r.sources.iter())).cloned().collect::<BTreeSet<_>>();
+  proven.retain(|v|actual.contains(v));if proven.len()>256{return Ok(None);}
+  let record=pin(json!({"schema":SCHEMA,"queryIdentity":id,"originalSource":s.source,"originalText":text,"originalSourceSpan":span,"originalLanguage":s.language,"originalTime":s.time,"query":query,"meaningRoots":roots,"proofRoots":proven,"lastOutcome":previous,"lastEvaluatedRevision":s.knowledge.revision,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
+  return Ok(valid(&record).then_some(record));
+}
 fn capture(s:&Interaction)->Result<Option<Value>,String>{
  if !s.knowledge.complete()||!matches!(s.phase.as_str(),"done"|"blocked")||!registered_utterance(&s.source)||s.text.is_empty()||s.text.len()>4096||read_only_context(&s.meaning)||s.meaning["purposeExplanation"].is_object()||s.meaning["clarifiedBy"].is_object()||s.answers["reviewedSourceQuery"].is_object(){return Ok(None);}
+ if s.meaning["act"]=="scoped-quantified-query"{return capture_scoped(s,&s.meaning,&s.answers,&s.text,Value::Null);}
  let Some(act)=s.meaning["act"].as_str().filter(|v|projection(v).is_some())else{return Ok(None);};let Some(previous)=outcome(&s.answers)else{return Ok(None);};let queries=atoms(&s.meaning)?;if queries.is_empty()||queries.len()>8||queries.iter().any(|q|q.validate(false).is_err()){return Ok(None);}
  query::validate_exclusion(&queries,s.meaning.get("excludedBinding"))?;
  let query=json!({"act":act,"atoms":queries,"excludedBinding":s.meaning["excludedBinding"]});let key=digest("control.dialogue-purpose-query",&json!([query,s.time]))?;
@@ -58,6 +86,7 @@ fn capture_compound(s:&Interaction)->Result<Vec<Value>,String>{
   if clause["verifiedSingleMeaning"]!=true||read_only_context(meaning){continue;}
   let Some((start,end))=clause["startByte"].as_u64().zip(clause["endByte"].as_u64()).and_then(|(a,b)|usize::try_from(a).ok().zip(usize::try_from(b).ok()))else{continue;};
   let Some(text)=s.text.get(start..end).filter(|v|Some(*v)==clause["text"].as_str())else{continue;};
+  if meaning["act"]=="scoped-quantified-query"{if let Some(r)=capture_scoped(s,meaning,&row["answer"],text,json!([start,end]))?{records.push(r);}continue;}
   let Some(act)=meaning["act"].as_str().filter(|v|projection(v).is_some())else{continue;};
   let Some(previous)=outcome(&row["answer"])else{continue;};
   let Ok(queries)=decode::<Vec<Atom>>(&meaning["atoms"],"original compound question scope")else{continue;};
@@ -101,7 +130,11 @@ fn neighbors(records:&[Value])->Vec<Value>{
 fn binding_labels(s:&Interaction,new:&Value)->Vec<String>{new["supportedBindings"].as_array().into_iter().flatten().filter_map(Value::as_object).filter(|b|!b.is_empty()).map(|b|b.values().map(|v|v.as_str().map(|x|scoped_subject_label(s,x)).unwrap_or_else(||v.to_string())).collect::<Vec<_>>().join(", ")).take(8).collect()}
 fn feedback_text(s:&Interaction,r:&Value,old:&Value,next:&Value)->String{
  let original=r["originalText"].as_str().unwrap_or("the earlier question");let status=next["status"].as_str().unwrap_or("unknown");let before=old["status"].as_str().unwrap_or("unestablished");let mut text=if old.is_null(){format!("We can revisit your earlier question, “{original}”")}else{format!("That also changes the evidence for your earlier question, “{original}”")};
- if before!=status||old.is_null(){let answer=match status{"supported"=>" The available evidence now supports it.","refuted"=>" The current evidence explicitly contradicts it.","inconsistent"=>" There is now conflicting evidence; I can't establish a consistent answer.","conditional"=>" The relationship is only conditionally evidenced.","_"=>" The conclusion is not established by the current evidence."};text.push_str(answer);}else if old["supportedBindings"]!=next["supportedBindings"]{text.push_str(" The supported matches have changed.");}else if old["aggregate"]!=next["aggregate"]{text.push_str(" The supported count has changed.");}else{text.push_str(" Some parts of the question now have different support; the overall conclusion is unchanged.");}
+ if before!=status||old.is_null(){let answer=match status{"supported"=>" The available evidence now supports it.","refuted"=>" The current evidence explicitly contradicts it.","inconsistent"=>" There is now conflicting evidence; I can't establish a consistent answer.","conditional"=>" The relationship is only conditionally evidenced.",_=>" The conclusion is not established by the current evidence."};text.push_str(answer);}else if old["supportedBindings"]!=next["supportedBindings"]{text.push_str(" The supported matches have changed.");}else if old["aggregate"]!=next["aggregate"]{text.push_str(" The supported count has changed.");}else{text.push_str(" Some parts of the question now have different support; the overall conclusion is unchanged.");}
+ if let Some(scopes)=next["scopedQuantifiedReadings"].as_array(){for scope in scopes.iter().take(2){
+  let n=scope["knownDomainMembers"].as_array().map(Vec::len).unwrap_or(0);let yes=scope["knownAffirmativeMembers"].as_array().map(Vec::len).unwrap_or(0);let no=scope["knownContraryMembers"].as_array().map(Vec::len).unwrap_or(0);
+  text.push_str(&format!(" Current evidence covers {n} known matching members, with {yes} affirmative and {no} contrary witnesses; this is not an exhaustive population."));
+ }return text;}
  if let Some(n)=next["aggregate"]["count"].as_u64(){text.push_str(&format!(" Verified matches: {n}."));}else if status=="supported"{let labels=binding_labels(s,next);if !labels.is_empty(){text.push_str(&format!(" Current supported values: {}.",labels.join("; ")));}}
  if status=="unknown"||status=="conditional"||status=="inconsistent"{let states=next["conjunctStates"].as_array().cloned().unwrap_or_default();let supported=states.iter().filter(|r|r["status"]=="supported").count();if states.len()>1&&supported>0{text.push_str(&format!(" {supported} of the {} conditions have affirmative source support.",states.len()));}}
  text
@@ -116,11 +149,15 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
   let mut remaining=budget;let mut feedback=vec![];let mut evaluated=0;
   let revision=s.knowledge.revision.clone();
   for r in &mut records{if remaining<16||evaluated>=4||feedback.len()>=2||cancel.load(Ordering::Acquire){break;}if r["lastEvaluatedRevision"]==revision||r["originalTime"]!=json!(s.time)||r["originalSource"]==s.source{continue;}
-   let Some(queries)=read_atoms(r)else{continue;};if predicates(&queries).is_disjoint(&changes){continue;}let Some(p)=r["query"]["act"].as_str().and_then(projection)else{continue;};
+   let Some(queries)=read_atoms(r)else{continue;};if predicates(&queries).is_disjoint(&changes){continue;}
    let limit=remaining.min(4096);let local=json!({"work":limit,"memoryBytes":grant["memoryBytes"].as_u64().unwrap_or(64<<20).min(96<<20)});
-   let exclusion=r["query"].get("excludedBinding").filter(|v|!v.is_null());let result=match query::execute(&s.knowledge,&queries,s.time,None,&local,p,exclusion,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)};
+   let exclusion=r["query"].get("excludedBinding").filter(|v|!v.is_null());
+   let result=if r["query"]["act"]=="scoped-quantified-query"{
+    match super::super::open_dialogue::evaluate_quantified_scopes(&s.knowledge,&r["query"]["readings"],s.time,None,&local,cancel){
+     Ok(mut v)=>{v.as_object_mut().map(|m|m.remove("checkpoint"));json!({"complete":v["complete"],"progress":v["progress"],"answer":v})},Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)}
+   }else{let Some(p)=r["query"]["act"].as_str().and_then(projection)else{continue;};match query::execute(&s.knowledge,&queries,s.time,None,&local,p,exclusion,cancel){Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>continue,Err(e)=>return Err(e)}};
    let used=result["progress"]["workThisGrant"].as_u64().unwrap_or(0);remaining=remaining.saturating_sub(used);evaluated+=1;experience(s,"language.revisit-conversational-purpose",used,(result["complete"]==true).then_some(true),Value::Null);
-   if result["complete"]!=true{continue;}let Some(now)=outcome(&result["answer"])else{continue;};let before=r["lastOutcome"].clone();let roots=evidence_roots(&result["answer"]);if roots.len()>256{continue;}
+   if result["complete"]!=true{continue;}let Some(now)=outcome(&result["answer"])else{continue;};let before=r["lastOutcome"].clone();let mut roots=evidence_roots(&result["answer"]);if r["query"]["act"]=="scoped-quantified-query"{let actual=s.knowledge.bases.iter().flat_map(|f|f.sources.iter()).chain(s.knowledge.rules.iter().flat_map(|r|r.sources.iter())).cloned().collect::<BTreeSet<_>>();roots.retain(|id|actual.contains(id));}if roots.len()>256{continue;}
    if before!=now&&s.answers["conversationalEvidenceFeedback"]["priorQuerySource"]!=r["originalSource"]{
     let response=feedback_text(s,r,&before,&now);let update=json!({"schema":"asterion.control.conversational-purpose-reassessment/1","originalQuestionSource":r["originalSource"],"originalQuestionText":r["originalText"],"originalQuery":r["query"],"priorAnswerOutcome":before,"currentAnswerOutcome":now,"currentActualQueryProof":result["answer"],"originalTime":s.time,"currentSource":s.source,"currentKnowledgeRevision":revision,"sourceRoots":roots,"independentNativeQueryReplayed":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
     if serde_json::to_vec(&update).is_ok_and(|v|v.len()<=128<<10){s.responses.push(json!({"text":response,"basis":"grounded-conversation-purpose-reassessment"}));feedback.push(update);}
@@ -157,6 +194,7 @@ fn valid_selection(s:&Interaction,records:&[Value])->bool{
 }
 fn choose(s:&mut Interaction,r:&Value)->Result<(),String>{
  let mut meaning=r["query"].clone();
+ if meaning["act"]=="scoped-quantified-query"{meaning.as_object_mut().map(|m|m.remove("atoms"));}
  if meaning["excludedBinding"].is_null(){meaning.as_object_mut().unwrap().remove("excludedBinding");}
  meaning["explain"]=json!(true);meaning["composition"]=json!("relational-discourse/1");
  meaning["purposeExplanation"]=json!({"queryIdentity":r["queryIdentity"],"originalSource":r["originalSource"],"originalText":r["originalText"],"originalTime":r["originalTime"],"previousOutcome":r["lastOutcome"],"previousKnowledgeRevision":r["lastEvaluatedRevision"],"meaningRoots":r["meaningRoots"],"originalQueryPreserved":true,"readOnly":true});

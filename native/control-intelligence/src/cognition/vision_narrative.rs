@@ -97,6 +97,17 @@ pub fn encode(rgb:&[u8],descriptions:&[String],memory:u64,c:&AtomicBool)->Result
  let image=raster_embedding(rgb,m,c)?;let mut text=Vec::with_capacity(descriptions.len());
  for d in descriptions{text.push(text_embedding(d,m,c)?);}Ok((image,text))
 }
+/// Enrolled class heads are not needed to learn a new concept from actual
+/// source examples. Expose both learned image and pre-class pooled features
+/// with exact native encoder revision.
+pub(crate) fn original_open_visual_descriptor(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<(Vec<f32>,Vec<f32>,String),String>{let m=model(memory)?;let pooled=raster_pooled(rgb,m,c)?;let embedding=project(&pooled,&m.image_w);let pin=m.manifest["packedModelSha256"].as_str().ok_or("E_INTEGRITY: exact native source encoder revision")?.to_owned();Ok((embedding,pooled,pin))}
+/// Exact owned text vectors for source phrase comparison. Reusing the
+/// validated text space does not require rerunning the image convolution.
+pub(crate) fn source_phrase_vectors(descriptions:&[String],memory:u64,c:&AtomicBool)->Result<Vec<Vec<f32>>,String>{if descriptions.len()>128||descriptions.iter().any(|d|d.len()>4096){return Err("E_RESOURCE: native visual phrase text extent".into());}let m=model(memory)?;descriptions.iter().map(|d|{check(c)?;text_embedding(d,m,c)}).collect()}
+/// Compare goal language to source-derived visual concepts using the owned
+/// caption-trained text space. Text-to-text alignment is not visual evidence
+/// or a verified relevance probability; the caller retains original witnesses.
+pub fn source_goal_language_alignment(objective:&str,candidates:&[String],memory:u64,c:&AtomicBool)->Result<Value,String>{if objective.trim().is_empty()||objective.len()>4096||candidates.is_empty()||candidates.len()>384||candidates.iter().any(|v|v.len()>4096){return Err("E_RESOURCE: visual source goal-language scope".into());}let m=model(memory)?;let q=text_embedding(objective,m,c)?;let mut rows=Vec::new();for(i,candidate)in candidates.iter().enumerate(){check(c)?;let x=text_embedding(candidate,m,c)?;let value=q.iter().zip(x).map(|(&a,b)|a*b).sum::<f32>();rows.push(json!({"index":i,"uncalibratedSourceLanguageAlignment":value,"candidateTextSha256":sha(candidate.as_bytes())}));}Ok(json!({"schema":"asterion.control.owned-visual-language-goal-alignment/1","modelSha256":m.manifest["packedModelSha256"],"objectiveSha256":sha(objective.as_bytes()),"candidateAlignments":rows,"textAlignmentNotVisualObservation":true,"externalModel":false}))}
 pub fn execute_cancelable(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: source-preprocessed RGB bytes")?;
  let descriptions:Vec<String>=serde_json::from_value(q["narrativeCandidates"].clone()).map_err(|_|"E_VISUAL_INPUT: narrative candidate strings")?;

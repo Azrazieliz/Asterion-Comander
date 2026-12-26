@@ -298,9 +298,23 @@ final class ElysiumDiscourseScore {
         JSONObject blocker=r.optJSONObject("blocker"),limit=blocker==null?null:blocker.optJSONObject("detail");
         boolean boundedClarification=!a.has("externalEffectsAuthorized")&&"open-dialogue-clarification".equals(status)
             &&blocker!=null&&status.equals(blocker.opt("kind"))&&limit!=null&&yes(limit,"originalMeaningPreserved")&&no(limit,"externalEffectsAuthorized");
-        if(!no(a,"externalEffectsAuthorized")&&!boundedClarification)return;
+        JSONArray continuity=a.optJSONArray("semanticTaskContinuityUpdates");
+        if(!no(a,"externalEffectsAuthorized")&&!boundedClarification&&continuity==null)return;
         double compare=0,present=0,reserve=0,yield=0;
-        if("open-dialogue-clarification".equals(status)&&"unresolved".equals(r.opt("state"))&&no(a,"meaningEstablished")){
+        if(continuity!=null&&continuity.length()>0){
+            // Same native correction and goal evidence drives Elysium's
+            // reconsideration, without inventing success or a second agent.
+            java.util.Set<String> tasks=new java.util.HashSet<>();int direct=0,dependencies=0;
+            for(int i=0;i<continuity.length();i++){JSONObject u=continuity.optJSONObject(i);
+                if(u==null||!"asterion.control.source-semantic-task-continuity/1".equals(u.opt("schema"))||
+                    !yes(u,"reassessmentRequired")||!no(u,"originalObjectiveModified")||!no(u,"artifactModified")||
+                    !no(u,"actualExecutionPerformed")||!no(u,"externalEffectsAuthorized")||!u.optString("taskSource").matches("utterance:[0-9a-f]{64}")||
+                    !u.optString("newEvidenceSource").matches("utterance:[0-9a-f]{64}")||!tasks.add(u.optString("taskSource")))return;
+                JSONArray c=u.optJSONArray("directConditionChanges"),d=u.optJSONArray("changedSourceDependencies");if(c==null||d==null)return;
+                direct+=c.length();dependencies+=d.length();
+            }
+            compare=.45+.45*sat(tasks.size()/5.0);reserve=.7+.2*sat(dependencies/5.0);present=.25+.3*sat(direct/5.0);yield=.65;
+        }else if("open-dialogue-clarification".equals(status)&&"unresolved".equals(r.opt("state"))&&no(a,"meaningEstablished")){
             JSONArray options=a.optJSONArray("options");if(options==null||options.length()<1||options.length()>128)return;
             java.util.Set<String> distinct=new java.util.HashSet<>();
             for(int i=0;i<options.length();i++){if(!(options.opt(i) instanceof String s)||s.isBlank())return;distinct.add(s);}

@@ -4,6 +4,8 @@
 use serde_json::{json,Value};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{digest,resident_bytes};
+const INTERFACE:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_interface_goal.js"),"\n",include_str!("visual_interface_runtime.js"),"\n",include_str!("visual_interface_page.js"));
+const INTERFACE_HASH:&str="WZLVSbpTfvt7U5budYRwz2z7pKmr/qFNMVE3tKkCz0s=";
 const REVIEWED_DESIGN:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_reviewed_design.js"),"\n",include_str!("visual_reviewed_design_page.js"));
 const REVIEWED_DESIGN_HASH:&str="ZkLxjeYnwD1eprXxadXw74ESSKx9Z2rgRsdTyyRo8b8=";
 const EDITORIAL:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_editorial.js"),"\n",include_str!("visual_editorial_page.js"));
@@ -26,12 +28,16 @@ const FIGURE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!
 const FIGURE_HASH:&str="Giu57z+tGNenlqmvX/E6e8yEzL5paYyifze7GuWiYUg=";
 const ARGUMENT:&str=concat!(include_str!("visual_argument.js"),"\n",include_str!("visual_page.js"));
 const ARGUMENT_HASH:&str="Dafxvk33fhodnjyxwiWe2poUOecUX4v87zrlAxmrUzU=";
-fn executable(kind:&str)->(&'static str,&'static str){match kind{"reviewed-visual-design"=>(REVIEWED_DESIGN,REVIEWED_DESIGN_HASH),"editorial-design"=>(EDITORIAL,EDITORIAL_HASH),"constructive-illustration"=>(CONSTRUCT,CONSTRUCT_HASH),"notation-scene"=>(RECOMPOSE,RECOMPOSE_HASH),"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
+fn executable(kind:&str)->(&'static str,&'static str){match kind{"interaction-design"|"reviewed-interaction-design"=>(INTERFACE,INTERFACE_HASH),"reviewed-visual-design"=>(REVIEWED_DESIGN,REVIEWED_DESIGN_HASH),"editorial-design"=>(EDITORIAL,EDITORIAL_HASH),"constructive-illustration"=>(CONSTRUCT,CONSTRUCT_HASH),"notation-scene"=>(RECOMPOSE,RECOMPOSE_HASH),"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
 fn bounded_text(v:&Value,max:usize)->bool{v.as_str().is_some_and(|s|s.len()<=max&&!s.contains('\0'))}
 fn safe_number(v:&Value)->bool{v.as_f64().is_some_and(|x|x.is_finite()&&x.abs()<=9_007_199_254_740_991.0)}
 fn err(s:&str)->String{format!("E_INPUT: visual document: {s}")}
 fn validate(s:&Value)->Result<(&'static str,usize),String>{
  let obj=s.as_object().ok_or_else(||err("expected original records, relationships or an abstract art brief"))?;
+ if s["kind"]=="interaction-design"{
+   if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&s["title"],180){return Err(err("bounded original interaction objectives and title required"));}
+   return Ok(("interaction-design",s["prose"].as_str().unwrap().len()/8+1));
+ }
  if s["kind"]=="editorial-design"{
    if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||obj.contains_key("title")&&!bounded_text(&s["title"],180){return Err(err("bounded original editorial copy is required"));}
    return Ok(("editorial-design",s["prose"].as_str().unwrap().len()/8+1));
@@ -117,7 +123,12 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool)->Result<Value,String>{
  let brief=q["objective"].as_str().filter(|s|!s.trim().is_empty()&&s.len()<=4096).ok_or_else(||err("bounded original visual objective required"))?;
  let root=q["sourceRoot"].as_str().filter(|s|!s.is_empty()&&s.len()<=512).ok_or_else(||err("original source root absent"))?;
  let source=&q["source"];let (kind,cells,source_work)=if reviewed{
-  if source["kind"]=="reviewed-visual-design"{
+  let interaction=source["kind"]=="reviewed-interaction-design";
+  let reference=if interaction{&source["reference"]}else{source};
+  if reference["kind"]=="reviewed-visual-design"{
+   if interaction&&(!bounded_text(&source["prose"],16_384)||source["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&source["title"],180)){return Err("E_EVIDENCE: reviewed interface objective".into());}
+   if interaction&&!source["sharedVisualGoalEvidence"].is_null()&&(source["sharedVisualGoalEvidence"]["sourceTruthOrObjectiveFulfillmentEstablished"]!=false||source["sharedVisualGoalEvidence"]["externalActionOrExtraCaptureAuthorized"]!=false){return Err("E_EVIDENCE: visual goal evidence authority changed".into());}
+   let source=reference;
    if source["newImageRead"]!=false||source["pixelReconstructionAuthorized"]!=false||source["worldTruthEstablished"]!=false||source["originalEvidenceModified"]!=false||source["externalEffectsAuthorized"]!=false{return Err("E_EVIDENCE: reviewed design lacks grounded provenance".into());}
    let roots=source["sourceRoots"].as_array().filter(|v|!v.is_empty()&&v.len()<=3).ok_or("E_EVIDENCE: reviewed design roots")?;
    let nodes=source["sourceNodes"].as_array().filter(|v|!v.is_empty()&&v.len()<=48).ok_or("E_EVIDENCE: reviewed design components")?;
@@ -130,7 +141,7 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool)->Result<Value,String>{
      !groups.iter().any(|g|g["id"]==n["sourceGroup"]&&g["sourceRoot"]==source_root){return Err("E_EVIDENCE: component source lineage".into());}
    }
    for e in edges{if e["semanticDependencyEstablished"]!=false||e["from"].as_str().is_none_or(|v|!ids.contains(v))||e["to"].as_str().is_none_or(|v|!ids.contains(v))||e["sourceFactIds"].as_array().is_none_or(|v|v.is_empty()){return Err("E_EVIDENCE: source relation lineage".into());}}
-   ("reviewed-visual-design",nodes.len()+edges.len(),source["sourceScanWork"].as_u64().ok_or("E_RESOURCE: original source scan work")?)
+   (if interaction{"reviewed-interaction-design"}else{"reviewed-visual-design"},nodes.len()+edges.len(),source["sourceScanWork"].as_u64().ok_or("E_RESOURCE: original source scan work")?)
   }else{
    if source["kind"]!="reviewed-visual-argument"||source["newImageRead"]!=false||source["pixelReconstructionAuthorized"]!=false||source["projection"]["worldTruthEstablished"]!=false||source["projection"]["sourceRoot"]!=source["originalImage"]{return Err("E_EVIDENCE: reviewed source argument lacks grounded provenance".into());}
    let evidence=source["witnesses"].as_array().filter(|w|!w.is_empty()&&w.len()<=1024).ok_or("E_EVIDENCE: bounded original measurement witnesses required")?;("reviewed-visual-argument",evidence.len(),source["sourceScanWork"].as_u64().ok_or("E_RESOURCE: original source scan work")?)
@@ -175,6 +186,18 @@ fn table(text:&str)->Result<Option<Value>,String>{let lines=text.lines().map(str
  let mut records=vec![];for (i,line)in lines.iter().skip(1).enumerate(){let v=split(line,sep)?;if i==0&&sep=='|'&&v.len()==cols.len()&&v.iter().all(|c|{let s=c.trim_matches(':');s.len()>=3&&s.bytes().all(|b|b==b'-')}){continue;}
   if v.len()!=cols.len(){return Err(err("mismatched columns in original table"));}records.push(Value::Object(cols.iter().zip(v.iter()).map(|(k,v)|(k.clone(),cell(v))).collect()));}
  Ok(Some(json!({"rows":records})))
+}
+/// Recognize a visual/interaction design objective, not a request for a
+/// deployed native application. The local prototype cannot create external effects.
+pub(crate) fn interface_from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
+ let stripped=text.trim();if stripped.is_empty()||stripped.len()>16_384{return Ok(None);}
+ let (lead,body)=stripped.split_once([':', '\n']).map(|(a,b)|(a.trim(),b.trim())).unwrap_or((stripped,stripped));
+ let words=visual_words(lead);let requests=words.iter().take(3).any(|w|matches!(w.as_str(),"design"|"redesign"|"create"|"make"|"compose"|"prototype"|"plan"));
+ let interface=words.iter().any(|w|matches!(w.as_str(),"interface"|"prototype"|"ux"|"screen"|"screens"))
+  &&words.iter().any(|w|matches!(w.as_str(),"interactive"|"interface"|"prototype"|"ux"|"design"|"redesign"|"navigation"));
+ if !requests||!interface||lead.len()>4096||body.is_empty(){return Ok(None);}
+ let title=lead.split('"').nth(1).filter(|v|!v.trim().is_empty()&&v.len()<=180).unwrap_or("Local interaction design");
+ let v=json!({"kind":"interaction-design","title":title,"prose":body});validate(&v)?;Ok(Some((lead.to_owned(),v)))
 }
 /// Explicit owner imperative plus actual inline data, or an explicitly
 /// abstract brief. Does not read arbitrary attachments, paths, or websites.

@@ -1,0 +1,27 @@
+{
+  "schema": "asterion.control.original-source-acoustic-recovery/1",
+  "originalSource": "https://openslr.org/31/",
+  "license": "CC BY 4.0",
+  "officialArchiveIdentities": {
+    "train-clean-5.tar.gz": {
+      "officialMd5": "5df7d4e78065366204ca6845bb08f490",
+      "sha256": "47805806c8b15f7549f3c51bd6b7da72ec0128a34d32830c8014a88658c0292d",
+      "bytes": 332954390
+    },
+    "dev-clean-2.tar.gz": {
+      "officialMd5": "6d7ab67ac6a1d2c993d050e16d61080d",
+      "sha256": "176ec501490eced2d6c1f89f4f0ddc7dfe799e649e5322f8ba49fe3ff50c8012",
+      "bytes": 126046265
+    }
+  },
+  "actualFitRecordings": 1438,
+  "actualFitSpeakerCount": 26,
+  "actualFitSeconds": 18118.3848125,
+  "calibrationRecords": 40,
+  "evaluationRecords": 40,
+  "fitInventorySha256": "e790e2623eafdea33b17e58226e9674865e152c67a5047369fd91b5917fb769b",
+  "originalSourceReceiptSha256": "27b8f34af8d97384a8a2c70098861be57abf97ef84857f589adce5030e239994",
+  "originalIndependentDevelopmentPolicyRecovered": false,
+  "candidateActivationAuthorized": false,
+  "newNativeTrainingOrRecognitionEstablished": false
+}

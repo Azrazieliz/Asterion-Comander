@@ -736,6 +736,36 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
 
 mod conditional_learning;
 mod quantified_learning;
+pub(super) fn quantified_query_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{quantified_learning::query_finish(s,grant,cancel)}
+pub(super) fn evaluate_quantified_scopes(knowledge:&ReasonState,readings:&Value,time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{quantified_learning::evaluate_scopes(knowledge,readings,time,checkpoint,grant,cancel)}
+/// Parse independent question scopes from exact original spans. A native
+/// quantified question never suppresses a separate ordinary question or
+/// shares its bound variables with the adjacent sentence.
+pub(super) fn scoped_query_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let text=s.text.as_str();let mut spans=vec![];let mut pos=0usize;
+ for(i,c)in text.char_indices(){if c!='?'{continue;}let end=i+1;if text.get(end..).and_then(|v|v.chars().next()).is_some_and(|v|!v.is_whitespace()){continue;}
+  let raw=text.get(pos..end).unwrap_or_default();let start=pos+raw.len()-raw.trim_start().len();spans.push((start,end));pos=end;if spans.len()>8{return Ok(false);}
+ }
+ if spans.len()>1&&text.get(pos..).is_some_and(|v|v.trim().is_empty()){
+  let mut clauses=vec![];let mut scoped=0usize;
+  for(start,end)in &spans{
+   let raw=s.text.get(*start..*end).unwrap_or_default();let mut child=s.clone();child.text=raw.into();child.meaning=Value::Null;child.responses.clear();child.interpretations=Value::Null;
+   if quantified_learning::query_first(&mut child,grant,cancel)?||conditional_learning::query_first(&mut child,grant,cancel)?{
+    if child.phase!="interpret"||child.meaning["act"]!="scoped-quantified-query"{return Ok(false);}
+    scoped+=1;
+   }else if let Some(atoms)=dialogue::plain_query_atoms(&child){
+    child.meaning=json!({"act":"query","atoms":atoms,"composition":"relational-discourse/1"});
+   }else{return Ok(false);}
+   clauses.push(json!({"startByte":start,"endByte":end,"text":raw,"state":"understood","verifiedSingleMeaning":true,"interpretations":[{"meaning":child.meaning,"originalScopeAcquisition":child.interpretations,"originalUtteranceSource":s.source}]}));
+  }
+  if scoped==0{return Ok(false);}
+  let boundaries=spans.windows(2).map(|p|json!({"startByte":p[0].1,"endByte":p[1].0,"text":text.get(p[0].1..p[1].0).unwrap_or_default()})).collect::<Vec<_>>();
+  let receipt=json!({"schema":"asterion.control.compound-language/1","originalSurfacePreserved":true,"complete":true,"fullyUnderstood":true,"clauses":clauses,"boundaries":boundaries,"independentClauseScopes":true,"crossClauseVariableBindingAssumed":false});
+  compound::begin(s,&json!({"compoundInterpretation":receipt}))?;return Ok(true);
+ }
+ if quantified_learning::query_first(s,grant,cancel)?{return Ok(true);}
+ conditional_learning::query_first(s,grant,cancel)
+}
 pub(super) fn rule_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if quantified_learning::begin(s,grant,cancel)?{return Ok(true);}
  conditional_learning::begin(s,grant,cancel)

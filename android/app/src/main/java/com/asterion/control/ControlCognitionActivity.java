@@ -729,6 +729,11 @@ public final class ControlCognitionActivity extends Activity {
         TaskControls controls=TaskControls.from(task);
         String problem=controls.note(task);
         if(!problem.isBlank()){gap(c,10);c.addView(text(problem,14,DesignSystem.WARNING,false));}
+        JSONObject semanticImpact=task.optJSONObject("semanticReassessment");
+        if(semanticImpact!=null&&Boolean.TRUE.equals(semanticImpact.opt("reassessmentRequired"))){
+            gap(c,8);c.addView(text("A later source-backed correction affects this Work or its inputs. Its original objective and result are preserved; reassessment is needed.",13,DesignSystem.WARNING,false));
+        }
+
         String steps=TaskControls.savedProofSteps(task);
         if(!steps.isEmpty()){gap(c,10);c.addView(text(steps,14,DesignSystem.MUTED,false));}
         JSONObject checkpoint=task.optJSONObject("checkpoint");if(checkpoint!=null){String detail=checkpoint.optString("message",checkpoint.optString("stage",""));if(!detail.isBlank()){gap(c,10);c.addView(text(detail,14,DesignSystem.MUTED,false));}}
@@ -2939,7 +2944,7 @@ public final class ControlCognitionActivity extends Activity {
             else if(compare)addAction(row,"Compare with observations…",()->observedProjectSources(localProject,sheet));else if(active)addAction(row,"Study this program…",()->activeProjectReview(localProject,sheet));}
         if(sheet!=null&&value instanceof JSONObject mismatch&&ControlProjectIntervention.supported(mismatch))addAction(row,"Investigate difference…",()->chooseProjectExperiment(mismatch,sheet));
         if(sheet==null&&value instanceof JSONObject doc&&doc.optBoolean("reviewableOriginalOpenApi")&&"project".equals(doc.opt("retention")))addAction(row,"Use service definition…",()->originalContractDesign(doc));
-        if(sheet==null&&value instanceof JSONObject repo&&repo.optBoolean("reviewableOriginalRepositorySnapshot")&&"project".equals(repo.opt("retention")))addAction(row,"Investigate repository…",()->reviewDifferentialOriginal(repo));
+        if(sheet==null&&value instanceof JSONObject repo&&repo.optBoolean("reviewableOriginalRepositorySnapshot")&&"project".equals(repo.opt("retention")))addAction(row,"Use repository…",()->reviewOriginalRepositoryPurpose(repo));
         if(sheet!=null&&value instanceof JSONObject observed&&"asterion.control.one-approved-contract-get-result/1".equals(observed.opt("schema"))&&"observed-original-service-result".equals(observed.opt("state"))){
             addAction(row,"Use with new inputs…",()->repeatOriginalContract(observed,sheet));
             addAction(row,"Create document…",()->originalServiceReport(observed,sheet));
@@ -3124,6 +3129,12 @@ public final class ControlCognitionActivity extends Activity {
             JSONArray files=result.optJSONArray("generatedFiles");return files==null||files.length()==0?null:files;
         }
 
+        if("asterion.control.invented-source-system/1".equals(result.opt("schema"))&&
+            java.util.Set.of("native-independent-source-system-package-proposed","native-source-system-package-needs-independent-objective-evidence").contains(result.optString("state"))&&
+            Boolean.FALSE.equals(result.opt("productionActivationAuthorized"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&
+            Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))&&Boolean.TRUE.equals(result.opt("exactReviewedOriginalSourcesStillLive"))){
+            JSONArray files=result.optJSONArray("generatedFiles");return files==null||files.length()==0?null:files;
+        }
         if(!"asterion.control.complete-system-source-draft/1".equals(result.opt("schema"))||
             !"isolated-interconnected-system-source-constructed".equals(result.opt("state"))||
             !Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified")))return null;
@@ -3357,6 +3368,45 @@ StringBuilder digest=new StringBuilder(64);
                 catch(Exception changed){showNotice("The exact field mapping changed.");}
             }).setNegativeButton("Cancel",null).create(),sheet);
         }catch(Exception changed){showNotice("The learned workflow scope changed.");}
+    }
+    private void reviewOriginalRepositoryPurpose(JSONObject report){
+        if(!alive||!started)return;
+        new AlertDialog.Builder(this).setTitle("Use this original repository")
+            .setItems(new String[]{"Investigate behavior against a reference","Construct a new interconnected system"},(d,j)->{
+                if(j==0)reviewDifferentialOriginal(report);else selectSourceSystemOriginals(report);
+            }).setNegativeButton("Cancel",null).show();
+    }
+    private void selectSourceSystemOriginals(JSONObject report){
+        try{
+            String sourceId=report.getString("source_id"),digest=report.getString("sha256"),project=report.optString("project","General");
+            perform(()->new JSONObject().put("choices",runtime.sourceSystemInventionChoices(project)),response->{
+                try{
+                    JSONArray choices=response.getJSONArray("choices");String[] names=new String[choices.length()];boolean[] checked=new boolean[choices.length()];boolean found=false;
+                    for(int i=0;i<choices.length();i++){JSONObject row=choices.getJSONObject(i);names[i]=row.getString("name");checked[i]=sourceId.equals(row.optString("sourceRoot"))&&digest.equals(row.optString("sourceSha256"));found|=checked[i];}
+                    if(!found){showNotice("The original repository source was withdrawn or changed.");return;}
+                    new AlertDialog.Builder(this).setTitle("Which original repositories may Control learn from?").setMultiChoiceItems(names,checked,(d,j,on)->checked[j]=on)
+                        .setNegativeButton("Cancel",null).setPositiveButton("Specify objective",(d,w)->{
+                            JSONArray selected=new JSONArray();ArrayList<JSONObject> evaluation=new ArrayList<>();
+                            for(int j=0;j<choices.length();j++)if(checked[j])selected.put(choices.optJSONObject(j));else evaluation.add(choices.optJSONObject(j));
+                            if(selected.length()==0||selected.length()>8){showNotice("Choose one to eight original repositories.");return;}
+                            EditText objective=editor("Describe the intended software system and behavior",true);
+                            AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Original system objective").setView(objective)
+                                .setMessage("Control derives source interfaces, architecture and candidate software. Describe the intended outcome and any examples you already have. A separate original acceptance source, if available, is used after the architecture is frozen.")
+                                .setNegativeButton("Cancel",null).setPositiveButton("Construct candidate",(dd,ww)->submitSourceSystem(project,objective.getText().toString(),selected,null));
+                            if(!evaluation.isEmpty())dialog.setNeutralButton("Use acceptance source…",(dd,ww)->{
+                                String text=objective.getText().toString();String[] labels=evaluation.stream().map(x->x.optString("name")).toArray(String[]::new);
+                                new AlertDialog.Builder(this).setTitle("Choose separately authored acceptance evidence").setItems(labels,(ddd,j)->submitSourceSystem(project,text,selected,evaluation.get(j))).setNegativeButton("Cancel",null).show();
+                            });
+                            dialog.show();
+                        }).show();
+                }catch(Exception changed){showNotice("The original source repository choices changed.");}
+            });
+        }catch(Exception changed){showNotice("Reopen the original repository source.");}
+    }
+    private void submitSourceSystem(String project,String objective,JSONArray selected,JSONObject evaluation){
+        if(objective.isBlank()){showNotice("Describe the original software objective.");return;}
+        perform(()->runtime.reviewSourceSystemInvention(project,objective,selected,evaluation),scope->
+            perform(()->new JSONObject().put("id",runtime.submitSourceSystemInvention(scope)),v->{select("Work");toast("System invention queued");refresh();}));
     }
     private void reviewDifferentialOriginal(JSONObject report){
         if(!alive||!started)return;

@@ -4,7 +4,7 @@ use super::*;
 
 const SCHEMA:&str="asterion.control.compound-query-work/1";
 fn is_read_only(meaning:&Value)->bool{
-    matches!(meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"))&&meaning["atoms"].as_array().is_some_and(|atoms|!atoms.is_empty())
+    (matches!(meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"))&&meaning["atoms"].as_array().is_some_and(|atoms|!atoms.is_empty()))||(meaning["act"]=="scoped-quantified-query"&&meaning["readings"].as_array().is_some_and(|v|(1..=4).contains(&v.len())))
 }
 fn clause_meaning(row:&Value)->Option<&Value>{
     if row["interpretations"].as_array()?.len()!=1{return None;}
@@ -55,7 +55,7 @@ pub(super) fn valid(s:&Interaction)->bool{
 fn load(s:&mut Interaction,index:usize)->Result<(),String>{
     let row=s.compound["receipt"]["clauses"].get(index).ok_or("E_LANGUAGE_INVARIANT: compound clause cursor")?.clone();
     let meaning=clause_meaning(&row).filter(|m|is_read_only(m)).ok_or("E_LANGUAGE_INVARIANT: compound query meaning")?.clone();
-    atoms(&meaning)?;
+    if meaning["act"]!="scoped-quantified-query"{atoms(&meaning)?;}
     let tree=&row["interpretations"][0]["tree"];
     if let Some(language)=tree["nodes"].as_array().into_iter().flatten().find(|node|node["id"]==tree["root"]).and_then(|node|node["features"]["language"].as_str()){s.language=language.into();}
     s.compound["cursor"]=json!(index);

@@ -1,0 +1,15 @@
+{
+  "schema": "asterion.control.semantic-work-impact-focused-execution/1",
+  "actualProjectionExecuted": true,
+  "exactSourceAndDependencyMatching": true,
+  "unrelatedAndCrossProjectWorkExcluded": true,
+  "withdrawnCorrectionRemoved": true,
+  "originalResultsUnchanged": true,
+  "conversationIdentityPathNotExercised": true,
+  "hostContextAndDigestHelpersStubbed": true,
+  "nativeLanguageAndAndroidIntegrationQualified": false,
+  "sources": {
+    "android/app/src/main/java/com/asterion/control/ControlSemanticTaskImpact.java": "9c3fec407ede249de3fd4426d82bc32cd26b2bbae80c73505c975a1b220b43fc",
+    "tests/native_control/ControlSemanticTaskImpactTest.java": "2593c0ee6b46123d242375fa8d0405619c5331043ace2044e0796da0fd596406"
+  }
+}

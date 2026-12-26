@@ -320,6 +320,7 @@ pub(super) fn synchronize_projections(s:&mut Interaction,grant:&Value,cancel:&At
 /// Unrelated equivalences and original objectives retain their identities.
 pub(super) fn retained_after_retraction(s:&Interaction,removed:&BTreeSet<String>)->Value{
  let mut catalog=s.discourse[FIELD].clone();
+ if catalog["schema"]!=SCHEMA{return Value::Null;}
  if let Some(families)=catalog["entries"].as_object_mut(){for family in families.values_mut(){
   if let Some(variants)=family["variants"].as_object_mut(){for entry in variants.values_mut(){
    for name in ["fit","heldout","contrary"]{if let Some(rows)=entry[name].as_array_mut(){rows.retain(|r|r["source"].as_str().is_some_and(|id|!removed.contains(id)));}}

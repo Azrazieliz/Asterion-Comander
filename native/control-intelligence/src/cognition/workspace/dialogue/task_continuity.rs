@@ -37,7 +37,7 @@ fn entries(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter()
 fn write(s:&mut Interaction,rows:&[Value]){if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FIELD]=json!(rows);}
 fn condition(s:&Interaction,atom:Atom,kind:&str,source:Value,cancel:&AtomicBool)->Option<Value>{
  if atom.validate(true).is_err(){return None;}
- let candidates=role_equivalence_learning::correction_candidates(s,&atom,cancel).into_iter().filter(|r|r["atom"]["predicate"].as_str().is_some_and(|p|!p.contains(':'))).collect::<Vec<_>>();
+ let candidates=if atom.predicate.contains(':'){role_equivalence_learning::correction_candidates(s,&atom,cancel).into_iter().filter(|r|r["atom"]["predicate"].as_str().is_some_and(|p|!p.contains(':'))).collect::<Vec<_>>()}else{vec![]};
  let canonical=if atom.predicate.contains(':')&&candidates.len()==1{candidates[0].clone()}else{Value::Null};
  Some(json!({"atom":atom,"kind":kind,"originalSourceEvidence":source,"qualifiedCanonicalReading":canonical,"conditionIsWorldFact":false}))
 }
@@ -165,7 +165,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
   if valid(&candidate){*record=candidate;updates.push(update);}
  }
  if !updates.is_empty(){
-  write(s,&rows);let names=updates.iter().filter_map(|u|rows.iter().find(|r|r["taskIdentity"]==u["taskIdentity"]).and_then(|r|r["originalObjective"].as_str())).take(2).map(|v|v.chars().take(120).collect::<String>()).collect::<Vec<_>>();
+  write(s,&rows);let names=updates.iter().filter_map(|u|rows.iter().find(|r|r["taskIdentity"]==u["taskIdentity"]&&r["taskKind"]!="goal").and_then(|r|r["originalObjective"].as_str())).take(2).map(|v|v.chars().take(120).collect::<String>()).collect::<Vec<_>>();
   if !names.is_empty(){s.responses.push(json!({"basis":"source-task-continuity","text":format!("This also affects the evidence or assumptions behind {} of your retained tasks, including {}. Their original specifications are preserved; they need reassessment, not automatic modification.",updates.len(),names.join(" / "))}));}
   s.answers["semanticTaskContinuityUpdates"]=json!(updates);
  }

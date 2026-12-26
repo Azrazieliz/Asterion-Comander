@@ -1,0 +1,406 @@
+{
+  "kernelSha256": "5b4d1c7a07189bf7fe8ba30d0cdfd5388decf69c2753f7d239065d3c2ebcd033",
+  "actualEmittedSystemSha256": "f5e9b5b8a7e8d8a71e7e56dcef16d6c64c0f5f352f0a3c90b778bd9cf0e1e9d6",
+  "inferredSourceInterfacesCombined": 4,
+  "originalAcceptanceCasesAfterFreeze": 3,
+  "nativeAuthoredClarificationQuestions": 0,
+  "generatedSourceFiles": 7,
+  "actualCompiledPortableSource": true,
+  "independentCompleteSystemExecutions": 25,
+  "actualPersistentCrossProcessInvocations": 6,
+  "invalidInputPreservedPriorState": true,
+  "inferredDurablePort": "journal",
+  "device": false,
+  "sourceAssessment": "native source system invention from original natural language examples and independently reviewed original source libraries, with full generated portable source package execution",
+  "actualOperandAssignments": 1082,
+  "actualCompositionDepth": 2,
+  "originalObjective": "Build a durable resumable intake ledger. Update the journal and produce a receipt, preserving document labels and the allocated capacity (requested units below available capacity, otherwise zero). Persist the evolving journal across invocations. Given {\"journal\": {\"quota\": 20, \"log\": \"start\"}, \"intake\": {\"units\": 3, \"head\": \"tag\", \"tail\": \"one\", \"floor\": 15}}, produce {\"journal\": {\"quota\": 3, \"log\": \"start|tag:one\"}, \"receipt\": {\"classification\": true, \"label\": \"tag:one\"}}. Given {\"journal\": {\"quota\": 4, \"log\": \"before\"}, \"intake\": {\"units\": 9, \"head\": \"file\", \"tail\": \"two\", \"floor\": 5}}, produce {\"journal\": {\"quota\": 0, \"log\": \"before|file:two\"}, \"receipt\": {\"classification\": true, \"label\": \"file:two\"}}. Given {\"journal\": {\"quota\": 8, \"log\": \"other\"}, \"intake\": {\"units\": 2, \"head\": \"case\", \"tail\": \"blue\", \"floor\": 1}}, produce {\"journal\": {\"quota\": 2, \"log\": \"other|case:blue\"}, \"receipt\": {\"classification\": false, \"label\": \"case:blue\"}}. Given {\"journal\": {\"quota\": 24, \"log\": \"empty\"}, \"intake\": {\"units\": 4, \"head\": \"in\", \"tail\": \"box\", \"floor\": 4}}, produce {\"journal\": {\"quota\": 4, \"log\": \"empty|in:box\"}, \"receipt\": {\"classification\": false, \"label\": \"in:box\"}}. Given {\"journal\": {\"quota\": 33, \"log\": \"last\"}, \"intake\": {\"units\": 1, \"head\": \"new\", \"tail\": \"title\", \"floor\": 2}}, produce {\"journal\": {\"quota\": 1, \"log\": \"last|new:title\"}, \"receipt\": {\"classification\": true, \"label\": \"new:title\"}}. Given {\"journal\": {\"quota\": 2, \"log\": \"late\"}, \"intake\": {\"units\": 10, \"head\": \"other\", \"tail\": \"y\", \"floor\": 1}}, produce {\"journal\": {\"quota\": 0, \"log\": \"late|other:y\"}, \"receipt\": {\"classification\": true, \"label\": \"other:y\"}}. Given {\"journal\": {\"quota\": 7, \"log\": \"odd\"}, \"intake\": {\"units\": 7, \"head\": \"read\", \"tail\": \"this\", \"floor\": 0}}, produce {\"journal\": {\"quota\": 0, \"log\": \"odd|read:this\"}, \"receipt\": {\"classification\": false, \"label\": \"read:this\"}}.",
+  "derivedPublicInputInterface": {
+    "additional": false,
+    "fields": {
+      "intake": {
+        "additional": false,
+        "fields": {
+          "floor": {
+            "kind": "integer"
+          },
+          "head": {
+            "kind": "string"
+          },
+          "tail": {
+            "kind": "string"
+          },
+          "units": {
+            "kind": "integer"
+          }
+        },
+        "kind": "record"
+      },
+      "journal": {
+        "additional": false,
+        "fields": {
+          "log": {
+            "kind": "string"
+          },
+          "quota": {
+            "kind": "integer"
+          }
+        },
+        "kind": "record"
+      }
+    },
+    "kind": "record"
+  },
+  "derivedPublicOutputInterface": {
+    "additional": false,
+    "fields": {
+      "journal": {
+        "additional": false,
+        "fields": {
+          "log": {
+            "kind": "string"
+          },
+          "quota": {
+            "kind": "integer"
+          }
+        },
+        "kind": "record"
+      },
+      "receipt": {
+        "additional": false,
+        "fields": {
+          "classification": {
+            "kind": "boolean"
+          },
+          "label": {
+            "kind": "string"
+          }
+        },
+        "kind": "record"
+      }
+    },
+    "kind": "record"
+  },
+  "derivedStateRoundtripPort": "journal",
+  "inferredArchitecture": {
+    "assemblePublicOutputRecord": {
+      "journal": {
+        "assemblePublicOutputRecord": {
+          "log": {
+            "operands": {
+              "head": {
+                "operands": {
+                  "entry": {
+                    "originalInputField": "/intake/head"
+                  },
+                  "previous": {
+                    "originalInputField": "/journal/log"
+                  }
+                },
+                "originalSourcePort": "extend",
+                "originalSourceRoot": "independent-journal-library",
+                "sourceDigest": "8cec3c66eca5deafb11722ea51bd1476d398ddb904b39e279f6f2cbff7144b1c"
+              },
+              "tail": {
+                "originalInputField": "/intake/tail"
+              }
+            },
+            "originalSourcePort": "compose",
+            "originalSourceRoot": "independent-label-format-library",
+            "sourceDigest": "bdc8c1e8ca319d4aca9128ae5f9f05c869348af10450297672d2a2e852f4b614"
+          },
+          "quota": {
+            "operands": {
+              "available": {
+                "originalInputField": "/journal/quota"
+              },
+              "units": {
+                "originalInputField": "/intake/units"
+              }
+            },
+            "originalSourcePort": "allocate",
+            "originalSourceRoot": "independent-inventory-budget-library",
+            "sourceDigest": "0663c24f9ca3e63ea1a4d8830a800dbc50474209b9dc722a02ee267e6bedabf1"
+          }
+        }
+      },
+      "receipt": {
+        "assemblePublicOutputRecord": {
+          "classification": {
+            "operands": {
+              "value": {
+                "operands": {
+                  "available": {
+                    "originalInputField": "/journal/quota"
+                  },
+                  "units": {
+                    "originalInputField": "/intake/units"
+                  }
+                },
+                "originalSourcePort": "allocate",
+                "originalSourceRoot": "independent-inventory-budget-library",
+                "sourceDigest": "0663c24f9ca3e63ea1a4d8830a800dbc50474209b9dc722a02ee267e6bedabf1"
+              },
+              "watermark": {
+                "originalInputField": "/intake/floor"
+              }
+            },
+            "originalSourcePort": "below",
+            "originalSourceRoot": "independent-inventory-budget-library",
+            "sourceDigest": "9715b3d804b20aad0f36c450da90db93218a9ec88d70615c5e64db63300f4944"
+          },
+          "label": {
+            "operands": {
+              "head": {
+                "originalInputField": "/intake/head"
+              },
+              "tail": {
+                "originalInputField": "/intake/tail"
+              }
+            },
+            "originalSourcePort": "compose",
+            "originalSourceRoot": "independent-label-format-library",
+            "sourceDigest": "bdc8c1e8ca319d4aca9128ae5f9f05c869348af10450297672d2a2e852f4b614"
+          }
+        }
+      }
+    }
+  },
+  "originalOperatorPortsInventoried": [
+    {
+      "port": "allocate",
+      "programDigest": "0663c24f9ca3e63ea1a4d8830a800dbc50474209b9dc722a02ee267e6bedabf1",
+      "root": "independent-inventory-budget-library"
+    },
+    {
+      "port": "below",
+      "programDigest": "9715b3d804b20aad0f36c450da90db93218a9ec88d70615c5e64db63300f4944",
+      "root": "independent-inventory-budget-library"
+    },
+    {
+      "port": "compose",
+      "programDigest": "bdc8c1e8ca319d4aca9128ae5f9f05c869348af10450297672d2a2e852f4b614",
+      "root": "independent-label-format-library"
+    },
+    {
+      "port": "extend",
+      "programDigest": "8cec3c66eca5deafb11722ea51bd1476d398ddb904b39e279f6f2cbff7144b1c",
+      "root": "independent-journal-library"
+    }
+  ],
+  "sourceAssociativeStringEquivalenceEstablished": true,
+  "provedEquivalentSourceArchitectureAlternatives": 1,
+  "independentFrozenObjectiveEvaluation": [
+    {
+      "actual": {
+        "journal": {
+          "log": "cold|doc:x",
+          "quota": 1
+        },
+        "receipt": {
+          "classification": true,
+          "label": "doc:x"
+        }
+      },
+      "executionReceipt": {
+        "independentProof": false,
+        "inputDigest": "6a9923c799602a4ff1bdad50156417afb1f283b36f20c8e2c0cf2abbeadaa771",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 3694,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "917a5253715a5044f5a2d905eddf75b131659f4827cf2d68c7ff2cefc750a0e2",
+        "stepsThisGrant": 125,
+        "totalNativeWork": 3694,
+        "totalSteps": 125,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "expected": {
+        "journal": {
+          "log": "cold|doc:x",
+          "quota": 1
+        },
+        "receipt": {
+          "classification": true,
+          "label": "doc:x"
+        }
+      },
+      "input": {
+        "intake": {
+          "floor": 8,
+          "head": "doc",
+          "tail": "x",
+          "units": 1
+        },
+        "journal": {
+          "log": "cold",
+          "quota": 9
+        }
+      },
+      "matched": true,
+      "sourceSha256": "09d1f8a203b3167f4235c74918c354cc3e046294feea61b460f362b520ce862b",
+      "sourceSpan": [
+        6,
+        221
+      ]
+    },
+    {
+      "actual": {
+        "journal": {
+          "log": "previous|parcel:y",
+          "quota": 15
+        },
+        "receipt": {
+          "classification": true,
+          "label": "parcel:y"
+        }
+      },
+      "executionReceipt": {
+        "independentProof": false,
+        "inputDigest": "6663cb5b209df64ce6e71f9f9a2a67e4f1f65c90e47b8b60ecb4da5401503d69",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 3711,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "917a5253715a5044f5a2d905eddf75b131659f4827cf2d68c7ff2cefc750a0e2",
+        "stepsThisGrant": 125,
+        "totalNativeWork": 3711,
+        "totalSteps": 125,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "expected": {
+        "journal": {
+          "log": "previous|parcel:y",
+          "quota": 15
+        },
+        "receipt": {
+          "classification": true,
+          "label": "parcel:y"
+        }
+      },
+      "input": {
+        "intake": {
+          "floor": 90,
+          "head": "parcel",
+          "tail": "y",
+          "units": 15
+        },
+        "journal": {
+          "log": "previous",
+          "quota": 101
+        }
+      },
+      "matched": true,
+      "sourceSha256": "09d1f8a203b3167f4235c74918c354cc3e046294feea61b460f362b520ce862b",
+      "sourceSpan": [
+        229,
+        466
+      ]
+    },
+    {
+      "actual": {
+        "journal": {
+          "log": "z|:a",
+          "quota": 0
+        },
+        "receipt": {
+          "classification": false,
+          "label": ":a"
+        }
+      },
+      "executionReceipt": {
+        "independentProof": false,
+        "inputDigest": "14402f9a8d24bca911ae540b93fe333b6fed70267ed9daf67c488deaab6703c6",
+        "lifetimeAllowance": null,
+        "nativeWorkAccounting": "completed native primitives; unsuccessful indivisible attempts can consume additional work",
+        "nativeWorkThisGrant": 3591,
+        "remainingFrames": 0,
+        "revision": 1,
+        "scope": "resumable WP09 control flow; atomic pure primitives use exact native runtime",
+        "sourceProgramDigest": "917a5253715a5044f5a2d905eddf75b131659f4827cf2d68c7ff2cefc750a0e2",
+        "stepsThisGrant": 121,
+        "totalNativeWork": 3591,
+        "totalSteps": 121,
+        "wp09Revision": "0fdb60ae13975f1c1f4b2d9d5e711a82123082fe"
+      },
+      "expected": {
+        "journal": {
+          "log": "z|:a",
+          "quota": 0
+        },
+        "receipt": {
+          "classification": false,
+          "label": ":a"
+        }
+      },
+      "input": {
+        "intake": {
+          "floor": -3,
+          "head": "",
+          "tail": "a",
+          "units": 8
+        },
+        "journal": {
+          "log": "z",
+          "quota": 2
+        }
+      },
+      "matched": true,
+      "sourceSha256": "09d1f8a203b3167f4235c74918c354cc3e046294feea61b460f362b520ce862b",
+      "sourceSpan": [
+        474,
+        676
+      ]
+    }
+  ],
+  "generatedFileManifest": [
+    {
+      "path": "Cargo.toml",
+      "sha256": "b30b0b6727b77fd835c25cbf29343a9e98c97533b0e53ea497d99bcf329fb2e5"
+    },
+    {
+      "path": "src/engine.rs",
+      "sha256": "3f4cb527a6645d7540c84b8638e48b170779228d085df1e625a39e24f470fab6"
+    },
+    {
+      "path": "src/interfaces.rs",
+      "sha256": "12efcaefdf39d60ad9a4ef9f2469615ab4080611c84f6bd4a8cd0d24f41841cb"
+    },
+    {
+      "path": "src/lib.rs",
+      "sha256": "1c8ec240961e14befd464148bce99e38dd9ea0fc588af142464cf32c5957ed56"
+    },
+    {
+      "path": "src/store.rs",
+      "sha256": "dd65c6a1248997608de1f6ab1baf0985595f7b7d33af5d8e32856e315fcc1114"
+    },
+    {
+      "path": "src/main.rs",
+      "sha256": "429de2b649823a51656a948f2ddf2472df4b4b5d3a4af174c7cd3ec3819ed3d2"
+    },
+    {
+      "path": "README.md",
+      "sha256": "9ce8ac1c5cadc9f7c2ff2618103821b5ae8ba0da968cf68d6a7d72bc5205db62"
+    }
+  ],
+  "frozenProgramDigest": "b91f7b6cad45877a78a5d8ad1082733d066c1ea583531ff670d7af19fbe15f63",
+  "rawNativeEvidenceSha256": "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+  "nativeExecutionMethod": "focused linked source machinery, actual pinned B25 original importer and native interpreter, no full product link; seven-file emitted package compiled independently with rustc",
+  "pinnedOriginalImporterSha256": "708e2aa9ad3ff7041339f48442e4663d75a1f9581b9b97b244fc984cf2e2355d",
+  "originalPlainI64AndUncheckedArithmeticDonorUnsupportedByPinnedImporter": true,
+  "naturalLanguageObjectiveInterpretationProven": false,
+  "generalSourceArchitectureEquivalenceProven": false,
+  "resourceUsageEquivalenceProven": false,
+  "counterfactualQuestionsImplementedButNoDisagreementInQualifiedEquivalentCandidate": true,
+  "androidCompiledOrDeviceQualified": false,
+  "hostStatePersistenceQualifiedOnFocusedLinuxHostOnly": true,
+  "actualNativeBudgetReceipt": {
+    "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+    "nativePrimitiveWork": 766086,
+    "nativeSteps": 65904
+  }
+}

@@ -23,7 +23,7 @@ fn page_selector(query:&[String])->Option<u64>{query.windows(2).find_map(|p|if p
 pub(super) fn source(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<(String,Value)>,String>{
  let q=words(&s.text);let has=|ws:&[&str]|q.iter().any(|w|ws.contains(&w.as_str()));
  let create=q.iter().take(3).any(|w|matches!(w.as_str(),"make"|"design"|"redesign"|"create"|"compose"|"recompose"|"draw"|"format"|"visualize"|"visualise"|"illustrate"));
- if !create||!has(&["visual","diagram","poster","layout","redesign","composition","editorial","infographic","illustration","map"])||
+ if !create||!has(&["visual","diagram","poster","layout","redesign","composition","editorial","infographic","illustration","map","interface","prototype","screen","screens"])||
   !has(&["reviewed","selected","original","source","image","images","screenshot","diagram","document","scene","photo","picture"])||has(&["chart","bars","traces","trajectories"]){return Ok(None);}
  if !(has(&["reviewed","selected","original","source","this","these","my"])&&has(&["image","images","screenshot","diagram","document","scene","photo","picture","layout"])){return Ok(None);}
  // An explicit request to choose named original PNGs belongs to the source

@@ -51,9 +51,19 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
    // the first delimiter is recognized. No user-supplied graph is needed.
    if key(name){
     let objective=&original[lower.len()-rest.len()+rest.find(" to ").unwrap()+4..];
-    let result=hybrid_workflow::formulate(&json!({"objective":objective,"catalog":s.integration_catalog,"skills":s.discourse["nativeComputationSkillCatalog"],"grant":grant}),cancel)?;
+    let (observations,source_scopes)=s.evidence.goal_workflow_sources()?;
+    let result=hybrid_workflow::formulate(&json!({"objective":objective,"catalog":s.integration_catalog,"skills":s.discourse["nativeComputationSkillCatalog"],
+        "sourceObservations":observations,"sourceScopes":source_scopes,"grant":grant}),cancel)?;
     s.meaning=json!({"act":"construct-hybrid-native-workflow","composition":"owner-source-hybrid-workflow/1","utteranceSource":s.source,"hostAuthorityGranted":false});
     if result["state"]!="hybrid-workflow-constructed"{
+     if result["draft"]["body"]["schema"]=="asterion.control.goal-backward-workflow-draft/1"{
+      let d=&result["draft"]["body"];
+      let missing=d["missingEvidence"].as_array().into_iter().flatten().filter_map(|m|m["acquisitionObjective"].as_str()).collect::<Vec<_>>();
+      let status=result["state"].as_str().unwrap_or("");
+      s.answers=json!({"status":"source-derived-goal-workflow-review","candidate":result,"name":name,"externalEffectsAuthorized":false});
+      s.responses.push(json!({"text":if status=="review-source-derived-workflow"{format!("I derived a workflow with {} actual native skill operations and {} typed dependencies from the original objective and selected source observations. Review the exact source-bound plan before compilation; no skill or connector has run.",d["nodes"].as_array().map(Vec::len).unwrap_or(0),d["links"].as_array().map(Vec::len).unwrap_or(0))}else if !missing.is_empty(){format!("I found the reusable skill dependency graph, but original evidence is still missing: {}. I can replan after those exact readings are available; I have not invented the values.",missing.join(" "))}else{"The original objective or source binding remains ambiguous; the native draft retains the alternatives and no execution is authorized.".into()}}));
+      s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);
+     }
      let missing=result["missingInputs"].as_array().into_iter().flatten().map(|v|format!("{} {}",v["node"].as_str().unwrap_or(""),v["inputPath"].as_str().unwrap_or(""))).collect::<Vec<_>>();let unresolved=result["unresolvedClauses"].as_array().into_iter().flatten().filter_map(|v|v["reason"].as_str()).collect::<Vec<_>>();
      if result["state"]=="workflow-objective-inputs-unresolved"&&unresolved.is_empty(){let root=s.source.clone();remember_pending(s,name,&result,&root,json!([]))?;}
      s.answers=json!({"status":"hybrid-workflow-unresolved","candidate":result,"name":name,"externalEffectsAuthorized":false});

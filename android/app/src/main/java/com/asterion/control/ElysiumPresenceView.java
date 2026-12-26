@@ -78,9 +78,10 @@ public class ElysiumPresenceView extends View {
 
     /** The workspace and the spoken accessibility description use the same
      * observed task states, independent of task ordering or quiet mode. */
-    record Work(int running,int queued,int blocked,int paused,boolean unknown) {
+    record Work(int running,int queued,int blocked,int paused,boolean unknown,int reassessment) {
+        Work(int running,int queued,int blocked,int paused,boolean unknown){this(running,queued,blocked,paused,unknown,0);}
         static Work read(JSONArray rows,TaskVisitor visitor){
-            int running=0,queued=0,blocked=0,paused=0;
+            int running=0,queued=0,blocked=0,paused=0,reassessment=0;
             boolean unknown=rows==null,observed=false;
             for(int i=0;rows!=null&&i<rows.length();i++){
                 JSONObject task=rows.optJSONObject(i);
@@ -88,6 +89,8 @@ public class ElysiumPresenceView extends View {
                 observed=true;
                 String status=task==null?"":task.optString("status");
                 if(task!=null&&visitor!=null)visitor.visit(i,status);
+                JSONObject impact=task==null?null:task.optJSONObject("semanticReassessment");
+                if(impact!=null&&Boolean.TRUE.equals(impact.opt("reassessmentRequired")))reassessment++;
                 switch(status){
                     case "running" -> running++;
                     case "queued" -> queued++;
@@ -99,7 +102,7 @@ public class ElysiumPresenceView extends View {
             }
             // A nonempty array with no usable rows is not proof of availability.
             if(rows!=null&&rows.length()!=0&&!observed)unknown=true;
-            return new Work(running,queued,blocked,paused,unknown);
+            return new Work(running,queued,blocked,paused,unknown,reassessment);
         }
         WorkStatus status(){
             if(running>0)return WorkStatus.RUNNING;
@@ -110,7 +113,7 @@ public class ElysiumPresenceView extends View {
         }
         String accessible(){
             String primary=status().label;
-            if((long)running+queued+blocked+paused+(unknown?1:0)<=1)return primary;
+            if(reassessment==0&&(long)running+queued+blocked+paused+(unknown?1:0)<=1)return primary;
             return primary+". "+headline().replace(" · ",", ");
         }
         String headline(){
@@ -119,6 +122,7 @@ public class ElysiumPresenceView extends View {
             if(queued>0)summary.add(queued+" queued");
             if(blocked>0)summary.add(blocked+" blocked");
             if(paused>0)summary.add(paused+" paused");
+            if(reassessment>0)summary.add(reassessment+" to reassess");
             if(unknown)summary.add(summary.length()==0?"Work status unavailable":"Other status unknown");
             return summary.length()==0?"Native intelligence workspace":summary.toString();
         }
@@ -159,7 +163,7 @@ public class ElysiumPresenceView extends View {
         boolean redraw=phrase||!bound||!target.equals(next)||!motion.equals(nextMotion)||this.quiet!=quiet
             ||(workSummary.running()>0)!=(nextWork.running()>0);
         boolean relabel=!bound||this.quiet!=quiet||(surface==Surface.WORKSPACE
-            ?!workSummary.equals(nextWork):workSummary.status()!=nextWork.status());
+            ?!workSummary.equals(nextWork):workSummary.status()!=nextWork.status()||workSummary.reassessment()!=nextWork.reassessment());
         if(!redraw&&!relabel)return;
         bound=true;target=next;motion=nextMotion;workSummary=nextWork;this.quiet=quiet;
         if(relabel)describe();

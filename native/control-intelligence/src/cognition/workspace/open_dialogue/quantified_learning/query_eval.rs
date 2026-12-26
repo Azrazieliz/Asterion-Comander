@@ -1,0 +1,150 @@
+//! Open-world scoped quantifier evaluation. Domain, witnesses and contrary
+//! witnesses are independently joined over the original variables. A finite
+//! observed domain never licenses universal truth or an exact zero count.
+//! Universal implications require a source-rule proof for arbitrary fresh
+//! binders in an isolated branch; no hypothetical assumption becomes a fact.
+use super::*;
+use super::super::super::query::{self,Projection};
+const SCHEMA:&str="asterion.control.scoped-quantifier-evaluation/1";
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Scope{restriction:Vec<Atom>,conclusion:Atom,binder:String,operator:String,source_operator:String,all_bound_variables:BTreeSet<String>,outer_negative:bool,temporal_scope:Value}
+impl Scope{
+ fn from(row:&Value)->Result<Self,String>{
+  let restriction=decode::<Vec<Atom>>(&row["premises"],"quantifier restriction")?;
+  let conclusion=decode::<Atom>(&row["conclusion"],"quantifier conclusion")?;
+  if restriction.is_empty()||restriction.len()>7||restriction.iter().any(|a|a.validate(false).is_err()){return Err("E_SCOPE: quantified restriction".into());}
+  conclusion.validate(false)?;
+  let binder=row["quantifierScope"]["boundVariable"]["var"].as_str().filter(|v|!v.is_empty()).ok_or("E_SCOPE: quantified binder")?.to_owned();
+  let variables=restriction.iter().flat_map(|a|a.arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>();
+  if !variables.contains(&binder)||conclusion.arguments.iter().flat_map(semantic::variables).any(|v|!variables.contains(&v)){return Err("E_SCOPE: unbound quantifier conclusion".into());}
+  let operator=match row["quantifier"].as_str(){Some("all"|"every"|"each"|"no"|"conditional-universal")=>"universal",Some("any"|"some")=>"existential",_=>return Err("E_SCOPE: quantifier operator".into())};
+  Ok(Self{restriction,conclusion,binder,operator:operator.into(),source_operator:row["quantifier"].as_str().unwrap_or_default().into(),all_bound_variables:variables,outer_negative:row["quantifierScope"]["quantifierOperatorNegated"]==true,temporal_scope:row["temporalScope"].clone()})
+ }
+ fn conjunction(&self,contrary:bool)->Vec<Atom>{let mut a=self.restriction.clone();a.push(if contrary{self.conclusion.opposite()}else{self.conclusion.clone()});a}
+ fn symbolic_target(&self)->Atom{if self.operator=="universal"{self.conclusion.clone()}else{self.conclusion.opposite()}}
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct Cursor{schema:String,identity:String,index:usize,stage:String,partial:Value,completed:Vec<Value>,pending:Option<Value>,work:u64}
+fn identity(knowledge:&ReasonState,readings:&Value,time:Option<i64>)->Result<String,String>{digest("control.scoped-quantifier-input",&json!([knowledge.revision,readings,time]))}
+fn known_bindings(answer:&Value,binder:&str)->Vec<Value>{
+ let mut rows=BTreeMap::new();for row in answer["solutions"].as_array().into_iter().flatten(){if let Some(value)=row["bindings"].get(binder){rows.entry(value.to_string()).or_insert_with(||value.clone());}}rows.into_values().collect()
+}
+fn known_assignments(answer:&Value)->usize{
+ answer["solutions"].as_array().into_iter().flatten().filter_map(|row|row["bindings"].as_object()).map(|r|json!(r).to_string()).collect::<BTreeSet<_>>().len()
+}
+fn predicate(a:&Atom)->(String,usize){(a.predicate.clone(),a.arguments.len())}
+fn contains_term(v:&Value,value:&str)->bool{
+ match v{Value::String(s)=>s==value,Value::Array(a)=>a.iter().any(|v|contains_term(v,value)),Value::Object(o)=>o.values().any(|v|contains_term(v,value)),_=>false}
+}
+/// Restrict the isolated symbolic proof to backward-reachable predicate
+/// dependencies. Omitting irrelevant facts/rules cannot create a proof;
+/// inclusion of every reachable actual predicate preserves its constraints.
+fn symbolic_request(knowledge:&ReasonState,scope:&Scope,time:Option<i64>,grant:&Value)->Result<Option<Value>,String>{
+ if scope.restriction.iter().any(|a|scope.restriction.contains(&a.opposite())){return Ok(None);}
+ let mut vars=scope.restriction.iter().flat_map(|a|a.arguments.iter().flat_map(semantic::variables)).collect::<BTreeSet<_>>();
+ vars.extend(scope.conclusion.arguments.iter().flat_map(semantic::variables));
+ let namespace=digest("control.quantifier-fresh-arbitrary-domain",&json!([knowledge.revision,scope.restriction,scope.conclusion,time]))?;
+ let atoms=knowledge.bases.iter().map(|f|&f.atom).chain(knowledge.rules.iter().flat_map(|r|r.premises.iter().chain(std::iter::once(&r.conclusion)))).collect::<Vec<_>>();
+ let mut bindings=Bindings::new();
+ for(i,var)in vars.into_iter().enumerate(){
+  let value=format!("scope-arbitrary-{namespace}-{i}");
+  if atoms.iter().any(|a|a.arguments.iter().any(|v|contains_term(v,&value))){return Err("E_SCOPE: arbitrary binder collides with existing term".into());}
+  bindings.insert(var,json!(value));
+ }
+ let assumptions=scope.restriction.iter().map(|a|semantic::substitute_atom(a,&bindings)).collect::<Result<Vec<_>,_>>()?;
+ let target=semantic::substitute_atom(&scope.symbolic_target(),&bindings)?;
+ if assumptions.contains(&target){
+  return Ok(Some(json!({"trivialRestrictionEntailment":true,"assumptions":assumptions,"target":target,"bindings":bindings})));
+ }
+ if !knowledge.rules.iter().any(|r|!r.epistemic.conditional()&&semantic::unify_atom(&r.conclusion,&target,&mut Bindings::new()).unwrap_or(false)){return Ok(None);}
+ let mut reachable=BTreeSet::from([predicate(&target)]);let mut complete_dependencies=false;
+ for _ in 0..64{
+  let next=reachable.iter().cloned().chain(knowledge.rules.iter().filter(|r|!r.epistemic.conditional()&&reachable.contains(&predicate(&r.conclusion))).flat_map(|r|r.premises.iter().map(predicate))).collect::<BTreeSet<_>>();
+  if next.len()>256{return Ok(None);}if next==reachable{complete_dependencies=true;break;}reachable=next;
+ }
+ if !complete_dependencies{return Ok(None);}
+ let facts=knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(time)&&reachable.contains(&predicate(&f.atom))).cloned().collect::<Vec<_>>();
+ let rules=knowledge.rules.iter().filter(|r|!r.epistemic.conditional()&&reachable.contains(&predicate(&r.conclusion))).cloned().collect::<Vec<_>>();
+ Ok(Some(json!({"operation":"cognition.semantic.hypothetical","facts":facts,"rules":rules,"assumptions":assumptions,"query":[target],"time":time,"sourceRoot":format!("arbitrary-quantifier-proof:{namespace}"),"grant":grant,"arbitraryBindings":bindings})))
+}
+fn symbolic_supported(branch:&Value)->bool{
+ branch["trivialRestrictionEntailment"]==true||
+ (branch["complete"]==true&&branch["baseModified"]==false&&branch["alternative"]["closureComplete"]==true&&
+ branch["alternative"]["conditionalSolutions"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|r|r["contraryEvidence"].as_array().is_none_or(Vec::is_empty)))&&
+ branch["alternative"]["conjuncts"].as_array().is_some_and(|rows|rows.iter().all(|r|r["negative"].as_array().is_none_or(Vec::is_empty))))
+}
+fn result(scope:&Scope,partial:&Value)->Value{
+ let domain=known_bindings(&partial["domain"],&scope.binder);
+ let witnesses=known_bindings(&partial["affirmative"],&scope.binder);let contrary=known_bindings(&partial["contrary"],&scope.binder);
+ let proof=symbolic_supported(&partial["symbolic"]);
+ let conflict=[&partial["domain"],&partial["affirmative"],&partial["contrary"]].iter().any(|r|r["status"]=="inconsistent");
+ let (positive,negative)=if scope.operator=="universal"{(proof,!contrary.is_empty())}else{(!witnesses.is_empty(),proof)};
+ let status=if conflict||positive&&negative{"inconsistent"}else{match(positive,negative,scope.outer_negative){(true,false,false)|(false,true,true)=>"supported",(false,true,false)|(true,false,true)=>"refuted",_=>"unknown"}};
+ json!({"status":status,"operator":scope.operator,"sourceOperator":scope.source_operator,"allBoundVariables":scope.all_bound_variables,"knownDomainAssignments":known_assignments(&partial["domain"]),"knownAffirmativeAssignments":known_assignments(&partial["affirmative"]),"knownContraryAssignments":known_assignments(&partial["contrary"]),"outerNegation":scope.outer_negative,"restriction":scope.restriction,"conclusion":scope.conclusion,"boundVariable":scope.binder,"temporalScope":scope.temporal_scope,"causalIdentificationEstablished":false,"knownDomainMembers":domain,"knownAffirmativeMembers":witnesses,"knownContraryMembers":contrary,"domainProof":partial["domain"],"affirmativeProof":partial["affirmative"],"contraryProof":partial["contrary"],"symbolicEntailment":partial["symbolic"],"symbolicEntailmentEstablished":proof,"universeExhaustivenessEstablished":false,"absenceIsFalse":false,"knownDomainIsNotUniversalProof":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false})
+}
+pub(super) fn execute(knowledge:&ReasonState,readings:&Value,time:Option<i64>,checkpoint:Option<&Value>,grant:&Value,cancel:&AtomicBool)->Result<Value,String>{
+ if !knowledge.complete(){return Err("E_SCOPE: complete verified semantic closure required".into());}
+ let rows=readings.as_array().filter(|v|(1..=4).contains(&v.len())).ok_or("E_SCOPE: independent quantified readings")?;
+ let scopes=rows.iter().map(Scope::from).collect::<Result<Vec<_>,_>>()?;let id=identity(knowledge,readings,time)?;
+ let mut cursor=if let Some(cp)=checkpoint{let c=decode::<Cursor>(cp,"quantifier continuation")?;
+  if c.schema!=SCHEMA||c.identity!=id||c.index>scopes.len()||c.completed.len()!=c.index||!matches!(c.stage.as_str(),"domain"|"affirmative"|"contrary"|"symbolic"|"complete"){return Err("E_CONTINUATION: quantified scope identity".into());}c
+ }else{Cursor{schema:SCHEMA.into(),identity:id,index:0,stage:"domain".into(),partial:json!({}),completed:vec![],pending:None,work:0}};
+ let limit=grant["work"].as_u64().unwrap_or(10000);let start=cursor.work;let mut blocker=Value::Null;
+ while cursor.stage!="complete"&&cursor.work-start<limit{
+  if cancel.load(Ordering::Acquire){blocker=json!({"kind":"interrupted"});break;}
+  let scope=scopes.get(cursor.index).ok_or("E_CONTINUATION: quantified reading cursor")?;
+  if scope.temporal_scope["past"]==true&&time.is_none(){
+   cursor.completed.push(json!({"status":"unknown","operator":scope.operator,"outerNegation":scope.outer_negative,"restriction":scope.restriction,"conclusion":scope.conclusion,"boundVariable":scope.binder,"knownDomainMembers":[],"knownAffirmativeMembers":[],"knownContraryMembers":[],"symbolicEntailmentEstablished":false,"temporalScope":scope.temporal_scope,"temporalScopeUnresolved":true,"absenceIsFalse":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false}));
+   cursor.index+=1;cursor.partial=json!({});cursor.pending=None;cursor.work+=1;cursor.stage=if cursor.index==scopes.len(){"complete"}else{"domain"}.into();continue;
+  }
+  let remaining=limit-(cursor.work-start);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
+  let resident=serde_json::to_vec(&cursor).map_err(|e|e.to_string())?.len()as u64*2;let available=memory.saturating_sub(resident);
+  if available==0{blocker=json!({"kind":"memory","minimumMemoryBytes":resident.saturating_add(1)});break;}
+  let local=json!({"work":remaining,"memoryBytes":available});
+  if cursor.stage=="symbolic"{
+   let branch=if let Some(cp)=&cursor.pending{semantic::execute_cancelable(&json!({"operation":"cognition.semantic.hypothetical","checkpoint":cp,"grant":local}),cancel)?}
+    else if let Some(request)=symbolic_request(knowledge,scope,time,&local)?{
+     if request["trivialRestrictionEntailment"]==true{json!({"complete":true,"trivialRestrictionEntailment":true,"assumptions":request["assumptions"],"target":request["target"],"freshArbitraryBindings":request["bindings"],"worldFactsAsserted":false})}
+     else{semantic::execute_cancelable(&request,cancel)?}
+    }else{json!({"complete":true,"symbolicEntailmentEstablished":false,"reason":"no independent source rule route or contradictory restriction","worldFactsAsserted":false})};
+   let used=branch["progress"]["workThisGrant"].as_u64().unwrap_or(0);cursor.work+=if branch["complete"]==true{used.max(1)}else{used};
+   if branch["complete"]!=true{if branch["state"]=="blocked"{return Ok(json!({"complete":false,"state":"blocked","blocker":branch["blocker"],"progress":{"workThisGrant":cursor.work-start}}));}
+    cursor.pending=Some(branch["checkpoint"].clone());blocker=branch["blocker"].clone();break;}
+   let mut proof=branch;proof.as_object_mut().map(|m|m.remove("checkpoint"));cursor.partial["symbolic"]=proof;
+   cursor.completed.push(result(scope,&cursor.partial));cursor.index+=1;cursor.partial=json!({});cursor.pending=None;cursor.stage=if cursor.index==scopes.len(){"complete"}else{"domain"}.into();continue;
+  }
+  let queries=match cursor.stage.as_str(){"domain"=>scope.restriction.clone(),"affirmative"=>scope.conjunction(false),"contrary"=>scope.conjunction(true),_=>return Err("E_SCOPE: unknown evaluation stage".into())};
+  let r=query::execute(knowledge,&queries,time,cursor.pending.as_ref(),&local,Projection::Bindings,None,cancel)?;
+  let used=r["progress"]["workThisGrant"].as_u64().unwrap_or(0);cursor.work+=if r["complete"]==true{used.max(1)}else{used};
+  if r["complete"]!=true{cursor.pending=Some(r["checkpoint"].clone());blocker=r["blocker"].clone();break;}
+  cursor.partial[&cursor.stage]=r["answer"].clone();cursor.pending=None;cursor.stage=match cursor.stage.as_str(){"domain"=>"affirmative","affirmative"=>"contrary",_=>"symbolic"}.into();
+ }
+ let complete=cursor.stage=="complete";let statuses=cursor.completed.iter().filter_map(|r|r["status"].as_str()).collect::<BTreeSet<_>>();
+ let invariant=complete&&statuses.len()==1;let status=if invariant{statuses.first().copied().unwrap_or("unknown")}else{"ambiguous"};
+ Ok(json!({"complete":complete,"state":if complete{"evaluated"}else{"suspended"},"status":status,"readings":cursor.completed,"allOriginalReadingsEvaluated":complete,"conclusionInvariantAcrossReadings":invariant,"absenceIsFalse":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false,"checkpoint":cursor,"blocker":blocker,"progress":{"workThisGrant":cursor.work-start}}))
+}
+pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+ let r=execute(&s.knowledge,&s.meaning["readings"],s.time,s.pending.as_ref(),grant,cancel)?;
+ experience(s,"semantic.scoped-native-quantifier",r["progress"]["workThisGrant"].as_u64().unwrap_or(0),(r["complete"]==true).then_some(true),Value::Null);
+ if r["complete"]!=true{
+  if r["state"]=="blocked"{reject(s,"scoped-quantifier-proof",r["blocker"].clone());}
+  else{s.pending=Some(r["checkpoint"].clone());s.blocker=r["blocker"].clone();}return Ok(());
+ }
+ let mut answer=r;answer.as_object_mut().map(|m|m.remove("checkpoint"));answer["closureComplete"]=json!(true);
+ let status=answer["status"].as_str().unwrap_or("unknown");
+ let mut text=match status{"supported"=>"Yes, that scoped conclusion is established by the current source evidence.","refuted"=>"No, the current evidence establishes the contrary scoped conclusion.","inconsistent"=>"The evidence is inconsistent within that scope; I cannot establish a single consistent answer.","ambiguous"=>"The original sentence has competing scope readings with different outcomes. I have not selected one by assuming the answer.",_=>"I cannot establish that quantified conclusion from the available evidence."}.to_owned();
+ for row in answer["readings"].as_array().into_iter().flatten().take(4){
+  if row["temporalScopeUnresolved"]==true{text.push_str(" The question refers to a past time, but no exact relevant observation time is established; I have not substituted present facts.");continue;}
+  let n=row["knownDomainMembers"].as_array().map(Vec::len).unwrap_or(0);let yes=row["knownAffirmativeMembers"].as_array().map(Vec::len).unwrap_or(0);let no=row["knownContraryMembers"].as_array().map(Vec::len).unwrap_or(0);
+  if row["sourceOperator"]=="conditional-universal"&&row["allBoundVariables"].as_array().is_some_and(|v|v.len()>1){
+   text.push_str(&format!(" Known joined assignments meeting the restrictions: {}; affirmative assignments: {}; explicit contrary assignments: {}.",row["knownDomainAssignments"].as_u64().unwrap_or(0),row["knownAffirmativeAssignments"].as_u64().unwrap_or(0),row["knownContraryAssignments"].as_u64().unwrap_or(0)));
+  }else{text.push_str(&format!(" Known members meeting the restrictions: {n}; affirmative witnesses: {yes}; explicit contrary witnesses: {no}."));}
+  if row["symbolicEntailmentEstablished"]==true{text.push_str(" A source-rule proof also establishes the conditional conclusion for an arbitrary member of the restricted class.");}
+  else{text.push_str(" The known members are not an exhaustive universe, and missing evidence is not false.");}
+ }
+ if let Some(original)=s.meaning["purposeExplanation"]["originalText"].as_str(){
+  text=format!("For your earlier question, “{original}”: {text}");
+  answer["quantifiedExplanation"]=json!({"originalQuestion":s.meaning["purposeExplanation"],"originalScopeReplayed":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ }
+ s.answers=answer;s.responses.push(json!({"text":text,"basis":"scoped-quantifier-proof"}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;Ok(())
+}
