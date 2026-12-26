@@ -200,6 +200,8 @@ final class ControlReviewedEvidence {
     private final ArrayList<ControlWorkEvidence.StatusLease> statuses=new ArrayList<>();
     private final ArrayList<ControlConnectionEvidence.Lease> connections=new ArrayList<>();
     private final HashSet<String> roots=new HashSet<>();
+    private final HashSet<String> independentVisualAttachmentIdentities=new HashSet<>();
+    private final ArrayList<android.net.Uri> transientVisualSourceGrants=new ArrayList<>();
     private final JSONArray sources=new JSONArray();
     private String imageSummary="",imageEvidence="";
     private ControlLanguageTrial.ReviewedModel model;
@@ -450,18 +452,23 @@ final class ControlReviewedEvidence {
         }
     }
     boolean hasExactImage(String shapedRasterPin){return roots.contains("reviewed-image:"+shapedRasterPin);}
-    boolean mergeIndependentVisualAttachment(ControlReviewedEvidence attachment)throws Exception{
-        if(attachment==null||attachment.sources.length()==0)return false;String original=attachment.sources.getJSONObject(0).getString("sourceRoot");
-        if(!original.startsWith("reviewed-image:")||roots.contains(original))return false;
-        for(int i=0;i<attachment.sources.length();i++){JSONObject source=attachment.sources.getJSONObject(i);if(!"local-image-measurement".equals(source.optString("kind")))throw new SecurityException("selected_image_comparison_source_scope");}
+    boolean mergeIndependentVisualAttachment(ControlReviewedEvidence attachment,String kind,String identity,android.net.Uri uri)throws Exception{
+        if(attachment==null||attachment.sources.length()==0||identity==null||uri==null||independentVisualAttachmentIdentities.contains(kind+":"+identity))return false;
+        if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)throw new SecurityException("selected_visual_source_grant_revoked");
+        if(!attachment.pins.isEmpty()||!attachment.repositories.isEmpty()||!attachment.work.isEmpty()||!attachment.statuses.isEmpty()||!attachment.connections.isEmpty())throw new SecurityException("selected_visual_attachment_unexpected_external_scope");
+        String first=attachment.sources.getJSONObject(0).getString("sourceRoot");if("image".equals(kind)){if(!first.startsWith("reviewed-image:")||!first.equals(identity)||roots.contains(first))return false;}else if("recording".equals(kind)){if(!identity.matches("[a-f0-9]{64}")||!first.equals("reviewed-recording:"+identity)||roots.contains(first))return false;}else if(!"pdf".equals(kind)||!identity.matches("[a-f0-9]{64}"))return false;
+        long addedBytes=0;boolean fresh=false;for(int i=0;i<attachment.sources.length();i++){JSONObject source=attachment.sources.getJSONObject(i);String root=source.getString("sourceRoot"),k=source.getString("kind");if(!ControlSourceVisualObjectiveEvidence.transientSourceRoot(root))throw new SecurityException("selected_visual_comparison_source_scope");
+            boolean allowed="image".equals(kind)?"local-image-measurement".equals(k):"recording".equals(kind)?("local-image-measurement".equals(k)||"local-video-measurement".equals(k)):("local-image-measurement".equals(k)||"document".equals(k)&&root.startsWith("reviewed-selected-pdf-text:")&&identity.equals(source.optString("sourceRevision")));
+            if(!allowed)throw new SecurityException("selected_visual_comparison_source_kind");if(!roots.contains(root)){fresh=true;addedBytes+=source.toString().length()*2L;}}
+        if(!fresh||sources.toString().length()*2L+addedBytes>16L<<20)return false;
         for(int i=0;i<attachment.sources.length();i++){JSONObject source=attachment.sources.getJSONObject(i);if(roots.add(source.getString("sourceRoot")))sources.put(source);}
-        return true;
+        independentVisualAttachmentIdentities.add(kind+":"+identity);transientVisualSourceGrants.add(uri);return true;
     }
     void selectedImageComparisonSummary(int selected,java.util.List<String> summaries,java.util.List<String> sourceEvidence,java.util.List<String> unresolved){
-        StringBuilder text=new StringBuilder("Selected original image comparison: ").append(summaries.size()).append(" distinct decoded visual source(s) out of ").append(selected).append(" selected.");
+        StringBuilder text=new StringBuilder("Selected original multimodal visual comparison: ").append(summaries.size()).append(" distinct source(s) out of ").append(selected).append(" selected.");
         for(String summary:summaries)text.append("\n\n").append(summary.length()>3600?summary.substring(0,3600):summary);
-        if(!unresolved.isEmpty())text.append("\n\nUnresolved or duplicate selected sources: ").append(String.join("; ",unresolved));
-        imageSummary=text.toString();imageEvidence=String.join("\n",sourceEvidence)+"\nIndependent original images remain separate source scopes. Matching visual labels alone do not establish physical identity.";
+        if(!unresolved.isEmpty())text.append("\n\nUnresolved, duplicate or unadmitted selected sources: ").append(String.join("; ",unresolved));
+        imageSummary=text.toString();imageEvidence=String.join("\n",sourceEvidence)+"\nIndependent original images, videos and PDFs remain separate source scopes. Matching visual or textual labels alone do not establish physical identity or the same event.";
     }
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured)throws Exception{image(frame,measured,null);}
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition)throws Exception{image(frame,measured,recognition,null);}
@@ -538,7 +545,7 @@ final class ControlReviewedEvidence {
      * the original reviewed result and its exact leases intact. */
     ControlReviewedEvidence forkForReadOnlyExpansion()throws Exception{
         ControlReviewedEvidence next=new ControlReviewedEvidence(app);
-        next.inherit(validation());next.roots.addAll(roots);
+        next.inherit(validation());next.roots.addAll(roots);next.transientVisualSourceGrants.addAll(transientVisualSourceGrants);next.independentVisualAttachmentIdentities.addAll(independentVisualAttachmentIdentities);
         for(int i=0;i<sources.length();i++)next.sources.put(sources.getJSONObject(i));
         next.imageSummary=imageSummary;next.imageEvidence=imageEvidence;next.model=model;
         return next;
@@ -557,7 +564,7 @@ final class ControlReviewedEvidence {
     }
     void inherit(Validation prior){if(prior!=null){for(Pin pin:prior.pins)if(!pins.contains(pin))pins.add(pin);for(ControlRepositoryEvidence.Lease lease:prior.repositories)addRepositoryLease(lease);for(ControlWorkEvidence.Lease lease:prior.work)addWorkLease(lease);automaticWork.addAll(prior.automaticWork);for(ControlWorkEvidence.StatusLease state:prior.statuses)if(!statuses.contains(state))statuses.add(state);for(ControlConnectionEvidence.Lease state:prior.connections)if(!connections.contains(state))connections.add(state);}}
     Validation validation(){return new Validation(app,pins,repositories,work,automaticWork,statuses,connections);}
-    boolean current(){return validation().current();}
+    boolean current(){try{for(android.net.Uri uri:transientVisualSourceGrants)if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;return validation().current();}catch(RuntimeException revoked){return false;}}
     void requireCurrent(){if(!current())throw new SecurityException("reviewed_source_revision_revoked");}
     static String summary(JSONObject response,int limit){
         JSONObject evidence=response.optJSONObject("reviewedEvidence");

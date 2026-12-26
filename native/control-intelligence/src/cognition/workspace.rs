@@ -51,6 +51,7 @@ mod observed_relational_dialogue;
 mod project_source_method_dialogue;
 mod native_skill_dialogue;
 mod project_competence_dialogue;
+mod autonomous_goal_dialogue;
 mod hybrid_workflow_dialogue;
 mod research_explanatory_dialogue;
 mod research_source_dialogue;
@@ -236,6 +237,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(dialogue::role_equivalence_roots(s));
     sources.extend(integration_dialogue::roots(s).map(str::to_owned));
     sources.extend(project_source_method_dialogue::roots(s).map(str::to_owned));
+    sources.extend(autonomous_goal_dialogue::roots(s).map(str::to_owned));
 
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"],&s.discourse["lastGroundedValue"]["body"]["sourceDependencies"]]{
         sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
@@ -299,7 +301,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let pragmatic=dialogue::pragmatic_retained(s,&removed);
     let learned_reasoning=dialogue::learned_reasoning_retained(s,&removed);
     let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
-    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
+    s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);autonomous_goal_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
     if source_purposes.as_array().is_some_and(|v|!v.is_empty()){s.discourse["sourceDialoguePurposes"]=source_purposes;}
     if let Some(fields)=pragmatic.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
     if let Some(fields)=learned_reasoning.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
@@ -1032,6 +1034,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&research_compare::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&observed_relational_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&project_source_method_dialogue::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&autonomous_goal_dialogue::resume(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&integration_dialogue::recall(s)?{return Ok(());}
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
@@ -2316,7 +2319,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if let Some(candidate)=s.discourse.get("originalConstructionAcquisition"){body.entry("originalConstructionAcquisition").or_insert_with(||candidate.clone());}
         // Ordinary conversation must never erase the owned project or its
         // separately acquired source history when the immediate focus changes.
-        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","projectSourceMethodPending","projectSourceAcquisition","projectSourceAcquisitionObservations","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning","sourceRoleProjectionState","nativeClassTaxonomy","activeSourceInvestigation","nativeConceptHypotheses","nativeCommunicationPreferences","nativeCommunicationStrategy","lastOwnerReportedState","lastOperationalSelfObservation","activeSourceGoalDeliberation","sourceGoalAgenda","sourceGoalAgendaGraph","pendingSourceGoalSelection","pendingCrossContextCorrection","sourceSemanticTaskContinuity","sourceAuthorDecisionModel","sourceAuthorDecisionGraph","sourceLongFormSyntheses","sourceGeneralHypotheses"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
+        for field in ["originalConstructionProjectCatalog","lastOriginalSourceProgram","lastIntegrationObservation","pendingIntegrationIntent","projectSourceMethodPending","projectSourceAcquisition","projectSourceAcquisitionObservations","pendingAutonomousSourceGoal","lastIntegrationSkillRun","lastEvidenceObservationKind","nativeComputationSkillCatalog","registeredNativeSkillContinuations","hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","lastHypothetical","lastDiscoveredPatterns","roleEquivalenceLearning","sourceRoleProjectionState","nativeClassTaxonomy","activeSourceInvestigation","nativeConceptHypotheses","nativeCommunicationPreferences","nativeCommunicationStrategy","lastOwnerReportedState","lastOperationalSelfObservation","activeSourceGoalDeliberation","sourceGoalAgenda","sourceGoalAgendaGraph","pendingSourceGoalSelection","pendingCrossContextCorrection","sourceSemanticTaskContinuity","sourceAuthorDecisionModel","sourceAuthorDecisionGraph","sourceLongFormSyntheses","sourceGeneralHypotheses"]{if let Some(candidate)=s.discourse.get(field){body.entry(field).or_insert_with(||candidate.clone());}}
         if let Some(confirmed)=s.discourse.get("confirmedContextualReferences"){
             body.entry("confirmedContextualReferences").or_insert_with(||confirmed.clone());
         }

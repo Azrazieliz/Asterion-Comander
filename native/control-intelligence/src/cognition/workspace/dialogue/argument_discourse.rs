@@ -4,6 +4,7 @@
 //! Rhetorical realization cannot create facts, implications or causal links.
 use super::*;
 mod connected_proof;
+mod premise_frontier;
 const SCHEMA:&str="asterion.control.source-argument-discourse/1";
 #[derive(Clone)]
 struct Node{slot:usize,belief:String,atom:Atom,parents:Vec<usize>,rule:Option<String>,roots:BTreeSet<String>,conditional:bool}
@@ -124,13 +125,24 @@ fn model_discourse(s:&Interaction)->Option<Value>{
  Some(json!({"schema":SCHEMA,"text":paragraphs.join("\n\n"),"rhetoricalMoves":moves,"actualFactualDistribution":s.answers["factualDistribution"],"actualInterventionDistribution":s.answers["distribution"],"mechanismSourceRoots":s.answers["mechanismSourceRoots"],"causalIdentificationEstablished":false,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))
 }
 pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
- if s.phase!="done"||budget<64||s.answers["argumentDiscourse"].is_object()||cancel.load(Ordering::Acquire){return Ok(());}
+ if !matches!(s.phase.as_str(),"done"|"blocked")||budget<64||s.answers["argumentDiscourse"].is_object()||cancel.load(Ordering::Acquire){return Ok(());}
  if let Some(report)=model_discourse(s){s.answers["argumentDiscourse"]=report;return Ok(());}
  let explicit=s.meaning["explain"]==true||s.meaning["purposeExplanation"].is_object()||s.meaning["conversationIntent"]["explanatoryPurpose"]==true;
  if !explicit{return Ok(());}
+ if let Some(frontier)=premise_frontier::explain(s,grant,budget,cancel)?{
+  if let Some(text)=frontier["text"].as_str().filter(|x|!x.is_empty()){s.responses.push(json!({"text":text,"basis":"source-premise-obligation-explanation"}));}
+  s.answers["sourcePremiseObligationFrontier"]=frontier;
+ }
  let ids=actual_witness_ids(s);
  // Existing proof enumerations are retained in responses for API and audit;
  // only the human-facing answer can use this newly composed discourse.
- if let Some(report)=compose(s,&ids,grant,cancel)?{s.answers["argumentDiscourse"]=report;experience(s,"language.native-argument-discourse",1,Some(true),Value::Null);}
+ if let Some(mut report)=compose(s,&ids,grant,cancel)?{
+  if let Some(extra)=s.answers["sourcePremiseObligationFrontier"]["text"].as_str().filter(|v|!v.is_empty()){
+   let text=report["text"].as_str().unwrap_or("");report["text"]=json!(format!("{text}\n\n{extra}"));report["sourcePremiseObligationFrontier"]=s.answers["sourcePremiseObligationFrontier"].clone();
+  }
+  s.answers["argumentDiscourse"]=report;experience(s,"language.native-argument-discourse",1,Some(true),Value::Null);
+ }else if let Some(text)=s.answers["sourcePremiseObligationFrontier"]["text"].as_str().filter(|v|!v.is_empty()){
+  s.answers["argumentDiscourse"]=json!({"schema":SCHEMA,"text":text,"sourcePremiseObligationFrontier":s.answers["sourcePremiseObligationFrontier"],"originalStatusUnchanged":s.answers["status"]});
+ }
  Ok(())
 }

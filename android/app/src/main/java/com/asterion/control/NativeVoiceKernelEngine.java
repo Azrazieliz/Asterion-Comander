@@ -220,14 +220,17 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
         if (!exactBoolean(validated, "recognitionCurrent") || !digest.equals(validated.getString("transcriptSha256")))
             throw new IllegalStateException("E_ACCEPTANCE_STALE: recognition retired or altered");
     }
-    @Override public NativeVoiceRuntime.Format beginSpeech(NativeVoiceRuntime.NativeId id, String text,
-            String language, String voiceId, boolean allowed) throws Exception {
+    @Override public NativeVoiceRuntime.Format beginSpeech(NativeVoiceRuntime.NativeId id,String text,String language,String voiceId,boolean allowed)throws Exception{return beginSpeech(id,text,language,voiceId,allowed,false);}
+    @Override public NativeVoiceRuntime.Format beginDialogueSpeech(NativeVoiceRuntime.NativeId id,String text,String language,String voiceId,boolean allowed)throws Exception{return beginSpeech(id,text,language,voiceId,allowed,true);}
+    private NativeVoiceRuntime.Format beginSpeech(NativeVoiceRuntime.NativeId id, String text,
+            String language, String voiceId, boolean allowed,boolean canonicalDialogue) throws Exception {
         // A synthesis transition retires diagnostic recognition publication as
         // well as the native input pipeline. A failed transition does not revive it.
         synchronized (this) { candidates.remove(id); acceptedSessions.remove(id); }
         JSONObject speech=request("voice.synthesis.start", id).put("text", text)
             .put("language", language).put("voiceId", voiceId).put("allowExperimental", allowed)
             .put("allowApproximatePronunciation", allowed && allowApproximate);
+        if(canonicalDialogue&&allowed&&readingSource==null)speech.put("allowSourceDialogueLanguageRouting",true).put("sourceDialogueLanguageMemoryBytes",96L<<20);
         if(readingSource!=null){
             if(!allowed||!allowApproximate||!"ja".equals(language))throw new SecurityException("Explicit experimental Japanese readback required");
             readingSource.validate();speech.put("readingCandidate",readingSource.project(text));readingSource.validate();

@@ -39,6 +39,7 @@ pub mod autonomous_scene_events;
 pub mod document_diagram;
 
 mod scene_narrative;
+mod source_event_dependency_hypotheses;
 
 pub mod visual_language_context;
 mod open_visual_temporal_language;

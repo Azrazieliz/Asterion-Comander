@@ -150,7 +150,7 @@ fn infer_links(stages:&[Value],prior:&[Value])->Result<(Vec<Value>,Vec<Value>),S
 }
 fn omit_linked(shape:&mut Value,parts:&[String])->Result<(),String>{if parts.is_empty(){*shape=json!({"kind":"supplied-by-upstream","optional":true});return Ok(());}let Some(fields)=shape["fields"].as_object_mut()else{return Err("E_INVARIANT: linked native skill input shape changed".into());};let Some(child)=fields.get_mut(&parts[0])else{return Err("E_INVARIANT: linked native skill field disappeared".into());};omit_linked(child,&parts[1..])?;Ok(())}
 fn derived_inputs(stages:&[Value],links:&[Value])->Result<Value,String>{let mut fields=Map::new();for stage in stages{let id=str_field(stage,"id")?;let mut shape=stage["inputShape"].clone();for l in links.iter().filter(|l|l["toStage"]==id){omit_linked(&mut shape,&pointer(l["toPath"].as_str().unwrap_or(""))?)?;}fields.insert(id.into(),shape);}Ok(json!({"kind":"record","fields":fields}))}
-fn validate_links(stages:&[Value],links:&[Value])->Result<(),String>{for (i,l) in links.iter().enumerate(){let origin=str_field(l,"bindingOrigin")?;if !matches!(origin,"explicit-owner-link"|"unique-observed-name-and-shape"){return Err("E_EVIDENCE: unrecognized native skill binding origin".into());}if link_record(stages,l,origin)?!=*l{return Err("E_INTEGRITY: native skill link contract changed".into());}if links[..i].iter().any(|p|p["toStage"]==l["toStage"]&&overlap(p["toPath"].as_str().unwrap_or(""),l["toPath"].as_str().unwrap_or(""))){return Err("E_SCOPE: overlapping native skill consumers".into());}}Ok(())}
+fn validate_links(stages:&[Value],links:&[Value])->Result<(),String>{for (i,l) in links.iter().enumerate(){let origin=str_field(l,"bindingOrigin")?;if !matches!(origin,"explicit-owner-link"|"unique-observed-name-and-shape"|"requalified-destination-original-program-link"){return Err("E_EVIDENCE: unrecognized native skill binding origin".into());}if link_record(stages,l,origin)?!=*l{return Err("E_INTEGRITY: native skill link contract changed".into());}if links[..i].iter().any(|p|p["toStage"]==l["toStage"]&&overlap(p["toPath"].as_str().unwrap_or(""),l["toPath"].as_str().unwrap_or(""))){return Err("E_SCOPE: overlapping native skill consumers".into());}}Ok(())}
 pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     cancelled(cancel)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);bound_size(q,memory)?;
     let name=str_field(q,"name")?;if !key_name(name){return Err("E_INPUT: native skill name must be an identifier".into());}
@@ -272,3 +272,53 @@ pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q
     Some("cognition.integration.native_skill.start")=>start(q,cancel),
     Some("cognition.integration.native_skill.resume")=>resume(q,cancel),
     _=>Err("E_UNSUPPORTED: native computation skill operation".into())}}
+
+/// Rebuild an origin portable program's capsule with actual fresh local
+/// destination execution evidence only. Historical origin examples are
+/// used for validation of the origin identity and never copied. The new
+/// source examples remain executable predictions, not independent outcome
+/// labels. A separate destination holdout assessment is required.
+pub(super) fn rebase_from_fresh_executions(origin:&Value,objective:&str,source:&str,fresh:&[Value],support:&[Value],cancel:&AtomicBool)->Result<Value,String>{
+    validate_capsule(origin)?;if fresh.len()<2||fresh.len()>48||objective.trim().is_empty()||source.trim().is_empty(){return Err("E_SCOPE: fresh destination native program observations required".into());}
+    let original=&origin["body"];let old=original["stages"].as_array().unwrap();let mut stages=Vec::new();
+    for (i,s) in old.iter().enumerate(){
+        cancelled(cancel)?;let id=str_field(s,"id")?;let mut examples=Vec::new();let mut distinct=BTreeSet::new();
+        for row in fresh{
+            let actual=&row["actualExecution"];
+            if actual["state"]!="completed"||actual["skillDigest"]!=origin["digest"]||actual["executionEstablished"]!=true||actual["externalEffectsAuthorized"]!=false||
+                actual["externalInputDigest"]!=pin("control.native-skill.inputs",&row["freshOriginalInput"])?{
+                return Err("E_EVIDENCE: exact fresh destination native execution receipt required".into());
+            }
+            let input=stage_input(original,&row["freshOriginalInput"],&actual["results"],i)?;
+            let output=actual["results"].get(id).ok_or("E_EVIDENCE: fresh destination stage output absent")?;
+            let receipt=actual["stageReceipts"].as_array().and_then(|a|a.get(i)).ok_or("E_EVIDENCE: fresh destination stage receipt absent")?;
+            if receipt["stageId"]!=id||receipt["programDigest"]!=s["programDigest"]||
+                receipt["inputDigest"]!=pin("control.native-skill.stage-input",&input)?||
+                receipt["outputDigest"]!=pin("control.native-skill.stage-output",output)?{return Err("E_INTEGRITY: fresh destination native stage lineage changed".into());}
+            distinct.insert(pin("control.native-skill.stage-input",&input)?);
+            examples.push(json!({"input":input,"output":output,"sourceRowDigest":pin("control.native-skill.destination-example",&json!({"originProgramDigest":s["programDigest"],"actualOriginalInputWitness":row["originalInputWitness"],"actualStageReceipt":receipt}))?,
+              "evidenceKind":"source-executable-prediction-replay","actualReplayReceipt":receipt}));
+        }
+        let input=shape(&examples.iter().map(|r|&r["input"]).collect::<Vec<_>>())?;
+        let output=shape(&examples.iter().map(|r|&r["output"]).collect::<Vec<_>>())?;
+        let sources=support.iter().filter(|r|r["partition"]=="construction-replay").map(|r|json!({
+          "sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],
+          "supportKind":if r["partition"]=="construction-replay"{"construction"}else{"independent-assessment"},"sourceSupportRequiresHostRevalidation":true})).collect::<Vec<_>>();
+        stages.push(json!({"id":id,"sourceRoot":source,"sourceObjective":objective,"sourceCandidateDigest":pin("control.native-skill.destination-program",&json!({"originProgramDigest":s["programDigest"],"destinationSource":source,"freshSourceEvidence":sources}))?,
+            "program":s["program"],"programDigest":s["programDigest"],"inputShape":input,"outputShape":output,"sourceInputPaths":s["sourceInputPaths"],
+            "sourceExamples":examples,"sourceExamplesReplayed":fresh.len(),"sourceExamplesAreExecutablePredictions":true,
+            "predictionReplayEstablishesMeasuredObservation":false,"independentQualificationEstablished":false,"originalEvidenceSources":sources,
+            "distinctFreshStageInputCount":distinct.len()}));
+    }
+    let mut links=Vec::new();
+    for link in original["links"].as_array().unwrap(){links.push(link_record(&stages,link,"requalified-destination-original-program-link")?);}
+    validate_links(&stages,&links)?;
+    let external=derived_inputs(&stages,&links)?;
+    let output=json!({"kind":"record","fields":stages.iter().map(|s|(s["id"].as_str().unwrap().to_owned(),s["outputShape"].clone())).collect::<BTreeMap<_,_>>()});
+    let digest=pin("control.native-skill.destination-rebase",&json!([origin["digest"],source,objective]))?;
+    let body=json!({"schema":CAPSULE,"name":format!("destination-requalified-{}",&digest[..24]),"originalObjective":objective,"creationSource":source,
+      "stages":stages,"links":links,"externalInputShape":external,"outputShape":output,"derivedSkillSources":support.iter().filter(|r|r["partition"]=="construction-replay").filter_map(|r|r["sourceId"].as_str()).collect::<BTreeSet<_>>(),
+      "originProgramArtifactDigest":origin["digest"],"historicalSourceExampleValuesRetained":false,"portableStandaloneExecution":true,"ambientCapabilitiesAllowed":false,
+      "externalEffectsAuthorized":false,"publicationAuthorized":false,"independentQualificationEstablished":false});
+    let out=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&out)?;Ok(out)
+}

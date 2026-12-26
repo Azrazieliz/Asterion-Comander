@@ -1,0 +1,102 @@
+//! Turn-level realization over independently evaluated speech acts.
+//! Clause receipts remain immutable. A projected answer may be expanded
+//! into actual witnessed propositions, but never into a join between arms.
+use super::*;
+
+struct Utterance { indices: Vec<usize>, text: String, evidence: Value, category: &'static str }
+fn sentence(text:&str)->String{
+ let x=text.trim(); if x.is_empty(){return String::new();}
+ if x.ends_with(['.','?','!','。','？','！']) {x.to_owned()}else{format!("{x}.")}
+}
+fn language(s:&Interaction,rows:&[Value])->String{
+ if s.language!="auto"{return s.language.clone();}
+ let known=rows.iter().filter_map(|r|r["answerLanguage"].as_str()).filter(|x|*x!="auto").collect::<BTreeSet<_>>();
+ if known.len()==1{known.into_iter().next().unwrap_or("en").into()}else{"en".into()}
+}
+fn acknowledgment(language:&str)->&'static str{match language{"fr"=>"J'ai bien noté ces informations.","de"=>"Ich habe diese Angaben verstanden.","ja"=>"以上の内容を把握しました。",_=>"I've noted that."}}
+fn unresolved(language:&str,original:&str)->String{match language{
+ "fr"=>format!("Je n'ai pas encore compris cette partie avec suffisamment de certitude : « {original} »"),
+ "de"=>format!("Diesen Teil habe ich noch nicht eindeutig verstanden: „{original}“"),
+ "ja"=>format!("この部分の意味はまだ確定できていません：「{original}」"),
+ _=>format!("I'm not sure I've understood this part: “{original}”")
+}}
+fn plain_assertion(row:&Value)->bool{
+ row["answered"]==true&&row["meaning"]["act"]=="assert"&&row["answerReceipt"]["status"]=="supported"&&row["answerReceipt"]["closureComplete"]==true
+ &&row["answerReceipt"]["conflicts"].as_array().is_some_and(Vec::is_empty)
+ &&row["meaning"]["purposeExplanation"].is_null()
+ &&!row["meaning"]["revisionProposal"].is_object()
+ &&row["answer"].as_str().is_some_and(|t|t.trim()==format!("Understood. {}",row["meaning"]["openOriginalText"].as_str().unwrap_or("")))
+}
+fn independent_claims(row:&Value)->Option<Vec<Value>>{
+ let m=&row["meaning"];let answer=&row["answerReceipt"];
+ if row["answered"]!=true||m["act"]!="query"||m["explain"]==true||m["purposeExplanation"].is_object()
+ ||m["openEventFrame"]["retrieveAttributedEvent"]==true||m["relativeConjunction"]==true
+ ||answer["closureComplete"]!=true||answer["status"]!="supported"
+ ||!answer["conflicts"].as_array().is_some_and(Vec::is_empty){return None;}
+ let q=atoms(m).ok()?; if q.len()!=1||q[0].predicate.starts_with("event_")||q[0].arguments.len()>2{return None;}
+ let vars=q[0].arguments.iter().flat_map(semantic::variables).collect::<BTreeSet<_>>();
+ if vars.len()!=1||!vars.contains("answer"){return None;}
+ let mut claims=BTreeMap::new();let solutions=answer["solutions"].as_array()?;
+ if solutions.is_empty()||solutions.len()>12{return None;}
+ for solution in solutions{
+  let b=decode::<Bindings>(&solution["bindings"],"independent sequence answer binding").ok()?;
+  let a=semantic::substitute_atom(&q[0],&b).ok()?; if a.validate(true).is_err(){return None;}
+  let exact=solution["evidence"].as_array()?.iter().filter(|e|decode::<Atom>(&e["atom"],"independent sequence answer evidence").ok().as_ref()==Some(&a)).cloned().collect::<Vec<_>>();
+  if exact.is_empty(){return None;}
+  claims.entry(a.key()).or_insert_with(||json!({"atom":a,"originalAnswerBinding":b,"exactNativeWitnesses":exact}));
+ }
+ if claims.is_empty(){None}else{Some(claims.into_values().collect())}
+}
+fn render_independent(s:&Interaction,row:&Value,grant:&Value,cancel:&AtomicBool,budget:&mut usize)->Result<Option<(String,Value)>,String>{
+ let Some(claims)=independent_claims(row)else{return Ok(None);};
+ if claims.len()>*budget||claims.len()>4{return Ok(None);}
+ let mut local=s.clone();if let Some(language)=row["answerLanguage"].as_str().filter(|x|*x!="auto"){local.language=language.into();}
+ let mut rendered=vec![]; let mut texts=vec![];
+ for claim in claims{
+  if cancel.load(Ordering::Acquire){return Ok(None);}
+  let a=decode::<Atom>(&claim["atom"],"speech act proposition")?;
+  // Final context may reflect a subsequent correction. Rephrase only
+  // where the originally witnessed proposition is still supported; the
+  // original route's answer remains intact otherwise.
+  if !s.knowledge.query(&a,s.time).ok().is_some_and(|v|v["status"]=="supported"){return Ok(None);}
+  *budget=budget.saturating_sub(1);
+  let realization=if local.language=="en"{surface_graph::realize_atom(&local,&a,grant,cancel)?}else{surface_graph::realize_multilingual(&local,&a,grant,cancel)?};
+  let Some(replay)=realization else{return Ok(None);};
+  let Some(text)=replay["text"].as_str().filter(|v|!v.trim().is_empty())else{return Ok(None);};
+  texts.push(sentence(text));rendered.push(json!({"claim":claim,"nativeRealization":replay}));
+ }
+ Ok(Some((texts.join(if local.language=="ja"{""}else{" "}),json!({"originalIndependentQuestion":row["meaning"],"propositions":rendered,"allWitnessedBindingsRendered":true,"otherArmsNotJoined":true}))))
+}
+pub(super) fn compose(s:&Interaction,rows:&[Value],grant:&Value,cancel:&AtomicBool)->Result<(String,Value),String>{
+ let lang=language(s,rows);let mut units=Vec::<Utterance>::new();let mut i=0;let mut budget=8usize;
+ while i<rows.len(){
+  let row=&rows[i];
+  if plain_assertion(row){
+   // Contiguous acknowledgments can share one utterance without changing
+   // source state. Do not elide the actual attributed statements.
+   let start=i;let mut originals=vec![];
+   while i<rows.len()&&plain_assertion(&rows[i]){originals.push(rows[i]["meaning"]["openOriginalText"].as_str().unwrap_or("").trim());i+=1;}
+   let text=if i-start==1{rows[start]["answer"].as_str().unwrap_or("").to_owned()}else{format!("{} {}",acknowledgment(&lang),originals.iter().map(|x|sentence(x)).collect::<Vec<_>>().join(" "))};
+   units.push(Utterance{indices:(start..i).collect(),text,evidence:json!({"actualAttributedSourceStatements":originals,"notIndependentObservations":true}),category:"acknowledgment"});continue;
+  }
+  let original=row["originalText"].as_str().unwrap_or("");
+  let answer=row["answer"].as_str().filter(|t|!t.trim().is_empty());
+  let synthesized=if budget>0{render_independent(s,row,grant,cancel,&mut budget)?}else{None};
+  let (text,evidence,category)=match (synthesized,answer){
+   (Some((t,r)),_) if !t.is_empty()=>(t,r,"independent-answer"),
+   (_,Some(t))=>(t.to_owned(),json!({"originalRouteReceiptDigest":digest("control.source-sequence-answer",&row["answerReceipt"]).ok(),"originalRouteTextPreserved":true}),"native-response"),
+   _=>(unresolved(&lang,original),json!({"originalSourceReadingUnresolved":true}),"unresolved"),
+  };
+  units.push(Utterance{indices:vec![i],text,evidence,category});i+=1;
+ }
+ // Only grammar-complete independently replayed clauses are connected
+ // into one paragraph. Original explanations, corrections and ambiguity
+ // retain their own paragraph and semantic boundary.
+ let mut paragraphs=Vec::<String>::new();let mut plan=vec![];let mut prior="";
+ for u in units{
+  let continuation=u.category=="independent-answer"&&prior=="independent-answer";
+  if continuation{if let Some(last)=paragraphs.last_mut(){if lang!="ja"{last.push(' ');}last.push_str(&u.text);}}else{paragraphs.push(u.text.clone());}
+  plan.push(json!({"originalClauseIndices":u.indices,"communicativeFunction":u.category,"actualText":u.text,"sourceEvidence":u.evidence,"paragraphIndex":paragraphs.len()-1,"semanticJoining":false}));prior=u.category;
+ }
+ Ok((paragraphs.join("\n\n"),json!({"schema":"asterion.control.independent-dialogue-turn-realization/1","originalClauseCoverage":rows.len(),"discourseUnits":plan,"allOriginalAnswerReceiptsRetained":true,"independentQuestionScopesPreserved":true,"externalEffectsAuthorized":false})))
+}

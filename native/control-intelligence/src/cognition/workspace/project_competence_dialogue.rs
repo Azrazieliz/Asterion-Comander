@@ -151,7 +151,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
    let target=&s.answers["selectedGoal"];let node=target["node"].as_str().ok_or("E_INTEGRITY: original selected project output node")?;
    let ptr=target["outputPath"].as_str().ok_or("E_INTEGRITY: original selected project output path")?;
    let output=child["outputs"].get(node).and_then(|v|v.pointer(ptr)).ok_or("E_EVIDENCE: actual desired project computation output absent")?.clone();
-   s.answers["status"]=json!("project-competence-native-goal-completed");s.answers["actualRequestedOutput"]=output.clone();s.answers["actualNativeGraphExecution"]=child;
+   s.answers["status"]=json!(if s.meaning["act"]=="source-grounded-native-goal"{"source-grounded-native-goal-completed"}else{"project-competence-native-goal-completed"});s.answers["actualRequestedOutput"]=output.clone();s.answers["actualNativeGraphExecution"]=child;
    let text=output.to_string();let display=text.chars().take(12000).collect::<String>();
    s.responses.push(json!({"text":format!("{}{}",display,if text.chars().count()>12000{" … (complete typed result retained in the execution receipt)"}else{""})}));
    s.phase="done".into();s.pending=None;s.blocker=Value::Null;

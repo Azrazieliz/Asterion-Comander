@@ -2015,6 +2015,10 @@ public final class ControlCognitionRuntime {
             String cue=currentObjective.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("[.!?]$","");
             if(acquisitionBody!=null&&java.util.Set.of("continue","continue with the evidence","answer now","continue the original objective","answer the original question","use the new evidence").contains(cue))
                 lookupObjective=acquisitionBody.optString("originalObjective",currentObjective);
+            if(retainedDiscourse!=null&&java.util.Set.of("continue the objective","continue with the new sources","continue with the evidence","reassess the objective","complete the original objective","continue the project goal").contains(cue)){
+                JSONObject prior=retainedDiscourse.optJSONObject("pendingAutonomousSourceGoal"),goalBody=prior==null?null:prior.optJSONObject("body");
+                if(goalBody!=null)lookupObjective=goalBody.optString("originalObjective",lookupObjective);
+            }
             if(retainedDiscourse!=null&&lookupObjective.equals(currentObjective)&&cue.startsWith("use ")){
                 JSONObject pending=retainedDiscourse.optJSONObject("projectSourceMethodPending"),body=pending==null?null:pending.optJSONObject("body");
                 JSONArray choices=body==null?null:body.optJSONArray("candidateBindings");if(choices!=null)for(int i=0;i<choices.length();i++){
@@ -2023,6 +2027,7 @@ public final class ControlCognitionRuntime {
                 }
             }
             JSONObject catalog=ControlIntegrationServices.contextCatalog(app,owner.optString("text",currentObjective),this::execute);
+            if(catalog==null&&!lookupObjective.equals(currentObjective))catalog=ControlIntegrationServices.contextCatalog(app,"integration "+lookupObjective,this::execute);
             if(catalog!=null)admitted.put("integrationCatalog",catalog);
             JSONObject physical=request.optJSONObject("grant");long grantMemory=physical==null?(8L<<20):physical.optLong("memoryBytes",8L<<20);
             JSONObject projectCatalog=ControlProjectCompetence.catalog(tasks,cognition,project,lookupObjective,8,Math.min(2L<<20,grantMemory/8),this::cognitiveQuantum);

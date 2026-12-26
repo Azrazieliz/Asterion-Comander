@@ -593,7 +593,7 @@ public final class AssistantActivity extends Activity {
                         if(!m.text.isBlank()&&m.sourceId.isEmpty()&&!m.visual)secondary.add(new TurnAction("Develop project from objective",()->developOriginalProject(c,m)));
                         if(ControlAssistantPreferences.saveHistory(this)&&!m.text.isBlank()&&m.sourceId.isEmpty()&&m.reviewedSources==null&&!m.visual)
                             secondary.add(new TurnAction("Keep statement in project understanding",()->reviewProjectStatement(c,m)));
-                        if(!m.text.isBlank()&&!m.visual&&m.reviewedSources!=null&&m.reviewedSources.project.equals(c.project))
+                        if(!m.text.isBlank()&&!m.visual&&((m.reviewedSources!=null&&m.reviewedSources.project.equals(c.project))||(m.reviewedSources==null&&m.sourceId.isEmpty()&&!"General".equals(c.project))))
                             secondary.add(new TurnAction("Develop original-source study",()->studyOriginalProjectSources(c,m)));
                         if(i+1<c.messages.size()&&c.messages.get(i+1).visual)secondary.add(new TurnAction("New image question",this::chooseImage));
                         else if((m.sourceId.isEmpty()||m.sourceProject.equals(c.project))&&(m.reviewedSources==null||m.reviewedSources.project.equals(c.project)))tools.addView(iconControl("edit","Edit message",()->edit(index)));
@@ -2315,9 +2315,9 @@ public final class AssistantActivity extends Activity {
         if(data.getData()!=null)selected.add(data.getData());if(selected.isEmpty()){sourceIntake.cancel(attempt);return;}
         if(attempt.kind==AssistantSourceIntake.Kind.IMAGE&&selected.size()>1){
             if(selected.size()>8){sourceIntake.cancel(attempt);notice("Select a smaller set for this on-device comparison, then add another set if needed.");return;}
-            for(android.net.Uri item:selected){String mime=getContentResolver().getType(item);if(mime==null||!mime.startsWith("image/")||!hasSourceDocumentGrant(item)){sourceIntake.cancel(attempt);notice("For a multiple-source visual comparison, select readable images only. Open a recording or PDF individually.");return;}}
+            for(android.net.Uri item:selected){String mime=getContentResolver().getType(item);if(mime==null||!(mime.startsWith("image/")||mime.startsWith("video/")||"application/pdf".equals(mime))||!hasSourceDocumentGrant(item)){sourceIntake.cancel(attempt);notice("Select readable images, recordings or PDFs for the same source comparison.");return;}}
             if(!sourceIntake.enterReview(attempt,session.conversation,alive&&!session.busy())){notice("Source selection expired. Nothing was sent.");return;}
-            reviewMultipleImageSources(attempt,java.util.List.copyOf(selected));return;
+            reviewMultipleVisualSources(attempt,java.util.List.copyOf(selected));return;
         }
         if(selected.size()!=1){sourceIntake.cancel(attempt);notice("Choose one file for this source selection.");return;}
         android.net.Uri uri=selected.iterator().next();
@@ -2351,20 +2351,20 @@ public final class AssistantActivity extends Activity {
             }review.dismiss();
         }));review.show();
     }
-    private void reviewMultipleImageSources(AssistantSourceIntake.Attempt attempt,java.util.List<android.net.Uri> images){
+    private void reviewMultipleVisualSources(AssistantSourceIntake.Attempt attempt,java.util.List<android.net.Uri> images){
         EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
-        if(question.length()==0)question.setText("Compare these selected images and explain the most important visual similarities and differences.");
+        if(question.length()==0)question.setText("Compare these selected original sources and explain their important visual, textual and temporal relationships.");
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label("Compare "+images.size()+" explicitly selected images using the same local perception engine. Each original source is analyzed independently; identical decoded images are not counted as separate evidence. Only these files are authorized, and original images are not retained.",14,DesignSystem.MUTED,false));fields.addView(question);
-        AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected images").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
+        fields.addView(label("Analyze "+images.size()+" explicitly selected original images, recordings or PDFs using the same local intelligence. Each source is measured independently before comparison. Only these selected files are authorized; original media is not retained. Bounded source coverage and unresolved sources are reported.",14,DesignSystem.MUTED,false));fields.addView(question);
+        AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about selected visual sources").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
         review.setOnDismissListener(d->sourceIntake.cancel(attempt));
         review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String prompt=question.getText().toString().strip();if(prompt.isBlank()||prompt.getBytes(StandardCharsets.UTF_8).length>8192){question.setError("Enter a question up to 8192 UTF-8 bytes");return;}
             String originalDraft=attempt.owner.draft();boolean current=alive&&!session.busy();for(android.net.Uri item:images)current&=hasSourceDocumentGrant(item);
-            if(sourceIntake.admit(attempt,session.conversation,current)){boolean sent=false;try{sent=session.sendMultipleImages(this,attempt,prompt,images);}catch(RuntimeException unavailable){notice("Image comparison could not start.");}
-                if(!sent)notice("Selected image comparison was not admitted. No draft was cleared.");
+            if(sourceIntake.admit(attempt,session.conversation,current)){boolean sent=false;try{sent=session.sendMultipleVisualSources(this,attempt,prompt,images);}catch(RuntimeException unavailable){notice("Visual source comparison could not start.");}
+                if(!sent)notice("Selected visual source comparison was not admitted. No draft was cleared.");
                 else if(composerOwner==attempt.owner&&attempt.owner.draft().isEmpty()&&composer.getText().toString().equals(originalDraft))composer.setText("");
-            }else notice("Selected image permission or conversation changed. Nothing was sent.");review.dismiss();
+            }else notice("Selected source permission or conversation changed. Nothing was sent.");review.dismiss();
         }));review.show();
     }
     private void reviewVisualPdfSource(AssistantSourceIntake.Attempt attempt,android.net.Uri uri){
@@ -2513,9 +2513,14 @@ public final class AssistantActivity extends Activity {
                     if(selection!=null)for(var ref:selection.refs)originalPins.add(ref.sha256());
                     for(int i=0;i<labels.length;i++){JSONObject row=ready.getJSONObject(i);labels[i]=row.getString("name");checked[i]=originalPins.contains(row.optString("sourceSha256"));}
                     new AlertDialog.Builder(this).setTitle("Study the exact original project sources").setMultiChoiceItems(labels,checked,(d,j,on)->checked[j]=on)
-                        .setNegativeButton("Cancel",null).setPositiveButton("Synthesize evidence",(d,k)->{
+                        .setNegativeButton("Cancel",null).setNeutralButton("Learn & solve",(d,k)->{
                             if(!idle()||!review.matches(session.conversation))return;try{
-                                JSONArray refs=new JSONArray();for(int i=0;i<checked.length;i++)if(checked[i])refs.put(new JSONObject().put("kind","document").put("source",ready.getJSONObject(i)));
+                                JSONArray refs=selectedStudyReferences(ready,checked);if(refs.length()==0||refs.length()>16){notice("Choose distinct original goal, learning and evaluation sources.");return;}
+                                reviewGoalLearningSourceRoles(owner,review,objective,refs);
+                            }catch(Exception changed){notice("Original source selection changed.");}
+                        }).setPositiveButton("Synthesize evidence",(d,k)->{
+                            if(!idle()||!review.matches(session.conversation))return;try{
+                                JSONArray refs=selectedStudyReferences(ready,checked);
                                 if(refs.length()==0||refs.length()>16){notice("Choose one to sixteen distinct original sources.");return;}
                                 session.work.execute(()->{
                                     String id=null;try{ControlCognitionRuntime runtime=ControlCognitionRuntime.get(this);id=runtime.submitOriginalSourceSynthesis(runtime.reviewOriginalSourceSynthesis(owner.project,owner.id,objective,refs));}catch(Exception unavailable){}
@@ -2524,6 +2529,51 @@ public final class AssistantActivity extends Activity {
                             }catch(Exception changed){notice("Original source selection changed.");}
                         }).show();
                 }catch(Exception changed){notice("Original source choices are unavailable.");}
+            });
+        });
+    }
+    private static JSONArray selectedStudyReferences(JSONArray ready,boolean[] checked)throws Exception{
+        JSONArray refs=new JSONArray();for(int i=0;i<checked.length;i++)if(checked[i])refs.put(new JSONObject().put("kind","document").put("source",ready.getJSONObject(i)));return refs;
+    }
+    private static final String[] STUDY_ROLES={"goalSourceIds","fitSourceIds","competenceEvaluationSourceIds","wholeGoalEvaluationSourceIds","operatorSourceIds"};
+    private static String studyRoleLabel(String key){return switch(key){case "goalSourceIds"->"Original goal / reference";case "fitSourceIds"->"Original learning examples";case "competenceEvaluationSourceIds"->"Independent skill evaluation";case "wholeGoalEvaluationSourceIds"->"Independent whole-goal outcomes";case "operatorSourceIds"->"Original operator / implementation";default->"Unknown role";};}
+    /** Contextual end-to-end learning and solving, using the exact native
+     * goal-learning path. The owner chooses source scope once; subsequent
+     * discovery, candidate acquisition, replanning and independent outcome
+     * comparison are internal Work, not five manually invoked operations. */
+    private void reviewGoalLearningSourceRoles(AssistantConversation owner,AssistantConversation.Review review,String objective,JSONArray refs){
+        session.work.execute(()->{
+            JSONObject choices=null;try{choices=ControlCognitionRuntime.get(this).originalGoalLearningStudySourceChoices(owner.project,owner.id,objective,refs);}catch(Exception unavailable){}
+            final JSONObject exact=choices;runOnUiThread(()->{
+                if(!alive||!idle()||!review.matches(session.conversation))return;
+                if(exact==null){notice("The original learning sources or retained competence changed.");return;}
+                try{
+                    JSONArray rows=exact.getJSONArray("actualOriginalStudySources");if(rows.length()==0){notice("Select actual original learning and independent evaluation sources.");return;}
+                    ScrollView scroll=new ScrollView(this);LinearLayout content=DesignSystem.vertical(this);content.setPadding(dp(20),dp(12),dp(20),dp(12));scroll.addView(content);
+                    TextView intro=new TextView(this);intro.setText("Control will independently plan your original objective, learn missing local competence, reconstruct the plan and compare it with separately selected original outcomes. The suggested source roles are proposals only. No external actions or automatic skill activation.");content.addView(intro);
+                    android.widget.Spinner[] selectors=new android.widget.Spinner[rows.length()];java.util.ArrayList<java.util.List<String>> allowedRoles=new java.util.ArrayList<>();
+                    for(int i=0;i<rows.length();i++){
+                        JSONObject row=rows.getJSONObject(i);TextView label=new TextView(this);label.setText(row.getString("label"));label.setPadding(0,dp(14),0,dp(2));content.addView(label);
+                        JSONArray allowed=row.getJSONArray("allowedStudyRoles");java.util.List<String> roleKeys=new java.util.ArrayList<>(),roleLabels=new java.util.ArrayList<>();
+                        for(int j=0;j<allowed.length();j++){String key=allowed.getString(j);roleKeys.add(key);roleLabels.add(studyRoleLabel(key));}
+                        allowedRoles.add(roleKeys);android.widget.Spinner selector=new android.widget.Spinner(this);android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,roleLabels);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);selector.setAdapter(adapter);
+                        int suggested=roleKeys.indexOf(row.optString("suggestedStudyRole"));selector.setSelection(Math.max(0,suggested));selectors[i]=selector;content.addView(selector);
+                    }
+                    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Learn missing competence & solve").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Review & start",null).create();
+                    dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                        if(!idle()||!review.matches(session.conversation)){dialog.dismiss();return;}
+                        try{
+                            JSONObject partition=new JSONObject();for(String key:STUDY_ROLES)partition.put(key,new JSONArray());
+                            for(int i=0;i<rows.length();i++)partition.getJSONArray(allowedRoles.get(i).get(selectors[i].getSelectedItemPosition())).put(rows.getJSONObject(i).getString("sourceId"));
+                            if(partition.getJSONArray("wholeGoalEvaluationSourceIds").length()==0){notice("Choose separate independently authored whole-goal outcome evidence.");return;}
+                            if((partition.getJSONArray("fitSourceIds").length()==0)!=(partition.getJSONArray("competenceEvaluationSourceIds").length()==0)){notice("Select both original learning examples and separate skill-evaluation evidence, or neither.");return;}
+                            dialog.dismiss();session.work.execute(()->{
+                                String id=null;try{ControlCognitionRuntime runtime=ControlCognitionRuntime.get(this);JSONObject reviewed=runtime.reviewOriginalGoalLearningStudy(owner.project,owner.id,objective,refs,partition);id=runtime.submitOriginalGoalLearningStudy(reviewed);}catch(Exception unavailable){}
+                                final String queued=id;runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice(queued==null?"The exact learning and evaluation source scope changed or does not qualify.":"Original goal learning and solving is underway in Work. A competent result must pass the separate evidence review.");});
+                            });
+                        }catch(Exception changed){notice("The selected source roles changed.");}
+                    }));dialog.show();
+                }catch(Exception changed){notice("Original learning source roles are unavailable.");}
             });
         });
     }
@@ -2600,16 +2650,22 @@ public final class AssistantActivity extends Activity {
                 // available. Do not reconstruct withdrawn visual/tool sources.
                 int start=index-1;for(int at=index-3;at>=0&&index-1-at<=16;at-=2){AssistantConversation.Message u=owner.messages.get(at),r=owner.messages.get(at+1);if(!"user".equals(u.role)||!"assistant".equals(r.role)||!"completed".equals(r.state)||r.visual||r.actionRecord!=null||r.reviewedEvidence||!u.sourceId.isEmpty()||u.reviewedSources!=null)break;start=at;}
                 if(start<index-1)selection.put("selectedReplayPrefixStartId",owner.messages.get(start).id);
-                new AlertDialog.Builder(this).setTitle("Investigate Control's unresolved objective or failure?").setMessage("Replay the selected original text and retained prior plain-text context locally, then examine the exact built implementation and derive a source-level improvement objective. No message bodies will be retained in the repair basis; no action or upgrade is activated automatically.").setNegativeButton("Cancel",null).setPositiveButton("Investigate",(dd,k)->{
+                new AlertDialog.Builder(this).setTitle("Investigate Control's unresolved objective or failure?").setMessage("Replay the exact original text and retained prior context locally, then investigate Control’s actual built implementation. If one exact source repair scope is identified, Control will prepare an isolated source candidate; if there are competing scopes it will ask. No message bodies are retained in the repair basis. No build, installation or activation is authorized.").setNegativeButton("Cancel",null).setPositiveButton("Investigate & prepare",(dd,k)->{
                     if(!idle()||!review.matches(session.conversation))return;notice("Investigating the original reply and Control's source.");session.work.execute(()->{JSONObject outcome=null;try{outcome=ControlCognitionRuntime.get(this).reviewOrdinaryCognitionFailure(owner.project,owner.id,selection);}catch(Exception unavailable){}final JSONObject ready=outcome;
-                        runOnUiThread(()->{if(!alive||!idle()||!review.matches(session.conversation))return;if(ready==null){notice("The original conversation or self-source investigation is unavailable.");return;}try{JSONObject agenda=ready.getJSONObject("originalSourceDiagnosis");JSONArray candidates=agenda.getJSONObject("body").getJSONArray("candidateCrossComponentRepairObjectives");if(candidates.length()==0){notice("The original failure is retained, but no source repair objective has been independently located yet.");return;}String[] choices=new String[candidates.length()];for(int c=0;c<candidates.length();c++)choices[c]=candidates.getJSONObject(c).getString("repairObjective");
+                        runOnUiThread(()->{if(!alive||!idle()||!review.matches(session.conversation))return;if(ready==null){notice("The original conversation or self-source investigation is unavailable.");return;}try{JSONObject agenda=ready.getJSONObject("originalSourceDiagnosis");JSONArray candidates=agenda.getJSONObject("body").getJSONArray("candidateCrossComponentRepairObjectives");if(candidates.length()==0){notice("The original failure is retained, but no source repair objective has been independently located yet.");return;}if(candidates.length()==1){queueOrdinaryFailureRepair(owner,review,selection,ready,agenda,candidates.getJSONObject(0));return;}String[] choices=new String[candidates.length()];for(int c=0;c<candidates.length();c++)choices[c]=candidates.getJSONObject(c).getString("repairObjective");
                             String replayState=ready.getJSONObject("actualIsolatedReplay").optString("state");new AlertDialog.Builder(this).setTitle("Review source repair objectives · "+replayState.replace('_',' ')).setItems(choices,(picker,choice)->{
-                                if(!idle()||!review.matches(session.conversation))return;try{String selected=candidates.getJSONObject(choice).getString("repairProposalDigest");session.work.execute(()->{String work=null;try{work=ControlCognitionRuntime.get(this).submitOrdinaryFailureSourceRepair(owner.project,owner.id,selection,ready.getString("reviewedFailureDigest"),agenda.getString("digest"),selected);}catch(Exception changed){}final String queued=work;runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice(queued==null?"The exact repair basis is no longer available.":"Self-improvement Work queued against the original failure.");});});}catch(Exception changed){notice("Original repair proposal changed.");}
+                                if(!idle()||!review.matches(session.conversation))return;try{queueOrdinaryFailureRepair(owner,review,selection,ready,agenda,candidates.getJSONObject(choice));}catch(Exception changed){notice("Original repair proposal changed.");}
                             }).setNegativeButton("Close",null).show();}catch(Exception changed){notice("The native failure diagnosis is unavailable.");}});});
                 }).show();
             }catch(Exception changed){notice("Select the exact original correction again.");}
         }).setNegativeButton("Cancel",null).show();
     }
+    private void queueOrdinaryFailureRepair(AssistantConversation owner,AssistantConversation.Review review,JSONObject selection,JSONObject replay,JSONObject agenda,JSONObject candidate)throws Exception{
+        String selected=candidate.getString("repairProposalDigest"),failure=replay.getString("reviewedFailureDigest"),diagnosis=agenda.getString("digest");
+        if(!idle()||!review.matches(session.conversation)||!NexusLibraryProtocol.sha(selected)||!NexusLibraryProtocol.sha(failure)||!NexusLibraryProtocol.sha(diagnosis))return;
+        session.work.execute(()->{String id=null;try{id=ControlCognitionRuntime.get(this).submitOrdinaryFailureSourceRepair(owner.project,owner.id,selection,failure,diagnosis,selected);}catch(Exception changed){}final String queued=id;runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice(queued==null?"The exact repair basis is no longer available.":"Self-evolution is deriving an isolated source candidate from the original failure in Work.");});});
+    }
+
     private void reviewLocalWorkProgress(AssistantConversation owner,AssistantConversation.Message message){
         if(!idle()||session.conversation!=owner||!owner.messages.contains(message)||message.reviewedLocalWorkRoot.isBlank())return;
         AssistantConversation.Review review=owner.review();String root=message.reviewedLocalWorkRoot,project=owner.project;

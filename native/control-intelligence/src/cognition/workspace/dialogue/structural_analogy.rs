@@ -70,7 +70,7 @@ fn observation(s:&Interaction,query:&Atom,entity:&str,fixed_slot:usize,edges:&[E
 pub(super) fn explain(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  if s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true||s.meaning["act"]!="query"{return Ok(());}
  let query=atoms(&s.meaning)?;let [query]=query.as_slice()else{return Ok(());};let [a,b]=query.arguments.as_slice()else{return Ok(());};
- let(entity,slot)=if let(Some(a),Some(_))=(a.as_str(),semantic::variable(b)){(a,0)}else if let(Some(b),Some(_))=(b.as_str(),semantic::variable(a)){(b,1)}else{return Ok(());};
+ let(entity,slot)=if let(Some(a),true)=(a.as_str(),b.as_object().is_some_and(|o|o.len()==1&&o.get("var").and_then(Value::as_str).is_some())){(a,0)}else if let(Some(b),true)=(b.as_str(),a.as_object().is_some_and(|o|o.len()==1&&o.get("var").and_then(Value::as_str).is_some())){(b,1)}else{return Ok(());};
  let edges=source_edges(s);if component(&edges,entity,Some(&query.predicate)).len()<3{return Ok(());}
  let mut cases=s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.atom.predicate==query.predicate&&f.atom.arguments.len()==2).filter_map(|f|f.atom.arguments[slot].as_str()).filter(|v|*v!=entity).map(str::to_owned).collect::<BTreeSet<_>>().into_iter().take(MAX_CASES).collect::<Vec<_>>();
  // Partition source case identity before inspecting mapped outputs.

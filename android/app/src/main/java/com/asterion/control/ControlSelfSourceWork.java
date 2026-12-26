@@ -114,6 +114,7 @@ final class ControlSelfSourceWork {
         JSONObject q=new JSONObject().put("operation","cognition.engineering.self.source_upgrade.propose").put("probeObjective",scope.getString("originalObjective")).put("snapshot",actualBase).put("grant",grant)
             .put("repairFromOriginalAuthoredEvidence",scope.getBoolean("repairFromOriginalAuthoredEvidence")).put("requestId",request.getString("requestId"));if(request.has("checkpoint"))q.put("checkpoint",request.getJSONObject("checkpoint"));
         if(upgrade!=null)q.put("actualOwnedSourceConstructionHistory",ControlSelfUpgradeFailureDiscovery.constructionHistory(tasks,upgrade));
+        JSONObject failure=scope.optJSONObject("failureBasis");if(failure!=null&&failure.optJSONArray("actualNativeFailureComponentWitnesses")!=null)q.put("actualNativeFailureComponentWitnesses",failure.getJSONArray("actualNativeFailureComponentWitnesses"));
         JSONObject result=call.call(q);execution.checkCancelled();admit(app,tasks,store,scope,call);
         if(!"suspended".equals(result.optString("state"))&&(!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))))throw new SecurityException("Unexpected source-improvement effect authority.");
         if(!"suspended".equals(result.optString("state"))){JSONObject candidate=reversibleCandidate(result,snapshot,actualBase);if(candidate!=null){

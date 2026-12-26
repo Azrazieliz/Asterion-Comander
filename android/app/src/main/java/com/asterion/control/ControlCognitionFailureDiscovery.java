@@ -146,12 +146,21 @@ final class ControlCognitionFailureDiscovery {
                     .put("selectedWorkResultPin",selection.optString("selectedWorkResultPin",""))
                     .put("reviewActualControlBuiltSource",true);
                 Repositories selected=repositories(store,project,selectedSources);
+                JSONArray componentWitnesses=new JSONArray(),components=row.getJSONArray("candidateAffectedNativeComponents");
+                // The native diagnostic located these actual declarations
+                // and source call paths; carry the witnessed locations into
+                // construction, not just a generic textual repair request.
+                for(int j=0;j<components.length()&&j<24;j++){
+                    JSONObject componentRow=components.getJSONObject(j),component=componentRow.getJSONObject("component");
+                    if(!root.equals(component.getString("sourceRoot"))||!NexusLibraryProtocol.sha(component.getString("originalFileSha256"))||!NexusLibraryProtocol.sha(component.getString("declarationDigest")))throw new SecurityException("Original failure component source identity changed.");
+                    componentWitnesses.put(new JSONObject().put("originalFilePath",component.getString("originalFilePath")).put("originalFileSha256",component.getString("originalFileSha256")).put("originalSymbol",component.getString("originalSymbol")).put("declarationDigest",component.getString("declarationDigest")).put("rank",componentRow.getLong("rank")).put("actualRuntimeDefectEstablished",false));
+                }
                 JSONObject basis=new JSONObject().put("schema","asterion.control.exact-retained-cognition-failure-repair-basis/1")
                     .put("project",project).put("conversation",conversation).put("selection",normalizedSelection)
                     .put("reviewedFailureDigest",reviewedFailureDigest).put("agendaDigest",agendaDigest)
                     .put("selectedRepairDigest",selectedRepairDigest).put("reviewedSourceScopes",selected.scopes)
                     .put("actualBuiltSourceScopePin",pin(agenda.getJSONObject("actualControlBuiltSourceScope")))
-                    .put("repairObjectiveSha256",sha(row.getString("repairObjective")))
+                    .put("repairObjectiveSha256",sha(row.getString("repairObjective"))).put("actualNativeFailureComponentWitnesses",componentWitnesses)
                     .put("repairFromOriginalAuthoredEvidence",authoredEvidence)
                     .put("originalMessageBodiesRetainedInBasis",false).put("externalEffectsAuthorized",false);
                 basis.put("basisDigest",pin(basis));

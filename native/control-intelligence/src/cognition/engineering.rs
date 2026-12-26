@@ -57,7 +57,7 @@ mod repository_architecture_repair;
 mod plain_goal_lifecycle_source;
 mod plain_goal_dataflow_source;
 mod natural_requirement_frames;
-mod plain_goal_state_architecture;
+pub(crate) mod plain_goal_state_architecture;
 mod compiler_diagnostic_adapter;
 mod compiler_source_repair;
 mod compiler_repair_continuation;

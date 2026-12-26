@@ -204,10 +204,21 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
             }
         }
     }
-    let mut result=if let Some(catalog)=&catalog{control_language_structure::objective::formulate_document(model,Some(semantic),Some(boundary),&s.text,catalog["descriptors"].as_array().unwrap(),analyzer_memory,cancel)?}
+    let mut descriptors=catalog.as_ref().and_then(|r|r["descriptors"].as_array()).cloned().unwrap_or_default();
+    if reconsideration.is_none(){
+        let skills=project_competence_dialogue::skills(s);
+        for(name,cap)in skills.as_object().into_iter().flatten().take(24){
+            let capability=crate::cognition::goal_workflow_discovery::capability(name,cap)?;
+            if descriptors.iter().any(|d|d["id"]==name.as_str()){continue;}
+            descriptors.push(json!({"id":capability.id,"title":capability.title,"description":format!("{} Produces typed roles {}.",capability.purpose,capability.outputs.iter().map(|p|p.path.as_str()).collect::<Vec<_>>().join(", ")),
+              "inputFields":["objective"],"sourceKind":"exact-reviewed-native-skill","pure":true,"publicationAuthorized":false}));
+        }
+    }
+    let mut result=if !descriptors.is_empty(){control_language_structure::objective::formulate_document(model,Some(semantic),Some(boundary),&s.text,&descriptors,analyzer_memory,cancel)?}
         else{let graph=discourse::analyze_document(model,boundary,&s.text,analyzer_memory,cancel)?;
             let annotation=discourse::annotate_document(semantic,model,&s.text,&graph,analyzer_memory,cancel)?;
-            json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":annotation,"hypotheses":[],"originalObjective":s.text,"meaningEstablished":false,"externalEffectsAuthorized":false})};
+            let contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,&graph,&annotation)?;
+            json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":annotation,"hypotheses":[],"sourceObligationContract":contract,"originalObjective":s.text,"meaningEstablished":false,"externalEffectsAuthorized":false})};
     // Retain original source-token sense hypotheses from the independently
     // assessed native contextual learner alongside the existing structural
     // and semantic graph, never as asserted user intent.
@@ -272,6 +283,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     if let Some(prior)=reconsideration{restore_reconsideration(s,&prior)?;return Ok(());}
     if old["acquiredCompoundReceipt"].is_object(){compound::retain_partial(s,old["acquiredCompoundReceipt"].clone())?;return Ok(());}
     if dialogue::conceptual_turn(s,grant,cancel)?{return Ok(());}
+    if autonomous_goal_dialogue::consider(s,&result,grant,cancel)?{return Ok(());}
     // Analysis is useful evidence even without a reviewed capability scope;
     // preserve any exact prior gap rather than advertising semantic mastery.
     if old["reviewedFirst"]==true{

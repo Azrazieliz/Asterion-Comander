@@ -85,7 +85,7 @@ fn compact_start(s:&mut Value,q:&Value,c:&AtomicBool)->Result<(),String>{
 }
 fn pin(q:&Value)->Result<String,String>{
  let mut identity=json!({"snapshot":required(q,"snapshot")?,"probeObjective":required(q,"probeObjective")?});
- for key in ["diagnoseOnly","targetedObjectiveProbes","includeRepositoryAuthoredEvidence","observeSourceBehavior","sourceDerivedStructuralProbes","typedProbeCoverage","repairFromOriginalAuthoredEvidence","comparePlausibleRepairs"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}
+ for key in ["diagnoseOnly","targetedObjectiveProbes","includeRepositoryAuthoredEvidence","observeSourceBehavior","sourceDerivedStructuralProbes","typedProbeCoverage","repairFromOriginalAuthoredEvidence","comparePlausibleRepairs","actualNativeFailureComponentWitnesses"]{if let Some(value)=q.get(key){identity[key]=value.clone();}}
  if let Some(index)=q.get("index"){identity["indexDigest"]=json!(digest("control.source.autodiscovered-repair.reused-index",index)?);}
  digest("control.source.autodiscovered-repair.input",&identity)
 }
@@ -131,17 +131,21 @@ fn observation_role(objective:&str,entry:&Value)->(u64,u64){
 }
 fn prepare_bounds(s:&mut Value,objective:&str,diagnostic:bool,broad:bool)->Result<(),String>{
  let priorities=s["sourceImpactInvestigation"]["rankedPriorities"].clone();
+ let witnessed=s["actualNativeFailureComponentWitnesses"].as_array().cloned().unwrap_or_default();
  let explicit=if broad{explicit_observation_names(s["candidates"].as_array().ok_or("E_REVISION: original source role candidates")?,objective)}else{BTreeSet::new()};
  s["explicitObservationSymbolMentions"]=json!(explicit);
  let rows=s["candidates"].as_array_mut().ok_or("E_REVISION: original source role candidates")?;
- for (i,row)in rows.iter_mut().enumerate(){row["originalSourceOrder"]=json!(i);if diagnostic{row["entry"]["diagnosticExceptionalContracts"]=json!(true);}row["roleUpperBounds"]=json!(repository_probe_objective::role_upper_bounds(objective,&row["entry"])?);if broad{let symbol=row["entry"]["symbol"].as_str().unwrap_or("");let score=if explicit.is_empty()||explicit.contains(symbol){observation_role(objective,&row["entry"])}else{(0,0)};row["sourceBehaviorRoleScore"]=json!(score);}}
+ for (i,row)in rows.iter_mut().enumerate(){row["originalSourceOrder"]=json!(i);
+    let actual=row["entry"]["symbol"].as_str().unwrap_or("");
+    let matches=witnessed.iter().filter(|w|w["originalFilePath"]==row["entry"]["path"]&&w["originalFileSha256"]==row["originalSourceSha256"]&&w["originalSymbol"].as_str().is_some_and(|s|s.rsplit("::").next()==Some(actual))).collect::<Vec<_>>();
+    if matches.len()==1{row["actualFailureComponentInvestigationWitness"]=matches[0].clone();}if diagnostic{row["entry"]["diagnosticExceptionalContracts"]=json!(true);}row["roleUpperBounds"]=json!(repository_probe_objective::role_upper_bounds(objective,&row["entry"])?);if broad{let symbol=row["entry"]["symbol"].as_str().unwrap_or("");let score=if explicit.is_empty()||explicit.contains(symbol){observation_role(objective,&row["entry"])}else{(0,0)};row["sourceBehaviorRoleScore"]=json!(score);}}
  // Only search order is changed. All equal or potentially better lexical
  // bounds are still submitted for original typed linkage.
  rows.sort_by_key(|row|std::cmp::Reverse((if broad{pair(&row["sourceBehaviorRoleScore"])}else{row["roleUpperBounds"].as_array().into_iter().flatten().map(|b|pair(&b["score"])).max().unwrap_or((0,0))},
-    priorities[row["entry"]["path"].as_str().unwrap_or("")].as_u64().unwrap_or(0))));
+    row["actualFailureComponentInvestigationWitness"]["rank"].as_u64().unwrap_or(0),priorities[row["entry"]["path"].as_str().unwrap_or("")].as_u64().unwrap_or(0))));
  Ok(())
 }
-fn discovery(s:&Value)->Value{json!({"sourceIndexDigest":s["indexDigest"],"indexedSourceUnits":s["indexedSourceUnits"],"sourceManifestEntries":s["sourceManifestEntries"],"unresolvedSourceUnits":s["unresolvedSourceUnits"],"retiredDeepIndexUnits":s["retiredDeepIndexUnits"],"compactDeclarationDiscovery":true,"globalCallGraphRetainedForDiscovery":s["sourceImpactInvestigation"].is_object(),"sourceImpactInvestigation":s["sourceImpactInvestigation"],"strictRoleDominancePreservesAllEqualOrBetterCandidates":true,"admittedTypedEntries":s["candidateCount"],"unadmittedFunctionDeclarations":s["unsupported"],"evaluatedEntryCandidates":s["evaluated"],"selectedEntries":s["selected"],"ambiguousSourceSpans":s["ambiguity"],"linkedReturnShapeRoleTieBreaks":s["linkedReturnShapeRoleTieBreaks"],"explicitObservationSymbolMentions":s["explicitObservationSymbolMentions"],"ownerSuppliedEntryPoints":false,"independentSourceEvaluationEstablished":false})}
+fn discovery(s:&Value)->Value{json!({"sourceIndexDigest":s["indexDigest"],"indexedSourceUnits":s["indexedSourceUnits"],"sourceManifestEntries":s["sourceManifestEntries"],"unresolvedSourceUnits":s["unresolvedSourceUnits"],"retiredDeepIndexUnits":s["retiredDeepIndexUnits"],"compactDeclarationDiscovery":true,"globalCallGraphRetainedForDiscovery":s["sourceImpactInvestigation"].is_object(),"sourceImpactInvestigation":s["sourceImpactInvestigation"],"sourceBoundFailureDiagnosisWitnesses":s["actualNativeFailureComponentWitnesses"],"failureDiagnosisWitnessesAffectSearchOrderNotMeaningOrDefectProof":true,"strictRoleDominancePreservesAllEqualOrBetterCandidates":true,"admittedTypedEntries":s["candidateCount"],"unadmittedFunctionDeclarations":s["unsupported"],"evaluatedEntryCandidates":s["evaluated"],"selectedEntries":s["selected"],"ambiguousSourceSpans":s["ambiguity"],"linkedReturnShapeRoleTieBreaks":s["linkedReturnShapeRoleTieBreaks"],"explicitObservationSymbolMentions":s["explicitObservationSymbolMentions"],"ownerSuppliedEntryPoints":false,"independentSourceEvaluationEstablished":false})}
 fn finish(s:&Value,reason:&str)->Result<Value,String>{Ok(json!({"schema":"asterion.control.source-autodiscovered-repair/1","state":"source-entry-discovery-unresolved","complete":true,"objectiveComplete":false,"reason":reason,"entryDiscovery":discovery(s),"publicationAuthorized":false,"externalEffectsAuthorized":false}))}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let read_only_broad=q["observeSourceBehavior"]==true;let authored=q["repairFromOriginalAuthoredEvidence"]==true;if read_only_broad&&q["diagnoseOnly"]!=true||authored&&(read_only_broad||q["diagnoseOnly"]==true){return Err("E_SCOPE: read-only broad source observation and authored-source repair have distinct authority".into());}let broad=read_only_broad||authored;let id=pin(q)?;let objective=q["probeObjective"].as_str().filter(|v|!v.trim().is_empty()).ok_or("E_SOURCE: original natural-language objective")?;
@@ -149,6 +153,18 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let mut s=if let Some(cp)=q.get("checkpoint"){
   let st=&cp["state"];if cp["digest"]!=digest("control.source.autodiscovered-repair.cursor",st)?||st["inputDigest"]!=id||st["schema"]!="asterion.control.source-autodiscovered-repair-cursor/1"{return Err("E_REVISION: original source discovery cursor changed".into())}st.clone()
  }else{json!({"schema":"asterion.control.source-autodiscovered-repair-cursor/1","inputDigest":id,"phase":"index","child":null,"at":0,"evaluated":[],"selected":[],"ambiguity":[]})};
+ if let Some(witnesses)=q.get("actualNativeFailureComponentWitnesses"){
+  let rows=witnesses.as_array().filter(|r|r.len()<=24).ok_or("E_SCOPE: original actual failure component witnesses")?;
+  if q["snapshot"]["repositoryId"]!="Control/actual-built-intelligence"{return Err("E_SCOPE: exact own built source failure component witnesses required".into());}
+  let files=q["snapshot"]["files"].as_array().ok_or("E_SCOPE: exact original built source files")?;
+  for w in rows{
+   let path=w["originalFilePath"].as_str().ok_or("E_SCOPE: actual original failure component path")?;
+   let row=files.iter().find(|f|f["path"]==path).ok_or("E_INTEGRITY: original diagnostic source file absent")?;
+   let source=row["source"].as_str().ok_or("E_SCOPE: original diagnostic source bytes")?;
+   if w["originalFileSha256"]!=asterion_store::persistence::hash(source.as_bytes())||w["actualRuntimeDefectEstablished"]!=false||w["rank"].as_u64().is_none(){return Err("E_INTEGRITY: original diagnostic source witness changed".into());}
+  }
+  s["actualNativeFailureComponentWitnesses"]=witnesses.clone();
+ }
  if c.load(Ordering::Acquire){return suspended(&s,json!({"kind":"interrupted"}));}
  if s["phase"]=="index"{compact_start(&mut s,q,c)?;return suspended(&s,Value::Null);}
 

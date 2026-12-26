@@ -295,7 +295,16 @@ pub(super) fn execute(q:&Value)->Result<Value,String>{
             };
             let plan=if let Some(candidate)=q.get("readingCandidate"){
                 pronunciation::plan_with_reading_candidate(text,selected,approximate,candidate)?
-            }else{pronunciation::plan_with_policy(text,selected,approximate)?};
+            }else{
+        #[cfg(feature="full-runtime")]
+        let planned=if q["allowSourceDialogueLanguageRouting"]==true{
+            let memory=q["sourceDialogueLanguageMemoryBytes"].as_u64().unwrap_or(96<<20).min(128<<20);
+            pronunciation::plan_dialogue_reply(text,selected,approximate,memory)?
+        }else{pronunciation::plan_with_policy(text,selected,approximate)?};
+        #[cfg(not(feature="full-runtime"))]
+        let planned=pronunciation::plan_with_policy(text,selected,approximate)?;
+        planned
+    };
             serde_json::to_value(plan).map_err(|e|e.to_string())
         },
         _=>Err("E_UNSUPPORTED: native voice operation".into())

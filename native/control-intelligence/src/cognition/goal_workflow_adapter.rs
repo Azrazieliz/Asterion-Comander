@@ -106,7 +106,14 @@ pub(super) fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Valu
         "originalSourceContractReusedWithoutNewParse":true,"originalSourceCoverageReview":audit,"actualObjectiveFulfillmentEstablished":false},
         "noConnectorExecuted":true,"externalEffectsAuthorized":false}))
 }
-pub(super) fn discover(q:&Value,c:&AtomicBool,allow_local_compile:bool)->R<Value>{
+pub(super) fn discover(q:&Value,c:&AtomicBool,allow_local_compile:bool)->R<Value>{discover_inner(q,c,allow_local_compile,None)}
+pub(super) fn discover_from_understood_objective(q:&Value,analysis:&Value,c:&AtomicBool)->R<Value>{
+    let objective=st(q,"objective")?;
+    if analysis["originalObjective"]!=objective||analysis["sourceObligationContract"]["originalSha256"].as_str()!=Some(sha(objective).as_str())||
+        analysis["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: exact shared ordinary objective analysis required".into());}
+    discover_inner(q,c,false,Some(analysis))
+}
+fn discover_inner(q:&Value,c:&AtomicBool,allow_local_compile:bool,existing:Option<&Value>)->R<Value>{
     let objective=st(q,"objective")?;
     let catalog=catalog(q)?;
     let mut skills=BTreeMap::new();let mut caps=Vec::new();
@@ -120,13 +127,13 @@ pub(super) fn discover(q:&Value,c:&AtomicBool,allow_local_compile:bool)->R<Value
     let mut input=q.clone();
     input["readMechanisms"]=catalog["descriptors"].clone();
     let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
-    input["nativeObjectiveAnalysis"]=match analysis(objective,&caps,memory,c){
+    input["nativeObjectiveAnalysis"]=if let Some(existing)=existing{existing.clone()}else{match analysis(objective,&caps,memory,c){
         Ok(a)=>a,
         Err(e) if c.load(Ordering::Acquire)=>return Err(e),
         // A weak/missing linguistic model cannot fabricate a semantic match.
         // Exact typed output-role witnesses still allow a reviewable proposal.
         Err(_)=>Value::Null,
-    };
+    }};
     let mut draft=discovery::synthesize(&input,&caps,c)?;
     super::goal_source_discovery::attach(&input,&mut draft,c)?;
     let graph=materialize(&draft,&skills)?;

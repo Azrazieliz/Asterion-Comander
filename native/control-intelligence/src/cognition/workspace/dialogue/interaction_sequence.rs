@@ -5,6 +5,7 @@
 //! later question in the same natural turn. Computational goals and calls
 //! are deliberately not admitted through this ordinary conversation path.
 use super::*;
+mod response_plan;
 const SCHEMA:&str="asterion.control.conversational-sequence/1";
 #[derive(Clone,Serialize,Deserialize)]
 struct Span{start:usize,end:usize,text:String,#[serde(default)] independent_question_arm:bool}
@@ -131,21 +132,17 @@ fn merge_context(s:&mut Interaction,result:&Value)->Result<(),String>{
  }
  s.knowledge=knowledge;s.discourse=context["discourse"].clone();s.learning=learning;Ok(())
 }
-fn finish(s:&mut Interaction,cursor:Cursor)->Result<(),String>{
- let mut replies=vec![];let mut all=true;
- for row in &cursor.results{
-  if row["answered"]!=true{all=false;}
-  if let Some(text)=row["answer"].as_str().filter(|v|!v.is_empty()){replies.push(text.to_owned());}
-  else{replies.push(format!("I couldn't establish a complete reading of: {}",row["originalText"].as_str().unwrap_or("the remaining sentence")));}
- }
- s.responses.push(json!({"text":replies.join("\n")}));
- s.answers=json!({"status":"conversation-sequence-complete","clauses":cursor.results,"allAnswered":all,"clauseCount":cursor.spans.len(),"sequentialContextRetained":true,"externalEffectsAuthorized":false});
+fn finish(s:&mut Interaction,cursor:Cursor,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+ let all=cursor.results.iter().all(|r|r["answered"]==true);
+ let(text,plan)=response_plan::compose(s,&cursor.results,grant,cancel)?;
+ s.responses.push(json!({"text":text,"basis":"native-independent-dialogue-turn-realization"}));
+ s.answers=json!({"status":"conversation-sequence-complete","clauses":cursor.results,"allAnswered":all,"clauseCount":cursor.spans.len(),"sequentialContextRetained":true,"coherentTurnRealization":plan,"externalEffectsAuthorized":false});
  s.meaning["sequentialContextRetained"]=json!(true);s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  let mut cursor=decode::<Cursor>(s.pending.as_ref().ok_or("E_STATE: conversation sequence checkpoint")?,"conversation sequence cursor")?;
  if cursor.source!=s.source||cursor.position>cursor.spans.len()||cursor.results.len()!=cursor.position||cursor.spans.iter().any(|span|s.text.get(span.start..span.end)!=Some(span.text.as_str())){return Err("E_INTEGRITY: original conversation sequence source changed".into());}
- if cursor.position==cursor.spans.len(){return finish(s,cursor);}
+ if cursor.position==cursor.spans.len(){return finish(s,cursor,grant,cancel);}
  let span=&cursor.spans[cursor.position];
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
  if held>=memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());}
@@ -174,7 +171,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  let factual_admitted=matches!(result["meaning"]["act"].as_str(),Some("assert"|"rule"))&&(result["answers"]["closureComplete"]==true||result["answers"]["status"]=="attributed-rule-retained");
  let clarification_only=accepted&&result["state"]=="blocked"&&result["meaning"]["act"]=="source-conversation-clarification"&&result["context"]["knowledge"]["revision"]==s.knowledge.revision;
  if accepted&&(result["state"]=="answered"||factual_admitted||clarification_only){merge_context(s,&result)?;}
- cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"meaning":result["meaning"],"answer":result["answer"],"answerReceipt":result["answers"],"answered":accepted&&result["state"]=="answered","state":result["state"],"externalEffectsAuthorized":false}));
+ cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"meaning":result["meaning"],"answer":result["answer"],"answerReceipt":result["answers"],"answerLanguage":child_state.language,"answered":accepted&&result["state"]=="answered","state":result["state"],"externalEffectsAuthorized":false}));
  cursor.position+=1;cursor.child=None;s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;
- if cursor.position==cursor.spans.len(){finish(s,cursor)?;}Ok(())
+ if cursor.position==cursor.spans.len(){finish(s,cursor,grant,cancel)?;}Ok(())
 }

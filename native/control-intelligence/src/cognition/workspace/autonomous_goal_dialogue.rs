@@ -1,0 +1,143 @@
+//! Ordinary source-bound objective discovery and revision. The shared
+//! structural language path is authoritative; this module enters only when
+//! earlier meanings or more specific conversations did not resolve a
+//! source-backed goal. Current source values are always reloaded, never
+//! retained as defaults in a follow-up objective record.
+use super::*;
+use crate::cognition::{goal_workflow_adapter,hybrid_workflow,next_discovery_supervisor};
+type R<T>=Result<T,String>;
+const KEY:&str="pendingAutonomousSourceGoal";
+fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+fn cue(text:&str)->bool{matches!(text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase().as_str(),
+ "continue the objective"|"continue with the new sources"|"continue with the evidence"|"reassess the objective"|"complete the original objective"|"continue the project goal")}
+pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
+ s.discourse[KEY]["body"]["originalSource"].as_str().into_iter()
+  .chain(s.discourse[KEY]["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str))
+}
+pub(super) fn clear(s:&mut Interaction){if let Some(d)=s.discourse.as_object_mut(){d.remove(KEY);}}
+fn actual_original_observations(s:&Interaction)->R<(Value,Value)>{
+ let (mut original,mut scopes)=s.evidence.goal_workflow_sources()?;
+ // An earlier authorized connector read already admitted its exact payload
+ // and scoped native observed facts. Reuse that original, not a generated
+ // summary or a second external fetch.
+ let actual=observed_relational_dialogue::actual_inputs(s,false);
+ let mut seen=original.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ let mut candidates=Vec::new();let last=&s.discourse["lastIntegrationObservation"];
+ if last.is_object(){candidates.push(&last["receipt"]);}
+ for row in s.discourse["lastIntegrationSkillRun"]["run"]["observations"].as_array().into_iter().flatten(){candidates.push(&row["observation"]);}
+ for (source,_) in actual{
+  if !seen.insert(source.root.clone()){continue;}
+  let Some(receipt)=candidates.iter().find(|r|r["requestId"]==source.id&&r["payloadSha256"]==source.sha&&r["capability"]==source.capability)else{continue;};
+  let raw=receipt["payloadJson"].as_str().ok_or("E_EVIDENCE: exact current observed source payload")?;
+  if sha(raw)!=source.sha||serde_json::from_str::<Value>(raw).ok().is_none_or(|v|v!=source.payload){return Err("E_INTEGRITY: current observed source payload changed".into());}
+  let source_scope=sha(&json!([source.root,source.id,source.sha,receipt["revision"]]).to_string());
+  original.as_array_mut().unwrap().push(json!({"sourceId":source.root,"sourceKind":"reviewed-connector-observation","sourceSha256":source.sha,"sourceScopeDigest":source_scope,
+    "sourceJson":raw,"originalSourceSelected":true,"externalEffectsAuthorized":false,"actualAdmittedReadReceipt":true}));
+  scopes.as_array_mut().unwrap().push(json!({"sourceId":source.root,"sourceKind":"reviewed-connector-observation","scopeDigest":source_scope,
+    "name":source.capability,"description":"Exact current previously authorized original read observation.","ownerSelected":true,"externalEffectsAuthorized":false}));
+ }
+ Ok((original,scopes))
+}
+fn original_directive(analysis:&Value)->bool{
+ let b=&analysis["sourceObligationContract"];
+ b["candidateObligations"].as_array().into_iter().flatten().any(|r|r["directiveMorphology"]==true)||
+ analysis["structure"]["tokens"].as_array().into_iter().flatten().any(|t|t["head"]==0&&t["tag"].as_str().is_some_and(|x|x.contains("Mood=Imp")))
+}
+fn source_relevant(goal:&Value)->bool{
+ goal["body"]["selectedGoal"].is_object()&&goal["body"]["selectedGoal"]["selectionWitness"]["literalOutputRoleEstablished"]==true&&
+ goal["body"]["selectedGoal"]["selectionWitness"]["matchedOutputTerms"].as_array().is_some_and(|a|!a.is_empty())
+}
+fn original_permitted_pure_plan(goal:&Value)->bool{
+ let b=&goal["body"];
+ b["status"]=="review-source-derived-workflow"&&source_relevant(goal)&&b["sourceObligationContract"].is_object()&&
+ !b["independentOriginalObjectiveCoverageReview"]["candidateUnrepresentedModifierSignals"].as_array().into_iter().flatten()
+  .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true)&&
+ b["sharedObjectiveAnalysis"]["constraintClauses"].as_array().is_none_or(Vec::is_empty)
+}
+fn project_binding(s:&Interaction,goal:&Value)->Value{
+ let used=goal["body"]["nodes"].as_array().into_iter().flatten().filter_map(|n|n["capabilityDigest"].as_str()).collect::<BTreeSet<_>>();
+ let pins=s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten()
+    .filter(|p|p["artifactDigest"].as_str().is_some_and(|d|used.contains(d))).cloned().collect::<Vec<_>>();
+ let deps=pins.iter().flat_map(|p|p["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ json!({"selectedProjectCapsulePins":pins,"sourceDependencies":deps,"historicalValuesReused":false,"externalEffectsAuthorized":false})
+}
+fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,grant:&Value,c:&AtomicBool)->R<bool>{
+ let (observations,scopes)=actual_original_observations(s)?;let documents=s.evidence.explanatory_documents()?;
+ let skills=project_competence_dialogue::skills(s);
+ let has_sources=scopes.as_array().is_some_and(|a|!a.is_empty())||documents.as_array().is_some_and(|a|!a.is_empty());
+ let has_skills=skills.as_object().is_some_and(|m|!m.is_empty());
+ let has_methods=s.project_competence_catalog["methods"].as_object().is_some_and(|m|!m.is_empty());
+ if !has_sources&&!has_skills&&!has_methods{return Ok(false);}
+ let mut q=json!({"objective":objective,"skills":skills,"catalog":s.integration_catalog,"sourceObservations":observations,"sourceScopes":scopes,
+    "originalExplanatoryDocuments":documents,"grant":grant,"externalEffectsAuthorized":false});
+ let discovery=match analysis{
+  Some(a)=>goal_workflow_adapter::discover_from_understood_objective(&q,a,c)?,
+  None=>goal_workflow_adapter::discover(&q,c,false)?
+ };
+ let goal=&discovery["draft"];if !goal["body"].is_object(){return Ok(false);}
+ let strong=source_relevant(goal);
+ let directive=analysis.is_some_and(original_directive)||root!=s.source;
+ if !directive&&!strong{return Ok(false);}
+ // Existing original-source authority is sufficient for a completely bound
+ // local pure computation, not a signature, external read, mutation or new
+ // interpretation of an unresolved constraint.
+ if strong&&original_permitted_pure_plan(goal){
+  let compiled=goal_workflow_adapter::compile_reviewed_goal(&q,goal,c)?;
+  let def=&compiled["definition"];
+  if def["body"]["nodes"].as_array().is_some_and(|ns|!ns.is_empty()&&ns.iter().all(|n|n["kind"]=="native")){
+   let request=format!("source-goal-{}",&sha(&json!([root,s.source,def["digest"]]).to_string())[..32]);
+   let start=hybrid_workflow::start(&json!({"definition":def,"requestId":request,"grant":grant}),c)?;
+   let binding=project_binding(s,goal);let selected=&goal["body"]["selectedGoal"];
+   let mut operands=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+   operands.insert(root.to_owned());
+   s.meaning=json!({"act":"source-grounded-native-goal","composition":"ordinary-original-source-pure-goal/1","utteranceSource":s.source,"operandSources":operands});
+   s.answers=json!({"status":"source-grounded-native-goal-running","selectedGoal":selected,"projectCompetenceBinding":binding,"actualGoalDraftDigest":goal["digest"],
+     "actualOriginalObjective":objective,"externalEffectsAuthorized":false});
+   clear(s);s.pending=Some(start["checkpoint"].clone());s.phase="project-competence-workflow".into();s.blocker=Value::Null;return Ok(true);
+  }
+ }
+ q["goalDraft"]=goal.clone();
+ // The next-discovery engine analyzes actual selected source relations,
+ // missing competence, independently required outcomes and live available
+ // mechanisms using shared role contracts. Never execute these proposals.
+ let next=match next_discovery_supervisor::propose(&q,c){
+  Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)
+ };
+ let proposal=&next["body"]["recommendedNextDiscovery"];
+ if proposal.is_null(){return Ok(false);}
+ let mut roots=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ roots.extend(project_binding(s,goal)["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+ let source_pins=observations.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]}))
+  .chain(documents.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]}))).collect::<Vec<_>>();
+ let b=json!({"originalObjective":objective,"originalSource":root,"originalObjectiveSha256":sha(objective),"currentGoalDraftDigest":goal["digest"],
+  "originalObjectiveObligationDigest":sha(&goal["body"]["sourceObligationContract"].to_string()),"currentDiscoveryDigest":next["digest"],
+  "selectedOriginalSourcePins":source_pins,"sourceDependencies":roots,"priorActionProposalDigest":proposal["actionDigest"],
+  "historicalValuesRetained":false,"externalEffectsAuthorized":false});
+ let previous=&s.discourse[KEY]["body"];
+ let same=previous["originalObjective"]==objective&&previous["currentGoalDraftDigest"]==goal["digest"]&&previous["priorActionProposalDigest"]==proposal["actionDigest"]&&
+   previous["selectedOriginalSourcePins"]==source_pins;
+ if !s.discourse.is_object(){s.discourse=json!({});}
+ s.discourse[KEY]=json!({"body":b,"digest":sha(&b.to_string())});
+ let title=proposal["title"].as_str().unwrap_or("original source evidence review");
+ let text=if same{format!("The original goal still needs {title}. No newly selected source or capability changed the plan, so I have not repeated its execution.")}else{format!("For the original objective, the next useful step is: {title}. I derived this from the currently available source and capability requirements. If you add the missing original evidence, say “continue the objective”; I will replan without reusing old values or permissions.")};
+ s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
+ s.answers=json!({"status":"ordinary-original-source-goal-discovery","actualNativeGoalPlan":discovery,
+  "candidateNextDiscovery":next,"sameCurrentProposalIsNotOutcome":same,"projectCompetenceBinding":project_binding(s,goal),"externalEffectsAuthorized":false});
+ s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
+ Ok(true)
+}
+pub(super) fn consider(s:&mut Interaction,analysis:&Value,grant:&Value,c:&AtomicBool)->R<bool>{
+ let objective=s.text.trim().to_owned();let root=s.source.clone();
+ plan(s,&objective,&root,Some(analysis),grant,c)
+}
+pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
+ if !cue(&s.text)||!s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}
+ let prior=s.discourse[KEY].clone();let b=&prior["body"];if b.is_null(){return Ok(false);}
+ if prior["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["originalObjectiveSha256"].as_str()!=Some(sha(b["originalObjective"].as_str().unwrap_or("")).as_str())||
+   b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{return Err("E_INTEGRITY: retained original source objective changed".into());}
+ let objective=b["originalObjective"].as_str().ok_or("E_INTEGRITY: retained exact original objective")?.to_owned();
+ let root=b["originalSource"].as_str().ok_or("E_INTEGRITY: retained original objective source")?.to_owned();
+ // Previous goal source pins are context only. A changed or missing original
+ // evidence source cannot restore old input values; goal discovery recomputes.
+ plan(s,&objective,&root,None,grant,c)
+}

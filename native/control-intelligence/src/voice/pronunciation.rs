@@ -5,6 +5,10 @@
 use serde::{Deserialize, Serialize};
 mod multilingual;
 mod readings;
+#[cfg(feature="full-runtime")]
+mod dialogue_language_routing;
+#[cfg(feature="full-runtime")]
+pub(crate) use dialogue_language_routing::plan_dialogue_reply;
 pub(crate) use readings::ReadingModel;
 pub(crate) fn contains_kanji(value:&str)->bool{
     value.chars().any(|c|matches!(c,'々'|'\u{3400}'..='\u{4dbf}'|'\u{4e00}'..='\u{9fff}'|'\u{20000}'..='\u{2fa1f}'))
@@ -98,6 +102,8 @@ pub struct SourcePronunciationUse{
  pub source_start_byte:usize,pub source_end_byte:usize,pub surface:String,pub original_phones_with_stress:Vec<(String,u8)>,
  pub source_dictionary_sha256:String,pub pronunciation_selection:String,
 }
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct SourceSpeechLanguageRoute{pub source_start_byte:usize,pub source_end_byte:usize,pub selected_language:Language,pub route_basis:String,pub native_source_language_evidence:serde_json::Value}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PronunciationPlan {
     pub original_text: String,
@@ -110,6 +116,8 @@ pub struct PronunciationPlan {
     pub acquired_readings:Vec<ReadingUse>,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
     pub source_pronunciations:Vec<SourcePronunciationUse>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub source_language_routes:Vec<SourceSpeechLanguageRoute>,
 }
 
 /// Normalization preserves the original UTF-8 bytes and byte spans. Numeric
@@ -292,6 +300,32 @@ pub fn plan_with_reading_candidate(text:&str,language:Language,allow_approximate
     model.require_text(text)?;
     build_plan(text.to_owned(),normalize(text,language)?,true,"explicit-original-reading-candidate".into(),Some(&model))
 }
+/// Phrase timing acts on the exact pronunciation and lexical stress source.
+/// Short token delimiters are not silence at every written word. Longer
+/// punctuation still has an independent physical pause, and final syllables
+/// lengthen according to the actual phrase boundary. No phonetic identity or
+/// independently measured naturalness is inferred from this mechanism.
+fn connected_phrase_timing(units:&mut [SpeechUnit]){
+    for i in 1..units.len(){
+        if units[i].phone!=Phone::Pause||units[i].duration_ms!=35{continue;}
+        let previous=units[i-1].phone;
+        let following=units.get(i+1).map(|u|(u.phone,u.duration_ms,u.language));
+        if let Some((phone,pause,language))=following{
+            if phone==Phone::Pause&&pause>=70{units[i].duration_ms=1;continue;}
+            if phone!=Phone::Pause&&language==units[i-1].language{
+                units[i].duration_ms=if previous.voiced()&&phone.voiced(){4}else if previous.vowel()||phone.vowel(){8}else{12};
+            }else if phone!=Phone::Pause{units[i].duration_ms=20;}
+        }
+    }
+    for i in 0..units.len(){
+        if units[i].phone!=Phone::Pause||units[i].duration_ms<70{continue;}
+        let long=units[i].duration_ms>=200;
+        let Some(vowel)=(0..i).rev().take_while(|j|units[*j].phone!=Phone::Pause||units[*j].duration_ms<70).find(|j|units[*j].phone.vowel())else{continue;};
+        let duration=units[vowel].duration_ms;
+        units[vowel].duration_ms=(duration as f64*if long{1.22}else{1.12}).round().min(250.)as u32;
+        if long&&vowel+1<i&&units[vowel+1].phone!=Phone::Pause{let d=units[vowel+1].duration_ms;units[vowel+1].duration_ms=(d as f64*1.08).round().min(160.)as u32;}
+    }
+}
 fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate:bool,language_selection:String,reading_model:Option<&readings::ReadingModel>)->Result<PronunciationPlan,String>{
     let mut units:Vec<SpeechUnit>=Vec::new();let mut approximated_words=Vec::new();let mut acquired_readings=Vec::new();let mut source_pronunciations=Vec::new();
     for token in &tokens {
@@ -331,7 +365,8 @@ fn build_plan(original_text:String,tokens:Vec<NormalizedToken>,allow_approximate
         if units.len()>65_536{return Err("E_LIMIT: pronunciation unit budget".into());}
     }
     if !units.iter().any(|u|u.phone!=Phone::Pause){return Err("E_EMPTY: speech text contains no pronounceable content".into());}
-    Ok(PronunciationPlan{original_text,tokens,units,approximated_words,language_selection,intelligibility_verified:false,acquired_readings,source_pronunciations})
+    connected_phrase_timing(&mut units);
+    Ok(PronunciationPlan{original_text,tokens,units,approximated_words,language_selection,intelligibility_verified:false,acquired_readings,source_pronunciations,source_language_routes:vec![]})
 }
 fn unit(phone:Phone,duration_ms:u32,token:&NormalizedToken)->SpeechUnit{
     SpeechUnit{phone,duration_ms,pitch_scale:1.0,end_pitch_scale:1.0,source_start_byte:token.source_start_byte,source_end_byte:token.source_end_byte,language:token.language}

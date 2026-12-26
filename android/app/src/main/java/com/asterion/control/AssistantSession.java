@@ -406,7 +406,7 @@ final class AssistantSession {
         String draft=admitted.owner.draft();boolean consume=!draft.isBlank()&&draft.strip().equals(prompt)&&draft.trim().equals(prompt);
         return send(context,consume?draft:prompt,"",uri,consume,true);
     }
-    boolean sendMultipleImages(Context context,AssistantSourceIntake.Attempt admitted,String prompt,java.util.List<android.net.Uri> images){
+    boolean sendMultipleVisualSources(Context context,AssistantSourceIntake.Attempt admitted,String prompt,java.util.List<android.net.Uri> images){
         if(admitted==null||busy()||images==null||images.size()<2||images.size()>8||!admitted.takeAdmission(AssistantSourceIntake.Kind.IMAGE,conversation))return false;
         java.util.List<android.net.Uri> sources=java.util.List.copyOf(images);String draft=admitted.owner.draft();boolean consume=!draft.isBlank()&&draft.strip().equals(prompt)&&draft.trim().equals(prompt);
         return send(context,consume?draft:prompt,"",sources.get(0),consume,false,false,sources);
@@ -656,18 +656,21 @@ final class AssistantSession {
                     ControlImageMeasurements.Result measurement=null;
                     if(multipleImages!=null){
                         java.util.ArrayList<String> summaries=new java.util.ArrayList<>(),pins=new java.util.ArrayList<>(),unresolved=new java.util.ArrayList<>();java.util.ArrayList<JSONObject> inSessionVisualMemory=new java.util.ArrayList<>();java.util.ArrayList<android.net.Uri> admittedImageUris=new java.util.ArrayList<>();
-                        for(int i=0;i<multipleImages.size();i++){if(request.isCancelled())throw new InterruptedException("selected_image_comparison_cancelled");android.net.Uri uri=multipleImages.get(i);
-                            if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){unresolved.add("image "+(i+1)+": original read grant revoked");continue;}
+                        for(int i=0;i<multipleImages.size();i++){if(request.isCancelled())throw new InterruptedException("selected_visual_comparison_cancelled");android.net.Uri uri=multipleImages.get(i);String selectedName="source "+(i+1);
+                            if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){unresolved.add(selectedName+": original read grant revoked");continue;}
                             ControlReviewedEvidence attachment=new ControlReviewedEvidence(app);java.util.ArrayList<JSONObject> producedVisualMemory=new java.util.ArrayList<>();
                             for(android.net.Uri prior:admittedImageUris)if(app.checkUriPermission(prior,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)throw new SecurityException("selected_comparison_previous_source_grant_revoked");
-                            try{ControlImageMeasurements.Result observed=collectReviewedImage(app,uri,admittedPrompt,request,attachment,evidence,inSessionVisualMemory,producedVisualMemory);
-                                if(observed==null){unresolved.add("image "+(i+1)+": identical decoded source already present");continue;}
-                                if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){unresolved.add("image "+(i+1)+": original read grant changed before source admission");continue;}
-                                if(evidence.mergeIndependentVisualAttachment(attachment)){summaries.add("Original selected image "+(i+1)+": "+attachment.imageSummary());pins.add("Image "+(i+1)+": "+attachment.imageEvidence());admittedImageUris.add(uri);inSessionVisualMemory.addAll(producedVisualMemory);}
-                                else unresolved.add("image "+(i+1)+": duplicate or unresolved source");
-                            }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){unresolved.add("image "+(i+1)+": actual source inspection unavailable");}
+                            try{String mime=app.getContentResolver().getType(uri),kind,identity;
+                                if(mime!=null&&mime.startsWith("image/")){kind="image";ControlImageMeasurements.Result observed=collectReviewedImage(app,uri,admittedPrompt,request,attachment,evidence,inSessionVisualMemory,producedVisualMemory);if(observed==null){unresolved.add(selectedName+": identical decoded source already present");continue;}identity=attachment.sources().getJSONObject(0).getString("sourceRoot");}
+                                else if(mime!=null&&mime.startsWith("video/")){kind="recording";JSONObject result=ControlVideoRecordingEvidence.analyze(app,uri,admittedPrompt,request::isCancelled);identity=result.getString("originalEncodedFileSha256");attachment.recording(result);}
+                                else if("application/pdf".equals(mime)){kind="pdf";var result=ControlPdfVisualSourceEvidence.inspect(app,uri,admittedPrompt,request::isCancelled);identity=result.originalDocumentSha256();attachment.visualDocument(result);}
+                                else{unresolved.add(selectedName+": unsupported original source type");continue;}
+                                if(app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){unresolved.add(selectedName+": original read grant changed before source admission");continue;}
+                                if(evidence.mergeIndependentVisualAttachment(attachment,kind,identity,uri)){summaries.add("Original selected "+kind+" source "+(i+1)+": "+attachment.imageSummary());pins.add("Source "+(i+1)+" ("+kind+"): "+attachment.imageEvidence());admittedImageUris.add(uri);inSessionVisualMemory.addAll(producedVisualMemory);}
+                                else unresolved.add(selectedName+": duplicate, unresolved or aggregate evidence resource limit");
+                            }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){unresolved.add(selectedName+": actual source inspection unavailable");}
                         }
-                        if(summaries.isEmpty())throw new IllegalStateException("selected_image_comparison_no_original_sources");
+                        if(summaries.isEmpty())throw new IllegalStateException("selected_visual_comparison_no_original_sources");
                         for(android.net.Uri prior:admittedImageUris)if(app.checkUriPermission(prior,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED)throw new SecurityException("selected_comparison_source_grant_revoked");
                         inSessionVisualMemory.clear();
                         evidence.selectedImageComparisonSummary(multipleImages.size(),summaries,pins,unresolved);

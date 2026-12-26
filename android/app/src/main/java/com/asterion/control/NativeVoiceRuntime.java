@@ -37,6 +37,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         default void validatePlayback(NativeId id) throws Exception {}
         Format beginSpeech(NativeId id, String text, String language, String voiceId,
                            boolean experimentalAuthorized) throws Exception;
+        default Format beginDialogueSpeech(NativeId id,String text,String language,String voiceId,boolean experimentalAuthorized)throws Exception{return beginSpeech(id,text,language,voiceId,experimentalAuthorized);}
         Chunk readSpeech(NativeId id, int maximumSamples) throws Exception;
         void stop(NativeId id, String reason) throws Exception;
         void close(NativeId id) throws Exception;
@@ -315,9 +316,9 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     private void synthesize(long turn, String text, String selectedLanguage) {
         NativeId id = currentId(turn); if (id == null) return;
         try {
-            final String selected; final boolean experimental;
-            synchronized (gate) { selected = voiceId; experimental = experimentalAuthorized; }
-            Format format = engine.beginSpeech(id, text, selectedLanguage, selected, experimental);
+            final String selected; final boolean experimental,dialogue;
+            synchronized (gate) { selected = voiceId; experimental = experimentalAuthorized;dialogue="canonical_control_dialogue".equals(replyOrigin); }
+            Format format = dialogue?engine.beginDialogueSpeech(id,text,selectedLanguage,selected,experimental):engine.beginSpeech(id,text,selectedLanguage,selected,experimental);
             long output;
             synchronized (gate) {
                 if (!live(turn)) return;
