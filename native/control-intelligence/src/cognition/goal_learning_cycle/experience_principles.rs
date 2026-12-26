@@ -192,7 +192,7 @@ fn graph_reports(fit:&[Table],fresh:&[Table],c:&AtomicBool)->R<Vec<Value>>{
 }
 /// Retain only abstract descriptors from observed study results. Cases,
 /// historical field names and values are not copied into portable principles.
-fn capsule(report:&Value)->Value{
+fn uncompressed_capsule(report:&Value)->Value{
  let mut rules=Vec::new();let mut dependencies=BTreeMap::<String,Value>::new();
  for (family,key,fields) in [("binary","principles",vec!["firstStructuralRole","secondStructuralRole"]),("conditional","conditionedPrinciples",vec!["contextStructuralRole","contrastStructuralRole","outcomeStructuralRole"]),("graph","graphCorrespondencePrinciples",vec!["referenceStructuralRole","referentStructuralRole"]),("projected-graph","crossDomainProjectedRelationPrinciples",vec!["firstStructuralRole","secondStructuralRole"]) ]{
   for p in report[key].as_array().into_iter().flatten().filter(|p|p["freshActualEvaluationPassed"]==true).take(64){
@@ -205,6 +205,38 @@ fn capsule(report:&Value)->Value{
   }if rules.len()>=256{break;}
  }
  let body=json!({"schema":"asterion.control.portable-observed-principle-capsule/1","rules":rules,"sourceDependencies":dependencies.into_values().collect::<Vec<_>>(),"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false});json!({"body":body,"digest":sha(&body.to_string())})
+}
+/// Collapse logically redundant finite relation descriptions only when all
+/// actual fit and independent evaluation witnesses describe the same pairs.
+/// A broader rule is not discarded merely because another rule shares a name.
+fn consolidates(strong:&str,weak:&str)->bool{matches!((strong,weak),
+ ("paired-value-identity","forward-functional"|"inverse-functional"|"reversible-functional")|
+ ("reversible-functional","forward-functional"|"inverse-functional")|
+ ("reversible-correspondence","reference-resolution"))}
+fn observed_mapping_signature(p:&Value)->Value{
+ let rows=|key:&str|{let mut evidence=p[key].as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"],"originalObservationCollection":r["originalObservationCollection"],"originalFirstRolePointer":r["originalFirstRolePointer"],"originalSecondRolePointer":r["originalSecondRolePointer"],"recordCollection":r["recordCollection"],"fromCollectionPointer":r["fromCollectionPointer"],"fromRolePointer":r["fromRolePointer"],"toCollectionPointer":r["toCollectionPointer"],"toRolePointer":r["toRolePointer"],"firstRolePath":r["firstRolePath"],"secondRolePath":r["secondRolePath"],"pairCount":r["pairCount"],"referenceCount":r["referenceCount"],"cases":r["cases"]})).collect::<Vec<_>>();evidence.sort_by_key(Value::to_string);evidence};
+ json!({"fitMappings":rows("fitEvidence"),"independentEvaluationMappings":rows("freshActualEvidence")})
+}
+fn rule_report<'a>(report:&'a Value,rule:&Value)->Option<&'a Value>{let b=&rule["body"];let (key,names)=match b["family"].as_str()?{
+ "binary"=>("principles",vec!["firstStructuralRole","secondStructuralRole"]),"conditional"=>("conditionedPrinciples",vec!["contextStructuralRole","contrastStructuralRole","outcomeStructuralRole"]),"graph"=>("graphCorrespondencePrinciples",vec!["referenceStructuralRole","referentStructuralRole"]),"projected-graph"=>("crossDomainProjectedRelationPrinciples",vec!["firstStructuralRole","secondStructuralRole"]),_=>return None};
+ report[key].as_array()?.iter().find(|p|p["relation"]==b["relation"]&&json!(names.iter().map(|n|p[*n].clone()).collect::<Vec<_>>())==b["roles"]&&p["freshActualEvaluationPassed"]==true)
+}
+fn capsule(report:&Value)->Value{
+ let original=uncompressed_capsule(report);let mut b=original["body"].clone();let candidates=b["rules"].as_array().cloned().unwrap_or_default();let mut retained=Vec::new();let mut suppressed=Vec::new();
+ for weak in &candidates{let w=&weak["body"];let matching=candidates.iter().filter(|strong|{let s=&strong["body"];s["family"]==w["family"]&&s["roles"]==w["roles"]&&s["sourcePins"]==w["sourcePins"]&&consolidates(s["relation"].as_str().unwrap_or(""),w["relation"].as_str().unwrap_or(""))&&rule_report(report,strong).zip(rule_report(report,weak)).is_some_and(|(a,b)|observed_mapping_signature(a)==observed_mapping_signature(b))}).collect::<Vec<_>>();
+  if matching.is_empty(){retained.push(weak.clone());}else{let strong=matching.iter().find(|r|r["body"]["relation"]=="paired-value-identity").copied().unwrap_or(matching[0]);suppressed.push(json!({"redundantRuleDigest":weak["digest"],"retainedStrongerRuleDigest":strong["digest"],"relation":w["relation"],"reason":"same actual source-disjoint pair evidence and stronger finite relation logically subsumes weaker correspondence","distinctCompetenceCountIncreased":false}));}
+ }
+ // Materially distinct rivals are compared only on identical original role
+ // mappings and frozen independent assessment extents. Retain one losing
+ // predecessor descriptor (not its output values) if the actual evaluation
+ // distinguished the winner; an unresolved rival cannot authorize execution.
+ let mut competitions=Vec::new();for winner in &retained{let w=&winner["body"];let Some(report_w)=rule_report(report,winner)else{continue;};let (key,names)=match w["family"].as_str().unwrap_or(""){
+  "binary"=>("principles",vec!["firstStructuralRole","secondStructuralRole"]),"conditional"=>("conditionedPrinciples",vec!["contextStructuralRole","contrastStructuralRole","outcomeStructuralRole"]),"graph"=>("graphCorrespondencePrinciples",vec!["referenceStructuralRole","referentStructuralRole"]),"projected-graph"=>("crossDomainProjectedRelationPrinciples",vec!["firstStructuralRole","secondStructuralRole"]),_=>continue};
+  let mapping=observed_mapping_signature(report_w);let mut rivals=report[key].as_array().into_iter().flatten().filter(|p|p["relation"]!=w["relation"]&&p["freshActualEvaluationPassed"]==false&&json!(names.iter().map(|n|p[*n].clone()).collect::<Vec<_>>())==w["roles"]&&observed_mapping_signature(p)==mapping&&p["freshActualEvidence"].as_array().is_some_and(|v|!v.is_empty())).collect::<Vec<_>>();
+  rivals.sort_by_key(|r|r["freshActualEvidence"].as_array().map_or(usize::MAX,|a|a.iter().filter(|e|e["state"]=="contradicted-on-observed-pairs"||e["relationObserved"]==false||e["contradicted"].as_u64().unwrap_or(0)>0||e["contradictedContextGroups"].as_u64().unwrap_or(0)>0).count()));
+  if let Some(rival)=rivals.first().filter(|r|r["freshActualEvidence"].as_array().is_some_and(|a|a.iter().any(|e|e["state"]=="contradicted-on-observed-pairs"||e["relationObserved"]==false||e["contradicted"].as_u64().unwrap_or(0)>0||e["contradictedContextGroups"].as_u64().unwrap_or(0)>0))){competitions.push(json!({"retainedQualifiedRuleDigest":winner["digest"],"predecessorCandidateRelation":rival["relation"],"predecessorCandidateEvidenceDigest":sha(&rival.to_string()),"sameIndependentAssessmentRoleWitnesses":true,"actualFrozenIndependentOutcomeDifferentiatedCandidates":true,"predecessorActivated":false}));}
+ }
+ b["rules"]=json!(retained);b["actualEvidenceRuleConsolidation"]=json!({"originalCandidateRuleCount":candidates.len(),"retainedQualifiedRuleCount":retained.len(),"subsumedRuleCount":suppressed.len(),"subsumedRuleProvenance":suppressed,"materiallyDistinctCandidateCompetitions":competitions,"sameObservedSourcePairsRequired":true,"newExecutableCompetenceEstablished":false,"historicalValuesRetained":false});json!({"body":b,"digest":sha(&b.to_string())})
 }
 fn table_for(tables:&[Table],role:&Value)->Option<usize>{tables.iter().position(|t|role["sourceId"]==t.source&&role["sourceSha256"]==t.pin&&role["sourceScopeDigest"]==t.scope&&role["collectionPointer"]==t.path)}
 fn fresh_assessment(tables:&[Table],family:&str,relation:&str,m:&[Value])->Option<Value>{
@@ -286,8 +318,8 @@ pub(in crate::cognition) fn study(q:&Value,fit:&BTreeSet<String>,heldout:&BTreeS
  let graph=graph_reports(&fit_tables,&evaluation,c)?;
  let projected=source_relations::study(&source_relations::project(q,fit,c)?,&source_relations::project(q,heldout,c)?);
  let body=json!({"schema":"asterion.control.source-relational-principle-evidence/1","principles":reports,"conditionedPrinciples":conditioned,"graphCorrespondencePrinciples":graph,"crossDomainProjectedRelationPrinciples":projected,"rawRelationalCandidateExtentTruncated":raw_candidate_extent_truncated,"fitSourceIds":fit,"independentEvaluationSourceIds":heldout,"externalEffectsAuthorized":false,"activationAuthorized":false,"generalizationBeyondObservedCasesEstablished":false});
- let portable=capsule(&body);
- Ok(json!({"body":body,"digest":sha(&body.to_string()),"portablePrincipleCapsule":portable}))
+ let portable=capsule(&body);let predecessor=uncompressed_capsule(&body);
+ Ok(json!({"body":body,"digest":sha(&body.to_string()),"portablePrincipleCapsule":portable,"preConsolidationCapsuleDigest":predecessor["digest"]}))
 }
 
 #[cfg(test)]

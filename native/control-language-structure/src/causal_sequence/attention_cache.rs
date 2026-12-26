@@ -1,5 +1,5 @@
 //! Exact rolling projected key/value cache for frozen causal inference.
-//! Training still uses the original differentiable full-prefix routine. A
+//! Training has its own differentiable projected-cache routine. A
 //! continuation stores projected vectors once, packed as f32 bytes; raw top
 //! histories and a second JSON numeric array are not persisted alongside them.
 use super::*;

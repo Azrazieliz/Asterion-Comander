@@ -31,7 +31,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let mut child=grant.clone();child["memoryBytes"]=json!(available);
  let author=if matches!(source["kind"].as_str(),Some("editorial-publication"|"editorial-design"|"interaction-design"|"reviewed-interaction-design"|"reviewed-visual-design"|"storyboard"|"reviewed-storyboard"|"conceptual-illustration"|"reviewed-conceptual-illustration"|"learned-conceptual-illustration"|"reviewed-learned-conceptual-illustration"|"visual-artifact"|"reviewed-visual-artifact"|"learned-visual-artifact"|"reviewed-learned-visual-artifact")){
   let features=["warm palette","cool palette","angular forms","smooth forms","layered forms","restrained forms","dark background","light background","field union","field intersection","signed distance morph","compact design","spacious design","serif typography","sans-serif typography","expressive forms"].iter().map(|v|v.to_string()).collect::<Vec<_>>();
-  {let mut evidence=super::dialogue::author_visual_nominal_orders(s,&features);evidence["actualSourceAppearanceBasis"]=super::semantic_scene_creation::appearance_basis(s);Some(evidence)}
+  {let mut evidence=super::dialogue::author_visual_nominal_orders(s,&features);evidence["actualSourceAppearanceBasis"]=super::semantic_scene_creation::appearance_basis(s);if source["kind"]=="editorial-publication"{evidence["visualMechanismCompetence"]=super::visual_render_review::competence_hint(s,source["prose"].as_str().unwrap_or(""),&brief);}Some(evidence)}
  }else{None};
  let pixel_edit=matches!(source["kind"].as_str(),Some("local-image-edit"|"reviewed-image-edit"));
  let state_interface=matches!(source["kind"].as_str(),Some("interaction-design"|"reviewed-interaction-design"));

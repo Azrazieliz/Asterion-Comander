@@ -1,6 +1,6 @@
 {
   "schema": "asterion.control.actual-acquired-intelligence-evidence/1",
-  "asOf": "2026-12-26 20:05 CET",
+  "asOf": "2026-12-26 20:19 CET",
   "actualAcquiredOrExecutedCapabilities": [
     {
       "capability": "Whole persistent library CLI within native relational lifecycle family",
@@ -49,6 +49,22 @@
       "actualStandaloneHtmlSha256": "3e0fcb23dbe232d6f40383879686b7d6d8acc54847b4db86399f4b0aa39f3288",
       "actualBrowserRenderingEstablished": false,
       "actualAndroidDeviceExecutionEstablished": false
+    },
+    {
+      "capability": "Source-derived assignment optimizer and command-line execution",
+      "actualEvidence": "Original previously zero-route field-service objective generated three hash-pinned files, passed four independent exhaustive comparisons and constraint witnesses on actual unchanged emitted code",
+      "fullApplicationEstablished": false
+    },
+    {
+      "capability": "Normative original document comprehension by source grounding",
+      "actualEvidence": "Two previous owner document failures returned relevant exact source passages from CI-020–026, including anti-regression requirement",
+      "generalNormativeReasoningEstablished": false
+    },
+    {
+      "capability": "Native training projection-gradient optimization",
+      "actualEvidence": "Isolated Rust differential gradient check passed for three head settings including prefix-only gradients",
+      "actualLearnedLanguageParametersActivated": 0,
+      "devicePerformanceMeasured": false
     }
   ],
   "actualUnqualifiedCapabilities": [
@@ -80,7 +96,12 @@
       "capability": "Unfamiliar complex video meaning",
       "actualEvidence": "Actual original unlabeled video understanding ran but selected incorrect object labels and omitted foreground event.",
       "evidence": "20261226-5e0d-actual-complex-visual-meaning-limit.json"
+    },
+    {
+      "capability": "Independent real voice recognition",
+      "actualEvidence": "40 unseen calibration recordings: 97.31% word error, 61.90% character error; model inactive, heldout evaluation not opened"
     }
   ],
-  "qualificationRule": "Actual independently generated and executed work and source-grounded real use are separate from implementation, parameter capacity, test number, and source-only architecture proposals. No general intelligence or phone-release acceptance claimed."
+  "qualificationRule": "Actual independently generated and executed work and source-grounded real use are separate from implementation, parameter capacity, test number, and source-only architecture proposals. No general intelligence or phone-release acceptance claimed.",
+  "latestNativeActualReplays": "20261226-02e0-actual-practical-replays.json"
 }

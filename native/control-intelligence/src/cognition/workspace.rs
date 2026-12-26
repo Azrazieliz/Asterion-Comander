@@ -246,6 +246,7 @@ fn dependencies(s:&Interaction)->BTreeSet<String>{
     sources.extend(project_source_method_dialogue::roots(s).map(str::to_owned));
     sources.extend(autonomous_goal_dialogue::roots(s).map(str::to_owned));
     sources.extend(goal_learning_profile::roots(s).map(str::to_owned));
+    sources.extend(visual_render_review::competence_roots(s).map(str::to_owned));
 
     for roots in [&s.meaning["operandSources"],&s.discourse["lastValueSources"],&s.discourse["lastGroundedValue"]["body"]["sourceDependencies"]]{
         sources.extend(roots.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
@@ -308,7 +309,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     let source_purposes=dialogue::surviving_conversation_purposes(s,&removed,!rules.is_empty());
     let pragmatic=dialogue::pragmatic_retained(s,&removed);
     let learned_reasoning=dialogue::learned_reasoning_retained(s,&removed);
-    let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition","sourceGoalExecutionProfiles","sourceRelationalPrincipleProfiles","sourceRelationalPrincipleCredibility","sourceNativeGoalStrategyExperience"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
+    let retained_project_records=["hybridWorkflowCatalog","hybridWorkflowContinuations","hybridWorkflowPendingObjective","hybridReviewedDrafts","registeredNativeSkillContinuations","nativeComputationSkillCatalog","originalConstructionProjectCatalog","lastOriginalSourceProgram","originalConstructionAcquisition","sourceGoalExecutionProfiles","sourceRelationalPrincipleProfiles","sourceRelationalPrincipleCredibility","sourceNativeGoalStrategyExperience","sourceVisualMechanismCompetence"].iter().filter_map(|&key|s.discourse.get(key).cloned().map(|value|(key,value))).collect::<Vec<_>>();
     s.discourse=lexical_context::retained_confirmed_after_retraction(s,&removed)?;if !s.discourse.is_object(){s.discourse=json!({});}for(key,value)in retained_project_records{s.discourse[key]=value;}if history.as_array().is_some_and(|v|!v.is_empty()){s.discourse["groundedDiscourseHistory"]=history;}semantic_choice::clear(s);joint_meaning::clear(s);open_dialogue::clear(s);product_dialogue::clear(s);objective_understanding::clear(s);integration_dialogue::clear(s);autonomous_goal_dialogue::clear(s);s.integration_catalog=Value::Null;s.objective_parent=None;
     if source_purposes.as_array().is_some_and(|v|!v.is_empty()){s.discourse["sourceDialoguePurposes"]=source_purposes;}
     if let Some(fields)=pragmatic.as_object(){for(key,value)in fields{s.discourse[key]=value.clone();}}
@@ -318,6 +319,7 @@ fn retract(s:&mut Interaction,q:&Value)->Result<(),String>{
     native_skill_dialogue::retract(s,&removed);
     hybrid_workflow_dialogue::retract(s,&removed);
     goal_learning_profile::retract(s,&removed);
+    visual_render_review::competence_retract(s,&removed);
     if s.discourse["lastOriginalConstruction"]["sourceRoot"].as_str().is_some_and(|root|removed.contains(root)){
         if let Some(body)=s.discourse.as_object_mut(){body.remove("lastOriginalConstruction");}
     }

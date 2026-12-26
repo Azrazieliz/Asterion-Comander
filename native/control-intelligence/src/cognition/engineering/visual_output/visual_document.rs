@@ -19,7 +19,7 @@ const INTERFACE_HASH:&str="X6ShGiqt4J6cDjJ4ve3pvSARtD0BgzXQJ4iU2UsaN5c=";
 const REVIEWED_DESIGN:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_reviewed_design.js"),"\n",include_str!("visual_reviewed_design_page.js"));
 const REVIEWED_DESIGN_HASH:&str="NBO2l/+JzaNYV/w8bQDamjP//8Koa7GBWOJ1mqd9VMY=";
 const PUBLICATION:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_representation.js"),"\n",include_str!("visual_design_identity.js"),"\n",include_str!("visual_semantic_presentation.js"),"\n",include_str!("visual_layout_evidence.js"),"\n",include_str!("visual_dense_graph.js"),"\n",include_str!("visual_publication_relational_atlas.js"),"\n",include_str!("visual_argument_atlas.js"),"\n",include_str!("visual_publication_paint.js"),"\n",include_str!("visual_publication.js"),"\n",include_str!("visual_render_review_package.js"),"\n",include_str!("visual_publication_page.js"));
-const PUBLICATION_HASH:&str="SSlvypOjcudmj7oRqkeLlBNlBUdZ+H/kBtkwwunl5W8=";
+const PUBLICATION_HASH:&str="79Qbd/phKeoRl0ewgBXlV/iPralO71JYlY8bEndVWSY=";
 const EDITORIAL:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_editorial.js"),"\n",include_str!("visual_editorial_page.js"));
 const EDITORIAL_HASH:&str="/1oJ7KERRBHQWAkOk4w2cqZDWa2Zz6H5HvY8+UIkXsY=";
 const CONSTRUCT:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_constraint_graph.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_constructive.js"),"\n",include_str!("visual_edit.js"),"\n",include_str!("visual_page.js"));
@@ -208,6 +208,7 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>,contr
   if resident_bytes(author)?>128<<10{return Err("E_RESOURCE: owner visual decision projection exceeds admitted bounds".into());}
   projected_source["authorVisualPreferenceEvidence"]=author.clone();
   if !author["actualSourceAppearanceBasis"].is_null(){projected_source["sourceActualAppearanceBasis"]=author["actualSourceAppearanceBasis"].clone();}
+  if kind=="editorial-publication"&&author["visualMechanismCompetence"]["schema"]=="asterion.control.qualified-visual-search-priority/1"&&author["visualMechanismCompetence"]["historicalContentReused"]==false&&author["visualMechanismCompetence"]["newSourceMustBeIndependentlyMeasured"]==true{projected_source["visualMechanismCompetence"]=author["visualMechanismCompetence"].clone();}
  }
  if let Some(contract)=contract.filter(|_|matches!(kind,"local-image-edit"|"reviewed-image-edit")){
   if contract["schema"]!="asterion.control.original-objective-obligation-graph/1"||contract["originalObjective"]!=source["prose"]||

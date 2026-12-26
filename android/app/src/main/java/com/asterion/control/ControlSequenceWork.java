@@ -28,12 +28,31 @@ final class ControlSequenceWork {
         if(d<8||d>2048||depth<1||depth>24||vocab<258||vocab>65536||heads<0||heads>64||heads>0&&d%heads!=0||ctx<2||ctx>4096)throw new IllegalArgumentException("Invalid native sequence dimensions.");
         return vocab*d+depth*(2*d*d+d)+vocab+(heads>0?4*d*d:0);
     }
+    // Current native engine trains with f32 weights and gradients, a bounded
+    // linear projection/gradient cache and one packed f32 checkpoint. Account
+    // for the peak resume phase explicitly instead of multiplying the whole
+    // resident training estimate by four.
+    static long nativeReservation(JSONObject cfg,long sourceBytes)throws Exception{
+        if(sourceBytes<0)throw new IllegalArgumentException("Invalid source extent.");
+        long d=cfg.getLong("width"),ctx=cfg.getLong("context"),depth=cfg.getLong("depth"),heads=cfg.getLong("attention_heads"),vocab=cfg.getLong("vocabulary");
+        long params=parameterCount(cfg);
+        long cache=(ctx+1)*depth*(d*8+48)+ctx*(d*16+96)+(heads>0?ctx*(d*24+heads*8+192)+d*64:0);
+        // Include source/metadata copies plus base64 transport during both
+        // resume and serialization; a native call may still reject a larger
+        // actual payload rather than silently overrun its grant.
+        long metadata=Math.addExact(vocab*160L,Math.multiplyExact(sourceBytes,16L));
+        long transport=Math.addExact((params*16L+2)/3,Math.addExact(metadata*2L,2*MIB));
+        long resume=Math.addExact(params*12L,Math.addExact(cache+vocab*24L,transport));
+        long output=Math.addExact(params*4L,Math.multiplyExact(transport,2));
+        return Math.max(32*MIB,Math.addExact(Math.max(resume,output),Math.addExact(metadata,8*MIB)));
+    }
     static long reservation(JSONObject cfg,long sourceBytes)throws Exception{
-        long d=cfg.getLong("width"),ctx=cfg.getLong("context"),depth=cfg.getLong("depth"),heads=cfg.getLong("attention_heads");
-        long params=parameterCount(cfg);long contextual=ctx*depth*d*32L+ctx*d*128L+ctx*ctx*heads*16L;
-        // Four native memory shares include training state, private checkpoint
-        // transport and temporary host JSON, rather than counting weights only.
-        return Math.max(128*MIB,Math.addExact(Math.addExact(params*64L,sourceBytes*64L),contextual));
+        long params=parameterCount(cfg);
+        // JNI strings, JSON serialization, encrypted checkpoint buffers and
+        // the rehydrated corpus coexist outside native memory. Reserve these
+        // independently. The native grant is no longer one quarter of this.
+        long hostTransport=Math.addExact(params*24L,Math.addExact(Math.multiplyExact(sourceBytes,24L),32*MIB));
+        return Math.max(96*MIB,Math.addExact(nativeReservation(cfg,sourceBytes),hostTransport));
     }
     static JSONObject recommendedConfiguration(Context app)throws Exception{
         long available=physicalModelBudget(app,true);JSONObject best=null;double score=-1;
@@ -80,7 +99,9 @@ final class ControlSequenceWork {
     static JSONObject request(Context app,ControlCognitiveStore store,String project,String language,List<String> fit,List<String> selection,List<String> heldout,JSONObject configuration)throws Exception{
         if(project.isBlank()||language.isBlank()||fit.isEmpty()||selection.isEmpty()||heldout.isEmpty())throw new IllegalArgumentException("Select separate fitting, selection and held-out sources.");
         int width=configuration.getInt("width"),depth=configuration.getInt("depth"),heads=configuration.getInt("attention_heads"),context=configuration.getInt("context"),vocabulary=configuration.getInt("vocabulary");if(width<8||width>2048||depth<1||depth>24||heads<0||heads>64||(heads>0&&width%heads!=0)||context<2||context>4096||vocabulary<258||vocabulary>65536)throw new IllegalArgumentException("Sequence dimensions or attention-head division are outside the supported native range.");
-        long sourceLimit=Math.max(0,(physicalModelBudget(app,false)-reservation(configuration,0))/64L);
+        long budget=physicalModelBudget(app,false);
+        long sourceLimit=0,upper=Math.max(0,(budget-reservation(configuration,0))/16L);
+        while(sourceLimit<upper){long mid=sourceLimit+(upper-sourceLimit+1)/2;if(reservation(configuration,mid)<=budget)sourceLimit=mid;else upper=mid-1;}
         if(sourceLimit<4096)throw new IllegalArgumentException("This configuration does not leave enough physical local memory for original sources. Reduce dimensions or use a larger authorized worker.");
         JSONArray refs=new JSONArray(),dependencies=new JSONArray();Set<String> groups=new HashSet<>(),ids=new HashSet<>();long bytes=0,eval=0;
         List<List<String>> partitions=List.of(fit,selection,heldout);String[] names={"train","selection","heldout"};
@@ -100,8 +121,84 @@ final class ControlSequenceWork {
     private static JSONObject call(ControlNativeCognition.Kernel kernel,JSONObject request,JSONObject body,String operation,long memory,long work)throws Exception{
         body.put("operation",PREFIX+operation).put("requestId",request.getString("requestId")).put("grant",new JSONObject().put("memoryBytes",memory).put("work",work));JSONObject result=kernel.call(body);if(Boolean.FALSE.equals(result.opt("ok"))||result.has("error"))throw new IllegalStateException("Native sequence "+operation+" did not complete: "+result.optString("error",result.optString("message","resource or source issue")));return result;
     }
+    private static boolean numericalEvidence(JSONObject row){
+        return row!=null&&row.optBoolean("assessmentComplete")&&row.optBoolean("exactSourceAndTextDisjoint")&&
+            row.optBoolean("contextualCandidateEvidenceQualified")&&!row.optBoolean("weightsUpdated",true)&&
+            !row.optBoolean("candidateActivated",true)&&row.optLong("tokens")>0;
+    }
+    private static boolean noPrecisionRegression(JSONObject baseline,JSONObject challenger)throws Exception{
+        if(!numericalEvidence(baseline)||!numericalEvidence(challenger)||
+            !baseline.getString("evaluationSourceDigest").equals(challenger.getString("evaluationSourceDigest"))||
+            baseline.getLong("tokens")!=challenger.getLong("tokens")||
+            baseline.getLong("contextualTargetTokens")!=challenger.getLong("contextualTargetTokens"))return false;
+        // Exact token accuracy may not regress. Permit only a small numerical
+        // cross-entropy drift, not a new competence or a communication verdict.
+        if(challenger.getDouble("nextTokenAccuracy")<baseline.getDouble("nextTokenAccuracy")||
+           challenger.getDouble("meanCrossEntropy")>baseline.getDouble("meanCrossEntropy")+0.005||
+           challenger.getDouble("contextualCrossEntropyGain")+0.005<baseline.getDouble("contextualCrossEntropyGain"))return false;
+        JSONArray original=baseline.getJSONArray("perLanguage"),candidate=challenger.getJSONArray("perLanguage");
+        if(original.length()!=candidate.length())return false;
+        for(int i=0;i<original.length();i++){
+            JSONObject row=original.getJSONObject(i),match=null;
+            for(int j=0;j<candidate.length();j++)if(row.getString("language").equals(candidate.getJSONObject(j).getString("language")))match=candidate.getJSONObject(j);
+            if(match==null||row.getLong("tokens")!=match.getLong("tokens")||
+                match.getDouble("nextTokenAccuracy")<row.getDouble("nextTokenAccuracy")||
+                match.getDouble("meanCrossEntropy")>row.getDouble("meanCrossEntropy")+0.005)return false;
+        }
+        return true;
+    }
+    private static JSONObject precisionYield(ControlCognitiveTasks.Execution execution,JSONObject envelope,JSONObject checkpoint,String state)throws Exception{
+        envelope.put("nativeComputation",new JSONObject().put("checkpoint",checkpoint));execution.checkpointCompletedQuantum(envelope);execution.yieldNativeQuantum();
+        return new JSONObject().put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("state",state).put("candidateActivated",false);
+    }
+    private static JSONObject precisionTrial(Context app,ControlCognitiveStore store,JSONObject request,ControlCognitiveTasks.Execution execution,ControlNativeCognition.Kernel kernel,JSONObject scope,JSONObject corpus,JSONObject envelope,JSONObject checkpoint,long memory)throws Exception{
+        if(checkpoint.has("precisionDecision"))return null;
+        if(!numericalEvidence(checkpoint.optJSONObject("selectionAssessment"))||!numericalEvidence(checkpoint.optJSONObject("heldoutAssessment"))){
+            checkpoint.put("precisionDecision",new JSONObject().put("state","skipped-unqualified-dense-baseline").put("selectedFormat","ASTSEQ01-f32").put("selectedCheckpointSha256",checkpoint.getString("checkpointSha256")));
+            return precisionYield(execution,envelope,checkpoint,"precision-not-warranted");
+        }
+        if(!checkpoint.has("precisionPacked")){
+            JSONObject packed=call(kernel,request,new JSONObject().put("checkpointPacked",checkpoint.getString("checkpointPacked")).put("checkpointSha256",checkpoint.getString("checkpointSha256")).put("quantizeInt8",true),"pack",memory,adaptiveQuantum(scope.getJSONObject("configuration"),false));
+            if(!"ASTSEQ01-int8-block64".equals(packed.optString("checkpointFormat"))||!packed.optBoolean("inferenceOnly")||packed.optBoolean("candidateActivated",true)||
+                packed.getLong("parameterCount")!=checkpoint.getLong("parameterCount"))throw new SecurityException("Precision trial did not produce the same frozen candidate.");
+            if(packed.getString("checkpointPacked").length()>=checkpoint.getString("checkpointPacked").length()){
+                checkpoint.put("precisionDecision",new JSONObject().put("state","skipped-no-storage-benefit").put("selectedFormat","ASTSEQ01-f32").put("selectedCheckpointSha256",checkpoint.getString("checkpointSha256")));
+                return precisionYield(execution,envelope,checkpoint,"precision-no-benefit");
+            }
+            hydrate(app,store,request);checkpoint.put("precisionPacked",packed.getString("checkpointPacked")).put("precisionSha256",packed.getString("checkpointSha256"));
+            return precisionYield(execution,envelope,checkpoint,"precision-candidate-awaiting-selection");
+        }
+        for(String partition:List.of("selection","heldout")){
+            String key="precision"+partition;
+            if(checkpoint.has(key+"Assessment"))continue;
+            JSONObject query=new JSONObject().put("rows",corpus.getJSONArray(partition)).put("checkpointPacked",checkpoint.getString("precisionPacked")).put("checkpointSha256",checkpoint.getString("precisionSha256"));
+            if(checkpoint.has(key+"Cursor"))query.put("assessmentCursor",checkpoint.getJSONObject(key+"Cursor")).put("assessmentCursorSha256",checkpoint.getString(key+"CursorSha256"));
+            long work=Math.max(adaptiveQuantum(scope.getJSONObject("configuration"),false),checkpoint.optLong(key+"MinimumNextWork",0));
+            JSONObject assessment=call(kernel,request,query,"assess",memory,work);
+            if(assessment.optBoolean("weightsUpdated",true)||assessment.optBoolean("candidateActivated",true))throw new SecurityException("Precision assessment altered candidate.");
+            hydrate(app,store,request);
+            if(!assessment.optBoolean("assessmentComplete")){
+                long minimum=assessment.optLong("minimumNextWork",0);String digest=assessment.getString("assessmentCursorSha256");
+                if(minimum<1||digest.length()!=64||assessment.optLong("assessmentTokensProcessedThisGrant",0)<=0&&minimum<=work)throw new SecurityException("Precision assessment made no progress.");
+                checkpoint.put(key+"Cursor",assessment.getJSONObject("assessmentCursor")).put(key+"CursorSha256",digest).put(key+"MinimumNextWork",minimum);
+                return precisionYield(execution,envelope,checkpoint,key+"-checkpointed");
+            }
+            checkpoint.put(key+"Assessment",assessment);checkpoint.remove(key+"Cursor");checkpoint.remove(key+"CursorSha256");checkpoint.remove(key+"MinimumNextWork");
+            if(!noPrecisionRegression(checkpoint.getJSONObject(partition+"Assessment"),assessment)){
+                // Keep audit evidence, discard the unqualified numerical payload.
+                checkpoint.remove("precisionPacked");
+                checkpoint.put("precisionDecision",new JSONObject().put("state","dense-retained-precision-regression").put("failedPartition",partition).put("selectedFormat","ASTSEQ01-f32").put("selectedCheckpointSha256",checkpoint.getString("checkpointSha256")));
+                return precisionYield(execution,envelope,checkpoint,"precision-rejected");
+            }
+            return precisionYield(execution,envelope,checkpoint,key+"-completed");
+        }
+        checkpoint.put("precisionDecision",new JSONObject().put("state","compact-inference-candidate-selected").put("selectedFormat","ASTSEQ01-int8-block64").put("selectedCheckpointSha256",checkpoint.getString("precisionSha256")).put("recoverableDensePredecessorSha256",checkpoint.getString("checkpointSha256")).put("retainedPredecessorCount",1).put("packedTransportReductionBytes",checkpoint.getString("checkpointPacked").length()-checkpoint.getString("precisionPacked").length()).put("numericalAssessmentOnly",true).put("candidateActivated",false));
+        return precisionYield(execution,envelope,checkpoint,"precision-selection-complete");
+    }
     static JSONObject run(Context app,ControlCognitiveStore store,JSONObject request,ControlCognitiveTasks.Execution execution,ControlNativeCognition.Kernel kernel)throws Exception{
-        long memory=request.optLong("memory_bytes",128L<<20)/4;if(memory<16L<<20)throw new IllegalStateException("Insufficient admitted native memory for sequence Work.");
+        JSONObject admittedScope=request.getJSONObject("sequenceScope");long admittedBytes=admittedScope.getLong("sourceBytes");JSONObject admittedConfig=admittedScope.getJSONObject("configuration");
+        long memory=nativeReservation(admittedConfig,admittedBytes),total=reservation(admittedConfig,admittedBytes);
+        if(request.optLong("memory_bytes",0)<total)throw new IllegalStateException("Insufficient admitted native and transport memory for sequence Work.");
         JSONArray sources=hydrate(app,store,request);JSONObject scope=request.getJSONObject("sequenceScope"),envelope=execution.checkpoint(),nativeWork=envelope.optJSONObject("nativeComputation");JSONObject checkpoint=nativeWork==null?new JSONObject():nativeWork.getJSONObject("checkpoint");
         JSONObject corpus=call(kernel,request,new JSONObject().put("sources",sources),"corpus",memory,Math.max(64_000_000L,Math.multiplyExact(scope.getLong("sourceBytes"),128L)));if(!Boolean.TRUE.equals(corpus.opt("sourceGroupDisjoint"))||!Boolean.TRUE.equals(corpus.opt("independentPartitionsPresent")))throw new IllegalStateException("Selected original sources did not produce three independent partitions.");
         String corpusPin=ControlCognitiveTasks.requestSha256(new JSONObject().put("train",corpus.getJSONArray("train")).put("selection",corpus.getJSONArray("selection")).put("heldout",corpus.getJSONArray("heldout")));
@@ -128,6 +225,7 @@ final class ControlSequenceWork {
             }
             envelope.put("nativeComputation",new JSONObject().put("checkpoint",checkpoint));execution.checkpointCompletedQuantum(envelope);execution.yieldNativeQuantum();return new JSONObject().put("objectiveComplete",false).put("continuationInTaskCheckpoint",true).put("state",partition+(complete?"-assessment-complete":"-assessment-checkpointed")).put("candidateActivated",false);
         }
-        hydrate(app,store,request);return new JSONObject().put("objectiveComplete",true).put("state","native-candidate-study-complete").put("checkpointSha256",checkpoint.getString("checkpointSha256")).put("candidateRetainedInPrivateWorkCheckpoint",true).put("parameterCount",checkpoint.getLong("parameterCount")).put("trainedTokens",checkpoint.getLong("trainedTokens")).put("selectionAssessment",checkpoint.getJSONObject("selectionAssessment")).put("heldoutAssessment",checkpoint.getJSONObject("heldoutAssessment")).put("sourceDependencies",request.getJSONArray("sourceDependencies")).put("candidateActivated",false).put("generalLanguageQualified",false);
+        JSONObject precision=precisionTrial(app,store,request,execution,kernel,scope,corpus,envelope,checkpoint,memory);if(precision!=null)return precision;
+        hydrate(app,store,request);return new JSONObject().put("precisionDecision",checkpoint.getJSONObject("precisionDecision")).put("objectiveComplete",true).put("state","native-candidate-study-complete").put("checkpointSha256",checkpoint.getString("checkpointSha256")).put("candidateRetainedInPrivateWorkCheckpoint",true).put("parameterCount",checkpoint.getLong("parameterCount")).put("trainedTokens",checkpoint.getLong("trainedTokens")).put("selectionAssessment",checkpoint.getJSONObject("selectionAssessment")).put("heldoutAssessment",checkpoint.getJSONObject("heldoutAssessment")).put("sourceDependencies",request.getJSONArray("sourceDependencies")).put("candidateActivated",false).put("generalLanguageQualified",false);
     }
 }

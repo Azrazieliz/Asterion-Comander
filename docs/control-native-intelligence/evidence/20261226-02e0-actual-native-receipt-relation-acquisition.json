@@ -1,0 +1,551 @@
+{
+  "schema": "asterion.control.actual-native-receipt-relation-acquisition-observation/1",
+  "compiledSourceCheckpoint": "02e0e6c",
+  "publishedSourceCheckpoint": "91e486",
+  "actualHostKernelSha256": "07da3a2a11cdcd954600529e6f7132e459f041ba7b2d1650f03aa9b4973d56d2",
+  "exactRawHostRequestAndResultSha256": "6ae98f2ceb3f81cf0fce162bd2021c41e3eee470e3d69bfc8386a09d60702f80",
+  "baselineExactRequestPreserved": true,
+  "actualNativeState": "original-goal-study-competence-role-review-required",
+  "actualSourcePins": [
+    {
+      "sourceId": "repository-semantic",
+      "sourceSha256": "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+      "sourceScopeDigest": "73b3ce4b4b5e28524c969cc4db7686a185209c724f0b202a880d5cc26cd6ee1f",
+      "selectedPointers": [
+        "/independentPublicObservationsAfterFreeze"
+      ]
+    },
+    {
+      "sourceId": "documented-repository",
+      "sourceSha256": "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450",
+      "sourceScopeDigest": "40a5b811d4a1790b7150883c8cd83fec0ea9edc5f7f57c5ae3b780897ae9d389",
+      "selectedPointers": [
+        "/freshDocumentDerivedObservationsAfterFreeze"
+      ]
+    },
+    {
+      "sourceId": "composed-source-system",
+      "sourceSha256": "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+      "sourceScopeDigest": "ba184d938f48e12524226689fc406e130d5418a36bb8dbae4a6ff96d1e9410e6",
+      "selectedPointers": [
+        "/independentFrozenObjectiveEvaluation"
+      ]
+    },
+    {
+      "sourceId": "energy-dataflow",
+      "sourceSha256": "e339eeaf4f2532f6956e0c886dd87b08f15b72f11bf9b7b5ad94c210cd4548fa",
+      "sourceScopeDigest": "e12413e82c8a4aa6c8ccdc89922de71e358c1051a6c1eef737b79b42ddcae3af",
+      "selectedPointers": [
+        "/actualObservedWorkflow"
+      ]
+    }
+  ],
+  "actualStudyPartitions": {
+    "goalSourceIds": [],
+    "fitSourceIds": [
+      "repository-semantic",
+      "documented-repository"
+    ],
+    "competenceEvaluationSourceIds": [
+      "energy-dataflow"
+    ],
+    "wholeGoalEvaluationSourceIds": [
+      "composed-source-system"
+    ],
+    "operatorSourceIds": []
+  },
+  "actualSourceRelationalPrincipleEvidenceDigest": "6fc3e5fd932584ea09f97f3c1123270180ea8a9aed3308d374fdb6fb6168b821",
+  "actualPortablePrincipleCapsule": {
+    "body": {
+      "activationAuthorized": false,
+      "externalEffectsAuthorized": false,
+      "historicalValuesRetained": false,
+      "rules": [
+        {
+          "body": {
+            "family": "projected-graph",
+            "qualifiedOnObservedSourceDisjointCases": true,
+            "relation": "forward-functional",
+            "roles": [
+              "actual-source-relation-origin",
+              "actual-source-relation-counterpart"
+            ],
+            "sourcePins": [
+              "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+              "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+              "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450"
+            ]
+          },
+          "digest": "3c95111ad925e0c9bd08db7f1f1a9d36e814bcd5fdd5943f0244af0243092d10"
+        },
+        {
+          "body": {
+            "family": "projected-graph",
+            "qualifiedOnObservedSourceDisjointCases": true,
+            "relation": "inverse-functional",
+            "roles": [
+              "actual-source-relation-origin",
+              "actual-source-relation-counterpart"
+            ],
+            "sourcePins": [
+              "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+              "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+              "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450"
+            ]
+          },
+          "digest": "95aafba486ef39be78ed9a75169a381337d4a3cea403c47c3748237b8c559d2f"
+        },
+        {
+          "body": {
+            "family": "projected-graph",
+            "qualifiedOnObservedSourceDisjointCases": true,
+            "relation": "reversible-functional",
+            "roles": [
+              "actual-source-relation-origin",
+              "actual-source-relation-counterpart"
+            ],
+            "sourcePins": [
+              "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+              "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+              "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450"
+            ]
+          },
+          "digest": "41c2064a2ce3a2e20629a607d5091ea8ec0d7254f881e138bc610686066345f5"
+        },
+        {
+          "body": {
+            "family": "projected-graph",
+            "qualifiedOnObservedSourceDisjointCases": true,
+            "relation": "paired-value-identity",
+            "roles": [
+              "actual-source-relation-origin",
+              "actual-source-relation-counterpart"
+            ],
+            "sourcePins": [
+              "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+              "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+              "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450"
+            ]
+          },
+          "digest": "977e2c46b0d124ff31e9d0ff7558b3349dd1d58975b9b357d00d7cdbe7001ff1"
+        }
+      ],
+      "schema": "asterion.control.portable-observed-principle-capsule/1",
+      "sourceDependencies": [
+        {
+          "originalIndependentWitnessSha256s": [
+            "09d1f8a203b3167f4235c74918c354cc3e046294feea61b460f362b520ce862b",
+            "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6"
+          ],
+          "sourceId": "composed-source-system",
+          "sourceScopeDigest": "ba184d938f48e12524226689fc406e130d5418a36bb8dbae4a6ff96d1e9410e6",
+          "sourceSha256": "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6"
+        },
+        {
+          "originalIndependentWitnessSha256s": [
+            "0c9054a3e5d0751ec95b3411ccb6338d8bfbb1c2089f84e1f840dcac2bc8536d",
+            "197b369324cd5a96e2f9464a34f79904e3107169ce0578f1161f1d50c2a6453a",
+            "6ec7b7e751bf97fe425dc5f42c5c95a6d8135c9adf9c0e487da114cee6bc40d2",
+            "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+            "ec6f06e4f7aa4e2857db58767331dc6cd7cc00e37037ce777378a75232f2dc20"
+          ],
+          "sourceId": "repository-semantic",
+          "sourceScopeDigest": "73b3ce4b4b5e28524c969cc4db7686a185209c724f0b202a880d5cc26cd6ee1f",
+          "sourceSha256": "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757"
+        },
+        {
+          "originalIndependentWitnessSha256s": [
+            "4803121983df3b9a4f91c112dcf488811d5a3d554b8ca7cd6c1e10d003597773",
+            "5867916fb17d1f3ec34a4ce7464fa43825d7aa5be846eff8b6cc8b0556d32dd1",
+            "8a4abe539e456e763b1a6a0068e7ac8d08a2e408f2149d80e68a1576c2413bdf",
+            "e100b409e0d31fc206bca61365b064c5d5b589e0fde55f9923dabe21233a27b2",
+            "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450"
+          ],
+          "sourceId": "documented-repository",
+          "sourceScopeDigest": "40a5b811d4a1790b7150883c8cd83fec0ea9edc5f7f57c5ae3b780897ae9d389",
+          "sourceSha256": "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450"
+        }
+      ]
+    },
+    "digest": "7f46ad52f042fcf54b855fbf486830f5d7cc2569b67b2aeea1d828748ed98c70"
+  },
+  "actualProjectedRelationAssessments": [
+    {
+      "firstStructuralRole": "actual-source-relation-origin",
+      "fitEvidence": [
+        {
+          "actualValueIdentityContradictions": 0,
+          "conditionalSourceCorrespondenceOnly": false,
+          "contraryOriginalWitnessCount": 0,
+          "distinctFirstRoles": 7,
+          "distinctSecondRoles": 7,
+          "forwardConflictingRoles": 0,
+          "identityOrCausalOrSemanticTruthEstablished": false,
+          "inverseConflictingRoles": 0,
+          "originalFirstRolePointer": "/expected",
+          "originalIndependentWitnessSha256s": [
+            "0c9054a3e5d0751ec95b3411ccb6338d8bfbb1c2089f84e1f840dcac2bc8536d",
+            "197b369324cd5a96e2f9464a34f79904e3107169ce0578f1161f1d50c2a6453a",
+            "6ec7b7e751bf97fe425dc5f42c5c95a6d8135c9adf9c0e487da114cee6bc40d2",
+            "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+            "ec6f06e4f7aa4e2857db58767331dc6cd7cc00e37037ce777378a75232f2dc20"
+          ],
+          "originalObservationCollection": "/independentPublicObservationsAfterFreeze",
+          "originalSecondRolePointer": "/candidate",
+          "pairCount": 18,
+          "sourceDomain": "native-differential-source-execution",
+          "sourceId": "repository-semantic",
+          "sourceScopeDigest": "73b3ce4b4b5e28524c969cc4db7686a185209c724f0b202a880d5cc26cd6ee1f",
+          "sourceSha256": "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+          "state": "supported-on-observed-pairs",
+          "unresolvedOriginalWitnessCount": 0
+        },
+        {
+          "actualValueIdentityContradictions": 0,
+          "conditionalSourceCorrespondenceOnly": false,
+          "contraryOriginalWitnessCount": 0,
+          "distinctFirstRoles": 16,
+          "distinctSecondRoles": 16,
+          "forwardConflictingRoles": 0,
+          "identityOrCausalOrSemanticTruthEstablished": false,
+          "inverseConflictingRoles": 0,
+          "originalFirstRolePointer": "/expected",
+          "originalIndependentWitnessSha256s": [
+            "4803121983df3b9a4f91c112dcf488811d5a3d554b8ca7cd6c1e10d003597773",
+            "5867916fb17d1f3ec34a4ce7464fa43825d7aa5be846eff8b6cc8b0556d32dd1",
+            "8a4abe539e456e763b1a6a0068e7ac8d08a2e408f2149d80e68a1576c2413bdf",
+            "e100b409e0d31fc206bca61365b064c5d5b589e0fde55f9923dabe21233a27b2",
+            "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450"
+          ],
+          "originalObservationCollection": "/freshDocumentDerivedObservationsAfterFreeze",
+          "originalSecondRolePointer": "/candidate",
+          "pairCount": 31,
+          "sourceDomain": "native-document-derived-source-execution",
+          "sourceId": "documented-repository",
+          "sourceScopeDigest": "40a5b811d4a1790b7150883c8cd83fec0ea9edc5f7f57c5ae3b780897ae9d389",
+          "sourceSha256": "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450",
+          "state": "supported-on-observed-pairs",
+          "unresolvedOriginalWitnessCount": 0
+        }
+      ],
+      "fitSourceDomainCount": 2,
+      "freshActualEvaluationPassed": true,
+      "freshActualEvidence": [
+        {
+          "actualValueIdentityContradictions": 0,
+          "conditionalSourceCorrespondenceOnly": false,
+          "contraryOriginalWitnessCount": 0,
+          "distinctFirstRoles": 3,
+          "distinctSecondRoles": 3,
+          "forwardConflictingRoles": 0,
+          "identityOrCausalOrSemanticTruthEstablished": false,
+          "inverseConflictingRoles": 0,
+          "originalFirstRolePointer": "/expected",
+          "originalIndependentWitnessSha256s": [
+            "09d1f8a203b3167f4235c74918c354cc3e046294feea61b460f362b520ce862b",
+            "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6"
+          ],
+          "originalObservationCollection": "/independentFrozenObjectiveEvaluation",
+          "originalSecondRolePointer": "/actual",
+          "pairCount": 3,
+          "sourceDomain": "native-composed-system-execution",
+          "sourceId": "composed-source-system",
+          "sourceScopeDigest": "ba184d938f48e12524226689fc406e130d5418a36bb8dbae4a6ff96d1e9410e6",
+          "sourceSha256": "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+          "state": "supported-on-observed-pairs",
+          "unresolvedOriginalWitnessCount": 0
+        }
+      ],
+      "historicalValuesReused": false,
+      "relation": "forward-functional",
+      "secondStructuralRole": "actual-source-relation-counterpart",
+      "state": "source-disjoint-cross-domain-observed-relation"
+    },
+    {
+      "firstStructuralRole": "actual-source-relation-origin",
+      "fitEvidence": [
+        {
+          "actualValueIdentityContradictions": 0,
+          "conditionalSourceCorrespondenceOnly": false,
+          "contraryOriginalWitnessCount": 0,
+          "distinctFirstRoles": 7,
+          "distinctSecondRoles": 7,
+          "forwardConflictingRoles": 0,
+          "identityOrCausalOrSemanticTruthEstablished": false,
+          "inverseConflictingRoles": 0,
+          "originalFirstRolePointer": "/expected",
+          "originalIndependentWitnessSha256s": [
+            "0c9054a3e5d0751ec95b3411ccb6338d8bfbb1c2089f84e1f840dcac2bc8536d",
+            "197b369324cd5a96e2f9464a34f79904e3107169ce0578f1161f1d50c2a6453a",
+            "6ec7b7e751bf97fe425dc5f42c5c95a6d8135c9adf9c0e487da114cee6bc40d2",
+            "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+            "ec6f06e4f7aa4e2857db58767331dc6cd7cc00e37037ce777378a75232f2dc20"
+          ],
+          "originalObservationCollection": "/independentPublicObservationsAfterFreeze",
+          "originalSecondRolePointer": "/candidate",
+          "pairCount": 18,
+          "sourceDomain": "native-differential-source-execution",
+          "sourceId": "repository-semantic",
+          "sourceScopeDigest": "73b3ce4b4b5e28524c969cc4db7686a185209c724f0b202a880d5cc26cd6ee1f",
+          "sourceSha256": "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+          "state": "supported-on-observed-pairs",
+          "unresolvedOriginalWitnessCount": 0
+        },
+        {
+          "actualValueIdentityContradictions": 0,
+          "conditionalSourceCorrespondenceOnly": false,
+          "contraryOriginalWitnessCount": 0,
+          "distinctFirstRoles": 16,
+          "distinctSecondRoles": 16,
+          "forwardConflictingRoles": 0,
+          "identityOrCausalOrSemanticTruthEstablished": false,
+          "inverseConflictingRoles": 0,
+          "originalFirstRolePointer": "/expected",
+          "originalIndependentWitnessSha256s": [
+            "4803121983df3b9a4f91c112dcf488811d5a3d554b8ca7cd6c1e10d003597773",
+            "5867916fb17d1f3ec34a4ce7464fa43825d7aa5be846eff8b6cc8b0556d32dd1",
+            "8a4abe539e456e763b1a6a0068e7ac8d08a2e408f2149d80e68a1576c2413bdf",
+            "e100b409e0d31fc206bca61365b064c5d5b589e0fde55f9923dabe21233a27b2",
+            "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450"
+          ],
+          "originalObservationCollection": "/freshDocumentDerivedObservationsAfterFreeze",
+          "originalSecondRolePointer": "/candidate",
+          "pairCount": 31,
+          "sourceDomain": "native-document-derived-source-execution",
+          "sourceId": "documented-repository",
+          "sourceScopeDigest": "40a5b811d4a1790b7150883c8cd83fec0ea9edc5f7f57c5ae3b780897ae9d389",
+          "sourceSha256": "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450",
+          "state": "supported-on-observed-pairs",
+          "unresolvedOriginalWitnessCount": 0
+        }
+      ],
+      "fitSourceDomainCount": 2,
+      "freshActualEvaluationPassed": true,
+      "freshActualEvidence": [
+        {
+          "actualValueIdentityContradictions": 0,
+          "conditionalSourceCorrespondenceOnly": false,
+          "contraryOriginalWitnessCount": 0,
+          "distinctFirstRoles": 3,
+          "distinctSecondRoles": 3,
+          "forwardConflictingRoles": 0,
+          "identityOrCausalOrSemanticTruthEstablished": false,
+          "inverseConflictingRoles": 0,
+          "originalFirstRolePointer": "/expected",
+          "originalIndependentWitnessSha256s": [
+            "09d1f8a203b3167f4235c74918c354cc3e046294feea61b460f362b520ce862b",
+            "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6"
+          ],
+          "originalObservationCollection": "/independentFrozenObjectiveEvaluation",
+          "originalSecondRolePointer": "/actual",
+          "pairCount": 3,
+          "sourceDomain": "native-composed-system-execution",
+          "sourceId": "composed-source-system",
+          "sourceScopeDigest": "ba184d938f48e12524226689fc406e130d5418a36bb8dbae4a6ff96d1e9410e6",
+          "sourceSha256": "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+          "state": "supported-on-observed-pairs",
+          "unresolvedOriginalWitnessCount": 0
+        }
+      ],
+      "historicalValuesReused": false,
+      "relation": "inverse-functional",
+      "secondStructuralRole": "actual-source-relation-counterpart",
+      "state": "source-disjoint-cross-domain-observed-relation"
+    },
+    {
+      "firstStructuralRole": "actual-source-relation-origin",
+      "fitEvidence": [
+        {
+          "actualValueIdentityContradictions": 0,
+          "conditionalSourceCorrespondenceOnly": false,
+          "contraryOriginalWitnessCount": 0,
+          "distinctFirstRoles": 7,
+          "distinctSecondRoles": 7,
+          "forwardConflictingRoles": 0,
+          "identityOrCausalOrSemanticTruthEstablished": false,
+          "inverseConflictingRoles": 0,
+          "originalFirstRolePointer": "/expected",
+          "originalIndependentWitnessSha256s": [
+            "0c9054a3e5d0751ec95b3411ccb6338d8bfbb1c2089f84e1f840dcac2bc8536d",
+            "197b369324cd5a96e2f9464a34f79904e3107169ce0578f1161f1d50c2a6453a",
+            "6ec7b7e751bf97fe425dc5f42c5c95a6d8135c9adf9c0e487da114cee6bc40d2",
+            "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+            "ec6f06e4f7aa4e2857db58767331dc6cd7cc00e37037ce777378a75232f2dc20"
+          ],
+          "originalObservationCollection": "/independentPublicObservationsAfterFreeze",
+          "originalSecondRolePointer": "/candidate",
+          "pairCount": 18,
+          "sourceDomain": "native-differential-source-execution",
+          "sourceId": "repository-semantic",
+          "sourceScopeDigest": "73b3ce4b4b5e28524c969cc4db7686a185209c724f0b202a880d5cc26cd6ee1f",
+          "sourceSha256": "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+          "state": "supported-on-observed-pairs",
+          "unresolvedOriginalWitnessCount": 0
+        },
+        {
+          "actualValueIdentityContradictions": 0,
+          "conditionalSourceCorrespondenceOnly": false,
+          "contraryOriginalWitnessCount": 0,
+          "distinctFirstRoles": 16,
+          "distinctSecondRoles": 16,
+          "forwardConflictingRoles": 0,
+          "identityOrCausalOrSemanticTruthEstablished": false,
+          "inverseConflictingRoles": 0,
+          "originalFirstRolePointer": "/expected",
+          "originalIndependentWitnessSha256s": [
+            "4803121983df3b9a4f91c112dcf488811d5a3d554b8ca7cd6c1e10d003597773",
+            "5867916fb17d1f3ec34a4ce7464fa43825d7aa5be846eff8b6cc8b0556d32dd1",
+            "8a4abe539e456e763b1a6a0068e7ac8d08a2e408f2149d80e68a1576c2413bdf",
+            "e100b409e0d31fc206bca61365b064c5d5b589e0fde55f9923dabe21233a27b2",
+            "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450"
+          ],
+          "originalObservationCollection": "/freshDocumentDerivedObservationsAfterFreeze",
+          "originalSecondRolePointer": "/candidate",
+          "pairCount": 31,
+          "sourceDomain": "native-document-derived-source-execution",
+          "sourceId": "documented-repository",
+          "sourceScopeDigest": "40a5b811d4a1790b7150883c8cd83fec0ea9edc5f7f57c5ae3b780897ae9d389",
+          "sourceSha256": "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450",
+          "state": "supported-on-observed-pairs",
+          "unresolvedOriginalWitnessCount": 0
+        }
+      ],
+      "fitSourceDomainCount": 2,
+      "freshActualEvaluationPassed": true,
+      "freshActualEvidence": [
+        {
+          "actualValueIdentityContradictions": 0,
+          "conditionalSourceCorrespondenceOnly": false,
+          "contraryOriginalWitnessCount": 0,
+          "distinctFirstRoles": 3,
+          "distinctSecondRoles": 3,
+          "forwardConflictingRoles": 0,
+          "identityOrCausalOrSemanticTruthEstablished": false,
+          "inverseConflictingRoles": 0,
+          "originalFirstRolePointer": "/expected",
+          "originalIndependentWitnessSha256s": [
+            "09d1f8a203b3167f4235c74918c354cc3e046294feea61b460f362b520ce862b",
+            "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6"
+          ],
+          "originalObservationCollection": "/independentFrozenObjectiveEvaluation",
+          "originalSecondRolePointer": "/actual",
+          "pairCount": 3,
+          "sourceDomain": "native-composed-system-execution",
+          "sourceId": "composed-source-system",
+          "sourceScopeDigest": "ba184d938f48e12524226689fc406e130d5418a36bb8dbae4a6ff96d1e9410e6",
+          "sourceSha256": "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+          "state": "supported-on-observed-pairs",
+          "unresolvedOriginalWitnessCount": 0
+        }
+      ],
+      "historicalValuesReused": false,
+      "relation": "reversible-functional",
+      "secondStructuralRole": "actual-source-relation-counterpart",
+      "state": "source-disjoint-cross-domain-observed-relation"
+    },
+    {
+      "firstStructuralRole": "actual-source-relation-origin",
+      "fitEvidence": [
+        {
+          "actualValueIdentityContradictions": 0,
+          "conditionalSourceCorrespondenceOnly": false,
+          "contraryOriginalWitnessCount": 0,
+          "distinctFirstRoles": 7,
+          "distinctSecondRoles": 7,
+          "forwardConflictingRoles": 0,
+          "identityOrCausalOrSemanticTruthEstablished": false,
+          "inverseConflictingRoles": 0,
+          "originalFirstRolePointer": "/expected",
+          "originalIndependentWitnessSha256s": [
+            "0c9054a3e5d0751ec95b3411ccb6338d8bfbb1c2089f84e1f840dcac2bc8536d",
+            "197b369324cd5a96e2f9464a34f79904e3107169ce0578f1161f1d50c2a6453a",
+            "6ec7b7e751bf97fe425dc5f42c5c95a6d8135c9adf9c0e487da114cee6bc40d2",
+            "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+            "ec6f06e4f7aa4e2857db58767331dc6cd7cc00e37037ce777378a75232f2dc20"
+          ],
+          "originalObservationCollection": "/independentPublicObservationsAfterFreeze",
+          "originalSecondRolePointer": "/candidate",
+          "pairCount": 18,
+          "sourceDomain": "native-differential-source-execution",
+          "sourceId": "repository-semantic",
+          "sourceScopeDigest": "73b3ce4b4b5e28524c969cc4db7686a185209c724f0b202a880d5cc26cd6ee1f",
+          "sourceSha256": "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+          "state": "supported-on-observed-pairs",
+          "unresolvedOriginalWitnessCount": 0
+        },
+        {
+          "actualValueIdentityContradictions": 0,
+          "conditionalSourceCorrespondenceOnly": false,
+          "contraryOriginalWitnessCount": 0,
+          "distinctFirstRoles": 16,
+          "distinctSecondRoles": 16,
+          "forwardConflictingRoles": 0,
+          "identityOrCausalOrSemanticTruthEstablished": false,
+          "inverseConflictingRoles": 0,
+          "originalFirstRolePointer": "/expected",
+          "originalIndependentWitnessSha256s": [
+            "4803121983df3b9a4f91c112dcf488811d5a3d554b8ca7cd6c1e10d003597773",
+            "5867916fb17d1f3ec34a4ce7464fa43825d7aa5be846eff8b6cc8b0556d32dd1",
+            "8a4abe539e456e763b1a6a0068e7ac8d08a2e408f2149d80e68a1576c2413bdf",
+            "e100b409e0d31fc206bca61365b064c5d5b589e0fde55f9923dabe21233a27b2",
+            "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450"
+          ],
+          "originalObservationCollection": "/freshDocumentDerivedObservationsAfterFreeze",
+          "originalSecondRolePointer": "/candidate",
+          "pairCount": 31,
+          "sourceDomain": "native-document-derived-source-execution",
+          "sourceId": "documented-repository",
+          "sourceScopeDigest": "40a5b811d4a1790b7150883c8cd83fec0ea9edc5f7f57c5ae3b780897ae9d389",
+          "sourceSha256": "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450",
+          "state": "supported-on-observed-pairs",
+          "unresolvedOriginalWitnessCount": 0
+        }
+      ],
+      "fitSourceDomainCount": 2,
+      "freshActualEvaluationPassed": true,
+      "freshActualEvidence": [
+        {
+          "actualValueIdentityContradictions": 0,
+          "conditionalSourceCorrespondenceOnly": false,
+          "contraryOriginalWitnessCount": 0,
+          "distinctFirstRoles": 3,
+          "distinctSecondRoles": 3,
+          "forwardConflictingRoles": 0,
+          "identityOrCausalOrSemanticTruthEstablished": false,
+          "inverseConflictingRoles": 0,
+          "originalFirstRolePointer": "/expected",
+          "originalIndependentWitnessSha256s": [
+            "09d1f8a203b3167f4235c74918c354cc3e046294feea61b460f362b520ce862b",
+            "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6"
+          ],
+          "originalObservationCollection": "/independentFrozenObjectiveEvaluation",
+          "originalSecondRolePointer": "/actual",
+          "pairCount": 3,
+          "sourceDomain": "native-composed-system-execution",
+          "sourceId": "composed-source-system",
+          "sourceScopeDigest": "ba184d938f48e12524226689fc406e130d5418a36bb8dbae4a6ff96d1e9410e6",
+          "sourceSha256": "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+          "state": "supported-on-observed-pairs",
+          "unresolvedOriginalWitnessCount": 0
+        }
+      ],
+      "historicalValuesReused": false,
+      "relation": "paired-value-identity",
+      "secondStructuralRole": "actual-source-relation-counterpart",
+      "state": "source-disjoint-cross-domain-observed-relation"
+    }
+  ],
+  "actualAcquiredPortableRuleCount": 4,
+  "actualAcquiredNativeCompetenceCount": 0,
+  "actualOriginalGoalExecutionEstablished": false,
+  "actualIndependentWholeGoalAssessmentPassed": false,
+  "actualIndependentObservedRelationTransferEstablished": true,
+  "fitActualObservedPairs": 49,
+  "heldoutActualObservedPairs": 3,
+  "fitContradictoryOutcomeExamples": 0,
+  "heldoutContradictoryOutcomeExamples": 0,
+  "limitation": "All observed expected/result pairs matched. The four finite relation rules are redundant consequences of observed equality; they do not establish prediction of repair success/failure, a new executable competence, or solution of a new goal. The whole goal remains blocked at type-only capability-role review.",
+  "actualGoalDraftStatus": "workflow-competence-unresolved",
+  "syntheticCasesOrExpectedValuesAdded": false,
+  "externalEffectsAuthorized": false
+}

@@ -1,0 +1,142 @@
+{
+  "schema": "asterion.control.actual-native-competence-differential/1",
+  "nativeSourceRevision": "0d4fa8446712b6b1a37c1685c55fbb43d65e030a",
+  "publishedEquivalentRevision": "91e486295ab2554549ade11989df462ee1c94e76",
+  "nativeKernelSha256": "07da3a2a11cdcd954600529e6f7132e459f041ba7b2d1650f03aa9b4973d56d2",
+  "nativeBuildLogSha256": "33ab9e6b1ebb565f2d8ca8227198fae10a075b4a2f774bb029a43bfc7470476d",
+  "deviceQualification": false,
+  "assignment": {
+    "originalObjectiveSha256": "bca11b5f885220b93bb109ae171d1e897b4cb795443214fa64b168452fb118a1",
+    "originalNegativeReceiptSha256": "6abe52bcd42ee77911892d83701604f10596fa9104451d135654ed1437844fe0",
+    "actualNativeReceiptSha256": "bdd234d713e0bb6a2ffa2eda2a9f6a7ff900aaf50b80f08aff0c91ab5c820194",
+    "independentExecution": [
+      {
+        "case": "real_dispatch_7x4",
+        "expected": [
+          59,
+          24
+        ],
+        "actual": [
+          59,
+          24
+        ],
+        "expanded": 14,
+        "assignmentWitnessValidated": true
+      },
+      {
+        "case": "capacity_shortage",
+        "expected": [
+          39,
+          18
+        ],
+        "actual": [
+          39,
+          18
+        ],
+        "expanded": 10,
+        "assignmentWitnessValidated": true
+      },
+      {
+        "case": "no_requests",
+        "expected": [
+          0,
+          0
+        ],
+        "actual": [
+          0,
+          0
+        ],
+        "expanded": 1,
+        "assignmentWitnessValidated": true
+      },
+      {
+        "case": "zero_eligible",
+        "expected": [
+          0,
+          0
+        ],
+        "actual": [
+          0,
+          0
+        ],
+        "expanded": 2,
+        "assignmentWitnessValidated": true
+      },
+      {
+        "candidateState": "native-ordinary-assignment-mechanism-source-proposed-outer-application-unresolved",
+        "frozenCandidateDigest": "0d9e13ae0021e0f9be244453f13021bc61ac4f9879168d42b0a185741da334f2",
+        "filesVerified": 3,
+        "wholeObjectiveFulfillmentEstablished": false
+      }
+    ],
+    "qualification": "optimizer and CLI only, unchanged emitted source"
+  },
+  "document": {
+    "actualReceiptSha256": "888e7a2f7dcdf7ffa5b82b740c7dd8eb3150a9583a55fcfe2a5c4becdf04d240",
+    "sourceContentSha256": "f9a55f35ec3de7c49dea599b7ea14c976ff84c587a4c8344602520012a9dbb22",
+    "originalSourceQuestions": [
+      {
+        "question": "What must Control establish before activating a successor intelligence, and why is a successful candidate build not enough?",
+        "actualAnswer": "The relevant passages in your selected source are:\n• Use exact revision identity, independent checks, compatible migration, atomic activation, recoverable last-known-working successor, rollback, protected verifier/authorization/signing boundaries, data integrity and owner stop/recovery controls.\n• **CI-021 — Autonomous engineering cycle.** Observe actual limitations -> formulate hypotheses -> research -> plan -> construct isolated versioned candidates -> build and execute authorized experiments -> compare independent evidence -> fix failures -> retain reproducible improvements -> qualify succession -> continue.\n• **CI-020 — Genuine self-evolution from the beginning.** Control must independently improve its own intelligence, not merely store preferences, change prompts or adjust fixed model parameters.\nThese are the source's requirements or statements. I haven't established an independent implementation outcome from them.",
+        "elapsedSeconds": 212.59575280699937,
+        "state": "answered"
+      },
+      {
+        "question": "If a candidate fixes the original problem but makes a previously working capability worse, what should Control do with the candidate?",
+        "actualAnswer": "The relevant passages in your selected source are:\n• Use exact revision identity, independent checks, compatible migration, atomic activation, recoverable last-known-working successor, rollback, protected verifier/authorization/signing boundaries, data integrity and owner stop/recovery controls.\n• **CI-023 — Beyond fixed neural training.** Translate the historical L0–L4 learning goals into native adaptive working cognition, durable Knowledge, verified executable skills/methodologies, actual acquired competence, learned components and genuine computational/source architecture evolution.\n• A failed or regressive candidate must not replace the only working intelligence.\nThese are the source's requirements or statements. I haven't established an independent implementation outcome from them.",
+        "elapsedSeconds": 161.0870322270057,
+        "state": "answered"
+      }
+    ],
+    "classification": "source-grounded extraction, not comprehensive normative reasoning; no performance comparability to smaller earlier grant"
+  },
+  "language": {
+    "actualTimingSummarySha256": "6d2f66ca3b9aad9de68bd11cda16ffbd76ff780f48ced54a6148e7a6b35f3c23",
+    "actualCorrectionWitnessSha256": "85dc3f7d2ee4418a8e250455dfa443be1af1db86550c3bc0882faf5fd2ad2352",
+    "qualifiedIncrement": "single exact prior bilingual proposition identified, nominal roles now aligned; French WH parsed",
+    "remaining": "correction still pending clarification; French answer unknown; compound second arm unresolved; high latency"
+  },
+  "perception": {
+    "actualComparisonSummarySha256": "48d10875f9395ab6e81cf8de4a70f7dcff8bc23b03da71699244b13a42499089",
+    "qualifiedIncrement": "dog hypothesis surfaced with genuine crop/temporal evidence; ungrounded rivals no longer actual event actors",
+    "remaining": "second puppy, hand, lift and weighing scale not understood; wrong class candidates persist"
+  },
+  "voiceCalibration": {
+    "actualReportSha256": "37f68cf5f2be01087e8b05298208ae893f0b9d601cee3279fcf5f19c2d22f587",
+    "speakerDisjointCalibrationUtterances": 40,
+    "rawPhoneSymbolErrorRate": 0.7693409742120344,
+    "rawCharacterErrorRate": 0.6189655172413793,
+    "rawWordErrorRate": 0.9731457800511509,
+    "jointCandidateWordErrorRate": 0.9616368286445013,
+    "candidateModelSha256": "8198153cad5b5271da17c489e03cbe167abf915d285fcfd96db3089b8eb517df",
+    "sourceManifestSha256": "e1a5f1abfc22d2d66fdfd19279038ea3756d86da19c6389ca6db4388ef3eb42d",
+    "recognitionAcquired": false,
+    "candidateActivated": false,
+    "heldoutEvaluationOpened": false
+  },
+  "numericalLearningImplementation": {
+    "gradientDifferentialCheckLogSha256": "6666b85e6e20f6bc88e2b7315d9b0d70c4039cadaa441f98e90651a4658eb84d",
+    "gradientDifferentialCheckPassed": true,
+    "testedHeadCounts": [
+      0,
+      2,
+      4
+    ],
+    "testedPrefixOnlyGradientPropagation": true,
+    "calculatedMemoryExample": {
+      "parameters": 46166016,
+      "context": 2048,
+      "width": 1024,
+      "depth": 12,
+      "heads": 32,
+      "vocabulary": 16384,
+      "sourceBytes": 524288,
+      "priorReservationBytes": 6209404928,
+      "newReservationBytes": 2285912640,
+      "newNativeGrantBytes": 1131790912,
+      "measuredDeviceMemory": false
+    },
+    "candidatePrecisionEvaluation": "source-disjoint baseline and int8 challenger comparison implemented; no qualified causal generator or adaptive precision deployment claimed"
+  },
+  "actualIndependentGeneralIntelligenceQualified": false
+}

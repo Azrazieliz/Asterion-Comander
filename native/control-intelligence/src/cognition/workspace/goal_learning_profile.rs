@@ -9,6 +9,7 @@ const KEY:&str="sourceGoalExecutionProfiles";
 const PRINCIPLES:&str="sourceRelationalPrincipleProfiles";
 const CREDIBILITY:&str="sourceRelationalPrincipleCredibility";
 const STRATEGIES:&str="sourceNativeGoalStrategyExperience";
+const STRATEGY_WITNESSES:&str="sourceNativeGoalStrategyOutcomeWitnesses";
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn words(v:&str)->BTreeSet<String>{v.split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2&&!matches!(*w,"the"|"and"|"for"|"from"|"with")).map(str::to_lowercase).collect()}
 pub(super) fn candidate(s:&Interaction,goal:&Value,objective:&str,root:&str,observations:&Value)->R<Value>{
@@ -65,10 +66,10 @@ pub(super) fn record(s:&mut Interaction,actual:&Value,output:&Value)->R<()>{
  s.answers["actualValueFreeExecutionProfile"]=sealed;Ok(())
 }
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
- s.discourse[KEY].as_array().into_iter().flatten().chain(s.discourse[PRINCIPLES].as_array().into_iter().flatten()).chain(s.discourse[CREDIBILITY].as_array().into_iter().flatten()).chain(s.discourse[STRATEGIES].as_array().into_iter().flatten()).flat_map(|p|p["body"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str)
+ s.discourse[KEY].as_array().into_iter().flatten().chain(s.discourse[PRINCIPLES].as_array().into_iter().flatten()).chain(s.discourse[CREDIBILITY].as_array().into_iter().flatten()).chain(s.discourse[STRATEGIES].as_array().into_iter().flatten()).chain(s.discourse[STRATEGY_WITNESSES].as_array().into_iter().flatten()).flat_map(|p|p["body"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str)
 }
 pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){
- for key in [KEY,PRINCIPLES,CREDIBILITY,STRATEGIES]{if let Some(history)=s.discourse[key].as_array_mut(){
+ for key in [KEY,PRINCIPLES,CREDIBILITY,STRATEGIES,STRATEGY_WITNESSES]{if let Some(history)=s.discourse[key].as_array_mut(){
   history.retain(|p|!p["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|removed.contains(r)));
  }}
 }
@@ -84,6 +85,25 @@ fn mechanism_signature(input:&Value,output:&Value)->Option<Value>{Some(json!({"i
 fn abstract_ports(v:&Value,path:&str,depth:usize,out:&mut BTreeMap<String,Value>){if depth>12{return;}if let Some(fields)=v["fields"].as_object().or_else(||v["properties"].as_object()){
  for(k,x)in fields{abstract_ports(x,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),depth+1,out);}
  }else if let Some(shape)=anonymous_shape(v,0){out.insert(path.into(),shape);}}
+fn strategy_shape(body:&Value)->String{let roles=body["stageRoles"].as_array().into_iter().flatten().map(|r|json!({"role":r["role"],"mechanismSignature":r["mechanismSignature"],"terminalGoalRole":r["terminalGoalRole"]})).collect::<Vec<_>>();sha(&json!({"roles":roles,"dependencyTopology":body["dependencyTopology"]}).to_string())}
+fn strategy_mechanism_path(body:&Value)->String{sha(&json!(body["stageRoles"].as_array().into_iter().flatten().map(|r|json!([r["role"],r["observedMechanismDigest"]])).collect::<Vec<_>>()).to_string())}
+/// Preserve compact per-experience evidence independently from the chosen
+/// strategy body. This keeps counterexamples when more redundant procedure
+/// bodies are consolidated, without retaining any variable source values.
+fn retain_strategy_witness(s:&mut Interaction,profile:&Value){let b=&profile["body"];let body=json!({"schema":"asterion.control.actual-native-strategy-outcome-witness/1","strategyShapeDigest":strategy_shape(b),"mechanismPathDigest":strategy_mechanism_path(b),"actualStrategyExperienceDigest":profile["digest"],"actualTerminalState":b["actualTerminalState"],"stageRoles":b["stageRoles"].as_array().into_iter().flatten().map(|r|json!({"role":r["role"],"observedMechanismDigest":r["observedMechanismDigest"],"mechanismSignature":r["mechanismSignature"],"actualStageState":r["actualStageState"]})).collect::<Vec<_>>(),"originalSourcePins":b["originalSourcePins"],"sourceDependencies":b["sourceDependencies"],"historicalValuesRetained":false,"independentObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});let sealed=json!({"body":body,"digest":sha(&body.to_string())});let mut ledger=s.discourse[STRATEGY_WITNESSES].as_array().cloned().unwrap_or_default();ledger.retain(|p|p["digest"]!=sealed["digest"]);ledger.push(sealed);if ledger.len()>128{ledger.drain(0..ledger.len()-128);}s.discourse[STRATEGY_WITNESSES]=json!(ledger);}
+fn consolidate_strategies(history:Vec<Value>,ledger:&Value)->Vec<Value>{
+ let mut groups=BTreeMap::<String,Vec<Value>>::new();for p in history{let b=&p["body"];if p["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.actual-native-strategy-experience/1"||b["historicalValuesRetained"]!=false{continue;}groups.entry(strategy_shape(b)).or_default().push(p);}
+ let mut retained=Vec::new();for(shape,candidates)in groups{let mut evidence=BTreeMap::<String,(BTreeSet<String>,usize,usize)>::new();for p in ledger.as_array().into_iter().flatten(){let b=&p["body"];if b["schema"]!="asterion.control.actual-native-strategy-outcome-witness/1"||p["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["strategyShapeDigest"]!=shape||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
+  let Some(path)=b["mechanismPathDigest"].as_str()else{continue;};let roots=b["originalSourcePins"].as_array().into_iter().flatten().flat_map(|r|std::iter::once(r["sourceSha256"].as_str()).flatten().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).map(str::to_owned).collect::<BTreeSet<_>>();if roots.is_empty(){continue;}
+  let e=evidence.entry(path.into()).or_default();if !e.0.is_disjoint(&roots){continue;}e.0.extend(roots);if b["actualTerminalState"]=="completed"{e.1+=1;}else if b["actualTerminalState"]=="blocked"{e.2+=1;}}
+  let mut by_path=BTreeMap::<String,Value>::new();for p in candidates{by_path.insert(strategy_mechanism_path(&p["body"]),p);}
+  let mut distinct=by_path.into_iter().collect::<Vec<_>>();distinct.sort_by_key(|(path,p)|{let (completed,blocked)=evidence.get(path).map_or((0,0),|e|(e.1,e.2));let coverage=p["body"]["stageRoles"].as_array().map_or(0,|r|r.iter().filter(|x|x["actualStageState"]=="completed").count());(std::cmp::Reverse(completed.saturating_sub(blocked)),blocked,std::cmp::Reverse(completed),std::cmp::Reverse(coverage))});
+  // Retain the strongest observed execution procedure and at most one
+  // materially different mechanism predecessor. This is execution reliability
+  // evidence, not proof of correct semantics or original objective success.
+  retained.extend(distinct.into_iter().take(2).map(|(_,p)|p));
+ }if retained.len()>24{retained.truncate(24);}retained
+}
 /// Native actual terminal states, including a failed stage, are planning
 /// observations, not independent fulfillment or a causal diagnosis.
 pub(super) fn record_strategy(s:&mut Interaction,actual:&Value)->R<Value>{let candidate=&s.answers["valueFreeGoalProfileCandidate"];let b=&candidate["body"];if b.is_null(){return Ok(Value::Null);}
@@ -101,11 +121,11 @@ pub(super) fn record_strategy(s:&mut Interaction,actual:&Value)->R<Value>{let ca
   let Some(out)=find(*from,"outputShape",edge["fromPath"].as_str().unwrap_or(""))else{return Ok(Value::Null);};let Some(input)=find(*to,"externalInputShape",edge["toPath"].as_str().unwrap_or(""))else{return Ok(Value::Null);};
   topology.push(json!({"producerRole":from,"consumerRole":to,"producerOutputShape":out,"consumerInputShape":input}));}
  let body=json!({"schema":"asterion.control.actual-native-strategy-experience/1","originalGoalDraftDigest":b["originalGoalDraftDigest"],"actualTerminalReceiptDigest":sha(&actual.to_string()),"originalSourcePins":b["originalSourceContentPins"],"sourceDependencies":b["sourceDependencies"],"stageRoles":nodes,"dependencyTopology":topology,"actualTerminalState":actual["state"],"actualBlockerDigest":if actual["state"]=="blocked"{json!(sha(&actual["actualNativeBlocker"].to_string()))}else{Value::Null},"historicalValuesRetained":false,"independentObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
- let sealed=json!({"body":body,"digest":sha(&body.to_string())});if !s.discourse.is_object(){s.discourse=json!({});}let mut history=s.discourse[STRATEGIES].as_array().cloned().unwrap_or_default();history.retain(|p|p["digest"]!=sealed["digest"]);history.push(sealed.clone());if history.len()>24{history.drain(0..history.len()-24);}s.discourse[STRATEGIES]=json!(history);Ok(sealed)
+ let sealed=json!({"body":body,"digest":sha(&body.to_string())});if !s.discourse.is_object(){s.discourse=json!({});}retain_strategy_witness(s,&sealed);let mut history=s.discourse[STRATEGIES].as_array().cloned().unwrap_or_default();history.retain(|p|p["digest"]!=sealed["digest"]);history.push(sealed.clone());s.discourse[STRATEGIES]=json!(consolidate_strategies(history,&s.discourse[STRATEGY_WITNESSES]));Ok(sealed)
 }
 fn observed_strategy_outcomes(s:&Interaction,digest:&str,signature:&Value,current:&BTreeSet<&str>)->(usize,usize){
  let mut seen=BTreeSet::<String>::new();let(mut completed,mut blocked)=(0,0);
- for profile in s.discourse[STRATEGIES].as_array().into_iter().flatten().rev(){let b=&profile["body"];if b["schema"]!="asterion.control.actual-native-strategy-experience/1"||profile["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
+ for profile in s.discourse[STRATEGY_WITNESSES].as_array().into_iter().flatten().chain(s.discourse[STRATEGIES].as_array().into_iter().flatten()).rev(){let b=&profile["body"];if !matches!(b["schema"].as_str(),Some("asterion.control.actual-native-strategy-experience/1"|"asterion.control.actual-native-strategy-outcome-witness/1"))||profile["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
   let roots=b["originalSourcePins"].as_array().into_iter().flatten().flat_map(|r|std::iter::once(r["sourceSha256"].as_str()).flatten().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect::<BTreeSet<_>>();if roots.is_empty()||!roots.is_disjoint(current)||roots.iter().any(|r|seen.contains(*r)){continue;}
   let matching=b["stageRoles"].as_array().into_iter().flatten().filter(|r|r["observedMechanismDigest"]==digest&&r["mechanismSignature"]==*signature).collect::<Vec<_>>();if matching.is_empty(){continue;}
   let yes=matching.iter().any(|r|r["actualStageState"]=="completed");let no=matching.iter().any(|r|r["actualStageState"]=="blocked");if !yes&&!no{continue;}seen.extend(roots.into_iter().map(str::to_owned));completed+=usize::from(yes);blocked+=usize::from(no);
@@ -146,9 +166,10 @@ pub(super) fn retain_principle_study(s:&mut Interaction,study:&Value,_observatio
   pins.push(json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":row["sourceScopeDigest"],"originalIndependentWitnessSha256s":row["originalIndependentWitnessSha256s"]}));
  }
  let actual=crate::cognition::goal_learning_cycle::study_experience_principles(&json!({"sourceObservations":observations}),&fit,&heldout,c)?;
- if actual["digest"]!=study["digest"]||actual["portablePrincipleCapsule"]!=*cap{return Err("E_INTEGRITY: independent native principle study replay differed".into());}
+ if actual["digest"]!=study["digest"]||(actual["portablePrincipleCapsule"]!=*cap&&actual["preConsolidationCapsuleDigest"]!=cap["digest"]){return Err("E_INTEGRITY: independent native principle study replay differed".into());}
+ let original_cap_digest=cap["digest"].clone();let cap=&actual["portablePrincipleCapsule"];
  if cap["body"]["rules"].as_array().is_none_or(Vec::is_empty){return Ok(json!({"state":"no-transferable-principle-observed"}));}
- let body=json!({"schema":"asterion.control.retained-original-principle-study-profile/1","actualSourceStudyDigest":study["digest"],"portablePrincipleCapsule":cap,"originalSourcePins":pins,"sourceDependencies":roots,"actualNativeStudyReplayed":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+ let body=json!({"schema":"asterion.control.retained-original-principle-study-profile/1","actualSourceStudyDigest":study["digest"],"reviewedOriginalPortableCapsuleDigest":original_cap_digest,"portablePrincipleCapsule":cap,"originalSourcePins":pins,"sourceDependencies":roots,"actualNativeStudyReplayed":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
  let sealed=json!({"body":body,"digest":sha(&body.to_string())});if !s.discourse.is_object(){s.discourse=json!({});}
  let mut history=s.discourse[PRINCIPLES].as_array().cloned().unwrap_or_default();history.retain(|r|r["digest"]!=sealed["digest"]);history.push(sealed.clone());if history.len()>8{history.drain(0..history.len()-8);}s.discourse[PRINCIPLES]=json!(history);Ok(sealed)
 }
@@ -158,7 +179,7 @@ pub(super) fn retain_principle_study(s:&mut Interaction,study:&Value,_observatio
 pub(super) fn ingest_reviewed_principle_attachments(s:&mut Interaction,c:&AtomicBool)->R<Value>{
  let attachments=s.evidence.reviewed_work_principle_attachments()?;let mut added=Vec::new();
  for a in attachments{let scope=&a["studyPartitions"];let cap=&a["portablePrincipleCapsule"];
-  if s.discourse[PRINCIPLES].as_array().into_iter().flatten().any(|r|r["body"]["originalReviewedWorkRoot"]==a["sourceRoot"]&&r["body"]["portablePrincipleCapsule"]["digest"]==cap["digest"]&&r["digest"].as_str()==Some(sha(&r["body"].to_string()).as_str())){continue;}
+  if s.discourse[PRINCIPLES].as_array().into_iter().flatten().any(|r|r["body"]["originalReviewedWorkRoot"]==a["sourceRoot"]&&(r["body"]["portablePrincipleCapsule"]["digest"]==cap["digest"]||r["body"]["reviewedOriginalPortableCapsuleDigest"]==cap["digest"])&&r["digest"].as_str()==Some(sha(&r["body"].to_string()).as_str())){continue;}
   let ids=|key:&str|->R<BTreeSet<String>>{let rows=scope[key].as_array().ok_or("E_SCOPE: reviewed principle partition")?;let set=rows.iter().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if set.len()!=rows.len(){return Err("E_SCOPE: invalid reviewed partition source id".into());}Ok(set)};
   let fit=ids("fitSourceIds")?;let heldout=ids("wholeGoalEvaluationSourceIds")?;if fit.len()<2||heldout.is_empty()||!fit.is_disjoint(&heldout)||fit.len()+heldout.len()>32{return Err("E_SCOPE: reviewed principle fit/holdout partition changed".into());}
   let roots=fit.union(&heldout).cloned().collect::<BTreeSet<_>>();let rows=a["sourceObservations"].as_array().filter(|v|v.len()==roots.len()).ok_or("E_SCOPE: exact reviewed study observations")?;
@@ -171,10 +192,11 @@ pub(super) fn ingest_reviewed_principle_attachments(s:&mut Interaction,c:&Atomic
    pins.push(json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":row["sourceScopeDigest"],"originalIndependentWitnessSha256s":row["originalIndependentWitnessSha256s"]}));
   }
   let actual=crate::cognition::goal_learning_cycle::study_experience_principles(&json!({"sourceObservations":rows}),&fit,&heldout,c)?;
-  if actual["digest"]!=a["originalStudyDigest"]||actual["portablePrincipleCapsule"]!=*cap{return Err("E_INTEGRITY: reviewed Work principle native replay differed".into());}
+  if actual["digest"]!=a["originalStudyDigest"]||(actual["portablePrincipleCapsule"]!=*cap&&actual["preConsolidationCapsuleDigest"]!=cap["digest"]){return Err("E_INTEGRITY: reviewed Work principle native replay differed".into());}
+  let original_cap_digest=cap["digest"].clone();let cap=&actual["portablePrincipleCapsule"];
   if cap["body"]["rules"].as_array().is_none_or(Vec::is_empty){continue;}
   let dependencies=BTreeSet::from([a["sourceRoot"].as_str().ok_or("E_SCOPE: reviewed Work root")?.to_owned()]);
-  let body=json!({"schema":"asterion.control.retained-original-principle-study-profile/1","actualSourceStudyDigest":a["originalStudyDigest"],"originalReviewedWorkRoot":a["sourceRoot"],"originalReviewedWorkResultDigest":a["resultDigest"],"portablePrincipleCapsule":cap,"originalSourcePins":pins,"originalStudyTransitiveSourceDependencies":a["sourceDependencies"],"sourceDependencies":dependencies,"actualNativeStudyReplayed":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+  let body=json!({"schema":"asterion.control.retained-original-principle-study-profile/1","actualSourceStudyDigest":a["originalStudyDigest"],"originalReviewedWorkRoot":a["sourceRoot"],"originalReviewedWorkResultDigest":a["resultDigest"],"reviewedOriginalPortableCapsuleDigest":original_cap_digest,"portablePrincipleCapsule":cap,"originalSourcePins":pins,"originalStudyTransitiveSourceDependencies":a["sourceDependencies"],"sourceDependencies":dependencies,"actualNativeStudyReplayed":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
   let sealed=json!({"body":body,"digest":sha(&body.to_string())});if !s.discourse.is_object(){s.discourse=json!({});}let mut history=s.discourse[PRINCIPLES].as_array().cloned().unwrap_or_default();history.retain(|p|p["digest"]!=sealed["digest"]);history.push(sealed.clone());if history.len()>8{history.drain(0..history.len()-8);}s.discourse[PRINCIPLES]=json!(history);added.push(sealed["digest"].clone());
  }Ok(json!(added))
 }
