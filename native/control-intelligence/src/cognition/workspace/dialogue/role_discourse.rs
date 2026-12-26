@@ -14,10 +14,16 @@ fn valid(s:&Interaction,r:&Value)->bool{
  let Some(src)=r["ownerSource"].as_str().filter(|v|registered_utterance(v))else{return false;};
  r["actualSourceRoleWitnesses"].as_array().is_some_and(|v|!v.is_empty()&&v.iter().all(|w|s.knowledge.bases.iter().any(|f|w["factId"]==f.id&&w["atom"]==json!(f.atom)&&f.sources.iter().any(|v|v==src)&&!f.epistemic.conditional()&&f.valid.contains(s.time))))
 }
+fn literal_original_role_span(s:&Interaction,entity:&str)->Option<Value>{if entity.is_empty(){return None;}let original=&s.text;let lower=original.to_lowercase();let needle=entity.to_lowercase();if lower.len()!=original.len(){return None;}let spans=lower.match_indices(&needle).filter_map(|(a,_)|{let b=a+needle.len();let source=original.get(a..b)?;if source.to_lowercase()!=needle||original.get(..a)?.chars().next_back().is_some_and(char::is_alphanumeric)||original.get(b..)?.chars().next().is_some_and(char::is_alphanumeric){return None;}Some((a,b))}).collect::<Vec<_>>();let [(a,b)]=spans.as_slice()else{return None;};Some(json!([s.source_text_origin_offset+*a as u64,s.source_text_origin_offset+*b as u64]))}
+/// A different native grammar route may admit an exact binary proposition
+/// without emitting open-parser participant annotations. Preserve the actual
+/// established source role and exact original literal span without inventing
+/// a POS tag, head, gender or type classification.
+fn admitted_literal_roles(s:&Interaction,atoms:&[Atom])->Vec<Value>{let mut out=vec![];for atom in atoms.iter().filter(|a|a.arguments.len()==2&&!a.predicate.starts_with("event_")&&a.validate(true).is_ok()){for(slot,role)in ["subject","object"].into_iter().enumerate(){if atom.predicate=="be"&&slot==1{continue;}let Some(entity)=atom.arguments[slot].as_str()else{continue;};let Some(span)=literal_original_role_span(s,entity)else{continue;};let participant=json!({"role":role,"entity":entity,"originalSourceSpan":span,"sourceHeadTag":Value::Null,"sourceHeadSurface":Value::Null,"sourcePossessiveMarkers":[],"actualAdmittedSemanticArgumentPosition":slot,"literalSourceRoleFromIndependentGrammarRoute":true,"grammaticalRoleNotWorldFact":true});if let Some(row)=source_row(s,&participant,&s.source,std::slice::from_ref(atom)){out.push(row);}}}out}
 pub(super) fn retain(s:&Interaction,discourse:&mut Value){
  let mut prior=s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(s,r)).cloned().collect::<Vec<_>>();
  if s.meaning["act"]=="assert"&&s.phase=="done"&&registered_utterance(&s.source){
-  let atoms=atoms(&s.meaning).unwrap_or_default();let mut new=s.meaning["sourceRoleParticipants"].as_array().into_iter().flatten().filter_map(|p|source_row(s,p,&s.source,&atoms)).collect::<Vec<_>>();
+  let atoms=atoms(&s.meaning).unwrap_or_default();let mut new=s.meaning["sourceRoleParticipants"].as_array().into_iter().flatten().filter_map(|p|source_row(s,p,&s.source,&atoms)).collect::<Vec<_>>();for row in admitted_literal_roles(s,&atoms){if !new.iter().any(|r|r["participant"]["role"]==row["participant"]["role"]&&r["participant"]["entity"]==row["participant"]["entity"]&&r["actualSourceRoleWitnesses"]==row["actualSourceRoleWitnesses"]){new.push(row);}}
   // Multiple sentences share an utterance source; retain distinct facts
   // rather than erasing the first clause when the next clause is admitted.
   new.retain(|r|!prior.contains(r));new.append(&mut prior);prior=new;
@@ -43,7 +49,11 @@ pub(super) fn pronoun_resolution(s:&Interaction,word:&str,slot:usize,ask:bool)->
   let p=&r["participant"];let name=p["entity"].as_str()?;if matches!(name,"i"|"me"|"you"|"we"|"us"|"they"|"it"|"he"|"she"|"him"|"her"|"them"){continue;}
   let same_role=p["role"].as_str()==Some(role);let same_source=latest.is_some_and(|v|r["ownerSource"]==v);
   if collective&&(!same_role||!p["sourcePossessiveMarkers"].as_array().into_iter().flatten().any(|m|m["tag"].as_str().is_some_and(|t|t.contains("Person=1")&&t.contains("Number=Plur"))||m["surface"].as_str().is_some_and(|v|v.eq_ignore_ascii_case("our")))){continue;}
-  if !collective&&!same_source{continue;}
+  let current_focus=if !collective&&same_role&&s.discourse["independentFocus"]==true{s.discourse["focus"].as_array().into_iter().flatten().filter_map(|v|decode::<Atom>(v,"current grounded pronoun focus").ok()).filter(|a|a.arguments.get(slot).and_then(Value::as_str)==Some(name)&&a.validate(true).is_ok()&&s.knowledge.query(a,s.time).ok().is_some_and(|q|q["status"]=="supported")).collect::<Vec<_>>()}else{vec![]};
+  // A query utterance does not own its answer's source assertion. Permit
+  // the exact revalidated role witness from that older assertion only when
+  // it is the live grounded answer focus, not merely an old mention.
+  if !collective&&!same_source&&current_focus.is_empty(){continue;}
   // Reuse independently admitted grammatical features from any currently
   // live receipt referring to precisely this same canonical participant.
   let feature_rows=live.iter().filter(|q|q["participant"]["entity"]==p["entity"]).copied().collect::<Vec<_>>();let features=feature_rows.iter().map(|q|&q["participant"]).collect::<Vec<_>>();
@@ -61,11 +71,7 @@ pub(super) fn pronoun_resolution(s:&Interaction,word:&str,slot:usize,ask:bool)->
   // Same-role continuity licenses an underspecified grammatical feature.
   // A role-shifting reading requires a positive source agreement witness.
   if !collective&&!same_role&&!exact_number{continue;}
-  // A live independently grounded answer supplies a stronger local
-  // antecedent than unrelated older role mentions. This is especially
-  // important in multi-arm questions sharing the same object. Multiple
-  // currently focused compatible objects remain ambiguous.
-  let current_focus=if !collective&&same_role&&s.discourse["independentFocus"]==true{s.discourse["focus"].as_array().into_iter().flatten().filter_map(|v|decode::<Atom>(v,"current grounded pronoun focus").ok()).filter(|a|a.arguments.get(slot).and_then(Value::as_str)==Some(name)&&a.validate(true).is_ok()&&s.knowledge.query(a,s.time).ok().is_some_and(|q|q["status"]=="supported")).collect::<Vec<_>>()}else{vec![]};
+  // Multiple compatible entities in the current grounded focus remain ambiguous.
   let quality=if collective{3}else if !current_focus.is_empty(){4}else if exact_number{2}else{1};
   let row=json!({"entity":name,"sourceRoleReference":r,"independentlyGroundedCurrentRoleFocus":current_focus,"referenceExpression":word,"ownerCollectiveScopeProjection":collective,"speakerEntityNotEquatedWithParticipant":collective,"pragmaticReadingNotFactualIdentity":true,"sameEarlierRole":same_role,"sourceNumberAgreement":n,"sourceFeatureWitnesses":feature_rows,"grammaticalQuality":quality});
   if candidates.get(name).is_none_or(|old|old["grammaticalQuality"].as_u64().unwrap_or(0)<quality){candidates.insert(name.into(),row);}

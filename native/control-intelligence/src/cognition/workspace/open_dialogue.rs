@@ -94,7 +94,8 @@ fn participant_witness(nodes:&[Value],head:u64,span:&Value,value:&Value,role:&st
 }
 fn derive(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{derive_with_mode(s,model,graph,rank,memory,s.text.trim_end().ends_with('?'),cancel,lex)}
 fn derive_with_mode(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{derive_scoped(s,model,graph,rank,memory,ask,false,cancel,lex)}
-fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,preserve_reference:bool,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
+fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,preserve_reference:bool,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{derive_scoped_mode(s,model,graph,rank,memory,ask,preserve_reference,false,cancel,lex)}
+fn derive_scoped_mode(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,ask:bool,preserve_reference:bool,typed_mode:bool,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
  let Some(verb)=nodes.iter().find(|n|n["id"].as_u64()==Some(root)&&n["partOfSpeech"]=="VERB"&&n["head"]==0)else{return Ok(vec![]);};
  let tag=verb["tag"].as_str().unwrap_or("");if tag.contains("Mood=Imp")||tag.contains("VerbForm=Ger")||tag.contains("VerbForm=Part"){return Ok(vec![]);}
@@ -124,7 +125,9 @@ fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureMode
  }
  let (Some(left),Some(right))=(subj,obj)else{return Ok(vec![]);};let (Some((a,aa,ap)),Some((b,bb,bp)))=(phrase(nodes,left,&s.text),phrase(nodes,right,&s.text))else{return Ok(vec![]);};
  covered.extend(aa);covered.extend(bb);if nodes.iter().any(|n|n["id"].as_u64().is_none_or(|id|!covered.contains(&id))){return Ok(vec![]);}
+ let left_type=if ask{typed_role_query::descriptor(nodes,left,&s.text,0)}else{None};let right_type=if ask{typed_role_query::descriptor(nodes,right,&s.text,1)}else{None};if typed_mode&&(left_type.is_some()==right_type.is_some())||!typed_mode&&(left_type.is_some()||right_type.is_some()){return Ok(vec![]);}
  let role=|id:u64,text:&str,slot:usize|->Option<(Value,Value)>{
+  if typed_mode&&(id==left&&left_type.is_some()||id==right&&right_type.is_some()){return Some((json!({"var":"answer"}),Value::Null));}
   let node=nodes.iter().find(|n|n["id"].as_u64()==Some(id))?;
   if interrogative_role(node,text,ask){return Some((json!({"var":"answer"}),Value::Null));}
   match dialogue::open_frame_term(s,text,slot,ask){
@@ -145,7 +148,7 @@ fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureMode
  let mut out=vec![];
  for evidence in lexical{let predicate=evidence["lemma"].as_str().unwrap_or("");
   let atom=Atom{predicate:predicate.into(),arguments:vec![a_term.clone(),b_term.clone()],negative};if atom.validate(!ask).is_err(){continue;}
-  let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"sourceRoleParticipants":[participant_witness(nodes,left,&ap,&a_term,"subject"),participant_witness(nodes,right,&bp,&b_term,"object")]});
+  let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"sourceRoleParticipants":[participant_witness(nodes,left,&ap,&a_term,"subject"),participant_witness(nodes,right,&bp,&b_term,"object")]});if typed_mode{meaning["sourceTypedAnswerConstraint"]=left_type.clone().or_else(||right_type.clone()).unwrap_or(Value::Null);}
   if evidence["ownerLexicalSource"].is_object(){meaning["sourceOwnerLexicalEvidence"]=evidence["ownerLexicalSource"].clone();}
   if !current_time_scope.is_empty(){meaning["sourceCurrentTemporalScope"]=json!({"actualOriginalMarkers":current_time_scope,"currentRetainedContextOnly":true,"exactTimeIfSupplied":s.time});}
   if !additive.is_empty(){meaning["sourceAdditiveScope"]=json!({"actualSourceMarkers":additive,"assertedPropositionPreserved":true,"otherAlternativesNotInferred":true});}
@@ -696,7 +699,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  // alternatives; retain its strongest (earliest) source interpretation.
  if correction_requested(s){proposals.retain(|p|p["meaning"]["supersedesFact"].is_string()||p["meaning"]["eventCorrection"].is_object());}
  proposals.sort_by_key(|r|r["structureRank"].as_u64().unwrap_or(u64::MAX));let mut seen=BTreeSet::new();proposals.retain(|p|{let mut meaning=p["meaning"].clone();meaning.as_object_mut().map(|m|m.remove("sourceRoleParticipants"));seen.insert(meaning.to_string())});
- if proposals.is_empty(){return Ok(false);}
+ if proposals.is_empty(){if s.text.trim_end().ends_with('?')&&typed_role_query::interpret(s,model,baseline,lattice,memory,cancel,&mut lex)?{return Ok(true);}return Ok(false);}
  // A complete, unique source-covered utterance is an ordinary attributed
  // owner statement or read-only question. Do not turn every understood
  // new predicate into an intrusive confirmation. Genuine ambiguity,
@@ -833,7 +836,7 @@ pub(super) fn independent_question_arm(s:&mut Interaction,grant:&Value,cancel:&A
  if rows.is_empty(){for g in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).take(4){rows.extend(linear_role_recovery::candidates(s,model,g,memory,cancel,&mut lex,true)?);}}
  let mut seen=BTreeSet::new();rows.retain(|r|structurally_admitted(r)&&r["meaning"]["atoms"].as_array().is_some_and(|v|v.len()==1&&v[0]["arguments"].as_array().is_some_and(|args|args.iter().filter(|a|a["var"]=="answer").count()==1))&&seen.insert(r["meaning"]["atoms"].to_string()));
  if rows.len()>1{let known=rows.iter().filter(|r|r["knownPredicateInConversation"]==true).cloned().collect::<Vec<_>>();if known.len()==1{rows=known;}}
- let [r]=rows.as_slice()else{return Ok(false);};s.meaning=r["meaning"].clone();s.meaning["independentCoordinatedQuestionArm"]=json!(true);s.meaning["openSourceAdmission"]=json!({"originalUtteranceSource":s.source,"completeSourceCoverage":true,"independentStructuralWitness":true,"uniqueInterpretableProposition":true,"separateAnswerVariableScope":true,"externalEffectsAuthorized":false});
+ if rows.is_empty(){if typed_role_query::interpret(s,model,&graph,&lattice,memory,cancel,&mut lex)?{s.meaning["independentCoordinatedQuestionArm"]=json!(true);return Ok(true);}}let [r]=rows.as_slice()else{return Ok(false);};s.meaning=r["meaning"].clone();s.meaning["independentCoordinatedQuestionArm"]=json!(true);s.meaning["openSourceAdmission"]=json!({"originalUtteranceSource":s.source,"completeSourceCoverage":true,"independentStructuralWitness":true,"uniqueInterpretableProposition":true,"separateAnswerVariableScope":true,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":r,"questionForceInheritedFromOriginalCoordination":true}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();Ok(true)
 }
 pub(super) fn structural_priority(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
@@ -863,6 +866,7 @@ pub(super) fn structural_priority(s:&mut Interaction,grant:&Value,cancel:&Atomic
 
 mod role_shapes;
 mod linear_role_recovery;
+mod typed_role_query;
 
 mod reference_suspension;
 pub(super) use reference_suspension::revalidate as revalidate_source_reference;

@@ -85,7 +85,7 @@ fn read_marker(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Va
 // Cross-lingual nominal identity is a source-backed *proposal*: lexical
 // class overlap is not equality between real individuals. Restrict candidates
 // to the actual roles of a prior owner statement, including exact polarity.
-fn nominal_equivalence(language:&str,foreign:&str,canonical:&str,inter:&mut control_language_structure::interlingual_bank::Bank,english:&mut control_language_structure::lexical_knowledge::Bank,cancel:&AtomicBool)->Result<Option<Value>,String>{
+pub(super) fn nominal_equivalence(language:&str,foreign:&str,canonical:&str,inter:&mut control_language_structure::interlingual_bank::Bank,english:&mut control_language_structure::lexical_knowledge::Bank,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if foreign.eq_ignore_ascii_case(canonical){return Ok(Some(json!({"exactSourceLabel":true,"foreign":foreign,"canonical":canonical,"fullLexicalComponentCoverage":true,"uniqueComponentRoleAlignment":true})));}
  let foreign_words=foreign.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();let canonical_words=canonical.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();if foreign_words.len()>8||canonical_words.len()>8{return Ok(None);}
  // Retain original grammatical function-token evidence, rather than choosing

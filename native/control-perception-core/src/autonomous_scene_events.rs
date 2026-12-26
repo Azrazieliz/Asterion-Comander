@@ -43,6 +43,42 @@ fn rank_views(seed:&Seed,observations:&[Value],frames:&[Value],w:usize,h:usize,m
  let repeated_open=open_support.into_iter().filter_map(|(label,views)|{let distinct=views.iter().filter_map(|v|v["originalFrameSha256"].as_str()).collect::<BTreeSet<_>>().len();if distinct<2{return None;}Some(json!({"sourceSuppliedConceptLabel":label,"distinctCurrentOriginalRasterSupportCount":distinct,"actualCurrentViewOpenConceptWitnesses":views,"conditionalRetainedConceptIdentityNotVerified":true}))}).take(6).collect::<Vec<_>>();
  Ok(json!({"referenceRegionId":seed.id,"anonymousReference":format!("region {}",seed.id),"initialOriginalGraphRegionId":seed.native_region["regionId"],"initialOriginalProposal":seed.native_region,"initialClassAlternatives":seed.native_region["classAlternatives"],"distinctSourceCropCount":witnesses.len(),"allRetainedNativeViewReceipts":witnesses,"multiViewClassAlternatives":order,"repeatedSourceSupportClassAlternatives":eligible,"repeatedOpenConceptMemoryHypotheses":repeated_open,"videoFramesNotIndependentCalibrationUnits":true,"semanticIdentityEstablished":false}))
 }
+// Source coverage is a constrained selection problem, not the ordering of
+// the proposal list. Distinct connected interiors can overlap in projected
+// bounding boxes (e.g. adjacent/partially occluding objects) and should not
+// automatically compete as a single reference. Preserve exact membership
+// while using a compact occupancy representation to select a diverse set
+// under the existing classifier budget.
+fn coarse_membership(r:&Value,w:usize,h:usize)->R<[u64;4]>{
+ let mut bits=[0u64;4];let spans=r["sourceConnectedMembershipRunSpans"].as_array().ok_or("E_EVIDENCE: original static source proposal membership")?;
+ for span in spans{let [y,x,z]:[usize;3]=serde_json::from_value(span.clone()).map_err(|_|"E_EVIDENCE: source coverage membership span")?;if y>=h||x>=z||z>w{return Err("E_EVIDENCE: source coverage membership outside original raster".into());}let gy=(y*16/h).min(15);for gx in (x*16/w).min(15)..=((z-1)*16/w).min(15){let k=gy*16+gx;bits[k/64]|=1u64<<(k%64);}}
+ Ok(bits)
+}
+fn coarse_motion_membership(r:&Value,w:usize,h:usize)->[u64;4]{
+ let mut bits=[0u64;4];for point in r["proposalEvidence"]["initialPixelSupportWitnesses"].as_array().into_iter().flatten(){let Ok([x,y])=serde_json::from_value::<[f64;2]>(point["firstSourcePixelCenter"].clone())else{continue;};if !(x>=0.&&x<w as f64&&y>=0.&&y<h as f64){continue;}let k=(y as usize*16/h)*16+x as usize*16/w;bits[k/64]|=1u64<<(k%64);}bits
+}
+fn count_bits(a:[u64;4])->u32{a.iter().map(|x|x.count_ones()).sum()}
+fn union_bits(a:[u64;4],b:[u64;4])->[u64;4]{std::array::from_fn(|i|a[i]|b[i])}
+fn independent_bits(a:[u64;4],b:[u64;4])->u32{count_bits(std::array::from_fn(|i|a[i]&!b[i]))}
+fn select_static_coverage(boundary:&Value,nodes:&[Value],w:usize,h:usize,limit:usize,c:&AtomicBool)->R<Vec<(Value,Value)>>{
+ let motion=nodes.iter().fold([0u64;4],|all,r|union_bits(all,coarse_motion_membership(r,w,h)));let mut occupied=motion;let mut candidates=Vec::new();
+ for r in boundary["sourceCandidateRegions"].as_array().into_iter().flatten().filter(|r|r["motionWitnessExtension"].is_null()){
+  check(c)?;let b=box4(&r["box"])?;let fg=r["sourceGraphFigureGroundSupport"].as_f64().unwrap_or(0.);let pixels=r["sourceCandidatePixels"].as_u64().unwrap_or(0);
+  if fg<0.20||pixels<90||area(b)>0.84{continue;}let bits=coarse_membership(r,w,h)?;let n=count_bits(bits);if n==0{continue;}
+  // Distinct source support outside measured motion points is the criterion;
+  // box overlap alone cannot reject a partially occluded reference.
+  let novelty=independent_bits(bits,motion)as f64/n as f64;if novelty<0.10{continue;}
+  let score=r["sourceConditionalProposalScore"].as_f64().unwrap_or(0.);candidates.push((r,b,bits,fg,score,novelty));
+ }
+ let mut chosen:Vec<(Value,Value)>=Vec::new();while chosen.len()<limit&&!candidates.is_empty(){check(c)?;
+  let mut best=None::<(usize,f64,u32)>;for (i,(_,b,bits,fg,score,novelty))in candidates.iter().enumerate(){let n=count_bits(*bits).max(1);let unique=independent_bits(*bits,occupied);let fraction=unique as f64/n as f64;let overlap=chosen.iter().filter_map(|(r,_)|box4(&r["box"]).ok()).map(|x|iou(x,*b)).fold(0.,f64::max);
+   if overlap>0.76&&fraction<0.3{continue;}let coverage=(unique as f64/24.).min(1.0);let utility=0.36*fg.clamp(0.,1.)+0.20*score.clamp(0.,1.)+0.20*fraction+0.10*novelty+0.14*coverage-0.18*overlap;
+   if best.is_none_or(|(_,v,_)|utility>v){best=Some((i,utility,unique));}}
+  let Some((i,utility,unique))=best else{break;};let (r,_,bits,_,_,novelty)=candidates.remove(i);occupied=union_bits(occupied,bits);
+  chosen.push((r.clone(),json!({"actualSourceCandidateProposalId":r["regionProposalId"],"coarseOriginalRasterMembershipGridExtent":[16,16],"actualOccupiedMembershipCells":count_bits(bits),"actualNewMembershipCellsAtSelection":unique,"actualSourceMotionIndependentMembershipFraction":novelty,"sourceCoverageSelectionUtility":utility,"boxOverlapNotPhysicalIdentityDecision":true,"coarseSelectionDoesNotReplaceExactSourceMembership":true})));
+ }
+ Ok(chosen)
+}
 fn motion_semantic_proposals(q:&Value,frames:&[Value],w:usize,h:usize,memory:u64,pin:&str,ranker:&dyn RegionRanker,c:&AtomicBool)->R<Value>{
  let combined=original_scene_motion::discover_motion_boundary_regions(q,c)?;let motion=&combined["motion"];let boundary=&combined["hierarchy"];let rgb=pixels(frames[0]["rgb"].as_str().ok_or("E_INPUT: original first frame")?,w*h*3)?;if motion["originalFirstRasterSha256"]!=sha(&rgb)||frames[0]["rgbSha256"]!=motion["originalFirstRasterSha256"]{return Err("E_REVISION: original residual proposal source changed".into());}
  let source=vision::native_original_visual_class_labels()?;let labels=source["labels"].as_object().ok_or("E_EVIDENCE: exact original label vocabulary")?;let mut nodes=vec![];for m in motion["motionRegionCandidates"].as_array().into_iter().flatten().take(6){check(c)?;let core=box4(&m["originalRegionBox"])?;let mut extensions=boundary["sourceCandidateRegions"].as_array().into_iter().flatten().filter(|x|x["motionWitnessExtension"]["actualMotionProposalId"]==m["proposalId"]).filter(|x|x["motionWitnessExtension"]["exactSourceMotionPointsInside"].as_u64().unwrap_or(0)*100>=x["motionWitnessExtension"]["allMotionProposalPoints"].as_u64().unwrap_or(1)*65).cloned().collect::<Vec<_>>();extensions.sort_by(|x,y|y["sourceConditionalProposalScore"].as_f64().unwrap_or(0.).total_cmp(&x["sourceConditionalProposalScore"].as_f64().unwrap_or(0.)));let chosen=extensions.first().filter(|x|box4(&x["box"]).ok().is_some_and(|b|iou(core,b)>=0.18));let b=if let Some(e)=chosen{box4(&e["box"])?}else{core};
@@ -52,10 +88,10 @@ fn motion_semantic_proposals(q:&Value,frames:&[Value],w:usize,h:usize,memory:u64
  // The source operator also proposes distinct stationary and independently
  // moving figure regions. Retain a diverse subset and classify only actual
  // original crops; no class requirement is supplied by the caller.
- let max_static=q["grant"]["staticRegionSemanticLimit"].as_u64().unwrap_or(6).min(10)as usize;let mut added=0;
- for region in boundary["sourceCandidateRegions"].as_array().into_iter().flatten().filter(|r|r["motionWitnessExtension"].is_null()) {check(c)?;if added>=max_static{break;}let b=box4(&region["box"])?;if nodes.iter().filter_map(|v|box4(&v["box"]).ok()).any(|a|iou(a,b)>0.48){continue;}let foreground=region["sourceGraphFigureGroundSupport"].as_f64().unwrap_or(0.);if foreground<0.20||region["sourceCandidatePixels"].as_u64().unwrap_or(0)<90{continue;}
+ let max_static=q["grant"]["staticRegionSemanticLimit"].as_u64().unwrap_or(6).min(10)as usize;let static_choices=select_static_coverage(boundary,&nodes,w,h,max_static,c)?;
+ for (region,coverage) in static_choices {check(c)?;let b=box4(&region["box"])?;
  let crop=vision::letterbox_scene_crop(&rgb,w,h,b,c)?;let d=sha(&crop);let rank=ranker.rank_rgb(&crop,memory,c)?;if rank["rasterSha256"]!=d||rank["modelDigest"]!=pin{return Err("E_REVISION: exact original source boundary-region classifier".into());}let classes=rank["rankedRegionHypotheses"].as_array().ok_or("E_EVIDENCE: actual original rank results")?;let alts=classes.iter().take(5).map(|k|json!({"classId":k["sourceClassId"],"label":labels.get(k["sourceClassId"].as_str().unwrap_or("")).cloned().unwrap_or(Value::Null),"relativeLogScore":k["relativeSimilarity"],"conditionalSourceClassHypothesis":true})).collect::<Vec<_>>();if alts.len()<2{continue;}
- nodes.push(json!({"regionId":100+region["regionProposalId"].as_u64().unwrap_or(0),"box":b,"label":alts[0]["label"],"classId":alts[0]["classId"],"classAlternatives":alts,"rawCropSha256":d,"proposalEvidence":region,"seedEvidenceKind":"source-boundary-membership","originalMotionCoreBox":b,"actualOriginalBoundaryExtentAlternatives":[],"selectedConditionalBoundaryExtent":region,"originalNativeRankDigest":sha(&serde_json::to_vec(&rank).map_err(|e|e.to_string())?),"objectExistenceEstablished":false}));added+=1;
+ nodes.push(json!({"regionId":100+region["regionProposalId"].as_u64().unwrap_or(0),"box":b,"label":alts[0]["label"],"classId":alts[0]["classId"],"classAlternatives":alts,"rawCropSha256":d,"proposalEvidence":region,"actualSourceCoverageSelectionReceipt":coverage,"seedEvidenceKind":"source-boundary-membership","originalMotionCoreBox":b,"actualOriginalBoundaryExtentAlternatives":[],"selectedConditionalBoundaryExtent":region,"originalNativeRankDigest":sha(&serde_json::to_vec(&rank).map_err(|e|e.to_string())?),"objectExistenceEstablished":false}));
  }
  Ok(json!({"schema":"asterion.control.motion-supported-original-semantic-proposals/1","originalRasterSha256":motion["originalFirstRasterSha256"],"sourceModelDigest":pin,"actualSourceMotionAnalysis":motion,"actualOriginalBoundaryHierarchy":boundary,"nodes":nodes,"edges":[],"automaticRegionDiscovery":true,"coherentRelativeImageMotionNotPhysicalObjectExistence":true,"objectDetectionEstablished":false}))
 }
