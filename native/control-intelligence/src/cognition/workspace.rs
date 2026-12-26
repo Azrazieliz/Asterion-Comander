@@ -50,6 +50,7 @@ mod operational_self_dialogue;
 mod visual_page_translation;
 mod visual_augmentation;
 mod semantic_publication;
+mod visual_artifact_dialogue;
 mod research_compare;
 mod original_construction;
 mod paraphrase_feedback;
@@ -940,6 +941,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_interface_feedback::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_output_dialogue::begin(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_artifact_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&stereo_depth_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_visual_scene_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_scene_motion_dialogue::answer(s,grant,cancel)?{return Ok(());}
@@ -972,6 +974,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_reference_choose(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::intent_context_choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::role_equivalence_teach(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::interlingual_class_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::contrastive_pending(s)&&dialogue::interpret(s,grant,cancel)?{return Ok(());}
@@ -987,6 +990,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::author_adaptation_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pragmatic_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::goal_deliberation_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::intent_context_review(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::judgment_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::concept_induction_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::long_form_first(s,grant,cancel)?{return Ok(());}
@@ -2112,9 +2116,11 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let portfolio_budget=limit.saturating_sub(s.total_work-before).min(32768);dialogue::portfolio_observe(&mut s,&grant,portfolio_budget,cancel);
     dialogue::conversation_graph_observe(&mut s);
     let argument_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::argument_discourse_observe(&mut s,&grant,argument_budget,cancel);
+    let intent_budget=limit.saturating_sub(s.total_work-before).min(16384);dialogue::intent_context_observe(&mut s,&grant,intent_budget,cancel);
     dialogue::conversational_gap(&mut s);
     let visual_budget=limit.saturating_sub(s.total_work-before).min(4096);visual_augmentation::observe(&mut s,visual_budget,cancel);
     let publication_budget=limit.saturating_sub(s.total_work-before).min(32768);semantic_publication::observe(&mut s,&grant,publication_budget,cancel);
+    visual_artifact_dialogue::observe(&mut s);
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
     if s.meaning["explain"]==true||s.meaning["purposeExplanation"].is_object()||s.meaning["conversationIntent"]["explanatoryPurpose"]==true||s.answers["status"]=="causal-model-evaluated"{if let Some(text)=s.answers["argumentDiscourse"]["text"].as_str().filter(|v|!v.is_empty()){answer=text.to_owned();}}
     if s.phase=="done"{
@@ -2302,3 +2308,6 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             "assertionAuthority":"source-attributed owner statement, not an external observation"},
         "generalLanguageQualified":false,"generalIntelligenceQualified":false}))
 }
+
+// Native source coordinator uses the same perception evidence graph before separate host review.
+pub(super) fn candidate_source_visual_interpretation(projections:&[Value],objective:&str,grant:&Value,c:&AtomicBool)->Result<Option<Value>,String>{visual_context_graph::candidate_source_interpretation(projections,objective,grant,c)}

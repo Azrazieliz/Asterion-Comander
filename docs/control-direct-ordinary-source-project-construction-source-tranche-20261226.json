@@ -1,0 +1,18 @@
+{
+  "schema": "asterion.control.source-tranche/1",
+  "route": "cognition.engineering.project.construct_ordinary_source",
+  "source": {
+    "native/control-intelligence/src/cognition/engineering/natural_source_project.rs": "ed2becdd11117ab2f472e500f4e2c12d7753dc7e13547992a59d4fbbe9ddaeb2",
+    "android/app/src/main/java/com/asterion/control/ControlNaturalSourceProject.java": "d5c711ec9109c17ec31c04df255e8176f2819f0ad0e40c5b49bde6608e0fa5f0"
+  },
+  "qualification": "source-only; no consolidated native relink or real host/server runtime",
+  "newMechanism": "direct general Python source construction from original structured-English function/module requirements with ordinary language syntax, typed function declarations, lexical variables, expressions, calls, conditional branches, loops, mutable record/collection operations, assertions/errors, cross-module dependency inference and source-level existing body replacement preserving exact declared interface; actual independently authored candidate source reimport and native original/candidate source evaluation, not only generated internal algorithm replay",
+  "host": "optional exact retained original repository and original independent acceptance documents, isolated exact source transaction manifests, owner-reviewed route, no arbitrary source/grant injection",
+  "limits": [
+    "structured natural-language statements and explicit module/function declarations required; free-form requirements not independently solved",
+    "Python-only direct ordinary syntax construction; other languages explicitly unresolved",
+    "native original source frontend supports only admitted actual language behavior; unresolved imports or syntax/semantic constructs not qualified",
+    "independent acceptance required for behavior claim, host compilation/execution and complete objective fulfillment not established",
+    "source-only no writes/activation/publication"
+  ]
+}

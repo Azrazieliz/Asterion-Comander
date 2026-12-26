@@ -101,7 +101,8 @@ final class ControlSelfEvolutionBundle {
         JSONArray upgrades=fresh.getJSONArray("reviewedUpgrades");for(int i=0;i<upgrades.length();i++)deps.put(upgrades.getJSONObject(i).getJSONObject("independentReference").getString("sourceRoot"));
         for(String k:new String[]{"independentEvaluationDocument","independentEvolutionScenarioDocument","independentMigrationEvaluationDocument"}){JSONObject d=fresh.optJSONObject(k);if(d!=null)deps.put(d.getString("sourceRoot"));}
         return new JSONObject().put("operation",OP).put("hostSelfEvolutionBundleAuthority",AUTH).put("reviewedSelfEvolutionBundle",fresh).put("project",fresh.getString("project"))
-            .put("sourceDependencies",deps).put("hostEvidenceTaskDependencies",new JSONArray().put(fresh.getString("priorTaskId")));
+            .put("sourceDependencies",deps).put("hostEvidenceTaskDependencies",new JSONArray().put(fresh.getString("priorTaskId")))
+            .put("memory_bytes",Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L));
     }
     private static String load(ControlCognitiveStore store,JSONObject selected)throws Exception{
         if(!ControlDocumentObjectiveWork.current(store,selected))throw new SecurityException("Original source evidence revoked.");
@@ -132,7 +133,7 @@ final class ControlSelfEvolutionBundle {
     }
     static JSONObject quantum(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostSelfEvolutionBundleAuthority")))throw new SecurityException("Exact reviewed interconnected evolution required.");
-        for(String k:new String[]{"priorSystem","reviewedComponents","program","snapshot","grant","checkpoint","qualifiedEvolutionBundle"})if(request.has(k))throw new SecurityException("Arbitrary source replacement or activation is not admitted.");
+        for(String k:new String[]{"priorSystem","reviewedComponents","program","snapshot","checkpoint","qualifiedEvolutionBundle"})if(request.has(k))throw new SecurityException("Arbitrary source replacement or activation is not admitted.");
         JSONObject scope=request.getJSONObject("reviewedSelfEvolutionBundle"),checked=admit(tasks,store,scope);
         if(!checked.getString("project").equals(request.opt("project")))throw new SecurityException("Original evolution project scope changed.");
         Prior prior=prior(tasks,store,scope.getString("priorTaskId"),scope.getString("priorResultDigest"));
@@ -141,7 +142,7 @@ final class ControlSelfEvolutionBundle {
             JSONObject pin=original.getJSONObject(i);String root=pin.getString("sourceRoot");JSONObject row=new JSONObject().put("sourceRoot",root).put("snapshot",materialize(store,pin,prior.sourceOverlays)),upgrade=upgrades.get(root);
             if(upgrade!=null)row.put("repairObjective",upgrade.getString("repairObjective")).put("referenceSnapshot",new JSONObject(load(store,upgrade.getJSONObject("independentReference"))));components.put(row);}
         JSONObject q=new JSONObject().put("operation",NATIVE).put("objective",scope.getString("objective")).put("sourceRoot","owner-evolution:"+scope.getString("reviewDigest"))
-            .put("priorSystem",prior.result).put("reviewedComponents",components).put("grant",scope.getJSONObject("localBudget"))
+            .put("priorSystem",prior.result).put("reviewedComponents",components).put("grant",ControlSourceSystemInvention.admittedBudget(scope,request))
             .put("independentEvaluationDocument",assessment(store,scope.getJSONObject("independentEvaluationDocument")))
             .put("independentEvolutionScenarioDocument",assessment(store,scope.getJSONObject("independentEvolutionScenarioDocument")));
         if(!scope.optString("migrationObjective").isBlank())q.put("migrationObjective",scope.getString("migrationObjective")).put("independentMigrationEvaluationDocument",assessment(store,scope.getJSONObject("independentMigrationEvaluationDocument")));
@@ -155,4 +156,13 @@ final class ControlSelfEvolutionBundle {
             !Boolean.FALSE.equals(qualified.getJSONObject("body").opt("productionKernelActivationAuthorized"))))throw new SecurityException("Unqualified source evolution cannot be retained.");
         return r.put("exactReviewedOriginalSourcesStillLive",true).put("isolatedCandidateOnly",true).put("complete",true).put("objectiveComplete",false);
     }
+    /** Resolve exact completed bundle and every live original source in its
+     * prior chain; runtime never accepts a caller-supplied signed-looking bundle. */
+    static JSONObject runtimeBinding(ControlCognitiveTasks tasks,ControlCognitiveStore store,String taskId,String resultDigest)throws Exception{
+        Prior resolved=prior(tasks,store,taskId,resultDigest);JSONObject task=resolved.task,request=task.getJSONObject("request"),result=task.getJSONObject("result");
+        if(!OP.equals(request.opt("operation"))||!"native-interconnected-self-evolution-independently-qualified".equals(result.opt("state")))throw new SecurityException("Independent interconnected source evolution Work required.");
+        JSONObject reviewed=request.getJSONObject("reviewedSelfEvolutionBundle"),admitted=admit(tasks,store,reviewed),seal=result.getJSONObject("qualifiedEvolutionBundle");
+        return new JSONObject().put("taskId",taskId).put("resultDigest",resultDigest).put("project",reviewed.getString("project")).put("qualifiedBundleDigest",seal.getString("digest")).put("qualifiedEvolutionBundle",seal).put("sourceDependencies",admitted.getJSONArray("sourceDependencies"));
+    }
+
 }

@@ -107,3 +107,5 @@ pub fn reconstruct_source_stereo(q:&Value,c:&AtomicBool)->R<Value>{stereo_depth:
 pub fn reconstruct_source_stereo_odometry(q:&Value,c:&AtomicBool)->R<Value>{stereo_odometry::run(q,c)}
 #[path="source_visibility.rs"]mod source_visibility;
 pub fn analyze_source_visibility(q:&Value,c:&AtomicBool)->R<Value>{source_visibility::run(q,c)}
+
+#[path="stereo_map_semantics.rs"]mod stereo_map_semantics;

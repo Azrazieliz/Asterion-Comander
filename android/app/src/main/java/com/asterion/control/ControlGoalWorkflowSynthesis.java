@@ -372,7 +372,7 @@ final class ControlGoalWorkflowSynthesis {
             // operation with JSON carried in a continuation.
             String[] allowed={"publicInputs","publicInputsDeclared","originalObjectiveConstraintsReviewed",
                 "connectorPublicInputs","connectorPublicInputsDeclared","fitSourceIds","evaluationSourceIds","operatorSourceIds","scopeDigest","selectedMappingDigest",
-                "checkpoint","constructionCheckpoint","priorFailureTaskId","priorFailureResultPin","previousFailureDiagnosticReviewed","selectedStudy","researchSkill","selectedHypothesisSkills","priorAgenda","skillAssessmentCheckpoint"};
+                "checkpoint","constructionCheckpoint","reviewedEvidenceGraphJoins","evidenceGraphScopeDigest","priorEvidenceGraph","knowledgeRevision","priorKnowledgeRevision","transferAbstraction","selectedAbstractionDigest","selectedTransferDigest","abstractionTransferScopeDigest","differentialCheckpoint","priorFailureTaskId","priorFailureResultPin","previousFailureDiagnosticReviewed","selectedStudy","researchSkill","selectedHypothesisSkills","priorAgenda","skillAssessmentCheckpoint"};
             java.util.Set<String> accepted=java.util.Set.of(allowed);
             for(var keys=continuationInputs.keys();keys.hasNext();){String key=keys.next();if(!accepted.contains(key))throw new SecurityException("Unexpected discovery continuation field.");q.put(key,continuationInputs.get(key));}
         }

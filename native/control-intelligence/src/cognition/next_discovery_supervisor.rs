@@ -209,6 +209,29 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     let current_revision=revision(q,&goal,&research,&work);
     let mut proposals=BTreeMap::new();
     obligations(&mut proposals,gb,rb,objective);
+    if q["sourceObservations"].as_array().is_some_and(|r|!r.is_empty()){
+        let mut graph_query=q.clone();graph_query["goalDraft"]=goal.clone();
+        let graph=super::research_evidence_graph::study(&graph_query,c)?;
+        let graph_body=&graph["body"];
+        if graph_body["attributedDirectedRelations"].as_array().is_some_and(|r|!r.is_empty()){
+            offer(&mut proposals,"review-unified-knowledge-revision","Derive and assess transferable abstractions from actual source relation pathways",
+                json!({"evidenceGraphScopeDigest":graph_body["scopeDigest"],"nativeContinuation":"cognition.integration.hybrid_workflow.revise_knowledge"}),
+                "general relation abstraction",4,87,4,true);
+        }
+        if graph_body["crossSourceJoinChoices"].as_array().is_some_and(|r|!r.is_empty()){
+            offer(&mut proposals,"review-original-evidence-graph","Reconcile the selected original sources across identity, time and measurement regimes",
+                json!({"evidenceGraphScopeDigest":graph_body["scopeDigest"],"originalEvidenceGraphDigest":graph["digest"],
+                    "nativeContinuation":"cognition.integration.hybrid_workflow.reconcile_original_evidence"}),
+                "original evidence correspondence",3,85,5,true);
+        }
+        for r in graph_body["conflictingOrChangingObservations"].as_array().into_iter().flatten(){
+            let role=r["logicalProperty"].as_str().unwrap_or("original observation");
+            offer(&mut proposals,"resolve-original-evidence-contradiction",&format!("Acquire independent comparable evidence for {role}"),
+                json!({"graphDigest":graph["digest"],"conflictDigest":r["conflictDigest"],"requirement":r["nextObservationRequirement"],
+                    "goalImpact":r["goalImpact"],"originalObservationConflict":r["kind"]}),role,4,115,2,true);
+        }
+    }
+
     for m in gb["missingEvidence"].as_array().into_iter().flatten(){
         stop(c)?;let impact=downstream(gb,m["node"].as_str().unwrap_or(""));
         acquisition_actions(&mut proposals,m,&goal["digest"],impact,false)?;
@@ -254,6 +277,22 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
             json!({"goalDraftDigest":goal["digest"],"nativeContinuation":"cognition.integration.hybrid_workflow.compile_reviewed_goal",
                 "actualExecutionEstablished":false}),objective,gb["nodes"].as_array().map(Vec::len).unwrap_or(1),83,10,true);
     }
+    let mut current_knowledge=Value::Null;
+    if q["sourceObservations"].as_array().is_some_and(|r|!r.is_empty())&&(!q["priorKnowledgeRevision"].is_null()||!q["knowledgeRevision"].is_null()){
+        let mut current=q.clone();current["goalDraft"]=goal.clone();
+        let k=super::knowledge_revision::revise(&current,c)?;
+        current_knowledge=k.clone();
+        offer(&mut proposals,"review-unified-knowledge-revision","Reassess source-backed abstractions and dependent native skills from current original evidence",
+            json!({"knowledgeRevisionDigest":k["digest"],"nativeContinuation":"cognition.integration.hybrid_workflow.revise_knowledge"}),
+            "reusable causal and discriminative knowledge",4,95,5,true);
+        for imp in k["body"]["improvementContracts"].as_array().into_iter().flatten(){
+            let role=imp["logicalRole"].as_str().unwrap_or("original learned capability");
+            offer(&mut proposals,"review-original-knowledge-improvement",&format!("Construct and differentially evaluate a revised mechanism for {role}"),
+                json!({"knowledgeRevisionDigest":k["digest"],"selectedImprovementDigest":imp["improvementDigest"],"actualAffectedSkill":imp["baselineSkillDigest"],
+                    "requiresFreshIndependentAssessment":true,"activationAuthorized":false}),
+                role,4,110,5,true);
+        }
+    }
     work_actions(&mut proposals,&work);
     // Previous proposals are not success evidence. Do not endlessly send the
     // same discovery when no selected source, capability, or result changed.
@@ -288,7 +327,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
         "rankedActions":actions,"recommendedNextDiscovery":next,"unchangedPreviouslyPresentedActionDigests":old_actions,"selectedSettledWorkPins":work.iter().map(|w|json!({"taskId":w["taskId"],"resultPin":w["resultPin"]})).collect::<Vec<_>>(),
         "producerCompletionClaimsUsedAsOutcomeEvidence":false,"actualObjectiveFulfillmentEstablished":false,
         "automaticExternalExecutionAuthorized":false,"externalEffectsAuthorized":false});
-    Ok(json!({"state":"review-next-discovery-proposals","body":body,"digest":sha(&body.to_string()),"goalDraft":goal,"researchAgenda":research,"externalEffectsAuthorized":false}))
+    Ok(json!({"state":"review-next-discovery-proposals","body":body,"digest":sha(&body.to_string()),"goalDraft":goal,"researchAgenda":research,"knowledgeRevision":current_knowledge,"externalEffectsAuthorized":false}))
 }
 /// Invoke only a reviewed, currently source-bound, pure local continuation.
 /// External reads are returned for their existing exact-URI review, and
@@ -309,6 +348,24 @@ pub(super) fn advance(q:&Value,c:&AtomicBool)->R<Value>{
     let scope=&action["exactScope"];
     let result=match action["kind"].as_str(){
         Some("review-complete-typed-workflow")=>goal_workflow_adapter::compile_reviewed_goal(q,goal,c)?,
+        Some("review-unified-knowledge-revision")=>{
+            let mut query=q.clone();query["goalDraft"]=goal.clone();super::knowledge_revision::revise(&query,c)?
+        },
+        Some("review-original-knowledge-improvement")=>{
+            let mut query=q.clone();
+            if agenda["knowledgeRevision"]["digest"]!=scope["knowledgeRevisionDigest"]{
+                return Err("E_SCOPE: exact source-derived knowledge revision changed".into());
+            }
+            query["knowledgeRevision"]=agenda["knowledgeRevision"].clone();
+            query["selectedImprovementDigest"]=scope["selectedImprovementDigest"].clone();
+            super::knowledge_improvement::improve(&query,c)?
+        },
+        Some("review-original-evidence-graph")=>{
+            let mut query=q.clone();query["goalDraft"]=goal.clone();super::research_evidence_graph::study(&query,c)?
+        },
+        Some("resolve-original-evidence-contradiction")=>json!({"state":"review-next-original-evidence-acquisition",
+            "selectedScope":scope,"externalEffectsAuthorized":false,"actualReadAuthorized":false}),
+
         Some("acquire-portable-composite-goal-skill")=>{
             let mut acquisition=q.clone();acquisition["goalDraft"]=goal.clone();acquisition["reviewedGoalDraftDigest"]=goal["digest"].clone();
             super::goal_composite_skill::acquire(&acquisition,c)?

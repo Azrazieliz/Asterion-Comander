@@ -36,7 +36,7 @@ fn entities(s:&Interaction,slot:usize)->BTreeMap<String,Value>{
   }
   if all.len()==1{return all;}if !all.is_empty(){for (name,value) in &mut all{value["sameGrammaticalSlotAsPrior"]=json!(matching.contains_key(name));}return all;}
  }
- BTreeMap::new()
+ intent_context::active_reference_candidates(s)
 }
 /// First/second person preserve conversational identity; a plural third
 /// person is not flattened into a singular entity. Third-person ambiguity
@@ -57,4 +57,4 @@ pub(super) fn resolve(s:&Interaction,node:&Value,inventory:&Value,slot:usize)->O
  }
  Some(Err(json!({"kind":"foreign-reference-ambiguity","sourceMorphology":morphology,"slot":slot,"options":candidates.keys().collect::<Vec<_>>(),"sourceWitnesses":candidates,"originalMentionSpan":node["byteSpan"]})))
 }
-pub(super) fn roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();for r in v["multilingualDiscourseReferences"].as_array().into_iter().flatten(){if let Some(root)=r["evidence"]["utteranceSource"].as_str(){out.insert(root.to_owned());}for w in r["evidence"]["mentionWitnesses"].as_array().into_iter().flatten(){out.extend(w["sources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}out}
+pub(super) fn roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();for r in v["multilingualDiscourseReferences"].as_array().into_iter().flatten(){if let Some(root)=r["evidence"]["utteranceSource"].as_str(){out.insert(root.to_owned());}out.extend(r["evidence"]["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));for w in r["evidence"]["mentionWitnesses"].as_array().into_iter().flatten(){out.extend(w["sources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}out}

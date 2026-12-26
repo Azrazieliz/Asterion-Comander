@@ -2942,6 +2942,8 @@ public final class ControlCognitionActivity extends Activity {
             boolean compare=ControlObservedProjectStudy.supported(localProject),active=ControlActiveProjectStudy.supported(localProject);
             if(compare&&active)addAction(row,"Study this project…",()->{if(!evidenceDialogs.containsValue(sheet))return;track(new AlertDialog.Builder(this).setTitle("Study the selected project").setItems(new String[]{"Compare with independent observations","Investigate how the project works"},(d,k)->{if(k==0)observedProjectSources(localProject,sheet);else activeProjectReview(localProject,sheet);}).setNegativeButton("Cancel",null).create(),sheet);});
             else if(compare)addAction(row,"Compare with observations…",()->observedProjectSources(localProject,sheet));else if(active)addAction(row,"Study this program…",()->activeProjectReview(localProject,sheet));}
+        if(sheet!=null&&value instanceof JSONObject evolved&&"native-interconnected-self-evolution-independently-qualified".equals(evolved.opt("state"))&&evolved.optJSONObject("qualifiedEvolutionBundle")!=null)addAction(row,"Use evolved capability…",()->evolvingCapabilityActivation(evolved,sheet));
+        if(sheet!=null&&value instanceof JSONObject live&&"asterion.control.native-evolving-capability-transition/1".equals(live.opt("schema"))&&Boolean.TRUE.equals(live.opt("durableRuntimeStateCommitted")))addAction(row,"Continue evolved capability…",()->evolvingCapabilityUse(live,sheet));
         if(sheet!=null&&value instanceof JSONObject mismatch&&ControlProjectIntervention.supported(mismatch))addAction(row,"Investigate difference…",()->chooseProjectExperiment(mismatch,sheet));
         if(sheet==null&&value instanceof JSONObject doc&&doc.optBoolean("reviewableOriginalOpenApi")&&"project".equals(doc.opt("retention")))addAction(row,"Use service definition…",()->originalContractDesign(doc));
         if(sheet==null&&value instanceof JSONObject repo&&repo.optBoolean("reviewableOriginalRepositorySnapshot")&&"project".equals(repo.opt("retention")))addAction(row,"Use repository…",()->reviewOriginalRepositoryPurpose(repo));
@@ -3286,6 +3288,37 @@ StringBuilder digest=new StringBuilder(64);
         Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE)
             .putExtra(Intent.EXTRA_TITLE,suggestedJsonName(title,pendingExport.bytes()));
         try{startActivityForResult(create,EXPORT_RESULT);}catch(RuntimeException unavailable){pendingExport=null;showNotice("No export destination is available.");}
+    }
+    private void evolvingCapabilityActivation(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{WorkOwner selection=sheet.exportOwner(state);if(selection==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=selection.exactResult(pin);if(!owner.current(state))return;
+            perform(()->runtime.selfEvolutionRuntimeActivationChoices(owner.id(),pin),choices->{try{
+                if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;JSONArray active=choices.getJSONArray("activePredecessors"),docs=choices.getJSONArray("initialStateDocuments");
+                String[] labels=new String[active.length()+docs.length()];for(int i=0;i<active.length();i++)labels[i]="Upgrade live: "+active.getJSONObject(i).getString("componentId");for(int i=0;i<docs.length();i++)labels[active.length()+i]="Initial state: "+docs.getJSONObject(i).getString("name");
+                if(labels.length==0){showNotice("Select an original durable state document before initial activation.");return;}
+                track(new AlertDialog.Builder(this).setTitle("Choose the actual predecessor state").setItems(labels,(d,index)->{try{if(!owner.current(state))return;
+                    String component=index<active.length()?active.getJSONObject(index).getString("componentId"):choices.getString("suggestedComponentId");
+                    JSONObject intent=new JSONObject().put("project",choices.getString("project")).put("componentId",component).put("runtimeAction","activate").put("qualifiedWorkId",owner.id()).put("qualifiedResultDigest",pin);
+                    if(index>=active.length())intent.put("initialStateDocument",docs.getJSONObject(index-active.length()));reviewEvolvedRuntime(intent,sheet);
+                }catch(Exception changed){showNotice("The exact source state is no longer available.");}}).setNegativeButton("Cancel",null).create(),sheet);
+            }catch(Exception unavailable){showNotice("The qualified evolution changed.");}});
+        }catch(Exception unavailable){showNotice("Reopen the original qualified evolution result.");}
+    }
+    private void evolvingCapabilityUse(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{String project=result.getString("runtimeProject"),component=result.getString("runtimeComponentId");EditText input=editor("New public input record as JSON",true);
+            track(new AlertDialog.Builder(this).setTitle("Continue "+component).setMessage("The current retained version executes on its actual durable state. The live state is bound by the next review.").setView(input).setNegativeButton("Cancel",null)
+                .setNeutralButton("Review rollback",(d,k)->{try{reviewEvolvedRuntime(new JSONObject().put("project",project).put("componentId",component).put("runtimeAction","rollback"),sheet);}catch(Exception unavailable){showNotice("No current rollback available.");}})
+                .setPositiveButton("Review invocation",(d,k)->{try{reviewEvolvedRuntime(new JSONObject().put("project",project).put("componentId",component).put("runtimeAction","invoke").put("input",new JSONObject(input.getText().toString())),sheet);}catch(Exception unavailable){showNotice("Enter a valid JSON input record.");}}).create(),sheet);
+        }catch(Exception unavailable){showNotice("The live runtime record is no longer available.");}
+    }
+    private void reviewEvolvedRuntime(JSONObject intent,WorkEvidence sheet){
+        perform(()->runtime.reviewSelfEvolutionRuntime(intent),scope->{try{if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+            String action=scope.getString("runtimeAction"),message="Component: "+scope.getString("componentId")+"\nProgram: "+scope.getString("expectedProgramDigest").substring(0,12)+"\n";
+            message+=switch(action){case "activate"->"Requalify the exact predecessor and successor, migrate the selected real state and atomically make the new native interpreted capability active.";case "rollback"->"Restore the exact saved pre-upgrade state. Changes made after this upgrade will no longer be the active state; the earlier version is requalified.";default->"Execute the current native program with the selected input and retain its actual next state.";};
+            message+="\n\nNo compiled kernel replacement, Android installation or external action.";
+            track(new AlertDialog.Builder(this).setTitle("Review live capability "+action).setMessage(message).setNegativeButton("Cancel",null).setPositiveButton("Continue",(d,k)->perform(()->new JSONObject().put("id",runtime.submitSelfEvolutionRuntime(scope)),r->toast("Evolving capability Work started."))).create(),sheet);
+        }catch(Exception unavailable){showNotice("The live capability changed.");}});
     }
     private void activeProjectReview(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner selection=sheet.exportOwner(state);if(selection==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=selection.exactResult(pin);if(!owner.current(state))return;perform(()->runtime.reviewActiveProjectStudy(owner.id(),pin),scope->{if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;track(new AlertDialog.Builder(this).setTitle("Let Control investigate this program?").setMessage("Control may make up to 48 local calls to this exact closed program, compare its public responses, and propose another implementation. It will not open the blind observation file, edit the original, install a skill, publish, or access the network.").setNegativeButton("Cancel",null).setNeutralButton("With source libraries…",(d,k)->activeProjectRepositoryReview(owner,pin,sheet)).setPositiveButton("Study locally",(d,k)->{if(owner.current(state)&&evidenceDialogs.containsValue(sheet))perform(()->new JSONObject().put("id",runtime.submitActiveProjectStudy(scope)),r->toast("Program study started in Work."));}).create(),sheet);});}catch(Exception changed){showNotice("Reopen the original private project to study it.");}}
     private void activeProjectRepositoryReview(WorkOwner owner,String pin,WorkEvidence sheet){

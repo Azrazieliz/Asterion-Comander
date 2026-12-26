@@ -101,7 +101,20 @@ fn stage_from_candidate(c:&Value,stage:&str,remaining:&mut u64,memory:u64,cancel
     let input=shape(&examples.iter().map(|e|&e["input"]).collect::<Vec<_>>())?;
     let output=shape(&examples.iter().map(|e|&e["output"]).collect::<Vec<_>>())?;
     let digest=pin("control.target-source-program",program)?;
-    Ok(json!({"id":stage,"sourceRoot":source,"sourceObjective":original,"sourceCandidateDigest":pin("control.native-skill.candidate",c)?,"program":program,"programDigest":digest,"inputShape":input,"outputShape":output,"sourceInputPaths":paths,"sourceExamples":examples,"sourceExamplesReplayed":replayed,"sourceExamplesAreExecutablePredictions":predictive,"predictionReplayEstablishesMeasuredObservation":false,"independentQualificationEstablished":false}))
+    let mut support=Vec::new();
+    if let Some(rows)=c.get("originalEvidenceSources"){
+        for r in rows.as_array().ok_or("E_TYPE: native skill original evidence sources")?{
+            let id=str_field(r,"sourceId")?;let sha=str_field(r,"sourceSha256")?;let scope=str_field(r,"sourceScopeDigest")?;
+            if ![sha,scope].iter().all(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit()))||
+                !matches!(r["supportKind"].as_str(),Some("construction"|"independent-assessment"|"source-operator")){
+                return Err("E_TYPE: native skill source support identity".into());
+            }
+            support.push(json!({"sourceId":id,"sourceSha256":sha,"sourceScopeDigest":scope,"supportKind":r["supportKind"],
+                "sourceSupportRequiresHostRevalidation":true}));
+            if support.len()>96{return Err("E_RESOURCE: native skill source support extent".into());}
+        }
+    }
+    Ok(json!({"id":stage,"sourceRoot":source,"sourceObjective":original,"sourceCandidateDigest":pin("control.native-skill.candidate",c)?,"program":program,"programDigest":digest,"inputShape":input,"outputShape":output,"sourceInputPaths":paths,"sourceExamples":examples,"sourceExamplesReplayed":replayed,"sourceExamplesAreExecutablePredictions":predictive,"predictionReplayEstablishesMeasuredObservation":false,"independentQualificationEstablished":false,"originalEvidenceSources":support}))
 }
 fn collect_ports(shape:&Value,path:&str,out:&mut Vec<(String,Value)>){
     if shape["optional"]==true||shape["nullable"]==true{return;}

@@ -6,8 +6,8 @@ mod open_realization;
 mod discourse_history;
 pub(super) fn retain_history(s:&Interaction,discourse:&mut Value){discourse_history::retain(s,discourse);}
 pub(super) fn surviving_history(s:&Interaction,removed:&BTreeSet<String>)->Value{discourse_history::surviving(s,removed)}
-pub(super) fn annotate_history(s:&mut Interaction){let mut meaning=s.meaning.clone();discourse_history::annotate(s,&mut meaning);s.meaning=meaning;}
-pub(super) fn grounded_reference_sources(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_history::reference_sources(&s.meaning);roots.extend(multilingual_references::roots(&s.meaning));roots}
+pub(super) fn annotate_history(s:&mut Interaction){let mut meaning=s.meaning.clone();discourse_history::annotate(s,&mut meaning);intent_context::annotate_reference(s,&mut meaning);s.meaning=meaning;}
+pub(super) fn grounded_reference_sources(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_history::reference_sources(&s.meaning);roots.extend(multilingual_references::roots(&s.meaning));if s.text.split(|c:char|!c.is_alphabetic()).any(|v|matches!(v.to_ascii_lowercase().as_str(),"it"|"they"|"this"|"that"|"those"|"them"|"he"|"she"|"him"|"her"))&&focus(s).is_empty(){let candidates=intent_context::active_reference_candidates(s);for a in atoms(&s.meaning).unwrap_or_default(){for v in a.arguments.iter().filter_map(Value::as_str){if let Some(r)=candidates.get(v){if let Some(source)=r["utteranceSource"].as_str(){roots.insert(source.into());}roots.extend(r["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}}}roots}
 
 pub(super) fn relation(word:&str)->Option<&'static str>{
     match word{
@@ -70,7 +70,9 @@ fn pronoun(s:&Interaction,slot:usize,site:Mention)->Result<Value,Value>{
             .filter_map(|(_,argument)|argument.as_str())
             .filter(|value|!matches!(*value,"i"|"me"|"we"|"us"|"you"))
     });
-    select_referent(s,slot,site,"pronoun",entities)
+    let entities=entities.collect::<Vec<_>>();
+    if !entities.is_empty(){return select_referent(s,slot,site,"pronoun",entities.into_iter());}
+    let candidates=intent_context::active_reference_candidates(s);select_referent(s,slot,site,"pronoun",candidates.keys().map(String::as_str))
 }
 fn term(s:&Interaction,words:&[&str],slot:usize,site:Mention)->Result<Value,Value>{
     if let Some(resolved)=discourse_history::resolve(s,words,slot){return resolved.map(|row|row["entity"].clone());}
@@ -1212,9 +1214,13 @@ pub(super) fn pattern_first(s:&mut Interaction)->Result<bool,String>{pattern_dis
 pub(super) fn pattern_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{pattern_discovery::finish(s,grant,cancel)}
 
 mod discourse_dependencies;
-pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots.extend(goal_deliberation::roots(s));roots.extend(cross_context_correction::roots(s));roots.extend(task_continuity::roots(s));roots.extend(author_adaptation::roots(s));roots.extend(long_form_synthesis::roots(s));roots.extend(general_hypothesis::roots(s));roots.extend(portfolio_deliberation::roots(s));roots.extend(conversation_graph::roots(s));roots.extend(foreign_roles::pending_reference_roots(s));roots}
+pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots.extend(goal_deliberation::roots(s));roots.extend(cross_context_correction::roots(s));roots.extend(task_continuity::roots(s));roots.extend(author_adaptation::roots(s));roots.extend(long_form_synthesis::roots(s));roots.extend(general_hypothesis::roots(s));roots.extend(portfolio_deliberation::roots(s));roots.extend(conversation_graph::roots(s));roots.extend(foreign_roles::pending_reference_roots(s));roots.extend(intent_context::source_roots(s));roots}
 
 mod pattern_feedback;
+mod intent_context;
+pub(super) fn intent_context_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::choose_review(s,grant,cancel)}
+pub(super) fn intent_context_review(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::review(s,grant,cancel)}
+pub(super) fn intent_context_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=intent_context::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["sharedIntentContextError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 mod multilingual_references;
 mod conversation_graph;
 pub(super) fn conversation_graph_reply(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{conversation_graph::reply(s,grant,cancel)}
@@ -1280,7 +1286,7 @@ pub(super) fn judgment_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool
 
 /// Preserve independent acquired reasoning records across unrelated source
 /// deletion, while removing dependent definitions/investigations/feedback.
-pub(super) fn learned_reasoning_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut out=json!({});let concepts=concept_induction::retained_after_retraction(s,removed);if concepts.is_object(){out["nativeConceptHypotheses"]=concepts;}let evidence=evidence_dialogue::retained_after_retraction(s,removed);if evidence.is_object(){out["activeSourceInvestigation"]=evidence;}out["sourceSemanticTaskContinuity"]=task_continuity::surviving(s,removed);out["sourceLongFormSyntheses"]=long_form_synthesis::surviving(s,removed);out["sourceGeneralHypotheses"]=general_hypothesis::surviving(s,removed);out["sourceDeliberationPortfolios"]=portfolio_deliberation::surviving(s,removed);out["pendingMultilingualReferenceChoice"]=foreign_roles::surviving_reference(s,removed);let conversations=conversation_graph::surviving(s,removed);if let Some(fields)=conversations.as_object(){for(k,v)in fields{out[k]=v.clone();}}let author=author_adaptation::surviving(s,removed);if let Some(fields)=author.as_object(){for(k,v)in fields{out[k]=v.clone();}}let mapping=role_equivalence_learning::retained_after_retraction(s,removed);if mapping.is_object(){out["roleEquivalenceLearning"]=mapping;}let deliberation=goal_deliberation::retained_after_retraction(s,removed);if let Some(fields)=deliberation.as_object(){for(k,v)in fields{out[k]=v.clone();}}out}
+pub(super) fn learned_reasoning_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut out=json!({});let concepts=concept_induction::retained_after_retraction(s,removed);if concepts.is_object(){out["nativeConceptHypotheses"]=concepts;}let evidence=evidence_dialogue::retained_after_retraction(s,removed);if evidence.is_object(){out["activeSourceInvestigation"]=evidence;}out["sourceSemanticTaskContinuity"]=task_continuity::surviving(s,removed);out["sourceLongFormSyntheses"]=long_form_synthesis::surviving(s,removed);out["sourceGeneralHypotheses"]=general_hypothesis::surviving(s,removed);out["sourceDeliberationPortfolios"]=portfolio_deliberation::surviving(s,removed);out["pendingMultilingualReferenceChoice"]=foreign_roles::surviving_reference(s,removed);out["sourceSharedIntentContext"]=intent_context::surviving(s,removed);out["pendingSharedIntentReview"]=intent_context::surviving_review(s,removed);let conversations=conversation_graph::surviving(s,removed);if let Some(fields)=conversations.as_object(){for(k,v)in fields{out[k]=v.clone();}}let author=author_adaptation::surviving(s,removed);if let Some(fields)=author.as_object(){for(k,v)in fields{out[k]=v.clone();}}let mapping=role_equivalence_learning::retained_after_retraction(s,removed);if mapping.is_object(){out["roleEquivalenceLearning"]=mapping;}let deliberation=goal_deliberation::retained_after_retraction(s,removed);if let Some(fields)=deliberation.as_object(){for(k,v)in fields{out[k]=v.clone();}}out}
 
 mod narrative_dialogue;
 pub(super) fn narrative_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{narrative_dialogue::begin(s,grant,cancel)}

@@ -22,6 +22,10 @@ fn at(v:V,key:V)->R{match (v,key){(V::List(a),V::Int(i))=>usize::try_from(i).ok(
 fn length(v:V)->R{let len=match v{V::List(a)=>a.len(),V::Record(m)=>m.len(),V::Text(s)=>s.chars().count(),_=>return Err("native extent".into())};Ok(V::Int(i64::try_from(len).map_err(|_|"native extent overflow")?))}
 fn compare(op:&str,a:V,b:V)->R{Ok(V::Bool(match op{"eq"=>a==b,"ne"=>a!=b,"in"=>list(b)?.contains(&a),"lt"=>integer(&a)?<integer(&b)?,"le"=>integer(&a)?<=integer(&b)?,"gt"=>integer(&a)?>integer(&b)?,"ge"=>integer(&a)?>=integer(&b)?,_=>return Err("native comparison".into())}))}
 fn integer_op(op:&str,a:V,b:V)->R{let a=integer(&a)?;let b=integer(&b)?;let n=match op{"add"=>a.checked_add(b),"sub"=>a.checked_sub(b),"mul"=>a.checked_mul(b),_=>return Err("native integer operator".into())}.ok_or("native signed integer overflow")?;Ok(V::Int(n))}
+fn iterate(mut state:V,maximum:V,mut condition:impl FnMut(V,i64)->R,mut body:impl FnMut(V,i64)->R)->R{
+ let max=integer(&maximum)?;if max<0{return Err("native iterate maximum".into());}let mut index=0i64;
+ loop{let running=truth(&condition(state.clone(),index)?)?;if !running||index==max{return Ok(record(vec![("state",state),("iterations",V::Int(index)),("complete",V::Bool(!running))]));}state=body(state,index)?;index=index.checked_add(1).ok_or("native iteration overflow")?;}
+}
 fn fold(v:V,mut acc:V,mut f:impl FnMut(V,i64,V)->R)->R{for (i,x) in list(v)?.into_iter().enumerate(){acc=f(x,i64::try_from(i).map_err(|_|"native index overflow")?,acc)?;}Ok(acc)}
 fn map(v:V,mut f:impl FnMut(V,i64)->R)->R{let mut out=vec![];for (i,x) in list(v)?.into_iter().enumerate(){out.push(f(x,i64::try_from(i).map_err(|_|"native index overflow")?)?);}Ok(V::List(out))}
 fn filter(v:V,mut f:impl FnMut(V,i64)->R)->R{let mut out=vec![];for (i,x) in list(v)?.into_iter().enumerate(){if truth(&f(x.clone(),i64::try_from(i).map_err(|_|"native index overflow")?)?)?{out.push(x);}}Ok(V::List(out))}
@@ -53,6 +57,11 @@ impl Emitter{
    "array"|"concat"=>{let v=if op=="array"{&n["items"]}else{&n["args"]};let a=v.as_array().ok_or("E_TYPE: Rust array operands")?.iter().map(|v|self.expression(v,env,d)).collect::<Result<Vec<_>,_>>()?.join(",");if op=="array"{format!("V::List(vec![{a}])")}else{format!("concat(vec![{a}])?")}},
    "record"=>{let a=n["fields"].as_object().ok_or("E_TYPE: Rust record fields")?.iter().map(|(k,v)|Ok(format!("({}, {})",quoted(k),self.expression(v,env,d)?))).collect::<Result<Vec<_>,String>>()?.join(",");format!("record(vec![{a}])")},
    "if"=>format!("if truth(&({}))? {{ {} }} else {{ {} }}",self.expression(&n["condition"],env,d)?,self.expression(&n["then"],env,d)?,self.expression(&n["else"],env,d)?),
+   "assert"=>{let code=match n.get("code"){None=>"required owned constraint",Some(v)=>v.as_str().ok_or("E_TYPE: Rust owned predicate identifier")?};format!("{{if !truth(&({}))?{{return Err({}.to_owned());}} {}}}",self.expression(&n["condition"],env,d)?,quoted(code),self.expression(&n["value"],env,d)?)},
+   "iterate"=>{let initial=self.expression(&n["initial"],env,d)?;let maximum=self.expression(&n["maximum"],env,d)?;
+    let state=n["stateName"].as_str().unwrap_or("state");let index=n["indexName"].as_str().unwrap_or("iteration");if state.is_empty()||index.is_empty()||state==index{return Err("E_TYPE: distinct iterate state/index bindings".into());}
+    let mut local=env.clone();let s=self.fresh();let i=self.fresh();let raw=self.fresh();local.insert(state.into(),s.clone());local.insert(index.into(),i.clone());let condition=self.expression(&n["condition"],&local,d)?;let body=self.expression(&n["body"],&local,d)?;
+    format!("iterate({initial},{maximum},|{s},{raw}|{{let {i}=V::Int({raw});Ok({condition})}},|{s},{raw}|{{let {i}=V::Int({raw});Ok({body})}})?")},
    "compare"|"integer"=>{let a=n["args"].as_array().filter(|a|a.len()==2).ok_or("E_TYPE: Rust binary operands")?;format!("{}({}, {}, {})?",if op=="compare"{"compare"}else{"integer_op"},quoted(n["operator"].as_str().ok_or("E_TYPE: Rust operation")?),self.expression(&a[0],env,d)?,self.expression(&a[1],env,d)?)},
    "and"|"or"=>{let terms=n["items"].as_array().ok_or("E_TYPE: Rust logical operands")?.iter().map(|v|Ok(format!("truth(&({}))?",self.expression(v,env,d)?))).collect::<Result<Vec<_>,String>>()?;format!("V::Bool({})",if terms.is_empty(){(op=="and").to_string()}else{terms.join(if op=="and"{" && "}else{" || "})})},
    "not"=>format!("V::Bool(!truth(&({}))?)",self.expression(&n["value"],env,d)?),

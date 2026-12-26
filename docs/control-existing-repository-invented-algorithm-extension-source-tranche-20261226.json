@@ -1,0 +1,19 @@
+{
+  "schema": "asterion.control.source-tranche/1",
+  "route": "cognition.engineering.repository.extend_with_algorithm",
+  "source": {
+    "native/control-intelligence/src/cognition/engineering/repository_algorithm_extension.rs": "075abeb01b8461cb1fc6474ff3c2848dd2663d24d95ff5be174a8e47f39cfc59",
+    "native/control-intelligence/src/cognition/engineering/mechanism_rust.rs": "5f9bc564e7e1d3908beeb7575765ca4a7d1fa48e6af684d7d5f701020b313a3a",
+    "android/app/src/main/java/com/asterion/control/ControlRepositoryAlgorithmExtension.java": "4ade92c6fd471444e3159f29ed07fc4f3606d69e1612d2800329ea8e1e7e921d"
+  },
+  "qualification": "source-only; no consolidated relink or actual target compile",
+  "newMechanism": "derive target public Rust feature role from original objective and typed repository inventory, independently infer algorithm argument path mapping from original cases, reopen a prior independently verified invented algorithm, freeze actual existing function body replacement and new Rust module, preserve original signature and exact caller source, independently evaluate semantic replacement in original source-resolved caller closures and verify unchanged public behavior; native Rust backend now supports finite iteration and assertion lowering",
+  "host": "six independently reviewed live source/evidence documents, exact original and candidate file manifest verification, no direct source or execution injection, no publication or activation",
+  "limits": [
+    "admitted original Rust Result<serde_json::Value,String> public feature and existing serde_json dependency required",
+    "source syntax parse and native caller semantic overlay are not actual host compiler or generated source reimport evidence",
+    "requires independently authored original direct feature assessment and public caller workflow evidence; unassessed dependent port prevents qualification",
+    "new module and replacement source are isolated candidate bytes only, no original repository writes",
+    "arbitrary multi-language transplantation, host/device execution, complete objective validity not established"
+  ]
+}

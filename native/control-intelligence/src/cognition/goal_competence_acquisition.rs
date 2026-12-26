@@ -212,6 +212,18 @@ fn grant(q:&Value,v:&Value)->R<Value>{
     let steps=q["grant"]["steps"].as_u64().or_else(||q["grant"]["work"].as_u64()).unwrap_or(4000).clamp(1,100_000);
     Ok(json!({"memoryBytes":available,"steps":steps,"work":steps}))
 }
+/// Reconstruct the exact selected assessment cases without importing a
+/// candidate's reported outputs. Used by revision for differential baseline
+/// execution on the same fresh original inputs.
+pub(super) fn original_assessment_cases(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
+    let t=tables(q,c)?;let m=mappings(q,&t,c)?;
+    let mapping=m.iter().find(|r|r["mappingDigest"]==q["selectedMappingDigest"])
+        .ok_or("E_SCOPE: exact selected revised assessment mapping")?;
+    let reference=&mapping["evaluationTable"];
+    let table=t.iter().find(|t|t.partition=="evaluation"&&t.source==reference["sourceId"]&&t.path==reference["collectionPointer"])
+        .ok_or("E_SCOPE: current original assessment collection unavailable")?;
+    cases(table,mapping,true)
+}
 pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let ts=tables(q,c)?;let choices=mappings(q,&ts,c)?;
     let discovered=super::source_operator_corpus::discover(q,c)?;
@@ -309,7 +321,16 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                     "sourceRowId":r["id"],"evidenceKind":"source-executable-prediction-replay"})
             }).collect::<Vec<_>>();
             let source=format!("acquired-workflow-competence:{scope}");
-            let candidate=json!({"complete":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,"sourceRoot":source,
+            let mut original_sources=Vec::new();
+            for (key,kind) in [("fitTable","construction"),("evaluationTable","independent-assessment")]{
+                let t=&mapping[key];original_sources.push(json!({"sourceId":t["sourceId"],"sourceSha256":t["sourceSha256"],
+                    "sourceScopeDigest":t["scopeDigest"],"supportKind":kind}));
+            }
+            for r in v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("sourceProgramWitness")){
+                original_sources.push(json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],
+                    "sourceScopeDigest":r["sourceScopeDigest"],"supportKind":"source-operator"}));
+            }
+            let candidate=json!({"originalEvidenceSources":original_sources,"complete":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,"sourceRoot":source,
                 "originalObjective":mapping["originalObjective"],"program":program,"prospectiveEvaluation":examples,
                 "sourceExamplesAreExecutablePredictions":true});
             let created=native_skill::create(&json!({"name":format!("workflow-role-{}",&scope[..16]),"objective":mapping["originalObjective"],

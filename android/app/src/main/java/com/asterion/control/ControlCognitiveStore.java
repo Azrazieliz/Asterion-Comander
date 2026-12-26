@@ -124,8 +124,9 @@ public final class ControlCognitiveStore {
                             // must never silently reactivate an older executable.
                             // The opaque head commitment has no source or program
                             // content and survives removal of dependent records.
-                            if(ISOLATED_SOURCE_SUCCESSOR_PREDICATE.equals(publication.opt("predicate"))){
-                                if(!ISOLATED_SOURCE_SUCCESSOR_SCHEMA.equals(publication.opt("native_origin"))||!scope.equals("project:"+publication.optString("project")))throw new SecurityException("invalid_isolated_source_successor_publication_scope");
+                            if(ISOLATED_SOURCE_SUCCESSOR_PREDICATE.equals(publication.opt("predicate"))||ControlSelfEvolutionRuntime.PREDICATE.equals(publication.opt("predicate"))){
+                                String expectedSchema=ISOLATED_SOURCE_SUCCESSOR_PREDICATE.equals(publication.opt("predicate"))?ISOLATED_SOURCE_SUCCESSOR_SCHEMA:ControlSelfEvolutionRuntime.AUTH;
+                                if(!expectedSchema.equals(publication.opt("native_origin"))||!scope.equals("project:"+publication.optString("project")))throw new SecurityException("invalid_isolated_source_successor_publication_scope");
                                 JSONObject heads=next.optJSONObject("isolatedSourceSuccessorHeads");if(heads==null)next.put("isolatedSourceSuccessorHeads",heads=new JSONObject());
                                 heads.put(sourceSuccessorSlot(scope,publication),sha256(published));
                             }
@@ -824,7 +825,7 @@ public final class ControlCognitiveStore {
         // never exposes deleted source data or a deleted record ID.
         JSONObject sourceHeads=next.optJSONObject("isolatedSourceSuccessorHeads");
         if(sourceHeads!=null)for(String id:keys(records)){
-            JSONObject row=records.getJSONObject(id);if(!ISOLATED_SOURCE_SUCCESSOR_PREDICATE.equals(row.opt("predicate")))continue;
+            JSONObject row=records.getJSONObject(id);if(!ISOLATED_SOURCE_SUCCESSOR_PREDICATE.equals(row.opt("predicate"))&&!ControlSelfEvolutionRuntime.PREDICATE.equals(row.opt("predicate")))continue;
             String selected=sourceHeads.optString(sourceSuccessorSlot(row.optString("scope"),row),"");
             if(!selected.isEmpty()&&!selected.equals(sha256(id)))row.put("active",false).put("superseded_by","opaque-qualified-source-component-head");
         }

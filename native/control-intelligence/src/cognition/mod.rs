@@ -72,6 +72,9 @@ mod source_operator_corpus;
 mod goal_composite_skill;
 mod goal_source_discovery;
 mod research_explanatory_agenda;
+mod research_evidence_graph;
+mod knowledge_revision;
+mod knowledge_improvement;
 mod next_discovery_supervisor;
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;

@@ -43,6 +43,8 @@ mod sequence_algorithm_invention;
 mod relational_inductive_invention;
 mod inferred_algorithm_component;
 mod inferred_state_workflow;
+mod repository_algorithm_extension;
+mod natural_source_project;
 mod repository_missing_callable;
 mod repository_autodiscovery;
 mod repository_investigation;
@@ -384,12 +386,15 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.source_successor.invoke"|"cognition.engineering.source_successor.verify" => source_successor::execute(request,cancel),
         "cognition.engineering.self.source_repair" => self_source_diagnosis::run(request,cancel),
         "cognition.engineering.repository.differential_semantic_repair" => repository_semantic_search::run(request,cancel),
+        "cognition.engineering.project.construct_ordinary_source" => natural_source_project::run(request,cancel),
+        "cognition.engineering.repository.extend_with_algorithm" => repository_algorithm_extension::run(request,cancel),
         "cognition.engineering.project.invent_relational_algorithm" => relational_inductive_invention::run(request,cancel),
         "cognition.engineering.project.invent_sequence_algorithm" => sequence_algorithm_invention::run(request,cancel),
         "cognition.engineering.project.debug" => project_debugging::run(request,cancel),
         "cognition.engineering.project.invent_source_system" => repository_system_invention::run(request,cancel),
         "cognition.engineering.self.evolution_bundle.qualify" => self_evolution_bundle::qualify(request,cancel),
         "cognition.engineering.self.source_failure_evolution" => source_failure_evolution::run(request,cancel),
+        "cognition.engineering.self.evolution_bundle.runtime_transition" => self_evolution_bundle::runtime_transition(request,cancel),
         "cognition.engineering.self.evolution_bundle.rollback" => self_evolution_bundle::rollback(request,cancel),
         "cognition.engineering.project.learned-state-goal-planning" => declarative_transition_invention::construct_learned_state_planning(request,cancel),
         "cognition.engineering.project.declarative-transition" => declarative_transition_invention::construct(request,cancel),
