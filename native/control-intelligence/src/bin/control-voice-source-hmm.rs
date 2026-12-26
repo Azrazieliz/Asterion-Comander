@@ -145,7 +145,7 @@ fn score(plan_path:&Path,fit_permissions:&Path,model_path:&Path,model_pin:&str,m
  use control_intelligence::voice::source_temporal_conv;
  let(plan,pin)=load_plan(plan_path,fit_permissions)?;let bytes=pinned(model_path,model_pin,32<<20)?;
  let hmm=if conv{None}else{let m:Model=parse(&bytes)?;m.validate()?;if m.fit_plan_sha256!=pin||m.source_count!=plan.fit.len()||m.completed_passes!=PASSES{return Err("E_HMM_SCORE: complete exact fit required".into());}Some(m)};
- let neural=if conv{let m:source_temporal_conv::Model=parse(&bytes)?;m.validate()?;if m.fit_plan_sha256!=pin||m.actual_source_rows!=plan.fit.len(){return Err("E_CONV_SCORE: complete exact fit required".into());}Some(m)}else{None};
+ let neural=if conv{let m=source_temporal_conv::Model::load_frozen(&bytes,&base(model_path)?)?;if m.fit_plan_sha256!=pin||m.actual_source_rows!=plan.fit.len(){return Err("E_CONV_SCORE: complete exact fit required".into());}Some(m)}else{None};
  let bytes=read_bounded(manifest_path,MAX_PLAN)?;let manifest_pin=sha256(&bytes);let m:SourceManifest=parse(&bytes)?;
  if m.schema!="asterion.control.temporal-score-manifest/1"||m.purpose!="calibration"||m.fit_plan_sha256!=pin{return Err("E_HMM_SCORE: exact admitted calibration-source manifest required".into());}
  let permissions:Permissions=parse(&pinned(permissions_path,&m.permission_manifest_sha256,MAX_PLAN)?)?;

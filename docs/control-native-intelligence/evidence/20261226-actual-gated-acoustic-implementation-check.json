@@ -1,0 +1,102 @@
+{
+  "schema": "asterion.control.actual-gated-acoustic-numerical-implementation-check/1",
+  "actualOriginalInput": {
+    "actualOriginalSourceFeatureSha256": "7611de6b9b5f77a064791151cfe217e5e12dd76c8b4f0602808ae266e91d642b",
+    "actualFrames": 99,
+    "architecture": {
+      "schema": "asterion.control.gated-multiscale-acoustic/1",
+      "width": 64,
+      "dilations": [
+        1,
+        2,
+        4
+      ]
+    },
+    "parameters": 39073,
+    "charVocabularySize": 29,
+    "phoneVocabularySize": 68,
+    "checked": [
+      {
+        "tensor": 0,
+        "analytical": 0.8741879463195801,
+        "finiteDifference": 0.8741929957549743,
+        "absError": 5.049435394255397e-06,
+        "passed": true
+      },
+      {
+        "tensor": 2,
+        "analytical": -0.5011193752288818,
+        "finiteDifference": -0.5011074140046645,
+        "absError": 1.1961224217316158e-05,
+        "passed": true
+      },
+      {
+        "tensor": 3,
+        "analytical": -0.20759184658527374,
+        "finiteDifference": -0.20758216362093407,
+        "absError": 9.682964339674527e-06,
+        "passed": true
+      },
+      {
+        "tensor": 4,
+        "analytical": 0.13903005421161652,
+        "finiteDifference": 0.13902740024818172,
+        "absError": 2.6539634347955143e-06,
+        "passed": true
+      },
+      {
+        "tensor": 5,
+        "analytical": 0.3956887423992157,
+        "finiteDifference": 0.3956760332712861,
+        "absError": 1.2709127929610986e-05,
+        "passed": true
+      },
+      {
+        "tensor": 7,
+        "analytical": -0.1302296221256256,
+        "finiteDifference": -0.1302337993145386,
+        "absError": 4.177188912990459e-06,
+        "passed": true
+      },
+      {
+        "tensor": 23,
+        "analytical": -0.0330083929002285,
+        "finiteDifference": -0.03301092999752342,
+        "absError": 2.537097294919022e-06,
+        "passed": true
+      },
+      {
+        "tensor": 24,
+        "analytical": -0.8564420342445374,
+        "finiteDifference": -0.8564451797390404,
+        "absError": 3.1454945030873205e-06,
+        "passed": true
+      },
+      {
+        "tensor": 26,
+        "analytical": -0.714183509349823,
+        "finiteDifference": -0.7141806098758252,
+        "absError": 2.8994739977861173e-06,
+        "passed": true
+      }
+    ],
+    "allPassed": true,
+    "weightsUpdated": false,
+    "learningOrRecognitionClaim": false
+  },
+  "actualIndependentNativeParity": {
+    "actualSourceFrames": 99,
+    "actualParameters": 39073,
+    "maximumRustPythonDifference": 4.172325e-07,
+    "batchStreamingBitExact": true,
+    "maximumRetainedStageFrames": 21,
+    "maximumLookaheadHops": 7,
+    "weightsUpdated": false,
+    "recognitionQualified": false
+  },
+  "actualGradientReceiptSha256": "d0013f3d274711879d497c336f871dbb2c6c8e6141e5d150d81306c787c44930",
+  "actualNativeReceiptSha256": "d19722d1bb474564349ff22afb8ad3b07390275020691c38a8c9429145febc19",
+  "candidateWeightsUpdated": false,
+  "recognitionQualified": false,
+  "targetDeviceQualified": false
+}

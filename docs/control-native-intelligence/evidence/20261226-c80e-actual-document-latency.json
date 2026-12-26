@@ -1,0 +1,29 @@
+{
+  "schema": "asterion.control.actual-same-source-document-response-speed/1",
+  "oldNativeKernelSha256": "07da3a2a11cdcd954600529e6f7132e459f041ba7b2d1650f03aa9b4973d56d2",
+  "newNativeKernelSha256": "0cf2ace0a5892b198ebd961a66473b74f87e9ba47252f8418eb7bed37edc907d",
+  "exactSameOriginalSourceSha256": "f9a55f35ec3de7c49dea599b7ea14c976ff84c587a4c8344602520012a9dbb22",
+  "actualSameWorkGrant": 20000,
+  "oldRawReceiptSha256": "888e7a2f7dcdf7ffa5b82b740c7dd8eb3150a9583a55fcfe2a5c4becdf04d240",
+  "newRawReceiptSha256": "07d724870ebf48b14536c5ff386597213d4c7b8cd3580ac8a4fd045bc88408bc",
+  "actualComparisons": [
+    {
+      "originalQuestion": "What must Control establish before activating a successor intelligence, and why is a successful candidate build not enough?",
+      "priorSeconds": 212.59575280699937,
+      "currentSeconds": 0.33678977499948815,
+      "measuredSpeedRatio": 631.2417079981792,
+      "actualAnswer": "Based on the selected source's relevant statements:\n• Use exact revision identity, independent checks, compatible migration, atomic activation, recoverable last-known-working successor, rollback, protected verifier/authorization/signing boundaries, data integrity and owner stop/recovery controls.\n• A failed or regressive candidate must not replace the only working intelligence.\n• **CI-020 — Genuine self-evolution from the beginning.** Control must independently improve its own intelligence, not merely store preferences, change prompts or adjust fixed model parameters.\n• Enable source comprehension, computational self-observation, identification of missing competence and inefficient strategies, invention of new mechanisms, candidate modification of its own code, algorithms, executable components, knowledge structure, learning machinery, reasoning and planning strategies, native runtime and component architecture.\n• Independent evaluation must not rely on candidate self-report or self-selected easy cases.\n• **CI-021 — Autonomous engineering cycle.** Observe actual limitations -> formulate hypotheses -> research -> plan -> construct isolated versioned candidates -> build and execute authorized experiments -> compare independent evidence -> fix failures -> retain reproducible improvements -> qualify succession -> continue.\nThese are attributed source statements and conditions, not independent proof of implementation, real-world truth, or the absence of other requirements.",
+      "state": "answered"
+    },
+    {
+      "originalQuestion": "If a candidate fixes the original problem but makes a previously working capability worse, what should Control do with the candidate?",
+      "priorSeconds": 161.0870322270057,
+      "currentSeconds": 0.09935023299476597,
+      "measuredSpeedRatio": 1621.4056814088415,
+      "actualAnswer": "Based on the selected source's relevant statements:\n• A failed or regressive candidate must not replace the only working intelligence.\n• Use exact revision identity, independent checks, compatible migration, atomic activation, recoverable last-known-working successor, rollback, protected verifier/authorization/signing boundaries, data integrity and owner stop/recovery controls.\n• **CI-020 — Genuine self-evolution from the beginning.** Control must independently improve its own intelligence, not merely store preferences, change prompts or adjust fixed model parameters.\n• Enable source comprehension, computational self-observation, identification of missing competence and inefficient strategies, invention of new mechanisms, candidate modification of its own code, algorithms, executable components, knowledge structure, learning machinery, reasoning and planning strategies, native runtime and component architecture.\nThese are attributed source statements and conditions, not independent proof of implementation, real-world truth, or the absence of other requirements.",
+      "state": "answered"
+    }
+  ],
+  "qualification": "same source-bound question retrieval on host; exact relevant excerpts, not unrestricted reasoning or target Android latency",
+  "jniOrDeviceQualified": false
+}

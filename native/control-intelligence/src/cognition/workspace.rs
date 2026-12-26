@@ -118,23 +118,38 @@ struct Interaction{
     #[serde(default,skip_serializing_if="evidence::Evidence::is_empty")] evidence:evidence::Evidence,
     #[serde(default,skip_serializing_if="Option::is_none")] image_projection:Option<String>,
 }
+mod cursor_cache;
+pub(crate) fn retire_host_continuations(request:&str){cursor_cache::retire(request);}
+/// Exact serialized extent without allocating a speculative full checkpoint
+/// byte vector for each admission/phase transition.
+pub(super) fn serialized_extent<T:Serialize>(value:&T)->Result<u64,String>{
+    struct Counter(u64);
+    impl std::io::Write for Counter{
+        fn write(&mut self,bytes:&[u8])->std::io::Result<usize>{self.0=self.0.checked_add(bytes.len()as u64).ok_or_else(||std::io::Error::other("serialized extent overflow"))?;Ok(bytes.len())}
+        fn flush(&mut self)->std::io::Result<()>{Ok(())}
+    }
+    let mut counter=Counter(0);serde_json::to_writer(&mut counter,value).map_err(|e|e.to_string())?;Ok(counter.0)
+}
 fn encode<T:Serialize>(v:&T)->Result<Value,String>{serde_json::to_value(v).map_err(|e|e.to_string())}
 fn decode<T:serde::de::DeserializeOwned>(v:&Value,name:&str)->Result<T,String>{serde_json::from_value(v.clone()).map_err(|e|format!("E_TYPE: {name}: {e}"))}
 fn digest(domain:&str,v:&Value)->Result<String,String>{asterion_store::operative::digest(domain,v).map_err(|e|e.to_string())}
 fn nonempty(q:&Value,key:&str)->Result<String,String>{q[key].as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or_else(||format!("E_INPUT: nonempty {key}"))}
 fn seal(s:&Interaction)->Result<Value,String>{let v=encode(s)?;Ok(json!({"value":v,"digest":digest("control.interaction.checkpoint",&v)?}))}
 fn input_hash(value:&Value)->Result<String,String>{digest("control.interaction.input",value)}
-fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
-    if let Some(cp)=q.get("checkpoint"){
-        if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
-        let s:Interaction=decode(&cp["value"],"interaction checkpoint")?;
+fn validate_resumed_interaction(s:Interaction,q:&Value)->Result<Interaction,String>{
         if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"project-competence-workflow"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
         for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity","projectCompetenceCatalog","sourceTextOriginOffset"]{
             if let Some(value)=q.get(key){if s.input_bindings.get(key)!=Some(&input_hash(value)?){return Err(format!("E_REVISION: interaction {key} changed while resuming"));}}
         }
-        s.knowledge.validate_resume()?;return Ok(s);
+    s.knowledge.validate_resume()?;Ok(s)
+}
+fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
+    if q.get("checkpointReference").is_some(){return validate_resumed_interaction(cursor_cache::take(q)?,q);}
+    if let Some(cp)=q.get("checkpoint"){
+        if cp["digest"]!=digest("control.interaction.checkpoint",&cp["value"])?{return Err("E_INTEGRITY: interaction checkpoint".into());}
+        return validate_resumed_interaction(decode(&cp["value"],"interaction checkpoint")?,q);
     }
     let text=nonempty(q,"text")?;let source=nonempty(q,"sourceId")?;
     let language=q.get("language").map(|v|v.as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or("E_TYPE: language")).transpose()?.unwrap_or_else(||"en".into());
@@ -1323,7 +1338,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "linguistic-investigate"=>{
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-            let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len() as u64).saturating_mul(8);
+            let parent=(serialized_extent(s)?).saturating_mul(8);
             if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let mut local_grant=grant.clone();local_grant["memoryBytes"]=json!(limit-parent);
             let mut request=json!({"operation":"cognition.language.investigate","model":s.model,"text":s.text,
@@ -1359,7 +1374,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "grounded-concept"=>{
             let (lexeme,program,evidence,input)=concept_reference(&s.model,&s.meaning,false)?;
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-            let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len() as u64).saturating_mul(8);
+            let parent=(serialized_extent(s)?).saturating_mul(8);
             if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let mut request=json!({"operation":"cognition.language.apply_grounded","model":s.model,"lexeme":lexeme,
                 "programDigest":program,"evidenceDigest":evidence,"input":input,
@@ -1386,7 +1401,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "grounded-composition"=>{
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-            let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            let parent=(serialized_extent(s)?).saturating_mul(8);
             if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let mut steps=Vec::new();
             for step in s.meaning["steps"].as_array().filter(|v|!v.is_empty()).ok_or("E_SEMANTIC_GAP: composed operational steps")?{
@@ -1417,7 +1432,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "grounded-goal"=>{
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-            let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            let parent=(serialized_extent(s)?).saturating_mul(8);
             if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let mut request=json!({"operation":"cognition.language.solve_grounded_goal","model":s.model,"inputs":s.meaning["inputs"],
                 "sourceRoot":goal_input::source(s),"grant":{"steps":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent}});
@@ -1486,7 +1501,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "counterfactual"=>{
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-            let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            let held=(serialized_extent(s)?).saturating_mul(8);
             if held>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());}
             let mut request=json!({"operation":"cognition.semantic.hypothetical","knowledge":s.knowledge,"query":atoms(&s.meaning)?,
                 "assumptions":s.meaning.get("assumptions").cloned().unwrap_or(json!([])),
@@ -1531,7 +1546,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "causal-evaluate"=>{
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-            let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            let held=(serialized_extent(s)?).saturating_mul(8);
             if held>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":held.saturating_add(1)});return Ok(());}
             let mut request=json!({"operation":"cognition.semantic.causal","model":s.meaning["causalModel"],"query":s.meaning["query"],
                 "evidence":s.meaning.get("evidence").cloned().unwrap_or(json!({})),
@@ -1982,7 +1997,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 experience(s,"semantic.analogy-scan",(at-start)as u64,None,Value::Null);
                 s.blocker=if cancel.load(Ordering::Acquire){json!({"kind":"interrupted"})}else{Value::Null};return Ok(());
             }
-            let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            let held=(serialized_extent(s)?).saturating_mul(8);
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let minimum=held.saturating_add(required).saturating_add(4096);
             if minimum>limit{s.pending=Some(cursor);s.blocker=json!({"kind":"memory","minimumMemoryBytes":minimum});return Ok(());}
             let examples=slots.iter().map(|v|&s.knowledge.bases[v.as_u64().unwrap()as usize]).collect::<Vec<_>>();
@@ -1997,7 +2012,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         },
         "plan"=>{
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-            let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            let parent=(serialized_extent(s)?).saturating_mul(8);
             if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let conditional=s.answers["planningProjection"]=="source-conditional";
             let (initial,evidence)=planning_context(s,time,conditional)?;
@@ -2047,7 +2062,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
         },
         "regress"=>{
             let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-            let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+            let parent=(serialized_extent(s)?).saturating_mul(8);
             if parent>=limit{s.blocker=json!({"kind":"memory","minimumMemoryBytes":parent.saturating_add(1)});return Ok(());}
             let mut request=json!({"operation":"cognition.plan.regress","initial":s.plan["checkpoint"]["initial"],"goal":atoms(&s.meaning)?,"operators":s.operators,
                 "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":limit-parent});
@@ -2165,7 +2180,7 @@ fn resume_reviewed_planning(s:&mut Interaction,q:&Value)->Result<(),String>{
 fn advance_reviewed_planning(s:&mut Interaction,grant:&Value)->Result<(),String>{
     let atom=reviewed_planning_requirement(s)?;
     let value=s.pending.as_ref().ok_or("E_EVIDENCE: reviewed prerequisite observation missing")?;
-    let parent=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+    let parent=(serialized_extent(s)?).saturating_mul(8);
     let additional=crate::cognition::engineering::resident_bytes(value)?.saturating_mul(8);
     let required=parent.saturating_add(additional).saturating_add(4096);
     if required>grant["memoryBytes"].as_u64().unwrap_or(64<<20){
@@ -2193,7 +2208,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         if matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action"|"deleted"){break;}
         if cancel.load(Ordering::Acquire){s.blocker=json!({"kind":"interrupted"});break;}
         let remaining=limit.saturating_sub(s.total_work-before);if remaining==0{s.blocker=json!({"kind":"renewable-work-grant"});break;}grant["work"]=json!(remaining);
-        let admitted=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;
+        let admitted=serialized_extent(&s)?.saturating_mul(8);
         if admitted>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":admitted});zero_progress=true;break;}
         let phase=s.phase.clone();let work=s.total_work;let time=s.time;
         if let Err(error)=step(&mut s,&grant,time,cancel){
@@ -2406,7 +2421,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         // each observed request against the live scoped receipt before use.
         discourse["partnerObservations"]=s.discourse["partnerObservations"].clone();
     }
-    Ok(json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,
+    let mut result=json!({"schema":"asterion.control.interaction-result/1","state":status,"phase":s.phase,"objectiveId":s.id,"responseLanguage":s.language,
         "objectiveComplete":completed,"blocked":matches!(s.phase.as_str(),"blocked"|"awaiting-action")||zero_progress,
         "blockKind":if zero_progress{"resource-admission"}else if s.phase=="awaiting-action"{"external-observation"}else{"competence-or-evidence"},
         "checkpoint":seal(&s)?,"answer":if answer.is_empty(){Value::Null}else{json!(answer)},"meaning":s.meaning,
@@ -2436,7 +2451,11 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
         "progress":{"workThisGrant":s.total_work-before,"workTotal":s.total_work,"transitions":transitions,"revision":s.turn,"zeroProgress":zero_progress,"previousComputationalWorkReplayed":0},
         "grounding":{"utteranceSource":s.source,"worldEffectsExecuted":false,"independentRetentionApproved":false,
             "assertionAuthority":"source-attributed owner statement, not an external observation"},
-        "generalLanguageQualified":false,"generalIntelligenceQualified":false}))
+        "generalLanguageQualified":false,"generalIntelligenceQualified":false});
+    if result["state"]=="suspended"&&q["cacheContinuation"]==true{
+        if let Some(reference)=cursor_cache::retain(s,q,&result["checkpoint"],memory){result["continuationReference"]=reference;}
+    }else if let Some(id)=q["requestId"].as_str(){cursor_cache::retire(id);}
+    Ok(result)
 }
 
 // Native source coordinator uses the same perception evidence graph before separate host review.

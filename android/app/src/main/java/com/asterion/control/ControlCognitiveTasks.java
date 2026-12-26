@@ -1240,6 +1240,26 @@ public final class ControlCognitiveTasks implements AutoCloseable {
     }
     // The request sealed in the task store is the identity. Never hash the
     // worker's detached copy after it receives requestId or resume metadata.
+    /** Exact compact JSON transport extent without constructing an entire
+     * source record string merely to reserve working memory. Escaping and
+     * numeric formatting use the same JSONObject implementation as transport. */
+    static long compactJsonUtf8Extent(Object value)throws Exception{
+        if(value instanceof JSONObject object){
+            long total=2;boolean comma=false;
+            for(java.util.Iterator<String> it=object.keys();it.hasNext();){String key=it.next();
+                if(comma)total=Math.addExact(total,1);comma=true;
+                total=Math.addExact(total,Math.addExact(JSONObject.quote(key).getBytes(StandardCharsets.UTF_8).length,1L));
+                total=Math.addExact(total,compactJsonUtf8Extent(object.get(key)));
+            }
+            return total;
+        }
+        if(value instanceof JSONArray array){long total=2;for(int i=0;i<array.length();i++){if(i>0)total=Math.addExact(total,1);total=Math.addExact(total,compactJsonUtf8Extent(array.get(i)));}return total;}
+        if(value==null||JSONObject.NULL.equals(value))return 4;
+        if(value instanceof String text)return JSONObject.quote(text).getBytes(StandardCharsets.UTF_8).length;
+        if(value instanceof Boolean)return Boolean.TRUE.equals(value)?4:5;
+        if(value instanceof Number number)return JSONObject.numberToString(number).getBytes(StandardCharsets.UTF_8).length;
+        return JSONObject.quote(value.toString()).getBytes(StandardCharsets.UTF_8).length;
+    }
     public static String requestSha256(JSONObject request)throws Exception{
         if(request==null)throw new IllegalArgumentException("typed_request_required");
         MessageDigest digest=MessageDigest.getInstance("SHA-256");

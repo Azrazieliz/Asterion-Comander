@@ -6,7 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.Locale;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -19,11 +20,16 @@ final class ControlProjectKnowledge{
     record Admission(JSONArray evidence,JSONArray pins,JSONArray recordIds,Set<String> roots){}
     private ControlProjectKnowledge(){}
     private static String hash(String content)throws Exception{
-        StringBuilder out=new StringBuilder(64);
-        for(byte b:MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)))
-            out.append(String.format(Locale.ROOT,"%02x",b&255));
-        return out.toString();
+        byte[] bytes=MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
+        char[] result=new char[bytes.length*2],digits="0123456789abcdef".toCharArray();
+        for(int i=0;i<bytes.length;i++){int b=bytes[i]&255;result[i*2]=digits[b>>>4];result[i*2+1]=digits[b&15];}
+        return new String(result);
     }
+    // Only immutable validation digests, never source text/claims, may
+    // survive a request. Revocation and exact content identity are still
+    // checked in the authenticated current snapshot on each invocation.
+    private static final LinkedHashMap<String,Boolean> VALIDATED_CLAIMS=new LinkedHashMap<>(64,.75f,true);
+
     private static boolean supports(JSONObject record,String root){
         JSONArray paths=record.optJSONArray("supports");
         for(int i=0;paths!=null&&i<paths.length();i++){
@@ -64,12 +70,16 @@ final class ControlProjectKnowledge{
         return validateReviewedPins(snapshot,pins,project,modelRevision,"","","");
     }
     static Set<String> validateReviewedPins(JSONObject snapshot,JSONArray pins,String project,String modelRevision,String modelTaskId,String resultDigest,String modelDigest)throws Exception{
+        return validateReviewedPins(snapshot,pins,project,modelRevision,modelTaskId,resultDigest,modelDigest,null);
+    }
+    private static Set<String> validateReviewedPins(JSONObject snapshot,JSONArray pins,String project,String modelRevision,String modelTaskId,String resultDigest,String modelDigest,Map<String,JSONObject> verified)throws Exception{
         Set<String> roots=new HashSet<>();JSONObject records=snapshot.getJSONObject("records");
         for(int i=0;pins!=null&&i<pins.length();i++){
             JSONObject pin=pins.getJSONObject(i);
             JSONObject actual=verifyRecord(snapshot,records.optJSONObject(pin.getString("recordId")),project,modelRevision);
             if(!modelScope(actual,modelTaskId,resultDigest,modelDigest)||!ControlCognitiveTasks.requestSha256(pin).equals(ControlCognitiveTasks.requestSha256(actual))||!roots.add(pin.getString("sourceRoot")))
                 throw new SecurityException("project_knowledge_pin_revoked_or_changed");
+            if(verified!=null)verified.put(pin.getString("recordId"),actual);
         }
         return roots;
     }
@@ -113,7 +123,9 @@ final class ControlProjectKnowledge{
     }
     private static Admission prepareScoped(JSONObject snapshot,String project,String modelRevision,Set<String> grammar,JSONArray prior,
                                            String modelTaskId,String resultDigest,String modelDigest,boolean admitNew)throws Exception{
-        Set<String> roots=validateReviewedPins(snapshot,prior,project,modelRevision,modelTaskId,resultDigest,modelDigest);
+        Map<String,JSONObject> verifiedPrior=new TreeMap<>();
+        Set<String> roots=validateReviewedPins(snapshot,prior,project,modelRevision,modelTaskId,resultDigest,modelDigest,verifiedPrior);
+        String grammarPin=ControlCognitiveTasks.requestSha256(new JSONObject().put("grammar",new JSONArray(new java.util.TreeSet<>(grammar))));
         JSONArray newPins=new JSONArray(),evidence=new JSONArray();
         JSONObject records=snapshot.getJSONObject("records");
         Set<String> priorRecords=new HashSet<>();
@@ -126,7 +138,7 @@ final class ControlProjectKnowledge{
             if(row==null||value==null||!row.optBoolean("active",true)||!PREDICATE.equals(row.opt("predicate"))||
                 !project.equals(row.opt("project"))||!modelRevision.equals(value.opt("modelRevision"))||
                 !("project:"+project).equals(row.opt("scope"))||!modelScope(value,modelTaskId,resultDigest,modelDigest))continue;
-            JSONObject pin=verifyRecord(snapshot,row,project,modelRevision);String root=pin.getString("sourceRoot");
+            JSONObject pin=verifiedPrior.get(id);if(pin==null)pin=verifyRecord(snapshot,row,project,modelRevision);String root=pin.getString("sourceRoot");
             boolean alreadyPinned=priorRecords.contains(id);
             if(alreadyPinned?!roots.contains(root):!roots.add(root))throw new SecurityException("conflicting_project_claim_revisions");
             // Refresh exact conditional witnesses from the validated prior
@@ -134,7 +146,12 @@ final class ControlProjectKnowledge{
             // deduplicate facts; a follow-up retains attribution instead of
             // mistaking its already-known source claims for internal guesses.
             JSONArray facts=value.getJSONArray("facts"),rules=value.getJSONArray("rules");
-            validateClaims(facts,root,grammar);validateClaims(rules,root,grammar);
+            String validationKey=hash(pin.getString("recordDigest")+"\n"+root+"\n"+pin.getString("sourceRevision")+"\n"+modelRevision+"\n"+grammarPin);
+            boolean alreadyValidated;synchronized(VALIDATED_CLAIMS){alreadyValidated=VALIDATED_CLAIMS.containsKey(validationKey);if(alreadyValidated)VALIDATED_CLAIMS.get(validationKey);}
+            if(!alreadyValidated){
+                validateClaims(facts,root,grammar);validateClaims(rules,root,grammar);
+                synchronized(VALIDATED_CLAIMS){VALIDATED_CLAIMS.put(validationKey,true);while(VALIDATED_CLAIMS.size()>128){var it=VALIDATED_CLAIMS.keySet().iterator();it.next();it.remove();}}
+            }
             String descriptor="Retained conditional document claim record "+id+" at "+pin.getString("recordDigest");
             evidence.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",pin.getString("sourceRevision"))
                 .put("sourceSha256",hash(descriptor)).put("kind","retained-conditional-document").put("text",descriptor)

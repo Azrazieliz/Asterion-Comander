@@ -93,7 +93,7 @@ fn resume(s:&mut Interaction,grant:&Value,supplied:Vec<Value>,authority:&str,acq
         reject(s,"operational-goal-evidence",json!({"goalInputMismatch":true,"originalGoalRetained":true,"externalEffectsAuthorized":false}));
         return Ok(true);
     }
-    let required=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8)
+    let required=(crate::cognition::workspace::serialized_extent(s)?).saturating_mul(8)
         .saturating_add(crate::cognition::engineering::resident_bytes(&json!(inputs))?.saturating_mul(4));
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
     if required>memory{s.blocker=json!({"kind":"memory","minimumMemoryBytes":required});return Ok(true);}

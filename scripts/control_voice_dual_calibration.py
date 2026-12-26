@@ -34,9 +34,30 @@ def main():
     plan_path=within(root,args.fit_plan);plan=load(plan_path);plan_pin=sha(plan_path)
     manifest_path=within(root,args.feature_manifest);manifest=load(manifest_path);manifest_pin=sha(manifest_path)
     features=within(root,args.features)
+    packed=model.get("packed_parameters")
+    if packed is not None:
+        weight_path=model_path.parent/"candidate-weights.f32"
+        if model.get("parameters") not in (None,[]) or packed.get("filename")!=weight_path.name or packed.get("encoding")!="little-endian-f32" or type(packed.get("parameter_count")) is not int or packed["parameter_count"]<1 or weight_path.is_symlink() or not weight_path.is_file() or weight_path.stat().st_size!=packed["parameter_count"]*4 or sha(weight_path)!=packed.get("sha256"):
+            raise ValueError("Exact compact acoustic candidate weights changed")
+    replay=model.get("source_replay_acquisition")
+    visits_valid=model["actual_source_visits"]==len(plan["fit"])*model["completed_epochs"]
+    if replay is not None:
+        counts=replay.get("completedEpochVisits",[]);orders=replay.get("completedSchedules",[]);digests=replay.get("completedScheduleDigests",[])
+        original_groups={r["evidence"]["id"]:r["evidence"]["sourceGroup"] for r in plan["fit"]}
+        expected_roles=[]
+        for row in manifest["rows"]:
+            expected_roles.append({"source:"+original_groups[row["id"]]}|{"g:"+c for c in row["text"]}|{"p:"+c for c in row["phoneLabels"]})
+        all_roles=set().union(*expected_roles)
+        visits_valid=(replay.get("schema")=="asterion.control.actual-fit-selective-replay/1" and replay.get("fitPlanSha256")==plan_pin and replay.get("completeOriginalFirstPass") is True
+            and replay.get("selectionAndHeldLabelsUsed") is False and replay.get("actualRowsWithObservedLoss")==len(plan["fit"]) and replay.get("requiredRoleCount")==len(all_roles)
+            and len(counts)==len(orders)==len(digests)==model["completed_epochs"] and bool(counts) and counts[0]==len(plan["fit"]) and sum(counts)==model["actual_source_visits"])
+        if visits_valid:
+            for count,order,digest in zip(counts,orders,digests):
+                if not isinstance(order,list) or count!=len(order) or order!=sorted(set(order)) or any(type(i) is not int or not 0<=i<len(expected_roles) for i in order) or hashlib.sha256(json.dumps(order,separators=(",",":")).encode()).hexdigest()!=digest or set().union(*(expected_roles[i] for i in order))!=all_roles:
+                    visits_valid=False;break
     if (model.get("schema")!="asterion.control.original-dual-temporal-conv/1" or model["fit_plan_sha256"]!=plan_pin or
         model["feature_manifest_sha256"]!=manifest_pin or model["actual_source_rows"]!=len(plan["fit"]) or model["completed_epochs"]<1 or
-        model["actual_source_visits"]!=len(plan["fit"])*model["completed_epochs"] or model["optimizer_updates"]<1 or
+        not visits_valid or model["optimizer_updates"]<1 or
         manifest.get("schema")!="asterion.control.original-dual-temporal-conv-fit-export/1" or manifest["fitPlanSha256"]!=plan_pin or
         manifest["heldEvaluationOpened"] is not False or manifest["heldCalibrationOpened"] is not False or
         manifest["featureContract"]["fitOnly"] is not True or features.stat().st_size!=manifest["featureBytes"] or

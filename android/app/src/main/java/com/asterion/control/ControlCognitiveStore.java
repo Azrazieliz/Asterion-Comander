@@ -190,6 +190,23 @@ public final class ControlCognitiveStore {
     /** Exact project Knowledge claim scan or pin revalidation. Query turns
      * need the claims and original-source identities, never another
      * conversation's records, unrelated model candidates or source bytes. */
+    /** Scope-only working extent, computed directly from the detached
+     * authenticated metadata image under the existing source-store lock. */
+    long projectKnowledgeSerializedExtent(String project)throws Exception{
+        if(project==null||project.isBlank())throw new IllegalArgumentException("project_knowledge_scope_required");
+        synchronized(processLock){
+            try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE);FileLock ignored=channel.lock()){
+                JSONObject records=liveImage().data.getJSONObject("records");long total=0;
+                for(java.util.Iterator<String> it=records.keys();it.hasNext();){
+                    JSONObject row=records.optJSONObject(it.next());
+                    if(row==null||!row.optBoolean("active",true)||!ControlProjectKnowledge.PREDICATE.equals(row.opt("predicate"))||
+                        !("project:"+project).equals(row.opt("scope"))||!project.equals(row.opt("project")))continue;
+                    JSONObject value=row.optJSONObject("value");if(value!=null)total=Math.addExact(total,ControlCognitiveTasks.compactJsonUtf8Extent(value));
+                }
+                return total;
+            }
+        }
+    }
     JSONObject scopedProjectKnowledgeMetadata(String project,String modelRevision,JSONArray prior,boolean admitNew)throws Exception{
         if(project==null||project.isBlank())throw new IllegalArgumentException("project_knowledge_scope_required");
         if(!admitNew&&(prior==null||prior.length()==0))
@@ -212,7 +229,7 @@ public final class ControlCognitiveStore {
                     JSONObject row=records.optJSONObject(id);
                     if(row==null||!"native_document_claims".equals(row.opt("predicate"))||!project.equals(row.opt("project"))||
                         !("project:"+project).equals(row.opt("scope")))continue;
-                    selectedRecords.put(id,new JSONObject(row.toString()));
+                    selectedRecords.put(id,row); // Detached authenticated image; no store-owned mutable object escapes.
                     JSONObject value=row.optJSONObject("value");if(value==null)continue;
                     String root=value.optString("sourceRoot");JSONObject source=sources.optJSONObject(root);
                     if(source!=null&&"project".equals(source.opt("kind"))&&project.equals(source.opt("project"))&&source.optString("conversation_id","").isEmpty())

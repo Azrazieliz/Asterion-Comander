@@ -327,7 +327,7 @@ pub(in crate::cognition) fn execute(knowledge:&ReasonState,queries:&[Atom],time:
         (s,restarted)
     }else{(State::start(knowledge,queries,time,excluded,projection),false)};
     let limit=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let start=s.work;
-    let mut size=serde_json::to_vec(&s).map_err(|e|e.to_string())?.len()as u64*8;let mut blocker=Value::Null;
+    let mut size=crate::cognition::workspace::serialized_extent(&s)?.saturating_mul(8);let mut blocker=Value::Null;
     while s.stage!="complete"&&s.work-start<limit{
         if cancel.load(Ordering::Acquire){blocker=json!({"kind":"cancelled"});break;}
         if size>memory{blocker=json!({"kind":"memory","minimumMemoryBytes":size});break;}

@@ -1,0 +1,86 @@
+{
+  "schema": "asterion.control.actual-broader-native-region-representation-selection/1",
+  "actualNewOriginalFitCrops": 2679,
+  "actualFreshSelectionCrops": 672,
+  "newRawRepresentationFitGroups": 1897,
+  "internalGateGroups": 391,
+  "internalCalibrationGroups": 391,
+  "actualNewParameters": 88960,
+  "actualTrainingEpochs": 18,
+  "originalClasses": 56,
+  "actualSelection": {
+    "sharedPriorTop1": [
+      27,
+      108
+    ],
+    "sharedFusionTop1": [
+      31,
+      108
+    ],
+    "sharedPriorTop5": [
+      68,
+      108
+    ],
+    "sharedFusionTop5": [
+      76,
+      108
+    ],
+    "novelFusionTop1": [
+      84,
+      564
+    ],
+    "novelFusionTop5": [
+      238,
+      564
+    ],
+    "allFusionTop1": [
+      115,
+      672
+    ],
+    "allFusionTop5": [
+      314,
+      672
+    ],
+    "sameFitDescriptorOnlyTop1": [
+      145,
+      672
+    ],
+    "sameFitDescriptorOnlyTop5": [
+      340,
+      672
+    ],
+    "rawRepresentationHybridTop1": [
+      119,
+      672
+    ],
+    "rawRepresentationHybridTop5": [
+      332,
+      672
+    ],
+    "rawOnlyTop1": [
+      92,
+      672
+    ],
+    "rawOnlyTop5": [
+      244,
+      672
+    ]
+  },
+  "actualNativeNumericalParity": {
+    "originalFitCrops": 3,
+    "allTop1Matched": true,
+    "maximumLogitError": 2.86e-06
+  },
+  "frozenManifestSha256": "666ad2275b7b996038c79fe943357e1886f5931381c755a4e8fb10b77018c34b",
+  "frozenRawWeightsSha256": "f1ee54de8edd4e9e03b83edf6e1d7530e5d536eaf9c5ece439452c8f3f938ac6",
+  "frozenFusionWeightsSha256": "4fe8316c1a0f23a8257a46e0ba9a8d5f52d4944988c3611900200594ed961591",
+  "sourceManifestSha256": "ad20461206e7069cd4a1a7d0e5b806c987108bb208c32016a0c56abce5d1ab8c",
+  "sameFitDescriptorOnlyComparatorNotSeparateActivationContestant": true,
+  "commonNovelGatePassed": true,
+  "newRepresentationContributionGatePassed": false,
+  "overallSelectionQualified": false,
+  "candidateActivated": false,
+  "priorPreserved": true,
+  "new448AndOld416HeldSourcesUnopened": true,
+  "whyUnqualified": "Actual raw representation did not improve shared exact descriptor-only baseline; no gate relaxed after selection."
+}

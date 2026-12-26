@@ -1,0 +1,21 @@
+{
+  "schema": "asterion.control.actual-source-language-prior-acquisition-calibration/1",
+  "nativeIdentifiedVoiceKernelSha256": "f31694e710e3783d435dad340a06f4d86de348f2d9d1b1da74b225b70745cd2e",
+  "frozenAcousticModelSha256": "8198153cad5b5271da17c489e03cbe167abf915d285fcfd96db3089b8eb517df",
+  "actualCalibrationReceiptSha256": "76bb510b3a88bc191d42665571c2b2ddd62b9489945245c2d3af1bdc755710dd",
+  "actualSourceManifestSha256": "e1a5f1abfc22d2d66fdfd19279038ea3756d86da19c6389ca6db4388ef3eb42d",
+  "actualCalibrationUtterances": 40,
+  "originalFitDistinctTranscripts": 1437,
+  "actualFitTokens": 267938,
+  "actualLearnedContextCount": 5063,
+  "actualCountsSha256": "98562a0aba073106c7798a4408859deffda2b6c2ace49d278ba71aabb3e6046a",
+  "priorRawWordErrorRate": 0.9731457800511509,
+  "priorRawCharacterErrorRate": 0.6189655172413793,
+  "jointOnlyWordErrorRate": 0.9616368286445013,
+  "jointOnlyCharacterErrorRate": 0.8248768472906404,
+  "newSourcePriorWordErrorRate": 0.90153452685422,
+  "newSourcePriorCharacterErrorRate": 0.6426108374384236,
+  "recognitionQualified": false,
+  "candidateActivated": false,
+  "heldEvaluationOpened": false
+}

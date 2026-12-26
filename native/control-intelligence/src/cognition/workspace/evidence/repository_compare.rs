@@ -236,7 +236,7 @@ fn dependency_facts(s:&Interaction,plan:&Cursor,index:usize)->Result<Vec<Fact>,S
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: repository snapshot comparison".into());}
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let resident=serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64*8;
+    let resident=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);
     if s.evidence.comparison.is_none(){
         let plan=make_plan(s,cancel)?;
         if plan.pairs.is_empty()&&plan.dependencies.is_empty(){return Ok(true);}
@@ -380,7 +380,7 @@ pub(super) fn prepare_paths(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)-
     if plan.dependencies.is_empty(){return Ok(true);}
     let query=digest("control.repository.dependency-path-query",&json!({"meaning":s.meaning,"dependencies":plan.dependencies}))?;
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let resident=serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64*8;
+    let resident=crate::cognition::workspace::serialized_extent(s)?.saturating_mul(8);
     if plan.paths.is_none(){
         let cursor=ReachCursor::start(plan,&query,&patterns,cancel)?;
         let required=resident.saturating_add(crate::cognition::engineering::resident_bytes(&encode(&cursor)?)?.saturating_mul(8));

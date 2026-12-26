@@ -1812,17 +1812,8 @@ public final class ControlCognitionRuntime {
         if(ControlSequenceWork.operation(operation)){try{JSONObject scope=request.getJSONObject("sequenceScope");return ControlSequenceWork.reservation(scope.getJSONObject("configuration"),Math.max(scope.getLong("sourceBytes"),scope.optLong("resourceSourceBytes",0)));}catch(Exception invalid){return -1;}}
 
         if(ControlNativeCognition.OPERATION.equals(operation)){
-            try{
-                JSONObject records=cognition.evidenceMetadata().getJSONObject("records");
-                String project=request.optString("project","General");
-                for(java.util.Iterator<String> it=records.keys();it.hasNext();){
-                    JSONObject row=records.optJSONObject(it.next());
-                    if(row==null||!row.optBoolean("active",true)||!ControlProjectKnowledge.PREDICATE.equals(row.opt("predicate"))||
-                        !("project:"+project).equals(row.opt("scope")))continue;
-                    JSONObject value=row.optJSONObject("value");
-                    if(value!=null)bytes=Math.addExact(bytes,value.toString().getBytes(StandardCharsets.UTF_8).length);
-                }
-            }catch(Exception unavailable){/* The exact admission path revalidates the store. */}
+            try{bytes=Math.addExact(bytes,cognition.projectKnowledgeSerializedExtent(request.optString("project","General")));}
+            catch(ArithmeticException overflow){return -1;}catch(Exception unavailable){/* The exact admission path revalidates the store. */}
         }
         if(ControlDocumentAcquisition.hasModel(request)&&!request.has("model")){
             long extent=request.optLong("documentModelBytes",-1);

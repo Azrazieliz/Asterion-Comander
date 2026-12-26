@@ -1,0 +1,120 @@
+{
+  "schema": "asterion.control.actual-cross-domain-executable-competence-acquisition/1",
+  "compiledSourceCheckpoint": "c80e-identified-corrected",
+  "actualHostKernelSha256": "0cf2ace0a5892b198ebd961a66473b74f87e9ba47252f8418eb7bed37edc907d",
+  "frozenOriginalStudyManifestSha256": "1199befa6b554afe6d237c4ee7766ea93ccc4a5e1932b79fa2348ef5314f7d00",
+  "frozenExactOriginalStudyInputsSha256": "82430f08f88d59228cf2da3a4eb9a465e78aad617d201e81488a08733cb12ecb",
+  "actualFullNativeFinalResultSha256": "1a9a98a09deea469a2d7d21203d96c11d2bb7c4d95a0c8a20633a600ea87304b",
+  "actualNativeQuantumOriginalRequestAndResultPins": {
+    "quantum-01.json": "dc7f8d4a8f648a375321286b92827ef31cf921d0b9ad9f964c8847eab8acf5b5",
+    "quantum-02.json": "c4680927e78ed7be26dab6e27501cdba793ba74b5d750a2d26a7cc6023e85b5f",
+    "quantum-03.json": "c8aaa74a5378213d9d609bcab845f9bdb0b31009debca51ac2d5aadf9bca3ad7",
+    "quantum-04.json": "77befc2ffefa2ca9710c66b944da4269e0c16c76b65a019e7f28cfac4e3ea4ec",
+    "quantum-05.json": "5b62c6d68ab4e299b8591c29708d2c8354891753eb09ca32ff0cea78f5d83076",
+    "quantum-06.json": "585d66e254c90a79d77fb66367cd75889a9a287d374bc0a8cdf08f1cb8ca2daa"
+  },
+  "frozenOriginalSourcePins": {
+    "fit-original-observations.json": "0c0615de088e332506d1fb43903bc68be7d6a3751c0f6028c5250b9bd76f5516",
+    "heldout-original-observations.json": "6edbca15d0b9141b65b3b9abb14d3e81bc0c0c75227351a3b101018942923ee0",
+    "operator-source.json": "5aa5b6d07edd750d16e1cd75bfe8b85a252ba1a63bbd6931323de7db8b4b1b18",
+    "original-connector-contract.json": "37b7c7926d99b913cdc71f5f9a39ae842bcc62a8c886c8c6313c6c9d93d036b2"
+  },
+  "actualOriginalUpstreamWitnessPins": {
+    "connectorOriginalWitnessSha256s": [
+      "c7bc1171e0a34d871f14ccd15e91f641769915df1484837661aa5ee28c40deb5",
+      "cc638e73d9f61fcb93ec768e765819634609fc0bc3b71e1c9841eb767666c9df"
+    ],
+    "fitOriginalWitnessSha256s": [
+      "0b7463c40db45fb29161575c9741462477cf3921f1fe93a93a1e61cfd1b15c07",
+      "1acedf5a4d0e014eedca7fe1f3484c6f02baa7a4835649f8e3aea9ac6016c8b4",
+      "1d85787386f71b1d5dd446efc51ad1fcd6f97c52b4a301595406b9efd5e8159b",
+      "5375261b51b5bca4685dcfe90d2131a426b25303f9a0a13d60124adec941ac7c",
+      "53bafd5de2e388e9a9306ed24907df0464692da69122445ee0c4e0e2e08c09e1",
+      "89769c18272f227d9f0d9a947bb152a0654f6a509b2be50f1b2d31f04632ca9e",
+      "9afa13221fa838ec840eb8d2f5b56b928bc1eddb0f74c4c5e9d50aeff3e7891e",
+      "af9c12c2540372b7ed5ac6ea2611f593f5e9b9de1727c3f748d555bdaa960e12",
+      "c65161aff26998b157a5dfba535ed6ed36c0a5d9ce6e8a83817a7b65d345d033",
+      "da0f74604a6fe65a2d958931107fdf2eb2c2c8a4bfee99b1b6184a77570a843f",
+      "ebf75882da5a7d962463d55924d1dac5d95904ef81b308ab6f51cd66f5fd9909",
+      "fa93f6ad7738cd85feb04be93c9ed03cd1c63bd8fa5b532d6c11119c8febea32",
+      "fd50e35de20107a4c1b292a487e71a34cb6134797a5f1695558916921e96197e"
+    ],
+    "heldoutOriginalWitnessSha256s": [
+      "0c233431f795c9866a63fab5edf5cafce965a08ebd0686ac815c610042ab804d",
+      "4f9e4ca9acade3aa4b7a0f4805d420adcc7e50a40b3384eb6ca7585c3d214619",
+      "52b90d08ab4b542076b1cd8f458bf5249f6e7afd704eb3cc3c3d18b965d86727",
+      "a91d0838207b33c913a5ad40208c37bbe1f2c812fb505c081d7804dfb339c5e4",
+      "c1c831b6e8168178dbc076e79e0b54cd93476fbd1bb377740cfc6ec6c2a87833"
+    ],
+    "operatorOriginalWitnessSha256s": [
+      "d0d412c3711137770cc29a4b2e1353c09adb2e6322d9807bd1ed0e55a6349b26"
+    ]
+  },
+  "actualNativeState": "acquired-source-derived-workflow-competence",
+  "originalObjective": "Determine whether the measured document-region crop is admissible for the original native screen detail connector.",
+  "actualSourceOperator": {
+    "originalSourcePath": "asterion_remote/native_phone_rpc.py",
+    "originalSourceSymbol": "screen_detail_path",
+    "actualLinkedProgramSha256": "4b39e3be4a3d3f17d0ccda955a60b80fadc7d5af025ddd52b8cecc3c612ece65",
+    "actualOriginalConnectorDefinitionSource": "FastAPI source-generated OpenAPI and original Android MCP tool declaration; no endpoint invoked"
+  },
+  "actualFitObservationCount": 87,
+  "actualFitAllMatched": true,
+  "actualFitDispositionCounts": {
+    "False": 25,
+    "True": 62
+  },
+  "actualOriginalIndependentlyAssessedDestinationCount": 77,
+  "actualIndependentDestinationMatchedCount": 77,
+  "actualIndependentDestinationDispositionCounts": {
+    "False": 7,
+    "True": 70
+  },
+  "actualMajorityOnlyBaselineCorrect": 70,
+  "actualOriginalFitRasterExtent": [
+    1120,
+    720
+  ],
+  "actualSeparateDestinationRasterExtent": [
+    794,
+    1123
+  ],
+  "actualNativeCandidateProgramDigest": "803c44327cb5604677283894869ff57033a360d6e3874657d4eb4b90453584c2",
+  "actualPortableNativeCapsuleDigest": "9fba4dcc96fdf528c20f08a41129c87655e07db49ca5cfb72d269f6ab5a662cb",
+  "actualIndependentAssessmentEvidenceDigest": "5fe3ed66a2e32f5a93300f7656d4672bc48f785f2ebd1902d251bdd089d63001",
+  "actualIndependentAssessmentResultDigest": "103d13fcd3a78c15b8846261817410523deba29fa52380c2dd89ebf6390cd6e7",
+  "actualConstructionMechanisms": [
+    "source-acquired structural correspondence",
+    "typed executable composition"
+  ],
+  "actualDerivedInputContract": {
+    "actualProgramDerivedInterface": true,
+    "actualProgramReadPaths": [
+      "/height",
+      "/left",
+      "/top",
+      "/width"
+    ],
+    "conservativeFullInterfaceRequired": false,
+    "evaluationOutputLabelsUsedToSelectInputs": false,
+    "omittedUnusedOriginalTableRoles": [
+      "fullH",
+      "fullW"
+    ],
+    "selectedActualInputRoles": [
+      "height",
+      "left",
+      "top",
+      "width"
+    ]
+  },
+  "actualNativeAcquiredComputation": "Original connector source-derived multiplication and comparison against original 131072 pixel cap reused on distinct source-region crop geometry; exact observed source-disjoint classification succeeded including all rejected regions.",
+  "qualificationScopeLimitation": "The candidate omitted fullW/fullH and the measured original source regions were within their actual page extents. It is a reusable observed pixel-area admissibility classifier, not proof of arbitrary crop bounds enforcement or complete connector guard. No independent new real-world action or generated application qualification.",
+  "actualProviderInvocation": false,
+  "heldOutLabelsFedIntoConstruction": false,
+  "sourceDisjointEvaluationPassed": true,
+  "requiresHostOriginalSourceAuthenticationBeforeRetention": true,
+  "activationAuthorized": false,
+  "publicationAuthorized": false,
+  "externalEffectsAuthorized": false
+}

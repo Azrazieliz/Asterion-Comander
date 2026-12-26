@@ -711,7 +711,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     if !trial.candidate.net.valid_width()||!s.learning.active.net.valid_width(){return Err("E_STATE: inconsistent stored predicate parameter dimensions".into());}
     let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let retained=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len() as u64).saturating_mul(8);
+    let retained=(crate::cognition::workspace::serialized_extent(s)?).saturating_mul(8);
     if let Some(width)=trial.pending_width{
         let rows=trial.candidate.net.embeddings.len().saturating_add(trial.candidate.net.output.len()) as u64;
         let need=retained.saturating_add(rows.saturating_add(8).saturating_mul(width as u64).saturating_mul(16));

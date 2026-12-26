@@ -1,6 +1,6 @@
 {
   "schema": "asterion.control.actual-acquired-intelligence-evidence/1",
-  "asOf": "2026-12-26 21:15 CET",
+  "asOf": "2026-12-26 21:36 CET",
   "actualAcquiredOrExecutedCapabilities": [
     {
       "capability": "Whole persistent library CLI within native relational lifecycle family",
@@ -151,6 +151,30 @@
       "evidenceSha256": "3ae5942ca69ca560564a1543f237bebc537e1a1ac950be7da1f49b1096b0e850",
       "independentGeneralizationEstablished": false,
       "completeRequestedTypedRelationshipPathEstablished": false
+    },
+    {
+      "capability": "Actual independently acquired executable source computation across connector and document domains",
+      "actualEvidence": "87/87 actual fit and 77/77 separate document raster assessment, including all 7 rejected, exact executable program and portable native capsule; original full bounds not independently established",
+      "evidence": "20261226-c80e-actual-cross-domain-crop-competence.json",
+      "arbitraryRegionBoundaryQualification": false
+    },
+    {
+      "capability": "Same-source document response latency improved",
+      "actualEvidence": "Same exact original owner source and work grant, two questions improved from 212.596 / 161.087 seconds to 0.337 / 0.099 seconds with source-grounded answers",
+      "evidence": "20261226-c80e-actual-document-latency.json",
+      "ordinaryRealtimeConversationQualified": false
+    },
+    {
+      "capability": "Actual source-learned language prior for native acoustic candidates",
+      "actualEvidence": "1,437 distinct original fit transcripts 267,938 tokens; actual separate 40 recordings WER 97.31%→90.15%, CER weakly regressed, remains inactive",
+      "evidence": "20261226-actual-source-language-prior-calibration.json",
+      "speechRecognitionQualified": false
+    },
+    {
+      "capability": "General gated normalized multiscale acoustic computation and streaming control",
+      "actualEvidence": "Exact original 99 source frames, actual Python analytical gradient vs finite differences on nine mechanism tensors, actual native dynamic batch/stream bit-exact and max Python/Rust error 4.17e-7; no model training or recognition claim",
+      "evidence": "20261226-actual-gated-acoustic-implementation-check.json",
+      "actualLearnedSpeechQualified": false
     }
   ],
   "actualUnqualifiedCapabilities": [
@@ -201,15 +225,15 @@
   "qualificationRule": "Actual independently generated and executed work and source-grounded real use are separate from implementation, parameter capacity, test number, and source-only architecture proposals. No general intelligence or phone-release acceptance claimed.",
   "latestNativeActualReplays": "20261226-02e0-actual-practical-replays.json",
   "currentVerifiedHost": {
-    "sourceRevision": "87efe54e729ac9ac515666d6c67b53e1ba69a06d",
-    "nativeKernelSha256": "119d113b96b4af335b2c32202396aa87640a632e968fb3142892cc18e7861a36",
-    "nativeBuildLogSha256": "ad7dfbced3e10944f4ab6beefdc760d09caf369328e5d31580c2c88dc1387903",
-    "compileOnlyCorrections": [
-      "transfer_repertoire.rs match-arm comma",
-      "interlingual_dialogue.rs common source iterator collection for Fact and Belief"
-    ],
-    "replaysRunning": false,
-    "physicalAndroidQualified": false
+    "sourceRevision": "c80e01394a04a840237b109bfbfb1baf8813b107",
+    "hostOnlyIdentifiedRevision": "846622c69e11642e3cda1696e912d0427c0f0492",
+    "hostOnlyTree": "03c2e824bfa0b03bebf98cec50066d22503071cf",
+    "compiledKernelSha256": "0cf2ace0a5892b198ebd961a66473b74f87e9ba47252f8418eb7bed37edc907d",
+    "buildLogSha256": "18bcb5e37d6872f8eaa7fc96494a13c0a092efb9f4377efe0",
+    "cliIdentityReceiptSha256": "2be24d0b4f821da32936a540e079502983d06987868ef114882bd6e110bfff7d",
+    "actualCliSourceIdentityMatched": true,
+    "jniAndDeviceNotQualified": true,
+    "compileCorrection": "exact original imported source text owned String; host manifest rlib only"
   },
   "latestPublishedSourceCheckpoint": {
     "remote": "847a7c94b1d28ee078c302d975feefc0894f126d",

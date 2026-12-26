@@ -23,7 +23,7 @@ pub(super) fn ground_goal(s:&mut Interaction,grant:&Value,time:Option<i64>,cance
         reject(s,"reference-resolution",json!({"detail":"Selection must bind every goal variable using a positive typed observation."}));return Ok(false);
     }
     let limit=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
-    let held=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+    let held=(crate::cognition::workspace::serialized_extent(s)?).saturating_mul(8);
     let roots=s.evidence.roots().collect::<BTreeSet<_>>();
     // A selector never chooses from unselected historical beliefs, asserted
     // hypotheses, or contradictory actual bases.

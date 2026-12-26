@@ -446,6 +446,45 @@ final class ControlNativeCognition {
             .put("reason","A compatible acquired profile is required; physical grant renewal cannot change it");
         return result;
     }
+    /** Optional exact native in-process cursor: the encrypted durable
+     * checkpoint remains the authority and the fallback. No new source or
+     * continuation is granted by the token itself. */
+    private static JSONObject callWithExactCursorCache(JSONObject state,JSONObject nativeRequest,Kernel kernel)throws Exception{
+        nativeRequest.put("cacheContinuation",true);
+        JSONObject reference=state.optJSONObject("localCursorReference"),checkpoint=nativeRequest.optJSONObject("checkpoint");
+        if(reference!=null&&checkpoint!=null&&!nativeRequest.has("rebaseContext")&&!nativeRequest.has("appendReviewedObservation")&&
+            !nativeRequest.has("removeSources")&&!nativeRequest.has("removeRules")&&
+            "asterion.control.host-local-interaction-reference/1".equals(reference.optString("schema"))&&
+            checkpoint.getString("digest").equals(reference.optString("checkpointDigest"))&&
+            nativeRequest.optString("requestId").equals(reference.optString("requestId"))&&
+            nativeRequest.optString("objectiveId").equals(reference.optString("objectiveId"))&&
+            nativeRequest.optString("sourceId").equals(reference.optString("sourceId"))){
+            JSONObject compact=new JSONObject();
+            for(java.util.Iterator<String> it=nativeRequest.keys();it.hasNext();){String key=it.next();if(!"checkpoint".equals(key))compact.put(key,nativeRequest.get(key));}
+            compact.put("checkpointReference",reference);
+            try{return kernel.call(compact);}
+            catch(IllegalStateException unavailable){
+                // A missing volatile cursor has not executed a native step.
+                // Resume the exact already-admitted durable checkpoint once.
+                String detail=unavailable.getMessage();
+                if(detail==null||!detail.startsWith("E_CURSOR_CACHE_MISS:"))throw unavailable;
+                state.remove("localCursorReference");
+            }
+        }
+        return kernel.call(nativeRequest);
+    }
+    private static void retainExactCursorReference(JSONObject state,JSONObject nativeRequest,JSONObject checkpoint,JSONObject result)throws Exception{
+        JSONObject reference=result.optJSONObject("continuationReference");result.remove("continuationReference");state.remove("localCursorReference");
+        if(reference==null||!"suspended".equals(result.optString("state")))return;
+        if(!"asterion.control.host-local-interaction-reference/1".equals(reference.optString("schema"))||
+            !checkpoint.getString("digest").equals(reference.optString("checkpointDigest"))||
+            !nativeRequest.optString("requestId").equals(reference.optString("requestId"))||
+            !nativeRequest.optString("objectiveId").equals(reference.optString("objectiveId"))||
+            !nativeRequest.optString("sourceId").equals(reference.optString("sourceId"))||
+            !Boolean.TRUE.equals(reference.opt("durableCheckpointRemainsAuthoritative"))||!reference.optString("token").matches("[0-9a-f]{64}"))
+            throw new SecurityException("native_continuation_cache_scope_changed");
+        state.put("localCursorReference",reference);
+    }
     JSONObject run(JSONObject request,ControlCognitiveTasks.Execution execution,Kernel kernel)throws Exception{
         if(execution==null)throw new IllegalStateException("durable_cognitive_task_required");
         JSONObject envelope=execution.checkpoint(),state=envelope.optJSONObject("nativeCognition");
@@ -469,7 +508,7 @@ final class ControlNativeCognition {
                 if(head==null)throw new SecurityException("cognitive_context_removed");
                 nativeRequest.put("rebaseContext",copy(head.getJSONObject("value")));
                 state.put("priorRecord",head.getString("id"));state.remove("contextRecordId");state.remove("contextPublication");
-                state.remove("suspendedReturn");
+                state.remove("suspendedReturn");state.remove("localCursorReference");
                 TreeSet<String> sources=new TreeSet<>();sources.add(state.getString("sourceId"));sources.add(state.getString("deviceSource"));
                 if(state.has("retainedLanguageModelSource"))sources.add(state.getString("retainedLanguageModelSource"));
                 if(!state.getString("modelRevision").equals(head.getJSONObject("value").opt("modelRevision")))
@@ -494,8 +533,9 @@ final class ControlNativeCognition {
                     throw new SecurityException("conversation_stop_receipt_binding_changed");
                 execution.checkCancelled();return report;
             }
-            JSONObject result=kernel.call(nativeRequest);JSONObject checkpoint=result.optJSONObject("checkpoint");
+            JSONObject result=callWithExactCursorCache(state,nativeRequest,kernel);JSONObject checkpoint=result.optJSONObject("checkpoint");
             if(checkpoint==null)throw new IllegalStateException("native_interaction_continuation_missing");
+            retainExactCursorReference(state,nativeRequest,checkpoint,result);
             JSONObject previous=nativeRequest.optJSONObject("checkpoint");
             nativeRequest.put("checkpoint",checkpoint);state.put("nativeRequest",nativeRequest);
             nativeRequest.remove("rebaseContext");nativeRequest.remove("knowledge");nativeRequest.remove("selfModel");nativeRequest.remove("discourse");nativeRequest.remove("nativeLearning");nativeRequest.remove("model");nativeRequest.remove("reviewedSources");

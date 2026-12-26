@@ -639,7 +639,7 @@ pub(super) fn start(s:&Interaction,hypotheses:&Value)->Result<Value,String>{let 
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     let mut state=Search::restore(s,s.pending.as_ref().ok_or("E_CHECKPOINT: lexical context search missing")?)?;
     let work=grant["work"].as_u64().unwrap_or(10000);let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let before=state.work;
-    let retained=(serde_json::to_vec(s).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8);
+    let retained=(crate::cognition::workspace::serialized_extent(s)?).saturating_mul(8);
     let available=memory.saturating_sub(retained.saturating_add((serde_json::to_vec(&state).map_err(|e|e.to_string())?.len()as u64).saturating_mul(8)));
     let index=semantic::BaseFactIndex::build(&s.knowledge.bases,available,cancel)?;
     let index_reservation=index.as_ref().map_or(0,semantic::BaseFactIndex::reservation);

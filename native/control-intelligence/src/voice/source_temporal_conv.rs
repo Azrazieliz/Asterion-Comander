@@ -6,6 +6,7 @@ use super::{temporal,phonetic_units,prefix_beam::PrefixBeam};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::collections::{BTreeSet,BTreeMap};
+#[path="source_temporal_conv_v2.rs"]mod gated;
 const D:usize=99;
 const H:usize=96;
 const DILATIONS:[usize;4]=[1,2,4,8];
@@ -23,8 +24,14 @@ pub fn feature_contract()->Value{json!({"schema":"asterion.control.original-dual
 pub struct Model{
  schema:String,pub fit_plan_sha256:String,pub feature_manifest_sha256:String,pub actual_source_rows:usize,pub actual_source_visits:u64,pub optimizer_updates:u64,pub completed_epochs:u64,
  #[serde(default)] source_alignment_objective:Value,
- char_vocabulary:Vec<String>,phone_vocabulary:Vec<String>,parameters:Vec<f32>,
+ #[serde(default,skip_serializing_if="Value::is_null")] source_replay_acquisition:Value,
+ #[serde(default,skip_serializing_if="Option::is_none")] architecture:Option<gated::Architecture>,
+ char_vocabulary:Vec<String>,phone_vocabulary:Vec<String>,#[serde(default)]parameters:Vec<f32>,
+ #[serde(default,skip_serializing_if="Option::is_none")] packed_parameters:Option<PackedParameters>,
+ #[serde(skip)] validated_numeric_payload:std::sync::OnceLock<()>,
 }
+#[derive(Clone,Serialize,Deserialize)]
+struct PackedParameters{filename:String,sha256:String,parameter_count:usize,encoding:String}
 #[derive(Clone,Copy)]struct Layout{input:usize,blocks:[usize;4],chars:usize,phones:usize,n:usize}
 impl Layout{fn new(c:usize,p:usize)->Self{let input=0;let start=D*H+H;let block=4*H+H*H+H;let blocks=std::array::from_fn(|i|start+i*block);let chars=start+4*block;let phones=chars+H*c+c;Self{input,blocks,chars,phones,n:phones+H*p+p}}}
 fn vocab(v:&[String])->bool{(2..=96).contains(&v.len())&&v.first().is_some_and(String::is_empty)&&v.iter().skip(1).all(|s|s.chars().count()==1&&!s.chars().any(char::is_control))&&v.iter().collect::<BTreeSet<_>>().len()==v.len()}
@@ -32,6 +39,43 @@ fn linear(row:&[f32],w:&[f32],b:&[f32],o:&mut[f32]){
  o.copy_from_slice(b);let width=o.len();for(i,&x)in row.iter().enumerate(){for j in 0..width{o[j]+=x*w[i*width+j];}}
 }
 impl Model{
+ fn expected_parameters(&self)->Result<usize,String>{
+  if !vocab(&self.char_vocabulary)||!vocab(&self.phone_vocabulary){return Err("E_CONV_MODEL: exact output symbol inventories".into());}
+  if let Some(spec)=&self.architecture{spec.parameter_count(self.char_vocabulary.len(),self.phone_vocabulary.len())}else{Ok(Layout::new(self.char_vocabulary.len(),self.phone_vocabulary.len()).n)}
+ }
+ fn validate_numeric_payload(&self)->Result<(),String>{
+  // These arrays, vocabulary and architecture are private, immutable after
+  // loading. Repeated utterances revalidate source scope/metadata, not every
+  // unchanged numerical scalar or weight digest.
+  if self.validated_numeric_payload.get().is_some(){return Ok(());}
+  let n=self.expected_parameters()?;
+  if self.parameters.len()!=n||self.parameters.iter().any(|v|!v.is_finite()||v.abs()>1000.){return Err("E_CONV_MODEL: exact finite numerical payload".into());}
+  if let Some(p)=&self.packed_parameters{
+   use sha2::{Digest,Sha256};
+   if p.filename!="candidate-weights.f32"||p.encoding!="little-endian-f32"||p.parameter_count!=n||!pin(&p.sha256){return Err("E_CONV_MODEL: packed weight descriptor".into());}
+   let mut digest=Sha256::new();for v in &self.parameters{digest.update(v.to_le_bytes());}
+   if format!("{:x}",digest.finalize())!=p.sha256{return Err("E_CONV_MODEL: packed weight identity changed".into());}
+  }
+  let _=self.validated_numeric_payload.set(());Ok(())
+ }
+ /// Exact original candidate metadata can bind a compact native weight file.
+ /// It is read only from its explicitly admitted artifact directory; no JSON
+ /// numeric array is duplicated and no arbitrary referenced path is followed.
+ pub fn load_frozen(bytes:&[u8],directory:&std::path::Path)->Result<Self,String>{
+  use sha2::{Digest,Sha256};use std::io::Read;
+  let mut m:Self=serde_json::from_slice(bytes).map_err(|e|format!("E_CONV_MODEL: {e}"))?;
+  if let Some(p)=&m.packed_parameters{
+   let n=m.expected_parameters()?;
+   if !m.parameters.is_empty()||p.filename!="candidate-weights.f32"||p.encoding!="little-endian-f32"||p.parameter_count!=n||!pin(&p.sha256){return Err("E_CONV_MODEL: exact compact artifact descriptor required".into());}
+   let path=directory.join(&p.filename);let metadata=std::fs::symlink_metadata(&path).map_err(|e|e.to_string())?;
+   if !metadata.file_type().is_file()||metadata.file_type().is_symlink()||metadata.len()!=n.checked_mul(4).ok_or("E_RESOURCE: acoustic weight extent")?as u64{return Err("E_CONV_MODEL: exact artifact bytes required".into());}
+   let mut input=std::io::BufReader::new(std::fs::File::open(&path).map_err(|e|e.to_string())?);let mut digest=Sha256::new();let mut weights=Vec::with_capacity(n);let mut buf=[0u8;16384];
+   while weights.len()<n{let len=(n-weights.len()).min(buf.len()/4)*4;input.read_exact(&mut buf[..len]).map_err(|e|e.to_string())?;digest.update(&buf[..len]);for row in buf[..len].chunks_exact(4){weights.push(f32::from_le_bytes([row[0],row[1],row[2],row[3]]));}}
+   if input.read(&mut[0u8;1]).map_err(|e|e.to_string())?!=0||format!("{:x}",digest.finalize())!=p.sha256{return Err("E_CONV_MODEL: exact packed artifact hash changed".into());}
+   m.parameters=weights;
+  }
+  m.validate()?;Ok(m)
+ }
  pub fn validate(&self)->Result<(),String>{
   if !self.source_alignment_objective.is_null(){
    let a=&self.source_alignment_objective;
@@ -40,10 +84,25 @@ impl Model{
    }
   }
 
-  if self.schema!=SCHEMA||!pin(&self.fit_plan_sha256)||!pin(&self.feature_manifest_sha256)||self.actual_source_rows==0||self.completed_epochs==0||(self.actual_source_rows as u64).checked_mul(self.completed_epochs)!=Some(self.actual_source_visits)||self.optimizer_updates==0||!vocab(&self.char_vocabulary)||!vocab(&self.phone_vocabulary)||self.parameters.len()!=Layout::new(self.char_vocabulary.len(),self.phone_vocabulary.len()).n||self.parameters.iter().any(|v|!v.is_finite()||v.abs()>1000.){return Err("E_CONV_MODEL: exact finite complete owned fitted model required".into());}Ok(())
+  let visits_valid=if self.source_replay_acquisition.is_null(){(self.actual_source_rows as u64).checked_mul(self.completed_epochs)==Some(self.actual_source_visits)}
+  else{let r=&self.source_replay_acquisition;let visits=r["completedEpochVisits"].as_array();let schedules=r["completedScheduleDigests"].as_array();let indices=r["completedSchedules"].as_array();
+   r["schema"]=="asterion.control.actual-fit-selective-replay/1"&&r["fitPlanSha256"]==self.fit_plan_sha256&&r["completeOriginalFirstPass"]==true&&r["selectionAndHeldLabelsUsed"]==false&&
+   r["actualRowsWithObservedLoss"].as_u64()==Some(self.actual_source_rows as u64)&&r["requiredRoleCount"].as_u64().unwrap_or(0)>0&&r["fraction"].as_f64().is_some_and(|x|x.is_finite()&&(0.35..=1.).contains(&x))&&
+   visits.is_some_and(|v|v.len()as u64==self.completed_epochs&&v.first().and_then(Value::as_u64)==Some(self.actual_source_rows as u64)&&v.iter().all(|n|n.as_u64().is_some_and(|x|x>0&&x<=self.actual_source_rows as u64))&&v.iter().try_fold(0u64,|sum,n|sum.checked_add(n.as_u64()?))==Some(self.actual_source_visits))&&
+   r["batchSize"].as_u64().is_some_and(|v|(1..=12).contains(&v))&&
+   schedules.zip(indices).zip(visits).is_some_and(|((digests,orders),counts)|digests.len()as u64==self.completed_epochs&&orders.len()==digests.len()&&
+    orders.iter().zip(digests).zip(counts).all(|((order,pin_value),count)|{
+     let Some(row)=order.as_array()else{return false;};let Some(expected)=pin_value.as_str().filter(|s|pin(s))else{return false;};
+     let mut previous=None;
+     row.len()as u64==count.as_u64().unwrap_or(u64::MAX)&&row.iter().all(|i|i.as_u64().is_some_and(|n|{let ordered=previous.is_none_or(|p|p<n)&&n<self.actual_source_rows as u64;previous=Some(n);ordered}))&&
+      serde_json::to_vec(order).ok().is_some_and(|bytes|super::scorer::sha256(&bytes)==expected)
+    }))
+  };
+  if self.schema!=SCHEMA||!pin(&self.fit_plan_sha256)||!pin(&self.feature_manifest_sha256)||self.actual_source_rows==0||self.completed_epochs==0||!visits_valid||self.optimizer_updates==0{return Err("E_CONV_MODEL: exact complete owned fitted source evidence required".into());}self.validate_numeric_payload()
  }
  pub fn logits(&self,f:&[i8])->Result<(Vec<Vec<f32>>,Vec<Vec<f32>>),String>{
   self.validate()?;if f.is_empty()||f.len()%D!=0||f.len()/D>temporal::MAX_FRAMES{return Err("E_CONV_INPUT: exact original frame clock required".into());}
+  if let Some(spec)=&self.architecture{return gated::infer(spec,&self.parameters,self.char_vocabulary.len(),self.phone_vocabulary.len(),f);}
   let l=Layout::new(self.char_vocabulary.len(),self.phone_vocabulary.len());let n=f.len()/D;let w=&self.parameters;
   let mut h=vec![vec![0f32;H];n];for t in 0..n{let x=f[t*D..(t+1)*D].iter().map(|v|*v as f32/32.).collect::<Vec<_>>();linear(&x,&w[l.input..D*H],&w[D*H..D*H+H],&mut h[t]);for v in &mut h[t]{*v=v.tanh();}}
   for (i,&d) in DILATIONS.iter().enumerate(){let pos=l.blocks[i];let dw=&w[pos..pos+4*H];let matrix=&w[pos+4*H..pos+4*H+H*H];let bias=&w[pos+4*H+H*H..pos+4*H+H*H+H];let mut next=vec![vec![0f32;H];n];
@@ -120,14 +179,15 @@ pub struct EmittedFrame{pub first_sample:u64,pub end_sample:u64,pub char_logits:
 /// Development candidate only; the owning accepted-model registry must
 /// separately qualify and lease a model before any live dialogue dispatch.
 pub struct StreamingEncoder<'a>{
- model:&'a Model,layout:Layout,stages:[StreamStage;4],frontend:temporal::Frontend,
+ model:&'a Model,layout:Layout,stages:[StreamStage;4],dynamic:Option<gated::Stream<'a>>,frontend:temporal::Frontend,
  input:super::input::PcmStream,clock:VecDeque<(u64,u64)>,received_samples:u64,emitted_frames:usize,
  closed:bool,
 }
 impl<'a> StreamingEncoder<'a>{
  pub fn new(model:&'a Model)->Result<Self,String>{
-  model.validate()?;Ok(Self{model,layout:Layout::new(model.char_vocabulary.len(),model.phone_vocabulary.len()),
-   stages:std::array::from_fn(|_|StreamStage::default()),frontend:temporal::Frontend::new(0)?,
+  model.validate()?;let dynamic=model.architecture.as_ref().map(|spec|gated::Stream::new(spec,&model.parameters,model.char_vocabulary.len(),model.phone_vocabulary.len())).transpose()?;
+  Ok(Self{model,layout:Layout::new(model.char_vocabulary.len(),model.phone_vocabulary.len()),
+   stages:std::array::from_fn(|_|StreamStage::default()),dynamic,frontend:temporal::Frontend::new(0)?,
    input:super::input::PcmStream::new(super::input::InputConfig{maximum_chunk_samples:temporal::MAX_SAMPLES,..Default::default()})?,
    clock:VecDeque::new(),received_samples:0,emitted_frames:0,closed:false})
  }
@@ -152,8 +212,13 @@ impl<'a> StreamingEncoder<'a>{
   }
   self.emitted(rows)
  }
+ fn emitted_dynamic(&mut self,rows:Vec<(Vec<f32>,Vec<f32>)>)->Result<Vec<EmittedFrame>,String>{
+  let mut out=vec![];for (char_logits,phone_logits)in rows{let(first_sample,end_sample)=self.clock.pop_front().ok_or("E_CONV_STREAM: missing actual source clock")?;
+   out.push(EmittedFrame{first_sample,end_sample,char_logits,phone_logits});self.emitted_frames+=1;}Ok(out)
+ }
  fn observe(&mut self,frame:&super::input::AudioFrame,stop:&AtomicBool)->Result<Vec<EmittedFrame>,String>{
   let f=self.frontend.observe(frame)?;let mut row=[0.;H];let x=f.iter().map(|v|((v*32.).round().clamp(-127.,127.)as i8)as f32/32.).collect::<Vec<_>>();
+  if let Some(engine)=&mut self.dynamic{self.clock.push_back((frame.start_sample,frame.end_sample));let emitted=engine.observe(&x,stop)?;return self.emitted_dynamic(emitted);}
   let w=&self.model.parameters;linear(&x,&w[..D*H],&w[D*H..D*H+H],&mut row);for v in &mut row{*v=v.tanh();}
   self.clock.push_back((frame.start_sample,frame.end_sample));self.downstream(vec![row],0,stop)
  }
@@ -168,14 +233,14 @@ impl<'a> StreamingEncoder<'a>{
   if self.closed||stop.load(Ordering::Acquire){self.cancel();return Err("E_CANCELLED: candidate acoustic stream retired".into());}
   let result=(||{let batch=self.input.finish(false)?;let mut out=vec![];
    for frame in batch.frames{out.extend(self.observe(&frame,stop)?);}
-   for i in 0..4{let remaining=self.stage_drain(i,true,stop)?;out.extend(self.downstream(remaining,i+1,stop)?);}
+   if let Some(engine)=&mut self.dynamic{let remaining=engine.finish(stop)?;out.extend(self.emitted_dynamic(remaining)?);}else{for i in 0..4{let remaining=self.stage_drain(i,true,stop)?;out.extend(self.downstream(remaining,i+1,stop)?);}}
    if !self.clock.is_empty()||self.emitted_frames!=self.received_samples.div_ceil(320)as usize{return Err("E_CONV_STREAM: terminal source clock not reconciled".into());}
    Ok(out)})();
   self.closed=true;if result.is_err(){self.cancel();}result
  }
- pub fn cancel(&mut self){self.closed=true;self.input.cancel();self.clock.clear();for stage in &mut self.stages{stage.rows.clear();}}
+ pub fn cancel(&mut self){self.closed=true;self.input.cancel();self.clock.clear();for stage in &mut self.stages{stage.rows.clear();}if let Some(engine)=&mut self.dynamic{engine.cancel();}}
  pub fn emitted_frames(&self)->usize{self.emitted_frames}
- pub fn retained_hidden_frames(&self)->usize{self.stages.iter().map(|s|s.rows.len()).sum()}
+ pub fn retained_hidden_frames(&self)->usize{self.dynamic.as_ref().map(|e|e.retained()).unwrap_or_else(||self.stages.iter().map(|s|s.rows.len()).sum())}
 }
 impl Model{
  /// Verify delayed native emissions against the original batch numerical
@@ -211,7 +276,7 @@ impl Model{
   for frame in stream.finish(stop)?{chars.push(frame.char_logits);phones.push(frame.phone_logits);}
   let raw=self.decode_raw_rows(&chars,&phones,pcm.len())?;
   let mut result=super::source_cross_modal_decode::decode_with_prior(&chars,&phones,&self.char_vocabulary,&self.phone_vocabulary,pcm.len(),fit_words,prior)?;
-  result["rawOriginalCandidate"]=raw;result["sourceAlignmentObjective"]=self.source_alignment_objective.clone();result["actualSourceFitRows"]=json!(self.actual_source_rows);result["actualSourceVisits"]=json!(self.actual_source_visits);result["nativeStreamingContext"]=json!({"actualEmittedFrames":stream.emitted_frames(),"maximumObservedHiddenFramesRetained":max_retained,"maximumFutureObservedHops":15,"runtimeActivationEstablished":false});
+  result["rawOriginalCandidate"]=raw;result["sourceAlignmentObjective"]=self.source_alignment_objective.clone();result["actualSourceFitRows"]=json!(self.actual_source_rows);result["actualSourceVisits"]=json!(self.actual_source_visits);result["nativeStreamingContext"]=json!({"actualEmittedFrames":stream.emitted_frames(),"maximumObservedHiddenFramesRetained":max_retained,"maximumFutureObservedHops":self.architecture.as_ref().map(|s|s.future_hops()).unwrap_or(15),"runtimeActivationEstablished":false});
   Ok(result)
  }
 }
