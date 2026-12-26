@@ -1,6 +1,6 @@
 {
   "schema": "asterion.control.actual-acquired-intelligence-evidence/1",
-  "asOf": "2026-12-26 20:46 CET",
+  "asOf": "2026-12-26 20:59 CET",
   "actualAcquiredOrExecutedCapabilities": [
     {
       "capability": "Whole persistent library CLI within native relational lifecycle family",
@@ -112,6 +112,19 @@
       "assessmentSha256": "063a3672103ff15c9a9c9d9ae52bf4ed2ea1c004fcb347e8dc934fa0bd19ef82",
       "actualBrowserOrAndroidQualified": false,
       "newNativeArchitectureProjectionEstablished": false
+    },
+    {
+      "capability": "New supervised discriminative competence from 1,008 newly acquired actual original annotated photo regions",
+      "actualEvidence": "310 separate selection photos: overall top-one 50 to 93, top-five 116 to 176. Common top-five regressed 116 to 101, so candidate inactive and prior preserved, reserve unopened",
+      "evidence": "20261226-actual-fresh-region-selection.json",
+      "candidateIndependentlyQualified": false
+    },
+    {
+      "capability": "Source-grounded audience decision presentation and separately preserved complete source edition",
+      "actualEvidence": "8 audience slides + 3 source appendix pages, 14 exact audience source propositions, 26 original source blocks, 81 independently painted lines, 6 chart marks, no measured missing/clipped obligations",
+      "assessmentSha256": "d4f8fd94c334439bf17b5bdfa7b243f9d728bdf3b348c5e43b7e81569ff77bb9",
+      "audiencePdfSha256": "52164445006ddbab0574eda7c02317ab7710dfb6402f8d85bcd854cef03271d1",
+      "generalVisualDesignQualified": false
     }
   ],
   "actualUnqualifiedCapabilities": [
@@ -152,6 +165,11 @@
       "capability": "Complex original-source visual scene meaning and multi-object temporal tracking",
       "actualEvidence": "87efe same real nine-frame objective: 81.1 seconds, 10 role references and 1 pair event; actual summary regressed, wrong labels and missed scale/second puppy/lift; this is not closed",
       "evidence": "20261226-87efe-actual-language-perception-differential.json"
+    },
+    {
+      "capability": "Independent repair of original effectful untyped repository workflow",
+      "actualEvidence": "Real historical folder integrity defect; exact original self-contained source indexed, 31 unadmitted declarations, zero typed/source-entry candidates and no repair. Structural source reasoning required.",
+      "evidence": "20261226-87efe-historical-source-repair-limitation.json"
     }
   ],
   "qualificationRule": "Actual independently generated and executed work and source-grounded real use are separate from implementation, parameter capacity, test number, and source-only architecture proposals. No general intelligence or phone-release acceptance claimed.",

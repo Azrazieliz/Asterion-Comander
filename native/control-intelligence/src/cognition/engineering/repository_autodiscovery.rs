@@ -5,6 +5,8 @@ use super::{analysis,digest,repository,repository_probe_objective,repository_obj
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
+#[path="effectful_temporal_repair.rs"] mod effectful_temporal_repair;
+pub(super) fn structural_temporal_candidate(q:&Value,evidence:&Value,c:&AtomicBool)->Result<Option<Value>,String>{effectful_temporal_repair::propose(q,evidence,c)}
 pub(super) fn words(source:&str)->BTreeSet<String>{
  let mut out=BTreeSet::new();let mut token=String::new();let chars=source.chars().collect::<Vec<_>>();
  for (i,&ch) in chars.iter().enumerate(){
@@ -324,7 +326,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    }}
    if spans.is_empty(){
     let evidence=discovery(&s);
-    if q["diagnoseOnly"]!=true{if let Some(mut plan)=super::repository_behavioral_compiler::propose(q,&evidence,c)?{plan["entryDiscovery"]=evidence;return Ok(plan);}}
+    if q["diagnoseOnly"]!=true{if let Some(mut plan)=super::repository_behavioral_compiler::propose(q,&evidence,c)?{plan["entryDiscovery"]=evidence;return Ok(plan);}if let Some(plan)=effectful_temporal_repair::propose(q,&evidence,c)?{return Ok(plan);}}
     return finish(&s,"No original source role and typed condition established a covered objective.")
    }
    let mut chosen=BTreeSet::new();let mut ambiguity=vec![];let mut return_ties=vec![];

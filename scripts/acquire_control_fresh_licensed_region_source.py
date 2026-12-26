@@ -116,7 +116,7 @@ def acquire(a,parts):
     p=json.loads((a.out/'plan.json').read_bytes());selected=json.loads((a.out/'selected.json').read_bytes());assert p['selectionSha256']==sha((a.out/'selected.json').read_bytes())
     if 'held'in parts:
         assert a.frozen and (a.frozen/'frozen-manifest.json').is_file(), 'Held original images cannot open before candidate freeze'
-        manifest=json.loads((a.frozen/'frozen-manifest.json').read_bytes());assert manifest['heldOpened']is False
+        manifest=json.loads((a.frozen/'frozen-manifest.json').read_bytes());assert manifest['heldOpened']is False and manifest['selectionQualified']is True and manifest['packedSha256']==sha((a.frozen/'weights.f32').read_bytes()), 'Reserved original photos require a genuinely selection-qualified, frozen exact candidate'
     rows=[r for r in selected if r['partition']in parts];target=a.out/('held'if parts=={'held'}else'fit-selection');target.mkdir(exist_ok=True)
     def download(r):
         try:

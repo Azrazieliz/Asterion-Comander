@@ -1,0 +1,69 @@
+{
+  "schema": "asterion.control.actual-fresh-source-region-acquisition/1",
+  "originalDataset": "Open Images, actual originally supplied CC-attributed region crops; exact source and crop identity retained by original acquisition tooling",
+  "previousSourceIdsExcluded": 6158,
+  "classes": 52,
+  "actualFitWholePhotoGroups": 1008,
+  "actualSelectionWholePhotoGroups": 310,
+  "reservedIndependentGroupsNotOpened": 416,
+  "unavailablePlannedPhotos": 5,
+  "originalSourcePlanSha256": "9194d89167ab1f2450ecc43fb6a1058c7725ce1a2b7186965b8540d683d33001",
+  "actualFitSelectionManifestSha256": "af33130a1df32af9b148fa1de6cc7632eb808a4ef8fc266ac95fd49520fa5257",
+  "actualAttributionMetadataSha256": "22d17567a25a352eb46cbce89ad4d93b891658168589342c5cae3f3afd1f1ad8",
+  "actualFrozenCandidateManifestSha256": "cbb65d11c819c1a92be92031966f8f4a09ba3dace5dd9fe1cc78b50f92b04b6e",
+  "actualCandidateWeightsSha256": "a5cfbe0c76308921526668a4907c2c071d16cbc646b8013f25712101d2756ce5",
+  "actualSelection": {
+    "allRegionPriorTop1": [
+      50,
+      310
+    ],
+    "allRegionNewTop1": [
+      93,
+      310
+    ],
+    "allRegionPriorTop5": [
+      116,
+      310
+    ],
+    "allRegionNewTop5": [
+      176,
+      310
+    ],
+    "commonPriorTop1": [
+      50,
+      167
+    ],
+    "commonNewTop1": [
+      54,
+      167
+    ],
+    "commonPriorTop5": [
+      116,
+      167
+    ],
+    "commonNewTop5": [
+      101,
+      167
+    ],
+    "novelNewTop1": [
+      39,
+      143
+    ],
+    "novelNewTop5": [
+      75,
+      143
+    ]
+  },
+  "descriptorNativeParityOnActualCrops": {
+    "sampleCount": 3,
+    "maximumAbsDifference": 1.2e-07,
+    "priorRankOneMatches": 3
+  },
+  "selectionQualified": false,
+  "candidateActivated": false,
+  "previousRecognitionRetained": true,
+  "reservedIndependentDataOpened": false,
+  "newUsefulSelectionEvidence": true,
+  "fullIndependentCapabilityQualification": false,
+  "previousDAVISVideoUsedForFit": false
+}

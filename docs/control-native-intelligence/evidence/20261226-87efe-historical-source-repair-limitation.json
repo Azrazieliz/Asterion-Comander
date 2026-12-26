@@ -1,0 +1,22 @@
+{
+  "schema": "asterion.control.actual-historical-source-repair-limitation/1",
+  "sourceRevision": "dbe1e5338e7bcc868d18c19aca43ca8e6aa51ec3",
+  "sourceFile": "asterion_remote/folder_bundle.py",
+  "actualOriginalSourceSha256": "2e67800c246209307b14e22f7af7661357eb696be080c0ae57a3a6436b1227fc",
+  "actualOriginalRequestSha256": "f081bc824718524a4c94c958fb7e1b9cdaec1887e4a58435c8c3ed0531beb859",
+  "exactHostKernelSha256": "119d113b96b4af335b2c32202396aa87640a632e968fb3142892cc18e7861a36",
+  "initialCheckpointSha256": "62658c0df19e6a10c4768cfb9fd05519240ba37fec3776fa754016a7fbd798fe",
+  "authorizedHostContinuations": [
+    "020e3686a70d4a55f01712f02d450681d435b5f7eccc7f0396d4d4b9fde075b2",
+    "c3fae703401a59b477c2abc36ae8350e88e2030cc79e8be9cd8281a74cdaaecb"
+  ],
+  "actualTerminalReceiptSha256": "564b06bbd87f5f3f16442aa5f252b982600e550a54f5b867491988c4cc2ade87",
+  "actualIdentifiedSourceUnits": 1,
+  "unadmittedFunctionDeclarations": 31,
+  "typedEntryCandidates": 0,
+  "generatedRepairCandidate": false,
+  "actualOutcome": "source-entry-discovery-unresolved",
+  "independentExpectedHistoricalFixWithheld": true,
+  "productionSourceChanged": false,
+  "limitation": "Native typed-entry admission misses actual effectful untyped orchestration functions. Structural analysis and real independent validation are still required."
+}
