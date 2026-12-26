@@ -11,12 +11,12 @@ final class AssistantArtifactExport {
         final AssistantArtifact artifact;
         private final AssistantConversation owner;
         private final AssistantConversation.Message source;
-        private final String sourceText;
+        private final String sourceText,sourceVisualReceipt;
         Attempt(int requestCode,AssistantConversation owner,AssistantConversation.Message source,AssistantArtifact artifact){
-            this.requestCode=requestCode;this.owner=owner;this.source=source;this.artifact=artifact;this.sourceText=source.text;
+            this.requestCode=requestCode;this.owner=owner;this.source=source;this.artifact=artifact;this.sourceText=source.text;this.sourceVisualReceipt=source.nativeVisual==null?"":source.nativeVisual.toString();
         }
         boolean belongsTo(AssistantConversation visible){
-            return owner==visible&&visible.messages.contains(source)&&"completed".equals(source.state)&&sourceText.equals(source.text);
+            return owner==visible&&visible.messages.contains(source)&&"completed".equals(source.state)&&sourceText.equals(source.text)&&sourceVisualReceipt.equals(source.nativeVisual==null?"":source.nativeVisual.toString());
         }
     }
     private Attempt active;

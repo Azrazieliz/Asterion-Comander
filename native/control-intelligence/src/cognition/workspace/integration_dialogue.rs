@@ -9,34 +9,60 @@ pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
 pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);row.remove("lastIntegrationObservation");row.remove("lastIntegrationSkillRun");row.remove("lastEvidenceObservationKind");}}
 fn catalog_ready(s:&Interaction)->bool{s.integration_catalog["schema"]=="asterion.control.integration-catalog/1"&&s.integration_catalog["externalEffectsAuthorized"]==false}
 pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
- let text=s.text.trim().trim_end_matches(['.','!']).to_ascii_lowercase();
+ let original=s.text.trim();
+ let text=original.trim_end_matches(['.','!']).to_ascii_lowercase();
+ let clarification=text.find(" with ").map(|i|(&text[..i],original[i+6..].trim()));
+ let command=clarification.map(|c|c.0).unwrap_or(&text);
  let Some(record)=s.discourse.get(PENDING).cloned()else{return Ok(false);};
  let body=&record["body"];let Some(options)=body["options"].as_array()else{return Ok(false);};
- let index=if text=="confirm integration"&&options.len()==1{Some(0)}else{text.strip_prefix("integration ").and_then(|v|v.parse::<usize>().ok()).and_then(|v|v.checked_sub(1))};
+ let index=if command=="confirm integration"&&options.len()==1{Some(0)}else{command.strip_prefix("integration ").and_then(|v|v.parse::<usize>().ok()).and_then(|v|v.checked_sub(1))};
  let Some(index)=index else{return Ok(false);};
- let Some(row)=options.get(index)else{return Ok(false);};
- if record["digest"]!=digest("control.integration.pending",body)?||!catalog_ready(s)||body["catalogRevision"]!=s.integration_catalog["catalogRevision"]||
- !s.integration_catalog["descriptors"].as_array().into_iter().flatten().any(|d|d["id"]==row["capability"]&&d["revision"]==row["revision"]&&d["access"]==row["access"]){
+ let Some(chosen)=options.get(index)else{return Ok(false);};let mut row=chosen.clone();
+ if record["digest"]!=digest("control.integration.pending",body)?||!catalog_ready(s)||body["catalogRevision"]!=s.integration_catalog["catalogRevision"]{
   reject(s,"integration-contract-changed",json!("The original live capability is no longer available. Ask me to discover it again."));return Ok(true);
  }
+ let Some(descriptor)=s.integration_catalog["descriptors"].as_array().into_iter().flatten().find(|d|d["id"]==row["capability"]&&d["revision"]==row["revision"]&&d["access"]==row["access"]).cloned()else{
+  reject(s,"integration-contract-changed",json!("The original live capability is no longer available."));return Ok(true);
+ };
+ let (sources,_)=s.evidence.goal_workflow_sources()?;
+ let c=std::sync::atomic::AtomicBool::new(false);
+ if descriptor["typedContract"].is_object(){
+  if let Some((_,clarification))=clarification{
+   let explicit:Value=match serde_json::from_str(clarification){Ok(v)=>v,Err(_)=>{reject(s,"integration-input-missing",json!("Supply the exact named typed payload JSON."));return Ok(true);}};
+   let proposed=super::super::partner_tool_intelligence::prepare_payload(&json!({"sourceObservations":sources}),&descriptor,body["originalObjective"].as_str().unwrap_or(""),Some(&explicit),&c)?;
+   row["inputs"]=json!({"payload":proposed["body"]["payload"]});
+   row["readyForOwnerReview"]=proposed["body"]["exactPayloadReadyForOwnerReview"].clone();
+   row["missingInputs"]=json!(proposed["body"]["missingArguments"].as_array().into_iter().flatten().map(|m|m["inputPath"].as_str().or_else(||m["reason"].as_str()).unwrap_or("typed argument")).collect::<Vec<_>>());
+   row["typedPayloadProposal"]=proposed;
+  }
+  if row["readyForOwnerReview"]!=true{reject(s,"integration-input-missing",row["missingInputs"].clone());return Ok(true);}
+  if super::super::partner_tool_intelligence::revalidate_payload(&json!({"sourceObservations":sources}),&row["typedPayloadProposal"],&c).is_err(){
+   reject(s,"integration-original-argument-source-changed",json!("Select the exact original data source again or supply the named typed payload explicitly. Nothing was sent."));return Ok(true);
+  }
+ }else if clarification.is_some(){reject(s,"integration-input-missing",json!("That legacy capability requires a new exact original request."));return Ok(true);}
  if row["readyForOwnerReview"]!=true{reject(s,"integration-input-missing",row["missingInputs"].clone());return Ok(true);}
  let plan=if row["access"]=="reviewed-action"{json!({"kind":"signed-action","partner":row["partner"],"action":row["action"],"payload":row["inputs"]["payload"],"expected_authority_revision":row["authorityRevision"]})}else{json!({"kind":"integration-read","capability":row["capability"],"revision":row["revision"],"access":row["access"],"inputs":row["inputs"],
   "request_id":format!("integration-{}",&digest("control.integration.request",&json!({"source":s.source,"proposal":record["digest"],"index":index}))?[..32]),
   "originalSource":body["sourceRoot"],"catalogRevision":s.integration_catalog["workerCatalogRevision"].as_str().unwrap_or(body["catalogRevision"].as_str().unwrap_or("")),"originalObjective":body["originalObjective"]})};
- s.meaning=json!({"act":"invoke","arguments":plan,"composition":"source-pinned-integration-intent/1","utteranceSource":s.source,"operandSources":[body["sourceRoot"]],"hostAuthorityGranted":false});
+ let mut operands=vec![body["sourceRoot"].clone()];
+ operands.extend(row["typedPayloadProposal"]["body"]["sourceBindings"].as_array().into_iter().flatten().filter_map(|b|b["source"].get("sourceId")).cloned());
+ s.meaning=json!({"act":"invoke","arguments":plan,"composition":"source-pinned-integration-intent/1","utteranceSource":s.source,"operandSources":operands,"hostAuthorityGranted":false});
  s.plan=plan;s.phase="awaiting-action".into();s.pending=None;s.blocker=Value::Null;
- s.answers=json!({"status":"integration-intent-confirmed","externalEffectsAuthorized":false});
- if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);}
+ s.answers=json!({"status":"integration-intent-confirmed","typedPayloadEvidence":row["typedPayloadProposal"],
+    "originalObjectiveContract":body["sourceObligationContract"],"externalEffectsAuthorized":false});
+ if let Some(r)=s.discourse.as_object_mut(){r.remove(PENDING);}
  experience(s,"integration.intent",1,Some(true),Value::Null);Ok(true)
 }
 pub(super) fn offer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !catalog_ready(s)||!s.objective_analysis_authorized||!s.meaning.is_null(){return Ok(false);}
- let result=super::super::integration::execute(&json!({"objective":s.text,"catalog":s.integration_catalog,"grant":grant}),cancel);
+ let (sources,_)=s.evidence.goal_workflow_sources()?;
+ let result=super::super::integration::execute(&json!({"objective":s.text,"catalog":s.integration_catalog,"sourceObservations":sources,"grant":grant}),cancel);
  let result=match result{Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
  if result["state"]!="hypotheses"{return Ok(false);}
  let options=result["options"].as_array().into_iter().flatten().filter(|v|v["score"].as_f64().unwrap_or(0.)>0.0&&v["catalogSpecificity"]["distinctOriginalCatalogTerms"].as_array().is_some_and(|r|!r.is_empty())).cloned().collect::<Vec<_>>();
  if options.is_empty(){return Ok(false);}
- let body=json!({"sourceRoot":s.source,"originalObjective":s.text,"catalogRevision":result["catalogRevision"],"options":options});
+ let body=json!({"sourceRoot":s.source,"originalObjective":s.text,"catalogRevision":result["catalogRevision"],"options":options,
+  "sourceObligationContract":result["sourceObligationContract"]});
  let pin=digest("control.integration.pending",&body)?;
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[PENDING]=json!({"body":body,"digest":pin});
  let mut answer=String::from("These existing tools may help with that objective:");

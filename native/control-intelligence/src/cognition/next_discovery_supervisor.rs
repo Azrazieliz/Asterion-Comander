@@ -71,6 +71,13 @@ fn acquisition_actions(map:&mut BTreeMap<String,Proposal>,m:&Value,draft_digest:
     let base=if research{62+active_bonus}else{74};
     for a in m["acquisitionCandidates"].as_array().into_iter().flatten(){
         match a["candidateKind"].as_str(){
+            Some("typed-reviewed-partner-outcome-mechanism")=>{
+                let scope=json!({"sourceDraftDigest":draft_digest,"capabilityId":a["capabilityId"],"package":a["package"],"action":a["action"],
+                    "descriptorRevision":a["descriptorRevision"],"authorityRevision":a["authorityRevision"],"typedContractDigest":a["typedContractDigest"],
+                    "declaredResultPath":a["declaredResultPath"],"requiredPayloadShape":a["requiredPayloadShape"],
+                    "actualResultObserved":false,"requiresSeparateExactPayloadAndDisclosureReview":true});
+                offer(map,"review-typed-partner-outcome-mechanism",&format!("Review the advertised typed partner mechanism for {role}"),scope,role,impact,base+6,3,true);
+            }
             Some("source-derived-original-interface")=>{
                 let scope=json!({"sourceDraftDigest":draft_digest,"candidateDigest":a["candidateDigest"],"sourceId":a["sourceId"],
                     "sourceScopeDigest":a["sourceScopeDigest"],"originalContractSha256":a["originalContractSha256"],
@@ -318,7 +325,7 @@ pub(super) fn advance(q:&Value,c:&AtomicBool)->R<Value>{
             }
             goal_competence_acquisition::acquire(&acquisition,c)?
         }
-        Some("acquire-fresh-discriminating-observation"|"review-original-public-research-query"|"acquire-original-source-observation"|
+        Some("review-typed-partner-outcome-mechanism"|"acquire-fresh-discriminating-observation"|"review-original-public-research-query"|"acquire-original-source-observation"|
             "review-described-observation-mechanism"|"resolve-ambiguous-typed-producer"|"resolve-missing-observation-or-competence")=>{
             json!({"state":"review-next-original-evidence-acquisition","selectedScope":scope,"externalEffectsAuthorized":false,
                 "actualReadAuthorized":false,"providerInvoked":false})

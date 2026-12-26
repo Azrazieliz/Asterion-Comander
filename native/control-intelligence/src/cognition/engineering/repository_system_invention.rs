@@ -5,15 +5,15 @@
 //! standalone multi-file package with typed interface and optional durability.
 use super::{analysis,digest,mechanism_linker,mechanism_rust,nonempty,program,source_port_inventory,source_projection,transfer_learning::Budget};
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
-#[derive(Clone)]struct Example{input:Value,output:Value,span:(usize,usize)}
+#[derive(Clone)]pub(super) struct Example{pub(super) input:Value,pub(super) output:Value,pub(super) span:(usize,usize)}
 fn object_end(s:&str,start:usize)->Option<usize>{let mut level=0usize;let mut in_string=false;let mut escape=false;for(i,c)in s[start..].char_indices(){if in_string{if escape{escape=false;}else if c=='\\'{escape=true;}else if c=='"'{in_string=false;}continue;}match c{'"'=>in_string=true,'{'|'['=>level+=1,'}'|']'=>{level=level.checked_sub(1)?;if level==0{return Some(start+i+c.len_utf8());}},_=>{}}}None}
-fn examples(text:&str)->Result<Vec<Example>,String>{let mut rows=vec![];let mut cursor=0;let mut seen=BTreeMap::new();while let Some(i)=text[cursor..].find('{'){let a=cursor+i;let Some(z)=object_end(text,a)else{break;};let before=text[cursor..a].to_ascii_lowercase();let first:Value=match serde_json::from_str(&text[a..z]){Ok(x)=>x,Err(_)=>{cursor=z;continue;}};
+pub(super) fn examples(text:&str)->Result<Vec<Example>,String>{let mut rows=vec![];let mut cursor=0;let mut seen=BTreeMap::new();while let Some(i)=text[cursor..].find('{'){let a=cursor+i;let Some(z)=object_end(text,a)else{break;};let before=text[cursor..a].to_ascii_lowercase();let first:Value=match serde_json::from_str(&text[a..z]){Ok(x)=>x,Err(_)=>{cursor=z;continue;}};
  let Some(j)=text[z..].find('{')else{break;};let b=z+j;let between=text[z..b].to_ascii_lowercase();let Some(end)=object_end(text,b)else{break;};
  if !before.split(|c:char|!c.is_alphabetic()).any(|x|matches!(x,"given"|"input"|"receives"))||!between.split(|c:char|!c.is_alphabetic()).any(|x|matches!(x,"return"|"returns"|"produce"|"produces"|"output"|"yields")){cursor=z;continue;}
  let second:Value=serde_json::from_str(&text[b..end]).map_err(|_|"E_EVIDENCE: objective output record")?;cursor=end;if !first.is_object()||!second.is_object(){return Err("E_TYPE: original system example must be named input/output records".into());}let key=first.to_string();if let Some(old)=seen.insert(key,second.clone()){if old!=second{return Err("E_EVIDENCE: contradictory original objective examples".into());}continue;}rows.push(Example{input:first,output:second,span:(a,end)});if rows.len()>64{return Err("E_RESOURCE: original system example extent".into());}}Ok(rows)}
 fn escape(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn fields(v:&Value,p:&str,out:&mut BTreeSet<String>){out.insert(p.into());if let Some(o)=v.as_object(){for(k,v)in o{fields(v,&format!("{p}/{}",escape(k)),out);}}}
-fn shape(rows:&[Value])->Value{if rows.iter().all(Value::is_object){let keys=rows[0].as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>();if rows.iter().all(|v|v.as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>()==keys){return json!({"kind":"record","fields":keys.iter().map(|k|(k,shape(&rows.iter().map(|v|v[k].clone()).collect::<Vec<_>>()))).collect::<BTreeMap<_,_>>(),"additional":false});}}
+pub(super) fn shape(rows:&[Value])->Value{if rows.iter().all(Value::is_object){let keys=rows[0].as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>();if rows.iter().all(|v|v.as_object().unwrap().keys().cloned().collect::<BTreeSet<_>>()==keys){return json!({"kind":"record","fields":keys.iter().map(|k|(k,shape(&rows.iter().map(|v|v[k].clone()).collect::<Vec<_>>()))).collect::<BTreeMap<_,_>>(),"additional":false});}}
  if rows.iter().all(Value::is_array){let items=rows.iter().flat_map(|x|x.as_array().unwrap().iter().cloned()).collect::<Vec<_>>();return json!({"kind":"array","items":if items.is_empty(){json!({"kind":"any"})}else{shape(&items)}});}
  let tag=if rows.iter().all(Value::is_string){"string"}else if rows.iter().all(Value::is_boolean){"boolean"}else if rows.iter().all(|x|x.as_i64().is_some()){"integer"}else if rows.iter().all(Value::is_null){"null"}else{"any"};json!({"kind":tag})}
 #[derive(Clone)]struct Donor{root:String,symbol:String,language:String,program:Value,names:Vec<(String,Value)>,return_shape:Value,source_binding:Value,link:BTreeMap<String,Value>,entry:String,pin:String}
@@ -148,4 +148,10 @@ pub(super) fn verify_bound_system(artifact:&Value,repositories:&Value,grant:&Val
  let rows=artifact["independentFrozenObjectiveEvaluation"].as_array().filter(|v|v.len()>=2&&v.len()<=64).ok_or("E_EVIDENCE: original independently assessed source system required")?;
  for r in rows{if r["matched"]!=true||b.run(p,&r["input"],c)?["output"]!=r["expected"]{return Err("E_EVIDENCE: previous independently authored source system acceptance no longer holds".into());}}
  Ok(json!({"exactSourceDefinitionsRelinked":expected.len(),"actualSourceComponentRoots":used,"actualCrossComponentDataflow":edges,"independentOriginalAcceptanceReplayed":rows.len()}))
+}
+
+/// Lower a newly induced algorithm whose operations are not retrieved from
+/// original source repositories. Backend selection still obeys the objective.
+pub(super) fn package_invented_algorithm(p:&Value,input:&Value,output:&Value,objective:&str,independent:&[Value])->Result<(Vec<Value>,Value,bool),String>{
+ packages::select(p,None,input,output,objective,&[],&BTreeSet::new(),independent,None)
 }

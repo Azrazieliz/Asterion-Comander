@@ -38,6 +38,8 @@ mod source_failure_evolution;
 mod source_port_inventory;
 mod android_inferred_system;
 mod source_effect_architecture;
+mod project_debugging;
+mod sequence_algorithm_invention;
 mod repository_missing_callable;
 mod repository_autodiscovery;
 mod repository_investigation;
@@ -379,6 +381,8 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.source_successor.invoke"|"cognition.engineering.source_successor.verify" => source_successor::execute(request,cancel),
         "cognition.engineering.self.source_repair" => self_source_diagnosis::run(request,cancel),
         "cognition.engineering.repository.differential_semantic_repair" => repository_semantic_search::run(request,cancel),
+        "cognition.engineering.project.invent_sequence_algorithm" => sequence_algorithm_invention::run(request,cancel),
+        "cognition.engineering.project.debug" => project_debugging::run(request,cancel),
         "cognition.engineering.project.invent_source_system" => repository_system_invention::run(request,cancel),
         "cognition.engineering.self.evolution_bundle.qualify" => self_evolution_bundle::qualify(request,cancel),
         "cognition.engineering.self.source_failure_evolution" => source_failure_evolution::run(request,cancel),

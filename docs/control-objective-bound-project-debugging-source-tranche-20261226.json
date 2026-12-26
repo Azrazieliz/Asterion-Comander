@@ -1,0 +1,25 @@
+{
+  "schema": "asterion.control.source-tranche/1",
+  "capability": "objective-bound staged debugging of larger source-system candidates",
+  "route": "cognition.engineering.project.debug",
+  "stages": [
+    "prepare",
+    "retain-observation",
+    "propose",
+    "qualify"
+  ],
+  "source": {
+    "native/control-intelligence/src/cognition/engineering/project_debugging.rs": "2ccacf5d16ebcca0f8f63614f3c0af17660df14dcf8a52b932afde806abd0351",
+    "native/control-intelligence/src/cognition/engineering/repository_system_invention.rs": "d239eef69a420d841ea9c7badc64683b9d433d310c13b9d09e3fe1abc7c0e0e9"
+  },
+  "qualification": "source-only; no host build or Android runtime executed",
+  "independentObjectiveProtection": "original examples independently reparsed, separately retained acceptance source, original source obligation graph and source effect workflows, generated shape and repeat probes are explicitly separated",
+  "repairSearch": "exact source diagnostic byte spans, restoration of drifted or missing generated components, unique local declaration import hypotheses across Java/Python files; unresolved diagnostics retained",
+  "limits": [
+    "host observations externally reported, not native authenticated",
+    "no actual autonomous host executor proven",
+    "unsupported behavioral source defects remain unresolved",
+    "not proof of full original objective satisfaction",
+    "no activation or external effects authorization"
+  ]
+}

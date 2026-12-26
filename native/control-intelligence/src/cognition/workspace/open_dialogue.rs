@@ -820,3 +820,13 @@ pub(super) use reference_suspension::from_symbolic as preserve_symbolic_question
 pub(crate) use reference_suspension::narrow_after_observation as narrow_source_inquiry;
 
 mod recurrent_coordination;
+
+/// Shared open relation decoding for an interrogative complement. The graph
+/// keeps original utterance byte spans; the matrix speech-act operator, not
+/// a synthetic question mark or rewritten sentence, supplies the question.
+pub(super) fn embedded_question_candidates(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let mut lexical=LexicalRecovery::new(memory);
+ let mut rows=derive_with_mode(s,model,graph,rank,memory,true,cancel,&mut lexical)?;
+ rows.retain(|p|structurally_admitted(p)&&p["meaning"]["act"]=="query"&&p["meaning"]["supersedesFact"].is_null());
+ let mut seen=BTreeSet::new();rows.retain(|p|seen.insert(p["meaning"].to_string()));Ok(rows)
+}

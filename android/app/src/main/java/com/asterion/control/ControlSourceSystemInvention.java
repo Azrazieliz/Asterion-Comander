@@ -52,7 +52,8 @@ final class ControlSourceSystemInvention {
             throw new SecurityException("Original reviewed source invention scope changed.");
         JSONArray docs=fresh.getJSONArray("reviewedSourceRepositoryDocuments"),deps=new JSONArray();for(int i=0;i<docs.length();i++)deps.put(docs.getJSONObject(i).getString("sourceRoot"));
         JSONObject independent=fresh.optJSONObject("independentEvaluationDocument");if(independent!=null)deps.put(independent.getString("sourceRoot"));for(String key:new String[]{"reviewedServiceContractDocument","independentEffectWorkflowDocument"}){JSONObject doc=fresh.optJSONObject(key);if(doc!=null)deps.put(doc.getString("sourceRoot"));}
-        return new JSONObject().put("operation",OP).put("hostSourceSystemInventionAuthority",AUTH).put("reviewedSystemInvention",fresh).put("project",fresh.getString("project")).put("sourceDependencies",deps);
+        return new JSONObject().put("operation",OP).put("hostSourceSystemInventionAuthority",AUTH).put("reviewedSystemInvention",fresh).put("project",fresh.getString("project")).put("sourceDependencies",deps)
+            .put("memory_bytes",Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L));
     }
     private static String load(ControlCognitiveStore store,JSONObject selected)throws Exception{
         if(!ControlDocumentObjectiveWork.current(store,selected))throw new SecurityException("Original source document revoked.");
@@ -61,7 +62,7 @@ final class ControlSourceSystemInvention {
             throw new SecurityException("Original reviewed source document changed.");
         return text;
     }
-    private static void validateFiles(JSONObject result)throws Exception{
+    static void validateFiles(JSONObject result)throws Exception{
         JSONArray files=result.optJSONArray("generatedFiles");if(files==null)return;
         boolean complete=result.optBoolean("completeTargetSourcePackage",true);
         if(files.length()>32||complete&&files.length()<5||!NexusLibraryProtocol.sha(result.optString("frozenProgramDigest")))throw new SecurityException("Unexpected source package extent.");
@@ -79,15 +80,26 @@ final class ControlSourceSystemInvention {
             if(!valid)throw new SecurityException("Generated target language package entry points missing.");
         }
     }
+    /** The scheduler admits memory for the actual native quantum. The exact
+     * source review supplies a ceiling, not a way to bypass available capacity. */
+    static JSONObject admittedBudget(JSONObject scope,JSONObject request)throws Exception{
+        JSONObject reviewed=new JSONObject(scope.getJSONObject("localBudget").toString()),host=request.optJSONObject("grant");
+        if(host==null||host.optLong("memoryBytes")<=0)throw new SecurityException("Native source-system memory admission missing.");
+        for(String key:new String[]{"memoryBytes","steps","primitiveWork"}){
+            long limit=reviewed.optLong(key),admitted=host.optLong(key,limit);
+            if(limit>0&&admitted>0)reviewed.put(key,Math.min(limit,admitted));
+        }
+        return reviewed;
+    }
     static JSONObject quantum(ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostSourceSystemInventionAuthority")))throw new SecurityException("Reviewed original source invention required.");
-        for(String k:new String[]{"program","operators","stateField","reviewedSourceRepositories","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","checkpoint","grant"})if(request.has(k))throw new SecurityException("Caller-directed source machinery not admitted.");
+        for(String k:new String[]{"program","operators","stateField","reviewedSourceRepositories","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","checkpoint"})if(request.has(k))throw new SecurityException("Caller-directed source machinery not admitted.");
         JSONObject scope=request.getJSONObject("reviewedSystemInvention"),checked=admit(store,scope);
         if(!checked.getString("project").equals(request.opt("project")))throw new SecurityException("Original project scope changed.");
         JSONArray docs=scope.getJSONArray("reviewedSourceRepositoryDocuments"),sources=new JSONArray();
         for(int i=0;i<docs.length();i++){JSONObject doc=docs.getJSONObject(i),snapshot=new JSONObject(load(store,doc));sources.put(new JSONObject().put("sourceRoot",doc.getString("sourceRoot")).put("snapshot",snapshot));}
         String root="owner-objective:"+scope.getString("reviewDigest");
-        JSONObject q=new JSONObject().put("operation",NATIVE).put("objective",scope.getString("objective")).put("sourceRoot",root).put("reviewedSourceRepositories",sources).put("grant",scope.getJSONObject("localBudget"));
+        JSONObject q=new JSONObject().put("operation",NATIVE).put("objective",scope.getString("objective")).put("sourceRoot",root).put("reviewedSourceRepositories",sources).put("grant",admittedBudget(scope,request));
         JSONObject independent=scope.optJSONObject("independentEvaluationDocument");if(independent!=null)q.put("independentEvaluationDocument",new JSONObject().put("sourceRoot",independent.getString("sourceRoot")).put("sha256",independent.getString("sourceSha256")).put("text",load(store,independent)));
         for(String key:new String[]{"reviewedServiceContractDocument","independentEffectWorkflowDocument"}){JSONObject doc=scope.optJSONObject(key);if(doc!=null)q.put(key,new JSONObject().put("sourceRoot",doc.getString("sourceRoot")).put("sha256",doc.getString("sourceSha256")).put("text",load(store,doc)));}
         JSONObject r=call.call(q);admit(store,scope);

@@ -116,6 +116,13 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  s.meaning=json!({"act":"semantic-long-form-synthesis","composition":SCHEMA,"topics":intent["topics"],"explicitTargets":intent["explicitTargets"],"acquiredIntent":intent,"originalSource":original,"originalObjective":objective,"revisesReportDigest":parent,"revisionMode":revision_mode,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
  s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sourceScopedSynthesis":true}]);s.pending=None;s.blocker=Value::Null;s.phase="interpret".into();s.language="en".into();experience(s,"language.source-long-form-intent",1,Some(true),Value::Null);Ok(true)
 }
+/// Accept a complete matrix/content reading from the shared conversational
+/// source graph, rather than asking the owner to restate it as a report.
+pub(super) fn begin_acquired_intent(s:&mut Interaction,intent:Value)->Result<bool,String>{
+ if intent["ordinaryConversationalIntent"]!=true||intent["topics"].as_array().is_none_or(|v|v.is_empty()){return Ok(false);}
+ s.meaning=json!({"act":"semantic-long-form-synthesis","composition":SCHEMA,"topics":intent["topics"],"explicitTargets":intent["explicitTargets"],"acquiredIntent":intent,"originalSource":s.source,"originalObjective":s.text,"revisionMode":"ordinary-conversational-synthesis","worldFactsAsserted":false,"externalEffectsAuthorized":false});
+ s.interpretations=json!([{"meaning":s.meaning,"originalUtteranceSource":s.source,"sharedConversationIntent":true}]);s.pending=None;s.blocker=Value::Null;s.phase="interpret".into();s.language="en".into();experience(s,"language.source-conversation-synthesis",1,Some(true),Value::Null);Ok(true)
+}
 fn witness(b:&Belief)->Value{json!({"belief":b.id,"atom":b.atom,"sources":b.sources,"epistemic":b.epistemic,"rule":b.rule,"parentBeliefSlots":b.parents,"valid":b.valid})}
 fn insert(c:&mut Cursor,b:&Belief,direct:bool,score:u32,max_claims:usize){
  let key=b.atom.key();

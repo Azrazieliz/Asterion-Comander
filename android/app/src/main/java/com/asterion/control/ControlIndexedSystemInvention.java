@@ -1,0 +1,75 @@
+package com.asterion.control;
+import org.json.*;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.TreeSet;
+
+/** The same native system inventor accepts already-reviewed repository Work,
+ * without asking the owner to export/reimport their original source as JSON.
+ * Exact original index, source leases and current project remain authoritative. */
+final class ControlIndexedSystemInvention {
+    static final String OP="cognition.integration.indexed_source_system_invention.work";
+    static final String AUTH="asterion.control.owner-reviewed-indexed-source-system/1";
+    private ControlIndexedSystemInvention(){}
+    private static String pin(JSONObject value)throws Exception{return ControlCognitiveTasks.requestSha256(value);}
+    private static JSONObject authority(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,JSONObject selected)throws Exception{
+        JSONObject task=tasks.task(selected.getString("taskId"));JSONObject choice=ControlRepositoryEvidence.selection(task,project);
+        if(choice==null||!selected.getString("snapshotDigest").equals(choice.getString("snapshotDigest")))throw new SecurityException("The selected original index is no longer available.");
+        JSONObject request=task.getJSONObject("request");
+        ControlRepositoryAcquisition.validateCurrent(store,request);
+        if(!tasks.repositoryIndexCurrent(task.getString("id"),choice.getString("snapshotDigest"),project))throw new SecurityException("Original source index changed.");
+        return new JSONObject().put("taskId",choice.getString("taskId")).put("snapshotDigest",choice.getString("snapshotDigest"))
+            .put("requestDigest",pin(request)).put("originalResultDigest",pin(task.getJSONObject("result")));
+    }
+    static JSONObject review(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,String objective,JSONArray selected)throws Exception{
+        if(project==null||project.isBlank()||conversation==null||conversation.isBlank()||objective==null||objective.isBlank()||selected==null||selected.length()==0||selected.length()>8)
+            throw new SecurityException("Exact original coding objective and reviewed repository sources required.");
+        JSONArray pins=new JSONArray();TreeSet<String> roots=new TreeSet<>(),work=new TreeSet<>(),snapshots=new TreeSet<>();long bytes=0;
+        for(int i=0;i<selected.length();i++){
+            JSONObject row=authority(tasks,store,project,selected.getJSONObject(i));
+            if(!work.add(row.getString("taskId"))||!snapshots.add(row.getString("snapshotDigest")))throw new SecurityException("Select distinct original repository snapshots.");
+            JSONObject request=tasks.task(row.getString("taskId")).getJSONObject("request");JSONArray refs=request.getJSONArray("repositoryReferences");
+            for(int j=0;j<refs.length();j++){JSONObject ref=refs.getJSONObject(j);roots.add(ref.getString("sourceId"));bytes=Math.addExact(bytes,ref.getLong("sourceBytes"));}
+            pins.put(row);
+        }
+        JSONObject localBudget=new JSONObject().put("memoryBytes",192L<<20).put("steps",4000000).put("primitiveWork",150000000).put("maxAssignments",18000).put("maxObservationClasses",3000).put("maxCompositionDepth",3);
+        JSONObject reviewed=new JSONObject().put("schema",AUTH).put("project",project).put("conversation",conversation).put("originalObjective",objective)
+            .put("originalIndexes",pins).put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(work))
+            .put("originalSourceBytes",bytes).put("localBudget",localBudget).put("publicationAuthorized",false).put("productionActivationAuthorized",false).put("externalEffectsAuthorized",false);
+        return reviewed.put("reviewDigest",pin(reviewed));
+    }
+    static JSONObject admit(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject granted)throws Exception{
+        JSONObject fresh=review(tasks,store,granted.getString("project"),granted.getString("conversation"),granted.getString("originalObjective"),granted.getJSONArray("originalIndexes"));
+        if(!AUTH.equals(granted.opt("schema"))||!pin(fresh).equals(pin(granted)))throw new SecurityException("Exact original source invention scope changed.");
+        long reservation=Math.addExact(Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L),Math.multiplyExact(fresh.getLong("originalSourceBytes"),16L));
+        return new JSONObject().put("operation",OP).put("hostIndexedSystemInventionAuthority",AUTH)
+            .put("reviewedIndexedSystemInvention",fresh).put("project",fresh.getString("project")).put("conversation_id",fresh.getString("conversation"))
+            .put("sourceDependencies",fresh.getJSONArray("sourceDependencies")).put("hostEvidenceTaskDependencies",fresh.getJSONArray("hostEvidenceTaskDependencies"))
+            .put("memory_bytes",reservation);
+    }
+    static JSONObject quantum(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
+        if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostIndexedSystemInventionAuthority")))throw new SecurityException("Exact owner-reviewed original source invention required.");
+        JSONObject scope=request.getJSONObject("reviewedIndexedSystemInvention"),current=admit(tasks,store,scope);
+        JSONObject stable=new JSONObject(request.toString());for(String key:new String[]{"requestId","grant","memoryBytes"})stable.remove(key);
+        if(!pin(stable).equals(pin(current)))throw new SecurityException("Exact original Work request changed.");
+        JSONArray sources=new JSONArray(),indexes=scope.getJSONArray("originalIndexes");
+        for(int i=0;i<indexes.length();i++){
+            JSONObject row=indexes.getJSONObject(i),task=tasks.task(row.getString("taskId")),original=task.getJSONObject("request");
+            if(!row.getString("requestDigest").equals(pin(original)))throw new SecurityException("Original index input changed.");
+            JSONObject snapshot=ControlRepositoryAcquisition.hydrate(tasks,store,original);
+            sources.put(new JSONObject().put("sourceRoot","reviewed-repository:"+row.getString("snapshotDigest")).put("snapshot",snapshot));
+        }
+        String source="owner-objective:"+scope.getString("reviewDigest");
+        JSONObject nativeRequest=new JSONObject().put("operation",ControlSourceSystemInvention.NATIVE).put("objective",scope.getString("originalObjective"))
+            .put("sourceRoot",source).put("reviewedSourceRepositories",sources).put("grant",ControlSourceSystemInvention.admittedBudget(scope,request));
+        JSONObject result=call.call(nativeRequest);JSONObject after=admit(tasks,store,scope);
+        if(!pin(current).equals(pin(after))||!"asterion.control.invented-source-system/1".equals(result.opt("schema"))
+            ||!source.equals(result.opt("sourceRoot"))||!scope.getString("originalObjective").equals(result.opt("originalObjective"))
+            ||!Boolean.FALSE.equals(result.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))
+            ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("actualTargetPackageCompilationEstablished")))
+            throw new SecurityException("Exact original source invention receipt changed.");
+        ControlSourceSystemInvention.validateFiles(result);
+        return result.put("exactReviewedOriginalSourcesStillLive",true).put("sourceSelectedFromExistingRepositoryWork",true)
+            .put("complete",true).put("objectiveComplete",false);
+    }
+}

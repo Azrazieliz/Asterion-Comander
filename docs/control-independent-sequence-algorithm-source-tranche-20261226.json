@@ -1,0 +1,20 @@
+{
+  "schema": "asterion.control.source-tranche/1",
+  "route": "cognition.engineering.project.invent_sequence_algorithm",
+  "source": {
+    "native/control-intelligence/src/cognition/engineering/sequence_algorithm_invention.rs": "d4e2d760dbd8db30eab099ce516f3362160a110a98c8be9e1367339fcd66dc05",
+    "native/control-intelligence/src/cognition/engineering/repository_system_invention.rs": "e344625f359a39d5183cb60985bbf2ccbd633f4487a8481b477aa0cdcd4f48e0",
+    "native/control-intelligence/src/cognition/engineering/project_debugging.rs": "31d898cce228daa0ecc95873976c9d817ad052e3a89fec211c6f933df561a136"
+  },
+  "qualification": "source-only; no host compiler or runtime execution",
+  "newMechanism": "derive forward/reverse recurrence over inferred record state from original consecutive prefix or suffix behavior; enumerate compositional typed expressions and nested record/collection projection and relation partitions, construct a new lexical fold, qualify native original input replay and separately sourced objective cases, lower compatible full project source package",
+  "evaluation": "separate discovery and independent source; report length extrapolation, candidate ambiguity, search truncation, original obligation graph; no global algorithm uniqueness or complete objective assertion",
+  "limits": [
+    "requires explicit original prefix/suffix examples",
+    "learned accumulator is limited to observed output structure",
+    "bounded observational expression grammar, not unrestricted program invention",
+    "no arbitrary graph recursion or fixed-point induction established",
+    "native program and generated package still require consolidated compilation and execution qualification",
+    "no activation or external effects"
+  ]
+}

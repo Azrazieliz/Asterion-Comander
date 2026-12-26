@@ -683,6 +683,7 @@ final class AssistantSession {
                     final String measurementState=measurement==null?"unresolved":measurement.complete()?"completed":"unresolved";
                     if(result==null)result=new JSONObject();
                     ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
+                    final JSONObject nativeVisual=AssistantNativeVisual.fromResult(result,admittedPrompt);
                     final String nativeSearch=ControlCognitivePresentation.nativeResearchQuery(result);
                     final String nativeQuestionSha=ControlCognitivePresentation.nativeResearchQuestionSha256(result);
                     final boolean referenceOnly=evidence.validation().automatic();
@@ -766,6 +767,7 @@ final class AssistantSession {
                             (nativeReturned&&!summary.isEmpty()?"\n\n"+summary:"");
                         boolean delivered=target.update(generation,answer,deliveryState);
                         if(delivered&&!stopped){
+                            response.nativeVisual=nativeVisual;
                             if(!frameEvidence.isEmpty())response.visualEvidence=frameEvidence;
                             if(nextContext!=null&&nextContext.optJSONObject("knowledge")!=null&&nextContext.optJSONObject("selfModel")!=null){
                                 reviewedCognition=nextContext;reviewedValidation=validation;reviewedScope=scope;
@@ -887,6 +889,7 @@ final class AssistantSession {
                     runtime.converseTransient(computation,previousContext,request::isCancelled,liveReceipts);
                 JSONObject nextContext=retain?null:result.optJSONObject("context");
                 ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
+                final JSONObject nativeVisual=AssistantNativeVisual.fromResult(result,exact);
                 String antecedents="";
                 if("unresolved".equals(reply.state())&&!request.isCancelled()){
                     try{antecedents=ControlConversationAntecedents.possibleReferences(antecedentHistory,exact,responseLocale.isEmpty()?"auto":responseLocale,request::isCancelled);}
@@ -901,6 +904,7 @@ final class AssistantSession {
                         (!request.isCancelled()?priorReferenceNote:"")+
                         (incompleteRetrieval&&!request.isCancelled()?"\n\nProject memory retrieval was incomplete this turn.":"")+
                         (incompleteWorkRecall&&!request.isCancelled()?"\n\nWork recall was incomplete this turn.":""),shown.state());
+                    if(delivered&&!request.isCancelled()&&conversation==target&&project.equals(target.project))response.nativeVisual=nativeVisual;
                     // Stop can win after native return but before this callback. Do not remember
                     // a turn that the owner never received, or discard history on a contextless reply.
                     if(delivered&&conversation==target&&project.equals(target.project)&&scope.equals(transientConversation)
@@ -1125,9 +1129,11 @@ final class AssistantSession {
         work.execute(()->{try{
             JSONObject result=ControlCognitionRuntime.get(app).awaitConversation(taskId,owner.id,request::isCancelled);
             ControlCognitivePresentation.Reply reply=ControlCognitiveResult.reply(ControlNativeCognition.OPERATION,result);
+            final JSONObject nativeVisual=AssistantNativeVisual.fromResult(result,null);
             main.post(()->{if(activeRequest!=request)return;activeRequest=null;
                 ControlCognitivePresentation.Reply shown=reply.forDelivery(request.isCancelled());
                 if(conversation!=owner||!owner.update(generation,shown.text(),shown.state()))return;
+                if(!request.isCancelled())response.nativeVisual=nativeVisual;
                 status="cancelled".equals(shown.state())?"Stopped":"completed".equals(shown.state())?"Retained native work completed":"Retained work remains unresolved";save(app);changed();});
         }catch(Exception|LinkageError failure){
             boolean unavailable=missingRetainedTurn(failure);

@@ -138,8 +138,16 @@ final class AssistantCapabilities {
         JSONObject pack=AppBridge.capabilities(context,proposal.getString("package"));
         if(!pack.optBoolean("ok")||!pack.optBoolean("owner_approved")||!pack.optBoolean("capabilities_available"))
             throw new SecurityException("capability_not_verified");
-        if(!AppBridge.uniqueAction(pack.getJSONArray("actions"),proposal.getString("action")))
+        JSONArray actions=pack.getJSONArray("actions");
+        if(!AppBridge.uniqueAction(actions,proposal.getString("action")))
             throw new SecurityException("action_not_uniquely_advertised");
+        for(int i=0;i<actions.length();i++){
+            JSONObject a=actions.getJSONObject(i);
+            if(!proposal.getString("action").equals(a.optString("name")))continue;
+            JSONObject contract=a.optJSONObject("typed_contract");
+            if(contract!=null&&!PartnerTypedContract.accepts(contract.getJSONObject("input"),proposal.optJSONObject("payload")))
+                throw new SecurityException("exact_typed_partner_payload_does_not_match_current_contract");
+        }
         String revision=pack.getString("authority_revision");
         if(proposal.has("expected_authority_revision")&&!revision.equals(proposal.opt("expected_authority_revision")))
             throw new SecurityException("signed_partner_contract_changed");

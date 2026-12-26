@@ -20,11 +20,12 @@ fn segments(source:&str)->Option<Vec<Span>>{
   let raw=source.get(pos..end)?;let text=raw.trim();let start=pos+raw.len()-raw.trim_start().len();
   if text.is_empty(){return None;}result.push(Span{start,end,text:text.into()});pos=end;
  }
- if quoted||nesting!=0||!source.get(pos..)?.trim().is_empty(){return None;}
+ if quoted||nesting!=0{return None;}
+ let raw=source.get(pos..)?;let text=raw.trim();if !text.is_empty(){let start=pos+raw.len()-raw.trim_start().len();result.push(Span{start,end:start+text.len(),text:text.into()});}
  if !(2..=8).contains(&result.len()){return None;}Some(result)
 }
 fn allowed(act:&Value)->bool{
- matches!(act.as_str(),Some("assert"|"query"|"rule"|"count-query"|"alternative-query"|"counterfactual-query"|"topic-summary"|"pattern-discovery"|"concept-induction"|"source-social-act"|"communication-preference"|"owner-reported-state"|"judgment-comparison"|"goal-deliberation"|"creative-narrative"|"quantified-existence-attributed"))
+ matches!(act.as_str(),Some("assert"|"query"|"rule"|"count-query"|"alternative-query"|"counterfactual-query"|"topic-summary"|"pattern-discovery"|"concept-induction"|"source-social-act"|"communication-preference"|"owner-reported-state"|"judgment-comparison"|"goal-deliberation"|"creative-narrative"|"quantified-existence-attributed"|"semantic-long-form-synthesis"|"general-hypothesis-formation"|"scoped-quantified-query"))
 }
 fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Option<Interaction>,String>{
  let q=json!({"text":span.text,"sourceId":s.source,"language":s.language,"model":s.model,"knowledge":s.knowledge,"discourse":s.discourse,"nativeLearning":s.learning,"selfModel":s.experiences,"operators":s.operators,"time":s.time,"objectiveAnalysisAuthorized":false});
@@ -33,7 +34,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
  // Reuse all native independent language routes; no manual relation or
  // question answer is supplied to the child. Admission is checked before
  // any semantic state update or evaluation step.
- let acquired=foreign_first(&mut c,grant,cancel)?||narrative_first(&mut c,grant,cancel)?||pragmatic_first(&mut c,grant,cancel)?||goal_deliberation_first(&mut c,grant,cancel)?||judgment_first(&mut c,grant,cancel)?||scenario_first(&mut c,grant,cancel)?||concept_induction_first(&mut c)?||topic_first(&mut c)?||pattern_first(&mut c)?||
+ let acquired=conversation_graph::choose(&mut c)?||foreign_first(&mut c,grant,cancel)?||narrative_first(&mut c,grant,cancel)?||pragmatic_first(&mut c,grant,cancel)?||goal_deliberation_first(&mut c,grant,cancel)?||judgment_first(&mut c,grant,cancel)?||scenario_first(&mut c,grant,cancel)?||concept_induction_first(&mut c)?||topic_first(&mut c)?||pattern_first(&mut c)?||general_hypothesis_first(&mut c,grant,cancel)?||long_form_first(&mut c,grant,cancel)?||conversation_graph::begin(&mut c,grant,cancel)?||open_dialogue::scoped_query_first(&mut c,grant,cancel)?||
   open_dialogue::rule_first(&mut c,grant,cancel)?||open_dialogue::structural_priority(&mut c,grant,cancel)?||
   open_dialogue::elliptical_query(&mut c)?||interpret(&mut c,grant,cancel)?;
  if !acquired&&c.meaning.is_null(){

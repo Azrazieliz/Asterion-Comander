@@ -14,11 +14,13 @@ mod social_act;
 mod visual_topology;
 mod visual_chart;
 mod visual_line_series;
+mod document_plot_reasoning;
 mod visual_scene_dialogue;
 mod visual_table_dialogue;
 mod visual_context_graph;
 mod visual_goal_evaluation;
 mod visual_scene_motion_dialogue;
+mod stereo_depth_dialogue;
 mod semantic_visual_scene_dialogue;
 mod visual_interface_feedback;
 mod visual_output_dialogue;
@@ -46,6 +48,7 @@ mod hybrid_workflow_dialogue;
 mod research_explanatory_dialogue;
 mod operational_self_dialogue;
 mod visual_page_translation;
+mod visual_augmentation;
 mod research_compare;
 mod original_construction;
 mod paraphrase_feedback;
@@ -936,8 +939,10 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_interface_feedback::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_output_dialogue::begin(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&stereo_depth_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_visual_scene_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_scene_motion_dialogue::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&document_plot_reasoning::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_table_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_line_series::answer(s,grant,cancel)?{return Ok(());}
@@ -964,6 +969,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&objective_understanding::choose(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_choice::choose(s,grant)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::choose(s)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::conversation_graph_choose(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::role_equivalence_teach(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::interlingual_class_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::contrastive_pending(s)&&dialogue::interpret(s,grant,cancel)?{return Ok(());}
@@ -983,6 +989,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::long_form_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::topic_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::sequence_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::conversation_graph_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::structural_priority(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::rule_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::elliptical_query(s)?{return Ok(());}
@@ -1739,6 +1746,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 }else if let Some(reply)=dialogue::foreign_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::role_equivalence_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=open_dialogue::scope_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
+                }else if let Some(reply)=dialogue::conversation_graph_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=open_dialogue::reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if s.meaning["composition"]==SOURCE_REFERENCE{
                     // The query was independently verified under a written
@@ -2099,7 +2107,9 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let synthesis_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::long_form_observe(&mut s,synthesis_budget,cancel);
     let hypothesis_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::general_hypothesis_observe(&mut s,hypothesis_budget,cancel);
     let portfolio_budget=limit.saturating_sub(s.total_work-before).min(32768);dialogue::portfolio_observe(&mut s,&grant,portfolio_budget,cancel);
+    dialogue::conversation_graph_observe(&mut s);
     dialogue::conversational_gap(&mut s);
+    let visual_budget=limit.saturating_sub(s.total_work-before).min(4096);visual_augmentation::observe(&mut s,visual_budget,cancel);
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
     if s.phase=="done"{
         if let Some(summary)=s.answers["purposeExplanation"]["summary"].as_str(){

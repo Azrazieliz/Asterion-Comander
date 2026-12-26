@@ -19,16 +19,28 @@ fn insert(dst:&mut Value,path:&[String],value:&Value)->Result<(),String>{
  if path.len()==1{match target.get(&path[0]){Some(v)if v!=value=>return Err("E_INPUT: observation port conflicts with explicitly provided native skill input".into()),Some(_)=>{},None=>{target.insert(path[0].clone(),value.clone());}}return Ok(());}
  let next=target.entry(path[0].clone()).or_insert_with(||json!({}));insert(next,&path[1..],value)
 }
-#[derive(Clone)]struct Observed{root:String,capability:String,revision:String,sha:String,payload:Value}
+#[derive(Clone)]struct Observed{root:String,capability:String,revision:String,sha:String,payload:Value,partner_paths:Option<BTreeSet<String>>,partner_provenance:Value}
 fn verified_observations(q:&Value)->Result<BTreeMap<String,Observed>,String>{
  let mut rows=BTreeMap::new();
- for entry in q["observations"].as_array().ok_or("E_TYPE: observed source receipt list")?{
+ for entry in q["observations"].as_array().into_iter().flatten(){
   let r=&entry["receipt"];let root=field(entry,"sourceRoot")?;let id=field(r,"requestId")?;let capability=field(r,"capability")?;let revision=field(r,"revision")?;let sha=field(r,"payloadSha256")?;let raw=field(r,"payloadJson")?;
   if r["schema"]!="asterion.control.integration-observation/1"||r["observedOnly"]!=true||r["externalEffectsAuthorized"]!=false||r["generalTruthEstablished"]!=false||!matches!(r["access"].as_str(),Some("local-read"|"public-source-read"))||asterion_store::persistence::hash(raw.as_bytes())!=sha{return Err("E_INTEGRITY: connector receipt not an exact read-only observed payload".into());}
   let payload:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: observed payload JSON")?;if r.get("payload").is_some_and(|v|*v!=payload){return Err("E_INTEGRITY: connector payload differs from original observed bytes".into());}
-  let observed=Observed{root:root.into(),capability:capability.into(),revision:revision.into(),sha:sha.into(),payload};
+  let observed=Observed{root:root.into(),capability:capability.into(),revision:revision.into(),sha:sha.into(),payload,partner_paths:None,partner_provenance:Value::Null};
   if rows.insert(id.to_owned(),observed).is_some(){return Err("E_EVIDENCE: duplicate observed request identity".into());}
- }Ok(rows)
+ }
+ for entry in q["typedPartnerObservations"].as_array().into_iter().flatten(){
+  let (payload,paths)=super::partner_tool_intelligence::selected_projection(entry)?;
+  let id=field(entry,"requestId")?;
+  let observed=Observed{root:field(entry,"sourceRoot")?.into(),
+    capability:format!("partner:{}:{}",field(entry,"package")?,field(entry,"action")?),
+    revision:field(entry,"authorityRevision")?.into(),sha:field(entry,"selectedProjectionSha256")?.into(),payload,
+    partner_paths:Some(paths),partner_provenance:json!({"originalProviderReceiptSha256":entry["originalProviderReceiptSha256"],
+      "originalTypedResultSha256":entry["originalTypedResultSha256"],"providerReportedOnly":true,"independentOutcomeEvidenceEstablished":false})};
+  if rows.insert(id.to_owned(),observed).is_some(){return Err("E_EVIDENCE: duplicate observed request identity".into());}
+ }
+ if rows.is_empty(){return Err("E_EVIDENCE: selected read or typed provider observations required".into());}
+ Ok(rows)
 }
 // A reviewed connector response is an exact response document embedded as
 // bytes-as-text in the worker envelope. It is not the worker's request
@@ -75,8 +87,13 @@ pub(crate) fn bind(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   if !target["sourceInputPaths"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|overlap(p,to)){return Err("E_SCOPE: original native program does not read the observed input port".into());}
   let shape=shape_at(&target["inputShape"],&path).ok_or("E_TYPE: observed input is not a known source-shaped native skill port")?;
   let observation=observations.get(request).ok_or("E_EVIDENCE: no such observed connector request")?;
+  let selected_partner=observation.partner_paths.as_ref();
+  if selected_partner.is_some()&&b["payloadProjection"]!="reviewed-typed-partner-outcome"{
+      return Err("E_SCOPE: explicitly selected typed provider outcome projection required".into());
+  }
   let projected = match b["payloadProjection"].as_str() {
       None if b.get("payloadProjection").is_none() => None,
+      Some("reviewed-typed-partner-outcome") if selected_partner.is_some_and(|p|p.iter().any(|s|from==s||from.strip_prefix(s).is_some_and(|tail|tail.starts_with('/'))))=>None,
       Some("reviewed-json-response") => Some(response_document(observation)?),
       _ => return Err("E_SCOPE: unknown explicitly selected observation projection".into()),
   };
@@ -85,6 +102,7 @@ pub(crate) fn bind(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   if !inputs.as_object().unwrap().contains_key(stage)&&path.is_empty(){inputs[stage]=value.clone();}else{insert(inputs.as_object_mut().unwrap().entry(stage.to_owned()).or_insert(Value::Null),&path,value)?;}
   seen.insert((stage.to_owned(),to.to_owned()));let mut receipt=json!({"requestId":request,"capability":observation.capability,"originalCapabilityRevision":observation.revision,"sourceRoot":observation.root,"originalReceiptSha256":observation.sha,"payloadPath":from,"stageId":stage,"inputPath":to,"targetShape":shape,"observedValueDigest":pin("control.native-skill.observed-port",value)?});
   if projected.is_some(){receipt["payloadProjection"]=json!("reviewed-json-response");receipt["originalResponseSha256"]=observation.payload["responseSha256"].clone();receipt["originalRequestSha256"]=observation.payload["requestSha256"].clone();}
+  if selected_partner.is_some(){receipt["payloadProjection"]=json!("reviewed-typed-partner-outcome");receipt["originalPartnerObservationProvenance"]=observation.partner_provenance.clone();}
   mapped.push(receipt);
  }
  let body=json!({"schema":"asterion.control.native-skill-observation-binding/1","skillDigest":capsule["digest"],"externalInputDigest":pin("control.native-skill.inputs",&inputs)?,"bindings":mapped,"sourceTruthIndependentlyEstablished":false,"hostSourceAuthorityGranted":false,"externalEffectsAuthorized":false});

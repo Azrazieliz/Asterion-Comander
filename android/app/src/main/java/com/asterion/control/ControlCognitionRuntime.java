@@ -173,6 +173,7 @@ public final class ControlCognitionRuntime {
                 operation.equals(ControlActiveProjectStudy.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlActiveProjectStudy.quantum(tasks,nativeCognition,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlRepositoryDifferentialStudy.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlRepositoryDifferentialStudy.quantum(cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlSourceSystemInvention.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSourceSystemInvention.quantum(cognition,quantum,this::cognitiveQuantum)):
+                operation.equals(ControlIndexedSystemInvention.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlIndexedSystemInvention.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlSelfEvolutionBundle.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSelfEvolutionBundle.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlObservedProjectStudy.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlObservedProjectStudy.quantum(tasks,nativeCognition,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlObservedProjectBuild.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlObservedProjectBuild.quantum(app,tasks,cognition,quantum,this::cognitiveQuantum)):
@@ -827,6 +828,17 @@ public final class ControlCognitionRuntime {
         ReviewedRepositoryScope admission=reviewedRepositoryScope(project,conversation,choices,context,projectPins,workPins);
         java.util.ArrayList<JSONObject> prepared=new java.util.ArrayList<>();
         JSONArray failures=new JSONArray(),queued=new JSONArray(),approved=admission.approved();
+        if(ControlReviewedLocalWork.COMPLETE_SYSTEM.equals(capability.id())){
+            JSONObject exact=ControlIndexedSystemInvention.review(tasks,cognition,project,conversation,plan.getJSONObject("inputs").getString("objective"),approved);
+            if(!admission.current()||!reviewedResearchContextCurrent(project,conversation,context)||!reviewedGoalOffers.remove(scope,offer))
+                throw new SecurityException("reviewed_original_system_source_changed");
+            JSONObject request=ControlIndexedSystemInvention.admit(tasks,cognition,exact);
+            String digest=exact.getString("reviewDigest"),id="reviewed-work:"+sha256(offer.invocation()+"\n"+capability.id()+"\n"+digest);
+            submit(new JSONObject().put("id",id).put("objective",capability.title()).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.INDEXED_SYSTEM_INVENTION);
+            queued.put(new JSONObject().put("taskId",id).put("snapshotDigest",digest));
+            return new JSONObject().put("schema","asterion.control.reviewed-local-work-queue/1").put("capability",capability.id()).put("queued",queued).put("blocked",failures).put("workflowLearningRequested",false).put("workflowLearningAuthorized",false);
+        }
+
         for(int i=0;i<approved.length();i++){
             JSONObject row=approved.getJSONObject(i);
             try{
@@ -1279,7 +1291,7 @@ public final class ControlCognitionRuntime {
     String submitObservedProjectStudy(JSONObject scope,JSONObject selected)throws Exception{JSONObject o=scope.getJSONObject("projectOrigin"),p=prepareObservedProjectStudy(o.getString("taskId"),o.getString("ownerResultDigest"),scope.getJSONObject("originalDocument"));ControlObservedProjectStudy.checkSelection(p,selected);JSONObject r=ControlObservedProjectStudy.admit(tasks,nativeCognition,cognition,scope,selected);return submit(new JSONObject().put("objective","Compare the exact original project with an independent dataset").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.OBSERVED_PROJECT_STUDY);}
     JSONArray observedBuildChoices(String id,String pin)throws Exception{return ControlObservedProjectBuild.choices(app,tasks,cognition,id,pin);}
     String observeExistingBuild(JSONObject s)throws Exception{JSONObject r=ControlObservedProjectBuild.admit(app,tasks,cognition,s);return submit(new JSONObject().put("objective","Inspect a previously authorized build for this exact product draft").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.PRIOR_PROJECT_BUILD);}
-    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION,SELF_EVOLUTION_BUNDLE}
+    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION,INDEXED_SYSTEM_INVENTION,SELF_EVOLUTION_BUNDLE}
     JSONArray privateMeasuredSkills(String project)throws Exception{return ControlPrivateLabSkill.choices(tasks,cognition,project);}
     String runPrivateMeasuredSkill(String project,JSONObject selected,JSONObject inputs)throws Exception{JSONObject s=ControlPrivateLabSkill.prepare(tasks,cognition,project,selected,inputs),request=ControlPrivateLabSkill.admit(tasks,cognition,s);return submit(new JSONObject().put("objective","Use my locally learned skill: "+selected.getString("title")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.MEASURED_SKILL);}
     JSONObject prepareMeasurementLab(String project,JSONObject construction,JSONObject blind,String objective,boolean independent)throws Exception{return ControlMeasurementLabWork.prepare(cognition,project,construction,blind,objective,independent);}
@@ -1323,6 +1335,10 @@ public final class ControlCognitionRuntime {
         boolean selfEvolutionBundle=reviewedToolAuthority==ReviewedToolAuthority.SELF_EVOLUTION_BUNDLE;
         if(ControlSelfEvolutionBundle.NATIVE.equals(operation)||ControlSelfEvolutionBundle.ROLLBACK.equals(operation)||ControlSelfEvolutionBundle.OP.equals(operation)!=selfEvolutionBundle||(!selfEvolutionBundle&&request.has("hostSelfEvolutionBundleAuthority")))throw new SecurityException("exact_original_self_evolution_requires_owner_review");
         if(selfEvolutionBundle){JSONObject reviewed=ControlSelfEvolutionBundle.admit(tasks,cognition,request.getJSONObject("reviewedSelfEvolutionBundle"));if(!ControlCognitiveTasks.requestSha256(reviewed).equals(ControlCognitiveTasks.requestSha256(request)))throw new SecurityException("self_evolution_bundle_scope_or_budget_changed");}
+        boolean indexedSystemInvention=reviewedToolAuthority==ReviewedToolAuthority.INDEXED_SYSTEM_INVENTION;
+        if(ControlIndexedSystemInvention.OP.equals(operation)!=indexedSystemInvention||(!indexedSystemInvention&&request.has("hostIndexedSystemInventionAuthority")))throw new SecurityException("exact_original_indexed_system_review_required");
+        if(indexedSystemInvention){JSONObject checked=ControlIndexedSystemInvention.admit(tasks,cognition,request.getJSONObject("reviewedIndexedSystemInvention"));
+            if(!ControlCognitiveTasks.requestSha256(checked).equals(ControlCognitiveTasks.requestSha256(request)))throw new SecurityException("exact_original_indexed_system_scope_changed");}
         boolean sourceSystemInvention=reviewedToolAuthority==ReviewedToolAuthority.SOURCE_SYSTEM_INVENTION;
         if(ControlSourceSystemInvention.NATIVE.equals(operation)||ControlSourceSystemInvention.OP.equals(operation)!=sourceSystemInvention||(!sourceSystemInvention&&request.has("hostSourceSystemInventionAuthority")))throw new SecurityException("exact_original_source_system_requires_owner_review");
         if(sourceSystemInvention){JSONObject reviewed=ControlSourceSystemInvention.admit(cognition,request.getJSONObject("reviewedSystemInvention"));if(!ControlCognitiveTasks.requestSha256(reviewed).equals(ControlCognitiveTasks.requestSha256(request)))throw new SecurityException("source_system_invention_scope_or_budget_changed");}
@@ -1614,6 +1630,7 @@ public final class ControlCognitionRuntime {
         if(ControlContractEvidenceWork.OP.equals(operation)||ControlContractEvidenceWork.NATIVE.equals(operation)||request.has("hostContractEvidenceAuthority"))throw new SecurityException("select exact settled service evidence for a local report");
         if(ControlArchivedResearchStudy.OP.equals(operation)||request.has("hostArchivedResearchAuthority"))throw new SecurityException("select both original research tasks");
         if(ControlSelfEvolutionBundle.OP.equals(operation)||ControlSelfEvolutionBundle.NATIVE.equals(operation)||ControlSelfEvolutionBundle.ROLLBACK.equals(operation)||request.has("hostSelfEvolutionBundleAuthority"))throw new SecurityException("exact_original_self_evolution_requires_owner_review");
+        if(ControlIndexedSystemInvention.OP.equals(operation)||request.has("hostIndexedSystemInventionAuthority"))throw new SecurityException("indexed_source_system_requires_durable_owner_review");
         if(ControlSourceSystemInvention.OP.equals(operation)||ControlSourceSystemInvention.NATIVE.equals(operation)||request.has("hostSourceSystemInventionAuthority"))throw new SecurityException("exact_original_source_system_requires_owner_review");
         if(ControlRepositoryDifferentialStudy.OP.equals(operation)||ControlRepositoryDifferentialStudy.NATIVE.equals(operation)||request.has("hostRepositoryDifferentialAuthority"))throw new SecurityException("exact_original_repository_pair_requires_owner_review");
         if(ControlActiveProjectStudy.OP.equals(operation)||request.has("hostActiveProjectStudyAuthority"))throw new SecurityException("exact_independently_reviewed_original_required");
@@ -1987,7 +2004,7 @@ public final class ControlCognitionRuntime {
         for(int i=0;i<reviewedBase.length();i++){JSONObject source=reviewedBase.getJSONObject(i);String root=source.optString("sourceRoot");
             if(root.startsWith("reviewed-repository:")&&"typed-observation".equals(source.opt("kind")))objectiveRoots.add(root);}
         if(!objectiveRoots.isEmpty()&&reviewedRepositoryChoices(project).length()>0&&current.getAsBoolean()){
-            request.put("objectiveCatalog",new JSONObject().put("schema","asterion.control.objective-catalog/1").put("descriptors",ControlReviewedLocalWork.descriptors())
+            request.put("objectiveCatalog",new JSONObject().put("schema","asterion.control.objective-catalog/1").put("descriptors",ControlReviewedLocalWork.conversationDescriptors())
                 .put("sourceRoots",new JSONArray(objectiveRoots)).put("externalEffectsAuthorized",false));
         }
         ReviewedGoalScope goalScope=new ReviewedGoalScope(project,conversation);

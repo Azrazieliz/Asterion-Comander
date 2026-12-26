@@ -34,6 +34,16 @@ pub(crate) fn compose_catalog(q:&Value)->Result<Value,String>{
     "description":format!("Advertised action {a} from {name}; declared intent {intent}; module {}. Exact owner-supplied payload and existing single-use review are required.",action["module"].as_str().unwrap_or("not declared")),
     "access":"reviewed-action","inputSchema":{"type":"object","properties":{"payload":{"type":"object"}},"required":["payload"],"additionalProperties":false},
     "argumentRoles":{"payload":"original-json-object"},"availableMechanism":true,"externalEffectsAuthorized":false,"independentlyQualified":false});
+   if let Some(contract)=action.get("typed_contract"){
+    super::partner_tool_intelligence::validate_contract(contract)?;
+    row["inputSchema"]=json!({"type":"object","properties":{"payload":contract["input"]},"required":["payload"],"additionalProperties":false});
+    row["declaredOutputSchema"]=contract["output"].clone();
+    row["typedContract"]=contract.clone();
+    row["typedContractDigest"]=json!(hash(contract)?);
+    row["declaredEffectClass"]=contract["effect_class"].clone();
+    row["typedResultIsProviderReportOnly"]=json!(true);
+    row["externalEffectsAuthorized"]=json!(false);
+   }
    row["revision"]=json!(hash(&row)?);rows.push(row);
   }
  }
@@ -101,19 +111,30 @@ pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: integration intent".into());}
   if hypothesis["primaryClauseCoverage"].as_u64().unwrap_or(0)==0||hypothesis["score"].as_f64().unwrap_or(0.)<=0.{continue;}
   let Some(row)=rows.iter().find(|r|r["id"]==hypothesis["capability"])else{continue;};
-  let (inputs,missing)=bind(row,text);
+  let (mut inputs,mut missing)=bind(row,text);
+  let mut typed_proposal=Value::Null;
+  if row["typedContract"].is_object(){
+   let explicit=inputs.get("payload").filter(|p|p.is_object());
+   let proposed=super::partner_tool_intelligence::prepare_payload(q,row,text,explicit,cancel)?;
+   let b=&proposed["body"];
+   inputs=json!({"payload":b["payload"]});
+   missing=b["missingArguments"].as_array().into_iter().flatten().map(|m|m["inputPath"].as_str().or_else(||m["reason"].as_str()).unwrap_or("typed payload").to_owned()).collect();
+   if b["exactPayloadReadyForOwnerReview"]!=true&&missing.is_empty(){missing.push("exact reviewed typed payload".into());}
+   typed_proposal=proposed;
+  }
   let distinct=distinctive.get(row["id"].as_str().unwrap_or("")).cloned().unwrap_or(Value::Null);
   let relevance=hypothesis["score"].as_f64().unwrap_or(0.)+2.0*distinct["score"].as_f64().unwrap_or(0.);
   // A single-source capture cannot silently discard other explicit URLs,
   // and a multi-source research request cannot invent URLs.
   options.push(json!({"capability":row["id"],"provider":row["provider"],"partner":row["partner"],"action":row["action"],"authorityRevision":row["authorityRevision"],"title":row["title"],"revision":row["revision"],
    "access":row["access"],"score":relevance,"semanticScore":hypothesis["score"],"catalogSpecificity":distinct,"evidence":hypothesis["clauseEvidence"],"inputs":inputs,"missingInputs":missing,"readyForOwnerReview":missing.is_empty(),
+   "typedPayloadProposal":typed_proposal,"typedContractDigest":row["typedContractDigest"],
    "authorityRequired":"existing-host-authorization","externalEffectsAuthorized":false}));
  }
  options.sort_by(|a,b|b["readyForOwnerReview"].as_bool().cmp(&a["readyForOwnerReview"].as_bool()).then_with(||b["score"].as_f64().unwrap_or(0.).total_cmp(&a["score"].as_f64().unwrap_or(0.))));
  let state=if options.is_empty(){"unresolved"}else{"hypotheses"};
  Ok(json!({"schema":"asterion.control.integration-intent/1","state":state,"originalObjective":text,"originalObjectiveSha256":asterion_store::persistence::hash(text.as_bytes()),"catalogRevision":c["catalogRevision"],
-    "options":options,"sourceWorkflowHypothesis":evidence["workflowHypothesis"],"unresolvedOriginalObjectivePreserved":true,"externalEffectsAuthorized":false,"executionObserved":false,"confirmationOrVerifiedIntentRequired":true}))
+    "options":options,"sourceObligationContract":evidence["sourceObligationContract"],"sourceWorkflowHypothesis":evidence["workflowHypothesis"],"unresolvedOriginalObjectivePreserved":true,"externalEffectsAuthorized":false,"executionObserved":false,"confirmationOrVerifiedIntentRequired":true}))
 }
 
 /// Materialize exact tool receipts as bounded, source-attributed observations

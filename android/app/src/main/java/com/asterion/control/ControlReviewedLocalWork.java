@@ -42,9 +42,14 @@ final class ControlReviewedLocalWork {
         new Capability("repository.maintain_entry",ControlRepositoryAcquisition.MAINTENANCE_OPERATION,"Assess and repair a selected source entry","Assess one exact mapped function against its original source-authored contracts, using the whole reviewed repository reference context; construct only evidence-supported isolated repair candidates.",new String[]{"entry"}),
         new Capability("repository.contracts",ControlRepositoryAcquisition.CONTRACT_OPERATION,"Recover original test contracts","Recover exact source-authored contracts for the selected entry.",new String[]{"entry"}),
         new Capability("repository.compute",ControlRepositoryAcquisition.EXECUTE_OPERATION,"Compute from original source","Purely evaluate a selected source entry with supplied typed input; no ambient code.",new String[]{"entry","input"}));
+    static final String COMPLETE_SYSTEM="repository.invent_complete_system";
+    private static final Capability COMPLETE_SYSTEM_CAPABILITY=new Capability(COMPLETE_SYSTEM,ControlIndexedSystemInvention.OP,
+        "Invent an original interconnected software system","Derive and construct a complete software project or Android application from its original natural-language objective, discovering and composing independently reviewed source interfaces, algorithms, architecture, lifecycle and state. Produce a distinct candidate package; no original changes or publication.",new String[]{"objective"});
+    static JSONArray conversationDescriptors()throws Exception{return descriptors().put(COMPLETE_SYSTEM_CAPABILITY.descriptor());}
     static Capability capability(JSONObject plan){
         if(plan==null||plan.length()!=3||!"local-work".equals(plan.opt("kind"))||!(plan.opt("capability") instanceof String id))return null;
         for(Capability capability:CAPABILITIES)if(capability.id().equals(id)&&capability.accepts(plan.optJSONObject("inputs")))return capability;
+        if(COMPLETE_SYSTEM.equals(id)&&COMPLETE_SYSTEM_CAPABILITY.accepts(plan.optJSONObject("inputs")))return COMPLETE_SYSTEM_CAPABILITY;
         return null;
     }
     static JSONArray descriptors()throws Exception{

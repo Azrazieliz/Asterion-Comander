@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.json.JSONException;
 import java.security.MessageDigest;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -264,6 +265,12 @@ final class AppBridge {
         if(!(module instanceof String)||!ACTION.matcher((String)module).matches())return incompleteInventory(pkg);
         supported.put("module",module);
       }
+      if(entry.has("typed_contract")){
+        JSONObject advertised=entry.optJSONObject("typed_contract");
+        if(advertised==null)return incompleteInventory(pkg);
+        try{supported.put("typed_contract",PartnerTypedContract.sanitize(advertised));}
+        catch(JSONException invalid){return incompleteInventory(pkg);}
+      }
       if(!exactActions.add(supported.toString()))continue;
       vetted.put(supported);
     }
@@ -403,6 +410,7 @@ final class AppBridge {
     }
     JSONObject pack=capabilities(ctx,pkg,expected);
     boolean matchingRoute=false;
+    JSONObject typedContract=null;
     int routesWithAction=0;
     JSONArray actions=pack.optJSONArray("actions");
     boolean available=pack.optBoolean("ok",false)&&pack.optBoolean("capabilities_available",false)&&actions!=null;
@@ -414,7 +422,9 @@ final class AppBridge {
         if(offered==null||!action.equals(offered.optString("name","")))continue;
         routesWithAction++;
         if(selectedIntent==null||(selectedIntent.equals(offered.optString("intent",""))&&
-            java.util.Objects.equals(selectedModule,offered.optString("module",""))))matchingRoute=true;
+            java.util.Objects.equals(selectedModule,offered.optString("module","")))){
+          matchingRoute=true;typedContract=offered.optJSONObject("typed_contract");
+        }
       }
     // Binder v1 receives just the action name. Owner selection does not
     // disambiguate a partner pack that maps that name to different routes,
@@ -424,6 +434,10 @@ final class AppBridge {
       .put("request_id",requestId).put("status","not_dispatched").put("reason",reason)
       .put("capability_reason",available?null:pack.optString("reason",""))
       .put("dispatch_attempted",false).put("retry_safe",true);
+    if(typedContract!=null&&!PartnerTypedContract.accepts(typedContract.getJSONObject("input"),data))
+      return new JSONObject().put("ok",false).put("package",pkg).put("request_id",requestId)
+        .put("status","not_dispatched").put("reason","reviewed_payload_does_not_match_current_typed_contract")
+        .put("dispatch_attempted",false).put("retry_safe",false);
     requireCurrentApproval(ctx,pkg,expected);
     synchronized(LOCK){
       requireCurrentApproval(ctx,pkg,expected);
@@ -447,12 +461,17 @@ final class AppBridge {
               .put("status",oldStatus).put("request_id",requestId);
       }
       // Commit prior to Binder call: an uncertain timeout MUST NOT replay a side effect.
-      if(!prefs(ctx).edit().putString(receiptKey,binding+"|submitted_unknown")
+      SharedPreferences.Editor journal=prefs(ctx).edit().putString(receiptKey,binding+"|submitted_unknown")
           .putString(payloadKey,payloadHash.toString()).putString(signerKey,expected.signer)
           .putString("request_epoch:"+requestId,expected.epoch)
           .putLong("request_version:"+requestId,expected.version)
-          .putLong("request_update:"+requestId,expected.lastUpdate).commit())
-        throw new IllegalStateException("Unable to save durable operation receipt");
+          .putLong("request_update:"+requestId,expected.lastUpdate);
+      // Bind only the declarative contract metadata to the same admitted
+      // request, never retain a reviewed payload or provider result text here.
+      if(typedContract!=null)journal.putString("typed_contract:"+requestId,typedContract.toString())
+          .putString("typed_revision:"+requestId,pack.getString("authority_revision"));
+      else journal.remove("typed_contract:"+requestId).remove("typed_revision:"+requestId);
+      if(!journal.commit())throw new IllegalStateException("Unable to save durable operation receipt");
     }
     Bundle args=new Bundle();
     args.putInt("protocol_version",1);
@@ -496,7 +515,8 @@ final class AppBridge {
         if(!prefs(ctx).edit().putString(receiptKey,binding+"|"+retained).commit())
           throw new IllegalStateException("Partner receipt could not be persisted");
       }
-      return observedResult(expected,pkg,action,requestId,receipt).put("dispatch_attempted",true).put("retry_safe",false);
+      JSONObject observed=observedResult(expected,pkg,action,requestId,receipt).put("dispatch_attempted",true).put("retry_safe",false);
+      return typedObservation(ctx,expected,pkg,action,requestId,receipt,raw,observed,pack);
     }catch(Exception e){
       // Do NOT retry, including after a remote Binder failure.
       return new JSONObject().put("ok",false)
@@ -509,6 +529,42 @@ final class AppBridge {
   // This slot is minted by Control, never copied from the provider. The
   // package manager was read as part of this exact call's admission and
   // checked again after Binder returned. It corroborates installation only.
+  private static JSONObject typedObservation(Context ctx,Approval approval,String pkg,String action,String id,JSONObject receipt,String raw,JSONObject envelope,JSONObject admittedPack)throws Exception{
+    if(!receipt.getBoolean("ok")||!"completed".equals(receipt.opt("status")))return envelope;
+    String saved=prefs(ctx).getString("typed_contract:"+id,""),revision=prefs(ctx).getString("typed_revision:"+id,"");
+    if(saved.isEmpty()||revision.isEmpty())return envelope; // existing legacy path unchanged
+    if(!id.equals(receipt.opt("request_id"))||!pkg.equals(receipt.opt("package"))||!action.equals(receipt.opt("action")))
+      return envelope.put("typed_outcome_status","explicit_operation_identity_not_observed");
+    try{
+      requireCurrentApproval(ctx,pkg,approval);
+      JSONObject current=admittedPack==null?capabilities(ctx,pkg,approval):admittedPack;
+      if(!revision.equals(current.optString("authority_revision"))||!current.optBoolean("ok"))
+        return envelope.put("typed_outcome_status","original_typed_contract_changed");
+      JSONObject original=PartnerTypedContract.sanitize(new JSONObject(saved)),currentContract=null;
+      JSONArray actions=current.getJSONArray("actions");
+      if(!uniqueAction(actions,action))return envelope.put("typed_outcome_status","original_typed_contract_changed");
+      for(int i=0;i<actions.length();i++){JSONObject a=actions.getJSONObject(i);if(action.equals(a.optString("name")))currentContract=a.optJSONObject("typed_contract");}
+      if(currentContract==null||!ControlCognitiveTasks.requestSha256(original).equals(ControlCognitiveTasks.requestSha256(currentContract)))
+        return envelope.put("typed_outcome_status","original_typed_contract_changed");
+      JSONObject values=receipt.optJSONObject("result");
+      if(values==null||!PartnerTypedContract.accepts(original.getJSONObject("output"),values))
+        return envelope.put("typed_outcome_status","provider_result_does_not_match_original_typed_contract");
+      String typed=values.toString();
+      if(typed.length()>4096)return envelope.put("typed_outcome_status","typed_result_extent");
+      String payloadPin=prefs(ctx).getString("request_payload:"+id,"");
+      if(!payloadPin.matches("[a-f0-9]{64}"))return envelope.put("typed_outcome_status","original_payload_pin_unavailable");
+      requireCurrentApproval(ctx,pkg,approval);
+      JSONObject evidence=new JSONObject().put("schema","asterion.control.typed-partner-observation/1")
+        .put("package",pkg).put("action",action).put("requestId",id).put("authorityRevision",revision)
+        .put("typedContract",original).put("typedContractHostPin",ControlCognitiveTasks.requestSha256(original))
+        .put("originalPayloadSha256",payloadPin).put("providerReceiptSha256",NexusLibraryProtocol.hash(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+        .put("typedResultJson",typed).put("typedResultSha256",NexusLibraryProtocol.hash(typed.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+        .put("providerReportedOnly",true).put("originalOperationMayHaveExternalEffects",true)
+        .put("independentOutcomeEvidenceEstablished",false).put("externalEffectsAuthorized",false);
+      // This is an ephemeral source candidate, not auto-retained history.
+      return envelope.put("typed_outcome",evidence).put("typed_outcome_status","observed_declared_result_shape");
+    }catch(Exception changed){return envelope.put("typed_outcome_status","original_typed_outcome_unavailable");}
+  }
   private static JSONObject observedResult(Approval current,String pkg,String action,String id,JSONObject receipt)throws Exception{
     JSONObject envelope=new JSONObject().put("ok",receipt.getBoolean("ok")).put("package",pkg)
         .put("request_id",id).put("action",action).put("status",receipt.getString("status")).put("result",receipt);
@@ -649,7 +705,10 @@ final class AppBridge {
             throw new IllegalStateException("Partner observation could not be persisted");
         }
       }
-      return observedResult(cert,pkg,action,requestId,result);
+      JSONObject observed=observedResult(cert,pkg,action,requestId,result);
+      // A cancellation response is not a typed operation result. Status of
+      // an existing exact request may be observed, but never replayed.
+      return cancel?observed:typedObservation(ctx,cert,pkg,action,requestId,result,raw,observed,null);
     }catch(Exception e){
       return new JSONObject().put("ok",false).put("package",pkg)
         .put("request_id",requestId).put("status","outcome_unknown")

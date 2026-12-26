@@ -39,6 +39,7 @@ use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
 
 pub(crate) mod integration;
+mod partner_tool_intelligence;
 pub(crate) mod binary_compatibility;
 mod source_visual_objective;
 mod binary_flow;
@@ -88,6 +89,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.autonomous_scene_events"{return control_perception_core::autonomous_scene_events::run(request,cancel);}
     if op=="cognition.vision.autonomous_scene_continuity"{return control_perception_core::scene_continuity::run(request,cancel);}
     if op=="cognition.vision.original_highres_video_context"{return control_perception_core::highres_video::run(request,cancel);}
+    if op=="cognition.vision.original_source_stereo_depth"{return control_perception_core::original_scene_motion::reconstruct_source_stereo(request,cancel);}
     if op=="cognition.vision.original_audiovisual_source_context"{return control_perception_core::audio_visual_context::run(request,cancel);}
     if op=="cognition.vision.original_motion_boundary_proposals"{return control_perception_core::original_scene_motion::discover_motion_boundary_regions(request,cancel);}
     if op=="cognition.vision.original_boundary_regions"{return control_perception_core::original_scene_motion::discover_original_boundary_regions(request,cancel);}
@@ -172,6 +174,8 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op.starts_with("cognition.plan."){return planning::execute_cancelable(request,cancel);}
     if op=="cognition.integration.plan"{return integration::execute(request,cancel);}
     if op=="cognition.integration.observe"{return integration::observe(request,cancel);}
+    if op=="cognition.integration.typed_partner.project_outcome"{return partner_tool_intelligence::project_outcome(request,cancel);}
+    if op=="cognition.integration.typed_partner.follow_up"{return partner_tool_intelligence::follow_up(request,cancel);}
     if op=="cognition.integration.catalog.compose"{return integration::compose_catalog(request);}
     if op=="cognition.integration.report"{return integration_report::create(request,cancel);}
     if op=="cognition.operational_self.query"{return operational_self::execute(request,cancel);}

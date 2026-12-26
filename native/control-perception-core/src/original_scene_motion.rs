@@ -99,3 +99,6 @@ pub fn discover_original_boundary_regions_cached(q:&Value,c:&AtomicBool,cache:&m
  let source=&q["firstFrame"];let raw=decode(source["rgb"].as_str().ok_or("E_INPUT: original RGB frame")?,(w*h*3)as usize)?;let pin=sha(&raw);if source["rgbSha256"]!=pin{return Err("E_REVISION: original RGB digest".into());}let key=format!("original-boundary-v1:{w}x{h}:{pin}");if let Some(v)=cache.get(&key){return Ok(v);}
  let mut f=Raster{w,h,pixels:raw,fields:Vec::with_capacity((w*h)as usize),sha:pin};for y in 0..h{if y%8==0{check(c)?;}for x in 0..w{f.fields.push(f.feature(x,y));}}let value=boundary_regions::proposals(&f,None,c)?;cache.store(key,&value)?;Ok(value)}
 pub fn discover_motion_boundary_regions(q:&Value,c:&AtomicBool)->R<Value>{let motion=motion_regions::discover(q,c)?;let(w,h)=(q["width"].as_i64().unwrap_or(0)as i32,q["height"].as_i64().unwrap_or(0)as i32);let first=Raster::read(&q["frames"][0],w,h)?;let outer=boundary_regions::proposals(&first,Some(&motion),c)?;Ok(json!({"motion":motion,"hierarchy":outer,"originalRasterSha256":first.sha}))}
+
+#[path="stereo_depth.rs"]mod stereo_depth;
+pub fn reconstruct_source_stereo(q:&Value,c:&AtomicBool)->R<Value>{stereo_depth::run(q,c)}

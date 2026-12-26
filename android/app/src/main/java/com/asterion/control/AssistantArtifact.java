@@ -22,6 +22,7 @@ final class AssistantArtifact {
             case "xml":ext="xml";mime="application/xml";break;
             case "yaml":case "yml":ext="yaml";mime="text/plain";break;
             case "html":ext="html";mime="text/html";break;
+            case "svg":ext="svg";mime="image/svg+xml";break;
             case "css":ext="css";mime="text/css";break;
             case "js":case "javascript":ext="js";mime="text/plain";break;
             case "ts":case "typescript":ext="ts";mime="text/plain";break;

@@ -577,6 +577,10 @@ public final class AssistantActivity extends Activity {
                     AssistantMarkdown.render(this,answer,m.text,text,muted,panel,selection->submitSelection(c,m,selection),
                         artifact->exportArtifact(c,m,artifact),interfaceHost(c,m));
                 else AssistantMarkdown.render(this,answer,m.text,text,muted,panel);
+                if(!user&&m.nativeVisual!=null&&(m.state.equals("completed")||m.state.equals("unresolved"))){
+                    answer.addView(AssistantNativeVisualView.render(this,m.nativeVisual,text,muted,panel,
+                        m.state.equals("completed")?artifact->exportArtifact(c,m,artifact):null));
+                }
                 if(!m.state.equals("running")){
                     LinearLayout tools=DesignSystem.horizontal(this);
                     java.util.List<TurnAction> secondary=new java.util.ArrayList<>();
