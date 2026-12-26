@@ -31,6 +31,7 @@ mod repository_typescript_authored_evidence;
 mod repository_authored_repair;
 mod repository_objective_repair;
 mod repository_repair_competition;
+mod repository_semantic_search;
 mod repository_missing_callable;
 mod repository_autodiscovery;
 mod repository_investigation;
@@ -370,6 +371,7 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
         "cognition.engineering.source_successor.invoke"|"cognition.engineering.source_successor.verify" if request["qualifiedComponent"]["body"]["schema"]==source_project_component::SCHEMA => source_project_component::execute(request,cancel),
         "cognition.engineering.source_successor.invoke"|"cognition.engineering.source_successor.verify" => source_successor::execute(request,cancel),
         "cognition.engineering.self.source_repair" => self_source_diagnosis::run(request,cancel),
+        "cognition.engineering.repository.differential_semantic_repair" => repository_semantic_search::run(request,cancel),
         "cognition.engineering.project.learned-state-goal-planning" => declarative_transition_invention::construct_learned_state_planning(request,cancel),
         "cognition.engineering.project.declarative-transition" => declarative_transition_invention::construct(request,cancel),
         "cognition.engineering.project.integrated-product" => integrated_product::construct(request,cancel),

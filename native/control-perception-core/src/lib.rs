@@ -35,3 +35,7 @@ pub mod vision_raw_encoder;
 pub mod vision_metric;
 
 pub mod autonomous_scene_events;
+
+pub mod document_diagram;
+
+mod scene_narrative;

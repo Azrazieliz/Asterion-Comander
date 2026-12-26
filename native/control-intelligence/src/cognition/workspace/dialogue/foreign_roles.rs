@@ -168,7 +168,12 @@ pub(super) fn render_original_atom(s:&Interaction,atom:&Atom,grant:&Value,cancel
 pub(super) fn reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{
  if !matches!(s.language.as_str(),"fr"|"de")||s.meaning["composition"]!=SCHEMA||s.answers["closureComplete"]!=true{return Ok(None);}
  let status=s.answers["status"].as_str().unwrap_or("");let german=s.language=="de";
- if s.meaning["act"]=="assert"&&status=="supported"{return Ok(Some(if german{format!("Ich habe Ihre Aussage festgehalten: {}",s.text)}else{format!("J’ai retenu votre déclaration : {}",s.text)}));}
+ if s.meaning["act"]=="assert"&&status=="supported"{
+  if let Some(original)=s.meaning["crossContextCorrection"]["originalText"].as_str(){
+   return Ok(Some(if german{format!("Ich habe die frühere Aussage entsprechend Ihrer Korrektur berichtigt: {original}")}else{format!("J’ai corrigé la déclaration précédente conformément à votre précision : {original}")}));
+  }
+  return Ok(Some(if german{format!("Ich habe Ihre Aussage festgehalten: {}",s.text)}else{format!("J’ai retenu votre déclaration : {}",s.text)}));
+ }
  if s.meaning["act"]!="query"{return Ok(None);}
  if status=="unknown"{return Ok(Some(if german{"Mir fehlen ausreichende Belege für diese Beziehung."}else{"Je ne dispose pas d’éléments suffisants pour établir cette relation."}.into()));}
  if status=="refuted"{return Ok(Some(if german{"Die verfügbaren Belege widersprechen dieser Beziehung."}else{"Les éléments dont je dispose contredisent cette relation."}.into()));}

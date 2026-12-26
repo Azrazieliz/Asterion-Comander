@@ -237,3 +237,24 @@ pub(super) fn reply(s:&Interaction)->Option<String>{
   "supported"=>{let mut names=BTreeSet::new();for row in s.answers["solutions"].as_array().into_iter().flatten(){for v in row["bindings"].as_object().into_iter().flat_map(|m|m.values()){if let Some(name)=v.as_str(){names.insert(scoped_subject_label(s,name));}}}Some(if names.is_empty(){"Yes, using the validated equivalent wording.".into()}else{format!("{}.",names.into_iter().collect::<Vec<_>>().join(", "))})},_=>None
  }
 }
+
+/// Correction proposals require the same independently validated mappings as
+/// queries, but a corrected target need not already be true: the affected
+/// owner fact and replacement are separate objects. This search does not
+/// mutate either object or assume a proposed target is supported.
+pub(super) fn correction_candidates(s:&Interaction,original:&Atom,cancel:&AtomicBool)->Vec<Value>{
+ let catalog=&s.discourse[FIELD];if catalog["schema"]!=SCHEMA{return vec![];}
+ let mut agenda=std::collections::VecDeque::from([(original.clone(),Vec::<Value>::new(),BTreeSet::<String>::from([original.key()]))]);
+ let mut targets=BTreeMap::<String,Value>::new();let mut expanded=0;
+ while let Some((atom,path,visited))=agenda.pop_front(){
+  if cancel.load(Ordering::Acquire)||expanded>=64{return vec![];}expanded+=1;if path.len()>=4{continue;}
+  for entry in catalog["entries"][key(&atom)]["variants"].as_object().into_iter().flat_map(|m|m.values()){
+   if !validated_entry(catalog,entry){continue;}
+   let Some(target)=transformed(&atom,&entry["mapping"])else{continue;};let k=target.key();if visited.contains(&k){continue;}
+   let mut route=path.clone();route.push(json!({"inputAtom":atom,"outputAtom":target,"mapping":entry["mapping"],"fitSources":entry["fit"].as_array().into_iter().flatten().map(|r|r["source"].clone()).collect::<Vec<_>>(),"heldoutSources":entry["heldout"].as_array().into_iter().flatten().map(|r|r["source"].clone()).collect::<Vec<_>>(),"sourceDisjointValidated":true}));
+   targets.entry(k.clone()).or_insert_with(||json!({"atom":target,"mappingPath":route,"sourceDisjointValidated":true,"worldFactsAsserted":false}));
+   let mut next=visited.clone();next.insert(k);agenda.push_back((target,route,next));
+  }
+ }
+ targets.into_values().collect()
+}

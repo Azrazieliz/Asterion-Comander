@@ -4,29 +4,87 @@ const CVConstruct=(()=>{
  const words=s=>s.toLowerCase(),P=192,TAU=Math.PI*2;
  const TYPES=[['rounded rectangle',/\brounded\s+rectang(?:le|ular)\b/i],['capsule',/\bcapsule[s]?\b/i],['ellipse',/\b(?:ellipse[s]?|oval[s]?|elliptical)\b/i],['disk',/\b(?:disk[s]?|disc[s]?|circle[s]?|circular)\b/i],['rectangle',/\b(?:rectangle[s]?|rectangular|square[s]?)\b/i],['triangle',/\b(?:triangle[s]?|triangular)\b/i],['diamond',/\b(?:diamond[s]?|rhombus)\b/i],['star',/\b(?:star[s]?|star-shaped)\b/i],['polygon',/\b(?:polygon[s]?|hexagon[s]?|hexagonal)\b/i],['ring',/\b(?:ring[s]?|annular)\b/i],['crescent',/\b(?:crescent[s]?)\b/i],['teardrop',/\b(?:teardrop[s]?)\b/i]];
  const COLORS={'copper':'#b26f48','ochre':'#b18b4e','gold':'#ba9443','silver':'#babfc5','teal':'#267d78','turquoise':'#2c9996','blue':'#385f83','navy':'#24394d','purple':'#69486d','violet':'#7564a0','green':'#507455','red':'#ae4144','coral':'#bc6b60','black':'#24282c','cream':'#e3d8b8','white':'#f1f0eb','rose':'#ae7888','orange':'#be7440','grey':'#6c7377','gray':'#6c7377'};
- const NUM={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12},count=s=>NUM[s]||Math.max(1,Math.min(12,+s||1)),kind=s=>TYPES.find(([,p])=>p.test(s))?.[0]||null;
+ const kind=s=>TYPES.find(([,p])=>p.test(s))?.[0]||null;
+ const featureWord=/\b(hole[s]?|cutout[s]?|opening[s]?|aperture[s]?|slot[s]?|hollow[s]?|void[s]?|notch(?:es)?|cut away|tab[s]?|fin[s]?|spoke[s]?|petal[s]?|rib[s]?|appendage[s]?|attachment[s]?|attached)\b/i;
+ function descriptor(part,negative){
+  const l=words(part.text),f=l.match(featureWord);if(!f)return{unresolved:'Feature operation not established'};
+  const term=f[0],open=/^notch/.test(term)||/\b(open[- ]edge|edge cutout|edge opening)\b/.test(l),subtract=/^(hole|cutout|opening|aperture|slot|hollow|void|cut away|notch)/.test(term);
+  const operation=subtract?(open?'subtract-open':'subtract'):'union';
+  // A hole or attachment is a broad selector; a tab/fin/slot is a more
+  // specific intended role. A role is not a claim of visual recognition.
+  const role=/^slot/.test(term)?'slot':subtract?null:/^(appendage|attachment|attached)/.test(term)?null:term.replace(/s$/,'');
+  const shape=kind(l)||(role==='slot'?'capsule':null),place=/\b(row|linear|across|line of|horizontal)\b/.test(l)?'linear':
+    /\b(vertical|column)\b/.test(l)?'vertical':/\b(radial(?:ly)?|around|circumferential)\b/.test(l)?'radial':
+    /\b(center(?:ed|al)?|centre(?:d|al)?)\b/.test(l)?'center':open?'offset':null;
+  const quantity=CVObjective.quantity(l.slice(0,f.index),{negatedScope:negative,plural:/s$|ches$/.test(term)});
+  if(quantity.unresolved)return{unresolved:quantity.unresolved};
+  if(/\b(?:additional|extra|other than|either|except|unless|neither|nor)\b/.test(l))return{unresolved:'The feature scope refers to an additional, exceptional or alternative group that is not identified'};
+  const residual=l.slice(0,f.index)+l.slice(f.index+term.length);
+  const negativeModifier=residual.replace(/\b(?:no more than|not more than|no fewer than|not fewer than|not any)\b/g,'').replace(/\b(?:no|none|zero)\b/g,'');
+  if(/\b(?:not|without|avoid|exclude|except|unless)\b/.test(negativeModifier))return{unresolved:'A negated feature modifier is not a cardinality requirement'};
+  return{selector:{operation,role,kind:shape,placement:place},quantity:{...quantity,sourceSpan:quantity.localSpan?[part.start+quantity.localSpan[0],part.start+quantity.localSpan[1]]:null},source:part,origin:'explicit-objective-constraint'};
+ }
+ function variableDomain(requirements){
+  const ops=['subtract','subtract-open','union'],vs=[];
+  for(const operation of ops){
+   const rs=requirements.filter(r=>r.selector.operation===operation&&r.quantity.max>0);if(!rs.length)continue;
+   const selectors=rs.map(r=>r.selector),kinds=new Set(selectors.map(s=>s.kind).filter(Boolean)),roles=new Set(selectors.map(s=>s.role).filter(Boolean)),
+    positiveUnspecifiedShape=rs.some(r=>r.quantity.min>0&&!r.selector.kind),positiveUnspecifiedRole=rs.some(r=>r.quantity.min>0&&!r.selector.role);
+   if(positiveUnspecifiedShape||!kinds.size){for(const v of operation==='union'?['rectangle','triangle','ellipse']:['disk','diamond','rectangle'])kinds.add(v);}
+   if(positiveUnspecifiedRole||!roles.size)roles.add(operation==='union'?'attachment':operation==='subtract-open'?'notch':'hole');
+   const placements=operation==='subtract-open'?['offset']:['center','radial','linear','vertical'];
+   for(const role of roles)for(const kind of kinds)for(const placement of placements){
+    const v={operation,role,kind,placement,max:placement==='center'||placement==='offset'?1:12};
+    if(!rs.some(r=>r.quantity.min>0&&CVObjective.matches(r.selector,v)))continue;
+    const explicit=rs.some(r=>r.quantity.min>0&&r.selector.kind===kind),roleExplicit=rs.some(r=>r.quantity.min>0&&r.selector.role===role),
+     placeExplicit=rs.some(r=>r.quantity.min>0&&r.selector.placement===placement);
+    const defaultKind=operation==='union'?'rectangle':'disk';
+    const preferredPlace=operation==='subtract-open'?'offset':rs.some(r=>r.quantity.min>1&&CVObjective.matches(r.selector,v))?'radial':'center';
+    v.cost=1+(explicit?0:kind===defaultKind?.02:.14)+(roleExplicit?0:.03)+(placeExplicit?0:placement===preferredPlace?.01:.08);
+    vs.push(v);
+   }
+  }return vs;
+ }
  function parse(brief,body){
-  const clauses=body.split(/[.;\n]/).map(s=>s.trim()).filter(Boolean),forms=[],relations=[],unknown=[];if(clauses.length>48)throw Error('Use a bounded geometry brief.');
-  for(const sentence of clauses){const m=sentence.match(/^(?:make|create|construct|form|build|draw)\s+"([^"]+)"\s+(?:from|as|with)\s+(.+)$/i)||sentence.match(/^"([^"]+)"\s+is\s+(.+)$/i);
-   if(!m){relations.push(sentence);continue;}const name=m[1].trim(),source=m[2],parts=source.split(/\bwith\b|\band\b|,/i).map(s=>s.trim()).filter(Boolean);if(!name||name.length>60||forms.some(f=>f.name.toLowerCase()===name.toLowerCase())||!parts.length)throw Error('Each constructed form needs one distinct quoted name.');
-   const base=kind(parts[0]),primary=words(parts[0]);if(!base)throw Error('A base shape is not grounded for '+name+'. Describe its geometry.');
+  const clauses=CVObjective.clauses(body),forms=[],relations=[],unknown=[];if(clauses.length>48)throw Error('Use a bounded geometry brief.');
+  for(const clause of clauses){const sentence=clause.text,m=sentence.match(/^(?:make|create|construct|form|build|draw)\s+"([^"]+)"\s+(?:from|as|with)\s+(.+)$/i)||sentence.match(/^"([^"]+)"\s+is\s+(.+)$/i);
+   if(!m){relations.push(clause);continue;}
+   const name=m[1].trim(),source=m[2],start=clause.end-source.length,parts=CVObjective.featureSegments(body,start,clause.end);
+   if(!name||name.length>60||forms.some(f=>f.name.toLowerCase()===name.toLowerCase())||!parts.length)throw Error('Each constructed form needs one distinct quoted name.');
+   const primary=words(parts[0].text),base=kind(primary);if(!base)throw Error('A base shape is not grounded for '+name+'. Describe its geometry.');
    const aspect=/\b(tall|vertical|slender|upright)\b/.test(primary)?.65:/\b(wide|horizontal|broad|landscape)\b/.test(primary)?1.5:1;
    let color=Object.keys(COLORS).find(k=>new RegExp('\\b'+k+'\\b').test(primary));
-   const obj={name,base,aspect,color:color?COLORS[color]:['#28645f','#a35c49','#606b8c','#9a7b42','#7b4962'][forms.length%5],colorExplicit:!!color,symmetry:/\b(asymmetric|irregular)\b/.test(primary)?'none':'bilateral',holes:[],attachments:[],source:sentence};
-   if(base==='ring')obj.holes.push({n:1,kind:'disk',placement:'center',source:parts[0]});
-   if(base==='crescent')obj.holes.push({n:1,kind:'disk',placement:'offset',source:parts[0]});
-   for(const p of parts.slice(1)){const l=words(p),num=l.match(/\b(a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[0-9]+)\b/);if(num&&/^\d+$/.test(num[1])&&+num[1]>12)throw Error('Repeated feature count exceeds the geometry profile.');const n=num?count(num[1]):1;
-    const subtract=/\b(hole[s]?|cutout[s]?|opening[s]?|aperture[s]?|slot[s]?|hollow|void[s]?|cut away)\b/.test(l),attach=/\b(tab[s]?|fin[s]?|spoke[s]?|petal[s]?|rib[s]?|appendage[s]?|attached)\b/.test(l);
-    if(!subtract&&!attach){unknown.push({form:name,clause:p});continue;}const t=kind(p)||(l.includes('slot')?'capsule':null);if(!t){unknown.push({form:name,clause:p});continue;}
-    const place=/\b(row|linear|across|line of)\b/.test(l)?'linear':/\b(vertical|column)\b/.test(l)?'vertical':n===1?'center':'radial';
-    const group={n,kind:t,placement:place,source:p};if(subtract)obj.holes.push(group);else obj.attachments.push(group);
+   if(/\b(no|not|without|except|or)\b/.test(primary)){unknown.push({form:name,clause:parts[0].text,sourceSpan:[parts[0].start,parts[0].end],reason:'Unresolved base-shape or attribute negation'});}
+   const obj={name,base,aspect,color:color?COLORS[color]:['#28645f','#a35c49','#606b8c','#9a7b42','#7b4962'][forms.length%5],colorExplicit:!!color,symmetry:/\b(asymmetric|irregular)\b/.test(primary)?'none':'bilateral',holes:[],attachments:[],source:sentence,sourceSpan:[clause.start,clause.end],requirements:[]};
+   const intrinsic=(operation,placement)=>({selector:{operation,role:null,kind:'disk',placement},quantity:{min:1,max:1,mode:'intrinsic',explicit:false},source:parts[0],origin:'base-geometry-definition'});
+   if(base==='ring')obj.requirements.push(intrinsic('subtract','center'));
+   if(base==='crescent')obj.requirements.push(intrinsic('subtract-open','offset'));
+   let scope=false,scopeIntroducedBy=null;
+   for(const part of parts.slice(1)){
+    if(part.connector==='except'){unknown.push({form:name,clause:part.text,sourceSpan:[part.start,part.end],reason:'Exceptional feature scope needs explicit binding'});continue;}
+    const raw=descriptor(part,false),explicit=raw.quantity?.explicit===true;
+    if(part.connector==='without'){scope=true;scopeIntroducedBy='without';}
+    else if(part.connector==='with'||part.connector==='but'){scope=false;scopeIntroducedBy=null;}
+    else if(explicit&&raw.quantity.min>0){if(scope&&scopeIntroducedBy==='without'){unknown.push({form:name,clause:part.text,sourceSpan:[part.start,part.end],reason:'Positive count under a shared without-scope needs an explicit with/but boundary'});continue;}scope=false;scopeIntroducedBy=null;}
+    if(part.connector==='or'&&!scope&&raw.quantity?.max!==0){unknown.push({form:name,clause:part.text,sourceSpan:[part.start,part.end],reason:'Alternative feature requirements have not been independently resolved'});continue;}
+    const r=scope?descriptor(part,true):raw;
+    if(r.unresolved){unknown.push({form:name,clause:part.text,sourceSpan:[part.start,part.end],reason:r.unresolved});continue;}
+    obj.requirements.push(r);scope=r.quantity.max===0;if(scope&&!scopeIntroducedBy)scopeIntroducedBy='explicit-absence';if(!scope)scopeIntroducedBy=null;
    }
-   if(obj.holes.reduce((s,v)=>s+v.n,0)>12||obj.attachments.reduce((s,v)=>s+v.n,0)>12)throw Error('Each form admits at most twelve apertures and twelve attached features.');forms.push(obj);if(forms.length>6)throw Error('Use at most six distinct original geometric forms.');
+   const solution=CVObjective.solve(obj.requirements,variableDomain(obj.requirements));
+   obj.interpretation={state:solution.state,requirements:solution.requirements||obj.requirements,statesExamined:solution.statesExamined||0,optimalityEstablished:solution.optimalityEstablished===true,conflictSources:solution.conflictSources||[]};
+   if(solution.state!=='satisfied'){unknown.push({form:name,clause:sentence,sourceSpan:[clause.start,clause.end],reason:solution.reason});}
+   else for(const group of solution.groups){
+    const related=obj.requirements.filter(r=>CVObjective.matches(r.selector,group)),feature={n:group.n,kind:group.kind,role:group.role,placement:group.placement,source:related.map(r=>r.source.text).join(' · '),sourceSpans:related.map(r=>[r.source.start,r.source.end])};
+    (group.operation==='union'?obj.attachments:obj.holes).push(feature);
+   }
+   if(obj.holes.reduce((s,v)=>s+v.n,0)>12||obj.attachments.reduce((s,v)=>s+v.n,0)>12)unknown.push({form:name,clause:sentence,sourceSpan:obj.sourceSpan,reason:'The combined feature count exceeds the geometry generation domain'});
+   forms.push(obj);if(forms.length>6)throw Error('Use at most six distinct original geometric forms.');
   }
   if(!forms.length)throw Error('Describe at least one new form, for example: Create "Halo" from a disk with six circular holes arranged radially.');
-  const relationText=relations.join('. ');if(forms.length>1){let rel;try{rel=CVAssembly.read(relationText,forms);}catch(e){throw Error('The original form relationships remain unresolved: '+e.message);}const matched=rel.constraints.map(c=>c.source.toLowerCase());for(const r of relations)if(!matched.some(v=>r.toLowerCase().includes(v)))unknown.push({clause:r});}
-  else if(relations.length)unknown.push(...relations.map(clause=>({clause})));
-  return{forms,relations:relationText,unknown,source:body,requestedSymmetry:forms.map(f=>f.symmetry)};
+  const relationText=relations.map(r=>r.text).join('. ');if(forms.length>1){let rel;try{rel=CVAssembly.read(relationText,forms);}catch(e){throw Error('The original form relationships remain unresolved: '+e.message);}const matched=rel.constraints.map(c=>c.source.toLowerCase());for(const r of relations)if(!matched.some(v=>r.text.toLowerCase().includes(v)))unknown.push({clause:r.text,sourceSpan:[r.start,r.end],reason:'Unrepresented relation'});}
+  else if(relations.length)unknown.push(...relations.map(r=>({clause:r.text,sourceSpan:[r.start,r.end],reason:'Unrepresented relation'})));
+  return{forms,relations:relationText,unknown,source:body,requestedSymmetry:forms.map(f=>f.symmetry),objectiveInterpretationEstablished:unknown.length===0};
  }
  function primitive(ctx,type,x,y,w,h,rotation=0){ctx.save();ctx.translate(x,y);ctx.rotate(rotation);ctx.scale(w/2,h/2);ctx.beginPath();
   if(['disk','ellipse','ring','crescent'].includes(type))ctx.ellipse(0,0,1,1,0,0,TAU);
@@ -54,16 +112,16 @@ const CVConstruct=(()=>{
  let loss=6*Math.abs(measured.foregroundComponents-1)+4*Math.abs(measured.enclosedHoles-expectedHoles)+sym*.8+2*Math.max(0,.15-measured.areaFraction)**2+2*Math.max(0,measured.areaFraction-.7)**2;
  if(measured.enclosedHoles&&measured.largestHolePixels<9)loss+=2;
  return{scene,measured,featureReceipts,expectedHoles,loss,qualified:measured.foregroundComponents===1&&measured.enclosedHoles===expectedHoles&&measured.areaFraction>.04&&(form.symmetry==='none'||form.base==='crescent'||sym<.16)};}
- function build(form){let best=null,attempts=[];for(let j=0;j<18;j++){const profile={size:112+(j%3)*12,phase:j%2?Math.PI/Math.max(2,form.holes[0]?.n||form.attachments[0]?.n||4):0,tab:.55+(j%4)*.11,hole:.12+(j%3)*.035,rad:.27+(Math.floor(j/3)%3)*.045,center:.36+(j%4)*.07},a=candidate(form,profile);attempts.push({parameters:profile,loss:a.loss,measured:a.measured,qualified:a.qualified});
+ function build(form){if(form.interpretation?.state!=='satisfied')throw Error('Construction requires an established interpretation.');let best=null,attempts=[];for(let j=0;j<18;j++){const profile={size:112+(j%3)*12,phase:j%2?Math.PI/Math.max(2,form.holes[0]?.n||form.attachments[0]?.n||4):0,tab:.55+(j%4)*.11,hole:.12+(j%3)*.035,rad:.27+(Math.floor(j/3)%3)*.045,center:.36+(j%4)*.07},a=candidate(form,profile);attempts.push({parameters:profile,loss:a.loss,measured:a.measured,qualified:a.qualified});
  if(!best||a.qualified&&!best.qualified||a.qualified===best.qualified&&a.loss<best.loss)best={...a,index:j};}
- if(!best.qualified)throw Error(form.name+': no candidate established the requested measured topology. The form was withheld.');return{asset:{name:form.name,png:best.scene.toDataURL('image/png').split(',')[1]},receipt:{name:form.name,sourceClause:form.source,derivedGeometry:{base:form.base,aspect:form.aspect,holes:form.holes,attachments:form.attachments,colorExplicit:form.colorExplicit},expectedEnclosedHoles:best.expectedHoles,selectedPixelTopology:best.measured,selectedFeatureOperations:best.featureReceipts,selected:best.index,initialLoss:attempts[0].loss,measuredLossReduction:attempts[0].loss-best.loss,attempts}};}
+ if(!best.qualified)throw Error(form.name+': no candidate established the requested measured topology. The form was withheld.');return{asset:{name:form.name,png:best.scene.toDataURL('image/png').split(',')[1]},receipt:{name:form.name,sourceClause:form.source,sourceSpan:form.sourceSpan,intendedCardinalityInterpretation:form.interpretation,constructionQualification:{independentEnclosedHoleCountMeasured:true,primitiveProgramsExecuted:true,individualFeatureRoleRecognitionEstablished:false},derivedGeometry:{base:form.base,aspect:form.aspect,holes:form.holes,attachments:form.attachments,colorExplicit:form.colorExplicit},expectedEnclosedHoles:best.expectedHoles,selectedPixelTopology:best.measured,selectedFeatureOperations:best.featureReceipts,selected:best.index,initialLoss:attempts[0].loss,measuredLossReduction:attempts[0].loss-best.loss,attempts}};}
  // The original program and acquired contours survive both responsive layout and an
  // explicit relationship revision. Neither path invokes synthesis a second time.
- function evidence(scene,program,revision){const measured=scene.report;scene.report={...measured,kind:'constructive-original-geometry',geometryObjective:program.spec.source,generatedFormPrograms:program.receipts,composedRelations:measured.requestedRelations,sourceRelationVerification:measured.sourceRelationVerification,actualCanvasMasks:measured.realRasterObservation,selectedLayerOrder:measured.actualLayerOrder,layoutOptimization:{attempts:measured.attempts,initialLoss:measured.initialLoss,measuredLossReduction:measured.measuredLossReduction},observedOriginalImageSupplied:false,allGeometryGeneratedLocally:true,originalFormProgramsReused:!!revision||program.reused===true,semanticRealWorldRecognitionEstablished:false,professionalQualityEstablished:false,externalEffectsAuthorized:false,externalModelUsed:false};scene.session.constructedProgram=program;return scene;}
+ function evidence(scene,program,revision){const measured=scene.report;scene.report={...measured,kind:'constructive-original-geometry',geometryObjective:program.spec.source,objectiveInterpretationEstablished:program.spec.objectiveInterpretationEstablished,generatedFormPrograms:program.receipts,composedRelations:measured.requestedRelations,sourceRelationVerification:measured.sourceRelationVerification,actualCanvasMasks:measured.realRasterObservation,selectedLayerOrder:measured.actualLayerOrder,layoutOptimization:{attempts:measured.attempts,initialLoss:measured.initialLoss,measuredLossReduction:measured.measuredLossReduction},observedOriginalImageSupplied:false,allGeometryGeneratedLocally:true,originalFormProgramsReused:!!revision||program.reused===true,semanticRealWorldRecognitionEstablished:false,professionalQualityEstablished:false,externalEffectsAuthorized:false,externalModelUsed:false};scene.session.constructedProgram=program;return scene;}
  async function compose(input,host,options={}){
   const retained=options.prior?.constructedProgram;let program;
   if(retained){if(retained.objective!==input.source.prose)throw Error('The original construction objective changed.');program={...retained,reused:true};}
-  else {const spec=parse(input.brief,input.source.prose);if(spec.unknown.length)throw Error('Unrepresented geometry clauses: '+spec.unknown.map(v=>v.clause).join(' · '));const constructed=spec.forms.map(build),data={brief:input.brief+'. '+spec.relations,source:{title:input.source.title||'Original constructed geometry',kind:'source-illustration',assets:constructed.map(a=>a.asset)}};program={objective:input.source.prose,spec,data,receipts:constructed.map(a=>a.receipt),reused:false};}
+  else {const spec=parse(input.brief,input.source.prose);if(spec.unknown.length)throw Error('Unresolved geometry interpretation: '+spec.unknown.map(v=>v.clause+' ('+v.reason+')').join(' · '));const constructed=spec.forms.map(build),data={brief:input.brief+'. '+spec.relations,source:{title:input.source.title||'Original constructed geometry',kind:'source-illustration',assets:constructed.map(a=>a.asset)}};program={objective:input.source.prose,spec,data,receipts:constructed.map(a=>a.receipt),reused:false};}
   const scene=await CVAssembly.compose(program.data,host,{...options,relationText:program.spec.relations});
   return evidence(scene,program,options.revision);
  }

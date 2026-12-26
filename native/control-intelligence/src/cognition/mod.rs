@@ -42,6 +42,7 @@ pub(crate) mod integration;
 pub(crate) mod binary_compatibility;
 mod integration_report;
 mod contract_source;
+mod contract_evidence_document;
 mod project_observation_study;
 mod project_build_observation;
 mod private_evidence_workbook;
@@ -77,6 +78,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.vision.original_connected_photo_scene"{let mut source=request.clone();source["nativeConnectedSourceRegions"]=json!(true);return vision::embedded_scene_graph(&source,cancel);}
     if op=="cognition.vision.document_viewport"{return control_perception_core::document_viewport::run(request,cancel);}
     if op=="cognition.vision.document_layout"{return control_perception_core::document_layout::analyze(request,cancel);}
+    if op=="cognition.vision.document_diagram_topology"{return control_perception_core::document_diagram::analyze(request,cancel);}
     if op=="cognition.vision.objective_relevance"{return vision::objective_relevance(request,cancel);}
     if op=="cognition.vision.narrative_rank"{return vision_narrative::execute_cancelable(request,cancel);}
     if op=="cognition.vision.source_analogues"{return vision_narrative::analogue_query(request,cancel);}
@@ -150,6 +152,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.operational_self.query"{return operational_self::execute(request,cancel);}
     if op=="cognition.integration.private_project.intervene"{return project_observation_study::intervention::step(request,cancel,|q|match q["operation"].as_str(){Some("cognition.engineering.analyze")=>engineering::execute_cancelable(q,cancel),Some("cognition.program.run"|"cognition.program.resume")=>continuation::execute_cancelable(q,cancel),_=>Err("E_SCOPE: closed-project comparison child".into())});}
     if op=="cognition.integration.original_contract.plan"{return contract_source::step(request,cancel);}
+    if op=="cognition.integration.original_contract_evidence.prepare"{return contract_evidence_document::prepare(request,cancel);}
     if op=="cognition.integration.private_project.observation_study"{return project_observation_study::step(request,cancel,|q|match q["operation"].as_str(){Some("cognition.engineering.analyze")=>engineering::execute_cancelable(q,cancel),Some("cognition.program.run"|"cognition.program.resume")=>continuation::execute_cancelable(q,cancel),_=>Err("E_SCOPE: closed-project comparison child".into())});}
     if op=="cognition.integration.private_evidence.workbook"{return private_evidence_workbook::prepare(request,cancel);}
     if op=="cognition.integration.project.observed_build"{return project_build_observation::verify(request);}

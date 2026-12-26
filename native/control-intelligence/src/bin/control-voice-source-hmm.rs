@@ -84,14 +84,28 @@ fn score(plan_path:&Path,fit_permissions:&Path,model_path:&Path,model_pin:&str,m
  if held.len()!=m.rows.len()||held.is_empty(){return Err("E_HMM_SCORE: complete calibration partition required".into());}
  for r in &m.rows{let e=&r.evidence;e.validate("calibration")?;let p=held.get(e.id.as_str()).ok_or("E_HMM_SCORE: unknown held row")?;
   if !seen.insert(&e.id)||e.kind!="human"||e.start_sample!=0||r.conversion_receipt_sha256.is_some()||e.source_sha256!=p.source_sha256||e.pcm_sha256!=p.pcm_sha256||r.source_pcm_sha256!=p.source_pcm_sha256||r.source_pcm_sha256!=e.pcm_sha256||e.speaker_id!=p.speaker_id||e.source_group!=p.source_group||!permissions.authorized_sources.iter().any(|k|k.permission_id==e.permission_id&&k.source_root==e.source_root&&k.source_sha256==e.source_sha256){return Err("E_HMM_SCORE: changed held identity or absent permission".into());}}
- let root=base(manifest_path)?;let mut rows=vec![];let mut totals=[(0u64,0u64);3];
+ // Read only source-pinned fit transcripts for candidate lexical alternatives,
+ // before loading the separately held calibration audio or its reference.
+ let mut fit_words=BTreeMap::<String,u64>::new();
+ if conv{let root=base(plan_path)?;for row in &plan.fit{let e=row.evidence.analysis();let path=allowed_path(&root,&row.transcript_file)?;
+  let text=String::from_utf8(pinned(&path,&e.transcript_sha256,1<<20)?).map_err(|e|e.to_string())?;
+  for word in text.split_whitespace(){*fit_words.entry(word.to_ascii_uppercase()).or_default()+=1;}
+ }}
+ let root=base(manifest_path)?;let mut rows=vec![];let mut totals=[(0u64,0u64);3];let mut joint_totals=[(0u64,0u64);2];let mut joint_unresolved=0usize;
  for r in &m.rows{let e=&r.evidence;let (pcm,text)=load_original(&root,&r.audio_file,&r.transcript_file,plan.spec.audio_profile,&e.source_sha256,&r.source_pcm_sha256,&e.transcript_sha256)?;
   if pcm.len()as u64!=e.end_sample{return Err("E_HMM_SCORE: changed observed PCM extent".into());}
-  let got=if let Some(model)=&neural{model.decode(&pcm)?}else{hmm.as_ref().ok_or("E_SCORE: undefined exact candidate")?.decode(&pcm)?};let hyp=got["bestHypothesis"].as_str().ok_or("E_HMM_SCORE: missing hypothesis")?;let phones=got["bestPhoneticSymbols"].as_str().ok_or("E_HMM_SCORE: missing phones")?;
+  let joint=if let Some(model)=&neural{Some(model.decode_joint(&pcm,&fit_words)?)}else{None};
+  let got=if let Some(candidate)=&joint{candidate["rawOriginalCandidate"].clone()}else{hmm.as_ref().ok_or("E_SCORE: undefined exact candidate")?.decode(&pcm)?};
+  if let Some(candidate)=&joint{let hyp=candidate["bestHypothesis"].as_str().unwrap_or("");if hyp.is_empty(){joint_unresolved+=1;}
+   let pairs=[(dist(&text.chars().collect::<Vec<_>>(),&hyp.chars().collect::<Vec<_>>()),text.chars().count()as u64),
+     (dist(&text.split_whitespace().collect::<Vec<_>>(),&hyp.split_whitespace().collect::<Vec<_>>()),text.split_whitespace().count()as u64)];
+   for i in 0..2{joint_totals[i].0+=pairs[i].0;joint_totals[i].1+=pairs[i].1;}
+  }
+  let hyp=got["bestHypothesis"].as_str().ok_or("E_HMM_SCORE: missing hypothesis")?;let phones=got["bestPhoneticSymbols"].as_str().ok_or("E_HMM_SCORE: missing phones")?;
   let refphones=Model::reference_labels(&text)?;let pairs=[(dist(&text.chars().collect::<Vec<_>>(),&hyp.chars().collect::<Vec<_>>()),text.chars().count()as u64),(dist(&text.split_whitespace().collect::<Vec<_>>(),&hyp.split_whitespace().collect::<Vec<_>>()),text.split_whitespace().count()as u64),(dist(&refphones.chars().collect::<Vec<_>>(),&phones.chars().collect::<Vec<_>>()),refphones.chars().count()as u64)];
-  for i in 0..3{totals[i].0+=pairs[i].0;totals[i].1+=pairs[i].1;}rows.push(json!({"id":e.id,"sourceSha256":e.source_sha256,"referenceSha256":e.transcript_sha256,"errorAndReferenceCounts":pairs,"rawOutput":got}));
+  for i in 0..3{totals[i].0+=pairs[i].0;totals[i].1+=pairs[i].1;}rows.push(json!({"id":e.id,"sourceSha256":e.source_sha256,"referenceSha256":e.transcript_sha256,"errorAndReferenceCounts":pairs,"rawOutput":got,"jointCandidate":joint}));
  }
- let rates=totals.map(|(a,b)|a as f64/b as f64);let report=json!({"schema":if conv{"asterion.control.original-dual-temporal-conv-calibration/1"}else{"asterion.control.native-source-phonetic-hmm-calibration/1"},"modelSha256":model_pin,"fitPlanSha256":pin,"sourceOnlyManifestSha256":manifest_pin,"nativeInputsSha256":BUILD,"actualUtterances":rows.len(),"rawCharacterErrorRate":rates[0],"rawWordErrorRate":rates[1],"rawPhoneSymbolErrorRate":rates[2],"rows":rows,"completeCalibrationPartition":true,"independentQualification":false,"recognitionAcquired":false,"activationAuthorized":false});
+ let rates=totals.map(|(a,b)|a as f64/b as f64);let report=json!({"schema":if conv{"asterion.control.original-dual-temporal-conv-calibration/1"}else{"asterion.control.native-source-phonetic-hmm-calibration/1"},"modelSha256":model_pin,"fitPlanSha256":pin,"sourceOnlyManifestSha256":manifest_pin,"nativeInputsSha256":BUILD,"actualUtterances":rows.len(),"rawCharacterErrorRate":rates[0],"rawWordErrorRate":rates[1],"rawPhoneSymbolErrorRate":rates[2],"jointCandidateCharacterErrorRate":if conv{Some(joint_totals[0].0 as f64/joint_totals[0].1 as f64)}else{None},"jointCandidateWordErrorRate":if conv{Some(joint_totals[1].0 as f64/joint_totals[1].1 as f64)}else{None},"jointUnresolvedUtterances":if conv{Some(joint_unresolved)}else{None},"rows":rows,"completeCalibrationPartition":true,"independentQualification":false,"recognitionAcquired":false,"activationAuthorized":false});
  let receipt=write_new(output,&report)?;println!("{}",json!({"report":output,"sha256":receipt,"cer":rates[0],"wer":rates[1],"phoneError":rates[2],"recognitionAcquired":false}));Ok(())
 }
 fn fit_articulation(plan_path:&Path,permissions:&Path,model_path:&Path,model_pin:&str,output:&Path)->Result<()>{

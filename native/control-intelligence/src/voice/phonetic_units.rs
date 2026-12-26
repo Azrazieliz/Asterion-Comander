@@ -93,3 +93,30 @@ pub(super) fn decode(labels:&str,prior:&BTreeMap<String,u64>)->Result<Decoded,St
  }
  Ok(Decoded{text:words.join(" "),unresolved,approximate,words:words.len(),evidence:json!({"wordEvidence":evidence,"unresolvedWords":unresolved,"approximateWords":approximate,"originalLexicalIdentityNotEstablishedFromAmbiguousPhones":true,"sourceDictionarySha256":DICT_SHA})})
 }
+
+/// Derive a bounded lexical lattice from an observed phone beam. Exact variants
+/// retain homophones for independent char-head discrimination. Near variants
+/// originate only in the actual fit vocabulary and are explicitly approximate.
+pub(super) fn lexical_alternatives(labels:&str,prior:&BTreeMap<String,u64>,width:usize)->Result<Vec<(String,bool)>,String>{
+ let lex=bank()?;let width=width.clamp(1,16);let mut paths=vec![(String::new(),false,0f64)];
+ for segment in labels.split(BOUNDARY).filter(|x|!x.is_empty()){
+  let mut words=vec![];
+  if segment.chars().all(|c|!is_phone(c)&&!c.is_control()){words.push((segment.to_ascii_uppercase(),false));}
+  else if segment.chars().all(is_phone){
+   if let Some(options)=lex.inverse.get(segment){words.extend(options.iter().cloned().map(|w|(w,false)));}
+   else{words.extend(prior.keys().filter(|w|lex.forward.get(*w).is_some_and(|p|edit_one(segment,p))).cloned().map(|w|(w,true)));}
+  }
+  if words.is_empty(){return Ok(vec![]);}
+  words.sort_by(|a,b|prior.get(&b.0).unwrap_or(&0).cmp(prior.get(&a.0).unwrap_or(&0)).then(a.0.cmp(&b.0)));
+  words.truncate(width);
+  let mut next=vec![];
+  for (prefix,approx,score) in &paths{for (word,near)in &words{
+   let value=if prefix.is_empty(){word.clone()}else{format!("{prefix} {word}")};
+   if value.len()>1024{continue;}
+   let mass=((*prior.get(word).unwrap_or(&0)as f64)+1.).ln()-if *near{2.}else{0.};
+   next.push((value,*approx||*near,*score+mass));
+  }}
+  next.sort_by(|a,b|b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));next.dedup_by(|a,b|a.0==b.0);next.truncate(width);paths=next;
+ }
+ Ok(paths.into_iter().filter(|v|!v.0.is_empty()).map(|(text,near,_)|(text,near)).collect())
+}

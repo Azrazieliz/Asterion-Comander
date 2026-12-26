@@ -1,0 +1,514 @@
+{
+  "kernelSha256": "103a6ebf860afe04f6835a03268c96047e6365a907545e4aee33462592d90edb",
+  "actualCrossFileEdits": 2,
+  "independentFrozenPublicObservations": 18,
+  "publicPorts": 6,
+  "nativeCandidateComparisons": 17,
+  "independentNestedRecordWorkflowInvocations": 25,
+  "noTargetAuthoredTests": true,
+  "device": false,
+  "sourceAssessment": "native independently generated differential whole-repository source diagnosis, no target authored tests, no target symbols or exact edits supplied",
+  "actualOriginalBaselineFailingObservations": 14,
+  "actualExhaustiveFiniteDeclaredArgumentReplaysAfterFreeze": 10,
+  "sourceExpressionChanges": [
+    {
+      "endByte": 85,
+      "mechanism": "source-operator-alternative",
+      "original": "<",
+      "originalSymbol": "fits",
+      "path": "src/capacity.rs",
+      "replacement": "<=",
+      "startByte": 84
+    },
+    {
+      "endByte": 64,
+      "mechanism": "source-operator-alternative",
+      "original": "||",
+      "originalSymbol": "eligible",
+      "path": "src/release.rs",
+      "replacement": "&&",
+      "startByte": 62
+    }
+  ],
+  "sourceTransaction": [
+    {
+      "afterSha256": "197b369324cd5a96e2f9464a34f79904e3107169ce0578f1161f1d50c2a6453a",
+      "afterSource": "use serde_json::Value;\npub fn fits(items:&[Value], limit:usize)->bool { items.len() <= limit }\npub fn vacant(items:&[Value])->bool { items.is_empty() }\n",
+      "beforeSha256": "6ec7b7e751bf97fe425dc5f42c5c95a6d8135c9adf9c0e487da114cee6bc40d2",
+      "beforeSource": "use serde_json::Value;\npub fn fits(items:&[Value], limit:usize)->bool { items.len() < limit }\npub fn vacant(items:&[Value])->bool { items.is_empty() }\n",
+      "path": "src/capacity.rs"
+    },
+    {
+      "afterSha256": "ec6f06e4f7aa4e2857db58767331dc6cd7cc00e37037ce777378a75232f2dc20",
+      "afterSource": "pub fn eligible(verified:bool, blocked:bool)->bool { verified && !blocked }\npub fn needs_review(verified:bool)->bool { !verified }\n",
+      "beforeSha256": "0c9054a3e5d0751ec95b3411ccb6338d8bfbb1c2089f84e1f840dcac2bc8536d",
+      "beforeSource": "pub fn eligible(verified:bool, blocked:bool)->bool { verified || !blocked }\npub fn needs_review(verified:bool)->bool { !verified }\n",
+      "path": "src/release.rs"
+    }
+  ],
+  "frozenSourceCandidateDigest": "13d0a400ce374d3f97a21085e03669e670911440760c3835abc5225a1b1e9ec4",
+  "rawNativeEvidenceSha256": "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+  "nativeExecutionMethod": "focused linked source machinery, actual pinned B25 original importer and native interpreter, no full product link",
+  "pinnedOriginalImporterSha256": "708e2aa9ad3ff7041339f48442e4663d75a1f9581b9b97b244fc984cf2e2355d",
+  "originalObjective": "Accept a verified unblocked consignment only when its item count does not exceed capacity, preserve empty and review state and release reporting.",
+  "naturalLanguageObjectiveInterpretationProven": false,
+  "globalRepairOptimalityProven": false,
+  "independentReferenceSourceRequired": true,
+  "hostOwnerReviewSourceImplemented": true,
+  "androidCompiledOrDeviceQualified": false,
+  "nativeIndependentProspectiveObservations": [
+    {
+      "before": true,
+      "candidate": true,
+      "expected": true,
+      "input": {
+        "items": [
+          101
+        ],
+        "limit": 44
+      },
+      "matched": true,
+      "port": "capacity::fits"
+    },
+    {
+      "before": false,
+      "candidate": false,
+      "expected": false,
+      "input": {
+        "items": [
+          "value-103",
+          "value-108",
+          "value-113"
+        ],
+        "limit": 0
+      },
+      "matched": true,
+      "port": "capacity::fits"
+    },
+    {
+      "before": false,
+      "candidate": true,
+      "expected": true,
+      "input": {
+        "items": [
+          106
+        ],
+        "limit": 1
+      },
+      "matched": true,
+      "port": "capacity::fits"
+    },
+    {
+      "before": false,
+      "candidate": false,
+      "expected": false,
+      "input": {
+        "items": [
+          "value-108",
+          "value-113",
+          "value-118"
+        ],
+        "limit": 2
+      },
+      "matched": true,
+      "port": "capacity::fits"
+    },
+    {
+      "before": true,
+      "candidate": true,
+      "expected": true,
+      "input": {
+        "items": [
+          111
+        ],
+        "limit": 7
+      },
+      "matched": true,
+      "port": "capacity::fits"
+    },
+    {
+      "before": true,
+      "candidate": true,
+      "expected": true,
+      "input": {
+        "items": [
+          "value-113",
+          "value-118",
+          "value-123"
+        ],
+        "limit": 7
+      },
+      "matched": true,
+      "port": "capacity::fits"
+    },
+    {
+      "before": false,
+      "candidate": false,
+      "expected": false,
+      "input": {
+        "items": [
+          101
+        ]
+      },
+      "matched": true,
+      "port": "capacity::vacant"
+    },
+    {
+      "before": false,
+      "candidate": false,
+      "expected": false,
+      "input": {
+        "items": [
+          "value-103",
+          "value-108",
+          "value-113"
+        ]
+      },
+      "matched": true,
+      "port": "capacity::vacant"
+    },
+    {
+      "before": false,
+      "candidate": false,
+      "expected": false,
+      "input": {
+        "items": [
+          106
+        ]
+      },
+      "matched": true,
+      "port": "capacity::vacant"
+    },
+    {
+      "before": false,
+      "candidate": false,
+      "expected": false,
+      "input": {
+        "items": [
+          "value-108",
+          "value-113",
+          "value-118"
+        ]
+      },
+      "matched": true,
+      "port": "capacity::vacant"
+    },
+    {
+      "before": false,
+      "candidate": false,
+      "expected": false,
+      "input": {
+        "items": [
+          111
+        ]
+      },
+      "matched": true,
+      "port": "capacity::vacant"
+    },
+    {
+      "before": false,
+      "candidate": false,
+      "expected": false,
+      "input": {
+        "items": [
+          "value-113",
+          "value-118",
+          "value-123"
+        ]
+      },
+      "matched": true,
+      "port": "capacity::vacant"
+    },
+    {
+      "before": {
+        "accepted": true,
+        "empty": false,
+        "review": false
+      },
+      "candidate": {
+        "accepted": true,
+        "empty": false,
+        "review": false
+      },
+      "expected": {
+        "accepted": true,
+        "empty": false,
+        "review": false
+      },
+      "input": {
+        "blocked": false,
+        "items": [
+          [],
+          [],
+          [],
+          []
+        ],
+        "limit": 7,
+        "verified": true
+      },
+      "matched": true,
+      "port": "workflow::assign"
+    },
+    {
+      "before": {
+        "accepted": true,
+        "empty": true,
+        "review": false
+      },
+      "candidate": {
+        "accepted": false,
+        "empty": true,
+        "review": false
+      },
+      "expected": {
+        "accepted": false,
+        "empty": true,
+        "review": false
+      },
+      "input": {
+        "blocked": true,
+        "items": [],
+        "limit": 7,
+        "verified": true
+      },
+      "matched": true,
+      "port": "workflow::assign"
+    },
+    {
+      "before": {
+        "accepted": true,
+        "empty": true,
+        "review": false
+      },
+      "candidate": {
+        "accepted": true,
+        "empty": true,
+        "review": false
+      },
+      "expected": {
+        "accepted": true,
+        "empty": true,
+        "review": false
+      },
+      "input": {
+        "blocked": false,
+        "items": [],
+        "limit": 7,
+        "verified": true
+      },
+      "matched": true,
+      "port": "workflow::assign"
+    },
+    {
+      "before": {
+        "accepted": true,
+        "empty": false,
+        "review": false
+      },
+      "candidate": {
+        "accepted": true,
+        "empty": false,
+        "review": false
+      },
+      "expected": {
+        "accepted": true,
+        "empty": false,
+        "review": false
+      },
+      "input": {
+        "blocked": false,
+        "items": [
+          46
+        ],
+        "limit": 7,
+        "verified": true
+      },
+      "matched": true,
+      "port": "workflow::assign"
+    },
+    {
+      "before": {
+        "accepted": true,
+        "empty": false,
+        "review": false
+      },
+      "candidate": {
+        "accepted": false,
+        "empty": false,
+        "review": false
+      },
+      "expected": {
+        "accepted": false,
+        "empty": false,
+        "review": false
+      },
+      "input": {
+        "blocked": true,
+        "items": [
+          46
+        ],
+        "limit": 7,
+        "verified": true
+      },
+      "matched": true,
+      "port": "workflow::assign"
+    },
+    {
+      "before": {
+        "accepted": false,
+        "empty": false,
+        "review": true
+      },
+      "candidate": {
+        "accepted": false,
+        "empty": false,
+        "review": true
+      },
+      "expected": {
+        "accepted": false,
+        "empty": false,
+        "review": true
+      },
+      "input": {
+        "blocked": true,
+        "items": [
+          false,
+          true
+        ],
+        "limit": 34,
+        "verified": false
+      },
+      "matched": true,
+      "port": "workflow::assign"
+    }
+  ],
+  "finiteDeclaredOriginalArgumentDomainEvidence": [
+    {
+      "candidate": false,
+      "expected": false,
+      "input": {
+        "blocked": false,
+        "verified": false
+      },
+      "matched": true,
+      "port": "release::eligible"
+    },
+    {
+      "candidate": true,
+      "expected": true,
+      "input": {
+        "blocked": false,
+        "verified": true
+      },
+      "matched": true,
+      "port": "release::eligible"
+    },
+    {
+      "candidate": false,
+      "expected": false,
+      "input": {
+        "blocked": true,
+        "verified": false
+      },
+      "matched": true,
+      "port": "release::eligible"
+    },
+    {
+      "candidate": false,
+      "expected": false,
+      "input": {
+        "blocked": true,
+        "verified": true
+      },
+      "matched": true,
+      "port": "release::eligible"
+    },
+    {
+      "candidate": true,
+      "expected": true,
+      "input": {
+        "verified": false
+      },
+      "matched": true,
+      "port": "release::needs_review"
+    },
+    {
+      "candidate": false,
+      "expected": false,
+      "input": {
+        "verified": true
+      },
+      "matched": true,
+      "port": "release::needs_review"
+    },
+    {
+      "candidate": {
+        "allowed": false,
+        "needsReview": true
+      },
+      "expected": {
+        "allowed": false,
+        "needsReview": true
+      },
+      "input": {
+        "blocked": false,
+        "verified": false
+      },
+      "matched": true,
+      "port": "workflow::review_status"
+    },
+    {
+      "candidate": {
+        "allowed": true,
+        "needsReview": false
+      },
+      "expected": {
+        "allowed": true,
+        "needsReview": false
+      },
+      "input": {
+        "blocked": false,
+        "verified": true
+      },
+      "matched": true,
+      "port": "workflow::review_status"
+    },
+    {
+      "candidate": {
+        "allowed": false,
+        "needsReview": true
+      },
+      "expected": {
+        "allowed": false,
+        "needsReview": true
+      },
+      "input": {
+        "blocked": true,
+        "verified": false
+      },
+      "matched": true,
+      "port": "workflow::review_status"
+    },
+    {
+      "candidate": {
+        "allowed": false,
+        "needsReview": false
+      },
+      "expected": {
+        "allowed": false,
+        "needsReview": false
+      },
+      "input": {
+        "blocked": true,
+        "verified": true
+      },
+      "matched": true,
+      "port": "workflow::review_status"
+    }
+  ],
+  "actualNativeBudgetReceipt": {
+    "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+    "nativePrimitiveWork": 332976,
+    "nativeSteps": 23796
+  }
+}

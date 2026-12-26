@@ -5,7 +5,7 @@
 use super::{temporal,phonetic_units,prefix_beam::PrefixBeam};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet,BTreeMap};
 const D:usize=99;
 const H:usize=96;
 const DILATIONS:[usize;4]=[1,2,4,8];
@@ -45,13 +45,27 @@ impl Model{
   for t in 0..n{linear(&h[t],&w[l.chars..l.chars+H*c],&w[l.chars+H*c..l.phones],&mut chars[t]);linear(&h[t],&w[l.phones..l.phones+H*p],&w[l.phones+H*p..],&mut phones[t]);}
   Ok((chars,phones))
  }
+ /// Calibrate separately from raw phonetic/grapheme heads. Fit words are derived
+ /// by the offline original recording evaluator, never from held-out labels.
+ pub fn decode_joint(&self,pcm:&[i16],fit_words:&BTreeMap<String,u64>)->Result<Value,String>{
+  let f=features(pcm)?;let (chars,phones)=self.logits(&f)?;
+  let raw=self.decode_raw_rows(&chars,&phones,pcm.len())?;
+  let mut result=super::source_cross_modal_decode::decode(&chars,&phones,&self.char_vocabulary,&self.phone_vocabulary,pcm.len(),fit_words)?;
+  result["actualSourceFitRows"]=json!(self.actual_source_rows);result["actualSourceVisits"]=json!(self.actual_source_visits);
+  // Raw baseline remains exact original eight-wide beam; inference reused.
+  result["rawOriginalCandidate"]=raw;
+  Ok(result)
+ }
  pub fn decode(&self,pcm:&[i16])->Result<Value,String>{
   let f=features(pcm)?;let (chars,phones)=self.logits(&f)?;
-  let decode=|rows:&[Vec<f32>],labels:&[String]|->Result<String,String>{
+  self.decode_raw_rows(&chars,&phones,pcm.len())
+ }
+ fn decode_raw_rows(&self,chars:&[Vec<f32>],phones:&[Vec<f32>],samples:usize)->Result<Value,String>{
+ let decode=|rows:&[Vec<f32>],labels:&[String]|->Result<String,String>{
    let mut beam=PrefixBeam::new(labels.len(),8,1024,temporal::MAX_FRAMES as u64,0)?;
-   for (i,row)in rows.iter().enumerate(){let start=i*320;let end=(start+320).min(pcm.len());beam.advance(&row.iter().map(|x|*x as f64).collect::<Vec<_>>(),start as u64,end as u64,end-start<320)?;}
+   for (i,row)in rows.iter().enumerate(){let start=i*320;let end=(start+320).min(samples);beam.advance(&row.iter().map(|x|*x as f64).collect::<Vec<_>>(),start as u64,end as u64,end-start<320)?;}
    let result=beam.finish()?;Ok(result.alternatives.first().map(|a|a.tokens.iter().map(|&i|labels[i].as_str()).collect::<String>()).unwrap_or_default())
   };
-  Ok(json!({"schema":"asterion.control.original-dual-temporal-conv-candidate/1","bestHypothesis":decode(&chars,&self.char_vocabulary)?,"bestPhoneticSymbols":decode(&phones,&self.phone_vocabulary)?,"actualObservedFrames":chars.len(),"actualOriginalSamples":pcm.len(),"maximumFutureContextFrames":15,"actualSourceFitRows":self.actual_source_rows,"actualSourceVisits":self.actual_source_visits,"nativeInference":true,"activationAuthorized":false,"recognitionAcquired":false,"externalModel":false}))
+  Ok(json!({"schema":"asterion.control.original-dual-temporal-conv-candidate/1","bestHypothesis":decode(&chars,&self.char_vocabulary)?,"bestPhoneticSymbols":decode(&phones,&self.phone_vocabulary)?,"actualObservedFrames":chars.len(),"actualOriginalSamples":samples,"maximumFutureContextFrames":15,"actualSourceFitRows":self.actual_source_rows,"actualSourceVisits":self.actual_source_visits,"nativeInference":true,"activationAuthorized":false,"recognitionAcquired":false,"externalModel":false}))
  }
 }

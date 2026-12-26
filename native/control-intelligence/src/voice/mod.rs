@@ -9,6 +9,7 @@ pub mod source_language_decoder;
 pub mod source_phonetic_hmm;
 pub mod source_articulatory;
 pub mod source_temporal_conv;
+mod source_cross_modal_decode;
 pub mod pronunciation;
 pub mod recognition;
 pub mod scorer;

@@ -4,8 +4,10 @@
 use serde_json::{json,Value};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{digest,resident_bytes};
-const CONSTRUCT:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_constructive.js"),"\n",include_str!("visual_edit.js"),"\n",include_str!("visual_page.js"));
-const CONSTRUCT_HASH:&str="JJJolDzQQMlrzPAmXgs1wDtuf9d/oyh9ShREuv2bOFs=";
+const EDITORIAL:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_editorial.js"),"\n",include_str!("visual_editorial_page.js"));
+const EDITORIAL_HASH:&str="/1oJ7KERRBHQWAkOk4w2cqZDWa2Zz6H5HvY8+UIkXsY=";
+const CONSTRUCT:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_constructive.js"),"\n",include_str!("visual_edit.js"),"\n",include_str!("visual_page.js"));
+const CONSTRUCT_HASH:&str="o+6Cm32ZwF+Gt0lqFal0xO0u8czwQXj/Q384V5B3//Q=";
 const RECOMPOSE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_induction.js"),"\n",include_str!("visual_recomposition.js"),"\n",include_str!("visual_recomposition_page.js"));
 const RECOMPOSE_HASH:&str="4V5yTKmT+ehd2TX/DtMxU2yM2L7K43LUeEP6yD4Twi0=";
 const LEARN:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_induction.js"),"\n",include_str!("visual_induction_page.js"));
@@ -22,12 +24,16 @@ const FIGURE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!
 const FIGURE_HASH:&str="Giu57z+tGNenlqmvX/E6e8yEzL5paYyifze7GuWiYUg=";
 const ARGUMENT:&str=concat!(include_str!("visual_argument.js"),"\n",include_str!("visual_page.js"));
 const ARGUMENT_HASH:&str="Dafxvk33fhodnjyxwiWe2poUOecUX4v87zrlAxmrUzU=";
-fn executable(kind:&str)->(&'static str,&'static str){match kind{"constructive-illustration"=>(CONSTRUCT,CONSTRUCT_HASH),"notation-scene"=>(RECOMPOSE,RECOMPOSE_HASH),"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
+fn executable(kind:&str)->(&'static str,&'static str){match kind{"editorial-design"=>(EDITORIAL,EDITORIAL_HASH),"constructive-illustration"=>(CONSTRUCT,CONSTRUCT_HASH),"notation-scene"=>(RECOMPOSE,RECOMPOSE_HASH),"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
 fn bounded_text(v:&Value,max:usize)->bool{v.as_str().is_some_and(|s|s.len()<=max&&!s.contains('\0'))}
 fn safe_number(v:&Value)->bool{v.as_f64().is_some_and(|x|x.is_finite()&&x.abs()<=9_007_199_254_740_991.0)}
 fn err(s:&str)->String{format!("E_INPUT: visual document: {s}")}
 fn validate(s:&Value)->Result<(&'static str,usize),String>{
  let obj=s.as_object().ok_or_else(||err("expected original records, relationships or an abstract art brief"))?;
+ if s["kind"]=="editorial-design"{
+   if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||obj.contains_key("title")&&!bounded_text(&s["title"],180){return Err(err("bounded original editorial copy is required"));}
+   return Ok(("editorial-design",s["prose"].as_str().unwrap().len()/8+1));
+ }
  if s["kind"]=="constructive-illustration"{
    if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],8_192)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||obj.contains_key("title")&&!bounded_text(&s["title"],180){return Err(err("provide one bounded original structural visual description"));}
    return Ok(("constructive-illustration",s["prose"].as_str().unwrap().len()/8+1))
@@ -174,6 +180,16 @@ pub(crate) fn from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
    let t=table(data)?.ok_or_else(||err("please include an original table with a reference column; ? marks a new record"))?;
    let title=brief.split('"').nth(1).filter(|s|!s.trim().is_empty()&&s.len()<=180).unwrap_or("A notation from examples");
    let s=json!({"kind":"learned-mark-sheet","title":title,"rows":t["rows"]});validate(&s)?;return Ok(Some((brief.to_owned(),s)));
+  }
+ }
+ if let Some((lead,body))=stripped.split_once([':', '\n']){
+  let words=visual_words(lead);let low=lead.to_ascii_lowercase();
+  let requests=matches!(words.first().map(String::as_str),Some("create"|"draw"|"design"|"compose"|"make"|"construct"|"lay"|"format"));
+  let editorial=words.iter().any(|w|matches!(w.as_str(),"poster"|"brochure"|"flyer"|"infographic"|"editorial"|"typographic"|"leaflet"|"handout"))
+   &&(words.iter().any(|w|matches!(w.as_str(),"copy"|"typography"|"hierarchy"|"text"|"readability"|"layout"))||low.contains("editorial")||low.contains("typographic"));
+  if requests&&editorial&&lead.len()<=1024&&!body.trim().is_empty()&&!body.trim().starts_with(['[','{']){
+    let title=lead.split('"').nth(1).filter(|s|!s.trim().is_empty()&&s.len()<=180).unwrap_or("");
+    let src=json!({"kind":"editorial-design","title":title,"prose":body.trim()});validate(&src)?;return Ok(Some((lead.to_owned(),src)));
   }
  }
  if let Some((lead,body))=stripped.split_once([':', '\n']){

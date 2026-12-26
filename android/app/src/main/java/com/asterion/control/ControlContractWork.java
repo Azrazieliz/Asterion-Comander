@@ -23,4 +23,29 @@ final class ControlContractWork{
  // The old call is a provenance source for an inert definition, not an authority grant.
  static JSONObject reuse(Context app,ControlCognitiveTasks ts,ControlCognitiveStore st,String id,String resultPin,JSONObject freshPublicInputs,ControlNativeCognition.Kernel call)throws Exception{JSONObject t=ts.task(id),r=t.getJSONObject("request"),v=t.getJSONObject("result");if(!pin(v).equals(resultPin)||!"observed-original-service-result".equals(v.opt("state"))||!OP.equals(r.opt("operation"))||!AUTH.equals(r.opt("hostContractGetAuthority"))||!Boolean.FALSE.equals(v.getJSONObject("nativeResult").opt("automaticallyReusableAuthority")))throw new SecurityException("The selected complete service work is unavailable.");JSONObject p=r.getJSONObject("purpose"),def=r.getJSONObject("definition"),doc=p.getJSONObject("document");String pair=r.getString("pairedScopePin");if(!pair.equals(ControlIntegrationServices.pairedScope(app)))throw new SecurityException("Paired service reader changed.");JSONArray refs=new JSONArray(r.getJSONArray("originalReadTasks").toString()).put(new JSONObject().put("taskId",id).put("resultPin",resultPin));JSONArray retained=history(ts,p,def,refs,pair);JSONObject confirmed=call.call(query(st,p).put("selectedDefinition",def).put("observations",retained));if(!"observed-original-service-result".equals(confirmed.opt("state"))||!pin(confirmed).equals(pin(v.getJSONObject("nativeResult"))))throw new SecurityException("Original route and source evidence did not reconcile.");JSONObject fresh=original(st,doc.getString("project"),doc.getString("sourceRoot"),doc.getString("sourceSha256"),p.getString("objective"),freshPublicInputs,true);if(pin(freshPublicInputs).equals(pin(p.getJSONObject("publicInputs"))))throw new SecurityException("Enter new public inputs to reuse the definition.");return next(app,ts,st,fresh,def,new JSONArray(),pair,call);}
  static JSONObject continueReview(Context app,ControlCognitiveTasks ts,ControlCognitiveStore st,String id,String pin,ControlNativeCognition.Kernel call)throws Exception{JSONObject t=ts.task(id),r=t.getJSONObject("request"),v=t.getJSONObject("result");if(!pin(v).equals(pin)||!"review-next-concrete-service-get".equals(v.opt("state")))throw new SecurityException("No exact subsequent source read.");JSONArray refs=new JSONArray(r.getJSONArray("originalReadTasks").toString()).put(new JSONObject().put("taskId",id).put("resultPin",pin));return next(app,ts,st,r.getJSONObject("purpose"),r.getJSONObject("definition"),refs,r.getString("pairedScopePin"),call);}
+ /** Recreate the exact settled native answer and every ancestor read from the
+  * current retained source. This helper grants neither a reusable network
+  * permission nor authority to read a newly chosen connector. */
+ static JSONObject currentEvidence(Context app,ControlCognitiveTasks ts,ControlCognitiveStore st,String project,String id,String resultPin,ControlNativeCognition.Kernel call)throws Exception{
+  JSONObject t=ts.task(id),r=t.getJSONObject("request"),v=t.getJSONObject("result");
+  if(!project.equals(r.opt("project"))||!pin(v).equals(resultPin)||!"observed-original-service-result".equals(v.opt("state"))||
+      !OP.equals(r.opt("operation"))||!AUTH.equals(r.opt("hostContractGetAuthority"))||
+      !Boolean.FALSE.equals(v.opt("externalEffectsAuthorized"))||
+      !Boolean.FALSE.equals(v.getJSONObject("nativeResult").opt("automaticallyReusableAuthority")))
+      throw new SecurityException("The selected settled service result has changed.");
+  JSONObject purpose=r.getJSONObject("purpose"),def=r.getJSONObject("definition"),doc=purpose.getJSONObject("document");
+  String pair=r.getString("pairedScopePin");
+  if(!project.equals(doc.opt("project"))||!pair.equals(ControlIntegrationServices.pairedScope(app)))
+      throw new SecurityException("The selected source or paired reader scope has changed.");
+  JSONArray refs=new JSONArray(r.getJSONArray("originalReadTasks").toString()).put(new JSONObject().put("taskId",id).put("resultPin",resultPin));
+  JSONArray retained=history(ts,purpose,def,refs,pair);
+  JSONObject nativeQuery=query(st,purpose).put("selectedDefinition",def).put("observations",retained);
+  JSONObject expected=v.getJSONObject("nativeResult");
+  // The receiving native evidence composer reconstructs and compares the
+  // complete expected result itself; don't execute the same replay twice.
+  return new JSONObject().put("workId",id).put("resultPin",resultPin).put("settledWorkRevalidated",true)
+    .put("contractQuery",nativeQuery).put("expectedNativeResult",expected)
+    .put("sourceRoot",doc.getString("sourceRoot")).put("originalReadTasks",refs);
+ }
+
 }

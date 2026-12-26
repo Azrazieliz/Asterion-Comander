@@ -87,7 +87,7 @@ fn feedback_text(s:&Interaction,r:&Value,old:&Value,next:&Value)->String{
 pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
  if !matches!(s.phase.as_str(),"done"|"blocked")||!s.knowledge.complete()||!registered_utterance(&s.source)||cancel.load(Ordering::Acquire){return Ok(());}
  let mut records=entries(s);let changes=changed_predicates(s);let current_utterance_is_mutation=matches!(s.meaning["act"].as_str(),Some("assert"|"rule"));
- if s.phase=="done"&&current_utterance_is_mutation&&!changes.is_empty()&&s.language=="en"&&budget>0{
+ if s.phase=="done"&&current_utterance_is_mutation&&!changes.is_empty()&&budget>0{
   let mut remaining=budget;let mut feedback=vec![];let mut evaluated=0;
   let revision=s.knowledge.revision.clone();
   for r in &mut records{if remaining<16||evaluated>=4||feedback.len()>=2||cancel.load(Ordering::Acquire){break;}if r["lastEvaluatedRevision"]==revision||r["originalTime"]!=json!(s.time)||r["originalSource"]==s.source{continue;}
