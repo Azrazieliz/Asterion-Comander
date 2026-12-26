@@ -1,0 +1,22 @@
+{
+  "schema": "asterion.control.source-relative-prosody-independent-calibration/1",
+  "candidateProfileSha256": "5afc06d50a99bfb5dd045600d5823971f0e8bbf5c56f63ac7f5b47a438bd6b8e",
+  "originalCalibrationManifestSha256": "e1a5f1abfc22d2d66fdfd19279038ea3756d86da19c6389ca6db4388ef3eb42d",
+  "nativeAssessorSha256": "50f41ddfa82191fc9f822f725a5856129aab98f98fd3949c47ed7453d0fea601",
+  "exactFitGroupDisjoint": true,
+  "actualComparison": {
+    "observedCalibrationUtterances": 40,
+    "actualPitchBins": 379,
+    "actualGainBins": 393,
+    "learnedLogPitchMeanAbsoluteError": 0.094679155108532,
+    "manualLogPitchMeanAbsoluteError": 0.09230125221956907,
+    "learnedLogGainMeanAbsoluteError": 0.24669856650337554,
+    "manualLogGainMeanAbsoluteError": 0.25131291155744767,
+    "weightsUpdated": false,
+    "voiceIntelligibilityEstablished": false
+  },
+  "learnedContourNoninferiorBoth": false,
+  "heldEvaluationOpened": false,
+  "speechIntelligibilityEstablished": false,
+  "activationAuthorized": false
+}

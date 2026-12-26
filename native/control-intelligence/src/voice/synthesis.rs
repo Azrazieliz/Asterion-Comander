@@ -149,24 +149,33 @@ impl Synthesizer {
             noise_previous:0.0,resonators:[Resonator{y1:0.0,y2:0.0};3],nasal_resonator:Resonator{y1:0.,y2:0.},
             upper_resonators:[Resonator{y1:0.,y2:0.};2],radiation_previous:0.,oral_previous:0.,voice_mix:0.,air_mix:0.,cancelled:false})
     }
-    pub(super) fn with_source_prosody(plan:PronunciationPlan,options:SynthesisOptions,profile:&super::source_prosody_profile::ProsodyProfile)->Result<Self,String>{
+    pub(super) fn with_source_prosody(plan:PronunciationPlan,options:SynthesisOptions,profile:&super::source_prosody_profile::ProsodyProfile,learn_pitch:bool,learn_gain:bool)->Result<(Self,bool,bool),String>{
         profile.validate()?;let mut synth=Self::with_options(plan,options)?;
-        let mut first=0usize;
+        let(mut actual_pitch,mut actual_gain)=(false,false);let mut first=0usize;
         while first<synth.plan.units.len(){
             if synth.plan.units[first].phone==Phone::Pause{first+=1;continue;}
             let mut last=first;
             while last+1<synth.plan.units.len()&&(synth.plan.units[last+1].phone!=Phone::Pause||synth.plan.units[last+1].duration_ms<70){last+=1;}
             let start=synth.extents[first].0;let end=synth.extents[last].1;let duration=(end-start).max(1)as f64;
+            let after=synth.plan.units[last].source_end_byte;let following=synth.plan.original_text.get(after..).unwrap_or("").trim_start().chars().next();
+            let neutral=!matches!(following,Some('?'|'？'|'!'|'！'|','|';'|':'|'、'|'，'|'；'));
+            let median=|mut v:Vec<f64>|{v.sort_by(f64::total_cmp);v[v.len()/2]};
+            let baseline_pitch=median(synth.trajectories[first..=last].iter().flat_map(|t|t.pitch).collect());
+            let baseline_gain=median(synth.trajectories[first..=last].iter().flat_map(|t|t.gain).collect());
             for i in first..=last{
                 let a=profile.contour((synth.extents[i].0-start)as f64/duration);let b=profile.contour((synth.extents[i].1-start)as f64/duration);
                 let t=&mut synth.trajectories[i];
-                // Preserve existing actual lexical stress and punctuation;
-                // use population-relative learned phrase transitions only.
-                t.pitch=[(t.pitch[0]*a.0).clamp(0.7,1.4),(t.pitch[1]*b.0).clamp(0.7,1.4)];
-                t.gain=[(t.gain[0]*a.1).clamp(0.45,1.25),(t.gain[1]*b.1).clamp(0.45,1.25)];
+                // The independent comparison is between relative contours,
+                // not their product. Retain the incumbent absolute level
+                // and lexical unit stress, replacing only the selected
+                // relative trajectory. Neutral-source pitch evidence cannot
+                // replace the incumbent explicit question/exclamation shape.
+                if learn_pitch&&neutral{t.pitch=[(baseline_pitch*a.0).clamp(0.7,1.4),(baseline_pitch*b.0).clamp(0.7,1.4)];actual_pitch=true;}
+                if learn_gain{t.gain=[(baseline_gain*a.1).clamp(0.45,1.25),(baseline_gain*b.1).clamp(0.45,1.25)];actual_gain=true;}
             }first=last+1;
         }
-        Ok(synth)
+        if !actual_pitch&&!actual_gain{return Err("E_PROSODY_SOURCE: measured contour has no applicable phrase in this utterance".into());}
+        Ok((synth,actual_pitch,actual_gain))
     }
     pub fn acoustic_mechanism_revision(&self)->&'static str{"native-articulatory-source-filter-phrase-continuity/2"}
     pub fn plan(&self)->&PronunciationPlan{&self.plan}

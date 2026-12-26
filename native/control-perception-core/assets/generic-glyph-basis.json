@@ -1,0 +1,45 @@
+{
+  "schema": "asterion.control.generic-open-font-raster-glyph-shape-basis/1",
+  "originalGenericFontSources": [
+    {
+      "filename": "DejaVuSans.ttf",
+      "originalFontSha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+      "license": "DejaVu font license, SIL Open Font License, or Liberation fonts SIL Open Font License; no original font bytes distributed"
+    },
+    {
+      "filename": "DejaVuSans-Bold.ttf",
+      "originalFontSha256": "a4c5bc453ca281d90ea079e596da7ae0dfeb5777497c29ec254e76d97ff6f890",
+      "license": "DejaVu font license, SIL Open Font License, or Liberation fonts SIL Open Font License; no original font bytes distributed"
+    },
+    {
+      "filename": "LiberationSans-Regular.ttf",
+      "originalFontSha256": "bade59d822652f76e6941aa87b40a87c13d1cc70db98ededb5011127efafd1d3",
+      "license": "DejaVu font license, SIL Open Font License, or Liberation fonts SIL Open Font License; no original font bytes distributed"
+    },
+    {
+      "filename": "LiberationSans-Bold.ttf",
+      "originalFontSha256": "1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939",
+      "license": "DejaVu font license, SIL Open Font License, or Liberation fonts SIL Open Font License; no original font bytes distributed"
+    },
+    {
+      "filename": "NotoSans-Regular.ttf",
+      "originalFontSha256": "89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d",
+      "license": "DejaVu font license, SIL Open Font License, or Liberation fonts SIL Open Font License; no original font bytes distributed"
+    },
+    {
+      "filename": "NotoSans-Bold.ttf",
+      "originalFontSha256": "e83493c945848ecd4a9ad0f6d19164541a0d3e23a9c952304a00a46e00272ac5",
+      "license": "DejaVu font license, SIL Open Font License, or Liberation fonts SIL Open Font License; no original font bytes distributed"
+    }
+  ],
+  "genericCharacterClasses": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-\u2212.:,\u00b7/()&",
+  "normalizedAreaGrid": 12,
+  "actualOwnedFeatureCount": 4611,
+  "basisSha256": "4f476e5135e05de575188ebe59c85dc21a99d9e83e035860968cfc88d2ee5b4f",
+  "independentHoldoutFont": "DejaVuSerif.ttf",
+  "independentHoldoutGlyphCount": 292,
+  "independentHoldoutExactTop1Correct": 206,
+  "broadOcrQualificationEstablished": false,
+  "fixtureTextOrPixelsUsed": false,
+  "externalModelUsed": false
+}

@@ -1,0 +1,681 @@
+{
+  "schema": "asterion.control.actual-native-relation-matrix-source-development-evidence/1",
+  "sourceUsedDuringMechanismDevelopment": true,
+  "independentGeneralizationQualificationEstablished": false,
+  "originalPixelOnlyRequestSha256": "00b6d4fe996b86d270885bffaaf9093e0d580d84424bf6a42674ae30b0bd5625",
+  "actualStandaloneNewModuleSourceSha256": "9ed76dba5a50f197097ff1f5eaa0cae608526ed97edbd42807d278effc694582",
+  "actualStandaloneNewModuleBinarySha256": "07ad8489f1e633305c748c55aad9b2c0fe3397ee92497affcea76e669e94b02d",
+  "actualStandaloneModuleResultSha256": "48b147734881f5e2bebaf05221a18f51de1dcc9363c6990a574efa2ab8f8d5b3",
+  "actualOriginalRasterSha256": "95b4d8c5958ad1eed52289ecb9383a7124a4ea4edebd4b2fcc28abf3bf038c15",
+  "actualGridBounds": [
+    242,
+    361,
+    1098,
+    1008
+  ],
+  "actualGridRows": [
+    361,
+    397,
+    433,
+    469,
+    505,
+    541,
+    577,
+    613,
+    649,
+    685,
+    721,
+    757,
+    793,
+    829,
+    865,
+    901,
+    937,
+    973,
+    1008
+  ],
+  "actualGridColumns": [
+    242,
+    289,
+    337,
+    384,
+    432,
+    479,
+    527,
+    575,
+    622,
+    670,
+    717,
+    765,
+    812,
+    860,
+    907,
+    955,
+    1003,
+    1050,
+    1098
+  ],
+  "actualOccupiedCellCount": 28,
+  "originalSourceExpectedOccupiedCells": 28,
+  "actualMatchingOccupiedCells": 28,
+  "actualExactSignedCodeCandidateCount": 27,
+  "actualAllMarks": [
+    {
+      "row": 1,
+      "column": 2,
+      "expected": [
+        1,
+        false
+      ],
+      "actual": [
+        1,
+        false
+      ]
+    },
+    {
+      "row": 1,
+      "column": 4,
+      "expected": [
+        6,
+        false
+      ],
+      "actual": [
+        6,
+        false
+      ]
+    },
+    {
+      "row": 1,
+      "column": 15,
+      "expected": [
+        2,
+        false
+      ],
+      "actual": [
+        2,
+        false
+      ]
+    },
+    {
+      "row": 2,
+      "column": 5,
+      "expected": [
+        5,
+        false
+      ],
+      "actual": [
+        5,
+        false
+      ]
+    },
+    {
+      "row": 2,
+      "column": 8,
+      "expected": [
+        3,
+        false
+      ],
+      "actual": [
+        3,
+        false
+      ]
+    },
+    {
+      "row": 2,
+      "column": 12,
+      "expected": [
+        3,
+        false
+      ],
+      "actual": [
+        3,
+        false
+      ]
+    },
+    {
+      "row": 3,
+      "column": 6,
+      "expected": [
+        6,
+        false
+      ],
+      "actual": [
+        null,
+        null
+      ]
+    },
+    {
+      "row": 3,
+      "column": 10,
+      "expected": [
+        3,
+        false
+      ],
+      "actual": [
+        3,
+        false
+      ]
+    },
+    {
+      "row": 4,
+      "column": 1,
+      "expected": [
+        7,
+        false
+      ],
+      "actual": [
+        7,
+        false
+      ]
+    },
+    {
+      "row": 5,
+      "column": 3,
+      "expected": [
+        3,
+        false
+      ],
+      "actual": [
+        3,
+        false
+      ]
+    },
+    {
+      "row": 6,
+      "column": 2,
+      "expected": [
+        1,
+        false
+      ],
+      "actual": [
+        1,
+        false
+      ]
+    },
+    {
+      "row": 7,
+      "column": 1,
+      "expected": [
+        1,
+        false
+      ],
+      "actual": [
+        1,
+        false
+      ]
+    },
+    {
+      "row": 8,
+      "column": 9,
+      "expected": [
+        1,
+        false
+      ],
+      "actual": [
+        1,
+        false
+      ]
+    },
+    {
+      "row": 8,
+      "column": 13,
+      "expected": [
+        4,
+        false
+      ],
+      "actual": [
+        4,
+        false
+      ]
+    },
+    {
+      "row": 9,
+      "column": 4,
+      "expected": [
+        4,
+        false
+      ],
+      "actual": [
+        4,
+        false
+      ]
+    },
+    {
+      "row": 9,
+      "column": 10,
+      "expected": [
+        1,
+        false
+      ],
+      "actual": [
+        1,
+        false
+      ]
+    },
+    {
+      "row": 10,
+      "column": 11,
+      "expected": [
+        5,
+        false
+      ],
+      "actual": [
+        5,
+        false
+      ]
+    },
+    {
+      "row": 11,
+      "column": 8,
+      "expected": [
+        3,
+        false
+      ],
+      "actual": [
+        3,
+        false
+      ]
+    },
+    {
+      "row": 11,
+      "column": 12,
+      "expected": [
+        1,
+        false
+      ],
+      "actual": [
+        1,
+        false
+      ]
+    },
+    {
+      "row": 12,
+      "column": 14,
+      "expected": [
+        8,
+        false
+      ],
+      "actual": [
+        8,
+        false
+      ]
+    },
+    {
+      "row": 12,
+      "column": 15,
+      "expected": [
+        2,
+        false
+      ],
+      "actual": [
+        2,
+        false
+      ]
+    },
+    {
+      "row": 13,
+      "column": 14,
+      "expected": [
+        6,
+        false
+      ],
+      "actual": [
+        6,
+        false
+      ]
+    },
+    {
+      "row": 13,
+      "column": 16,
+      "expected": [
+        2,
+        false
+      ],
+      "actual": [
+        2,
+        false
+      ]
+    },
+    {
+      "row": 14,
+      "column": 13,
+      "expected": [
+        2,
+        false
+      ],
+      "actual": [
+        2,
+        false
+      ]
+    },
+    {
+      "row": 14,
+      "column": 18,
+      "expected": [
+        9,
+        true
+      ],
+      "actual": [
+        9,
+        true
+      ]
+    },
+    {
+      "row": 15,
+      "column": 17,
+      "expected": [
+        3,
+        false
+      ],
+      "actual": [
+        3,
+        false
+      ]
+    },
+    {
+      "row": 16,
+      "column": 12,
+      "expected": [
+        10,
+        false
+      ],
+      "actual": [
+        10,
+        false
+      ]
+    },
+    {
+      "row": 17,
+      "column": 16,
+      "expected": [
+        4,
+        false
+      ],
+      "actual": [
+        4,
+        false
+      ]
+    }
+  ],
+  "actualConditionalRowHeaderCandidates": [
+    {
+      "row": 1,
+      "conditionalLabel": "Regh(w",
+      "printedIndex": 1
+    },
+    {
+      "row": 2,
+      "conditionalLabel": "cOnSeum Iab",
+      "printedIndex": 2
+    },
+    {
+      "row": 3,
+      "conditionalLabel": "Wage dnning",
+      "printedIndex": 3
+    },
+    {
+      "row": 4,
+      "conditionalLabel": "LOan ag-ment",
+      "printedIndex": 4
+    },
+    {
+      "row": 5,
+      "conditionalLabel": "cOndRiOn record",
+      "printedIndex": 5
+    },
+    {
+      "row": 6,
+      "conditionalLabel": "cIimu monitOdng",
+      "printedIndex": 6
+    },
+    {
+      "row": 7,
+      "conditionalLabel": "Acquutbn 1m",
+      "printedIndex": 7
+    },
+    {
+      "row": 8,
+      "conditionalLabel": "EXhibdon design",
+      "printedIndex": 8
+    },
+    {
+      "row": 9,
+      "conditionalLabel": "IuIatk)n 1m",
+      "printedIndex": 9
+    },
+    {
+      "row": 10,
+      "conditionalLabel": "GaIIery oper.nS",
+      "printedIndex": 10
+    },
+    {
+      "row": 11,
+      "conditionalLabel": "Visitor feed?k",
+      "printedIndex": 11
+    },
+    {
+      "row": 12,
+      "conditionalLabel": "Digu studiO",
+      "printedIndex": 12
+    },
+    {
+      "row": 13,
+      "conditionalLabel": "Rights mVieW",
+      "printedIndex": 13
+    },
+    {
+      "row": 14,
+      "conditionalLabel": "Puuic cOIbction mI",
+      "printedIndex": 14
+    },
+    {
+      "row": 15,
+      "conditionalLabel": "OkeCt CuDgue",
+      "printedIndex": 15
+    },
+    {
+      "row": 16,
+      "conditionalLabel": "Histodcaj ardhive",
+      "printedIndex": 16
+    },
+    {
+      "row": 17,
+      "conditionalLabel": "Pmnanm IWew",
+      "printedIndex": 17
+    },
+    {
+      "row": 18,
+      "conditionalLabel": "Reucted amhiw",
+      "printedIndex": 18
+    }
+  ],
+  "actualConditionalRotatedColumnHeaderCandidates": [
+    {
+      "column": 1,
+      "conditionalLabel": "g. f j",
+      "conditionalAxisWitness": null
+    },
+    {
+      "column": 2,
+      "conditionalLabel": "?--IW f )",
+      "conditionalAxisWitness": null
+    },
+    {
+      "column": 3,
+      "conditionalLabel": "p,-in, ( g",
+      "conditionalAxisWitness": {
+        "actualCrossOrientationRasterSignatureSimilarity": 0.604390775759803,
+        "conditionalAxisAssociationScore": 0.5688620545465681,
+        "conditionalLabelSimilarity": 0.2222222222222222,
+        "printedIndexAgreement": true,
+        "rowOrdinal": 9,
+        "sourceIndependentRoleIdentityEstablished": false
+      }
+    },
+    {
+      "column": 4,
+      "conditionalLabel": ". ,- egm-t q",
+      "conditionalAxisWitness": null
+    },
+    {
+      "column": 5,
+      "conditionalLabel": "c-dn--I q",
+      "conditionalAxisWitness": {
+        "actualCrossOrientationRasterSignatureSimilarity": 0.6230711761797089,
+        "conditionalAxisAssociationScore": 0.5758213023755687,
+        "conditionalLabelSimilarity": 0.2142857142857143,
+        "printedIndexAgreement": true,
+        "rowOrdinal": 5,
+        "sourceIndependentRoleIdentityEstablished": false
+      }
+    },
+    {
+      "column": 6,
+      "conditionalLabel": "cII--IwIN q",
+      "conditionalAxisWitness": {
+        "actualCrossOrientationRasterSignatureSimilarity": 0.6286791231307864,
+        "conditionalAxisAssociationScore": 0.6214824187082504,
+        "conditionalLabelSimilarity": 0.3571428571428571,
+        "printedIndexAgreement": true,
+        "rowOrdinal": 6,
+        "sourceIndependentRoleIdentityEstablished": false
+      }
+    },
+    {
+      "column": 7,
+      "conditionalLabel": "AcqU,8,don- j",
+      "conditionalAxisWitness": {
+        "actualCrossOrientationRasterSignatureSimilarity": 0.5989837829469049,
+        "conditionalAxisAssociationScore": 0.6494918914734524,
+        "conditionalLabelSimilarity": 0.5,
+        "printedIndexAgreement": true,
+        "rowOrdinal": 7,
+        "sourceIndependentRoleIdentityEstablished": false
+      }
+    },
+    {
+      "column": 8,
+      "conditionalLabel": "Exhib-..ign 3",
+      "conditionalAxisWitness": {
+        "actualCrossOrientationRasterSignatureSimilarity": 0.6128682275087672,
+        "conditionalAxisAssociationScore": 0.6564341137543837,
+        "conditionalLabelSimilarity": 0.5,
+        "printedIndexAgreement": true,
+        "rowOrdinal": 8,
+        "sourceIndependentRoleIdentityEstablished": false
+      }
+    },
+    {
+      "column": 9,
+      "conditionalLabel": "In-- -",
+      "conditionalAxisWitness": {
+        "actualCrossOrientationRasterSignatureSimilarity": 0.7966959997936169,
+        "conditionalAxisAssociationScore": 0.6650146665634751,
+        "conditionalLabelSimilarity": 0.2222222222222222,
+        "printedIndexAgreement": true,
+        "rowOrdinal": 9,
+        "sourceIndependentRoleIdentityEstablished": false
+      }
+    },
+    {
+      "column": 10,
+      "conditionalLabel": "u, oajb,y op,uons",
+      "conditionalAxisWitness": null
+    },
+    {
+      "column": 11,
+      "conditionalLabel": "L w,w wIwk",
+      "conditionalAxisWitness": null
+    },
+    {
+      "column": 12,
+      "conditionalLabel": "u, Di,itaj .dio",
+      "conditionalAxisWitness": null
+    },
+    {
+      "column": 13,
+      "conditionalLabel": "ub RIghb mIw",
+      "conditionalAxisWitness": null
+    },
+    {
+      "column": 14,
+      "conditionalLabel": "pub,ic co,,uon hmj",
+      "conditionalAxisWitness": {
+        "actualCrossOrientationRasterSignatureSimilarity": 0.8549476340149117,
+        "conditionalAxisAssociationScore": 0.7774738170074558,
+        "conditionalLabelSimilarity": 0.5,
+        "printedIndexAgreement": true,
+        "rowOrdinal": 14,
+        "sourceIndependentRoleIdentityEstablished": false
+      }
+    },
+    {
+      "column": 15,
+      "conditionalLabel": "Mm u0g-",
+      "conditionalAxisWitness": {
+        "actualCrossOrientationRasterSignatureSimilarity": 0.8522986983128323,
+        "conditionalAxisAssociationScore": 0.6806948037018707,
+        "conditionalLabelSimilarity": 0.18181818181818177,
+        "printedIndexAgreement": true,
+        "rowOrdinal": 15,
+        "sourceIndependentRoleIdentityEstablished": false
+      }
+    },
+    {
+      "column": 16,
+      "conditionalLabel": "N, H,8Ww nM",
+      "conditionalAxisWitness": null
+    },
+    {
+      "column": 17,
+      "conditionalLabel": "n,, ?n-? m,i-",
+      "conditionalAxisWitness": null
+    },
+    {
+      "column": 18,
+      "conditionalLabel": "u, Reudmd wIw",
+      "conditionalAxisWitness": null
+    }
+  ],
+  "actualConditionalLegendCandidates": [
+    {
+      "code": 1,
+      "phrase": "SendS tO"
+    },
+    {
+      "code": 2,
+      "phrase": "mkm-s"
+    },
+    {
+      "code": 3,
+      "phrase": "SuPr,s"
+    },
+    {
+      "code": 4,
+      "phrase": "requi1,es"
+    },
+    {
+      "code": 7,
+      "phrase": "dependS on"
+    },
+    {
+      "code": 8,
+      "phrase": "SupPieS"
+    },
+    {
+      "code": 9,
+      "phrase": "uSeS"
+    },
+    {
+      "code": 10,
+      "phrase": "ShareS With"
+    }
+  ],
+  "actualInterpretation": "The actual image supports a repeated 18 by 18 row\u2013column grid with 28 occupied marks. I obtained 27 conditional signed or numbered code candidates. I could not uniquely bind the requested route endpoints to the original row and column labels. The raster also has explicitly negative-sign code candidates: row 14, column 18, code -9; these must not be used as positive edges. Row-to-column symbol order is not necessarily causal direction, and the matrix does not establish real-world authorization or actual physical transfer. The original source label/legend hypotheses remain conditional.",
+  "actualTypedPathEstablished": false,
+  "actualStandaloneNewModuleTypeCompiled": true,
+  "actualIntegratedNewKernelExecuted": false,
+  "originalC80eAssessmentUnchanged": true,
+  "knownSourceGraphOnlyOpenedForPostExecutionDevelopmentAssessment": true,
+  "limitation": "Label OCR and legend phrase reading are noisy, several conditional cross-axis candidate associations disagree with actual source index order. Full typed visual meaning not established."
+}

@@ -39,6 +39,7 @@ pub mod vision_fresh_region;
 pub mod autonomous_scene_events;
 
 pub mod document_diagram;
+pub mod source_relation_matrix;
 mod source_diagram_branch_context;
 
 mod scene_narrative;

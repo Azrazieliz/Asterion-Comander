@@ -1,6 +1,6 @@
 {
   "schema": "asterion.control.actual-acquired-intelligence-evidence/1",
-  "asOf": "2026-12-26 21:07 CET",
+  "asOf": "2026-12-26 21:15 CET",
   "actualAcquiredOrExecutedCapabilities": [
     {
       "capability": "Whole persistent library CLI within native relational lifecycle family",
@@ -133,7 +133,24 @@
       "actualProfileSha256": "5afc06d50a99bfb5dd045600d5823971f0e8bbf5c56f63ac7f5b47a438bd6b8e",
       "actualObservedUtterances": 1438,
       "genericVoiceIntelligibilityQualified": false,
-      "candidateActivated": false
+      "candidateActivated": false,
+      "separateCalibration": {
+        "sha256": "7dddb648bd1f86e0bc9ba8dfa1f45f8dbbe0eed0307f4a9c331a1e1feb6bfbc5",
+        "actualGroupsDisjoint": true,
+        "actualUtterances": 40,
+        "learnedGainMAE": 0.24669856650337554,
+        "priorGainMAE": 0.25131291155744767,
+        "learnedPitchMAE": 0.094679155108532,
+        "priorPitchMAE": 0.09230125221956907,
+        "componentSelection": "source-learned gain only; original pitch retained; no rendered voice activation or intelligibility qualification"
+      }
+    },
+    {
+      "capability": "Complex pixel-only matrix structural perception on development source",
+      "actualEvidence": "Standalone newly compiled actual native matrix module on original 1120×1194 raster recovers 18×18 grid, 28/28 occupied cells and 27/28 exact signed code candidates, includes outlined negative sign; conditional/uncertain labels and legend only",
+      "evidenceSha256": "3ae5942ca69ca560564a1543f237bebc537e1a1ac950be7da1f49b1096b0e850",
+      "independentGeneralizationEstablished": false,
+      "completeRequestedTypedRelationshipPathEstablished": false
     }
   ],
   "actualUnqualifiedCapabilities": [

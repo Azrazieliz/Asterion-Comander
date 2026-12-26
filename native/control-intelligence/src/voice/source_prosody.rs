@@ -20,12 +20,30 @@ pub(super) fn host_render(q:&Value)->Result<Value,String>{
  let raw=q["profileJson"].as_str().filter(|x|!x.is_empty()&&x.len()<48<<10).ok_or("E_PROSODY_SOURCE: bounded exact profile JSON required")?;
  let digest=scorer::sha256(raw.as_bytes());if q["profileSha256"].as_str()!=Some(digest.as_str()){return Err("E_PROSODY_SOURCE: exact profile pin required".into());}
  let value:Value=serde_json::from_str(raw).map_err(|e|e.to_string())?;let profile=read_profile(&value)?;
+ // Distinct independently observed contour axes compete against the
+ // incumbent. A regression in pitch cannot displace the existing pitch
+ // simply because the fitted gain contour improved.
+ let calibration_raw=q["calibrationJson"].as_str().filter(|x|!x.is_empty()&&x.len()<48<<10).ok_or("E_PROSODY_SOURCE: exact independent calibration required")?;
+ let calibration_pin=scorer::sha256(calibration_raw.as_bytes());
+ if q["calibrationSha256"].as_str()!=Some(calibration_pin.as_str()){return Err("E_PROSODY_SOURCE: changed contour calibration pin".into());}
+ let calibration:Value=serde_json::from_str(calibration_raw).map_err(|e|e.to_string())?;
+ let measured=&calibration["actualComparison"];
+ if calibration["schema"]!="asterion.control.source-relative-prosody-independent-calibration/1"||calibration["candidateProfileSha256"]!=digest||calibration["exactFitGroupDisjoint"]!=true||
+   !pin(&calibration["originalCalibrationManifestSha256"])||!pin(&calibration["nativeAssessorSha256"])||calibration["heldEvaluationOpened"]!=false||calibration["activationAuthorized"]!=false||measured["weightsUpdated"]!=false||
+   measured["observedCalibrationUtterances"].as_u64().unwrap_or(0)<32||measured["actualPitchBins"].as_u64().unwrap_or(0)<32||measured["actualGainBins"].as_u64().unwrap_or(0)<32{return Err("E_PROSODY_SOURCE: actual separate original contour measurement required".into());}
+ let improved=|a:&str,b:&str|->Result<bool,String>{
+  let x=measured[a].as_f64().filter(|v|v.is_finite()&&*v>=0.).ok_or("E_PROSODY_SOURCE: missing candidate error")?;
+  let y=measured[b].as_f64().filter(|v|v.is_finite()&&*v>=0.).ok_or("E_PROSODY_SOURCE: missing prior error")?;Ok(x<y)
+ };
+ let learn_pitch=improved("learnedLogPitchMeanAbsoluteError","manualLogPitchMeanAbsoluteError")?;
+ let learn_gain=improved("learnedLogGainMeanAbsoluteError","manualLogGainMeanAbsoluteError")?;
+ if !learn_pitch&&!learn_gain{return Err("E_PROSODY_SOURCE: no measured contour component improved; retain existing synthesizer".into());}
  let text=q["text"].as_str().filter(|x|!x.is_empty()&&x.len()<=512).ok_or("E_PROSODY_SOURCE: bounded original utterance")?;
  let language=pronunciation::Language::parse(q["language"].as_str().unwrap_or("en"))?;
  let pitch=q["genericPitchHz"].as_f64().filter(|p|p.is_finite()&&(80.0..=250.0).contains(p)).ok_or("E_PROSODY_SOURCE: explicit neutral candidate pitch")?;
- let plan=pronunciation::plan(text,language)?;let mut synth=Synthesizer::with_source_prosody(plan,SynthesisOptions{pitch_hz:pitch,maximum_duration_ms:60_000,..SynthesisOptions::default()},&profile)?;
+ let plan=pronunciation::plan(text,language)?;let(mut synth,actual_pitch,actual_gain)=Synthesizer::with_source_prosody(plan,SynthesisOptions{pitch_hz:pitch,maximum_duration_ms:60_000,..SynthesisOptions::default()},&profile,learn_pitch,learn_gain)?;
  let sample_count=synth.total_samples();let mut pcm=Vec::with_capacity(sample_count as usize);let stop=AtomicBool::new(false);
  while !synth.finished(){let chunk=synth.next_chunk(3200,&stop)?;pcm.extend(chunk.samples);}
  let bytes=pcm.iter().flat_map(|x|x.to_le_bytes()).collect::<Vec<_>>();
- Ok(json!({"schema":"asterion.control.native-source-prosody-render/1","originalTextSha256":scorer::sha256(text.as_bytes()),"profileSha256":digest,"fitPlanSha256":value["fitPlanSha256"],"actualProfileUtterances":profile.observed_utterances,"actualVoicedSourceUtterances":profile.accepted_voiced_utterances,"actualSourceWindows":profile.observed_windows,"nativeSampleRate":synth.sample_rate(),"actualNativeSamples":sample_count,"candidatePcm":pcm,"pcmSha256":scorer::sha256(&bytes),"genericPitchHz":pitch,"sourceRelativeContourUsed":true,"originalAudioReplayed":false,"characterVoiceAccepted":false,"speechIntelligibilityEstablished":false,"activationAuthorized":false,"captureOrPlaybackAuthorized":false}))
+ Ok(json!({"schema":"asterion.control.native-source-prosody-render/1","originalTextSha256":scorer::sha256(text.as_bytes()),"profileSha256":digest,"fitPlanSha256":value["fitPlanSha256"],"actualProfileUtterances":profile.observed_utterances,"actualVoicedSourceUtterances":profile.accepted_voiced_utterances,"actualSourceWindows":profile.observed_windows,"nativeSampleRate":synth.sample_rate(),"actualNativeSamples":sample_count,"candidatePcm":pcm,"pcmSha256":scorer::sha256(&bytes),"genericPitchHz":pitch,"sourceRelativeContourUsed":true,"sourceProsodyPitchContourApplied":actual_pitch,"sourceProsodyGainContourApplied":actual_gain,"baselineRetainedForUnimprovedAxis":true,"actualContourCalibrationSha256":calibration_pin,"originalAudioReplayed":false,"characterVoiceAccepted":false,"speechIntelligibilityEstablished":false,"activationAuthorized":false,"captureOrPlaybackAuthorized":false}))
 }
