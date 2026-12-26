@@ -34,6 +34,11 @@ fn source_catalog(q:&Value,b:&mut Budget,c:&AtomicBool)->Result<(Vec<Owned>,Vec<
  let (declared,inventory)=ranked_declarations(snapshot,q,b,c)?;unsupported.push(json!({"sourceRoot":root,"sourceInventoryCoverage":inventory}));for declaration in declared{if catalog.len()>=64{unsupported.push(json!({"sourceRoot":root,"entry":declaration.entry,"unresolved":"shared relevant original source role linking bound"}));continue;}match source_port_inventory::link(snapshot,&declaration,&q["grant"],b,c){Ok(port)=>{catalog.push(Owned{root:root.clone(),port});},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>unsupported.push(json!({"sourceRoot":root,"entry":declaration.entry,"unresolved":e}))}}}
  Ok((catalog,unsupported))
 }
+pub(super) fn direct_original_source_architecture(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
+ if !super::original_source_architecture_dag::requested(q,objective){return Ok(None);}
+ let(catalog,_)=source_catalog(q,b,c)?;
+ super::original_source_architecture_dag::run(q,objective,obligations,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),b,c)
+}
 pub(super) fn direct_background_source_project(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
  if !super::plain_source_task_project::requested(q,objective){return Ok(None);}
  let(catalog,_)=source_catalog(q,b,c)?;
@@ -172,6 +177,7 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let direct=super::natural_source_project::admitted_original_declarations(&objective);
  let mut route_results=vec![];
  if let Some(project)=super::typed_program_source_lifting::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"actual-original-source-type-directed-language-transfer","result":project}));}
+ else if let Some(project)=super::original_source_architecture_dag::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"original-source-backward-architectural-project","result":project}));}
  else if let Some(project)=super::plain_source_task_project::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"original-source-background-task-project","result":project}));}
  else if let Some(project)=super::multi_resource_source_architecture::run(q,&objective,&contract,&mut budget,c)?{route_results.push(json!({"route":"plain-original-goal-direct-multi-resource-source-project","result":project}));}
  else if direct{let mut task=q.clone();task["operation"]=json!("cognition.engineering.project.construct_ordinary_source");match super::natural_source_project::run(&task,c){Ok(r)=>route_results.push(json!({"route":"direct-ordinary-source","result":r})),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>route_results.push(json!({"route":"direct-ordinary-source","unresolved":e}))}}

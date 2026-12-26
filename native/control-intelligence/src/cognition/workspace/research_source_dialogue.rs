@@ -3,6 +3,7 @@
 //! different epistemic status. General source-role and question facets are
 //! derived from the exact current objective; no historical answer is imported.
 use super::*;
+mod argument_network;
 type R<T>=Result<T,String>;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn words(v:&str)->BTreeSet<String>{
@@ -73,7 +74,8 @@ fn observed_fields(s:&Interaction,facets:&[Facet],out:&mut Vec<Value>,c:&AtomicB
  }Ok(())
 }
 fn source_readings(model:&Value,documents:&Value,facets:&[Facet],hints:&BTreeSet<String>,memory:u64,c:&AtomicBool)->R<Vec<Value>>{
- struct Passage<'a>{id:&'a str,pin:&'a str,scope:&'a str,start:usize,text:&'a str,rank:usize,coverage:Vec<String>}
+ #[derive(Clone)]
+ struct Passage<'a>{id:&'a str,pin:&'a str,scope:&'a str,start:usize,text:&'a str,rank:usize,coverage:Vec<String>,neighbor:Option<(usize,usize)>}
  let mut per_source=BTreeMap::<String,Vec<Passage>>::new();
  for row in documents.as_array().into_iter().flatten(){
   stop(c)?;let id=row["sourceId"].as_str().ok_or("E_EVIDENCE: original synthesis source identity")?;
@@ -86,14 +88,25 @@ fn source_readings(model:&Value,documents:&Value,facets:&[Facet],hints:&BTreeSet
    if !matches!(ch,'.'|'!'|'?'|'\n'){continue;}
    let end=if i<text.len(){i+ch.len_utf8()}else{i};let raw=&text[start..end];let t=raw.trim();let a=start+(raw.len()-raw.trim_start().len());start=end;
    if !(8..=2048).contains(&t.len()){continue;}
-   let terms=words(t);let coverage=matching(facets,&terms);if coverage.is_empty(){continue;}
+   let terms=words(t);let coverage=matching(facets,&terms);
    let objective_rank=facets.iter().map(|f|f.terms.intersection(&terms).count()).sum::<usize>()+coverage.len();
    let rank=objective_rank.saturating_mul(8)+hints.intersection(&terms).count().min(7);
-   passages.push(Passage{id,pin,scope,start:a,text:t,rank,coverage});
-   if passages.len()>96{passages.sort_by_key(|p|std::cmp::Reverse(p.rank));passages.truncate(48);}
+   passages.push(Passage{id,pin,scope,start:a,text:t,rank,coverage,neighbor:None});
+   if passages.len()>4096{break;}
   }
-  passages.sort_by_key(|p|(std::cmp::Reverse(p.rank),p.start));
-  passages.truncate(6);per_source.insert(id.to_owned(),passages);
+  // Direct objective witnesses are selected first. A bounded adjacent
+  // original context passage can contain antecedents, definitions or an
+  // omitted condition; its proximity is not independent topical proof.
+  let mut direct=passages.iter().enumerate().filter(|(_,p)|!p.coverage.is_empty()).map(|(i,p)|(i,p.rank,p.start)).collect::<Vec<_>>();
+  direct.sort_by_key(|(_,rank,start)|(std::cmp::Reverse(*rank),*start));direct.truncate(6);
+  let mut selected=direct.iter().take(4).map(|(i,_,_)|passages[*i].clone()).collect::<Vec<_>>();
+  let mut chosen=selected.iter().map(|p|p.start).collect::<BTreeSet<_>>();
+  for (i,_,_) in direct.iter().take(4){for adjacent in [i.checked_sub(1),i.checked_add(1)].into_iter().flatten(){
+   if selected.len()>=6{break;}let Some(other)=passages.get(adjacent)else{continue;};let gap=if adjacent<*i{passages[*i].start.saturating_sub(other.start+other.text.len())}else{other.start.saturating_sub(passages[*i].start+passages[*i].text.len())};
+   if gap>32||!chosen.insert(other.start){continue;}let mut other=other.clone();if other.coverage.is_empty(){other.coverage=passages[*i].coverage.clone();other.neighbor=Some((passages[*i].start,passages[*i].start+passages[*i].text.len()));}selected.push(other);
+  }}
+  for(i,_,_)in direct{if selected.len()>=6{break;}if chosen.insert(passages[i].start){selected.push(passages[i].clone());}}
+  selected.sort_by_key(|p|(p.neighbor.is_some(),std::cmp::Reverse(p.rank),p.start));per_source.insert(id.to_owned(),selected);
  }
  // Interleave distinct source documents, rather than filling the entire
  // reading budget with repetitions from the most verbose source.
@@ -105,7 +118,7 @@ fn source_readings(model:&Value,documents:&Value,facets:&[Facet],hints:&BTreeSet
    let Some(p)=passages.get(cursor)else{continue;};
    let mut row=json!({"kind":"original-author-passage","source":{"sourceId":p.id,"sourceSha256":p.pin,"sourceScopeDigest":p.scope},
       "sourceSpan":[p.start,p.start+p.text.len()],"originalSpan":p.text,"originalSpanSha256":sha(p.text),
-      "candidateObjectiveFacets":p.coverage,"claimTruthEstablished":false,"conditionalReading":Value::Null,"atoms":[]});
+      "candidateObjectiveFacets":p.coverage,"adjacentOriginalContextOfSourceSpan":p.neighbor.map(|(a,b)|json!([a,b])),"adjacentContextProximityNotIndependentGoalRelevance":p.neighbor.is_some(),"claimTruthEstablished":false,"conditionalReading":Value::Null,"atoms":[]});
    if semantic_budget>0{
     semantic_budget-=1;
     match document_open_reading(p.text,p.id,model,None,false,memory,c){
@@ -257,6 +270,7 @@ fn build(objective:&str,original_source:&Value,contract:Value,original:&Value,sc
    .chain(fields.iter().flat_map(|r|words(r["fieldPath"].as_str().unwrap_or("")))).collect::<BTreeSet<_>>();
  used_methods.retain(|r|r["actualTransferredValueFreeRoleTerms"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|w|actual_fresh_terms.contains(w)));
  let groups=relation_groups(&readings);
+ let argument=argument_network::compose(&readings,memory,c)?.unwrap_or(Value::Null);
  let mut gaps=Vec::new();let mut coverage=Vec::new();
  for f in &facets{
   let matches=|r:&&Value|r["candidateObjectiveFacets"].as_array().is_some_and(|a|a.iter().any(|v|v==&f.id));
@@ -277,7 +291,7 @@ fn build(objective:&str,original_source:&Value,contract:Value,original:&Value,sc
  let transfer=transfer_profile(objective,competence,&method);
  let body=json!({"schema":"asterion.control.original-source-research-synthesis/1","originalObjective":objective,"originalObjectiveSource":original_source,
    "sourceObligationContract":contract,"actualOriginalScopeDescriptions":scopes,"exactOriginalPassages":readings,"actualTypedFieldWitnesses":fields,
-   "sourceRelationSynthesis":groups,"candidateObjectiveFacetCoverage":coverage,"nextResearchObjectives":gaps,"portableMethodCandidate":method,"freshProjectMethodTransfer":transfer,"actualProjectMethodReadingPriorTransfer":used_methods,
+   "sourceRelationSynthesis":groups,"sourceConditionalArgumentNetwork":argument,"candidateObjectiveFacetCoverage":coverage,"nextResearchObjectives":gaps,"portableMethodCandidate":method,"freshProjectMethodTransfer":transfer,"actualProjectMethodReadingPriorTransfer":used_methods,
    "sourceTruthIndependentlyEstablished":false,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
  Ok(Some((body,roots)))
 }
@@ -287,6 +301,7 @@ fn render(body:&Value,roots:&BTreeSet<String>)->String{
  for item in opposing{let signature=&item["exactReadingSignature"];answer.push_str(&format!("\nOpposing source readings: {} {}. ",signature["predicate"].as_str().unwrap_or("relation"),signature["arguments"]));
   for claim in item["actualAttributedReadings"].as_array().into_iter().flatten().take(2){if let Some(t)=claim["originalSpan"].as_str(){answer.push_str(&format!(" “{}”",t.chars().take(200).collect::<String>()));}}
  }
+ for paragraph in body["sourceConditionalArgumentNetwork"]["paragraphs"].as_array().into_iter().flatten().filter_map(Value::as_str).take(8){answer.push_str(&format!("\n{paragraph}"));}
  for (i,p)in body["exactOriginalPassages"].as_array().into_iter().flatten().take(4).enumerate(){
   let t=p["originalSpan"].as_str().unwrap_or("");let marker=if p["unresolvedOriginalPassage"]==true{"literal passage; interpretation unresolved"}else{"attributed source reading"};
   answer.push_str(&format!("\n{}. {} ({marker})",i+1,t.chars().take(240).collect::<String>()));

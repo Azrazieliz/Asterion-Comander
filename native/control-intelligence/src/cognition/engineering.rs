@@ -62,6 +62,7 @@ pub(crate) mod plain_goal_state_architecture;
 mod plain_state_android_source;
 mod plain_dataflow_android_source;
 mod plain_source_task_project;
+mod original_source_architecture_dag;
 mod compiler_diagnostic_adapter;
 mod compiler_source_repair;
 mod compiler_repair_continuation;
@@ -304,6 +305,11 @@ pub(crate) fn observations(value: &Value, fit_only: bool) -> Result<Vec<Observat
 
 /// The native conversational runner may invoke only closed, pure owned programs.
 pub(crate) fn validate_owned_execution(program:&Value)->Result<(),String>{analysis::pure_closed(program)}
+/// Link an actual acquired pure source computation into a new owned
+/// lexical mechanism without interpreting old examples as defaults.
+pub(crate) fn link_pure_mechanism(program:&Value,namespace:&str)->Result<(std::collections::BTreeMap<String,Value>,String),String>{
+    mechanism_linker::link(program,namespace)
+}
 
 pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     let operation = request["operation"].as_str().unwrap_or("");

@@ -8,6 +8,7 @@ use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 use super::natural_requirement_frames::{self as frames,Word,Clause,singular,tokens};
 #[path="plain_lifecycle_scenarios.rs"] mod scenario_derivation;
+#[path="plain_lifecycle_android_source.rs"] mod android_source;
 #[derive(Clone)]struct Entity{name:String,source:(usize,usize),create:String,concepts:BTreeSet<String>}
 #[derive(Clone)]struct Edge{action:String,subject:String,participant:String,source:(usize,usize),end:Option<(String,(usize,usize))>,unique:Option<(usize,usize)>,due:Option<(usize,usize)>}
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
@@ -111,9 +112,11 @@ fn generate(entities:&BTreeMap<String,Entity>,edges:&[Edge])->Result<(Vec<Value>
 pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
  if q["snapshot"]["files"].as_array().is_some_and(|x|!x.is_empty()){return Ok(None);}
  if c.load(Ordering::Acquire){return Err("E_CANCELLED: plain original source architecture".into());}
- if q["targetLanguage"].as_str().is_some_and(|l|l!="python"){return Ok(None);}
- let ws=tokens(objective);if ws.iter().any(|w|matches!(w.word.as_str(),"android"|"ios"|"java"|"kotlin"|"rust"|"typescript"|"javascript"|"web")){return Ok(None);}
+ let ws=tokens(objective);let android=q["targetPlatform"]=="android"||q["platform"]=="android"||matches!(q["targetLanguage"].as_str(),Some("android"|"android-java"))||ws.iter().any(|w|w.word=="android");
+ if android{if q["targetLanguage"].as_str().is_some_and(|l|!matches!(l,"android"|"android-java"|"java"))||ws.iter().any(|w|w.word=="kotlin"){return Ok(None);}}
+ else{if q["targetLanguage"].as_str().is_some_and(|l|l!="python")||ws.iter().any(|w|matches!(w.word.as_str(),"ios"|"java"|"kotlin"|"rust"|"typescript"|"javascript"|"web")){return Ok(None);}}
  let Some((entities,edges,requirements,unresolved))=analyze(objective,obligations)?else{return Ok(None);};
+ if android{return android_source::generate(q,objective,obligations,&entities,&edges,&requirements,&unresolved,c).map(Some);}
  let(mut files,architecture,ports)=generate(&entities,&edges)?;
  let scenarios=scenario_derivation::derive(objective,&entities,&edges);
  add_file(&mut files,"control_app/derived_scenarios.json",serde_json::to_string_pretty(&scenarios).map_err(|e|e.to_string())?);

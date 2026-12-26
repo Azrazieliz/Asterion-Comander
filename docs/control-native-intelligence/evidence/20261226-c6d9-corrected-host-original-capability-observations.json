@@ -1,0 +1,86 @@
+{
+  "schema": "asterion.control.actual-host-original-capability-observations/1",
+  "sourceCommit": "c6d9ee5c0fc03fa9dbe1cd40e029fc96d5e5f4cd",
+  "sourceTree": "9dddf66722dc08ff987793c695e2aa961a405b42",
+  "frozenSourceCorrections": [
+    "One missing tuple delimiter in source_event_dependency_hypotheses.rs",
+    "One missing filter closure delimiter in project_relational_knowledge_dialogue.rs",
+    "Actual cancellation helper source_recording_speech_event_alignment.rs",
+    "Explicit String error conversion in ordinary_language_ir.rs",
+    "Exact fit receipt array slice conversion in cross_project_learning.rs"
+  ],
+  "hostOnlyManifestAdjustment": "crate-type rlib only; no source logic change",
+  "failedBuildLogs": [
+    {
+      "sha256": "b1064eb7e23593959e3f8418289eb73f3a7d61704a245df27b0f2c172f8fbc97",
+      "exitCode": 101
+    },
+    {
+      "sha256": "daf184e729e3d324f3b65ff17e29e2550b12aafd6d3d64a91db8282141496a70",
+      "exitCode": 101
+    },
+    {
+      "sha256": "f26fb37959b01f288fd98e4308c0a76a151c08389c432c756afd02585a3a8d40",
+      "exitCode": 101
+    }
+  ],
+  "groupedNativeSourceParse65AfterDelimiterCorrectionsPassed": true,
+  "actualCorrectedBuild": {
+    "command": "cargo build --locked --offline --bin control-kernel -j 2",
+    "exitCode": 0,
+    "elapsed": "5m 58s",
+    "logSha256": "b6c5d6f191c886a95cee1cac78ff13ad9e03f039fb522d24b1b86c14c3b9de50",
+    "binarySha256": "7c7bc40e5c68766a82ee38abf8d217aa6c47a583be1dab4106f21a2b381a6d05"
+  },
+  "actualRegisteredOrdinaryConversation": {
+    "rawResponseSha256": "b968b577aa29fce87ce084e54f8763dae9c0ad07c8cb49d89407222d949b8e39",
+    "exactOriginalHostRecognizedUtteranceIdentitiesReused": true,
+    "priorNativeContextCarried": true,
+    "turns": [
+      {
+        "input": "Our community library lends tablets to visitors. It does not lend headphones.",
+        "sourceId": "utterance:e6147ab111eb7d40fddfe7ebbe2a83626cd0fb685cae4d556c8d437b397d6eb4",
+        "state": "answered",
+        "answer": "I've noted that. Our community library lends tablets to visitors. It does not lend headphones.",
+        "blocker": null
+      },
+      {
+        "input": "What do we lend and what do we not lend?",
+        "sourceId": "utterance:be744272d9a9eef5d71c37f4a26b603e2e32789f86a69f8b327ac168da6add30",
+        "state": "answered",
+        "answer": "Tablets.\n\nHeadphones.",
+        "blocker": null
+      },
+      {
+        "input": "En fait, la bibliothèque prête aussi des écouteurs.",
+        "sourceId": "utterance:0c639806820169265fbf24025e7c903d46d9f8e64920a7eb382ec7f936802f21",
+        "state": "answered",
+        "answer": "J’ai corrigé la déclaration précédente conformément à votre précision : En fait, la bibliothèque prête aussi des écouteurs.\nThat also changes the evidence for your earlier question, “what do we not lend?” The conclusion is not established by the current evidence.\nThat also changes the evidence for your earlier question, “What do we lend” The supported matches have changed. Current supported values: Headphones; Tablets.",
+        "blocker": null
+      },
+      {
+        "input": "What changed about our lending policy, and what can visitors borrow now?",
+        "sourceId": "utterance:591a169591dfda5855a47555e51521fa0bb9a6606e2b630e5150ce62fdef5340",
+        "state": "answered",
+        "answer": "I'm not sure I've understood this part: “What changed about our lending policy,”\n\nI could not establish that relationship from the information available.",
+        "blocker": null
+      }
+    ],
+    "initialEnglishPropositionsEstablished": true,
+    "coordinatedQuestionAnsweredApplicableOriginalFacts": true,
+    "foreignCorrectionExactCandidateRecognizedAndAppliedWithoutManualChoice": true,
+    "actualPriorConclusionsReconsideredAndCurrentPositiveValuesUpdated": true,
+    "finalBroadParaphrasedQuestionAndParticipantPerspectiveExplanationEstablished": false,
+    "fullConversationQualified": false
+  },
+  "actualUnfamiliarAndroidPlainObjective": {
+    "rawResponseSha256": "900c6239b37eecc0d11bad6615315f9af671dc9e037edc405c7fb860955a3d60",
+    "originalObjective": "Create an Android application for field inspection. Initial state is draft. Field checks is integer initially 0. Field approved is boolean initially false. From draft, action record check moves to draft and increases checks by 1. From draft, action review moves to review when checks is at least 3. From review, action approve moves to complete and sets approved to true. From review, action return moves to draft. Persist the state across restarts. Provide a visual interface with different screens for draft, review and complete.",
+    "actualNativeState": "native-original-goal-architecture-needs-unresolved-requirement-meaning",
+    "actualNativeRouteResults": [],
+    "actualGeneratedAndroidSourceCandidateEstablished": false,
+    "androidBuildOrDeviceExecutionEstablished": false
+  },
+  "actualFullControlReleaseQualified": false,
+  "frozenSourceCorrectionsDiffSha256": "104bc190030a2357f8c9fc022f44a32df8629d0d8d0a363219a41aabc34be3dd"
+}

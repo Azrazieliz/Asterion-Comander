@@ -69,6 +69,8 @@ mod goal_workflow_discovery;
 mod goal_workflow_adapter;
 mod goal_competence_acquisition;
 mod intrinsic_grammar;
+mod structured_program_synthesis;
+mod state_trace_synthesis;
 mod source_operator_corpus;
 mod goal_composite_skill;
 mod goal_learning_cycle;

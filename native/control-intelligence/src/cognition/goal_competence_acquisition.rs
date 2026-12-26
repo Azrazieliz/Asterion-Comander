@@ -304,7 +304,7 @@ fn projected_cases(rows:&Value,contract:&Value)->R<Vec<Value>>{
     }
     if output.len()<2{return Err("E_EVIDENCE: actual learned input interface lacks distinct original observations".into());}Ok(output)
 }
-fn augment_structural_grammar(grammar:&Value,mapping:&Value)->R<Value>{
+pub(super) fn augment_structural_grammar(grammar:&Value,mapping:&Value)->R<Value>{
     let mut out=grammar.clone();let shape=&mapping["outputShape"];
     fn template(s:&Value,next:&mut usize)->Option<Value>{
         if s["optional"]==true||s["nullable"]==true{return None;}
@@ -390,16 +390,30 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
         let fit=find("fit",&mapping["fitTable"]).ok_or("E_SCOPE: selected original construction table")?;
         let eval=find("evaluation",&mapping["evaluationTable"]).ok_or("E_SCOPE: selected original evaluation table")?;
         let fit_cases=cases(fit,mapping,false)?;let eval_cases=cases(eval,mapping,true)?;
+        let trace=super::state_trace_synthesis::detect(&fit_cases,mapping,c)?;
+        let suspected=super::state_trace_synthesis::suspected_observation_only_roles(&fit_cases,mapping);
+        if trace.is_none()&&!suspected.is_empty(){
+            return Ok(json!({"state":"competence-original-state-trace-role-review-required","selectedMapping":mapping,
+                "observationOnlyOriginalTraceRoles":suspected,"reason":"actual after-state trace reveals the target but the original state transition interface is ambiguous",
+                "historicalOutcomeLabelsAdmittedAsInput":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));
+        }
+        let (effective_mapping,fit_cases,eval_cases)=if let Some(plan)=&trace{
+            (super::state_trace_synthesis::sanitized_mapping(mapping,plan)?,super::state_trace_synthesis::sanitized_cases(&fit_cases,plan)?,
+                super::state_trace_synthesis::sanitized_cases(&eval_cases,plan)?)
+        }else{(mapping.clone(),fit_cases,eval_cases)};
         let fit_inputs:BTreeSet<_>=fit_cases.iter().map(|r|sha(&r["input"].to_string())).collect();
         if eval_cases.iter().any(|r|{let h=sha(&r["input"].to_string());fit_inputs.contains(&h)||former_inputs.contains(&h)}){return Err("E_EVIDENCE: evaluation contains an already observed construction input".into());}
-        let source_corpus=corpus(q,mapping,&discovered,c)?;
+        let source_corpus=corpus(q,&effective_mapping,&discovered,c)?;
         let corpus_digest=sha(&json!(source_corpus).to_string());
         json!({"schema":"asterion.control.goal-competence-acquisition-cursor/1","scopeDigest":scope,"mapping":mapping,
+            "effectiveOriginalConstructionMapping":effective_mapping,"originalObservedStateTracePlan":trace,
             "corpusDigest":corpus_digest,"priorFailureDigest":q["priorFailureLearningReceipt"]["digest"],"corpus":source_corpus,"fit":fit_cases,"evaluation":eval_cases,
             "phase":"acquire-source-grammar","child":null,"candidate":null})
     }else{checkpoint(&q["checkpoint"])?};
+    let effective_mapping=if v["originalObservedStateTracePlan"].is_object(){super::state_trace_synthesis::sanitized_mapping(mapping,&v["originalObservedStateTracePlan"])?}else{mapping.clone()};
     if v["schema"]!="asterion.control.goal-competence-acquisition-cursor/1"||
-        v["scopeDigest"]!=scope||v["mapping"]!=*mapping||v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["corpusDigest"]!=sha(&json!(corpus(q,mapping,&discovered,c)?).to_string()){
+        v["scopeDigest"]!=scope||v["mapping"]!=*mapping||(!v["effectiveOriginalConstructionMapping"].is_null()&&v["effectiveOriginalConstructionMapping"]!=effective_mapping)||
+        v["priorFailureDigest"]!=q["priorFailureLearningReceipt"]["digest"]||v["corpusDigest"]!=sha(&json!(corpus(q,&effective_mapping,&discovered,c)?).to_string()){
         return Err("E_SCOPE: resumed original competence evidence or source skill inventory changed".into());
     }
     let g=grant(q,&v)?;
@@ -409,20 +423,34 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             if !v["child"].is_null(){request["checkpoint"]=v["child"].clone();}
             let acquired=engineering::acquire_grammar(&request,c)?;
             if acquired["state"]=="acquired"{
-                let grammar=augment_structural_grammar(&acquired["grammar"],mapping)?;
-                let grammar=super::intrinsic_grammar::augment(&grammar,mapping)?;
-                let search=engineering::start_search(&json!({"grammar":grammar,"observations":v["fit"]}),false)?;
-                v["phase"]=json!("construct-from-fit-only");v["child"]=search;
+                let grammar=augment_structural_grammar(&acquired["grammar"],&effective_mapping)?;
+                let grammar=super::intrinsic_grammar::augment(&grammar,&effective_mapping)?;
+                // Automatically factor fixed structured outputs into
+                // original typed field-expression goals. The complete
+                // assembled program still receives one independent
+                // whole-output assessment, never field-wise holdout tuning.
+                if v["originalObservedStateTracePlan"].is_object(){
+                    let search=super::state_trace_synthesis::start(&grammar,&v["originalObservedStateTracePlan"],&effective_mapping)?;
+                    v["constructionGrammar"]=grammar;v["phase"]=json!("construct-observed-state-transition");v["child"]=search;
+                }else if let Some(search)=super::structured_program_synthesis::start(&grammar,&v["fit"],&mapping["outputShape"])?{
+                    v["constructionGrammar"]=grammar;v["phase"]=json!("construct-structured-fields");v["child"]=search;
+                }else{
+                    let search=engineering::start_search(&json!({"grammar":grammar,"observations":v["fit"]}),false)?;
+                    v["phase"]=json!("construct-from-fit-only");v["child"]=search;
+                }
             }else if acquired["state"]=="suspended"{v["child"]=acquired["checkpoint"].clone();}
             else{return Err("E_EVIDENCE: original program grammar unavailable".into());}
             Ok(suspended(&v,acquired["blocker"].clone()))
         }
-        Some("construct-from-fit-only")=>{
+        Some("construct-from-fit-only")|Some("construct-structured-fields")|Some("construct-observed-state-transition")=>{
             // The learner receives the acquisition partition exclusively.
-            let search=engineering::resume_search(&v["child"],&g,c)?;
+            let structured=v["phase"]=="construct-structured-fields";let stateful=v["phase"]=="construct-observed-state-transition";
+            let search=if stateful{super::state_trace_synthesis::resume(&v["child"],&v["originalObservedStateTracePlan"],&g,c)?}
+                else if structured{super::structured_program_synthesis::resume(&v["child"],&v["constructionGrammar"],&v["fit"],&g,c)?}
+                else{engineering::resume_search(&v["child"],&g,c)?};
             if search["state"]=="candidate"{
                 let candidate=search["candidate"].clone();
-                let contract=actual_input_contract(&candidate["program"],mapping,&v["fit"])?;
+                let contract=actual_input_contract(&candidate["program"],&effective_mapping,&v["fit"])?;
                 let effective_fit=projected_cases(&v["fit"],&contract)?;
                 let effective_eval=match projected_cases(&v["evaluation"],&contract){
                     Ok(rows)=>rows,
@@ -438,10 +466,25 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 }
                 let eval=engineering::start_evaluation(&json!({"candidate":candidate,"cases":effective_eval}))?;
                 v["effectiveInputContract"]=contract;v["fit"]=json!(effective_fit);v["evaluation"]=json!(effective_eval);
-                v["candidate"]=candidate;v["phase"]=json!("independent-source-evaluation");v["child"]=eval;
+                v["candidate"]=candidate;v["phase"]=json!("independent-source-evaluation");v["child"]=eval;v["constructionGrammar"]=Value::Null;
             }else if search["state"]=="suspended"{v["child"]=search["checkpoint"].clone();}
+            else if stateful{
+                let next=engineering::start_search(&json!({"grammar":v["constructionGrammar"],"observations":v["fit"]}),false)?;
+                v["actualObservedTransitionConstructionUnresolved"]=search;v["constructionGrammar"]=Value::Null;
+                v["phase"]=json!("construct-from-fit-only");v["child"]=next;
+            }
+            else if structured{
+                // One alternate whole-structure search is allowed on the
+                // same original fit partition only. No independent case has
+                // been consulted, and future holdout results cannot select
+                // a different candidate from this construction source.
+                let next=engineering::start_search(&json!({"grammar":v["constructionGrammar"],"observations":v["fit"]}),false)?;
+                v["actualFactorizedConstructionUnresolved"]=search;v["constructionGrammar"]=Value::Null;
+                v["phase"]=json!("construct-from-fit-only");v["child"]=next;
+            }
             else{return Ok(json!({"state":"competence-construction-unresolved","selectedMapping":mapping,
-                "constructionReceipt":search["receipt"],"independentEvaluationEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
+                "constructionReceipt":search["receipt"],"actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
+                "independentEvaluationEstablished":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));}
             Ok(suspended(&v,search["reason"].clone()))
         }
         Some("independent-source-evaluation")=>{
@@ -490,6 +533,13 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,
                 "capsule":created["capsule"],"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],
                 "actualDerivedInputContract":v["effectiveInputContract"],"independentAssessmentComparedCompleteStructuredOutcome":true,
+                "actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
+                "actualObservedTransitionConstructionUnresolved":v["actualObservedTransitionConstructionUnresolved"],
+                "originalObservedStateTraceRoleReceipt":if v["originalObservedStateTracePlan"].is_object(){json!({"alignmentDigest":v["originalObservedStateTracePlan"]["digest"],
+                    "eventRole":v["originalObservedStateTracePlan"]["body"]["eventInputRole"],"outputMode":v["originalObservedStateTracePlan"]["body"]["outputMode"],
+                    "observationOnlyRolesExcluded":v["originalObservedStateTracePlan"]["body"]["excludedObservationOnlyInputRoles"],
+                    "actualTransitionFitObservationCount":v["originalObservedStateTracePlan"]["body"]["actualOriginalFitTransitionCases"].as_array().map(Vec::len).unwrap_or(0),
+                    "independentWholeSequenceEvaluationEstablished":true})}else{Value::Null},
                 "sourceDisjointEvaluationPassed":true,"historicalEvaluationLabelsFedIntoConstruction":false,
                 "requiresHostOriginalSourceAuthenticationBeforeRetention":true,"activationAuthorized":false,
                 "publicationAuthorized":false,"externalEffectsAuthorized":false}))
