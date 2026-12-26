@@ -21,7 +21,7 @@ fn kind(v:&Value)->Option<&'static str>{
 }
 fn key(v:&Value)->String{v.to_string()}
 #[derive(Clone)]
-struct Table{source:String,kind:String,scope:String,sha:String,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>,digest:String}
+struct Table{source:String,kind:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>,digest:String}
 fn find_tables(v:&Value,path:&str,origin:&Table,out:&mut Vec<Table>,depth:u8,c:&AtomicBool)->R<()>{
     stop(c)?;if depth>8||out.len()>48{return Err("E_RESOURCE: original explanatory table extent".into());}
     if let Some(rows)=v.as_array(){
@@ -33,7 +33,7 @@ fn find_tables(v:&Value,path:&str,origin:&Table,out:&mut Vec<Table>,depth:u8,c:&
             }
             if (2..=32).contains(&fields.len()){
                 let mut t=origin.clone();t.path=path.into();t.rows=rows.clone();t.fields=fields;
-                t.digest=sha(&json!([t.source,t.scope,t.sha,t.path,t.fields]).to_string());out.push(t);
+                t.digest=sha(&json!([t.source,t.scope,t.sha,t.upstream,t.path,t.fields]).to_string());out.push(t);
             }
         }
         // Array elements can contain actual independently structured tables.
@@ -47,11 +47,13 @@ fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
         stop(c)?;let id=st(r,"sourceId")?;let k=st(r,"sourceKind")?;let scope=st(r,"sourceScopeDigest")?;
         let raw=st(r,"sourceJson")?;let digest=st(r,"sourceSha256")?;
         if !ids.insert(id)||!hex(scope)||!hex(digest)||sha(raw)!=digest||raw.len()>512*1024||
-            !matches!(k,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation")||
+            !matches!(k,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation"|"reviewed-actual-source-experience")||
             r["originalSourceSelected"]!=true||r["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact separately selected original observation bodies required".into());}
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: structured original research observation")?;
         if doc["openapi"].is_string()&&doc["paths"].is_object(){continue;} // possible source mechanism, not observation
-        let t=Table{source:id.into(),kind:k.into(),scope:scope.into(),sha:digest.into(),path:String::new(),rows:vec![],fields:BTreeMap::new(),digest:String::new()};
+        let upstream=r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().map(|p|p.as_str().filter(|p|hex(p)).map(str::to_owned).ok_or("E_SCOPE: original research upstream witness")).collect::<Result<BTreeSet<_>,_>>()?;
+        if k=="reviewed-actual-source-experience"&&(r["actualPairedWorkerExecutionEvidenceRevalidated"]!=true||r["independentOutcomeEvidenceEstablished"]!=true||upstream.is_empty()){return Err("E_SCOPE: exact actual source execution experience required".into());}
+        let t=Table{source:id.into(),kind:k.into(),scope:scope.into(),sha:digest.into(),upstream,path:String::new(),rows:vec![],fields:BTreeMap::new(),digest:String::new()};
         if let Some(paths)=r.get("selectedPointers"){
             for path in paths.as_array().ok_or("E_SCOPE: exact selected source field pointers")?{
                 let p=path.as_str().ok_or("E_TYPE: selected original source path")?;
@@ -65,9 +67,9 @@ fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
 struct Reading{values:BTreeMap<String,Value>,witness:BTreeMap<String,Vec<Value>>,episode:Option<String>,digest:String}
 #[derive(Clone)]
 struct View{descriptor:Value,rows:Vec<Reading>,fields:BTreeMap<String,String>,sources:BTreeSet<String>,join_key:Option<String>}
-fn table_ref(t:&Table)->Value{json!({"sourceId":t.source,"sourceKind":t.kind,"scopeDigest":t.scope,"sourceSha256":t.sha,"collectionPointer":t.path,"rowCount":t.rows.len(),"tableDigest":t.digest})}
+fn table_ref(t:&Table)->Value{json!({"sourceId":t.source,"sourceKind":t.kind,"scopeDigest":t.scope,"sourceSha256":t.sha,"originalIndependentWitnessSha256s":t.upstream,"collectionPointer":t.path,"rowCount":t.rows.len(),"tableDigest":t.digest})}
 fn witness(t:&Table,row:usize,field:&str,v:&Value)->Value{json!({"sourceId":t.source,"sourceKind":t.kind,"sourceScopeDigest":t.scope,
-    "sourceSha256":t.sha,"originalPointer":format!("{}/{row}/{}",t.path,esc(field)),"observedValueSha256":sha(&v.to_string())})}
+    "sourceSha256":t.sha,"originalIndependentWitnessSha256s":t.upstream,"originalPointer":format!("{}/{row}/{}",t.path,esc(field)),"observedValueSha256":sha(&v.to_string())})}
 fn finish_reading(values:BTreeMap<String,Value>,witness:BTreeMap<String,Vec<Value>>,episode:Option<String>)->Reading{
     let digest=sha(&json!([values,witness,episode]).to_string());Reading{values,witness,episode,digest}
 }
@@ -251,8 +253,8 @@ fn model_fit(rows:&[Reading],target:&str,roles:&[String],numeric:bool,scale:f64,
 }
 fn independent_view(fit:&View,assessment:&View,bindings:&Value,target:&str,roles:&[String])->R<Vec<Reading>>{
     if !fit.sources.is_disjoint(&assessment.sources){return Err("E_SCOPE: assessment sources overlap construction sources".into());}
-    let old_bodies:BTreeSet<_>=fit.descriptor["sourceTables"].as_array().into_iter().flatten().filter_map(|t|t["sourceSha256"].as_str()).collect();
-    if assessment.descriptor["sourceTables"].as_array().into_iter().flatten().filter_map(|t|t["sourceSha256"].as_str()).any(|x|old_bodies.contains(x)){
+    let old_bodies:BTreeSet<_>=fit.descriptor["sourceTables"].as_array().into_iter().flatten().flat_map(|t|std::iter::once(t["sourceSha256"].as_str()).flatten().chain(t["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect();
+    if assessment.descriptor["sourceTables"].as_array().into_iter().flatten().flat_map(|t|std::iter::once(t["sourceSha256"].as_str()).flatten().chain(t["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).any(|x|old_bodies.contains(x)){
         return Err("E_SCOPE: a differently named assessment source contains the same original body".into());
     }
     let map=bindings.as_object().ok_or("E_SCOPE: explicit assessment role mappings required")?;
@@ -825,7 +827,7 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
         }
     }
     let original_doc_pins=q["originalExplanatoryDocuments"].as_array().into_iter().flatten()
-        .map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"]])).collect::<Vec<_>>();
+        .map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["originalIndependentWitnessSha256s"]])).collect::<Vec<_>>();
     let scope=sha(&json!([objective,choices,acquired.map(|r|&r["digest"]),original_doc_pins]).to_string());
     let Some(selected)=q.get("selectedStudy")else{
         return Ok(json!({"state":"review-original-explanatory-evidence","scopeDigest":scope,"views":choices,

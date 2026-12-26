@@ -58,6 +58,23 @@ fn validate_value(v:&Value,s:&Value,path:&str)->Result<(),String>{
     if ok{Ok(())}else{Err(format!("E_TYPE: native skill port {path} expects {}",s["kind"]))}
 }
 fn input_paths(node:&Value,paths:&mut BTreeSet<String>){match node{Value::Object(v)=>{if v.get("op").and_then(Value::as_str)==Some("input"){paths.insert(v.get("path").and_then(Value::as_str).unwrap_or("").into());}for x in v.values(){input_paths(x,paths);}},Value::Array(v)=>for x in v{input_paths(x,paths);},_=>{}}}
+fn original_content_pins(v:&Value)->Result<BTreeSet<String>,String>{
+ if v.is_null(){return Ok(BTreeSet::new());}
+ let rows=v.as_array().filter(|a|a.len()<=1024).ok_or("E_SCOPE: native skill source content lineage extent")?;let mut pins=BTreeSet::new();
+ for p in rows{let p=p.as_str().filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_INTEGRITY: native skill source content witness")?;pins.insert(p.into());}Ok(pins)
+}
+fn evidence_support(r:&Value)->Result<Value,String>{
+ let id=str_field(r,"sourceId")?;let sha=str_field(r,"sourceSha256")?;let scope=str_field(r,"sourceScopeDigest")?;
+ let hex=|p:&str|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit());
+ if !hex(sha)||!hex(scope)||!matches!(r["supportKind"].as_str(),Some("construction"|"independent-assessment"|"source-operator")){return Err("E_TYPE: native skill source support identity".into());}
+ let mut row=json!({"sourceId":id,"sourceSha256":sha,"sourceScopeDigest":scope,"supportKind":r["supportKind"],"sourceSupportRequiresHostRevalidation":true});
+ if let Some(pins)=r.get("originalIndependentWitnessSha256s").filter(|p|!p.is_null()){
+  let pins=pins.as_array().filter(|a|a.len()<=96).ok_or("E_SCOPE: native skill upstream witness extent")?;let mut unique=BTreeSet::new();
+  for p in pins{if !p.as_str().is_some_and(|p|hex(p)&&unique.insert(p)){return Err("E_INTEGRITY: native skill original upstream witness pin".into());}}
+  row["originalIndependentWitnessSha256s"]=json!(unique);
+ }
+ Ok(row)
+}
 fn stage_from_candidate(c:&Value,stage:&str,remaining:&mut u64,memory:u64,cancel:&AtomicBool)->Result<Value,String>{
     if c["complete"]!=true||c["externalEffectsAuthorized"]!=false||c["publicationAuthorized"]!=false{return Err("E_EVIDENCE: exact complete source candidate required for native skill".into());}
     let program=&c["program"];engineering::validate_owned_execution(program)?;
@@ -104,13 +121,7 @@ fn stage_from_candidate(c:&Value,stage:&str,remaining:&mut u64,memory:u64,cancel
     let mut support=Vec::new();
     if let Some(rows)=c.get("originalEvidenceSources"){
         for r in rows.as_array().ok_or("E_TYPE: native skill original evidence sources")?{
-            let id=str_field(r,"sourceId")?;let sha=str_field(r,"sourceSha256")?;let scope=str_field(r,"sourceScopeDigest")?;
-            if ![sha,scope].iter().all(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit()))||
-                !matches!(r["supportKind"].as_str(),Some("construction"|"independent-assessment"|"source-operator")){
-                return Err("E_TYPE: native skill source support identity".into());
-            }
-            support.push(json!({"sourceId":id,"sourceSha256":sha,"sourceScopeDigest":scope,"supportKind":r["supportKind"],
-                "sourceSupportRequiresHostRevalidation":true}));
+            support.push(evidence_support(r)?);
             if support.len()>96{return Err("E_RESOURCE: native skill source support extent".into());}
         }
     }
@@ -162,7 +173,8 @@ pub(crate) fn create(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     if !ambiguity.is_empty(){return Ok(json!({"state":"skill-binding-ambiguous","candidateBindings":links,"unresolvedPorts":ambiguity,"externalEffectsAuthorized":false,"publicationAuthorized":false}));}
     validate_links(&stages,&links)?;let input_contract=derived_inputs(&stages,&links)?;
     let output_contract=json!({"kind":"record","fields":stages.iter().map(|s|(s["id"].as_str().unwrap().to_owned(),s["outputShape"].clone())).collect::<BTreeMap<_,_>>()});
-    let body=json!({"schema":CAPSULE,"name":name,"originalObjective":objective,"creationSource":source,"stages":stages,"links":links,"externalInputShape":input_contract,"outputShape":output_contract,"portableStandaloneExecution":true,"ambientCapabilitiesAllowed":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"independentQualificationEstablished":false});
+    let mut body=json!({"schema":CAPSULE,"name":name,"originalObjective":objective,"creationSource":source,"stages":stages,"links":links,"externalInputShape":input_contract,"outputShape":output_contract,"portableStandaloneExecution":true,"ambientCapabilitiesAllowed":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"independentQualificationEstablished":false});
+    let mut inherited=BTreeSet::new();for candidate in candidates{inherited.extend(original_content_pins(&candidate["originalSourceContentPins"])?);}if !inherited.is_empty(){body["originalSourceContentPins"]=json!(inherited);}
     let cap=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});bound_size(&cap,memory)?;
     Ok(json!({"state":"native-computation-skill-created","capsule":cap,"skillDigest":cap["digest"],"executionEstablished":false,"actualCreationReplaySteps":initial_remaining-remaining,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
 }
@@ -175,8 +187,8 @@ pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let name=str_field(q,"name")?;if !key_name(name){return Err("E_INPUT: native skill name must be an identifier".into());}
     let objective=str_field(q,"objective")?;let source=str_field(q,"sourceRoot")?;
     let capsules=q["capsules"].as_array().filter(|v|v.len()>=2&&v.len()<=16).ok_or("E_INPUT: at least two existing native skill capsules required")?;
-    let mut stages=Vec::<Value>::new();let mut original_links=Vec::<Value>::new();let mut aliases=BTreeMap::<String,String>::new();let mut lineage=Vec::new();let mut sources=BTreeSet::<String>::new();
-    for (i,cap) in capsules.iter().enumerate(){cancelled(cancel)?;validate_capsule(cap)?;let body=&cap["body"];let source_root=str_field(body,"creationSource")?.to_owned();sources.insert(source_root.clone());sources.extend(body["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+    let mut stages=Vec::<Value>::new();let mut original_links=Vec::<Value>::new();let mut aliases=BTreeMap::<String,String>::new();let mut lineage=Vec::new();let mut sources=BTreeSet::<String>::new();let mut inherited=BTreeSet::new();
+    for (i,cap) in capsules.iter().enumerate(){cancelled(cancel)?;validate_capsule(cap)?;let body=&cap["body"];inherited.extend(original_content_pins(&body["originalSourceContentPins"])?);let source_root=str_field(body,"creationSource")?.to_owned();sources.insert(source_root.clone());sources.extend(body["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
         let mut local=BTreeMap::new();let mut remapped=Vec::new();for stage in body["stages"].as_array().unwrap(){let prior=str_field(stage,"id")?;let next=format!("step{}",stages.len()+1);local.insert(prior.to_owned(),next.clone());aliases.insert(format!("skill{}:{prior}",i+1),next.clone());let mut cloned=stage.clone();cloned["id"]=json!(next);remapped.push(json!({"originalStage":prior,"composedStage":next,"originalProgramDigest":stage["programDigest"]}));stages.push(cloned);}
         for link in body["links"].as_array().unwrap(){let mut row=link.clone();row["fromStage"]=json!(local.get(str_field(link,"fromStage")?).ok_or("E_INVARIANT: original capsule producer missing")?);row["toStage"]=json!(local.get(str_field(link,"toStage")?).ok_or("E_INVARIANT: original capsule consumer missing")?);original_links.push(row);}
         lineage.push(json!({"sourceSkillDigest":cap["digest"],"sourceSkillName":body["name"],"sourceSkillCreationRoot":source_root,"stageCorrespondence":remapped}));
@@ -188,12 +200,15 @@ pub(crate) fn compose(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     validate_links(&stages,&links)?;let (links,ambiguity)=if q["inferMatchingPorts"]==true{infer_links(&stages,&links)?}else{(links,vec![])};
     if !ambiguity.is_empty(){return Ok(json!({"state":"skill-binding-ambiguous","candidateBindings":links,"unresolvedPorts":ambiguity,"externalEffectsAuthorized":false,"publicationAuthorized":false}));}
     validate_links(&stages,&links)?;let input_contract=derived_inputs(&stages,&links)?;let output_contract=json!({"kind":"record","fields":stages.iter().map(|s|(s["id"].as_str().unwrap().to_owned(),s["outputShape"].clone())).collect::<BTreeMap<_,_>>()});
-    let body=json!({"schema":CAPSULE,"name":name,"originalObjective":objective,"creationSource":source,"stages":stages,"links":links,"externalInputShape":input_contract,"outputShape":output_contract,"derivedSkillSources":sources,"sourceSkillCapsules":lineage,"retainedOriginalInternalLinkCount":original_links.len(),"portableStandaloneExecution":true,"ambientCapabilitiesAllowed":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"independentQualificationEstablished":false});
+    let mut body=json!({"schema":CAPSULE,"name":name,"originalObjective":objective,"creationSource":source,"stages":stages,"links":links,"externalInputShape":input_contract,"outputShape":output_contract,"derivedSkillSources":sources,"sourceSkillCapsules":lineage,"retainedOriginalInternalLinkCount":original_links.len(),"portableStandaloneExecution":true,"ambientCapabilitiesAllowed":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"independentQualificationEstablished":false});
+    if !inherited.is_empty(){body["originalSourceContentPins"]=json!(inherited);}
     let capsule=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&capsule)?;bound_size(&capsule,memory)?;
     Ok(json!({"state":"native-computation-skill-created","capsule":capsule,"skillDigest":capsule["digest"],"portableCompositionEstablished":true,"executionEstablished":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
 }
 pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
     let b=&cap["body"];if b["schema"]!=CAPSULE||cap["digest"]!=pin("control.native-skill.capsule",b)?||b["ambientCapabilitiesAllowed"]!=false||b["externalEffectsAuthorized"]!=false||b["publicationAuthorized"]!=false||b["independentQualificationEstablished"]!=false{return Err("E_INTEGRITY: native skill capsule identity or authority".into());}
+    original_content_pins(&b["originalSourceContentPins"])?;
+    if let Some(row)=b.get("wholeGraphIndependentAssessmentSource"){if evidence_support(row)?!=*row||row["supportKind"]!="independent-assessment"||!b["preAssessmentCapsuleDigest"].as_str().is_some_and(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())){return Err("E_INTEGRITY: whole native graph independent source evidence changed".into());}}
     if !key_name(str_field(b,"name")?){return Err("E_TYPE: native skill name".into());}str_field(b,"creationSource")?;str_field(b,"originalObjective")?;
     let stages=b["stages"].as_array().filter(|a|!a.is_empty()&&a.len()<=32).ok_or("E_TYPE: native skill stages")?;
     let mut ids=BTreeSet::new();for (i,s) in stages.iter().enumerate(){let id=str_field(s,"id")?;if id!=format!("step{}",i+1)||!ids.insert(id){return Err("E_TYPE: native skill ordered stage identity".into());}str_field(s,"sourceRoot")?;str_field(s,"sourceCandidateDigest")?;str_field(s,"sourceObjective")?;engineering::validate_owned_execution(&s["program"])?;if s["programDigest"]!=pin("control.target-source-program",&s["program"])?||s["independentQualificationEstablished"]!=false{return Err("E_INTEGRITY: native skill source program identity".into());}
@@ -201,11 +216,25 @@ pub(crate) fn validate_capsule(cap:&Value)->Result<(),String>{
         if s["sourceExamplesAreExecutablePredictions"]==true&&(s["predictionReplayEstablishesMeasuredObservation"]!=false||rows.iter().any(|r|r["evidenceKind"]!="source-executable-prediction-replay"||r["actualReplayReceipt"].is_null())){return Err("E_EVIDENCE: predictive source replay is not a measured observation".into());}
         if rows.iter().any(|r|r.get("input").is_none()||r.get("output").is_none()||r["sourceRowDigest"].as_str().is_none_or(|v|v.len()!=64)){return Err("E_EVIDENCE: incomplete skill source row".into());}
         if s["inputShape"]!=shape(&rows.iter().map(|e|&e["input"]).collect::<Vec<_>>())?||s["outputShape"]!=shape(&rows.iter().map(|e|&e["output"]).collect::<Vec<_>>())?{return Err("E_INTEGRITY: native skill evidence shape changed".into());}
+        if let Some(support)=s.get("originalEvidenceSources"){
+            let rows=support.as_array().filter(|a|a.len()<=96).ok_or("E_SCOPE: retained native skill evidence support")?;
+            for row in rows{if evidence_support(row)?!=*row{return Err("E_INTEGRITY: native skill original source support changed".into());}}
+        }
         let mut paths=BTreeSet::new();input_paths(&s["program"],&mut paths);if s["sourceInputPaths"]!=json!(paths){return Err("E_INTEGRITY: native skill source input paths changed".into());}
     }
     let links=b["links"].as_array().ok_or("E_TYPE: native skill links")?;validate_links(stages,links)?;
     if b["externalInputShape"]!=derived_inputs(stages,links)?||b["outputShape"]!=json!({"kind":"record","fields":stages.iter().map(|s|(s["id"].as_str().unwrap().to_owned(),s["outputShape"].clone())).collect::<BTreeMap<_,_>>()}){return Err("E_INTEGRITY: native skill derived input/output contract changed".into());}
     Ok(())
+}
+/// Attach only the independent whole-graph assessment identity to the
+/// otherwise unchanged portable program. Stage qualification is not implied.
+pub(super) fn with_whole_graph_assessment(cap:&Value,source:&Value)->Result<Value,String>{
+ validate_capsule(cap)?;let assessed=evidence_support(source)?;let mut body=cap["body"].clone();
+ let mut pins=original_content_pins(&body["originalSourceContentPins"])?;pins.insert(str_field(&assessed,"sourceSha256")?.to_owned());pins.extend(original_content_pins(&assessed["originalIndependentWitnessSha256s"])?);
+ let mut roots=body["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.insert(str_field(&assessed,"sourceId")?.to_owned());
+ body["derivedSkillSources"]=json!(roots);body["originalSourceContentPins"]=json!(pins);body["wholeGraphIndependentAssessmentSource"]=assessed;
+ body["preAssessmentCapsuleDigest"]=cap["digest"].clone();
+ let retained=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&retained)?;Ok(retained)
 }
 fn insert_port(dst:&mut Value,parts:&[String],input:&Value)->Result<(),String>{
     if parts.is_empty(){if dst!=input{return Err("E_INPUT: external native skill input conflicts with upstream output".into());}return Ok(());}
@@ -278,9 +307,10 @@ pub(crate) fn execute(q:&Value,cancel:&AtomicBool)->Result<Value,String>{match q
 /// used for validation of the origin identity and never copied. The new
 /// source examples remain executable predictions, not independent outcome
 /// labels. A separate destination holdout assessment is required.
-pub(super) fn rebase_from_fresh_executions(origin:&Value,objective:&str,source:&str,fresh:&[Value],support:&[Value],cancel:&AtomicBool)->Result<Value,String>{
+pub(super) fn rebase_from_fresh_executions(origin:&Value,objective:&str,source:&str,fresh:&[Value],support:&[Value],historical:&Value,cancel:&AtomicBool)->Result<Value,String>{
     validate_capsule(origin)?;if fresh.len()<2||fresh.len()>48||objective.trim().is_empty()||source.trim().is_empty(){return Err("E_SCOPE: fresh destination native program observations required".into());}
-    let original=&origin["body"];let old=original["stages"].as_array().unwrap();let mut stages=Vec::new();
+    let original=&origin["body"];let old=original["stages"].as_array().unwrap();let mut stages=Vec::new();let mut inherited=original_content_pins(historical)?;inherited.extend(original_content_pins(&original["originalSourceContentPins"])?);
+    for r in old.iter().flat_map(|s|s["originalEvidenceSources"].as_array().into_iter().flatten()){if let Some(p)=r["sourceSha256"].as_str(){inherited.insert(p.into());}inherited.extend(original_content_pins(&r["originalIndependentWitnessSha256s"])?);}
     for (i,s) in old.iter().enumerate(){
         cancelled(cancel)?;let id=str_field(s,"id")?;let mut examples=Vec::new();let mut distinct=BTreeSet::new();
         for row in fresh{
@@ -301,9 +331,7 @@ pub(super) fn rebase_from_fresh_executions(origin:&Value,objective:&str,source:&
         }
         let input=shape(&examples.iter().map(|r|&r["input"]).collect::<Vec<_>>())?;
         let output=shape(&examples.iter().map(|r|&r["output"]).collect::<Vec<_>>())?;
-        let sources=support.iter().filter(|r|r["partition"]=="construction-replay").map(|r|json!({
-          "sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],
-          "supportKind":if r["partition"]=="construction-replay"{"construction"}else{"independent-assessment"},"sourceSupportRequiresHostRevalidation":true})).collect::<Vec<_>>();
+        let sources=support.iter().map(|r|{let row=json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"],"supportKind":if r["partition"]=="construction-replay"{"construction"}else{"independent-assessment"}});evidence_support(&row)}).collect::<Result<Vec<_>,String>>()?;
         stages.push(json!({"id":id,"sourceRoot":source,"sourceObjective":objective,"sourceCandidateDigest":pin("control.native-skill.destination-program",&json!({"originProgramDigest":s["programDigest"],"destinationSource":source,"freshSourceEvidence":sources}))?,
             "program":s["program"],"programDigest":s["programDigest"],"inputShape":input,"outputShape":output,"sourceInputPaths":s["sourceInputPaths"],
             "sourceExamples":examples,"sourceExamplesReplayed":fresh.len(),"sourceExamplesAreExecutablePredictions":true,
@@ -317,8 +345,8 @@ pub(super) fn rebase_from_fresh_executions(origin:&Value,objective:&str,source:&
     let output=json!({"kind":"record","fields":stages.iter().map(|s|(s["id"].as_str().unwrap().to_owned(),s["outputShape"].clone())).collect::<BTreeMap<_,_>>()});
     let digest=pin("control.native-skill.destination-rebase",&json!([origin["digest"],source,objective]))?;
     let body=json!({"schema":CAPSULE,"name":format!("destination-requalified-{}",&digest[..24]),"originalObjective":objective,"creationSource":source,
-      "stages":stages,"links":links,"externalInputShape":external,"outputShape":output,"derivedSkillSources":support.iter().filter(|r|r["partition"]=="construction-replay").filter_map(|r|r["sourceId"].as_str()).collect::<BTreeSet<_>>(),
-      "originProgramArtifactDigest":origin["digest"],"historicalSourceExampleValuesRetained":false,"portableStandaloneExecution":true,"ambientCapabilitiesAllowed":false,
+      "stages":stages,"links":links,"externalInputShape":external,"outputShape":output,"derivedSkillSources":support.iter().filter_map(|r|r["sourceId"].as_str()).collect::<BTreeSet<_>>(),
+      "originProgramArtifactDigest":origin["digest"],"originalSourceContentPins":inherited,"historicalSourceExampleValuesRetained":false,"portableStandaloneExecution":true,"ambientCapabilitiesAllowed":false,
       "externalEffectsAuthorized":false,"publicationAuthorized":false,"independentQualificationEstablished":false});
     let out=json!({"body":body,"digest":pin("control.native-skill.capsule",&body)?});validate_capsule(&out)?;Ok(out)
 }

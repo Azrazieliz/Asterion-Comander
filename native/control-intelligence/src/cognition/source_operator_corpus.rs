@@ -11,6 +11,7 @@ pub(super) type R<T>=Result<T,String>;
 pub(super) fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_TYPE: operator source {k}"))}
 pub(super) fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
+fn upstream(row:&Value)->R<BTreeSet<&str>>{let Some(pins)=row.get("originalIndependentWitnessSha256s").filter(|p|!p.is_null())else{return Ok(BTreeSet::new())};let rows=pins.as_array().filter(|a|a.len()<=96).ok_or("E_SCOPE: original operator upstream witness extent")?;let mut result=BTreeSet::new();for p in rows{let p=p.as_str().filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_INTEGRITY: original operator upstream witness pin")?;if !result.insert(p){return Err("E_INTEGRITY: duplicate original operator upstream witness pin".into());}}Ok(result)}
 pub(super) fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: original operator inventory".into())}else{Ok(())}}
 fn paths(v:&Value,p:&str,out:&mut Vec<(String,Value,Value)>,d:u8,grant:&Value,c:&AtomicBool)->R<()>{
     stop(c)?;if d>16{return Ok(());}
@@ -33,7 +34,7 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
     for r in q["sourceObservations"].as_array().into_iter().flatten(){
         let id=st(r,"sourceId")?;
         if available.insert(id,r).is_some(){return Err("E_SCOPE: duplicate original source identity".into());}
-        if eval.contains(id){eval_hashes.insert(st(r,"sourceSha256")?);for p in r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str){eval_hashes.insert(p);}}
+        if eval.contains(id){eval_hashes.insert(st(r,"sourceSha256")?);for p in upstream(r)?{eval_hashes.insert(p);}}
     }
     let mut selected=BTreeSet::new();let mut result=Vec::new();
     for id in q["operatorSourceIds"].as_array().into_iter().flatten(){
@@ -41,8 +42,8 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
         if !selected.insert(id)||eval.contains(id){return Err("E_SCOPE: operator sources must not be independent evaluation sources".into());}
         let row=available.get(id).ok_or("E_SCOPE: selected original operator source missing")?;
         let raw=st(row,"sourceJson")?;let source_sha=st(row,"sourceSha256")?;let scope=st(row,"sourceScopeDigest")?;
-        if row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false||source_sha!=sha(raw)||scope.len()!=64||
-            eval_hashes.contains(source_sha)||row["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|eval_hashes.contains(p))||raw.len()>512*1024{
+        if row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false||source_sha!=sha(raw)||scope.len()!=64||!scope.bytes().all(|b|b.is_ascii_hexdigit())||
+            eval_hashes.contains(source_sha)||upstream(row)?.iter().any(|p|eval_hashes.contains(p))||raw.len()>512*1024{
             return Err("E_SCOPE: exact separately selected original operator source required".into());
         }
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: structured original operator source")?;

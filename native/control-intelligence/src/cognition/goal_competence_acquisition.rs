@@ -226,23 +226,29 @@ fn cases(table:&Table,m:&Value,eval:bool)->R<Vec<Value>>{
 }
 fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool)->R<Vec<Value>>{
     let mut corpus=Vec::new();
+    let assessment_roots:BTreeSet<_>=q["evaluationSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let assessment_content=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["sourceId"].as_str().is_some_and(|id|assessment_roots.contains(id))).flat_map(|r|witness_pins(r)).collect::<BTreeSet<_>>();
     for(name,skill)in q["skills"].as_object().into_iter().flatten().take(32){
         stop(c)?;native_skill::validate_capsule(skill)?;
+        // A catalog can contain unrelated previously qualified mechanisms.
+        // Exclude the entire overlapping capsule rather than poison the new
+        // fit/holdout study or admit a leakage-bearing sibling stage.
+        let overlap=skill["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|assessment_content.contains(p))||skill["body"]["creationSource"].as_str().is_some_and(|r|assessment_roots.contains(r))||skill["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|assessment_roots.contains(r))||skill["body"]["stages"].as_array().into_iter().flatten().any(|stage|stage["sourceRoot"].as_str().is_some_and(|r|assessment_roots.contains(r))||stage["originalEvidenceSources"].as_array().into_iter().flatten().any(|r|r["sourceId"].as_str().is_some_and(|r|assessment_roots.contains(r))||!witness_pins(r).is_disjoint(&assessment_content)));
+        if overlap{continue;}
         for stage in skill["body"]["stages"].as_array().into_iter().flatten(){
             let mut lineage=BTreeSet::new();
             if let Some(root)=stage["sourceRoot"].as_str(){lineage.insert(root);}
             if let Some(root)=skill["body"]["creationSource"].as_str(){lineage.insert(root);}
             for root in skill["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str){lineage.insert(root);}
-            let content=stage["originalEvidenceSources"].as_array().into_iter().flatten().filter_map(|r|r["sourceSha256"].as_str()).collect::<BTreeSet<_>>();
+            let support=stage["originalEvidenceSources"].as_array().cloned().unwrap_or_default();
+            lineage.extend(support.iter().filter_map(|r|r["sourceId"].as_str()));
+            let mut content=support.iter().flat_map(witness_pins).collect::<BTreeSet<_>>();content.extend(skill["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
             corpus.push(json!({"sourceRoot":format!("acquired-skill:{}:{}:{}",name,skill["digest"],stage["id"]),
-                "sourceLineage":lineage,"sourceContentLineage":content,"program":stage["program"]}));
+                "sourceLineage":lineage,"sourceContentLineage":content,"retainedSourceEvidence":support,"program":stage["program"]}));
             if corpus.len()>64{return Err("E_RESOURCE: source program acquisition corpus".into());}
         }
     }
     corpus.extend(discovered.iter().cloned());
-    let assessment_roots:BTreeSet<_>=q["evaluationSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    let assessment_content=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["sourceId"].as_str().is_some_and(|id|assessment_roots.contains(id)))
-        .filter_map(|r|r["sourceSha256"].as_str()).collect::<BTreeSet<_>>();
     if corpus.iter().any(|r|r["sourceLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|s|assessment_roots.contains(s))||
         r["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|s|assessment_content.contains(s))||
         r["sourceProgramWitness"]["sourceSha256"].as_str().is_some_and(|s|assessment_content.contains(s))){
@@ -545,13 +551,18 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let mut original_sources=Vec::new();
             for (key,kind) in [("fitTable","construction"),("evaluationTable","independent-assessment")]{
                 let t=&mapping[key];original_sources.push(json!({"sourceId":t["sourceId"],"sourceSha256":t["sourceSha256"],
-                    "sourceScopeDigest":t["scopeDigest"],"supportKind":kind}));
+                    "sourceScopeDigest":t["scopeDigest"],"originalIndependentWitnessSha256s":t["originalIndependentWitnessSha256s"],"supportKind":kind}));
             }
             for r in v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("sourceProgramWitness")){
                 original_sources.push(json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],
-                    "sourceScopeDigest":r["sourceScopeDigest"],"supportKind":"source-operator"}));
+                    "sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"],"supportKind":"source-operator"}));
             }
-            let candidate=json!({"originalEvidenceSources":original_sources,"complete":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,"sourceRoot":source,
+            for r in v["corpus"].as_array().into_iter().flatten().flat_map(|r|r["retainedSourceEvidence"].as_array().into_iter().flatten()){
+                original_sources.push(json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"],"supportKind":"source-operator"}));
+            }
+            let mut seen=BTreeSet::new();original_sources.retain(|r|seen.insert(r.to_string()));
+            let inherited=v["corpus"].as_array().into_iter().flatten().flat_map(|r|r["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>();
+            let candidate=json!({"originalEvidenceSources":original_sources,"originalSourceContentPins":inherited,"complete":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,"sourceRoot":source,
                 "originalObjective":mapping["originalObjective"],"program":program,"prospectiveEvaluation":examples,
                 "sourceExamplesAreExecutablePredictions":true});
             let created=native_skill::create(&json!({"name":format!("workflow-role-{}",&scope[..16]),"objective":mapping["originalObjective"],

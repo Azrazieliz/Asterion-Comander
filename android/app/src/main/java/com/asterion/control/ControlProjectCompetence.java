@@ -425,7 +425,7 @@ final class ControlProjectCompetence {
         if(stages!=null)for(int i=0;i<stages.length();i++){JSONObject stage=stages.getJSONObject(i);
             String root=stage.optString("sourceRoot");if(!root.isBlank())roots.add(root);
             JSONArray evidence=stage.optJSONArray("originalEvidenceSources");if(evidence!=null)for(int j=0;j<evidence.length();j++){
-                JSONObject e=evidence.getJSONObject(j);roots.add(e.getString("sourceId"));if(sha(e.optString("sourceSha256")))content.add(e.getString("sourceSha256"));}
+                JSONObject e=evidence.getJSONObject(j);roots.add(e.getString("sourceId"));if(sha(e.optString("sourceSha256")))content.add(e.getString("sourceSha256"));JSONArray upstream=e.optJSONArray("originalIndependentWitnessSha256s");if(upstream!=null)for(int k=0;k<upstream.length();k++){String p=upstream.getString(k);if(!sha(p))throw new SecurityException("Original source witness pin changed.");content.add(p);}}
         }
         JSONArray known=body.optJSONArray("originalSourceContentPins");if(known!=null)for(int i=0;i<known.length();i++){String p=known.getString(i);if(sha(p))content.add(p);}
         for(String root:roots)try{JSONObject snapshot=store.sourceSnapshot(root);String p=snapshot.optString("sha256");if(sha(p))content.add(p);

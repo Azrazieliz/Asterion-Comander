@@ -64,6 +64,7 @@ fn compose(q:&Value,c:&AtomicBool,pure_study:bool)->R<(Value,String,BTreeSet<Str
         for r in stages.iter().filter_map(|s|s["sourceRoot"].as_str()){roots.insert(r.into());}
         roots.insert(st(&cap["body"],"creationSource")?.into());
         roots.extend(cap["body"]["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+        roots.extend(stages.iter().flat_map(|s|s["originalEvidenceSources"].as_array().into_iter().flatten()).filter_map(|r|r["sourceId"].as_str()).map(str::to_owned));
         offset+=stages.len();caps.push(cap.clone());
     }
     for r in b["inputBindings"].as_array().into_iter().flatten().filter_map(|r|r["source"]["sourceId"].as_str()){roots.insert(r.into());}
@@ -110,13 +111,17 @@ fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
     let target_port=capability.outputs.iter().find(|p|p.path==target).ok_or("E_INVARIANT: composed objective result port absent")?;
     let mut choices=Vec::new();let mut original_rows=BTreeMap::new();
     let mut source_ids=BTreeSet::new();let mut source_digests=BTreeSet::new();
-    let original_goal_source_pins:BTreeSet<_>=q["goalDraft"]["body"]["inputBindings"].as_array().into_iter().flatten()
-        .filter_map(|b|b["source"]["sourceSha256"].as_str()).collect();
+    let mut original_goal_source_pins:BTreeSet<_>=q["goalDraft"]["body"]["inputBindings"].as_array().into_iter().flatten()
+        .flat_map(|b|std::iter::once(b["source"]["sourceSha256"].as_str()).flatten().chain(b["source"]["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect();
+    original_goal_source_pins.extend(cap["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str));
+    for r in cap["body"]["stages"].as_array().into_iter().flatten().flat_map(|s|s["originalEvidenceSources"].as_array().into_iter().flatten()){original_goal_source_pins.extend(std::iter::once(r["sourceSha256"].as_str()).flatten().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str)));}
+    for r in q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["sourceId"].as_str().is_some_and(|id|roots.contains(id))){original_goal_source_pins.extend(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str));}
     for row in q["sourceObservations"].as_array().into_iter().flatten(){
         if !q["evaluationSourceIds"].as_array().into_iter().flatten().any(|id|id==&row["sourceId"]){continue;}
         let id=st(row,"sourceId")?;let source_sha=st(row,"sourceSha256")?;let scope=st(row,"sourceScopeDigest")?;
         let raw=st(row,"sourceJson")?;
-        if roots.contains(id)||original_goal_source_pins.contains(source_sha)||!source_ids.insert(id)||!source_digests.insert(source_sha)||raw.len()>512*1024||
+        let upstream=row["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().map(|p|p.as_str().filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_SCOPE: original independent composite upstream witness")).collect::<Result<BTreeSet<_>,_>>()?;
+        if upstream.iter().any(|p|original_goal_source_pins.contains(p))||roots.contains(id)||original_goal_source_pins.contains(source_sha)||!source_ids.insert(id)||!source_digests.insert(source_sha)||raw.len()>512*1024||
             sha(raw)!=source_sha||row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false||
             row["providerReportedOnly"]==true{return Err("E_SCOPE: separately selected independent composite outcome evidence required".into());}
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original composite assessment source")?;
@@ -148,7 +153,7 @@ fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
                 next.truncate(16);beam=next;if beam.is_empty(){break;}
             }
             for(score,_,bindings) in beam{
-                let mut m=json!({"sourceId":id,"sourceSha256":source_sha,"sourceScopeDigest":scope,"collectionPointer":path,
+                let mut m=json!({"sourceId":id,"sourceSha256":source_sha,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":upstream,"collectionPointer":path,
                     "tableKey":table_key,"rowCount":rows.len(),"bindings":bindings,"exactRoleScore":score,
                     "requiresOriginalOutcomeMappingReview":true,"providerReportedOnly":false});
                 m["mappingDigest"]=json!(sha(&m.to_string()));choices.push(m);
@@ -177,6 +182,7 @@ fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
         if let Some(old)=input_pins.insert(pin.clone(),expected.clone()){if old!=expected{return Err("E_EVIDENCE: contradictory identical assessment input labels".into());}continue;}
         cases.push(json!({"input":inputs,"expected":expected,"inputPin":pin}));
     }
+    if cap["body"]["stages"].as_array().is_some_and(|a|a.len()==1)&&cap["body"]["links"].as_array().is_some_and(Vec::is_empty){let known=cap["body"]["stages"][0]["sourceExamples"].as_array().into_iter().flatten().map(|r|sha(&json!({"step1":r["input"]}).to_string())).collect::<BTreeSet<_>>();if cases.iter().any(|r|r["inputPin"].as_str().is_some_and(|p|known.contains(p))){return Err("E_SCOPE: independent whole graph assessment repeats actual retained construction input".into());}}
     if cases.len()<2{return Err("E_EVIDENCE: distinct independently observed assessment inputs required".into());}
     let mut cursor=if q["checkpoint"].is_null(){json!({"schema":"asterion.control.composite-assessment-cursor/1","scopeDigest":scope,"mappingDigest":selection,
         "next":0,"child":null,"receipts":[]})}else{
@@ -187,8 +193,9 @@ fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
     if at>cases.len()||cursor["receipts"].as_array().is_none_or(|r|r.len()!=at){return Err("E_INTEGRITY: composite assessment cursor row mismatch".into());}
     if at==cases.len(){
         let passed=cursor["receipts"].as_array().unwrap().iter().all(|r|r["matchedIndependentOriginalOutcome"]==true);
+        let retained=if passed{native_skill::with_whole_graph_assessment(&cap,&json!({"sourceId":m["sourceId"],"sourceSha256":m["sourceSha256"],"sourceScopeDigest":m["sourceScopeDigest"],"originalIndependentWitnessSha256s":m["originalIndependentWitnessSha256s"],"supportKind":"independent-assessment"}))?}else{cap.clone()};
         return Ok(json!({"state":if passed{"composite-skill-independent-assessment-passed"}else{"composite-skill-independent-assessment-failed"},
-            "capsule":cap,"selectedOriginalAssessment":m,"originalOutcomeComparisonReceipts":cursor["receipts"],
+            "capsule":retained,"actualEvaluatedCapsuleDigest":cap["digest"],"retainedProgramAndInterfaceUnchanged":true,"selectedOriginalAssessment":m,"originalOutcomeComparisonReceipts":cursor["receipts"],
             "sourceDisjointEvaluationPassed":passed,"originalObjectiveFulfillmentEstablished":false,
             "originalGoalExecutionValuesEmbeddedInSkill":false,"activationAuthorized":false,"publicationAuthorized":false,
             "externalEffectsAuthorized":false,"requiresHostOriginalSourceAuthenticationBeforeRetention":true}));

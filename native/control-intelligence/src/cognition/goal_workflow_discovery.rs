@@ -65,7 +65,7 @@ pub(super) fn capability(id:&str,capsule:&Value)->R<Capability>{
     Ok(Capability{id:id.into(),digest:digest.into(),title:body["name"].as_str().unwrap_or(id).to_owned(),purpose,inputs,outputs})
 }
 #[derive(Clone)]
-struct Evidence{source:String,kind:String,scope:String,sha:String,path:String,root_array_role:Option<String>,value:Value}
+struct Evidence{source:String,kind:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,root_array_role:Option<String>,value:Value}
 fn flatten(source:&Evidence,v:&Value,path:&str,out:&mut Vec<Evidence>,depth:u8)->R<()>{
     if depth>10||out.len()>1024{return Err("E_RESOURCE: observed source field projection".into());}
     if !path.is_empty(){let mut e=source.clone();e.path=path.into();e.value=v.clone();out.push(e);}
@@ -78,7 +78,7 @@ fn evidence(q:&Value,c:&AtomicBool)->R<Vec<Evidence>>{
         stop(c)?;let id=st(x,"sourceId")?;let kind=st(x,"sourceKind")?;let scope=st(x,"sourceScopeDigest")?;
         let raw=st(x,"sourceJson")?;let digest=st(x,"sourceSha256")?;
         if !seen.insert(id)||!hex(scope)||!hex(digest)||sha(raw)!=digest||raw.len()>512*1024||
-            !matches!(kind,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation")
+            !matches!(kind,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation"|"reviewed-actual-source-experience")
             ||x["externalEffectsAuthorized"]!=false||x["originalSourceSelected"]!=true{
             return Err("E_SCOPE: exact separately selected structured original source evidence".into());
         }
@@ -87,7 +87,9 @@ fn evidence(q:&Value,c:&AtomicBool)->R<Vec<Evidence>>{
         // A selected original interface definition describes possible future
         // observations. It is not itself an observation of its response fields.
         if doc["openapi"].is_string()&&doc["paths"].is_object(){continue;}
-        let source=Evidence{source:id.into(),kind:kind.into(),scope:scope.into(),sha:digest.into(),path:String::new(),root_array_role:None,value:Value::Null};
+        let upstream=x["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().map(|p|p.as_str().filter(|p|hex(p)).map(str::to_owned).ok_or("E_SCOPE: original goal source upstream witness pin")).collect::<Result<BTreeSet<_>,_>>()?;
+        if kind=="reviewed-actual-source-experience"&&(x["actualPairedWorkerExecutionEvidenceRevalidated"]!=true||x["independentOutcomeEvidenceEstablished"]!=true||upstream.is_empty()){return Err("E_SCOPE: actual original source execution experience required".into());}
+        let source=Evidence{source:id.into(),kind:kind.into(),scope:scope.into(),sha:digest.into(),upstream,path:String::new(),root_array_role:None,value:Value::Null};
         if let Some(paths)=x.get("selectedPointers"){
             let paths=paths.as_array().filter(|v|!v.is_empty()&&v.len()<=64).ok_or("E_SCOPE: exact selected source field pointers")?;
             let mut selected=BTreeSet::new();
@@ -120,7 +122,7 @@ fn set_path(v:&mut Value,path:&str,x:Value)->R<()>{
     Ok(())
 }
 fn ev_ref(e:&Evidence)->Value{json!({"sourceId":e.source,"sourceKind":e.kind,"sourceScopeDigest":e.scope,
-    "sourceSha256":e.sha,"originalPointer":e.path,"exactRootArrayRole":e.root_array_role,"observedValueSha256":sha(&e.value.to_string()),"exactSourceBytesVerified":true,"externalTruthEstablished":false})}
+    "sourceSha256":e.sha,"originalIndependentWitnessSha256s":e.upstream,"originalPointer":e.path,"exactRootArrayRole":e.root_array_role,"observedValueSha256":sha(&e.value.to_string()),"exactSourceBytesVerified":true,"externalTruthEstablished":false})}
 #[derive(Clone,Default)]
 struct Plan{nodes:BTreeMap<usize,Value>,order:Vec<usize>,links:Vec<Value>,bindings:Vec<Value>,missing:Vec<Value>,decisions:Vec<Value>}
 struct Search<'a>{caps:&'a [Capability],ev:&'a [Evidence],inputs:&'a Value,q:&'a Value,budget:usize,c:&'a AtomicBool,
@@ -132,7 +134,7 @@ impl<'a> Search<'a>{
         for s in self.q["sourceScopes"].as_array().into_iter().flatten(){
             if s["externalEffectsAuthorized"]!=false||s["ownerSelected"]!=true||!s["scopeDigest"].as_str().is_some_and(hex){continue;}
             let k=s["sourceKind"].as_str().unwrap_or("");
-            if !matches!(k,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation"){continue;}
+            if !matches!(k,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation"|"reviewed-partner-outcome-observation"|"reviewed-laboratory-observation"|"reviewed-actual-source-experience"){continue;}
             let scores=terms(&format!("{} {}",s["name"].as_str().unwrap_or(""),s["description"].as_str().unwrap_or("")));
             let score=overlap(&role,&scores);
             ranked.push((score,json!({"candidateKind":"reviewed-original-source","sourceId":s["sourceId"],"sourceKind":k,"scopeDigest":s["scopeDigest"],

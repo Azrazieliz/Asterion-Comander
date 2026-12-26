@@ -75,6 +75,8 @@ pub(super) fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Valu
             let proof=&binding["source"];
             let source=q["sourceObservations"].as_array().into_iter().flatten().find(|r|r["sourceId"]==proof["sourceId"]&&r["sourceScopeDigest"]==proof["sourceScopeDigest"]&&r["sourceSha256"]==proof["sourceSha256"]&&r["originalSourceSelected"]==true&&r["externalEffectsAuthorized"]==false)
                 .ok_or("E_SCOPE: original observed workflow field no longer selected")?;
+            let pins=|r:&Value|r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<std::collections::BTreeSet<_>>();
+            if pins(source)!=pins(proof){return Err("E_INTEGRITY: original selected source upstream witnesses changed".into());}
             let raw=st(source,"sourceJson")?;
             if sha(raw)!=st(proof,"sourceSha256")?{return Err("E_INTEGRITY: original selected source bytes changed".into());}
             let ptr=proof["originalPointer"].as_str().ok_or("E_TYPE: exact original field pointer")?;

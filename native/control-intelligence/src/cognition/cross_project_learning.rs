@@ -75,7 +75,10 @@ fn tables(v:&Value,path:&str,out:&mut Vec<(String,Vec<Value>)>,depth:u8,c:&Atomi
 fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBool)->R<(Vec<Value>,Vec<Value>,Vec<Value>)>{
  let fit=ids(&q["fitSourceIds"])?;let eval=ids(&q["evaluationSourceIds"])?;
  if !fit.is_disjoint(&eval){return Err("E_SCOPE: destination fit and independent assessment roots intersect".into());}
- let historical=q["originOriginalContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let historical=q["originOriginalContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str)
+ .chain(cap["body"]["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str))
+ .chain(cap["body"]["stages"].as_array().into_iter().flatten().flat_map(|s|s["originalEvidenceSources"].as_array().into_iter().flatten()).flat_map(|r|std::iter::once(r["sourceSha256"].as_str()).flatten().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))))
+ .collect::<BTreeSet<_>>();
  let mut seen=BTreeSet::new();let mut body_pins=BTreeMap::new();let mut fit_cases=Vec::new();let mut eval_cases=Vec::new();let mut witnesses=Vec::new();
  for row in q["sourceObservations"].as_array().into_iter().flatten(){
   stop(c)?;let id=st(row,"sourceId")?;let assessment=eval.contains(id);if !assessment&&!fit.contains(id){continue;}
@@ -85,6 +88,8 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
     (assessment&&row["providerReportedOnly"]==true)||body_pins.insert(pin.to_owned(),assessment).is_some_and(|p|p!=assessment){
    return Err("E_SCOPE: destination original source identity, independence or extent changed".into());
   }
+  let upstream=row["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().map(|p|p.as_str().filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_SCOPE: original destination upstream witness")).collect::<Result<BTreeSet<_>,_>>()?;
+  for p in &upstream{if historical.contains(p)||body_pins.insert((*p).to_owned(),assessment).is_some_and(|p|p!=assessment){return Err("E_SCOPE: destination source witness overlaps original history or other assessment partition".into());}}
   let doc:Value=serde_json::from_str(raw).map_err(|_|"E_EVIDENCE: original destination source JSON")?;
   let mut candidates=Vec::new();if let Some(p)=row.get("selectedPointers"){
    for path in p.as_array().ok_or("E_SCOPE: selected destination field scope")?{let path=path.as_str().ok_or("E_TYPE: original selected destination pointer")?;
@@ -101,7 +106,7 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
   }
   if compatible.len()!=1{return Err(format!("E_SCOPE: select unique exact original destination case collection for {id}"));}
   let(path,cases)=compatible.pop().unwrap();
-  witnesses.push(json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"collectionPointer":path,"partition":if assessment{"independent-assessment"}else{"construction-replay"}}));
+  witnesses.push(json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":upstream,"collectionPointer":path,"partition":if assessment{"independent-assessment"}else{"construction-replay"}}));
   if assessment{eval_cases.extend(cases);}else{fit_cases.extend(cases);}
  }
  if seen.len()!=fit.len()+eval.len(){return Err("E_SCOPE: original destination selected case sources unavailable".into());}
@@ -134,7 +139,7 @@ fn original_target(q:&Value,cap:&Value,c:&AtomicBool)->R<(String,Value,Value)>{
 }
 fn revision(q:&Value)->String{sha(&json!({"objective":q["objective"],"originLease":q["originLeaseDigest"],"originCapsule":q["originArtifact"]["digest"],
  "fit":q["fitSourceIds"],"assessment":q["evaluationSourceIds"],"historicalPins":q["originOriginalContentPins"],
- "sources":q["sourceObservations"].as_array().into_iter().flatten().map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["selectedPointers"]])).collect::<Vec<_>>(),
+ "sources":q["sourceObservations"].as_array().into_iter().flatten().map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["selectedPointers"],r["originalIndependentWitnessSha256s"]])).collect::<Vec<_>>(),
 }).to_string())}
 fn portable_child(mut child:Value,fitting:bool)->Value{
  if fitting{if let Some(row)=child["value"].as_object_mut(){row.remove("capsule");}}child
@@ -170,7 +175,7 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
  if at==cases.len(){
   if fitting{
    let destination=native_skill::rebase_from_fresh_executions(cap,objective,&format!("destination-native-transfer:{}",revision(q)),
-      v["fitReceipts"].as_array().ok_or("E_INTEGRITY: fresh destination replay receipts")?.as_slice(),&source_witnesses,c)?;
+      v["fitReceipts"].as_array().ok_or("E_INTEGRITY: fresh destination replay receipts")?.as_slice(),&source_witnesses,&q["originOriginalContentPins"],c)?;
    v["destinationCapsule"]=destination;v["phase"]=json!("independent-assessment");v["at"]=json!(0);v["child"]=Value::Null;
    return Ok(suspended(&v));
   }

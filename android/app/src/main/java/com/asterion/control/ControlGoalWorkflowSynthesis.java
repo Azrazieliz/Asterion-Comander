@@ -406,7 +406,8 @@ final class ControlGoalWorkflowSynthesis {
         for(int i=0;i<selected.length();i++){
             JSONObject row=selected.getJSONObject(i);String id=row.getString("sourceId"),sha=row.getString("sourceSha256"),kind=row.optString("sourceKind","reviewed-original-document");
             if(oldRoots.contains(id)||oldHashes.contains(sha))throw new SecurityException("Selected destination source repeats an original origin competence source.");
-            boolean evaluation=!row.optBoolean("providerReportedOnly")&&java.util.Set.of("reviewed-original-document","reviewed-connector-observation").contains(kind);
+            JSONArray upstream=row.optJSONArray("originalIndependentWitnessSha256s");if(upstream!=null)for(int j=0;j<upstream.length();j++)if(oldHashes.contains(upstream.getString(j)))throw new SecurityException("Selected destination source repeats an original upstream witness.");
+            boolean evaluation=!row.optBoolean("providerReportedOnly")&&(java.util.Set.of("reviewed-original-document","reviewed-connector-observation").contains(kind)||"reviewed-actual-source-experience".equals(kind)&&row.optBoolean("actualPairedWorkerExecutionEvidenceRevalidated")&&row.optBoolean("independentOutcomeEvidenceEstablished"));
             String label=labels.getOrDefault(id,id),lower=label.toLowerCase(java.util.Locale.ROOT);
             if(evaluation&&lower.matches("(?s).*(hold[- ]?out|validation|assessment|test[- ]?cases).*"))suggestedEval.put(id);else suggestedFit.put(id);
             choices.put(new JSONObject().put("sourceId",id).put("sourceSha256",sha).put("sourceScopeDigest",row.getString("sourceScopeDigest")).put("label",label).put("sourceKind",kind)
