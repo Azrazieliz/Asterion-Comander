@@ -2,6 +2,7 @@
 //! default; independently established original source declarations may also
 //! introduce genuinely new attached owned modules. No production source
 //! changes, build or install are performed by native computation.
+#[path="self_upgrade_differential.rs"] mod differential;
 use super::{natural_source_project,nonempty,digest,repository_architecture_repair,compiler_diagnostic_adapter,compiler_source_repair,transfer_learning::Budget};
 use std::collections::BTreeMap;
 use serde_json::{json,Value};
@@ -57,6 +58,9 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  // lineage and independently observed builds.
  if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="exact-actual-worker-compiler-diagnostic-source-repair"){
     match actual_compiler_revision(q,snapshot,c){Ok(Some(mut result))=>{result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();return Ok(result);},Ok(None)=>{},Err(e)if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(e)=>return Err(e)}
+ }
+ if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="exact-prior-single-source-differential-intervention"){
+    if let Some(mut result)=differential::propose(q,c)?{result["actualEvolutionConstructionStrategy"]=strategy_receipt.clone();return Ok(result);}
  }
  let mut direct_issue=None;
  if q["checkpoint"].is_null()&&(!prefer_alternative||previous_route!="ordinary-original-source-declaration-and-module-extension")&&natural_source_project::admitted_original_declarations(&objective){

@@ -129,8 +129,36 @@ final class ControlSelfUpgradeFailureDiscovery {
      * acceptance values or transcript instructions, to native construction. */
     static JSONObject constructionHistory(ControlCognitiveTasks tasks,JSONObject basis)throws Exception{
         JSONObject history=lineage(tasks,basis.getString("assessmentTaskId"),basis.getString("assessmentResultPin"));
-        JSONArray source=history.getJSONArray("latestToEarliest"),routes=new JSONArray();for(int i=0;i<source.length();i++){JSONObject row=source.getJSONObject(i);routes.put(new JSONObject().put("candidateTransport",row.getString("candidateTransport")).put("actualOwnedSourceConstructionRoute",row.getString("actualOwnedSourceConstructionRoute")).put("workerReceiptSha256",row.getString("workerReceiptSha256")));}
-        return new JSONObject().put("schema","asterion.control.actual-owned-source-construction-history/1").put("lineageDigest",history.getString("digest")).put("actualOriginalBuiltSourceIdentity",history.getString("actualOriginalBuiltSourceIdentity")).put("latestToEarliest",routes).put("actualPersistentComparableFailureObserved",basis.optBoolean("actualPersistentComparableFailureObserved",false)).put("allLinkedActualRecordsRevalidated",true);
+        JSONArray source=history.getJSONArray("latestToEarliest"),routes=new JSONArray(),images=new JSONArray();
+        for(int i=0;i<source.length();i++){JSONObject row=source.getJSONObject(i);
+            routes.put(new JSONObject().put("candidateTransport",row.getString("candidateTransport")).put("actualOwnedSourceConstructionRoute",row.getString("actualOwnedSourceConstructionRoute")).put("workerReceiptSha256",row.getString("workerReceiptSha256"))
+                .put("actualCandidateChangedSourcePins",row.getJSONObject("actualCandidateChangedSourcePins")).put("profiles",row.getJSONArray("profiles")).put("cases",row.getJSONArray("cases")).put("continuity",row.getJSONArray("continuity")).put("addedSourceCoverageFailures",row.getJSONArray("addedSourceCoverageFailures")));
+        }
+        // Only transport exact source bytes for isolated one-file historical
+        // changes. Native independently compares the observed outcomes and
+        // refuses to recreate any previously failed complete transport.
+        long retainedBytes=0;
+        for(int i=0;i+1<source.length()&&images.length()<8;i++){
+            JSONObject newer=source.getJSONObject(i),older=source.getJSONObject(i+1),np=newer.getJSONObject("actualCandidateChangedSourcePins"),op=older.getJSONObject("actualCandidateChangedSourcePins");
+            java.util.TreeSet<String> paths=new java.util.TreeSet<>();np.keys().forEachRemaining(paths::add);op.keys().forEachRemaining(paths::add);
+            String difference=null;boolean multiple=false;
+            for(String path:paths){JSONObject n=np.optJSONObject(path),o=op.optJSONObject(path);Object original=n!=null?n.opt("beforeSha256"):o.opt("beforeSha256");
+                if(n!=null&&o!=null&&!java.util.Objects.equals(n.opt("beforeSha256"),o.opt("beforeSha256")))throw new SecurityException("Original source baseline differs in evolution ancestry.");
+                Object current=n!=null?n.opt("afterSha256"):original,prior=o!=null?o.opt("afterSha256"):original;
+                if(!java.util.Objects.equals(current,prior)){if(difference!=null){multiple=true;break;}difference=path;}}
+            if(multiple||difference==null||!difference.startsWith("native/control-")||!difference.contains("/src/")||!difference.endsWith(".rs")||difference.endsWith("/independent_intelligence_suite.rs")||difference.contains("/tests/"))continue;
+            JSONObject now=np.optJSONObject(difference),old=op.optJSONObject(difference);
+            if(now==null||old==null&&now.isNull("beforeSha256"))continue;
+            Origin witness=old!=null?origin(tasks,older.getString("assessmentTaskId"),older.getString("assessmentResultPin")):origin(tasks,newer.getString("assessmentTaskId"),newer.getString("assessmentResultPin"));
+            JSONArray tx=witness.candidate.getJSONObject("body").getJSONArray("exactChangedFileTransaction");
+            for(int j=0;j<tx.length();j++){JSONObject file=tx.getJSONObject(j);if(!difference.equals(file.getString("path")))continue;
+                String priorSource=file.getString(old!=null?"afterSource":"beforeSource"),priorPin=file.getString(old!=null?"afterSha256":"beforeSha256");
+                long bytes=priorSource.getBytes(StandardCharsets.UTF_8).length;if(bytes>262144||retainedBytes+bytes>524288)break;
+                if(!sha(priorSource).equals(priorPin))throw new SecurityException("Earlier exact source image changed.");
+                images.put(new JSONObject().put("edgeIndex",i).put("path",difference).put("newerSha256",now.getString("afterSha256")).put("olderSha256",priorPin).put("olderSource",priorSource));retainedBytes+=bytes;break;
+            }
+        }
+        return new JSONObject().put("schema","asterion.control.actual-owned-source-construction-history/1").put("lineageDigest",history.getString("digest")).put("actualOriginalBuiltSourceIdentity",history.getString("actualOriginalBuiltSourceIdentity")).put("latestToEarliest",routes).put("actualDifferentialSourceImages",images).put("actualPersistentComparableFailureObserved",basis.optBoolean("actualPersistentComparableFailureObserved",false)).put("allLinkedActualRecordsRevalidated",true);
     }
     /** Actual prior failed compiler evidence from an authenticated paired
      * worker assessment. Diagnostics are supplied as source data only; the

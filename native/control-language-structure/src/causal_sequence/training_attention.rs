@@ -87,9 +87,14 @@ impl Projections {
     pub(super) fn finish_position(&self,m:&Checkpoint,top:&[f32],t:usize,grad:&mut[f32],direct:&mut[f32]){
         if m.config.attention_heads==0{return;}
         let d=m.config.width;let o=m.attention_offset();
-        let x=m.backward_transform(o+d*d,top,&self.key_grad[t],grad);
-        let y=m.backward_transform(o+2*d*d,top,&self.value_grad[t],grad);
-        for j in 0..d{direct[j]+=x[j]+y[j];}
+        if self.key_grad[t].iter().any(|v|*v!=0.){
+            let x=m.backward_transform(o+d*d,top,&self.key_grad[t],grad);
+            for j in 0..d{direct[j]+=x[j];}
+        }
+        if self.value_grad[t].iter().any(|v|*v!=0.){
+            let y=m.backward_transform(o+2*d*d,top,&self.value_grad[t],grad);
+            for j in 0..d{direct[j]+=y[j];}
+        }
     }
 }
 
