@@ -3,6 +3,8 @@
 //! build/resource candidate links propagate impact in both directions. No
 //! unverified link is promoted to runtime authority or a fabricated repair.
 use super::{digest,nonempty,repository,resident_bytes,repository_autodiscovery::words};
+#[path="repository_effect_graph.rs"] mod repository_effect_graph;
+pub(super) fn effect_graph(snapshot:&Value,objective:&str,memory:u64,c:&AtomicBool)->Result<Value,String>{repository_effect_graph::analyze(snapshot,objective,memory,c)}
 use serde_json::{json,Value};use std::{cmp::Reverse,collections::{BTreeMap,BTreeSet,BinaryHeap},sync::atomic::{AtomicBool,Ordering}};
 pub(super) fn impact(index:&Value,objective:&str,c:&AtomicBool)->Result<Value,String>{
  let units=index["units"].as_array().ok_or("E_INVESTIGATION: exact completed source units")?;
@@ -104,7 +106,7 @@ pub(super) fn impact(index:&Value,objective:&str,c:&AtomicBool)->Result<Value,St
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let objective=nonempty(q,"objective")?;let snapshot=&q["snapshot"];
  if let Some(index)=q.get("index").filter(|v|v.is_object()){
-  repository::validate_completed_index(snapshot,index,c)?;return impact(index,&objective,c);
+  repository::validate_completed_index(snapshot,index,c)?;let mut result=impact(index,&objective,c)?;result["originalSourceEffectControlFlow"]=effect_graph(snapshot,&objective,q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20),c)?;return Ok(result);
  }
  let mut request=json!({"snapshot":snapshot,"grant":q["grant"]});
  if let Some(cp)=q.get("checkpoint"){request["checkpoint"]=cp.clone();}
@@ -112,5 +114,5 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  if index["complete"]!=true{return Ok(json!({"state":"suspended","complete":false,"checkpoint":index["checkpoint"],"blocker":index["blocker"],"indexProgress":index["progress"],"publicationAuthorized":false}));}
  // Preserve the reusable original index in the result. Subsequent repair
  // can reuse these exact byte pins rather than repeating repository intake.
- let mut result=impact(&index,&objective,c)?;result["complete"]=json!(true);result["sourceIndex"]=index;Ok(result)
+ let mut result=impact(&index,&objective,c)?;result["originalSourceEffectControlFlow"]=effect_graph(snapshot,&objective,q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20),c)?;result["complete"]=json!(true);result["sourceIndex"]=index;Ok(result)
 }

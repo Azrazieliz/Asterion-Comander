@@ -327,7 +327,12 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
    if spans.is_empty(){
     let evidence=discovery(&s);
     if q["diagnoseOnly"]!=true{if let Some(mut plan)=super::repository_behavioral_compiler::propose(q,&evidence,c)?{plan["entryDiscovery"]=evidence;return Ok(plan);}if let Some(plan)=effectful_temporal_repair::propose(q,&evidence,c)?{return Ok(plan);}}
-    return finish(&s,"No original source role and typed condition established a covered objective.")
+    let mut unresolved=finish(&s,"No original source role and typed condition established a covered objective.")?;
+    if q["snapshot"]["files"].as_array().is_some_and(|files|files.iter().any(|f|f["path"].as_str().is_some_and(|p|p.ends_with(".py")))){
+      unresolved["actualOriginalUntypedSourceEffectControlFlow"]=super::repository_investigation::effect_graph(&q["snapshot"],objective,memory,c)?;
+      unresolved["untypedSourceEffectsAndInvariantHypothesesRetained"]=json!(true);
+    }
+    return Ok(unresolved)
    }
    let mut chosen=BTreeSet::new();let mut ambiguity=vec![];let mut return_ties=vec![];
    for (span,mut matches) in spans{matches.sort_by_key(|r|std::cmp::Reverse(r.1));let best=matches[0].1;let tied=matches.iter().take_while(|r|r.1==best).map(|r|r.0).collect::<BTreeSet<_>>();

@@ -25,17 +25,26 @@ fn sequence_mass(rows:&[Vec<f64>],tokens:&[usize])->f64{
  if tokens.is_empty()||rows.is_empty()||tokens.iter().any(|k|*k==0||*k>=rows[0].len()){return NEG;}
  if tokens.len()+tokens.windows(2).filter(|w|w[0]==w[1]).count()>rows.len(){return NEG;}
  let n=tokens.len()*2+1;
- let label=|i:usize|if i%2==0{0}else{tokens[i/2]};
- let mut before=vec![NEG;n];before[0]=rows[0][0];before[1]=rows[0][tokens[0]];
- for row in &rows[1..]{
-  let mut after=vec![NEG;n];
-  for i in 0..n{
-   let k=label(i);let mut mass=before[i];
+ let labels=(0..n).map(|i|if i%2==0{0}else{tokens[i/2]}).collect::<Vec<_>>();
+ let skip=(0..n).map(|i|i>1&&labels[i]!=0&&labels[i]!=labels[i-2]).collect::<Vec<_>>();
+ let mut before=vec![NEG;n];let mut after=vec![NEG;n];
+ before[0]=rows[0][0];before[1]=rows[0][tokens[0]];
+ for(t,row)in rows.iter().enumerate().skip(1){
+  // A causal CTC path can move forward at most two expanded states
+  // per actual frame. Exclude only states that are not reachable or
+  // could never reach either terminal; all legal mass is preserved.
+  after.fill(NEG);
+  let remaining=rows.len()-1-t;
+  let lower=(n-2).saturating_sub(remaining.saturating_mul(2));
+  let upper=(t.saturating_mul(2)+1).min(n-1);
+  if lower>upper{return NEG;}
+  for i in lower..=upper{
+   let mut mass=before[i];
    if i>0{mass=add(mass,before[i-1]);}
-   if i>1&&k!=0&&k!=label(i-2){mass=add(mass,before[i-2]);}
-   after[i]=mass+row[k];
+   if skip[i]{mass=add(mass,before[i-2]);}
+   after[i]=mass+row[labels[i]];
   }
-  before=after;
+  std::mem::swap(&mut before,&mut after);
  }
  add(before[n-1],before[n-2])
 }
@@ -103,13 +112,13 @@ pub(super) fn decode_with_prior(chars:&[Vec<f32>],phones:&[Vec<f32>],char_labels
   }
   Some(proposal)
  }else{None};
- let proposed=candidates.len();let mut ranked=vec![];let mut prior_ranked=vec![];
+ let proposed=candidates.len();let mut ranked=vec![];let mut prior_ranked=vec![];let mut exact_phone_mass_cache=BTreeMap::<Vec<usize>,f64>::new();
  for (text,mut origin)in candidates{
   let Some((literal,character_ids))=compatible_case(char_labels,&text)else{continue;};
   let char_mass=sequence_mass(&cp,&character_ids);
   if !char_mass.is_finite(){continue;}
   if let Ok((derived,_))=phonetic_units::encode(&literal){origin.phone_sequences.insert(derived);}
-  let best_phone=origin.phone_sequences.iter().filter_map(|s|index(phone_labels,s).map(|ids|(sequence_mass(&pp,&ids),s))).filter(|r|r.0.is_finite()).max_by(|a,b|a.0.total_cmp(&b.0));
+  let best_phone=origin.phone_sequences.iter().filter_map(|s|index(phone_labels,s).map(|ids|{let mass=if let Some(v)=exact_phone_mass_cache.get(&ids){*v}else{let v=sequence_mass(&pp,&ids);exact_phone_mass_cache.insert(ids,v);v};(mass,s)})).filter(|r|r.0.is_finite()).max_by(|a,b|a.0.total_cmp(&b.0));
   let Some((phone_mass,phone_sequence))=best_phone else{continue;};
   // Both losses are observed on the same frame clock. The equal weighting is
   // a declared uncalibrated candidate; no evaluation reference influences it.
@@ -133,5 +142,31 @@ pub(super) fn decode_with_prior(chars:&[Vec<f32>],phones:&[Vec<f32>],char_labels
   "jointlyScorableCandidates":ranked.len(),"jointMarginPerFrame":margin,"headWeighting":"equal uncalibrated",
   "bestGraphemeOnlyHypothesis":char_obs.first().map(|v|&v.0),"bestPhoneOnlyHypothesis":phone_obs.first().map(|v|&v.0),
   "alternatives":ranked.into_iter().take(32).map(|r|r.1).collect::<Vec<_>>(),"fitWordCount":fit_words.len(),
-  "sourceLearnedLanguagePriorCandidate":prior_result,"goldTimingAvailable":false,"recognitionAcquired":false,"activationAuthorized":false,"externalModel":false}))
+  "sourceLearnedLanguagePriorCandidate":prior_result,"uniqueExactPhoneAlignmentsScored":exact_phone_mass_cache.len(),"exactCtcReachabilityBandUsed":true,"goldTimingAvailable":false,"recognitionAcquired":false,"activationAuthorized":false,"externalModel":false}))
+}
+
+#[cfg(test)]
+mod exact_band_tests{
+ use super::*;
+ fn dense_reference(rows:&[Vec<f64>],tokens:&[usize])->f64{
+  if tokens.is_empty(){return NEG;}let n=tokens.len()*2+1;
+  let label=|i:usize|if i%2==0{0}else{tokens[i/2]};
+  let mut before=vec![NEG;n];before[0]=rows[0][0];before[1]=rows[0][tokens[0]];
+  for row in &rows[1..]{
+   let mut after=vec![NEG;n];
+   for i in 0..n{let k=label(i);let mut mass=before[i];if i>0{mass=add(mass,before[i-1]);}
+    if i>1&&k!=0&&k!=label(i-2){mass=add(mass,before[i-2]);}after[i]=mass+row[k];}
+   before=after;
+  }add(before[n-1],before[n-2])
+ }
+ #[test]fn reachable_band_preserves_exact_ctc_mass(){
+  for n in 1..16{
+   let logits=(0..n).map(|t|(0..4).map(|i|((t*13+i*7)%23)as f32/7.).collect::<Vec<_>>()).collect::<Vec<_>>();
+   let rows=probabilities(&logits).unwrap();
+   for ids in [vec![1],vec![1,1],vec![1,2],vec![3,1,1,2],vec![3,2,1,3,2]]{
+    let old=dense_reference(&rows,&ids);let new=sequence_mass(&rows,&ids);
+    assert_eq!(old,new,"frames {n} tokens {ids:?}");
+   }
+  }
+ }
 }

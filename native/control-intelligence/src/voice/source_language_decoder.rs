@@ -5,8 +5,10 @@ use super::{prefix_beam::PrefixBeam,temporal::{self,Model},scorer::sha256};
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet,HashMap};
 const ORDER:usize=4;
+#[derive(Clone,Debug,Default)]
+struct Counts{next:BTreeMap<usize,u64>,total:u64}
 #[derive(Clone,Debug)]
-pub struct SourceLanguageModel{vocab:Vec<String>,counts:BTreeMap<Vec<usize>,BTreeMap<usize,u64>>,source_groups:BTreeSet<String>,token_count:u64}
+pub struct SourceLanguageModel{vocab:Vec<String>,counts:BTreeMap<Vec<usize>,Counts>,source_groups:BTreeSet<String>,token_count:u64}
 impl SourceLanguageModel{
  pub fn acquire(vocab:&[String],sources:&[(String,String)])->Result<Self,String>{
   if vocab.len()<2||vocab.len()>96||!vocab[0].is_empty()||sources.is_empty(){return Err("E_CTC_PRIOR: exact grapheme vocabulary and source fit required".into())}
@@ -18,7 +20,7 @@ impl SourceLanguageModel{
    // Token 0 is a context/utterance marker only, never emitted as text.
    let mut prior=vec![0usize;ORDER-1];
    for k in tokens.into_iter().chain(std::iter::once(0)){
-    m.token_count+=1;for n in 0..ORDER{let ctx=prior[prior.len()-n..].to_vec();*m.counts.entry(ctx).or_default().entry(k).or_default()+=1;}
+    m.token_count+=1;for n in 0..ORDER{let ctx=prior[prior.len()-n..].to_vec();let row=m.counts.entry(ctx).or_default();*row.next.entry(k).or_default()+=1;row.total+=1;}
     prior.push(k);if prior.len()>ORDER-1{prior.remove(0);}
    }
   }Ok(m)
@@ -28,12 +30,12 @@ impl SourceLanguageModel{
   // nonzero probability: the prior does not prohibit any lexical content.
   let mut p=1./self.vocab.len()as f64;
   let length=ctx.len().min(ORDER-1);
-  for n in 0..=length{let key=&ctx[ctx.len()-n..];if let Some(row)=self.counts.get(key){let total=row.values().sum::<u64>()as f64;let unique=row.len()as f64;let count=row.get(&next).copied().unwrap_or(0)as f64;
+  for n in 0..=length{let key=&ctx[ctx.len()-n..];if let Some(row)=self.counts.get(key){let total=row.total as f64;let unique=row.next.len()as f64;let count=row.next.get(&next).copied().unwrap_or(0)as f64;
    p=(count+unique*p)/(total+unique);}}
   p.max(1e-14).ln()
  }
  pub fn evidence(&self)->Value{
-  let counts=self.counts.iter().map(|(ctx,row)|json!({"context":ctx,"counts":row})).collect::<Vec<_>>();
+  let counts=self.counts.iter().map(|(ctx,row)|json!({"context":ctx,"counts":row.next})).collect::<Vec<_>>();
   let digest=sha256(&serde_json::to_vec(&counts).unwrap_or_default());
   json!({"schema":"asterion.control.native-source-transcript-language-prior/1","originalFitTranscriptCount":self.source_groups.len(),"actualTokenCount":self.token_count,"originalFitTranscriptHashes":self.source_groups,"actualContextCount":self.counts.len(),"originalCountsSha256":digest,"maximumOrder":ORDER,"unseenContentProbabilityNonzero":true,"externalModel":false})
  }

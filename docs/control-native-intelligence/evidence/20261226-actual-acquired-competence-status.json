@@ -1,6 +1,6 @@
 {
   "schema": "asterion.control.actual-acquired-intelligence-evidence/1",
-  "asOf": "2026-12-26 20:59 CET",
+  "asOf": "2026-12-26 21:00 CET",
   "actualAcquiredOrExecutedCapabilities": [
     {
       "capability": "Whole persistent library CLI within native relational lifecycle family",
@@ -117,7 +117,8 @@
       "capability": "New supervised discriminative competence from 1,008 newly acquired actual original annotated photo regions",
       "actualEvidence": "310 separate selection photos: overall top-one 50 to 93, top-five 116 to 176. Common top-five regressed 116 to 101, so candidate inactive and prior preserved, reserve unopened",
       "evidence": "20261226-actual-fresh-region-selection.json",
-      "candidateIndependentlyQualified": false
+      "candidateIndependentlyQualified": false,
+      "priorPreservingFusionSelection": "Shared top-one 58/167 vs 50/167, shared top-five 115/167 vs 116/167; unchanged gate failed, previous prior preserved, reserve unopened."
     },
     {
       "capability": "Source-grounded audience decision presentation and separately preserved complete source edition",

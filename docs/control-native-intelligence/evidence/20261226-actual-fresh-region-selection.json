@@ -65,5 +65,63 @@
   "reservedIndependentDataOpened": false,
   "newUsefulSelectionEvidence": true,
   "fullIndependentCapabilityQualification": false,
-  "previousDAVISVideoUsedForFit": false
+  "previousDAVISVideoUsedForFit": false,
+  "onePredeclaredPriorPreservingFusionTrial": {
+    "internalFitGroups": {
+      "discriminant": 614,
+      "noveltyGate": 197,
+      "calibration": 197
+    },
+    "allParametersFrozenBeforeSelection": true,
+    "preselectionManifestSha256": "d75687038f04751cf8d2fe09c3d733c7a4a2ee801592e4f5cd613361e3397380",
+    "frozenCandidateManifestSha256": "8198c632c2d4a0b07f4bd058daaa1c8b44e370a4963895eb42b0e71a4b9907e0",
+    "actualCandidateWeightsSha256": "ab6b047826f1b1fcb593f9c8935a79e19406df4be18cf7ebfa07a10192cb2629",
+    "actualSelection": {
+      "allRegionPriorTop1": [
+        50,
+        310
+      ],
+      "allRegionFusionTop1": [
+        77,
+        310
+      ],
+      "allRegionPriorTop5": [
+        116,
+        310
+      ],
+      "allRegionFusionTop5": [
+        165,
+        310
+      ],
+      "commonPriorTop1": [
+        50,
+        167
+      ],
+      "commonFusionTop1": [
+        58,
+        167
+      ],
+      "commonPriorTop5": [
+        116,
+        167
+      ],
+      "commonFusionTop5": [
+        115,
+        167
+      ],
+      "novelFusionTop1": [
+        19,
+        143
+      ],
+      "novelFusionTop5": [
+        50,
+        143
+      ]
+    },
+    "selectionQualified": false,
+    "candidateActivated": false,
+    "priorPreserved": true,
+    "reservedIndependentGroupsOpened": false,
+    "reason": "Shared-class top-five noninferiority missed by one original selection image; predeclared gate not changed."
+  }
 }

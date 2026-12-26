@@ -49,9 +49,9 @@ def local_gradient_colour(rgb):
             col.extend(mean);col.extend(np.sqrt(var));col.append((a.max(axis=2)-a.min(axis=2)).mean());col.append(edge[y*24:(y+1)*24,z*24:(z+1)*24].mean())
     col=norm_rows(np.asarray(col,np.float32).reshape(1,-1)).ravel()
     return norm_rows(np.concatenate([hog,col])[None,:]).ravel()
-def features(source,assets,representation):
+def features(source,assets,representation,only=None):
     meta=read(source/'crop-metadata.json');manifest=read(source/'manifest.json');data=np.memmap(source/'crops.bin',mode='r',dtype=np.uint8).reshape(-1,96,96,3);assert sha((source/'crops.bin').read_bytes())==manifest['rasterBytesSha256'];assert sha((source/'crop-metadata.json').read_bytes())==manifest['metadataSha256']
-    assert len(meta)==len({r['id']for r in meta});out=[];old=[]
+    assert len(meta)==len({r['id']for r in meta});meta=[r for r in meta if only is None or r['partition']==only];assert meta;out=[];old=[]
     m,layers,prior,assessment,old_w,old_b=representation
     for i in range(0,len(meta),12):
         rows=meta[i:i+12];batch=np.asarray([data[r['cropIndex']]for r in rows],dtype=np.uint8)
