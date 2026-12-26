@@ -41,8 +41,8 @@ fn partitions(q:&Value)->R<Partitions>{
       return Err("E_SCOPE: current original source study identity or scope changed".into());
   }
   if original_pins.insert(pin.to_owned(),partition).is_some_and(|prior|prior!=partition){return Err("E_SCOPE: identical original bytes cannot cross study partitions".into());}
-  if row["sourceKind"]=="reviewed-actual-source-experience"{
-    if row["actualPairedWorkerExecutionEvidenceRevalidated"]!=true||row["independentOutcomeEvidenceEstablished"]!=true{return Err("E_SCOPE: actual original execution experience provenance required".into());}
+  if row["sourceKind"]=="reviewed-actual-source-experience"||row["actualNativeRelationWorkRevalidated"]==true{
+    if row["sourceKind"]=="reviewed-actual-source-experience"&&(row["actualPairedWorkerExecutionEvidenceRevalidated"]!=true||row["independentOutcomeEvidenceEstablished"]!=true)||row["actualNativeRelationWorkRevalidated"]==true&&!matches!(row["sourceKind"].as_str(),Some("reviewed-original-visual-observation"|"reviewed-original-document")){return Err("E_SCOPE: actual original source observation provenance required".into());}
     for witness in row["originalIndependentWitnessSha256s"].as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: actual original execution experience source witnesses")?{
       let witness=witness.as_str().filter(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_INTEGRITY: original execution experience source witness pin")?;
       if original_pins.insert(witness.to_owned(),partition).is_some_and(|prior|prior!=partition){return Err("E_SCOPE: shared original execution experience source cannot cross study partitions".into());}

@@ -89,6 +89,15 @@ final class ControlGoalWorkflowSynthesis {
                     .put("independentOutcomeEvidenceEstablished",false)
                     .put("originalProviderReceiptSha256",projection.getString("originalProviderReceiptSha256"));
                 extent+=text.length();
+            }else if(ControlOriginalRelationStudySources.KIND.equals(kind)){
+                String id=ref.getString("taskId"),resultPin=ref.getString("resultPin"),pointer=ref.getString("originalPointer");
+                if(!seen.add(id))throw new SecurityException("Choose one original relation projection per settled Work source.");
+                JSONObject projection=ControlOriginalRelationStudySources.select(ts,project,conversation,id,resultPin,pointer);if(projection==null)throw new SecurityException("Original native relation observation no longer available.");
+                String text=projection.getString("sourceJson"),root=projection.getString("sourceId"),scope=projection.getString("scopeDigest");int before=observations.length();
+                source(observations,scopes,root,projection.getString("sourceKind"),scope,projection.getString("name"),text,null);
+                if(observations.length()!=before+1)throw new SecurityException("Original native relation observation exceeds structured study extent.");
+                observations.getJSONObject(observations.length()-1).put("actualNativeRelationWorkRevalidated",true).put("originalIndependentWitnessSha256s",projection.getJSONArray("originalIndependentWitnessSha256s")).put("originalRelationWorkResultPin",resultPin);
+                work.add(id);extent+=text.length();
             }else if("source-experience".equals(kind)){
                 String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");
                 if(!seen.add(id)||!ts.reviewedResultCurrent(id,resultPin,project,conversation))throw new SecurityException("Select actual current source execution experience.");
@@ -481,7 +490,7 @@ final class ControlGoalWorkflowSynthesis {
             if(row==null)throw new SecurityException("Selected source has no admitted original study body.");
             boolean structured=row.has("sourceJson"),previous=historicalRoots.contains(id)||historicalContentPins.contains(row.getString("sourceSha256"));
             String kind=scope.getString("sourceKind"),label=scope.optString("name",id);
-            boolean evaluation=structured&&!previous&&!row.optBoolean("providerReportedOnly")&&(java.util.Set.of("reviewed-original-document","reviewed-connector-observation").contains(kind)||"reviewed-actual-source-experience".equals(kind)&&row.optBoolean("actualPairedWorkerExecutionEvidenceRevalidated"));
+            boolean evaluation=structured&&!previous&&!row.optBoolean("providerReportedOnly")&&(java.util.Set.of("reviewed-original-document","reviewed-connector-observation").contains(kind)||"reviewed-actual-source-experience".equals(kind)&&row.optBoolean("actualPairedWorkerExecutionEvidenceRevalidated")||"reviewed-original-visual-observation".equals(kind)&&row.optBoolean("actualNativeRelationWorkRevalidated"));
             JSONArray allowed=new JSONArray().put("goalSourceIds");
             if(structured&&!row.optBoolean("providerReportedOnly"))allowed.put("fitSourceIds").put("operatorSourceIds");
             if(evaluation)allowed.put("competenceEvaluationSourceIds").put("wholeGoalEvaluationSourceIds");

@@ -258,3 +258,5 @@ pub(super) fn roots(s:&Interaction)->BTreeSet<String>{
   roots.extend(mapping_roots(&row["mappingPath"]));roots.extend(row["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
  }roots
 }
+
+pub(super) fn reviewed_historical_corrections(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{historical::project_recalled(s,grant,cancel)}

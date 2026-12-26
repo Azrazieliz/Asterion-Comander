@@ -1,0 +1,147 @@
+{
+  "schema": "asterion.control.actual-pixel-relation-runtime-assessment/1",
+  "actualPixelOperatorOnOriginalSyntheticRasterExecuted": true,
+  "externalOriginalImageUsed": false,
+  "browserCanvasRenderingEstablished": false,
+  "cases": [
+    {
+      "label": "shared movement",
+      "expectedPass": true,
+      "actualPass": true,
+      "actualGeometry": [
+        {
+          "kind": "displacement",
+          "a": "region-identity-1",
+          "b": "region-identity-2",
+          "preserveBaseline": true,
+          "source": {
+            "text": "Preserve relative position between red shape and blue shape",
+            "start": 69,
+            "end": 128,
+            "byteSpan": [
+              69,
+              128
+            ]
+          },
+          "originalSubjects": [
+            "red shape",
+            "blue shape"
+          ],
+          "baseline": [
+            41,
+            0
+          ],
+          "actualMeasuredValue": [
+            41,
+            0
+          ],
+          "actualResidual": 0,
+          "threshold": 2,
+          "established": true,
+          "measurementDomain": "exact retained mask geometry",
+          "physicalObjectIdentityEstablished": false
+        }
+      ],
+      "actualOutsidePixelPreservation": true
+    },
+    {
+      "label": "recolor relation",
+      "expectedPass": true,
+      "actualPass": true,
+      "actualGeometry": [
+        {
+          "kind": "align-y",
+          "a": "region-identity-1",
+          "b": "region-identity-2",
+          "preserveBaseline": false,
+          "source": {
+            "text": "Keep red shape horizontally aligned with blue shape",
+            "start": 27,
+            "end": 78,
+            "byteSpan": [
+              27,
+              78
+            ]
+          },
+          "originalSubjects": [
+            "red shape",
+            "blue shape"
+          ],
+          "baseline": 0,
+          "actualMeasuredValue": 0,
+          "actualResidual": 0,
+          "threshold": 2,
+          "established": true,
+          "measurementDomain": "exact retained mask geometry",
+          "physicalObjectIdentityEstablished": false
+        },
+        {
+          "kind": "left",
+          "a": "region-identity-1",
+          "b": "region-identity-2",
+          "preserveBaseline": false,
+          "source": {
+            "text": "Keep red shape left of blue shape",
+            "start": 80,
+            "end": 113,
+            "byteSpan": [
+              80,
+              113
+            ]
+          },
+          "originalSubjects": [
+            "red shape",
+            "blue shape"
+          ],
+          "baseline": 31,
+          "actualMeasuredValue": 31,
+          "actualResidual": 0,
+          "threshold": 2,
+          "established": true,
+          "measurementDomain": "exact retained mask geometry",
+          "physicalObjectIdentityEstablished": false
+        }
+      ],
+      "actualOutsidePixelPreservation": true
+    },
+    {
+      "label": "violated distance",
+      "expectedPass": false,
+      "actualPass": false,
+      "actualGeometry": [
+        {
+          "kind": "distance",
+          "a": "region-identity-1",
+          "b": "region-identity-2",
+          "preserveBaseline": true,
+          "source": {
+            "text": "Preserve distance between red shape and blue shape",
+            "start": 35,
+            "end": 85,
+            "byteSpan": [
+              35,
+              85
+            ]
+          },
+          "originalSubjects": [
+            "red shape",
+            "blue shape"
+          ],
+          "baseline": 41,
+          "actualMeasuredValue": 31,
+          "actualResidual": 10,
+          "threshold": 2,
+          "established": false,
+          "measurementDomain": "exact retained mask geometry",
+          "physicalObjectIdentityEstablished": false
+        }
+      ],
+      "actualOutsidePixelPreservation": true
+    },
+    {
+      "label": "stationary crop",
+      "rejected": true,
+      "reason": "Crop would discard part of a source relationship participant."
+    }
+  ]
+}

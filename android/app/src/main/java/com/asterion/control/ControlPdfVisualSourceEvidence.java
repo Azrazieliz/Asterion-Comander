@@ -50,13 +50,13 @@ final class ControlPdfVisualSourceEvidence {
         case '"':b.append("\\\"");break;case '\\':b.append("\\\\");break;case '\b':b.append("\\b");break;case '\f':b.append("\\f");break;case '\n':b.append("\\n");break;case '\r':b.append("\\r");break;case '\t':b.append("\\t");break;
         default:if(ch<32)b.append(String.format(java.util.Locale.ROOT,"\\u%04x",(int)ch));else b.append(ch);
     }}return b.append('"').toString();}
-    private static String textGeometryDigest(JSONArray lines)throws Exception{
+    static String textGeometryDigest(JSONArray lines)throws Exception{
         StringBuilder b=new StringBuilder("[");for(int i=0;i<lines.length();i++){if(i>0)b.append(',');JSONObject row=lines.getJSONObject(i);JSONArray bounds=row.getJSONArray("b");
             if(bounds.length()!=4||row.length()!=3)throw new SecurityException("original_pdf_text_geometry_scope");
             b.append("{\"b\":[").append(bounds.getInt(0)).append(',').append(bounds.getInt(1)).append(',').append(bounds.getInt(2)).append(',').append(bounds.getInt(3)).append("],\"geometryScope\":").append(q(row.getString("geometryScope"))).append(",\"text\":").append(q(row.getString("text"))).append('}');
         }return digest(b.append(']').toString().getBytes(StandardCharsets.UTF_8));
     }
-    private static String grayDigest(String data,int width,int height)throws Exception{
+    static String grayDigest(String data,int width,int height)throws Exception{
         if(data.length()!=(long)width*height*2)throw new SecurityException("original_pdf_render_extent");MessageDigest m=MessageDigest.getInstance("SHA-256");byte[] a=new byte[8192];int used=0;
         try{for(int i=0;i<data.length();i+=2){int h=Character.digit(data.charAt(i),16),l=Character.digit(data.charAt(i+1),16);if(h<0||l<0)throw new SecurityException("original_pdf_render_octets");a[used++]=(byte)(h*16+l);if(used==a.length){m.update(a);used=0;}}
             if(used>0)m.update(a,0,used);return hex(m.digest());}finally{Arrays.fill(a,(byte)0);}

@@ -44,10 +44,10 @@ const CVPixelEdit=(()=>{
   return{raw,originalSelector:raw,color:c,regionIndex:region?+region[1]:null,background:/\bbackground\b/i.test(raw),foreground:/\bforeground\b/i.test(raw),position:(raw.match(/\b(leftmost|rightmost|topmost|bottommost|largest|smallest)\b/i)||[])[1]?.toLowerCase()||null};
  }
  function parse(source){
-  const text=source.prose,clauses=CVObjective.clauses(text),operations=[],exclusions=[],unresolved=[];
+  const text=source.prose,clauses=CVObjective.clauses(text),operations=[],exclusions=[],relationshipConstraints=[],unresolved=[];
   for(const clause of clauses){
    let t=clause.text.trim(),at=clause.start;const lead=t.match(/^(?:edit|modify|retouch|transform|redesign)\s+(?:the\s+|my\s+)?(?:(?:selected|reviewed|original)\s+)*(?:image|photo|photograph|picture|screenshot|visual)\s*[:\-]\s*/i);if(lead){at+=lead[0].length;t=t.slice(lead[0].length);}
-   if(!t)continue;
+   if(!t)continue;const relationship=CVPixelRelationGraph.parseClause(t);if(relationship){relationshipConstraints.push({...relationship,source:{...clause,byteSpan:bytesSpan(text,clause.start,clause.end)}});continue;}
    if(/^(?:keep|preserve|leave)\s+(?:everything else|all other pixels|the rest|everything outside).*(?:unchanged|untouched|intact)/i.test(t)){exclusions.push({kind:'outside-authorized-mask',source:{...clause,byteSpan:bytesSpan(text,clause.start,clause.end)}});continue;}
    const excluded=t.match(/^(?:do not|don't|never)\s+(?:edit|change|move|remove|recolor|recolour|blur|alter|touch)\s+(.+)$/i)||t.match(/^(?:keep|preserve|leave)\s+(.+?)\s+(?:unchanged|untouched|intact)$/i);
    if(excluded){exclusions.push({kind:'protected-target',target:target(excluded[1]),source:{...clause,byteSpan:bytesSpan(text,clause.start,clause.end)}});continue;}
@@ -72,7 +72,7 @@ const CVPixelEdit=(()=>{
    operations.push({...op,id:'edit-'+(operations.length+1),source:{text:source.prose.slice(at,clause.end),start:at,end:clause.end,byteSpan:bytesSpan(text,at,clause.end)}});
   }
   if(operations.some((v,i)=>v.kind==='crop'&&i!==operations.length-1))unresolved.push({reason:'A crop changes the pixel coordinate domain and must be the final edit.'});
-  return{operations,exclusions,unresolved,originalObjective:text};
+  return{operations,exclusions,relationshipConstraints,unresolved,originalObjective:text};
  }
  function bin(p,i){return((p[i*4]>>4)<<8)|((p[i*4+1]>>4)<<4)|(p[i*4+2]>>4);}
  // Exact 4-neighbor color partition used by the source image observer too.
@@ -231,10 +231,12 @@ const CVPixelEdit=(()=>{
   if(!model.operations.length)throw Error('No concrete local image edit was established.');
   let v=copy(original),analysis=regions(v),allowed=new Uint8Array(v.w*v.h),protectedMask=new Uint8Array(v.w*v.h),receipts=[],identities=[],trace=[];
   const select=(selector,options,operationId)=>{try{return choose(selector,v,analysis,options);}catch(e){if(e.ambiguousCandidates){e.operationId=operationId;e.intermediateRaster=copy(v);e.intermediateRevision=receipts.length;}throw e;}};
+  const relationGraph=CVPixelRelationGraph.create(model.relationshipConstraints,(raw,id)=>select(target(raw),{original,seed:seeds[id]??null},id),v.w,v.h);for(const r of model.relationshipConstraints)trace.push({originalSpan:r.source.byteSpan,originalText:r.source.text,kind:'original-region-relationship'});
+  const graphRegion=selector=>relationGraph.nodes.find(n=>n.aliases.some(a=>a.toLowerCase()===selector.raw.toLowerCase()));
   for(const e of model.exclusions){trace.push({originalSpan:e.source.byteSpan,originalText:e.source.text,kind:e.kind});if(e.kind==='protected-target'){const k='protect:'+e.target.raw,t=select(e.target,{original,seed:seeds[k]??null},k);protectedMask=union(protectedMask,t.mask);}}
   for(const op of model.operations){
-   const existing=identities.find(r=>r.selector===op.target.raw||op.target.color&&r.lastColor&&distance(op.target.color,r.lastColor)<4),selection=existing?{mask:existing.mask,receipt:{binding:'retained-transformed-source-component',originalBinding:existing.receipt}}:select(op.target,{original,allowSource:receipts.length===0,seed:seeds[op.id]??null},op.id);
-   const anchor=op.relativeTo?select(op.relativeTo,{original,allowSource:receipts.length===0,seed:seeds[op.id+':anchor']??null},op.id+':anchor').mask:null,r=operation(v,selection.mask,op,anchor);
+   const graphTarget=graphRegion(op.target),existing=identities.find(r=>r.selector===op.target.raw||op.target.color&&r.lastColor&&distance(op.target.color,r.lastColor)<4),selection=graphTarget?{mask:graphTarget.mask,receipt:{binding:'retained-original-relationship-mask-lineage',originalBinding:graphTarget.binding}}:existing?{mask:existing.mask,receipt:{binding:'retained-transformed-source-component',originalBinding:existing.receipt}}:select(op.target,{original,allowSource:receipts.length===0,seed:seeds[op.id]??null},op.id);
+   const anchor=op.relativeTo?(graphRegion(op.relativeTo)?.mask||select(op.relativeTo,{original,allowSource:receipts.length===0,seed:seeds[op.id+':anchor']??null},op.id+':anchor').mask):null,r=operation(v,selection.mask,op,anchor);
    if(['move','duplicate','rotate','resize'].includes(op.kind)){const dest=r.nextMask,counts=new Map();for(let i=0;i<dest.length;i++)if(dest[i]&&!selection.mask[i])counts.set(analysis.labels[i],(counts.get(analysis.labels[i])||0)+1);
     const collision=analysis.regions.find(c=>!c.border&&c.count>16&&(counts.get(c.code)||0)>Math.max(12,c.count*.20));if(collision)throw Error('The transformed target would overwrite a separate original foreground component; explicit occlusion scope is needed.');}
    if(r.authorizedMask&&intersect(r.authorizedMask,protectedMask))throw Error('The requested edit would change an explicitly protected original component.');
@@ -242,18 +244,18 @@ const CVPixelEdit=(()=>{
    const outcome=r.authorizedMask?outsideCheck(v,r.raster,r.authorizedMask):{retainedDecodedPixelsExact:true,sourceCropBounds:r.receipt.sourceCropBounds};
    if(r.authorizedMask&&!outcome.outsideMaskExactDecodedPixelPreservation)throw Error('Independent pixel comparison rejected the edit outside its authorized target mask.');
    if(r.authorizedMask){for(const i of identities)if(i!==existing&&intersect(r.authorizedMask,i.mask))throw Error('The edit would alter another retained edited component; its scope is unresolved.');allowed=union(allowed,r.authorizedMask);}
-   const independentOutcome=verifyOutcome(v,r.raster,selection.mask,op,r);
+   CVPixelRelationGraph.advance(relationGraph,selection.mask,r,op,v);const independentOutcome=verifyOutcome(v,r.raster,selection.mask,op,r);
    receipts.push({operationId:op.id,kind:op.kind,originalObjective:op.source,targetBinding:selection.receipt,actualSelection:stats(selection.mask,v.w,v.h),operatorEvidence:r.receipt,actualPixelOutcome:outcome,independentOperatorOutcome:independentOutcome,authorizedMaskCount:r.authorizedMask?stats(r.authorizedMask,v.w,v.h).count:null});
    if(r.nextMask){if(existing){existing.mask=r.nextMask;if(op.color)existing.lastColor=op.color;}else identities.push({selector:op.target.raw,mask:r.nextMask,lastColor:op.color||null,receipt:selection.receipt});}
    if(!r.nextMask&&existing)identities=identities.filter(x=>x!==existing);
    trace.push({originalSpan:op.source.byteSpan,originalText:op.source.text,kind:op.kind});v=r.raster;if(op!==model.operations.at(-1))analysis=regions(v);
   }
   const originalCoverage=v.w===original.w&&v.h===original.h?outsideCheck(original,v,allowed):{originalCoordinateDomainChangedByExplicitCrop:true,retainedPixelsMapping:receipts.at(-1)?.operatorEvidence?.sourceCropBounds};
-  const resultSha=await sha(v.pixels),baseBytes=new TextEncoder().encode(source.baseObjective||source.prose).length,baseTrace=trace.filter(v=>v.originalSpan[1]<=baseBytes),revisionTrace=trace.filter(v=>v.originalSpan[1]>baseBytes),report={kind:'source-bound-local-pixel-edit',originalObjective:source.prose,originalFileSha256:original.fileSha256,decodedOriginalPixelSha256:original.decodedPixelSha256,reviewedRasterPinProof:{...original.proof,localSample:undefined},
-   originalObjectiveInterpretationEstablished:true,operations:model.operations,exclusions:model.exclusions,candidateSourceTrace:baseTrace,localRevisionTrace:revisionTrace,independentOriginalObligationCoverage:obligationCoverage(source.sourceObligationContract,baseTrace,source.baseObjective||source.prose),operationOutcomeEvidence:receipts,actualOriginalOutsideMaskComparison:originalCoverage,
+  const actualRelationshipGraph=CVPixelRelationGraph.observation(relationGraph);for(const n of relationGraph.nodes){const row=actualRelationshipGraph.originalRegionNodes.find(v=>v.id===n.id);row.actualOriginalMaskSha256=await sha(n.originalMask);row.actualCurrentMaskSha256=await sha(n.mask);}const resultSha=await sha(v.pixels),baseBytes=new TextEncoder().encode(source.baseObjective||source.prose).length,baseTrace=trace.filter(v=>v.originalSpan[1]<=baseBytes),revisionTrace=trace.filter(v=>v.originalSpan[1]>baseBytes),report={kind:'source-bound-local-pixel-edit',originalObjective:source.prose,originalFileSha256:original.fileSha256,decodedOriginalPixelSha256:original.decodedPixelSha256,reviewedRasterPinProof:{...original.proof,localSample:undefined},
+   originalObjectiveInterpretationEstablished:true,operations:model.operations,exclusions:model.exclusions,originalRelationshipConstraints:model.relationshipConstraints,actualSourceMaskRelationshipGraph:actualRelationshipGraph,actualIntermediateRelationEvidence:relationGraph.history,candidateSourceTrace:baseTrace,localRevisionTrace:revisionTrace,independentOriginalObligationCoverage:obligationCoverage(source.sourceObligationContract,baseTrace,source.baseObjective||source.prose),operationOutcomeEvidence:receipts,actualOriginalOutsideMaskComparison:originalCoverage,
    decodedOutputPixelSha256:resultSha,originalDimensions:[original.w,original.h],outputDimensions:[v.w,v.h],originalFileModified:false,originalWorldContentReconstructed:false,semanticObjectIdentityEstablished:false,professionalQualityEstablished:false,externalEffectsExecuted:false,
    measuredPixelPreservationEstablished:originalCoverage.outsideMaskExactDecodedPixelPreservation===true||originalCoverage.originalCoordinateDomainChangedByExplicitCrop===true,
-   passMeasuredConstraints:receipts.every(r=>(r.actualPixelOutcome.outsideMaskExactDecodedPixelPreservation===true||r.actualPixelOutcome.retainedDecodedPixelsExact===true)&&r.independentOperatorOutcome.established===true)};
+   passMeasuredConstraints:actualRelationshipGraph.allOriginalRelationshipConstraintsEstablished&&receipts.every(r=>(r.actualPixelOutcome.outsideMaskExactDecodedPixelPreservation===true||r.actualPixelOutcome.retainedDecodedPixelsExact===true)&&r.independentOperatorOutcome.established===true)};
   return{raster:v,report,allowed,identities};
  }
  return{load,parse,regions,choose,execute,canvas,stats};

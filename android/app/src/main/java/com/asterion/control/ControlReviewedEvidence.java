@@ -283,11 +283,12 @@ final class ControlReviewedEvidence {
     }
     private void addHistoricalOwnerPassage(ControlAssistantMemory.HistoricalOwnerPassage part)throws Exception{
         Pin pin=new Pin(part.project(),part.identity(),part.sourceDigest(),-2,part.start(),part.end(),part.passageDigest());
-        if(!pin.current(app)||!sha(part.text()).equals(part.passageDigest()))throw new SecurityException("historical_owner_source_changed");
+        ControlAssistantMemory.HistoricalOwnerPassage actual=ControlAssistantMemory.readPinnedHistoricalOwner(app,part.project(),part.identity(),part.sourceDigest(),part.start(),part.end(),part.passageDigest());
+        if(actual==null||actual.messageIndex()!=part.messageIndex()||actual.fullOriginalMessage()!=part.fullOriginalMessage()||!sha(part.text()).equals(part.passageDigest()))throw new SecurityException("historical_owner_source_changed");
         if(!roots.add(pin.root()))return;if(!pins.contains(pin))pins.add(pin);
         String priorConversation=part.identity().split("/",-1)[0];
         sources.put(new JSONObject().put("sourceRoot",pin.root()).put("sourceRevision",part.sourceDigest()).put("sourceSha256",part.passageDigest()).put("kind","document").put("text",part.text())
-            .put("label","Historical owner conversation statement | original conversation "+priorConversation+" | exact original UTF-16 ["+part.start()+","+part.end()+") | source data, not current authorization"));
+            .put("label","Historical owner conversation statement | original conversation "+priorConversation+" | exact original UTF-16 ["+part.start()+","+part.end()+") | source data, not current authorization | original owner-message index "+part.messageIndex()+" | "+(part.fullOriginalMessage()?"complete original owner message":"partial original owner message")));
     }
     /** Reopen the exact source witnesses of the last conditional answer or
      * pending read-only reading, not every document ever discussed. Other

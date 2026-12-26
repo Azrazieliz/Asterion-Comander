@@ -1,0 +1,99 @@
+{
+  "schema": "asterion.control.dense-relational-visual-plan-assessment/1",
+  "actualSourceCompilerExecuted": true,
+  "syntheticMarkerGeometryOnly": true,
+  "actualBrowserPaintEstablished": false,
+  "cases": [
+    {
+      "domain": "Observatory",
+      "sourceParticipants": 12,
+      "sourcePredicateCount": 24,
+      "typedPredicateCodes": [
+        {
+          "label": "supports",
+          "code": 1
+        },
+        {
+          "label": "sends to",
+          "code": 2
+        },
+        {
+          "label": "uses",
+          "code": 3
+        }
+      ],
+      "derivedGroups": 2,
+      "negativeRelations": 3,
+      "sourceSpanIdentityPreserved": true,
+      "simulatedEncodingCoverage": {
+        "observedOriginalEdgeCount": 24,
+        "expectedOriginalEdgeCount": 24,
+        "missingEdges": [],
+        "duplicateEdgeMarks": [],
+        "observedUnambiguousEncoding": true,
+        "allSourceEdgesObserved": true
+      }
+    },
+    {
+      "domain": "Archive",
+      "sourceParticipants": 24,
+      "sourcePredicateCount": 51,
+      "typedPredicateCodes": [
+        {
+          "label": "supports",
+          "code": 1
+        },
+        {
+          "label": "sends to",
+          "code": 2
+        },
+        {
+          "label": "uses",
+          "code": 3
+        }
+      ],
+      "derivedGroups": 4,
+      "negativeRelations": 6,
+      "sourceSpanIdentityPreserved": true,
+      "simulatedEncodingCoverage": {
+        "observedOriginalEdgeCount": 51,
+        "expectedOriginalEdgeCount": 51,
+        "missingEdges": [],
+        "duplicateEdgeMarks": [],
+        "observedUnambiguousEncoding": true,
+        "allSourceEdgesObserved": true
+      }
+    },
+    {
+      "domain": "Distribution",
+      "sourceParticipants": 36,
+      "sourcePredicateCount": 78,
+      "typedPredicateCodes": [
+        {
+          "label": "supports",
+          "code": 1
+        },
+        {
+          "label": "sends to",
+          "code": 2
+        },
+        {
+          "label": "uses",
+          "code": 3
+        }
+      ],
+      "derivedGroups": 6,
+      "negativeRelations": 9,
+      "sourceSpanIdentityPreserved": true,
+      "simulatedEncodingCoverage": {
+        "observedOriginalEdgeCount": 78,
+        "expectedOriginalEdgeCount": 78,
+        "missingEdges": [],
+        "duplicateEdgeMarks": [],
+        "observedUnambiguousEncoding": true,
+        "allSourceEdgesObserved": true
+      }
+    }
+  ],
+  "ambiguousClauseNotSilentlyEstablished": true
+}

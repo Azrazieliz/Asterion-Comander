@@ -955,7 +955,7 @@ final class ControlAssistantMemory {
         HistoricalOwnerIndex old=HISTORICAL_OWNER_INDEX.put(id,value);if(old!=null&&old.bits()!=null)java.util.Arrays.fill(old.bits(),(byte)0);
         while(HISTORICAL_OWNER_INDEX.size()>512){var it=HISTORICAL_OWNER_INDEX.entrySet().iterator();HistoricalOwnerIndex stale=it.next().getValue();it.remove();if(stale.bits()!=null)java.util.Arrays.fill(stale.bits(),(byte)0);}
     }
-    record HistoricalOwnerPassage(String project,String identity,String sourceDigest,int start,int end,String passageDigest,String text){}
+    record HistoricalOwnerPassage(String project,String identity,String sourceDigest,int start,int end,String passageDigest,String text,int messageIndex,boolean fullOriginalMessage){}
     record HistoricalOwnerSearch(java.util.List<HistoricalOwnerPassage> passages,boolean partial){HistoricalOwnerSearch{passages=java.util.List.copyOf(passages);}}
     private static boolean eligibleHistoricalOwner(JSONArray messages,int at)throws Exception{
         JSONObject m=messages.getJSONObject(at);if(!"user".equals(m.opt("role"))||!"completed".equals(m.opt("state"))||m.optString("text").isBlank()||!m.optString("source_id").isEmpty()||m.has("reviewed_sources")||m.optBoolean("visual")||m.has("action_receipt"))return false;
@@ -967,10 +967,10 @@ final class ControlAssistantMemory {
         byte[] plain=cipher.doFinal(readConversationBlob(db,id,nonce,size));try{return new JSONObject(new String(plain,StandardCharsets.UTF_8));}finally{java.util.Arrays.fill(plain,(byte)0);}
     }
     private static HistoricalOwnerPassage exactHistoricalOwner(JSONObject saved,String project,String conversation,String message,int start,int end)throws Exception{
-        if(!project.equals(saved.optString("project")))return null;JSONArray messages=saved.getJSONArray("messages");JSONObject selected=null;
-        for(int i=0;i<messages.length();i++){JSONObject row=messages.getJSONObject(i);if(message.equals(row.optString("id"))){if(selected!=null||!eligibleHistoricalOwner(messages,i))return null;selected=row;}}
+        if(!project.equals(saved.optString("project")))return null;JSONArray messages=saved.getJSONArray("messages");JSONObject selected=null;int selectedIndex=-1;
+        for(int i=0;i<messages.length();i++){JSONObject row=messages.getJSONObject(i);if(message.equals(row.optString("id"))){if(selected!=null||!eligibleHistoricalOwner(messages,i))return null;selected=row;selectedIndex=i;}}
         if(selected==null)return null;String text=selected.getString("text");if(start<0||end>text.length()||start>=end||end-start>4096||start>0&&Character.isLowSurrogate(text.charAt(start))||end<text.length()&&Character.isLowSurrogate(text.charAt(end)))return null;
-        String passage=text.substring(start,end);return new HistoricalOwnerPassage(project,conversation+"/"+message,ControlReviewedEvidence.sha(text),start,end,ControlReviewedEvidence.sha(passage),passage);
+        String passage=text.substring(start,end);return new HistoricalOwnerPassage(project,conversation+"/"+message,ControlReviewedEvidence.sha(text),start,end,ControlReviewedEvidence.sha(passage),passage,selectedIndex,start==0&&end==text.length());
     }
     static HistoricalOwnerPassage readPinnedHistoricalOwner(Context c,String project,String identity,String digest,int start,int end,String passageDigest)throws Exception{
         if(!ControlAssistantPreferences.reuseHistory(c)||BrowserResearchText.PROJECT.equals(project))return null;
@@ -979,6 +979,16 @@ final class ControlAssistantMemory {
             if(!row.moveToFirst()||row.getLong(1)>16L*1024*1024)return null;
             HistoricalOwnerPassage actual=exactHistoricalOwner(openHistoricalConversation(db,key(),parts[0],row.getBlob(0),row.getInt(1)),project,parts[0],parts[1],start,end);
             return actual!=null&&digest.equals(actual.sourceDigest())&&passageDigest.equals(actual.passageDigest())&&ControlAssistantPreferences.reuseHistory(c)?actual:null;
+        }finally{helper.close();}}
+    }
+    /** Reopen only the immediately adjacent original owner turns around an
+     * actual relevant hit. This catches a follow-up in another language even
+     * when that correction itself shares no lexical query tokens. */
+    private static java.util.List<HistoricalOwnerPassage> adjacentHistoricalOwner(Context c,HistoricalOwnerPassage anchor)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(c)||BrowserResearchText.PROJECT.equals(anchor.project()))return java.util.List.of();String[] parts=anchor.identity().split("/",-1);if(parts.length!=2)return java.util.List.of();
+        synchronized(LOCK){Database helper=new Database(c.getApplicationContext());try(SQLiteDatabase db=helper.getReadableDatabase();Cursor row=db.rawQuery("SELECT nonce,length(payload) FROM conversation WHERE id=?",new String[]{parts[0]})){
+            if(!row.moveToFirst()||row.getLong(1)>16L*1024*1024)return java.util.List.of();JSONObject saved=openHistoricalConversation(db,key(),parts[0],row.getBlob(0),row.getInt(1));HistoricalOwnerPassage exact=exactHistoricalOwner(saved,anchor.project(),parts[0],parts[1],anchor.start(),anchor.end());if(exact==null||!anchor.sourceDigest().equals(exact.sourceDigest())||!anchor.passageDigest().equals(exact.passageDigest()))return java.util.List.of();
+            JSONArray messages=saved.getJSONArray("messages");java.util.ArrayList<HistoricalOwnerPassage> result=new java.util.ArrayList<>();int at=exact.messageIndex();for(int delta:new int[]{-2,2}){int adjacent=at+delta,between=at+delta/2;if(adjacent<0||adjacent>=messages.length()||!eligibleHistoricalOwner(messages,adjacent))continue;JSONObject middle=messages.getJSONObject(between);if(!"assistant".equals(middle.opt("role"))||!"completed".equals(middle.opt("state"))||middle.optBoolean("visual")||middle.optBoolean("capture_comparison")||middle.has("action_receipt"))continue;JSONObject owner=messages.getJSONObject(adjacent);String text=owner.getString("text");if(text.length()>4096)continue;HistoricalOwnerPassage p=exactHistoricalOwner(saved,anchor.project(),parts[0],owner.getString("id"),0,text.length());if(p!=null)result.add(p);}return ControlAssistantPreferences.reuseHistory(c)?result:java.util.List.of();
         }finally{helper.close();}}
     }
     static HistoricalOwnerSearch historicalOwnerEvidence(Context c,String project,String currentConversation,String query,InferenceGate.Request request)throws Exception{
@@ -1013,6 +1023,10 @@ final class ControlAssistantMemory {
             int start=hit.length<=4096?0:hit.start,end=hit.length<=4096?hit.length:hit.end;String passagePin=hit.length<=4096?pin:ControlReviewedEvidence.sha(hit.excerpt);
             HistoricalOwnerPassage exact=readPinnedHistoricalOwner(c,project,hit.id,pin,start,end,passagePin);if(exact!=null)out.add(exact);else partial=true;
         }
+        // Preserve the four directly relevant hits first; add at most two
+        // surrounding owner messages per hit, never search unrelated history.
+        java.util.ArrayList<HistoricalOwnerPassage> anchors=new java.util.ArrayList<>(out);java.util.HashSet<String> selectedIdentities=new java.util.HashSet<>();for(HistoricalOwnerPassage anchor:anchors)selectedIdentities.add(anchor.identity());
+        for(HistoricalOwnerPassage anchor:anchors){if(request.isCancelled())throw new InterruptedException("historical_owner_recall_cancelled");if(out.size()>=12||android.os.SystemClock.elapsedRealtime()>deadline+700){partial=true;break;}for(HistoricalOwnerPassage adjacent:adjacentHistoricalOwner(c,anchor)){if(out.size()>=12)break;if(selectedIdentities.add(adjacent.identity()))out.add(adjacent);}}
         return new HistoricalOwnerSearch(out,partial);
     }
     static boolean deleteConversation(Context context,String id){

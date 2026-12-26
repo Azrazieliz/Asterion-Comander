@@ -4,8 +4,8 @@
 use serde_json::{json,Value};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{digest,resident_bytes};
-const PIXEL_EDIT:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_pixel_edit.js"),"\n",include_str!("visual_pixel_edit_page.js"));
-const PIXEL_EDIT_HASH:&str="K3VGuFtK7xnAgc8CF1f04W0PT62TBfy+bNJdgVuqdcM=";
+const PIXEL_EDIT:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_pixel_relation_graph.js"),"\n",include_str!("visual_pixel_edit.js"),"\n",include_str!("visual_pixel_edit_page.js"));
+const PIXEL_EDIT_HASH:&str="QIVhGSDqwhfAJmm4W3iUjyUSa/ciwy2fEu1cf5/Ja4M=";
 const SEMANTIC_SCENE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_constraint_graph.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_expressive_composition.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_semantic_scene.js"),"\n",include_str!("visual_spatial_renderer.js"),"\n",include_str!("visual_render_review_package.js"),"\n",include_str!("visual_semantic_scene_page.js"));
 const SEMANTIC_SCENE_HASH:&str="bSx3vbqf4VsVHFBUIhv/6iMml+ZPyYPuMFTOzd+fxEQ=";
 const STORYBOARD:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_constraint_graph.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_expressive_composition.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_storyboard.js"),"\n",include_str!("visual_spatial_renderer.js"),"\n",include_str!("visual_spatial_sequence.js"),"\n",include_str!("visual_render_review_package.js"),"\n",include_str!("visual_storyboard_page.js"));
@@ -32,8 +32,8 @@ const LEARN_HASH:&str="Ljy3A7tPI76WxMcoU4jVXmfCIlWTPFeGNDKipaUfN9Q=";
 const STORY:&str=concat!(include_str!("visual_narrative.js"),"\n",include_str!("visual_page.js"));
 const STORY_HASH:&str="23198mzGyJftsWeFa/YsjaSs9OGPV0KynN1SszeL/M8=";
 const PAGE:&str=include_str!("visual_page.html");
-const DATA:&str=concat!(include_str!("visual_meaning.js"),"\n",include_str!("visual_scene.js"),"\n",include_str!("visual_relations.js"),"\n",include_str!("visual_feedback.js"),"\n",include_str!("visual_page.js"));
-const DATA_HASH:&str="uQk7oSlp84kAT/Sn47N/z56vER+2gTDCTWPDsBbmiLE=";
+const DATA:&str=concat!(include_str!("visual_dense_graph.js"),"\n",include_str!("visual_meaning.js"),"\n",include_str!("visual_scene.js"),"\n",include_str!("visual_relations.js"),"\n",include_str!("visual_feedback.js"),"\n",include_str!("visual_page.js"));
+const DATA_HASH:&str="aOHKhQHzUMIJqiaANX8tMrQG/YCkdus9OMWmZ/ds8qY=";
 const ART:&str=concat!(include_str!("visual_art.js"),"\n",include_str!("visual_page.js"));
 const ART_HASH:&str="ncwifvg/HPVMPqJjsto+CBjicNAUQ16U7NYLG7mCtZY=";
 const FIGURE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_constraint_graph.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_edit.js"),"\n",include_str!("visual_page.js"));
@@ -46,6 +46,10 @@ fn safe_number(v:&Value)->bool{v.as_f64().is_some_and(|x|x.is_finite()&&x.abs()<
 fn err(s:&str)->String{format!("E_INPUT: visual document: {s}")}
 fn validate(s:&Value)->Result<(&'static str,usize),String>{
  let obj=s.as_object().ok_or_else(||err("expected original records, relationships or an abstract art brief"))?;
+ if s["kind"]=="relationship-prose"{
+  if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&s["title"],180){return Err(err("bounded original relationship prose is required"));}
+  return Ok(("relationships",s["prose"].as_str().unwrap().len()/8+1));
+ }
  if s["kind"]=="local-image-edit"{
    if obj.keys().any(|k|!matches!(k.as_str(),"kind"|"title"|"prose"))||!bounded_text(&s["prose"],16_384)||s["prose"].as_str().is_none_or(|t|t.trim().is_empty())||!bounded_text(&s["title"],180){return Err(err("bounded original image editing objective required"));}
    return Ok(("local-image-edit",s["prose"].as_str().unwrap().len()/8+1));
@@ -367,6 +371,7 @@ pub(crate) fn from_utterance(text:&str)->Result<Option<(String,Value)>,String>{
     let title=lead.split('"').nth(1).filter(|s|!s.trim().is_empty()&&s.len()<=180).unwrap_or("Handoffs & decisions");let source=json!({"kind":"narrative-figure","title":title,"prose":b});validate(&source)?;return Ok(Some((lead.to_owned(),source)));
   }
  }
+ if let Some((lead,body))=stripped.split_once([':', '\n']){let words=visual_words(lead);let body=body.trim();let relation_intent=words.iter().any(|v|matches!(v.as_str(),"relationship"|"relationships"|"dependency"|"dependencies"|"network"|"connection"|"connections"|"relational"));let visual=words.iter().any(|v|matches!(v.as_str(),"diagram"|"map"|"graph"|"visualize"|"visualise"));let act=words.iter().take(5).any(|v|matches!(v.as_str(),"create"|"draw"|"make"|"design"|"visualize"|"visualise"|"compose"));if act&&relation_intent&&visual&&lead.len()<=1024&&!body.is_empty()&&!body.starts_with(['[','{']){let source=json!({"kind":"relationship-prose","title":"Original relationship map","prose":body});validate(&source)?;return Ok(Some((lead.to_owned(),source)));}}
  let at=stripped.char_indices().find(|(_,c)|matches!(c,'['|'{'|'\n')).map(|(i,_)|i).unwrap_or(stripped.len());let brief=stripped[..at].trim().trim_end_matches(':').trim();
  if brief.is_empty()||brief.len()>4096{return Ok(None);}let words=visual_words(brief);let mut iter=words.iter().map(String::as_str).peekable();if iter.peek()==Some(&"please"){iter.next();}if iter.peek()==Some(&"can")||iter.peek()==Some(&"could"){iter.next();if iter.next()!=Some("you"){return Ok(None);}}if iter.peek()==Some(&"please"){iter.next();}
  if !iter.next().is_some_and(|v|matches!(v,"make"|"draw"|"compose"|"illustrate"|"visualize"|"visualise"|"render"|"design"|"plot"|"create"|"chart")){return Ok(None);}

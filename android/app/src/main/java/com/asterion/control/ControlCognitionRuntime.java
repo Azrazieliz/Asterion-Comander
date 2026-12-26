@@ -1464,6 +1464,7 @@ public final class ControlCognitionRuntime {
             String id=row.getString("id"),pin=ControlCognitiveTasks.requestSha256(result);
             if(tasks.reviewedResultCurrent(id,pin,project,conversation))choices.put(new JSONObject().put("kind","source-experience").put("taskId",id).put("resultPin",pin).put("name","Execution experience: "+row.optString("objective","original source observations")));
         }
+        JSONArray relation=ControlOriginalRelationStudySources.choices(tasks,project,conversation,rows);for(int i=0;i<relation.length();i++)choices.put(relation.getJSONObject(i));
         return choices;
     }
     JSONObject reviewSourceSystemInvention(String project,String objective,JSONArray selected,JSONObject independent)throws Exception{return ControlSourceSystemInvention.review(cognition,project,objective,selected,independent);}
@@ -2643,6 +2644,9 @@ public final class ControlCognitionRuntime {
      * Only the lease-produced source receipts and prior turn identities can
      * enter the shared cognition engine; no other conversation or action grant. */
     JSONObject answerElysiumVisualJob(JSONObject original,JSONObject context,java.util.Set<String> priorTurns,java.util.function.BooleanSupplier cancelled)throws Exception{
+        return answerElysiumVisualJob(original,context,priorTurns,cancelled,null);
+    }
+    JSONObject answerElysiumVisualJob(JSONObject original,JSONObject context,java.util.Set<String> priorTurns,java.util.function.BooleanSupplier cancelled,ScreenLanguageScope languageScope)throws Exception{
         if(original==null||priorTurns==null||cancelled==null||!"cognition.interact".equals(original.opt("operation"))||!"Control".equals(original.opt("project"))||!original.optString("conversation_id").matches("elysium-screen:[0-9a-f-]{36}"))throw new SecurityException("elysium_visual_dialogue_scope");
         JSONArray sources=original.getJSONArray("reviewedSources");java.util.HashSet<String> roots=new java.util.HashSet<>(),matchedProjections=new java.util.HashSet<>();boolean image=false;
         if(sources.length()==0)throw new SecurityException("elysium_visual_original_source_missing");
@@ -2663,19 +2667,47 @@ public final class ControlCognitionRuntime {
             if(nativeProjection)matchedProjections.add(root);if(pairProjection)matchedPairProjections.add(root);
         }
         if(!matchedProjections.equals(binding.projectionRoots())||!matchedPairProjections.equals(expectedPairProjections))throw new SecurityException("elysium_visual_native_review_scope_changed");
-        if(!image||!validElysiumVisualContext(context,roots,priorTurns))throw new SecurityException("elysium_visual_context_changed");
+        if(!image)throw new SecurityException("elysium_visual_context_changed");
         if(cancelled.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
-        JSONObject result=transientInteraction(original,context,cancelled,this::cognitiveQuantum);
-        if(cancelled.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
+        JSONObject priorPin=context==null?null:context.optJSONObject("screenLanguagePin"),selected=null;
+        if(languageScope!=null&&languageScope.reuseAllowed().getAsBoolean()&&(context==null||priorPin!=null)){
+            // Share the actual current Control language competence with Elysium;
+            // this screen lease does not import canonical conversation facts,
+            // discourse, memories, action context or private source bodies.
+            JSONObject canonical=nativeCognition.reviewedContext(languageScope.project(),languageScope.conversation());
+            if(canonical!=null)selected=canonical.optJSONObject("model");
+        }
+        final JSONObject model=selected,pin=model==null?null:new JSONObject().put("project",languageScope.project()).put("conversation",languageScope.conversation())
+            .put("revision",model.getString("revision")).put("modelDigest",ControlCognitiveTasks.requestSha256(model));
+        if(priorPin!=null&&(pin==null||!ControlCognitiveTasks.requestSha256(pin).equals(ControlCognitiveTasks.requestSha256(priorPin))))throw new SecurityException("elysium_visual_language_scope_revoked");
+        if(!validElysiumVisualContext(context,roots,priorTurns,priorPin,priorPin==null?null:model))throw new SecurityException("elysium_visual_context_changed");
+        java.util.function.BooleanSupplier stop=()->cancelled.getAsBoolean()||pin!=null&&!languageScope.reuseAllowed().getAsBoolean();
+        JSONObject result=transientInteraction(original,context,stop,this::cognitiveQuantum,model);
+        if(stop.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
+        JSONObject next=result.optJSONObject("context");
+        if(pin!=null&&next!=null){
+            JSONObject current=nativeCognition.reviewedContext(languageScope.project(),languageScope.conversation()),currentModel=current==null?null:current.optJSONObject("model");
+            if(currentModel==null||!pin.getString("revision").equals(next.opt("modelRevision"))||!pin.getString("modelDigest").equals(ControlCognitiveTasks.requestSha256(currentModel)))throw new SecurityException("elysium_visual_language_scope_revoked");
+            next.put("screenLanguagePin",pin).put("model",model);
+        }
         java.util.HashSet<String> currentTurns=new java.util.HashSet<>(priorTurns);currentTurns.add(ControlNativeCognition.transientSourceIdentity(original));
-        if(!validElysiumVisualContext(result.optJSONObject("context"),roots,currentTurns))throw new SecurityException("elysium_visual_return_source_changed");
+        if(!validElysiumVisualContext(next,roots,currentTurns,pin,model))throw new SecurityException("elysium_visual_return_source_changed");
         return result;
     }
-    private static boolean validElysiumVisualContext(JSONObject context,java.util.Set<String> roots,java.util.Set<String> turns){
+    private static boolean validElysiumVisualContext(JSONObject context,java.util.Set<String> roots,java.util.Set<String> turns,JSONObject pin,JSONObject model){
         if(context==null)return true;
-        for(String k:new String[]{"reviewedCanonicalRecord","reviewedProjectClaimPins","projectKnowledgePins","reviewedNativeModelTaskId","screenLanguagePin","model","reviewedSourcePins"})if(context.has(k))return false;
+        for(String k:new String[]{"reviewedCanonicalRecord","reviewedProjectClaimPins","projectKnowledgePins","reviewedNativeModelTaskId","reviewedSourcePins"})if(context.has(k))return false;
+        java.util.Set<String> grammarRoots=java.util.Set.of();
+        try{
+            if(pin==null||model==null){if(context.has("screenLanguagePin")||context.has("model"))return false;}
+            else if(context.optJSONObject("screenLanguagePin")==null||context.optJSONObject("model")==null||
+                !ControlCognitiveTasks.requestSha256(pin).equals(ControlCognitiveTasks.requestSha256(context.getJSONObject("screenLanguagePin")))||
+                !pin.getString("modelDigest").equals(ControlCognitiveTasks.requestSha256(context.getJSONObject("model")))||
+                !pin.getString("revision").equals(context.opt("modelRevision")))return false;
+            else grammarRoots=ControlNativeCognition.languageSources(model);
+        }catch(Exception changed){return false;}
         JSONArray deps=context.optJSONArray("sourceDependencies");if(deps==null)return false;
-        for(int i=0;i<deps.length();i++){Object value=deps.opt(i);if(!(value instanceof String id)||id.startsWith("reviewed-")&&!roots.contains(id)||id.startsWith("transient:")&&!turns.contains(id))return false;}
+        for(int i=0;i<deps.length();i++){Object value=deps.opt(i);if(!(value instanceof String id)||id.startsWith("reviewed-")&&!roots.contains(id)&&!grammarRoots.contains(id)||id.startsWith("transient:")&&!turns.contains(id)&&!grammarRoots.contains(id))return false;}
         return context.optJSONObject("knowledge")!=null&&context.optJSONObject("selfModel")!=null;
     }
     /** Continuation of one explicitly selected accessible screen sample.

@@ -7,6 +7,7 @@ type R<T>=Result<T,String>;
 const KEY:&str="sourceGoalExecutionProfiles";
 const PRINCIPLES:&str="sourceRelationalPrincipleProfiles";
 const CREDIBILITY:&str="sourceRelationalPrincipleCredibility";
+const STRATEGIES:&str="sourceNativeGoalStrategyExperience";
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn words(v:&str)->BTreeSet<String>{v.split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2&&!matches!(*w,"the"|"and"|"for"|"from"|"with")).map(str::to_lowercase).collect()}
 pub(super) fn candidate(s:&Interaction,goal:&Value,objective:&str,root:&str,observations:&Value)->R<Value>{
@@ -26,7 +27,7 @@ pub(super) fn candidate(s:&Interaction,goal:&Value,objective:&str,root:&str,obse
  let available=project_competence_dialogue::skills(s);
  let contracts=available.as_object().into_iter().flatten().filter(|(_,capsule)|ids.values().any(|d|capsule["digest"].as_str()==Some(*d))).map(|(_,capsule)|json!({"capabilityDigest":capsule["digest"],"externalInputShape":capsule["body"]["externalInputShape"],"outputShape":capsule["body"]["outputShape"]})).collect::<Vec<_>>();
  let selected=&b["selectedGoal"];let digest=selected["node"].as_str().and_then(|id|ids.get(id)).ok_or("E_INTEGRITY: selected original output goal identity")?;
- let original_pins=observations.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]})).collect::<Vec<_>>();
+ let original_pins=observations.as_array().into_iter().flatten().map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]})).collect::<Vec<_>>();
  let mut roots=original_pins.iter().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();roots.insert(root.to_owned());
  for p in s.project_competence_catalog["capsulePins"].as_array().into_iter().flatten(){
   if ids.values().any(|d|p["artifactDigest"].as_str()==Some(*d)){
@@ -35,7 +36,7 @@ pub(super) fn candidate(s:&Interaction,goal:&Value,objective:&str,root:&str,obse
  }
  let payload=json!({"schema":"asterion.control.original-goal-execution-role-profile-candidate/1","originalObjective":objective,"originalSource":root,
   "originalObjectiveSha256":sha(objective),"originalGoalDraftDigest":goal["digest"],"selectedCapabilityDigest":digest,"selectedOutputRole":selected["outputPath"],"selectedOutputShape":selected["shape"],
-  "actualGraphCapabilityDigests":ids.values().copied().collect::<BTreeSet<_>>(),"typedGoalDependencyRoles":links,"actualCapabilityContracts":contracts,"originalSourceContentPins":original_pins,
+  "actualGraphCapabilityDigests":ids.values().copied().collect::<BTreeSet<_>>(),"typedGoalDependencyRoles":links,"actualCapabilityContracts":contracts,"actualStageRoles":nodes.iter().map(|n|json!({"nodeId":n["id"],"capabilityDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"originalSelectedNode":selected["node"],"originalTypedStageLinks":b["links"],"originalSourceContentPins":original_pins,
   "sourceDependencies":roots,"historicalInputOrOutputValuesRetained":false,"actualExecutionEstablished":false,"externalEffectsAuthorized":false});
  Ok(json!({"body":payload,"digest":sha(&payload.to_string())}))
 }
@@ -63,12 +64,66 @@ pub(super) fn record(s:&mut Interaction,actual:&Value,output:&Value)->R<()>{
  s.answers["actualValueFreeExecutionProfile"]=sealed;Ok(())
 }
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
- s.discourse[KEY].as_array().into_iter().flatten().chain(s.discourse[PRINCIPLES].as_array().into_iter().flatten()).chain(s.discourse[CREDIBILITY].as_array().into_iter().flatten()).flat_map(|p|p["body"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str)
+ s.discourse[KEY].as_array().into_iter().flatten().chain(s.discourse[PRINCIPLES].as_array().into_iter().flatten()).chain(s.discourse[CREDIBILITY].as_array().into_iter().flatten()).chain(s.discourse[STRATEGIES].as_array().into_iter().flatten()).flat_map(|p|p["body"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str)
 }
 pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){
- for key in [KEY,PRINCIPLES,CREDIBILITY]{if let Some(history)=s.discourse[key].as_array_mut(){
+ for key in [KEY,PRINCIPLES,CREDIBILITY,STRATEGIES]{if let Some(history)=s.discourse[key].as_array_mut(){
   history.retain(|p|!p["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|removed.contains(r)));
  }}
+}
+/// Abstract a typed interface to its structural constraints, retaining the
+/// distinction between scalar, nullable, optional, nested and collection roles.
+/// Field names (and any concrete supplied values) are not strategy identities.
+fn anonymous_shape(v:&Value,depth:usize)->Option<Value>{if depth>12{return None;}
+ let kind=v["kind"].as_str().or_else(||v["type"].as_str())?;let shape=if let Some(fields)=v["fields"].as_object().or_else(||v["properties"].as_object()){
+  let mut children=fields.values().map(|x|anonymous_shape(x,depth+1)).collect::<Option<Vec<_>>>()?;children.sort_by_key(Value::to_string);json!({"kind":"record","children":children})
+ }else if kind=="array"{json!({"kind":"array","item":anonymous_shape(v.get("item").or_else(||v.get("items"))?,depth+1)?})}
+ else{json!({"kind":kind})};let mut result=shape;result["optional"]=json!(v["optional"]==true);result["nullable"]=json!(v["nullable"]==true);Some(result)}
+fn mechanism_signature(input:&Value,output:&Value)->Option<Value>{Some(json!({"input":anonymous_shape(input,0)?,"output":anonymous_shape(output,0)?}))}
+fn abstract_ports(v:&Value,path:&str,depth:usize,out:&mut BTreeMap<String,Value>){if depth>12{return;}if let Some(fields)=v["fields"].as_object().or_else(||v["properties"].as_object()){
+ for(k,x)in fields{abstract_ports(x,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),depth+1,out);}
+ }else if let Some(shape)=anonymous_shape(v,0){out.insert(path.into(),shape);}}
+/// Native actual terminal states, including a failed stage, are planning
+/// observations, not independent fulfillment or a causal diagnosis.
+pub(super) fn record_strategy(s:&mut Interaction,actual:&Value)->R<Value>{let candidate=&s.answers["valueFreeGoalProfileCandidate"];let b=&candidate["body"];if b.is_null(){return Ok(Value::Null);}
+ if candidate["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.original-goal-execution-role-profile-candidate/1"||b["externalEffectsAuthorized"]!=false||actual["externalEffectsAuthorized"]!=false||!matches!(actual["state"].as_str(),Some("completed"|"blocked")){return Err("E_INTEGRITY: exact native stage strategy outcome required".into());}
+ let stages=b["actualStageRoles"].as_array().ok_or("E_SCOPE: original strategy stage roles")?;let contracts=b["actualCapabilityContracts"].as_array().ok_or("E_SCOPE: actual strategy capability contracts")?;
+ let receipts=if actual["state"]=="completed"{actual["receipts"].as_array()}else{actual["completedReceipts"].as_array()}.ok_or("E_SCOPE: actual strategy stage receipts")?;
+ let mut executed=BTreeMap::<String,usize>::new();for(i,r)in receipts.iter().enumerate(){let id=r["node"].as_str().ok_or("E_SCOPE: actual native strategy stage identity")?;let stage=stages.iter().find(|x|x["nodeId"]==id).ok_or("E_INTEGRITY: stage not found in original draft")?;
+  if r["kind"]!="native"||r["receipt"]["state"]!="completed"||r["receipt"]["executionEstablished"]!=true||r["receipt"]["skillDigest"]!=stage["capabilityDigest"]||executed.insert(id.to_owned(),i).is_some(){return Err("E_INTEGRITY: actual strategy native stage receipt changed".into());}}
+ let blocked=actual["node"].as_str();if actual["state"]=="completed"&&executed.len()!=stages.len()||actual["state"]=="blocked"&&(blocked.is_none()||!stages.iter().any(|n|n["nodeId"].as_str()==blocked)||blocked.is_some_and(|id|executed.contains_key(id))||actual["actualNativeBlocker"]["state"]!="blocked"){return Err("E_INTEGRITY: actual strategy terminal stage changed".into());}
+ let mut nodes=Vec::new();let mut node_index=BTreeMap::new();for stage in stages{let id=stage["nodeId"].as_str().ok_or("E_SCOPE: strategy stage id")?;let digest=stage["capabilityDigest"].as_str().ok_or("E_SCOPE: strategy stage digest")?;
+  let contract=contracts.iter().find(|x|x["capabilityDigest"]==digest).ok_or("E_SCOPE: strategy stage contract unavailable")?;let Some(signature)=mechanism_signature(&contract["externalInputShape"],&contract["outputShape"])else{return Ok(Value::Null);};
+  let role=nodes.len();node_index.insert(id,role);nodes.push(json!({"role":role,"mechanismSignature":signature,"observedMechanismDigest":digest,"terminalGoalRole":b["originalSelectedNode"]==id,"actualStageState":if executed.contains_key(id){"completed"}else if blocked==Some(id){"blocked"}else{"unreached"},"actualExecutionOrdinal":executed.get(id),"actualReceiptDigest":executed.get(id).map(|i|sha(&receipts[*i].to_string()))}));}
+ let mut topology=Vec::new();for edge in b["originalTypedStageLinks"].as_array().into_iter().flatten(){let from=edge["fromNode"].as_str().and_then(|id|node_index.get(id)).ok_or("E_INTEGRITY: strategy producer role")?;let to=edge["toNode"].as_str().and_then(|id|node_index.get(id)).ok_or("E_INTEGRITY: strategy consumer role")?;
+  let find=|n:usize,which:&str,path:&str|->Option<Value>{let d=nodes[n]["observedMechanismDigest"].as_str()?;let cap=contracts.iter().find(|x|x["capabilityDigest"]==d)?;let mut ports=BTreeMap::new();abstract_ports(&cap[which],"",0,&mut ports);ports.get(path).cloned()};
+  let Some(out)=find(*from,"outputShape",edge["fromPath"].as_str().unwrap_or(""))else{return Ok(Value::Null);};let Some(input)=find(*to,"externalInputShape",edge["toPath"].as_str().unwrap_or(""))else{return Ok(Value::Null);};
+  topology.push(json!({"producerRole":from,"consumerRole":to,"producerOutputShape":out,"consumerInputShape":input}));}
+ let body=json!({"schema":"asterion.control.actual-native-strategy-experience/1","originalGoalDraftDigest":b["originalGoalDraftDigest"],"actualTerminalReceiptDigest":sha(&actual.to_string()),"originalSourcePins":b["originalSourceContentPins"],"sourceDependencies":b["sourceDependencies"],"stageRoles":nodes,"dependencyTopology":topology,"actualTerminalState":actual["state"],"actualBlockerDigest":if actual["state"]=="blocked"{json!(sha(&actual["actualNativeBlocker"].to_string()))}else{Value::Null},"historicalValuesRetained":false,"independentObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false});
+ let sealed=json!({"body":body,"digest":sha(&body.to_string())});if !s.discourse.is_object(){s.discourse=json!({});}let mut history=s.discourse[STRATEGIES].as_array().cloned().unwrap_or_default();history.retain(|p|p["digest"]!=sealed["digest"]);history.push(sealed.clone());if history.len()>24{history.drain(0..history.len()-24);}s.discourse[STRATEGIES]=json!(history);Ok(sealed)
+}
+fn observed_strategy_outcomes(s:&Interaction,digest:&str,signature:&Value,current:&BTreeSet<&str>)->(usize,usize){
+ let mut seen=BTreeSet::<String>::new();let(mut completed,mut blocked)=(0,0);
+ for profile in s.discourse[STRATEGIES].as_array().into_iter().flatten().rev(){let b=&profile["body"];if b["schema"]!="asterion.control.actual-native-strategy-experience/1"||profile["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
+  let roots=b["originalSourcePins"].as_array().into_iter().flatten().flat_map(|r|std::iter::once(r["sourceSha256"].as_str()).flatten().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect::<BTreeSet<_>>();if roots.is_empty()||!roots.is_disjoint(current)||roots.iter().any(|r|seen.contains(*r)){continue;}
+  let matching=b["stageRoles"].as_array().into_iter().flatten().filter(|r|r["observedMechanismDigest"]==digest&&r["mechanismSignature"]==*signature).collect::<Vec<_>>();if matching.is_empty(){continue;}
+  let yes=matching.iter().any(|r|r["actualStageState"]=="completed");let no=matching.iter().any(|r|r["actualStageState"]=="blocked");if !yes&&!no{continue;}seen.extend(roots.into_iter().map(str::to_owned));completed+=usize::from(yes);blocked+=usize::from(no);
+ }(completed,blocked)
+}
+/// Prior mechanisms are conditional search heuristics, never semantic role
+/// correspondences. Anonymous same-shape capabilities generate alternatives;
+/// fresh goal binding must still establish exact logical roles and evidence.
+pub(super) fn strategy_priors(s:&Interaction,current:&Value,skills:&Value)->Value{
+ let hashes=current.as_array().into_iter().flatten().flat_map(|r|std::iter::once(r["sourceSha256"].as_str()).flatten().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect::<BTreeSet<_>>();if hashes.is_empty(){return json!([]);}
+ let available=skills.as_object().into_iter().flatten().filter_map(|(_,cap)|Some((cap["digest"].as_str()?,mechanism_signature(&cap["body"]["externalInputShape"],&cap["body"]["outputShape"])?))).collect::<Vec<_>>();
+ let mut results=Vec::new();for p in s.discourse[STRATEGIES].as_array().into_iter().flatten().rev(){let b=&p["body"];if b["schema"]!="asterion.control.actual-native-strategy-experience/1"||p["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
+  let old=b["originalSourcePins"].as_array().into_iter().flatten().flat_map(|r|std::iter::once(r["sourceSha256"].as_str()).flatten().chain(r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect::<BTreeSet<_>>();if old.is_empty()||!old.is_disjoint(&hashes){continue;}
+  let mut roles=Vec::new();for stage in b["stageRoles"].as_array().into_iter().flatten(){let mut candidates=available.iter().filter(|(_,shape)|shape==&stage["mechanismSignature"]).map(|(d,_)|{let old=*d==stage["observedMechanismDigest"].as_str().unwrap_or("");let (support,blocked)=observed_strategy_outcomes(s,d,&stage["mechanismSignature"],&hashes);json!({"capabilityDigest":d,"sameObservedMechanism":old,"previousMechanismState":if old{stage["actualStageState"].clone()}else{Value::Null},"priorDisjointCompletedStageExperiences":support,"priorDisjointBlockedStageExperiences":blocked,"causalAttributionEstablished":false,"requiresFreshSemanticRoleAndEvidenceBinding":true})}).collect::<Vec<_>>();
+   candidates.sort_by_key(|r|(r["priorDisjointBlockedStageExperiences"].as_u64().unwrap_or(0),std::cmp::Reverse(r["priorDisjointCompletedStageExperiences"].as_u64().unwrap_or(0)),if stage["actualStageState"]=="blocked"{r["sameObservedMechanism"]==true}else{r["sameObservedMechanism"]!=true}));
+   roles.push(json!({"role":stage["role"],"terminalGoalRole":stage["terminalGoalRole"],"observedStageState":stage["actualStageState"],"actualPriorExecutionOrdinal":stage["actualExecutionOrdinal"],"currentAnonymousMechanismAlternatives":candidates,"strategy":if stage["actualStageState"]=="blocked"{"review-alternative-mechanism-or-missing-precondition"}else if stage["actualStageState"]=="completed"{"retain-as-conditional-search-prior"}else{"no-actual-prior-outcome"}}));}
+  if !roles.iter().any(|r|r["terminalGoalRole"]==true&&r["currentAnonymousMechanismAlternatives"].as_array().is_some_and(|a|!a.is_empty())){continue;}
+  let body=json!({"schema":"asterion.control.current-native-goal-strategy-proposal/1","actualPriorStrategyDigest":p["digest"],"priorTerminalState":b["actualTerminalState"],"currentAbstractStageAlternatives":roles,"priorAbstractDependencyTopology":b["dependencyTopology"],"freshLogicalRoleBindingsEstablished":false,"freshOutcomeEstablished":false,"historicalValuesReused":false,"externalEffectsAuthorized":false});results.push(json!({"body":body,"digest":sha(&body.to_string())}));if results.len()>=8{break;}
+ }json!(results)
 }
 /// Retain a different record type from ordinary execution ordering profiles.
 /// Verify a supplied study by actually replaying native relation induction over
@@ -244,4 +299,6 @@ mod structural_tests{
  #[test]fn transfers_unique_contract_not_values(){let p=structural_transfer(&profile(),&json!({"fresh":capsule("new")})).unwrap();assert_eq!(p["body"]["selectedCapabilityDigest"],"new");assert_eq!(p["body"]["structuralTransferBasis"]["freshOutcomeEstablished"],false);assert_eq!(p["digest"],sha(&p["body"].to_string()));}
  #[test]fn ambiguity_is_not_learning(){assert!(structural_transfer(&profile(),&json!({"a":capsule("new"),"b":capsule("other")})).is_none());}
  #[test]fn changed_contract_is_not_correspondence(){let mut c=capsule("new");c["body"]["outputShape"]=json!({"kind":"string"});assert!(structural_transfer(&profile(),&json!({"fresh":c})).is_none());}
+ #[test]fn anonymous_strategy_shapes_abstract_renamed_mechanisms(){let a=json!({"kind":"record","fields":{"observations":{"kind":"array","item":{"kind":"number"}},"reference":{"kind":"string","optional":true}}});let z=json!({"kind":"record","fields":{"tokens":{"kind":"array","item":{"kind":"number"}},"identity":{"kind":"string","optional":true}}});assert_eq!(anonymous_shape(&a,0),anonymous_shape(&z,0));let mut changed=z;changed["fields"]["identity"]["optional"]=json!(false);assert_ne!(anonymous_shape(&a,0),anonymous_shape(&changed,0));}
+
 }

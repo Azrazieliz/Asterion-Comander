@@ -579,6 +579,10 @@ public final class ElysiumOverlayService extends Service {
     }
     private void selectScreenUnderstanding(java.util.List<ControlScreenTranslation.Region> regions,long ticket,ControlScreenTranslation.Pin pin,ElysiumScreenUnderstanding.Lease lease,JSONObject receipt){
         screenVisualLease=lease;
+        AssistantConversation originalConversation=AssistantSession.INSTANCE.conversation;
+        screenLanguageScope=ControlAssistantPreferences.reuseHistory(this)&&originalConversation!=null?
+            new ControlCognitionRuntime.ScreenLanguageScope(originalConversation.project,originalConversation.id,
+                ()->ControlAssistantPreferences.reuseHistory(this)&&AssistantSession.INSTANCE.conversation==originalConversation):null;
         boolean text=!regions.isEmpty()&&pin!=null&&pin.current();
         String[] choices=text?new String[]{"Ask about the visual screen","Talk about this preview","Explore screen layout, find text or translate"}:new String[]{"Ask about the visual screen","Talk about this preview"};
         android.app.AlertDialog choice=translationDialog().setTitle("Elysium · screen observation").setItems(choices,(d,i)->{
@@ -588,12 +592,16 @@ public final class ElysiumOverlayService extends Service {
         }).setNegativeButton("Close",null).create();
         if(!showVisualDialog(choice,ticket,lease))retireScreenTranslation();
     }
+    private ElysiumScreenUnderstanding.Engine visualLanguageEngine(){
+        final ControlCognitionRuntime.ScreenLanguageScope selected=screenLanguageScope;
+        return (request,context,turns,cancelled)->runtime.answerElysiumVisualJob(request,context,turns,cancelled,selected);
+    }
     private void talkVisualScreen(long ticket,ElysiumScreenUnderstanding.Lease lease){
         if(ticket!=screenTranslationEpoch.get()||lease!=screenVisualLease||!lease.current())return;
         android.widget.LinearLayout content=new android.widget.LinearLayout(new android.view.ContextThemeWrapper(overlayContext,android.R.style.Theme_Material_Dialog_Alert));
         content.setOrientation(android.widget.LinearLayout.VERTICAL);content.setPadding(24,16,24,16);
         android.widget.TextView state=new android.widget.TextView(content.getContext()),heard=new android.widget.TextView(content.getContext()),answer=new android.widget.TextView(content.getContext());
-        state.setText("Start a local, foreground conversation about the already selected screen. Requires an accepted native recognition model and uses the existing experimental local voice synthesis. Voice quality remains unqualified. The microphone closes before each answer; the screen lease is retired when closed. No transcript or raster is saved.");
+        state.setText("Start a local, foreground conversation about the already selected screen. Requires an accepted native recognition model and uses the existing experimental local voice synthesis. Voice quality remains unqualified. The microphone closes before each answer. With history reuse enabled, Elysium uses Control’s current verified language model, not saved conversation content. No transcript or raster is saved.");
         heard.setTextIsSelectable(true);answer.setTextIsSelectable(true);content.addView(state);content.addView(heard);content.addView(answer);
         android.widget.Button start=new android.widget.Button(content.getContext()),finish=new android.widget.Button(content.getContext()),stop=new android.widget.Button(content.getContext());
         start.setText("Start talking");finish.setText("Finish utterance");stop.setText("Stop microphone and speech");content.addView(start);content.addView(finish);content.addView(stop);
@@ -603,7 +611,7 @@ public final class ElysiumOverlayService extends Service {
             questionVisualScreen(ticket,lease);
         }).create();
         if(!showVisualDialog(dialog,ticket,lease)){retireScreenTranslation();return;}
-        ElysiumVisualVoiceSession session=new ElysiumVisualVoiceSession(this,lease,runtime::answerElysiumVisualJob,
+        ElysiumVisualVoiceSession session=new ElysiumVisualVoiceSession(this,lease,visualLanguageEngine(),
             ()->ticket==screenTranslationEpoch.get()&&screenVisualLease==lease&&screenTranslationDialog==dialog&&dialog.isShowing()&&dialog.getWindow()!=null&&dialog.getWindow().getDecorView().hasWindowFocus()&&translationVisible(),
             new ElysiumVisualVoiceSession.View(){
                 public void state(String value){state.setText(value);}
@@ -618,7 +626,7 @@ public final class ElysiumOverlayService extends Service {
         question.setHint("What would you like to understand about this image?");
         question.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         android.app.AlertDialog dialog=translationDialog().setTitle("Ask Elysium about the visual screen")
-            .setMessage("Uses the frozen, consented screen preview and Control’s local image understanding. An explicit current-screen or comparison question uses one later preview within the same active consent session. Existing separately enabled pixel-change tracking may contribute bounded aggregate intervals only while its visible grant remains active. Nothing is saved or sent; no action is performed.")
+            .setMessage("Uses the frozen, consented screen preview and Control’s local intelligence, including its current verified language model when history reuse is enabled. An explicit current-screen or comparison question uses one later preview within the same active consent session. Existing separately enabled pixel-change tracking may contribute bounded aggregate intervals only while its visible grant remains active. Nothing is saved or sent; no action is performed.")
             .setView(question).setNegativeButton("Cancel",null).setPositiveButton("Ask",(d,i)->{
                 String prompt=question.getText().toString().strip();if(!prompt.isEmpty())reasonVisualScreen(ticket,lease,prompt);
             }).create();
@@ -630,7 +638,7 @@ public final class ElysiumOverlayService extends Service {
         try{screenTranslationFuture=screenTranslationWork.submit(()->{
             String answer;
             try{
-                JSONObject result=lease.ask(question,()->screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this),runtime::answerElysiumVisualJob);
+                JSONObject result=lease.ask(question,()->screenTranslationEpoch.get()!=ticket||!displayReady()||!Settings.canDrawOverlays(this),visualLanguageEngine());
                 answer=result==null?null:ControlCognitivePresentation.interaction(result).text();
             }catch(InterruptedException stopped){return;}
             catch(Exception unavailable){answer=null;}

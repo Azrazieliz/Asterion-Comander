@@ -2,6 +2,7 @@
 //! Application-specific dispatch and explicit typed edges are emitted as ordinary
 //! Python code; the reusable journal only supplies persistence and fenced leases.
 use super::{digest,nonempty,source_port_inventory::Port,source_projection,transfer_learning::Budget};
+#[path="concurrent_source_workflow.rs"] mod concurrent_workflow;
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
@@ -46,6 +47,7 @@ fn stage_architecture<'a>(objective:&str,ports:&[&'a Port])->Result<(Vec<Stage<'
 fn binding_value(b:&From)->Value{match b{From::Public(n)=>json!({"publicInput":n}),From::Prior(i,key)=>json!({"priorStage":i,"outputField":key})}}
 pub(super) fn run(q:&Value,objective:&str,obligations:&Value,ports:&[&Port],b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
  if !requested(q,objective){return Ok(None);}
+ if let Some(result)=concurrent_workflow::run(q,objective,obligations,ports,b,c)?{return Ok(Some(result));}
  let (stages,input)=match stage_architecture(objective,ports){Ok(v)=>v,Err(e)=>return Ok(Some(json!({"schema":"asterion.control.original-source-task-workflow/1","originalObjective":objective,"state":"native-original-background-task-architecture-unresolved","unresolvedOriginalArchitecture":e,"originalObligationContract":obligations,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false})))};
  let mut files=vec![];let mut imports=String::new();let mut dispatch=String::new();let mut architecture=vec![];
  for stage in &stages{if c.load(Ordering::Acquire){return Err("E_CANCELLED: original background task source".into());}b.spend(1,1)?;

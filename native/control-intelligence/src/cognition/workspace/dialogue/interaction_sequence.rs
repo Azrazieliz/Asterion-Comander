@@ -56,8 +56,9 @@ fn interrogative_coordination(source:&str,memory:u64,cancel:&AtomicBool)->Option
  if readings.len()==1{readings.into_values().next()}else{None}
 }
 fn allowed(act:&Value)->bool{
- matches!(act.as_str(),Some("assert"|"query"|"rule"|"count-query"|"alternative-query"|"counterfactual-query"|"topic-summary"|"pattern-discovery"|"concept-induction"|"source-social-act"|"communication-preference"|"owner-reported-state"|"judgment-comparison"|"goal-deliberation"|"creative-narrative"|"quantified-existence-attributed"|"semantic-long-form-synthesis"|"general-hypothesis-formation"|"scoped-quantified-query"|"source-context-review"|"source-conceptual-conversation"|"source-conversation-clarification"|"source-event-relation-query"|"source-context-comparison"|"source-modal-conversation"|"source-structural-analogy"|"source-owner-lexical-definition"|"source-knowledge-change-review"))
+ matches!(act.as_str(),Some("assert"|"query"|"rule"|"count-query"|"alternative-query"|"counterfactual-query"|"topic-summary"|"pattern-discovery"|"concept-induction"|"source-social-act"|"communication-preference"|"owner-reported-state"|"judgment-comparison"|"goal-deliberation"|"creative-narrative"|"quantified-existence-attributed"|"semantic-long-form-synthesis"|"general-hypothesis-formation"|"scoped-quantified-query"|"source-context-review"|"source-conceptual-conversation"|"source-conversation-clarification"|"source-event-relation-query"|"source-context-comparison"|"source-modal-conversation"|"source-structural-analogy"|"source-owner-lexical-definition"|"source-knowledge-change-review"|"source-deferred-computational-objective"))
 }
+fn defer_computational_goal(c:&mut Interaction,span:&Span)->bool{if !matches!(c.meaning["act"].as_str(),Some("goal"|"action"|"computation")){return false;}let original=c.meaning.clone();let language=c.language.clone();let text=match language.as_str(){"fr"=>format!("J’ai compris cet objectif distinct : « {} ». Je ne l’ai pas exécuté dans cette réponse.",span.text),"de"=>format!("Dieses separate Ziel habe ich erkannt: „{}“. Ich habe es nicht ausgeführt.",span.text),"ja"=>format!("別の目標として認識しました：「{}」。この応答では実行していません。",span.text),_=>format!("I identified a separate objective: “{}”. I haven't executed it as part of this conversational response.",span.text)};c.meaning=json!({"act":"source-deferred-computational-objective","originalAdmittedGoalMeaning":original,"originalOwnerSource":c.source,"originalUtteranceByteSpan":[span.start,span.end],"objectiveExecutionNotAuthorizedByConversationSequence":true,"externalEffectsAuthorized":false});c.answers=json!({"status":"deferred-objective-understood","actionExecuted":false,"originalObjectiveReceipt":original,"externalEffectsAuthorized":false});c.responses.push(json!({"text":text,"basis":"source-deferred-computational-objective"}));c.phase="done".into();c.pending=None;c.blocker=Value::Null;true}
 fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Option<Interaction>,String>{
  let q=json!({"text":span.text,"sourceId":s.source,"sourceTextOriginOffset":s.source_text_origin_offset.saturating_add(span.start as u64),"projectIntentContinuity":s.project_intent_continuity,"language":s.language,"model":s.model,"knowledge":s.knowledge,"discourse":s.discourse,"nativeLearning":s.learning,"selfModel":s.experiences,"operators":s.operators,"time":s.time,"objectiveAnalysisAuthorized":false});
  let mut c=open(&q,cancel)?;
@@ -76,7 +77,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
   let mut request=json!({"model":c.model,"text":c.text,"grant":parse_grant});if c.language!="auto"{request["language"]=json!(c.language);}
   match language::parse(&request,cancel){
    Ok(result)=>{let used=result["progress"]["grantWork"].as_u64().unwrap_or(0);experience(&mut c,"language.native-sequence-grammar",used,None,Value::Null);
-    if result["state"]=="understood"&&result["interpretations"].as_array().is_some_and(|v|v.len()==1){let reading=&result["interpretations"][0];if allowed(&reading["meaning"]["act"]){c.meaning=reading["meaning"].clone();c.interpretations=result["interpretations"].clone();if c.language=="auto"{if let Some(language)=reading["tree"]["nodes"].as_array().into_iter().flatten().find(|r|r["id"]==reading["tree"]["root"]).and_then(|r|r["features"]["language"].as_str()){c.language=language.into();}}c.phase="interpret".into();c.pending=None;c.blocker=Value::Null;acquired=true;}}
+    if result["state"]=="understood"&&result["interpretations"].as_array().is_some_and(|v|v.len()==1){let reading=&result["interpretations"][0];if allowed(&reading["meaning"]["act"])||matches!(reading["meaning"]["act"].as_str(),Some("goal"|"action"|"computation")){c.meaning=reading["meaning"].clone();c.interpretations=result["interpretations"].clone();if c.language=="auto"{if let Some(language)=reading["tree"]["nodes"].as_array().into_iter().flatten().find(|r|r["id"]==reading["tree"]["root"]).and_then(|r|r["features"]["language"].as_str()){c.language=language.into();}}c.phase="interpret".into();c.pending=None;c.blocker=Value::Null;acquired=true;}}
     else if result["state"]=="ambiguous"&&semantic_choice::offer(&mut c,&result)?{c.meaning=json!({"act":"source-conversation-clarification","originalUtteranceSource":c.source,"originalReadingAmbiguous":true});acquired=true;}
    },
    Err(e) if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>{},
@@ -91,6 +92,7 @@ fn child(s:&Interaction,span:&Span,grant:&Value,cancel:&AtomicBool)->Result<Opti
  }
  if c.meaning.is_null(){let _=turn_synthesis::conceptual(&mut c,grant,cancel)?;}
  if c.meaning.is_null(){let _=social_act::recover(&mut c,memory,cancel)?;}
+ let _=defer_computational_goal(&mut c,span);
  if !allowed(&c.meaning["act"])||!matches!(c.phase.as_str(),"interpret"|"done"|"blocked"){return Ok(None);}
  // Child admissions are exact span readings; every durable assertion uses
  // the original owner's utterance identity, so deleting that utterance
@@ -108,7 +110,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  // An independently understood later inquiry is not discarded merely
  // because the opening source sentence was unclear. Keep that gap exact.
  for span in spans.iter().take(3){
-  if let Some(c)=child(s,span,&child_grant,cancel)?{if position>0&&!matches!(c.meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"|"source-conceptual-conversation"|"source-context-review"|"source-social-act"|"source-conversation-clarification"|"source-knowledge-change-review"|"source-modal-conversation")){return Ok(false);}first=Some(c);break;}
+  if let Some(c)=child(s,span,&child_grant,cancel)?{if position>0&&!matches!(c.meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query"|"source-conceptual-conversation"|"source-context-review"|"source-social-act"|"source-conversation-clarification"|"source-knowledge-change-review"|"source-modal-conversation"|"source-deferred-computational-objective")){return Ok(false);}first=Some(c);break;}
   results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"answered":false,"state":"unresolved","externalEffectsAuthorized":false}));position+=1;
  }
  let Some(first)=first else{return Ok(false);};let first_work=first.total_work;
@@ -172,7 +174,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  let factual_admitted=matches!(result["meaning"]["act"].as_str(),Some("assert"|"rule"))&&(result["answers"]["closureComplete"]==true||result["answers"]["status"]=="attributed-rule-retained");
  let clarification_only=accepted&&result["state"]=="blocked"&&result["meaning"]["act"]=="source-conversation-clarification"&&result["context"]["knowledge"]["revision"]==s.knowledge.revision;
  if accepted&&(result["state"]=="answered"||factual_admitted||clarification_only){merge_context(s,&result)?;}
- cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"meaning":result["meaning"],"answer":result["answer"],"answerReceipt":result["answers"],"answerLanguage":child_state.language,"answered":accepted&&result["state"]=="answered","state":result["state"],"externalEffectsAuthorized":false}));
+ cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"meaning":result["meaning"],"answer":result["answer"],"answerReceipt":result["answers"],"answerLanguage":child_state.language,"answered":accepted&&result["state"]=="answered"&&result["meaning"]["act"]!="source-deferred-computational-objective","state":result["state"],"externalEffectsAuthorized":false}));
  cursor.position+=1;cursor.child=None;s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;
  if cursor.position==cursor.spans.len(){finish(s,cursor,grant,cancel)?;}Ok(())
 }

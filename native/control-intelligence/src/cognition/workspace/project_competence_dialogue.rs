@@ -156,6 +156,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
    let ptr=target["outputPath"].as_str().ok_or("E_INTEGRITY: original selected project output path")?;
    let output=child["outputs"].get(node).and_then(|v|v.pointer(ptr)).ok_or("E_EVIDENCE: actual desired project computation output absent")?.clone();
    if let Err(error)=goal_learning_profile::record(s,&child,&output){s.answers["executionProfileLearningDeferred"]=json!({"actualDiagnostic":error,"profileRetained":false});}
+   match goal_learning_profile::record_strategy(s,&child){Ok(profile)if !profile.is_null()=>s.answers["actualValueFreeStrategyExperience"]=profile,Err(error)=>s.answers["strategyExperienceLearningDeferred"]=json!({"actualDiagnostic":error,"profileRetained":false}),_=>{}}
    s.answers["status"]=json!(if s.meaning["act"]=="source-grounded-native-goal"{"source-grounded-native-goal-completed"}else{"project-competence-native-goal-completed"});s.answers["actualRequestedOutput"]=output.clone();s.answers["actualNativeGraphExecution"]=child;
    let text=output.to_string();let display=text.chars().take(12000).collect::<String>();
    s.responses.push(json!({"text":format!("{}{}",display,if text.chars().count()>12000{" … (complete typed result retained in the execution receipt)"}else{""})}));
@@ -163,6 +164,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
   }
   Some("blocked")=>{
    experience(s,"integration.project-competence-goal",0,Some(false),child.clone());
+   match goal_learning_profile::record_strategy(s,&child){Ok(profile)if !profile.is_null()=>s.answers["actualValueFreeStrategyExperience"]=profile,Err(error)=>s.answers["strategyExperienceLearningDeferred"]=json!({"actualDiagnostic":error,"profileRetained":false}),_=>{}}
    s.answers["status"]=json!("project-competence-native-goal-blocked");s.answers["actualNativeGraphExecution"]=child;
    s.responses.push(json!({"text":"The retained project computation could not complete using the current inputs. Its actual blocker is available; no result was invented."}));
    s.phase="done".into();s.pending=None;s.blocker=Value::Null;

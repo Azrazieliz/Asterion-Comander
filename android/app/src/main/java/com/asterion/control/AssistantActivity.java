@@ -2533,7 +2533,7 @@ public final class AssistantActivity extends Activity {
         });
     }
     private static JSONArray selectedStudyReferences(JSONArray ready,boolean[] checked)throws Exception{
-        JSONArray refs=new JSONArray();for(int i=0;i<checked.length;i++)if(checked[i]){JSONObject row=ready.getJSONObject(i);if("source-experience".equals(row.optString("kind")))refs.put(new JSONObject().put("kind","source-experience").put("taskId",row.getString("taskId")).put("resultPin",row.getString("resultPin")));else refs.put(new JSONObject().put("kind","document").put("source",row));}return refs;
+        JSONArray refs=new JSONArray();for(int i=0;i<checked.length;i++)if(checked[i]){JSONObject row=ready.getJSONObject(i);if("source-experience".equals(row.optString("kind"))||ControlOriginalRelationStudySources.KIND.equals(row.optString("kind"))){JSONObject ref=new JSONObject().put("kind",row.getString("kind")).put("taskId",row.getString("taskId")).put("resultPin",row.getString("resultPin"));if(row.has("originalPointer"))ref.put("originalPointer",row.getString("originalPointer"));refs.put(ref);}else refs.put(new JSONObject().put("kind","document").put("source",row));}return refs;
     }
     private static final String[] STUDY_ROLES={"goalSourceIds","fitSourceIds","competenceEvaluationSourceIds","wholeGoalEvaluationSourceIds","operatorSourceIds"};
     private static String studyRoleLabel(String key){return switch(key){case "goalSourceIds"->"Original goal / reference";case "fitSourceIds"->"Original learning examples";case "competenceEvaluationSourceIds"->"Independent skill evaluation";case "wholeGoalEvaluationSourceIds"->"Independent whole-goal outcomes";case "operatorSourceIds"->"Original operator / implementation";default->"Unknown role";};}
