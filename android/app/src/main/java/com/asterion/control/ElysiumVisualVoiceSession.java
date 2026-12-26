@@ -61,7 +61,7 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                 pending=null;if(!visible()||!microphone.canBegin())return;
                 if(selected==null){view.state("No accepted local speech model is available for this language. Continue with text.");return;}
                 try{
-                    binding=selected;capture=microphone.turnCapture();continuity.arm(lease,binding);
+                    binding=selected;capture=microphone.turnCapture(true);continuity.arm(lease,binding);
                     runtime=NativeVoiceControl.accepted(app,binding,capture,new NativeVoiceRuntime.Listener(){
                         public void changed(NativeVoiceRuntime.Status status){onStatus(status);}
                         public void recognized(long turn,NativeVoiceRuntime.Recognition result){
@@ -71,11 +71,11 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
                     },new NativeVoiceRuntime.Dialogue(){
                         @Override public boolean submit(long turn,String text,String language,Reply reply){
                             if(!visible()||turn!=epoch)return false;
-                            long token=dialogueGeneration.incrementAndGet();
+                            long token=dialogueGeneration.incrementAndGet();NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm=capture==null?null:capture.takeSourceReceipt(turn);
                             try{pending=work.submit(()->{
                                 String answer=null;
                                 try{
-                                    JSONObject result=lease.ask(text,()->closed||dialogueGeneration.get()!=token||!lease.current(),engine);
+                                    JSONObject result=lease.askVoice(text,actualPcm,()->closed||dialogueGeneration.get()!=token||!lease.current(),engine);
                                     if(result!=null)answer=NativeReadbackText.prose(ControlCognitivePresentation.interaction(result).text());
                                 }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}catch(Exception unavailable){}
                                 String exact=answer;
@@ -143,8 +143,8 @@ final class ElysiumVisualVoiceSession implements AutoCloseable {
     void finish(){if(!closed&&runtime!=null)microphone.finish(epoch);}
     void stop(){
         ui.removeCallbacks(monitor);continuity.stop();cancelPending();retireArticulation();
-        NativeVoiceRuntime old=runtime;runtime=null;capture=null;epoch=0;
-        if(old!=null)old.close();
+        NativeVoiceRuntime old=runtime;runtime=null;NativeVoiceMicrophone.TurnCapture oldCapture=capture;capture=null;epoch=0;if(oldCapture!=null)oldCapture.retireSourceReceipt();lease.retireSpeechSources();
+        if(old!=null)old.close();if(oldCapture!=null)oldCapture.retireSourceReceipt();
     }
     @Override public void close(){
         if(closed)return;closed=true;stop();ui.removeCallbacksAndMessages(null);work.shutdownNow();

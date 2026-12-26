@@ -26,6 +26,7 @@ mod source_preview_text_dialogue;
 mod source_screen_tracking_dialogue;
 mod source_preview_current_dialogue;
 mod source_preview_continuity_dialogue;
+mod source_elysium_av_context;
 mod source_tracking_semantic_association;
 mod source_recording_speech_dialogue;
 mod source_multimodal_goal_synthesis;
@@ -1000,6 +1001,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "parse-native"|"parse"=>{
             if s.pending.is_none()&&screen_scene::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_screen_tracking_dialogue::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&source_elysium_av_context::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_preview_continuity_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_preview_current_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_tracking_semantic_association::answer(s,grant,cancel)?{return Ok(());}

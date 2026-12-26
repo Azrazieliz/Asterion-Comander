@@ -43,6 +43,7 @@ final class ElysiumScreenUnderstanding {
         private final LinkedHashMap<String,Set<String>> pairProjectionRoots=new LinkedHashMap<>();
         private final LinkedHashMap<String,JSONObject> semanticPairSources=new LinkedHashMap<>();
         private final LinkedHashMap<String,JSONObject> trackingSources=new LinkedHashMap<>();
+        private final LinkedHashMap<String,JSONObject> voiceSources=new LinkedHashMap<>();
         private Object trackingScope;
         private final HashSet<String> utteranceSources=new HashSet<>(),acquiredAnalyses=new HashSet<>();
         private Lease(Context app,CaptureService.Frame frame,ControlScreenContext.Session capture,long captureSession){
@@ -56,7 +57,7 @@ final class ElysiumScreenUnderstanding {
             return frame!=null&&frame.generation==generation&&CaptureService.observationSession(frame)==capture&&!closed;
         }
         @Override public synchronized void close(){
-            closed=true;if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}retireReviewedEndpoint();reviewed=null;discourse=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();nativeVisualAttempts=0;lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();trackingScope=null;
+            closed=true;if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}retireReviewedEndpoint();reviewed=null;discourse=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();nativeVisualAttempts=0;lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();voiceSources.clear();trackingScope=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
             if(!current()){close();throw new InterruptedException("elysium_screen_observation_revoked");}if(cancelled.getAsBoolean())throw new InterruptedException("elysium_screen_observation_revoked");
@@ -161,7 +162,10 @@ final class ElysiumScreenUnderstanding {
                 String root=source.getString("sourceRoot");if(!trackingSources.containsKey(root)&&trackingSources.size()>=8){trackingSources.remove(trackingSources.keySet().iterator().next());discourse=null;utteranceSources.clear();}trackingSources.put(root,source);
             }
         }
-        JSONObject ask(String question,BooleanSupplier cancelled,Engine engine)throws Exception{
+        synchronized void retireSpeechSources(){if(!voiceSources.isEmpty()){voiceSources.clear();discourse=null;utteranceSources.clear();}}
+        JSONObject ask(String question,BooleanSupplier cancelled,Engine engine)throws Exception{return askInternal(question,null,cancelled,engine);}
+        JSONObject askVoice(String acceptedRecognitionCandidate,NativeVoiceMicrophone.AcceptedPcmReceipt actualPcm,BooleanSupplier cancelled,Engine engine)throws Exception{return askInternal(acceptedRecognitionCandidate,actualPcm,cancelled,engine);}
+        private JSONObject askInternal(String question,NativeVoiceMicrophone.AcceptedPcmReceipt voicePcm,BooleanSupplier cancelled,Engine engine)throws Exception{
             if(question==null||question.isBlank()||question.length()>6000)throw new IllegalArgumentException("elysium_screen_question");
             check(cancelled);JSONObject source;JSONArray sources=new JSONArray();
             // Every turn retains the same frozen source root. Explicit later
@@ -188,13 +192,13 @@ final class ElysiumScreenUnderstanding {
                     JSONArray endpointPins=comparison.originalMeasurement().getJSONArray("sourceFrameHashes");retireReviewedEndpoint();lastReviewedEndpoint=pending.latestEndpoint().clone();lastReviewedEndpointPairRoot=root;lastReviewedEndpointSamplePin=endpointPins.getString(1);lastSemanticPreviewElapsed=pending.latestElapsed();
                 }}}finally{Arrays.fill(pending.latestEndpoint(),(byte)0);}}
             }
-            JSONObject prior;Set<String> priorTurns;Object activeTracking;
-            synchronized(this){check(cancelled);retireTrackingIfRevoked();sources.put(reviewed);for(JSONObject v:nativeVisualSources.values())sources.put(v);for(JSONObject v:temporalSources.values())sources.put(v);for(JSONObject v:semanticPairSources.values())sources.put(v);for(JSONObject v:trackingSources.values())sources.put(v);
-                prior=discourse;priorTurns=Set.copyOf(utteranceSources);activeTracking=trackingSources.isEmpty()?null:trackingScope;}
             String invocation="elysium-screen-"+UUID.randomUUID();
-            JSONObject request=new JSONObject().put("operation","cognition.interact").put("objectiveId",invocation).put("requestId",invocation)
-                .put("text",question).put("language","auto").put("project","Control")
-                .put("conversation_id","elysium-screen:"+frameIdentity).put("reviewedSources",sources);
+            JSONObject request=new JSONObject().put("operation","cognition.interact").put("objectiveId",invocation).put("requestId",invocation).put("text",question).put("language","auto").put("project","Control").put("conversation_id","elysium-screen:"+frameIdentity);
+            JSONObject prior;Set<String> priorTurns;Object activeTracking;
+            synchronized(this){check(cancelled);retireTrackingIfRevoked();if(voicePcm!=null){JSONObject voice=ElysiumReviewedVoiceSource.source(voicePcm,question,ControlNativeCognition.transientSourceIdentity(request),reviewed.getString("sourceRoot"),frozenElapsed,generation,originalWidth,originalHeight);if(voice!=null){if(voiceSources.size()>=4){voiceSources.remove(voiceSources.keySet().iterator().next());discourse=null;utteranceSources.clear();voiceSources.clear();}voiceSources.put(voice.getString("sourceRoot"),voice);}}sources.put(reviewed);for(JSONObject v:nativeVisualSources.values())sources.put(v);for(JSONObject v:temporalSources.values())sources.put(v);for(JSONObject v:semanticPairSources.values())sources.put(v);for(JSONObject v:trackingSources.values())sources.put(v);
+                String currentTurn=ControlNativeCognition.transientSourceIdentity(request);var keep=voiceSources.entrySet().iterator();while(keep.hasNext()){var entry=keep.next();JSONObject body=new JSONObject(entry.getValue().getString("text"));String utterance=body.getJSONObject("actualNativeSpeechRecognitionCandidateReceipt").getString("actualNativeUtteranceSource");if(!utterance.equals(currentTurn)&&!utteranceSources.contains(utterance)){keep.remove();continue;}sources.put(entry.getValue());}
+                prior=discourse;priorTurns=Set.copyOf(utteranceSources);activeTracking=trackingSources.isEmpty()?null:trackingScope;}
+            request.put("reviewedSources",sources);
             JSONObject result=engine.ask(request,prior,priorTurns,()->cancelled.getAsBoolean()||!current()||activeTracking!=null&&!capture.trackingReviewCurrent(activeTracking));check(cancelled);if(activeTracking!=null&&!capture.trackingReviewCurrent(activeTracking)){synchronized(this){retireTrackingIfRevoked();}throw new InterruptedException("elysium_continuous_tracking_revoked");}
             // No saved conversation, no action resolver, no imported memory:
             // just the exact native context produced by this still-live lease.

@@ -1,0 +1,990 @@
+{
+  "originalObjective": "Create a dark modern spacious decision presentation for the archive board. Lead with Decision request, show options and trade-offs, explain the pilot observations with handling time and accepted images comparison charts, present the implementation sequence and decision conditions.",
+  "originalSource": "# Harbor Archive | Preservation Pilot\n## Decision request\nApprove a six-week pilot to digitize the most frequently requested harbor maps.\nThe pilot will test capture quality and handling time before any permanent procurement decision.\n## Options and trade-offs\nUse the existing flatbed scanner for stable sheets because its workflow is familiar and already staffed.\nAlternatively, use an overhead camera for fragile foldouts that cannot lie flat without additional handling.\n## Pilot observations\nThe following results are illustrative observations from a small trial, not procurement guarantees.\n| Capture method | Handling time (minutes) | Accepted images (%) |\n| --- | ---: | ---: |\n| Existing flatbed | 12 | 91% |\n| Overhead camera | 7 | 86% |\n| Outsourced capture | 5 | 95% |\nThe trial did not cover unusually large or water-damaged objects.\n## Implementation sequence\n1. Select the twenty most requested maps and confirm their accession references.\n2. Capture each accepted map and retain an unmodified master image.\n3. Review image readability, record exceptions, and compare actual handling time.\n## Constraints and decision conditions\nDo not flatten brittle or folded maps without a conservation review.\nOnly approve a permanent method after the pilot confirms suitable image quality and handling.\nNo conclusion about long-term staffing can be drawn from the small trial.\n## Next actions\nAssign a named conservation reviewer and digitization lead.\nSchedule a review of the pilot evidence after week six.",
+  "actualSourceComposerExecuted": true,
+  "actualNativeSvgRaster": true,
+  "browserLayoutAndPresentationNavigationEstablished": false,
+  "actualPageCount": 11,
+  "actualAudienceSlidesIncludingCharts": 8,
+  "actualSourceAppendixPages": [
+    9,
+    10,
+    11
+  ],
+  "actualSourceBlockCount": 26,
+  "sourceCopyCoverageEstablished": true,
+  "actualIndependentPaintedSourceTextLines": 81,
+  "actualMissingSourcePaintLineCount": 0,
+  "actualChartMarkCount": 6,
+  "actualMissingQuantitativePaintMarks": 0,
+  "briefing": {
+    "schema": "asterion.control.source-briefing-deck-evidence/1",
+    "actualSlides": [
+      {
+        "id": "briefing-1",
+        "sourceSectionId": "source-2",
+        "derivedRhetoricalRole": "decision",
+        "actualLayout": "decision-focus",
+        "sourceRoleEvidence": {
+          "heading": "Decision request",
+          "roleScores": [
+            {
+              "role": "decision",
+              "score": 12
+            },
+            {
+              "role": "sequence",
+              "score": 1
+            },
+            {
+              "role": "action",
+              "score": 0
+            },
+            {
+              "role": "risk",
+              "score": 0
+            },
+            {
+              "role": "contrast",
+              "score": 0
+            },
+            {
+              "role": "evidence",
+              "score": 0
+            }
+          ],
+          "explicitOrdinalSourceRows": false,
+          "conditionalRoleNotSourceFact": true
+        },
+        "actualClaimCoverage": [
+          {
+            "id": "source-3-claim-0",
+            "sourceId": "source-3",
+            "sourceSpan": [
+              58,
+              137
+            ],
+            "actualRenderedText": "Approve a six-week pilot to digitize the most frequently requested harbor maps.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 37,
+            "measuredPrimary": true
+          },
+          {
+            "id": "source-4-claim-0",
+            "sourceId": "source-4",
+            "sourceSpan": [
+              138,
+              234
+            ],
+            "actualRenderedText": "The pilot will test capture quality and handling time before any permanent procurement decision.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 25,
+            "measuredPrimary": false
+          }
+        ]
+      },
+      {
+        "id": "briefing-2",
+        "sourceSectionId": "source-5",
+        "derivedRhetoricalRole": "contrast",
+        "actualLayout": "paired-contrast",
+        "sourceRoleEvidence": {
+          "heading": "Options and trade-offs",
+          "roleScores": [
+            {
+              "role": "contrast",
+              "score": 11
+            },
+            {
+              "role": "risk",
+              "score": 1
+            },
+            {
+              "role": "decision",
+              "score": 0
+            },
+            {
+              "role": "action",
+              "score": 0
+            },
+            {
+              "role": "evidence",
+              "score": 0
+            },
+            {
+              "role": "sequence",
+              "score": 0
+            }
+          ],
+          "explicitOrdinalSourceRows": false,
+          "conditionalRoleNotSourceFact": true
+        },
+        "actualClaimCoverage": [
+          {
+            "id": "source-6-claim-0",
+            "sourceId": "source-6",
+            "sourceSpan": [
+              261,
+              365
+            ],
+            "actualRenderedText": "Use the existing flatbed scanner for stable sheets because its workflow is familiar and already staffed.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 29,
+            "measuredPrimary": false
+          },
+          {
+            "id": "source-7-claim-0",
+            "sourceId": "source-7",
+            "sourceSpan": [
+              366,
+              474
+            ],
+            "actualRenderedText": "Alternatively, use an overhead camera for fragile foldouts that cannot lie flat without additional handling.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 29,
+            "measuredPrimary": true
+          }
+        ]
+      },
+      {
+        "id": "briefing-3",
+        "sourceSectionId": "source-8",
+        "derivedRhetoricalRole": "evidence",
+        "actualLayout": "evidence-ledger",
+        "sourceRoleEvidence": {
+          "heading": "Pilot observations",
+          "roleScores": [
+            {
+              "role": "evidence",
+              "score": 7
+            },
+            {
+              "role": "decision",
+              "score": 0
+            },
+            {
+              "role": "action",
+              "score": 0
+            },
+            {
+              "role": "risk",
+              "score": 0
+            },
+            {
+              "role": "contrast",
+              "score": 0
+            },
+            {
+              "role": "sequence",
+              "score": 0
+            }
+          ],
+          "explicitOrdinalSourceRows": false,
+          "conditionalRoleNotSourceFact": true
+        },
+        "actualClaimCoverage": [
+          {
+            "id": "source-9-claim-0",
+            "sourceId": "source-9",
+            "sourceSpan": [
+              497,
+              596
+            ],
+            "actualRenderedText": "The following results are illustrative observations from a small trial, not procurement guarantees.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 28,
+            "measuredPrimary": true
+          },
+          {
+            "id": "source-15-claim-0",
+            "sourceId": "source-15",
+            "sourceSpan": [
+              781,
+              846
+            ],
+            "actualRenderedText": "The trial did not cover unusually large or water-damaged objects.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 28,
+            "measuredPrimary": false
+          }
+        ]
+      },
+      {
+        "id": "briefing-4",
+        "sourceSectionId": "source-16",
+        "derivedRhetoricalRole": "sequence",
+        "actualLayout": "sequence-columns",
+        "sourceRoleEvidence": {
+          "heading": "Implementation sequence",
+          "roleScores": [
+            {
+              "role": "sequence",
+              "score": 5
+            },
+            {
+              "role": "action",
+              "score": 1
+            },
+            {
+              "role": "decision",
+              "score": 0
+            },
+            {
+              "role": "risk",
+              "score": 0
+            },
+            {
+              "role": "contrast",
+              "score": 0
+            },
+            {
+              "role": "evidence",
+              "score": 0
+            }
+          ],
+          "explicitOrdinalSourceRows": true,
+          "conditionalRoleNotSourceFact": true
+        },
+        "actualClaimCoverage": [
+          {
+            "id": "source-17-claim-0",
+            "sourceId": "source-17",
+            "sourceSpan": [
+              877,
+              954
+            ],
+            "actualRenderedText": "Select the twenty most requested maps and confirm their accession references.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 26,
+            "measuredPrimary": true
+          },
+          {
+            "id": "source-18-claim-0",
+            "sourceId": "source-18",
+            "sourceSpan": [
+              958,
+              1022
+            ],
+            "actualRenderedText": "Capture each accepted map and retain an unmodified master image.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 26,
+            "measuredPrimary": false
+          },
+          {
+            "id": "source-19-claim-0",
+            "sourceId": "source-19",
+            "sourceSpan": [
+              1026,
+              1104
+            ],
+            "actualRenderedText": "Review image readability, record exceptions, and compare actual handling time.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 26,
+            "measuredPrimary": false
+          }
+        ]
+      },
+      {
+        "id": "briefing-5",
+        "sourceSectionId": "source-20",
+        "derivedRhetoricalRole": "risk",
+        "actualLayout": "evidence-ledger",
+        "sourceRoleEvidence": {
+          "heading": "Constraints and decision conditions",
+          "roleScores": [
+            {
+              "role": "risk",
+              "score": 11
+            },
+            {
+              "role": "decision",
+              "score": 6
+            },
+            {
+              "role": "sequence",
+              "score": 1
+            },
+            {
+              "role": "action",
+              "score": 0
+            },
+            {
+              "role": "contrast",
+              "score": 0
+            },
+            {
+              "role": "evidence",
+              "score": 0
+            }
+          ],
+          "explicitOrdinalSourceRows": false,
+          "conditionalRoleNotSourceFact": true
+        },
+        "actualClaimCoverage": [
+          {
+            "id": "source-21-claim-0",
+            "sourceId": "source-21",
+            "sourceSpan": [
+              1144,
+              1212
+            ],
+            "actualRenderedText": "Do not flatten brittle or folded maps without a conservation review.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 25,
+            "measuredPrimary": true
+          },
+          {
+            "id": "source-22-claim-0",
+            "sourceId": "source-22",
+            "sourceSpan": [
+              1213,
+              1306
+            ],
+            "actualRenderedText": "Only approve a permanent method after the pilot confirms suitable image quality and handling.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 28,
+            "measuredPrimary": false
+          },
+          {
+            "id": "source-23-claim-0",
+            "sourceId": "source-23",
+            "sourceSpan": [
+              1307,
+              1380
+            ],
+            "actualRenderedText": "No conclusion about long-term staffing can be drawn from the small trial.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 28,
+            "measuredPrimary": false
+          }
+        ]
+      },
+      {
+        "id": "briefing-6",
+        "sourceSectionId": "source-24",
+        "derivedRhetoricalRole": "action",
+        "actualLayout": "evidence-ledger",
+        "sourceRoleEvidence": {
+          "heading": "Next actions",
+          "roleScores": [
+            {
+              "role": "action",
+              "score": 7
+            },
+            {
+              "role": "sequence",
+              "score": 6
+            },
+            {
+              "role": "evidence",
+              "score": 1
+            },
+            {
+              "role": "decision",
+              "score": 0
+            },
+            {
+              "role": "risk",
+              "score": 0
+            },
+            {
+              "role": "contrast",
+              "score": 0
+            }
+          ],
+          "explicitOrdinalSourceRows": false,
+          "conditionalRoleNotSourceFact": true
+        },
+        "actualClaimCoverage": [
+          {
+            "id": "source-25-claim-0",
+            "sourceId": "source-25",
+            "sourceSpan": [
+              1397,
+              1456
+            ],
+            "actualRenderedText": "Assign a named conservation reviewer and digitization lead.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 28,
+            "measuredPrimary": true
+          },
+          {
+            "id": "source-26-claim-0",
+            "sourceId": "source-26",
+            "sourceSpan": [
+              1457,
+              1512
+            ],
+            "actualRenderedText": "Schedule a review of the pilot evidence after week six.",
+            "actualExactSourceSpan": true,
+            "actualVisibleCopyPreserved": true,
+            "actualMinimumFontSize": 28,
+            "measuredPrimary": false
+          }
+        ]
+      }
+    ],
+    "sourceClaimCoverage": [
+      {
+        "id": "source-3-claim-0",
+        "sourceId": "source-3",
+        "sourceSpan": [
+          58,
+          137
+        ],
+        "actualRenderedText": "Approve a six-week pilot to digitize the most frequently requested harbor maps.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 37,
+        "measuredPrimary": true
+      },
+      {
+        "id": "source-4-claim-0",
+        "sourceId": "source-4",
+        "sourceSpan": [
+          138,
+          234
+        ],
+        "actualRenderedText": "The pilot will test capture quality and handling time before any permanent procurement decision.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 25,
+        "measuredPrimary": false
+      },
+      {
+        "id": "source-6-claim-0",
+        "sourceId": "source-6",
+        "sourceSpan": [
+          261,
+          365
+        ],
+        "actualRenderedText": "Use the existing flatbed scanner for stable sheets because its workflow is familiar and already staffed.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 29,
+        "measuredPrimary": false
+      },
+      {
+        "id": "source-7-claim-0",
+        "sourceId": "source-7",
+        "sourceSpan": [
+          366,
+          474
+        ],
+        "actualRenderedText": "Alternatively, use an overhead camera for fragile foldouts that cannot lie flat without additional handling.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 29,
+        "measuredPrimary": true
+      },
+      {
+        "id": "source-9-claim-0",
+        "sourceId": "source-9",
+        "sourceSpan": [
+          497,
+          596
+        ],
+        "actualRenderedText": "The following results are illustrative observations from a small trial, not procurement guarantees.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 28,
+        "measuredPrimary": true
+      },
+      {
+        "id": "source-15-claim-0",
+        "sourceId": "source-15",
+        "sourceSpan": [
+          781,
+          846
+        ],
+        "actualRenderedText": "The trial did not cover unusually large or water-damaged objects.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 28,
+        "measuredPrimary": false
+      },
+      {
+        "id": "source-17-claim-0",
+        "sourceId": "source-17",
+        "sourceSpan": [
+          877,
+          954
+        ],
+        "actualRenderedText": "Select the twenty most requested maps and confirm their accession references.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 26,
+        "measuredPrimary": true
+      },
+      {
+        "id": "source-18-claim-0",
+        "sourceId": "source-18",
+        "sourceSpan": [
+          958,
+          1022
+        ],
+        "actualRenderedText": "Capture each accepted map and retain an unmodified master image.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 26,
+        "measuredPrimary": false
+      },
+      {
+        "id": "source-19-claim-0",
+        "sourceId": "source-19",
+        "sourceSpan": [
+          1026,
+          1104
+        ],
+        "actualRenderedText": "Review image readability, record exceptions, and compare actual handling time.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 26,
+        "measuredPrimary": false
+      },
+      {
+        "id": "source-21-claim-0",
+        "sourceId": "source-21",
+        "sourceSpan": [
+          1144,
+          1212
+        ],
+        "actualRenderedText": "Do not flatten brittle or folded maps without a conservation review.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 25,
+        "measuredPrimary": true
+      },
+      {
+        "id": "source-22-claim-0",
+        "sourceId": "source-22",
+        "sourceSpan": [
+          1213,
+          1306
+        ],
+        "actualRenderedText": "Only approve a permanent method after the pilot confirms suitable image quality and handling.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 28,
+        "measuredPrimary": false
+      },
+      {
+        "id": "source-23-claim-0",
+        "sourceId": "source-23",
+        "sourceSpan": [
+          1307,
+          1380
+        ],
+        "actualRenderedText": "No conclusion about long-term staffing can be drawn from the small trial.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 28,
+        "measuredPrimary": false
+      },
+      {
+        "id": "source-25-claim-0",
+        "sourceId": "source-25",
+        "sourceSpan": [
+          1397,
+          1456
+        ],
+        "actualRenderedText": "Assign a named conservation reviewer and digitization lead.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 28,
+        "measuredPrimary": true
+      },
+      {
+        "id": "source-26-claim-0",
+        "sourceId": "source-26",
+        "sourceSpan": [
+          1457,
+          1512
+        ],
+        "actualRenderedText": "Schedule a review of the pilot evidence after week six.",
+        "actualExactSourceSpan": true,
+        "actualVisibleCopyPreserved": true,
+        "actualMinimumFontSize": 28,
+        "measuredPrimary": false
+      }
+    ],
+    "originalSectionOrder": [
+      "source-2",
+      "source-5",
+      "source-8",
+      "source-16",
+      "source-20",
+      "source-24"
+    ],
+    "selectedAudienceSectionOrder": [
+      "source-2",
+      "source-5",
+      "source-8",
+      "source-16",
+      "source-20",
+      "source-24"
+    ],
+    "sourceAppendixRequired": true,
+    "issues": [],
+    "actualAllSelectedPropositionsRetained": true,
+    "actualAudienceComprehensionEstablished": false,
+    "professionalQualityEstablished": false
+  },
+  "quantitativeEvidence": {
+    "schema": "asterion.control.quantitative-source-visual-evidence/1",
+    "sourceTables": [
+      {
+        "id": "data-table-1",
+        "heading": "Pilot observations",
+        "header": [
+          {
+            "text": "Capture method",
+            "span": [
+              599,
+              613
+            ],
+            "sourceId": "source-10"
+          },
+          {
+            "text": "Handling time (minutes)",
+            "span": [
+              616,
+              639
+            ],
+            "sourceId": "source-10"
+          },
+          {
+            "text": "Accepted images (%)",
+            "span": [
+              642,
+              661
+            ],
+            "sourceId": "source-10"
+          }
+        ],
+        "delimiterSourceId": "source-11",
+        "rows": [
+          {
+            "sourceId": "source-12",
+            "cells": [
+              {
+                "text": "Existing flatbed",
+                "span": [
+                  688,
+                  704
+                ],
+                "sourceId": "source-12"
+              },
+              {
+                "text": "12",
+                "span": [
+                  707,
+                  709
+                ],
+                "sourceId": "source-12"
+              },
+              {
+                "text": "91%",
+                "span": [
+                  712,
+                  715
+                ],
+                "sourceId": "source-12"
+              }
+            ]
+          },
+          {
+            "sourceId": "source-13",
+            "cells": [
+              {
+                "text": "Overhead camera",
+                "span": [
+                  720,
+                  735
+                ],
+                "sourceId": "source-13"
+              },
+              {
+                "text": "7",
+                "span": [
+                  738,
+                  739
+                ],
+                "sourceId": "source-13"
+              },
+              {
+                "text": "86%",
+                "span": [
+                  742,
+                  745
+                ],
+                "sourceId": "source-13"
+              }
+            ]
+          },
+          {
+            "sourceId": "source-14",
+            "cells": [
+              {
+                "text": "Outsourced capture",
+                "span": [
+                  750,
+                  768
+                ],
+                "sourceId": "source-14"
+              },
+              {
+                "text": "5",
+                "span": [
+                  771,
+                  772
+                ],
+                "sourceId": "source-14"
+              },
+              {
+                "text": "95%",
+                "span": [
+                  775,
+                  778
+                ],
+                "sourceId": "source-14"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "figures": [
+      {
+        "id": "data-table-1-metric-1",
+        "mode": "category-comparison",
+        "evidence": {
+          "metric": "Handling time (minutes)",
+          "metricSpan": [
+            616,
+            639
+          ],
+          "knownCount": 3,
+          "missingCount": 0,
+          "range": {
+            "min": {
+              "label": "Outsourced capture",
+              "value": "5",
+              "sourceSpan": [
+                771,
+                772
+              ]
+            },
+            "max": {
+              "label": "Existing flatbed",
+              "value": "12",
+              "sourceSpan": [
+                707,
+                709
+              ]
+            }
+          },
+          "derivedChange": null
+        },
+        "objectiveMatches": [
+          "handling",
+          "time"
+        ]
+      },
+      {
+        "id": "data-table-1-metric-2",
+        "mode": "category-comparison",
+        "evidence": {
+          "metric": "Accepted images (%)",
+          "metricSpan": [
+            642,
+            661
+          ],
+          "knownCount": 3,
+          "missingCount": 0,
+          "range": {
+            "min": {
+              "label": "Overhead camera",
+              "value": "86%",
+              "sourceSpan": [
+                742,
+                745
+              ]
+            },
+            "max": {
+              "label": "Outsourced capture",
+              "value": "95%",
+              "sourceSpan": [
+                775,
+                778
+              ]
+            }
+          },
+          "derivedChange": null
+        },
+        "objectiveMatches": [
+          "accepted",
+          "images"
+        ]
+      }
+    ],
+    "availableMetricCount": 2,
+    "unrenderedMetricIds": [],
+    "sourceBindingIssues": [],
+    "actualRenderedObservations": [
+      {
+        "id": "data-table-1-column-1-row-0",
+        "sourceSpan": [
+          707,
+          709
+        ],
+        "labelSpan": [
+          688,
+          704
+        ],
+        "expectedOriginal": "12",
+        "actualRenderedValue": "12",
+        "actualRenderedLabel": "Existing flatbed",
+        "actualGeometryRecoveredValue": 12,
+        "absoluteGeometryError": 0,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-1-column-1-row-1",
+        "sourceSpan": [
+          738,
+          739
+        ],
+        "labelSpan": [
+          720,
+          735
+        ],
+        "expectedOriginal": "7",
+        "actualRenderedValue": "7",
+        "actualRenderedLabel": "Overhead camera",
+        "actualGeometryRecoveredValue": 7.000000000000001,
+        "absoluteGeometryError": 8.881784197001252e-16,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-1-column-1-row-2",
+        "sourceSpan": [
+          771,
+          772
+        ],
+        "labelSpan": [
+          750,
+          768
+        ],
+        "expectedOriginal": "5",
+        "actualRenderedValue": "5",
+        "actualRenderedLabel": "Outsourced capture",
+        "actualGeometryRecoveredValue": 5.000000000000001,
+        "absoluteGeometryError": 8.881784197001252e-16,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-1-column-2-row-0",
+        "sourceSpan": [
+          712,
+          715
+        ],
+        "labelSpan": [
+          688,
+          704
+        ],
+        "expectedOriginal": "91%",
+        "actualRenderedValue": "91%",
+        "actualRenderedLabel": "Existing flatbed",
+        "actualGeometryRecoveredValue": 90.99999999999999,
+        "absoluteGeometryError": 1.4210854715202004e-14,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-1-column-2-row-1",
+        "sourceSpan": [
+          742,
+          745
+        ],
+        "labelSpan": [
+          720,
+          735
+        ],
+        "expectedOriginal": "86%",
+        "actualRenderedValue": "86%",
+        "actualRenderedLabel": "Overhead camera",
+        "actualGeometryRecoveredValue": 86,
+        "absoluteGeometryError": 0,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      },
+      {
+        "id": "data-table-1-column-2-row-2",
+        "sourceSpan": [
+          775,
+          778
+        ],
+        "labelSpan": [
+          750,
+          768
+        ],
+        "expectedOriginal": "95%",
+        "actualRenderedValue": "95%",
+        "actualRenderedLabel": "Outsourced capture",
+        "actualGeometryRecoveredValue": 95,
+        "absoluteGeometryError": 0,
+        "exactSourceSpanVerified": true,
+        "sourceBoundGeometryEstablished": true
+      }
+    ],
+    "issues": [],
+    "sourceWorldTruthEstablished": false,
+    "professionalQualityEstablished": false
+  },
+  "actualSourcePagePaintScope": 11,
+  "actualAllPagesRasterReviewed": true,
+  "actualPageSvgSha256": {
+    "page-01.svg": "ab4bd0d57609a53eab59c694647b11323488675bc66d2743da4ff7e4cce3038b",
+    "page-02.svg": "1932b2f57d8baac6fd59d791ad9482a3ca802e89c3af284517e27663d7928066",
+    "page-03.svg": "07b760eb579eae2f5830f1a099998867942dcb2f2358d32fde933d6c3950d2ed",
+    "page-04.svg": "4ca74039e1d74b0f6599e89071debdc739bdd202a7acd0d9f32919eb82db18f1",
+    "page-05.svg": "1692c7cc0782c8e8dd14c82e6ef66c025cf30e843d53a69ab9cbd300f068cac5",
+    "page-06.svg": "6fbf44564b91c55c7773ed0c0b79777f4c83a966deeda2f4c9354946f7b65d69",
+    "page-07.svg": "1460b349d7cfce21bf3e5807b76b8018ba4a5951bf6a72a4d1049cc69c358bf6",
+    "page-08.svg": "4fda4917ab47203ee90b4588b9946b1fe415f39307ced5a95554724916788d51",
+    "page-09.svg": "87554121ae829de858a85cfd14d0a7094a00c1fb6994c9a200757a67f52a8bc3",
+    "page-10.svg": "76b9ea9fd4f9d048d049ffe9440a3880771369c67ee6ebcbaba8bfc8faad304b",
+    "page-11.svg": "69155bff699d78f639707833d1a4079ba56994d4e5a904ab06b410471bb4af90"
+  },
+  "actualUnresolvedIssues": [],
+  "actualPdfSha256": {
+    "harbor-archive-audience-briefing.pdf": "52164445006ddbab0574eda7c02317ab7710dfb6402f8d85bcd854cef03271d1",
+    "harbor-archive-complete-source-edition.pdf": "e471ea35a9b9873f5b8529880bad86d655bc0d6d474c98d0874a160f37f608f9"
+  },
+  "actualTextExtractionConfirmed": [
+    "Approve a six-week pilot",
+    "Handling time (minutes)",
+    "Accepted images (%)",
+    "Implementation sequence",
+    "Constraints and decision conditions",
+    "Next actions"
+  ],
+  "professionalQualityEstablished": false
+}

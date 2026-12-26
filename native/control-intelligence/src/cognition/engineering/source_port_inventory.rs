@@ -57,3 +57,20 @@ pub(super) fn link(snapshot:&Value,d:&Declaration,grant:&Value,b:&mut Budget,c:&
  Ok(Port{declaration:d.clone(),signature:sig,program:p,actual_source_binding:json!({"originalEntryBinding":binding,"actualSourceClosure":linked["sourceClosure"],"actualResolvedSymbols":linked["resolvedSymbols"],"actualDependencyRoutes":linked["dependencyRoutes"],"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"sourceLanguage":d.language}),program_digest:pin})
 }
 pub(super) fn manifest(snapshot:&Value)->Result<BTreeMap<String,String>,String>{let mut out=BTreeMap::new();for row in snapshot["files"].as_array().ok_or("E_SCOPE: original source files")?{let path=nonempty(row,"path")?;let sha=asterion_store::persistence::hash(row["source"].as_str().ok_or("E_SCOPE: exact source bytes")?.as_bytes());if row.get("sha256").is_some()&&row["sha256"]!=sha||out.insert(path,sha).is_some(){return Err("E_INTEGRITY: original multilingual source manifest changed".into());}}Ok(out)}
+
+/// Reuse exact original multilingual source declarations and lowering as
+/// operator construction evidence for the common native goal learner. A
+/// linked callable supplies mechanism, not independent outcome labels.
+pub(in crate::cognition) fn acquisition_operators(snapshot:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<Value>,String>{
+ let mut b=Budget::new(&json!({"grant":grant}))?;b.memory(snapshot)?;let manifest=manifest(snapshot)?;let mut result=Vec::new();
+ fn types(shape:&Value,path:&str,out:&mut BTreeMap<String,String>){if let Some(kind)=shape["kind"].as_str(){let kind=match kind{"record"=>"object",k=>k};if matches!(kind,"object"|"array"|"integer"|"number"|"boolean"|"string"){if !path.is_empty(){out.insert(path.into(),kind.into());}}}if let Some(fields)=shape["fields"].as_object(){for(k,v)in fields{if v["optional"]!=true&&v["nullable"]!=true{types(v,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),out);}}}}
+ for d in declarations(snapshot,grant,&mut b,c)?{
+  if c.load(Ordering::Acquire){return Err("E_CANCELLED: original source acquisition".into());}
+  match link(snapshot,&d,grant,&mut b,c){
+   Ok(port)=>{let mut map=BTreeMap::new();types(&port.signature["inputProjection"]["shape"],"",&mut map);
+    result.push(json!({"entry":port.declaration.entry,"declaredTypedInterface":port.signature,"program":port.program,"inputTypes":map,"actualLinkedSourceProgramDigest":port.program_digest,"actualSourceBinding":port.actual_source_binding,"originalSourceFilePins":manifest,"sourceClosureExecutionNotYetAssessed":true}));},
+   Err(e) if e.starts_with("E_CANCELLED")||e.starts_with("E_RESOURCE")=>return Err(e),Err(_)=>{} // unsupported source is not an executable operator
+  }
+  if result.len()>64{return Err("E_RESOURCE: select narrower original callable source corpus".into());}
+ }Ok(result)
+}

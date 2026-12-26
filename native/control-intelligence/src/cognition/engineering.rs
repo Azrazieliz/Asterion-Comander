@@ -38,6 +38,7 @@ mod self_source_upgrade;
 mod self_evolution_bundle;
 mod source_failure_evolution;
 mod source_port_inventory;
+pub(super) use source_port_inventory::acquisition_operators;
 mod android_inferred_system;
 mod source_effect_architecture;
 mod multi_resource_source_architecture;

@@ -6,20 +6,22 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::engineering;
-type R<T>=Result<T,String>;
-fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+#[path="source_operator_projections.rs"] mod projections;
+pub(super) type R<T>=Result<T,String>;
+pub(super) fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_TYPE: operator source {k}"))}
-fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
-fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: original operator inventory".into())}else{Ok(())}}
-fn paths(v:&Value,p:&str,out:&mut Vec<(String,Value)>,d:u8,c:&AtomicBool)->R<()>{
+pub(super) fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
+pub(super) fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: original operator inventory".into())}else{Ok(())}}
+fn paths(v:&Value,p:&str,out:&mut Vec<(String,Value,Value)>,d:u8,grant:&Value,c:&AtomicBool)->R<()>{
     stop(c)?;if d>16{return Ok(());}
     if v["schema"]=="asterion.program/1"{
-        if engineering::validate_owned_execution(v).is_ok(){out.push((p.to_owned(),v.clone()));}
+        if engineering::validate_owned_execution(v).is_ok(){out.push((p.to_owned(),v.clone(),Value::Null));}
         return Ok(());
     }
+    let actual=projections::discover(v,p,grant,c)?;if !actual.is_empty(){out.extend(actual);return Ok(());}
     if out.len()>96{return Err("E_RESOURCE: original source executable operator inventory".into());}
-    if let Some(m)=v.as_object(){for(k,v)in m{paths(v,&format!("{p}/{}",esc(k)),out,d+1,c)?;}}
-    if let Some(a)=v.as_array(){for(i,v)in a.iter().enumerate(){paths(v,&format!("{p}/{i}"),out,d+1,c)?;}}
+    if let Some(m)=v.as_object(){for(k,v)in m{paths(v,&format!("{p}/{}",esc(k)),out,d+1,grant,c)?;}}
+    if let Some(a)=v.as_array(){for(i,v)in a.iter().enumerate(){paths(v,&format!("{p}/{i}"),out,d+1,grant,c)?;}}
     Ok(())
 }
 /// Collect only explicitly selected exact original source projections. An
@@ -31,7 +33,7 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
     for r in q["sourceObservations"].as_array().into_iter().flatten(){
         let id=st(r,"sourceId")?;
         if available.insert(id,r).is_some(){return Err("E_SCOPE: duplicate original source identity".into());}
-        if eval.contains(id){eval_hashes.insert(st(r,"sourceSha256")?);}
+        if eval.contains(id){eval_hashes.insert(st(r,"sourceSha256")?);for p in r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str){eval_hashes.insert(p);}}
     }
     let mut selected=BTreeSet::new();let mut result=Vec::new();
     for id in q["operatorSourceIds"].as_array().into_iter().flatten(){
@@ -40,7 +42,7 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
         let row=available.get(id).ok_or("E_SCOPE: selected original operator source missing")?;
         let raw=st(row,"sourceJson")?;let source_sha=st(row,"sourceSha256")?;let scope=st(row,"sourceScopeDigest")?;
         if row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false||source_sha!=sha(raw)||scope.len()!=64||
-            eval_hashes.contains(source_sha)||raw.len()>512*1024{
+            eval_hashes.contains(source_sha)||row["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|eval_hashes.contains(p))||raw.len()>512*1024{
             return Err("E_SCOPE: exact separately selected original operator source required".into());
         }
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: structured original operator source")?;
@@ -48,17 +50,19 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
         if let Some(p)=row.get("selectedPointers"){
             for path in p.as_array().ok_or("E_SCOPE: original operator source pointers")?{
                 let p=path.as_str().ok_or("E_TYPE: original operator pointer")?;
-                paths(doc.pointer(p).ok_or("E_SCOPE: original operator pointer missing")?,p,&mut programs,0,c)?;
+                paths(doc.pointer(p).ok_or("E_SCOPE: original operator pointer missing")?,p,&mut programs,0,&q["grant"],c)?;
             }
-        }else{paths(&doc,"",&mut programs,0,c)?;}
+        }else{paths(&doc,"",&mut programs,0,&q["grant"],c)?;}
         let mut seen=BTreeSet::new();
-        for(pointer,program) in programs{
+        for(pointer,program,projection) in programs{
             let program_sha=sha(&program.to_string());
-            if !seen.insert(program_sha.clone()){continue;}
-            let key=sha(&json!([id,scope,source_sha,pointer,program_sha]).to_string());
+            let typed_identity=sha(&json!([program_sha,projection["inputTypes"]]).to_string());
+            if !seen.insert(typed_identity.clone()){continue;}
+            let key=if projection.is_null(){sha(&json!([id,scope,source_sha,pointer,program_sha]).to_string())}else{sha(&json!([id,scope,source_sha,pointer,program_sha,typed_identity]).to_string())};
+            let mut witness=json!({"sourceId":id,"sourceKind":row["sourceKind"],"sourceScopeDigest":scope,"sourceSha256":source_sha,"programPointer":pointer,"programSha256":program_sha,"exactSourceDerivedOperatorProjection":projection});
+            witness["originalIndependentWitnessSha256s"]=row["originalIndependentWitnessSha256s"].clone();
             result.push(json!({"sourceRoot":format!("source-operator:{key}"),"sourceLineage":[id],
-              "program":program,"sourceProgramWitness":{"sourceId":id,"sourceKind":row["sourceKind"],
-               "sourceScopeDigest":scope,"sourceSha256":source_sha,"programPointer":pointer,"programSha256":program_sha},
+              "program":program,"inputTypes":if projection["inputTypes"].is_object(){projection["inputTypes"].clone()}else{json!({})},"sourceProgramWitness":witness,"sourceContentLineage":std::iter::once(source_sha).chain(row["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>(),
               "originalCodeIsNotIndependentOutcomeEvidence":true,"externalEffectsAuthorized":false}));
             if result.len()>64{return Err("E_RESOURCE: narrow selected original operator sources".into());}
         }
