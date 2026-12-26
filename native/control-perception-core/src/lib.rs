@@ -41,6 +41,9 @@ pub mod document_diagram;
 mod scene_narrative;
 
 pub mod visual_language_context;
+mod open_visual_temporal_language;
+mod open_visual_locality_language;
+mod source_objective_visual_references;
 
 mod visual_active_context;
 

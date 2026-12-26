@@ -225,10 +225,10 @@ final class ControlIndependentEvidenceSuiteAcquisition {
                         AssistantConversation.Message u=chat.messages.get(j),r=chat.messages.get(j+1);
                         if(!"user".equals(u.role)||!"assistant".equals(r.role)||!"completed".equals(r.state))
                             throw new SecurityException("Original conversation prefix includes an unavailable turn.");
-                        turns.put(new JSONObject().put("text",u.text));
+                        JSONObject turn=new JSONObject().put("text",u.text);if("auto".equals(ref.optString("replayLanguageMode")))turn.put("language","auto");turns.put(turn);
                     }
                 }
-                turns.put(new JSONObject().put("text",question.text));
+                JSONObject finalTurn=new JSONObject().put("text",question.text);if("auto".equals(ref.optString("replayLanguageMode")))finalTurn.put("language","auto");turns.put(finalTurn);
                 String caseId="conversation:"+conversation+":"+question.id,sourceId=caseId;
                 if(!seenInputs.add(caseId))throw new SecurityException("Duplicate original behavior case.");
                 JSONObject basis=new JSONObject().put("project",project).put("conversation",conversation).put("questionId",question.id)

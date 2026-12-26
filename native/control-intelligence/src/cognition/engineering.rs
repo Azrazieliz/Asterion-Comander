@@ -49,6 +49,7 @@ mod inferred_state_workflow;
 mod repository_algorithm_extension;
 mod natural_source_project;
 mod ordinary_language_ir;
+mod typed_program_source_lifting;
 mod foreign_source_project_revision;
 mod source_effect_history;
 mod whole_project_goal;

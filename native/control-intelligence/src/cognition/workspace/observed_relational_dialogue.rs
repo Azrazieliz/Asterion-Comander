@@ -22,8 +22,22 @@ fn sources(s:&Interaction)->Vec<Source>{
 }
 /// Reuse the exact existing observed receipt and fact admission for a
 /// cross-capability project source method; no second provider invocation.
-pub(super) fn actual_inputs(s:&Interaction)->Vec<(Source,Vec<EvidenceFact>)>{
- sources(s).into_iter().map(|source|{
+pub(super) fn actual_inputs(s:&Interaction,contextual:bool)->Vec<(Source,Vec<EvidenceFact>)>{
+ let mut actual=sources(s);
+ let p=&s.discourse["projectSourceAcquisition"];let b=&p["body"];
+ if b.is_object()&&p["digest"].as_str()==Some(asterion_store::persistence::hash(b.to_string().as_bytes()).as_str()){
+  let current=s.text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase();
+  let same_objective=b["originalObjective"].as_str().is_some_and(|o|o.trim().eq_ignore_ascii_case(s.text.trim()));
+  if contextual||same_objective||matches!(current.as_str(),"continue"|"continue with the evidence"|"answer now"|"continue the original objective"|"answer the original question"|"use the new evidence"){
+   for row in s.discourse["projectSourceAcquisitionObservations"].as_array().into_iter().flatten().take(12){
+    if row["originalSource"]!=b["originalSource"]||row["sourceObjective"]!=b["originalObjective"]{continue;}
+    if let Some(root)=row["sourceRoot"].as_str(){if let Some(source)=admitted(s,root,&row["receipt"]){
+      if !actual.iter().any(|r|r.root==source.root&&r.id==source.id){actual.push(source);}
+    }}
+   }
+  }
+ }
+ actual.into_iter().map(|source|{
   let facts=facts_for(s,&source.root,&source.id).into_iter().map(|f|EvidenceFact{id:f.id.clone(),predicate:f.atom.predicate.clone(),
     arguments:f.atom.arguments.clone(),sources:f.sources.clone()}).collect::<Vec<_>>();
   (source,facts)

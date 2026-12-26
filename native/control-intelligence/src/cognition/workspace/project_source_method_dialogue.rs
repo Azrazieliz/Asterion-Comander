@@ -31,7 +31,7 @@ fn walk(source:&Source,v:&Value,path:&str,scope:&Value,facts:&mut Vec<EvidenceFa
         fact(source,path,v.clone(),false,&json!({"source":scope,"originalPointer":path,"observedValueSha256":sha(&v.to_string())}),facts,proof);
     }Ok(())
 }
-fn originals(s:&Interaction,c:&AtomicBool)->R<Vec<Original>>{
+fn originals(s:&Interaction,contextual:bool,c:&AtomicBool)->R<Vec<Original>>{
     let (observations,scopes)=s.evidence.goal_workflow_sources()?;let mut result=Vec::new();
     for row in observations.as_array().into_iter().flatten(){
         stop(c)?;let raw=row["sourceJson"].as_str().ok_or("E_EVIDENCE: current original structured source bytes")?;
@@ -54,7 +54,7 @@ fn originals(s:&Interaction,c:&AtomicBool)->R<Vec<Original>>{
     // Existing actual connector observations enter through their exact
     // retained native receipt/fact validator. Never derive new facts from
     // an unreviewed partner response or a reported operation completion.
-    for(source,facts)in observed_relational_dialogue::actual_inputs(s){
+    for(source,facts)in observed_relational_dialogue::actual_inputs(s,contextual){
         stop(c)?;
         let scope=json!({"sourceId":source.root,"sourceSha256":source.sha,"originalRequestId":source.id,"sourceKind":"reviewed-connector-observation",
             "sourceLabel":source.capability,"providerSourceTruthIndependentlyEstablished":false});
@@ -110,7 +110,7 @@ fn compatible_mechanisms(s:&Interaction,role:&str)->Vec<Value>{
         if d["externalEffectsAuthorized"]!=false||!matches!(d["access"].as_str(),Some("public-source-read"|"local-read"|"reviewed-action")){continue;}
         let actual=d["title"].as_str().unwrap_or("").to_owned()+" "+d["description"].as_str().unwrap_or("")+" "+&d["declaredOutputSchema"].to_string();
         let rank=terms.intersection(&words(&actual)).count();if rank==0{continue;}
-        options.push((rank,json!({"capabilityId":d["id"],"revision":d["revision"],"access":d["access"],"requiredOriginalArguments":d["inputSchema"],
+        options.push((rank,json!({"capabilityId":d["id"],"title":d["title"],"revision":d["revision"],"access":d["access"],"requiredOriginalArguments":d["inputSchema"],
             "declaredOutcomeOnly":true,"requiresExactReviewedSourceAcquisition":true,"externalEffectsAuthorized":false})));
     }
     options.sort_by(|a,b|b.0.cmp(&a.0));options.into_iter().take(8).map(|(_,r)|r).collect()
@@ -242,9 +242,12 @@ fn transfer(s:&Interaction,originals:&[Original],objective:&str,reviewed:&BTreeS
     }
     if plans.len()==1{return Ok(plans.pop());}
     if plans.len()>1||!missing.is_empty()||!ambiguity.is_empty(){
+        let mut reply=String::from("I found previously learned source-work methods relevant to this objective. The exact fresh source roles are incomplete or ambiguous.");
+        for m in missing.iter().take(6){reply.push_str(&format!(" \nMissing {} ({} fresh sources).",m["logicalRole"].as_str().unwrap_or("source role"),m["missingDistinctFreshSources"]));}
+        reply.push_str(" No historical values have been reused.");
         return Ok(Some((json!({"state":"review-fresh-original-source-method-correspondences","missingOriginalSourceRoles":missing,
             "ambiguousOriginalRoleBindings":ambiguity,"candidateLocalComputations":plans.iter().map(|p|&p.0).collect::<Vec<_>>(),
-            "externalEffectsAuthorized":false}),"I found previously learned source-work methods relevant to this objective. The exact fresh source roles are incomplete or ambiguous; I have not reused historical values or invoked a connector.".into(),BTreeSet::new(),Value::Null)));
+            "externalEffectsAuthorized":false}),reply,BTreeSet::new(),Value::Null)));
     }
     Ok(None)
 }
@@ -283,7 +286,7 @@ fn pending_selection(s:&Interaction)->R<Option<(String,BTreeSet<String>)>>{
     if selected.is_empty(){return Ok(None);}
     Ok(Some((b["originalObjective"].as_str().ok_or("E_INTEGRITY: original pending objective missing")?.to_owned(),selected)))
 }
-fn remember_review(s:&mut Interaction,objective:&str,result:&Value)->R<()>{
+fn remember_review(s:&mut Interaction,objective:&str,root:&str,result:&Value)->R<()>{
     if result["state"]!="review-fresh-original-source-method-correspondences"{
         if s.discourse.is_object(){s.discourse.as_object_mut().unwrap().remove("projectSourceMethodPending");}return Ok(());
     }
@@ -291,29 +294,67 @@ fn remember_review(s:&mut Interaction,objective:&str,result:&Value)->R<()>{
         .flat_map(|r|r["sourceAlternatives"].as_array().into_iter().flatten()).cloned().collect::<Vec<_>>();
     if candidates.is_empty(){return Ok(());}
     if !s.discourse.is_object(){s.discourse=json!({});}
-    let body=json!({"originalObjective":objective,"originalSource":s.source,"candidateBindings":candidates,
+    let body=json!({"originalObjective":objective,"originalSource":root,"candidateBindings":candidates,
         "rawOriginalSourceValuesRetained":false,"externalEffectsAuthorized":false});
     s.discourse["projectSourceMethodPending"]=json!({"body":body,"digest":sha(&body.to_string())});Ok(())
+}
+fn acquisition_continuation(s:&Interaction)->R<Option<(String,String)>>{
+    let p=&s.discourse["projectSourceAcquisition"];let b=&p["body"];
+    if b.is_null(){return Ok(None);}
+    if p["digest"]!=sha(&b.to_string()){return Err("E_INTEGRITY: original source acquisition objective changed".into());}
+    let low=s.text.trim().trim_end_matches(['.','!','?']).to_ascii_lowercase();
+    if !matches!(low.as_str(),"continue"|"continue with the evidence"|"answer now"|"continue the original objective"|"answer the original question"|"use the new evidence")&&b["originalObjective"].as_str()!=Some(s.text.trim()){return Ok(None);}
+    let observation=&s.discourse["lastIntegrationObservation"];
+    if observation["originalSource"]!=b["originalSource"]||observation["sourceObjective"]!=b["originalObjective"]||
+       !b["offeredReads"].as_array().into_iter().flatten().any(|r|r["capability"]==observation["receipt"]["capability"]&&r["revision"]==observation["receipt"]["revision"]){
+        return Ok(None);
+    }
+    if !observed_relational_dialogue::actual_inputs(s,true).iter().any(|(r,_)|Some(r.root.as_str())==observation["sourceRoot"].as_str()){return Ok(None);}
+    Ok(Some((b["originalObjective"].as_str().ok_or("E_INTEGRITY: original acquisition objective")?.to_owned(),b["originalSource"].as_str().ok_or("E_INTEGRITY: original acquisition source")?.to_owned())))
+}
+fn offer_missing(s:&mut Interaction,objective:&str,root:&str,result:&Value,text:&mut String,grant:&Value,c:&AtomicBool)->R<()>{
+    if result["state"]!="review-fresh-original-source-method-correspondences"{
+        if s.discourse.is_object(){s.discourse.as_object_mut().unwrap().remove("projectSourceAcquisition");s.discourse.as_object_mut().unwrap().remove("projectSourceAcquisitionObservations");}
+        return Ok(());
+    }
+    let eligible=result["missingOriginalSourceRoles"].as_array().into_iter().flatten()
+        .flat_map(|m|m["actualAdvertisedMechanisms"].as_array().into_iter().flatten())
+        .filter(|m|matches!(m["access"].as_str(),Some("public-source-read"|"local-read")))
+        .filter_map(|m|Some((m["capabilityId"].as_str()?.to_owned(),m["revision"].as_str()?.to_owned()))).collect::<BTreeSet<_>>();
+    if let Some((reply,reads))=integration_dialogue::offer_acquisition(s,objective,root,&eligible,grant,c)?{
+        text.push_str("\n");text.push_str(&reply);
+        if s.discourse["projectSourceAcquisition"]["body"]["originalSource"]!=root{s.discourse.as_object_mut().unwrap().remove("projectSourceAcquisitionObservations");}
+        let b=json!({"originalObjective":objective,"originalSource":root,"offeredReads":reads,"historicalValuesOrAuthorityReused":false,"externalEffectsAuthorized":false});
+        s.discourse["projectSourceAcquisition"]=json!({"body":b,"digest":sha(&b.to_string())});
+    }
+    Ok(())
 }
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
     s.discourse["projectSourceMethodPending"]["body"]["candidateBindings"].as_array().into_iter().flatten()
         .filter_map(|r|r["source"]["sourceId"].as_str())
+        .chain(s.discourse["projectSourceMethodPending"]["body"]["originalSource"].as_str())
+        .chain(s.discourse["projectSourceAcquisition"]["body"]["originalSource"].as_str())
+        .chain(s.discourse["projectSourceAcquisitionObservations"].as_array().into_iter().flatten().filter_map(|r|r["sourceRoot"].as_str()))
 }
 pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
     if !s.meaning.is_null()||!s.objective_analysis_authorized{return Ok(false);}
+    let acquisition=acquisition_continuation(s)?;
     let selection=pending_selection(s)?;
-    let (objective,reviewed)=selection.unwrap_or_else(||(s.text.trim().to_owned(),BTreeSet::new()));
+    let contextual=acquisition.is_some()||selection.is_some();
+    let acquisition_root=acquisition.as_ref().map(|(_,root)|root.clone()).or_else(||selection.as_ref().and_then(|_|s.discourse["projectSourceMethodPending"]["body"]["originalSource"].as_str().map(str::to_owned))).unwrap_or_else(||s.source.clone());
+    let (objective,reviewed)=selection.or_else(||acquisition.map(|(objective,_)|(objective,BTreeSet::new()))).unwrap_or_else(||(s.text.trim().to_owned(),BTreeSet::new()));
     let q=objective.as_str();let low=q.to_lowercase();
     let relational=["how many","number of","count ","average","mean ","sum ","highest","lowest","largest","smallest","maximum","minimum","percentage","ratio"]
         .iter().any(|w|low.contains(w));
     if !relational{return Ok(false);}
-    let originals=originals(s,c)?;
+    let same_acquisition_scope=s.discourse["projectSourceAcquisition"]["body"]["originalSource"].as_str()==Some(acquisition_root.as_str());
+    let originals=originals(s,contextual&&same_acquisition_scope,c)?;
     let method=transfer(s,&originals,q,&reviewed,c)?;
     let explicit_method=s.project_competence_catalog["methods"].as_object().into_iter().flatten().any(|(name,_)|
         low.contains(name.trim_start_matches("project:")));
     if let Some((result,text,roots,binding))=method.as_ref().filter(|(result,_,_,_)|result["state"]=="fresh-original-source-method-executed"||explicit_method){
-        let(result,text,roots,binding)=(result.clone(),text.clone(),roots.clone(),binding.clone());
-        remember_review(s,q,&result)?;
+        let(result,mut text,mut roots,binding)=(result.clone(),text.clone(),roots.clone(),binding.clone());roots.insert(acquisition_root.clone());
+        remember_review(s,q,&acquisition_root,&result)?;offer_missing(s,q,&acquisition_root,&result,&mut text,grant,c)?;
         s.meaning=json!({"act":"source-qualified-relational-query","composition":"fresh-original-project-source-method/1","utteranceSource":s.source,"operandSources":roots});
         s.answers=json!({"status":"source-qualified-relational-result","candidate":result,"projectCompetenceBinding":binding,"externalEffectsAuthorized":false});
         s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);
@@ -326,8 +367,8 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
         }
     }
     if candidates.len()!=1{
-        if let Some((result,text,roots,binding))=method{
-            remember_review(s,q,&result)?;
+        if let Some((result,mut text,mut roots,binding))=method{roots.insert(acquisition_root.clone());
+            remember_review(s,q,&acquisition_root,&result)?;offer_missing(s,q,&acquisition_root,&result,&mut text,grant,c)?;
             s.meaning=json!({"act":"source-qualified-relational-query","composition":"fresh-original-project-source-method/1","utteranceSource":s.source,"operandSources":roots});
             s.answers=json!({"status":"source-qualified-relational-result","candidate":result,"projectCompetenceBinding":binding,"externalEffectsAuthorized":false});
             s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);
@@ -335,9 +376,10 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{
         return Ok(false);
     }
     let(o,plan,text,witnesses)=candidates.remove(0);
-    if s.discourse.is_object(){s.discourse.as_object_mut().unwrap().remove("projectSourceMethodPending");}
+    if s.discourse.is_object(){let d=s.discourse.as_object_mut().unwrap();d.remove("projectSourceMethodPending");if contextual{d.remove("projectSourceAcquisition");d.remove("projectSourceAcquisitionObservations");}}
+    let mut operands=vec![o.source.root.clone()];if contextual&&!operands.contains(&acquisition_root){operands.push(acquisition_root);}
     s.meaning=json!({"act":"source-qualified-relational-query","composition":"current-original-document-and-connector-relational/1",
-        "utteranceSource":s.source,"operandSources":[o.source.root]});
+        "utteranceSource":s.source,"operandSources":operands});
     s.answers=json!({"status":"source-qualified-relational-result","derivedQuery":plan,"originalSource":o.scope,
         "observationWitnesses":witnesses,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false});
     s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;

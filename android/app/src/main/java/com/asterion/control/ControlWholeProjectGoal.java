@@ -70,6 +70,7 @@ final class ControlWholeProjectGoal {
         JSONArray originalSources=scope.getJSONArray("reviewedSourceRepositoryDocuments"),sources=new JSONArray();for(int i=0;i<originalSources.length();i++){JSONObject pin=originalSources.getJSONObject(i);sources.put(new JSONObject().put("sourceRoot",pin.getString("sourceRoot")).put("snapshot",new JSONObject(load(store,pin))));}
         JSONObject q=new JSONObject().put("operation",NATIVE).put("sourceRoot",root).put("objective",scope.getString("objective")).put("reviewedSourceRepositories",sources).put("grant",ControlSourceSystemInvention.admittedBudget(scope,request));
         if(repo!=null)q.put("snapshot",new JSONObject(load(store,repo)));
+        if(request.has("checkpoint"))q.put("checkpoint",request.getJSONObject("checkpoint"));
         for(String key:OPTIONAL)if(!key.equals("originalRepository")){JSONObject doc=docs.optJSONObject(key);if(doc!=null)q.put(key,document(store,doc));}
         JSONArray services=docs.optJSONArray("reviewedServiceContractDocuments");if(services!=null){JSONArray originalContracts=new JSONArray();for(int i=0;i<services.length();i++)originalContracts.put(document(store,services.getJSONObject(i)));q.put("reviewedServiceContractDocuments",originalContracts);}
         JSONObject r=call.call(q);admit(store,scope);
@@ -77,6 +78,10 @@ final class ControlWholeProjectGoal {
     }
     static JSONObject finalizeResult(JSONObject r,String root,String objective)throws Exception{
         if(!"asterion.control.whole-project-original-goal/1".equals(r.opt("schema"))||!root.equals(r.opt("sourceRoot"))||!objective.equals(r.opt("originalObjective"))||!Boolean.FALSE.equals(r.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(r.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(r.opt("publicationAuthorized")))throw new SecurityException("Unexpected original whole-project result.");
+        if("suspended".equals(r.opt("state"))){
+            if(r.optJSONObject("checkpoint")==null)throw new SecurityException("Original project continuation missing.");
+            return r.put("exactReviewedOriginalSourcesStillLive",true).put("complete",false).put("objectiveComplete",false);
+        }
         JSONArray routes=r.optJSONArray("nativeEngineeringRouteResults");JSONObject chosen=null;int packages=0;if(routes!=null)for(int i=0;i<routes.length();i++){JSONObject row=routes.getJSONObject(i),nested=row.optJSONObject("result");if(nested!=null){validateSourceFiles(nested);JSONArray files=nested.optJSONArray("generatedFiles");if(files!=null&&files.length()>0){packages++;chosen=new JSONObject().put("route",row.getString("route")).put("generatedFiles",files).put("actualTargetCompilationEstablished",false);}}}
         if(packages==1)r.put("selectedGeneratedPackage",chosen);
         return r.put("exactReviewedOriginalSourcesStillLive",true).put("complete",true).put("objectiveComplete",false);

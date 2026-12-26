@@ -27,6 +27,7 @@ final class ControlIndependentSuiteWork {
         for(int i=0;i<selected.length();i++){
             JSONObject row=selected.getJSONObject(i);String kind=row.getString("kind");
             JSONObject x=new JSONObject().put("kind",kind);
+            if(row.has("replayLanguageMode")){if(!"auto".equals(row.optString("replayLanguageMode")))throw new SecurityException("Original replay language mode changed.");x.put("replayLanguageMode","auto");}
             if("conversation".equals(kind)){
                 // Only identities, not user/assistant/correction message text.
                 x.put("originalRequestId",row.getString("originalRequestId")).put("actualReplyId",row.getString("actualReplyId"));

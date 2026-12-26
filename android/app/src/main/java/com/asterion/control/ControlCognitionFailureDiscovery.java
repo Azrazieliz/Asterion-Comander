@@ -55,6 +55,7 @@ final class ControlCognitionFailureDiscovery {
             .put("originalObjectiveSha256",sha(request.text)).put("actualDeliveredTextSha256",sha(reply.text==null?"":reply.text))
             .put("correctionSha256",sha(correction)).put("hostOriginalConversationRevalidated",true)
             .put("externalEffectsAuthorized",false).put("newRetentionAuthorityGranted",false);
+        if("unresolved".equals(reply.state)&&correction.isBlank())body.put("actualObjectiveIncompletenessObserved",true);
         String workId=selection.optString("selectedWorkId",""),workPin=selection.optString("selectedWorkResultPin","");
         if(!workId.isEmpty()){
             if(!workPin.matches("[0-9a-f]{64}")||!tasks.reviewedResultCurrent(workId,workPin,project,conversation))
@@ -69,8 +70,8 @@ final class ControlCognitionFailureDiscovery {
                 .put("actualWorkState",workResult.optString("state"))
                 .put("actualWorkObjectiveComplete",workResult.optBoolean("objectiveComplete"))
                 .put("workLinkedFromOriginalReply",workId.equals(reply.nativeTaskId));
-        }else if(!"failed".equals(reply.state)&&correction.isBlank()){
-            throw new SecurityException("Select the original user correction or an exact settled Work failure; a completed reply alone is not proof of failure.");
+        }else if(!java.util.Set.of("failed","unresolved").contains(reply.state)&&correction.isBlank()){
+            throw new SecurityException("Select the original user correction, an unresolved original turn, or an exact settled Work failure; a completed reply alone is not proof of failure.");
         }
         return call.call(new JSONObject().put("operation",CAPTURE).put("failureBody",body));
     }

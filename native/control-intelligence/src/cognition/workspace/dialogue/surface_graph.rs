@@ -17,14 +17,16 @@ fn subject_features(s:&Interaction,v:&Value)->(Value,Value){
 /// Direct relational clauses have exact subject/object roles in the shared
 /// native representation. Unlabelled third arguments are not guessed.
 pub(super) fn realize_atom(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
- if atom.validate(true).is_err()||!(1..=2).contains(&atom.arguments.len())||atom.predicate.contains(':')||atom.predicate.starts_with("event_"){return Ok(None);}
+ if atom.validate(true).is_err()||!(1..=2).contains(&atom.arguments.len())||atom.predicate.starts_with("event_"){return Ok(None);}
+ let owner=if atom.predicate.starts_with("owner-lexeme:"){source_lexeme_context::surface_label(s,&atom.predicate)}else{None};if atom.predicate.contains(':')&&owner.is_none(){return Ok(None);}
+ let predicate=owner.as_ref().and_then(|v|v["lexicalLabel"].as_str()).unwrap_or(&atom.predicate);
  let subject=&atom.arguments[0];let Some(ds)=display(s,subject,true)else{return Ok(None);};let(mut person,mut number)=subject_features(s,subject);
  // Existing display perspective may switch owner/assistant; agreement is
  // evaluated from the actual output subject rather than internal pronoun.
  match ds.to_lowercase().as_str(){"i"=>{person=json!("1");number=json!("Sing")},"you"=>{person=json!("2");number=json!("Plur")},"we"=>{person=json!("1");number=json!("Plur")},_=>{}}
  let mut roles=vec![json!({"role":"subject","value":subject,"display":ds})];
  if let Some(obj)=atom.arguments.get(1){let Some(d)=display(s,obj,false)else{return Ok(None);};roles.push(json!({"role":if atom.predicate=="be"{"complement"}else{"object"},"value":obj,"display":d}));}
- let frame=json!({"predicate":atom.predicate,"roles":roles,"negative":atom.negative,"tense":"present","subjectPerson":person,"subjectNumber":number,"speechAct":"assert","semanticAtom":atom,"sourceSemanticRolesExact":true});
+ let frame=json!({"predicate":predicate,"ownerLexicalSource":owner,"roles":roles,"negative":atom.negative,"tense":"present","subjectPerson":person,"subjectNumber":number,"speechAct":"assert","semanticAtom":atom,"sourceSemanticRolesExact":true});
  let result=render_frame(s,frame,grant,cancel)?;Ok(result.map(|mut row|{row["state"]=json!("realized");row["meaning"]=json!({"act":"assert","atoms":[atom]});row["realizer"]=json!("native-source-compositional-frame-replay");row}))
 }
 /// A shared multilingual proposition realizer. Canonical and foreign

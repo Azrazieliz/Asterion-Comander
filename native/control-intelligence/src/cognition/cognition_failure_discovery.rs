@@ -185,7 +185,7 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     let mut repair_goals=Vec::new();
     for(root,components)in by_root{
         let mut suggested=json!({"sourceRoot":root,"candidateAffectedNativeComponents":components,"originalFailureObservationDigest":observation["digest"],
-            "repairObjective":format!("Diagnose and repair the actual mechanism responsible for the retained ordinary cognition failure. Preserve the originally requested behavior: {original}. {}",
+            "repairObjective":format!("Investigate the actual retained ordinary cognition limitation or failure, identify its underlying source mechanism and derive any supported repair. Preserve the originally requested behavior: {original}. {}",
                 if correction.is_empty(){"Use independently authored original behavior evidence before modifying any source.".to_owned()}else{format!("Account for the owner's selected correction: {correction}.")}),
             "independentOriginalReplayObligations":[{"originalObjectiveSha256":sha(original),"actualOriginalDeliveredOutputSha256":sha(actual),
                 "sourceObligationContract":contract,"requiresReproduceBaselineFailure":true,"mustNotTreatOriginalAnswerAsExpectedBehavior":true},
@@ -213,7 +213,7 @@ pub(super) fn capture(q:&Value,c:&AtomicBool)->R<Value>{
         b["originalObjectiveSha256"]!=sha(original)||b["actualDeliveredTextSha256"]!=sha(actual)||b["correctionSha256"]!=sha(correction)||
         original.len()>8192||actual.len()>16384||correction.len()>8192{return Err("E_SCOPE: exact retained original failure bytes required".into());}
     for k in ["project","conversation","originalRequestId","actualReplyId","actualReplyState"]{st(b,k)?;}
-    if b["actualReplyState"]!="failed"&&correction.is_empty()&&b["actualWorkResultPin"].as_str().is_none(){
+    if b["actualReplyState"]!="failed"&&!(b["actualReplyState"]=="unresolved"&&b["actualObjectiveIncompletenessObserved"]==true)&&correction.is_empty()&&b["actualWorkResultPin"].as_str().is_none(){
         return Err("E_SCOPE: actual retained failure or selected correction required".into());
     }
     Ok(json!({"body":b,"digest":sha(&b.to_string()),"externalEffectsAuthorized":false}))
@@ -240,7 +240,7 @@ pub(super) fn replay(q:&Value,c:&AtomicBool)->R<Value>{
         "actualReplyId":body["actualReplyId"],"originalReplySha256":body["actualDeliveredTextSha256"]}));
     let mut state=if q["replayCheckpoint"].is_null(){
         json!({"schema":"asterion.control.isolated-cognition-failure-replay/1","originalFailureDigest":failure["digest"],
-            "turnDigest":sha(&json!(turns).to_string()),"at":0,"child":null,"context":null,"receipts":[]})
+            "turnDigest":sha(&json!(turns).to_string()),"replayLanguageMode":"auto","at":0,"child":null,"context":null,"receipts":[]})
     }else{
         let cp=&q["replayCheckpoint"];if cp["digest"]!=sha(&cp["body"].to_string()){return Err("E_INTEGRITY: original cognition replay cursor changed".into());}
         cp["body"].clone()
@@ -257,13 +257,14 @@ pub(super) fn replay(q:&Value,c:&AtomicBool)->R<Value>{
             "actualNativeTurnReceipts":receipts,"selectedPrefixRepliesReproduced":prefix_match,
             "originalFailedReplyBytesReproduced":last["actualReplyBytesReproduced"],
             "originalNativeFailurePhase":last["actualNativePhase"],"actualNativeMeaning":last["actualNativeMeaning"],
-            "historicalContextIdentityEstablished":false,"actualOriginalFailureCauseEstablished":false,
+            "historicalContextIdentityEstablished":false,"historicalSpeechLocaleReconstructed":false,"actualReplayLanguageAdmission":state["replayLanguageMode"].as_str().unwrap_or("original-legacy-default"),"actualOriginalFailureCauseEstablished":false,
             "requiresIndependentExpectedOutcome":true,"newRetentionAuthorityGranted":false,"externalEffectsAuthorized":false}));
     }
     let turn=&turns[at];let text=st(turn,"text")?;
     let source=format!("isolated-failure-replay:{}:{at}",st(failure,"digest")?);
     let mut request=json!({"operation":"cognition.interact","sourceId":source,"objectiveId":format!("{source}:objective"),
         "requestId":format!("replay-{at}"),"grant":q["grant"]});
+    if state["replayLanguageMode"]=="auto"{request["language"]=json!("auto");}
     if state["child"].is_null(){
         request["text"]=json!(text);request["objectiveAnalysisAuthorized"]=json!(true);
         if !state["context"].is_null(){for key in ["knowledge","nativeLearning","selfModel","discourse"]{

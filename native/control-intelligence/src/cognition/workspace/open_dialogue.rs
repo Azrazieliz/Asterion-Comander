@@ -135,10 +135,13 @@ fn derive_scoped(s:&Interaction,model:&control_language_structure::StructureMode
  let gap=if left_gap.is_null(){right_gap}else{left_gap};
  if a_term==b_term&&a_term.is_object(){return Ok(vec![]);}
  let surface=verb["surface"].as_str().ok_or("E_LANGUAGE: original predicate surface")?;
- let lexical=lex.verbs(model,surface,memory,cancel)?;let mut out=vec![];
+ let mut lexical=lex.verbs(model,surface,memory,cancel)?;let acquired=dialogue::owner_verb_candidates(s,model,surface,memory,cancel)?;lexical.extend(acquired);
+ if lexical.is_empty()&&!ask&&!correction{if let Some(row)=dialogue::opaque_verb_candidate(s,model,surface,verb,2,memory,cancel)?{lexical.push(row);}}
+ let mut out=vec![];
  for evidence in lexical{let predicate=evidence["lemma"].as_str().unwrap_or("");
   let atom=Atom{predicate:predicate.into(),arguments:vec![a_term.clone(),b_term.clone()],negative};if atom.validate(!ask).is_err(){continue;}
   let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"sourceRoleParticipants":[participant_witness(nodes,left,&ap,&a_term,"subject"),participant_witness(nodes,right,&bp,&b_term,"object")]});
+  if evidence["ownerLexicalSource"].is_object(){meaning["sourceOwnerLexicalEvidence"]=evidence["ownerLexicalSource"].clone();}
   if !additive.is_empty(){meaning["sourceAdditiveScope"]=json!({"actualSourceMarkers":additive,"assertedPropositionPreserved":true,"otherAlternativesNotInferred":true});}
   if correction{
    // Explicit correction must target one actual prior focused owner fact.
@@ -238,7 +241,8 @@ fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureM
  // remain ordinary open-dialogue facts and queries.
  if !has("subject")||ask&&variable_count!=1||!ask&&variable_count!=0||correction&&!correction_marker{return Ok(vec![]);}
  let Some(surface)=verb["surface"].as_str()else{return Ok(vec![]);};let mut out=vec![];
- for lexical in lex.verbs(model,surface,memory,cancel)?{
+ let mut lexical_rows=lex.verbs(model,surface,memory,cancel)?;lexical_rows.extend(dialogue::owner_verb_candidates(s,model,surface,memory,cancel)?);
+ for lexical in lexical_rows{
   let lemma=lexical["lemma"].as_str().unwrap_or("");
   // A finite regular English inflection independently attested by the
   // lexical source supplies tense when the dependency model omits it.
@@ -272,6 +276,7 @@ fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureM
   if atoms.iter().any(|a|a.validate(!ask).is_err()){continue;}
   let spans=|role:&str|roles.iter().find(|r|r["role"]==role).map(|r|r["sourceSpan"].clone()).unwrap_or(Value::Null);
   let mut meaning=json!({"act":if ask{"query"}else{"assert"},"atoms":atoms,"composition":SCHEMA,"sourceRoleParticipants":roles.iter().map(|r|&r["sourceParticipantWitness"]).collect::<Vec<_>>(),"openEventFrame":{"predicate":lemma,"roles":roles,"event":event,"grammaticalTense":tense,"retrieveAttributedEvent":narrative}});
+  if lexical["ownerLexicalSource"].is_object(){meaning["sourceOwnerLexicalEvidence"]=lexical["ownerLexicalSource"].clone();}
   if correction{let Some(revision)=prior_event_revision(s,lemma,&roles)else{continue;};meaning["eventCorrection"]=revision;}
   out.push(json!({"meaning":meaning,
      "completeSourceCoverage":true,"sourceTokensCovered":covered,"sourceRoles":{"subjectSpan":spans("subject"),"objectSpan":spans("object"),"predicateSpan":verb["byteSpan"]},

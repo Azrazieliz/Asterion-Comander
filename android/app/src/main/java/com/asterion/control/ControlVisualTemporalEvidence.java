@@ -32,6 +32,9 @@ final class ControlVisualTemporalEvidence {
             if(!"asterion.control.original-temporal-visual-evidence/1".equals(result.opt("schema"))||hashes==null||hashes.length()!=2||!a.hash.equals(hashes.optString(0))||!b.hash.equals(hashes.optString(1))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("semanticWorldEventEstablished")))throw new SecurityException("temporal_source_identity_or_scope");
             result.put("comparedConsentBoundPreviews",true).put("originalPreviewExtent",new JSONArray().put(width).put(height)).put("sampledPreviewExtent",new JSONArray().put(a.width).put(a.height));
             // Exactly the legacy pair's already reviewed sampled RGB values.
+            // OCR candidates remain source-scoped and provisional, rather
+            // than asserting that UI elements appeared or disappeared.
+            if(objective!=null&&elapsedUs>0){try{JSONObject text=ControlPreviewTextTransitions.inspect(a.width,a.height,a.rgb,b.rgb,a.hash,b.hash,cancelled);if(text!=null)result.put("actualOriginalPreviewTextTransitions",text);}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){}}
             java.util.List<JSONObject> projections=java.util.List.of();
             if(objective!=null&&elapsedUs>0){try{
                 String root="reviewed-preview:"+ControlCognitiveTasks.requestSha256(result);
@@ -83,6 +86,10 @@ final class ControlVisualTemporalEvidence {
             String entity=root+":motion:"+row.getLong("trackIndex");
             previewFact(facts,root,"motion:"+row.getLong("trackIndex"),"preview_local_motion_hypothesis",
                 new JSONArray().put(root).put(entity).put(x).put(y),true);
+        }
+        JSONObject textTransitions=result.optJSONObject("actualOriginalPreviewTextTransitions");if(textTransitions!=null){
+            if(!"asterion.control.actual-preview-ocr-transitions/1".equals(textTransitions.optString("schema"))||!first.equals(textTransitions.optString("actualEarlierSampledRgbSha256"))||!second.equals(textTransitions.optString("actualLaterSampledRgbSha256"))||!Boolean.FALSE.equals(textTransitions.opt("physicalControlIdentityConfirmed"))||!Boolean.FALSE.equals(textTransitions.opt("unmatchedCandidateMeansConfirmedAppearanceOrDisappearance")))throw new SecurityException("temporal_preview_text_source_scope");
+            previewFact(facts,root,"text-transition","preview_original_ocr_transition_hypothesis",new JSONArray().put(root).put(textTransitions),true);
         }
         String text=result.getString("answer");
         return new JSONObject().put("sourceRoot",root).put("sourceRevision",revision)

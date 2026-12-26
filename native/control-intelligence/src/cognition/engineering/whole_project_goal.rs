@@ -114,10 +114,23 @@ fn source_sequence(q:&Value,objective:&str,stages:&[(usize,usize)],catalog:&[Own
  result["generatedFiles"]=json!(files);result["targetLanguageSelection"]=target;result["completeTargetSourcePackage"]=json!(complete);result["effectArchitecture"]=json!(effects);result["inferredDurableStateField"]=json!(state);result["actualCompilationEstablished"]=json!(false);result["receipt"]=b.receipt();Ok(Some(result))
 }
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
- let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;let mut budget=Budget::new(q)?;budget.memory(q)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
+ let objective=nonempty(q,"objective")?;let root=nonempty(q,"sourceRoot")?;
+ let mut resumed=None;
+ if let Some(cp)=q.get("checkpoint").filter(|v|!v.is_null()){
+    let body=&cp["body"];
+    if body["schema"]!="asterion.control.whole-project-architecture-cursor/1"||cp["digest"]!=digest("control.whole-project-architecture.cursor",body)?||
+       body["sourceRoot"]!=root||body["originalObjectiveSha256"]!=hash(&objective){return Err("E_INTEGRITY: exact original whole-project architecture continuation changed".into());}
+    let mut child=q.clone();child["architectureIndexCheckpoint"]=body["indexCheckpoint"].clone();child.as_object_mut().unwrap().remove("checkpoint");resumed=Some(child);
+ }
+ let q=resumed.as_ref().unwrap_or(q);let mut budget=Budget::new(q)?;budget.memory(q)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
  use control_language_structure::{embedded,embedded_boundary,embedded_semantic,objective as language};let m=embedded::model(memory)?;let sem=embedded_semantic::model(m,memory)?;let bd=embedded_boundary::model(memory)?;let contract=language::source_contract(m,Some(sem),Some(bd),&objective,memory,c)?;
- if !super::natural_source_project::admitted_original_declarations(&objective)&&q["reviewedServiceContractDocuments"].is_null(){
+ if !super::natural_source_project::admitted_original_declarations(&objective)&&q["reviewedServiceContractDocuments"].is_null()&&!super::typed_program_source_lifting::requested(q,&objective){
    if let Some(project)=super::repository_architecture_repair::run(q,&objective,&contract,&mut budget,c)?{
+      if project["state"]=="native-original-architecture-index-incomplete"{
+          let index=&project["architectureIndexCheckpoint"];if index.is_null(){return Err("E_RESOURCE: original architecture index continuation absent".into());}
+          let body=json!({"schema":"asterion.control.whole-project-architecture-cursor/1","sourceRoot":root,"originalObjectiveSha256":hash(&objective),"indexCheckpoint":index});
+          return Ok(json!({"schema":"asterion.control.whole-project-original-goal/1","originalObjective":objective,"sourceRoot":root,"state":"suspended","phase":"original-repository-architecture-index","checkpoint":{"body":body,"digest":digest("control.whole-project-architecture.cursor",&body)?},"progress":project["originalSourceIndexProgress"],"blocker":project["blocker"],"complete":false,"objectiveComplete":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}));
+      }
       return Ok(json!({"schema":"asterion.control.whole-project-original-goal/1","originalObjective":objective,"sourceRoot":root,"originalObligationContract":contract,"nativeEngineeringRouteResults":[{"route":"original-source-multi-module-architecture-diagnosis-and-repair","result":project}],"originalObjectiveFullyUnderstood":false,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"state":"native-original-goal-source-candidate-or-assessment-produced","receipt":budget.receipt()}));
    }
  }
@@ -129,7 +142,8 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  // actual source and requirements establish the input to that mechanism.
  let direct=super::natural_source_project::admitted_original_declarations(&objective);
  let mut route_results=vec![];
- if let Some(project)=super::multi_resource_source_architecture::run(q,&objective,&contract,&mut budget,c)?{route_results.push(json!({"route":"plain-original-goal-direct-multi-resource-source-project","result":project}));}
+ if let Some(project)=super::typed_program_source_lifting::run(q,&objective,&contract,&catalog.iter().map(|o|&o.port).collect::<Vec<_>>(),&mut budget,c)?{route_results.push(json!({"route":"actual-original-source-type-directed-language-transfer","result":project}));}
+ else if let Some(project)=super::multi_resource_source_architecture::run(q,&objective,&contract,&mut budget,c)?{route_results.push(json!({"route":"plain-original-goal-direct-multi-resource-source-project","result":project}));}
  else if direct{let mut task=q.clone();task["operation"]=json!("cognition.engineering.project.construct_ordinary_source");match super::natural_source_project::run(&task,c){Ok(r)=>route_results.push(json!({"route":"direct-ordinary-source","result":r})),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>route_results.push(json!({"route":"direct-ordinary-source","unresolved":e}))}}
  else if q["snapshot"]["files"].as_array().is_some_and(|x|!x.is_empty())&&super::repository_semantic_search::documented::eligible(q){let mut task=q.clone();task["probeObjective"]=json!(objective);task["operation"]=json!("cognition.engineering.repository.objective_repair");
  if let Some(r)=super::repository_semantic_search::documented::try_run(&task,c)?{route_results.push(json!({"route":"actual-original-documentary-repository-source-repair","result":r}));}}

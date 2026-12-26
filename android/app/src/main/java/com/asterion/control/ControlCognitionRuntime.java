@@ -1980,10 +1980,23 @@ public final class ControlCognitionRuntime {
         if("cognition.interact".equals(request.opt("operation"))&&request.opt("checkpoint")==null&&request.opt("text") instanceof String){
             admitted=new JSONObject(request.toString());admitted.remove("integrationCatalog");admitted.remove("projectIntentContinuity");
             if(live==null)admitted.put("projectIntentContinuity",tasks.projectIntentContinuity(owner.optString("project","General"),owner.getString("conversation_id"),request.getString("text")));
-            JSONObject catalog=ControlIntegrationServices.contextCatalog(app,owner.optString("text",request.optString("text")),this::execute);
+            String currentObjective=request.getString("text"),lookupObjective=currentObjective;
+            JSONObject retainedDiscourse=request.optJSONObject("discourse"),acquisition=retainedDiscourse==null?null:retainedDiscourse.optJSONObject("projectSourceAcquisition");
+            JSONObject acquisitionBody=acquisition==null?null:acquisition.optJSONObject("body");
+            String cue=currentObjective.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("[.!?]$","");
+            if(acquisitionBody!=null&&java.util.Set.of("continue","continue with the evidence","answer now","continue the original objective","answer the original question","use the new evidence").contains(cue))
+                lookupObjective=acquisitionBody.optString("originalObjective",currentObjective);
+            if(retainedDiscourse!=null&&lookupObjective.equals(currentObjective)&&cue.startsWith("use ")){
+                JSONObject pending=retainedDiscourse.optJSONObject("projectSourceMethodPending"),body=pending==null?null:pending.optJSONObject("body");
+                JSONArray choices=body==null?null:body.optJSONArray("candidateBindings");if(choices!=null)for(int i=0;i<choices.length();i++){
+                    String field=choices.getJSONObject(i).optString("field").toLowerCase(java.util.Locale.ROOT);
+                    if(!field.isBlank()&&cue.contains(field)){lookupObjective=body.optString("originalObjective",currentObjective);break;}
+                }
+            }
+            JSONObject catalog=ControlIntegrationServices.contextCatalog(app,owner.optString("text",currentObjective),this::execute);
             if(catalog!=null)admitted.put("integrationCatalog",catalog);
             JSONObject physical=request.optJSONObject("grant");long grantMemory=physical==null?(8L<<20):physical.optLong("memoryBytes",8L<<20);
-            JSONObject projectCatalog=ControlProjectCompetence.catalog(tasks,cognition,project,request.getString("text"),8,Math.min(2L<<20,grantMemory/8),this::cognitiveQuantum);
+            JSONObject projectCatalog=ControlProjectCompetence.catalog(tasks,cognition,project,lookupObjective,8,Math.min(2L<<20,grantMemory/8),this::cognitiveQuantum);
             if(projectCatalog.getJSONObject("capsules").length()>0||projectCatalog.getJSONObject("methods").length()>0){
                 retainedProjectCatalog=projectCatalog;admitted.put("projectCompetenceCatalog",projectCatalog);
                 // A previously learned source-work method can need a new
@@ -1993,10 +2006,10 @@ public final class ControlCognitionRuntime {
                 JSONObject methods=projectCatalog.getJSONObject("methods");boolean sourceMethod=false;
                 for(var it=methods.keys();it.hasNext();){JSONObject m=methods.getJSONObject(it.next());
                     if("asterion.control.source-work-skill/1".equals(m.getJSONObject("body").optString("schema"))){sourceMethod=true;break;}}
-                String objective=request.getString("text").toLowerCase(java.util.Locale.ROOT);
+                String objective=lookupObjective.toLowerCase(java.util.Locale.ROOT);
                 boolean relational=objective.matches("(?s).*\\b(average|mean|sum|count|number|maximum|minimum|percentage|ratio|compare|highest|lowest)\\b.*");
                 if(sourceMethod&&relational&&(catalog==null||catalog.optJSONArray("descriptors")==null||catalog.getJSONArray("descriptors").length()==0)){
-                    JSONObject discovered=ControlIntegrationServices.contextCatalog(app,"integration "+request.getString("text"),this::execute);
+                    JSONObject discovered=ControlIntegrationServices.contextCatalog(app,"integration "+lookupObjective,this::execute);
                     if(discovered!=null)admitted.put("integrationCatalog",discovered);
                 }
             }

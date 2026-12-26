@@ -1,0 +1,18 @@
+{
+  "schema": "asterion.control.integrated-native-typecheck/1",
+  "originalSourceCommit": "6af6764f6e6d574b94e9753b5757458a7ada144f",
+  "originalSourceTree": "af07282aeda7d0b1965b46a215e24845abb3ec4d",
+  "exactFrozenCorrection": {
+    "path": "native/control-intelligence/src/cognition/research_explanatory_agenda.rs",
+    "change": "Two actual newline character literals escaped; original semantic logic unchanged.",
+    "gitDiffSha256": "a3afe4c64d41fd9ce5938275d4a693691883274079e183eb33d82a9141b40bbc"
+  },
+  "command": "cargo check --locked --offline --lib --bins",
+  "actualExitCode": 0,
+  "actualElapsed": "2m 22s",
+  "actualLogSha256": "1008d68df682569f4350ff3d513c0abad9a3daa3bfba7045a47456977e9dda26",
+  "actualIntegratedNativeTypecheckPassed": true,
+  "actualHostLinkEstablished": false,
+  "actualOriginallyExpressedOrdinaryIntelligenceQualified": false,
+  "androidBuildOrDeviceEstablished": false
+}

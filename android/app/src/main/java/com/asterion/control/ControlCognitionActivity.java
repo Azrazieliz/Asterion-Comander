@@ -3436,7 +3436,7 @@ StringBuilder digest=new StringBuilder(64);
     private void acquireIndependentConversationSuite(WorkOwner owner,WorkEvidence sheet,AssistantConversation chat,AssistantConversation.Review chatReview,String objective,int a,int prefix,int correction){
         if(!alive||!started||!evidenceDialogs.containsValue(sheet)||!owner.current(state)||!chatReview.matches(AssistantSession.INSTANCE.conversation))return;
         try{
-            JSONObject ref=new JSONObject().put("kind","conversation").put("originalRequestId",chat.messages.get(a).id)
+            JSONObject ref=new JSONObject().put("kind","conversation").put("replayLanguageMode","auto").put("originalRequestId",chat.messages.get(a).id)
                 .put("actualReplyId",chat.messages.get(a+1).id).put("selectedCorrectionId",chat.messages.get(correction).id);
             if(prefix<a)ref.put("selectedReplayPrefixStartId",chat.messages.get(prefix).id);
             JSONArray inputs=new JSONArray().put(ref),oracles=new JSONArray();String conversation=chat.id;

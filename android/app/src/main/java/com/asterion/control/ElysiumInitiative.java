@@ -64,6 +64,28 @@ final class ElysiumInitiative {
             if(row.has("reviewedGoalContinuationChild"))return null;
             title="The original objective still needs evidence";
             detail="The actual source acquisition and renewed goal search are recorded. The result remains unresolved; no model was activated.";
+        }else if("asterion.control.self-upgrade-worker-assessment/1".equals(result.opt("schema"))&&
+            Boolean.TRUE.equals(result.opt("exactPairedWorkerReceiptRevalidated"))&&Boolean.FALSE.equals(result.opt("productionKernelActivated"))){
+            if("actual_self_upgrade_candidate_needs_revision".equals(state)){
+                title="An actual self-evolution candidate needs further work";
+                detail="The independently observed worker outcome has unresolved compiler, behavior, state-continuity or module-coverage evidence. I can investigate the original failed scope and propose an exact successor without altering installed Control.";
+            }else if(Boolean.TRUE.equals(result.opt("allCandidateConfiguredGatesPassed"))){
+                title="The configured independent source upgrade gates passed";
+                detail="The actual candidate and original behavior were compared. No production activation is established; review the exact evidence and remaining qualification.";
+            }else return null;
+        }else if(result.optJSONObject("selfSourceEvolutionTransaction")!=null&&Boolean.TRUE.equals(result.opt("actualOriginalBuiltSourceRevalidated"))&&
+            Boolean.FALSE.equals(result.opt("productionKernelActivated"))&&Boolean.FALSE.equals(result.opt("originalBuiltSourceModified"))){
+            title="A reversible intelligence source improvement is ready";
+            detail="I derived an isolated candidate from the actual original built source. Independent behavior, compiler and continuity evidence remain separate before any upgrade.";
+        }else if("asterion.control.whole-project-original-goal/1".equals(result.opt("schema"))&&Boolean.TRUE.equals(result.opt("exactReviewedOriginalSourcesStillLive"))&&
+            result.optJSONArray("nativeEngineeringRouteResults")!=null&&Boolean.FALSE.equals(result.opt("actualWholeOriginalObjectiveFulfillmentEstablished"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
+            JSONArray routes=result.optJSONArray("nativeEngineeringRouteResults");boolean candidate=result.optJSONObject("selectedGeneratedPackage")!=null;
+            for(int i=0;i<routes.length();i++){JSONObject nested=routes.optJSONObject(i)==null?null:routes.optJSONObject(i).optJSONObject("result");candidate|=nested!=null&&(nested.optJSONObject("actualSourceTransaction")!=null||nested.optJSONObject("isolatedSourceTransaction")!=null||nested.optJSONArray("generatedFiles")!=null&&nested.optJSONArray("generatedFiles").length()>0);}
+            if(candidate){title="Original software project source is ready for independent verification";detail="The original objective has a source candidate, not an installed application. I can freeze and review its exact compiler and separately authored behavior evidence.";}
+            else{title="I found unresolved parts of your original software objective";detail="The original requirements, source structure and missing mechanisms remain distinct. Review the unresolved requirements rather than treating an incomplete architecture as finished.";}
+        }else if(ControlProjectCompetence.supportsRetention(result)&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
+            title="A reusable project capability is ready to review";
+            detail="The original source or independently assessed computation can be retained as a live project capability. Future invocations require new inputs or fresh original evidence, not copied prior results.";
         }else if("cognition.engineering.repository.repair_workflow".equals(operation)&&"repository-revision-assessed".equals(state)&&
             assessment!=null&&Boolean.TRUE.equals(assessment.opt("declaredCasesPassed"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))){
             title="A source repair is ready to review";detail="The retained candidate passed its supplied native checks. It has not been published or fully qualified.";

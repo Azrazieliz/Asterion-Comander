@@ -329,9 +329,27 @@ final class ControlIntegrationServices {
                 boolean found=false;for(int i=0;i<dependencies.length();i++)if(sourceRoot.equals(dependencies.optString(i)))found=true;if(!found)dependencies.put(sourceRoot);
             }
             JSONObject discourse=context.optJSONObject("discourse");if(discourse==null)context.put("discourse",discourse=new JSONObject());
-            discourse.remove("pendingIntegrationIntent");discourse.put("lastEvidenceObservationKind","single");discourse.put("lastIntegrationObservation",new JSONObject()
-                .put("sourceRoot",sourceRoot).put("originalSource",plan.getString("originalSource")).put("sourceObjective",plan.getString("originalObjective")).put("receipt",receipt)
-                .put("conversation",conversation).put("project",project));
+            discourse.remove("pendingIntegrationIntent");discourse.put("lastEvidenceObservationKind","single");
+            JSONObject actualObservation=new JSONObject().put("sourceRoot",sourceRoot).put("originalSource",plan.getString("originalSource")).put("sourceObjective",plan.getString("originalObjective")).put("receipt",receipt)
+                .put("conversation",conversation).put("project",project);
+            discourse.put("lastIntegrationObservation",actualObservation);
+            // Retain a bounded series only for the exact current source-acquisition
+            // objective. Native reasoning independently validates retained receipts
+            // and actual admitted original facts before using any value.
+            JSONObject acquisition=discourse.optJSONObject("projectSourceAcquisition");
+            JSONObject body=acquisition==null?null:acquisition.optJSONObject("body");
+            if(body!=null&&!transientTurn&&sourceRoot.startsWith("acquired:")&&"observed".equals(admitted.opt("state"))&&
+                plan.getString("originalSource").equals(body.optString("originalSource"))&&plan.getString("originalObjective").equals(body.optString("originalObjective"))){
+                JSONArray offered=body.optJSONArray("offeredReads");boolean nominated=false;
+                if(offered!=null)for(int i=0;i<offered.length();i++){JSONObject opt=offered.optJSONObject(i);if(opt!=null&&receipt.optString("capability").equals(opt.optString("capability"))&&receipt.optString("revision").equals(opt.optString("revision"))){nominated=true;break;}}
+                if(nominated){
+                    JSONArray prior=discourse.optJSONArray("projectSourceAcquisitionObservations"),next=new JSONArray();
+                    int retainedChars=actualObservation.toString().length();
+                    if(prior!=null)for(int i=Math.max(0,prior.length()-11);i<prior.length();i++){JSONObject row=prior.optJSONObject(i);if(row!=null&&conversation.equals(row.optString("conversation"))&&project.equals(row.optString("project"))&&
+                        plan.getString("originalSource").equals(row.optString("originalSource"))&&plan.getString("originalObjective").equals(row.optString("sourceObjective"))&&!sourceRoot.equals(row.optString("sourceRoot"))&&retainedChars+row.toString().length()<=1_000_000){next.put(row);retainedChars+=row.toString().length();}}
+                    next.put(actualObservation);discourse.put("projectSourceAcquisitionObservations",next);
+                }
+            }
         }
         return admitted;
     }

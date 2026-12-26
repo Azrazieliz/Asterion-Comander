@@ -519,10 +519,8 @@ fn original_document_claims(q:&Value,objective:&str,c:&AtomicBool)->R<Vec<Value>
         if text.len()>512*1024||sha(text)!=sha_pin||!hex(st(row,"sourceScopeDigest")?)||
             row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact selected original explanatory document required".into());}
         let mut start=0usize;
-        for (i,ch)in text.char_indices().chain(std::iter::once((text.len(),'
-'))){
-            if !matches!(ch,'.'|'!'|'?'|'
-'){continue;}
+        for (i,ch)in text.char_indices().chain(std::iter::once((text.len(),'\n'))){
+            if !matches!(ch,'.'|'!'|'?'|'\n'){continue;}
             let end=if i<text.len(){i+ch.len_utf8()}else{i};
             let raw=&text[start..end];let trim=raw.trim();let a=start+(raw.len()-raw.trim_start().len());
             start=end;

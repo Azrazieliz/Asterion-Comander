@@ -124,10 +124,14 @@ fn independent(q:&Value,objective:&str,original:&Value,revised:&Value,symbols:&B
  results.push(json!({"actualOriginalSourceEntry":symbol_row(symbol),"originalInput":case["input"],"independentExpectedOutput":case["expected"],"actualOriginalBefore":old,"actualCandidateOutput":output,"matched":matched,"candidateSourceClosure":after.actual_source_binding["actualSourceClosure"]}));}
  let unresolved=affected.difference(&assessed).cloned().collect::<Vec<_>>();Ok(json!({"state":if pass&&unresolved.is_empty()&&preserved>0{"native-independent-architecture-cases-matched"}else{"native-independent-architecture-assessment-unresolved"},"sourceRoot":doc["sourceRoot"],"sourceSha256":sha,"actualIndependentOriginalCasesExecuted":true,"observations":results,"actualPriorBehaviorPreservations":preserved,"actualObservedBehaviorChanges":changed,"affectedSourceSymbolsWithoutIndependentCase":unresolved,"actualHostExecutionEstablished":false}))
 }
+pub(super) fn applicable(objective:&str)->bool{
+ let terms=words(objective);!relation_clauses(objective).is_empty()||
+ terms.iter().any(|w|matches!(w.as_str(),"architecture"|"integration"|"wiring"|"dependency"|"dependencies"|"dispatch"|"unreachable"))&&
+ terms.iter().any(|w|matches!(w.as_str(),"diagnose"|"diagnosis"|"investigate"|"fix"|"repair"|"missing"|"broken"|"add"|"implement"))
+}
 pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
  let snapshot=&q["snapshot"];if !snapshot["files"].as_array().is_some_and(|x|!x.is_empty()){return Ok(None);}
- let relations=relation_clauses(objective);let terms=words(objective);let structural=terms.iter().any(|w|matches!(w.as_str(),"architecture"|"integration"|"wiring"|"dependency"|"dependencies"|"dispatch"|"unreachable"))&&terms.iter().any(|w|matches!(w.as_str(),"diagnose"|"diagnosis"|"investigate"|"fix"|"repair"|"missing"|"broken"|"add"|"implement"));
- if relations.is_empty()&&!structural{return Ok(None);}
+ if !applicable(objective){return Ok(None);}let relations=relation_clauses(objective);
  let index=actual_index(q,b,c)?;
  if index["complete"]!=true{return Ok(Some(json!({"schema":"asterion.control.original-source-architecture-diagnosis/1","state":"native-original-architecture-index-incomplete","sourceRoot":nonempty(q,"sourceRoot")?,"originalObjective":objective,"originalObligationContract":obligations,"originalSourceIndexProgress":index["progress"],"architectureIndexCheckpoint":index["checkpoint"],"blocker":index["blocker"],"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false})));}
  let (symbols,edges,ambiguities)=source_graph(&index,c)?;let impact=repository_investigation::impact(&index,objective,c)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);

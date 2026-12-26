@@ -3,6 +3,7 @@
 //! route, hypothetical model and causal evidence are different operators.
 //! Rhetorical realization cannot create facts, implications or causal links.
 use super::*;
+mod connected_proof;
 const SCHEMA:&str="asterion.control.source-argument-discourse/1";
 #[derive(Clone)]
 struct Node{slot:usize,belief:String,atom:Atom,parents:Vec<usize>,rule:Option<String>,roots:BTreeSet<String>,conditional:bool}
@@ -103,18 +104,9 @@ pub(super) fn compose_with_claims(s:&Interaction,ids:&[String],prior_claims:&[Va
   for row in prior_claims{if let(Ok(atom),Some(text))=(decode::<Atom>(&row["atom"],"existing source synthesis claim"),row["text"].as_str()){cached.entry(atom.key()).or_insert(json!({"atom":atom,"text":text,"existingSourceRealization":true}));}}
  }
  for n in g.nodes.values(){if cancel.load(Ordering::Acquire){return Ok(None);}let key=n.atom.key();let row=if let Some(row)=cached.get(&key){row.clone()}else if new_surface<16{new_surface+=1;let row=surface(s,&n.atom,grant,cancel)?;cached.insert(key,row.clone());row}else{json!({"atom":n.atom,"text":symbol(&n.atom),"symbolicFallback":true,"surfaceBudgetExhausted":true})};rendered.insert(n.slot,row);}
- let mut paragraphs=vec![];let mut receipts=vec![];let mut spoken=BTreeSet::new();let mut compose_budget=4usize;
- for m in moves(s,&g){
-  // Separate parent facts remain in the graph even when their proposition is
-  // repeated elsewhere. Eliminate redundant premises only at the surface.
-  let claims=if m.kind==Kind::Premise{m.claims.iter().filter(|i|g.nodes.get(*i).is_some_and(|n|spoken.insert(n.atom.key()))).copied().collect::<Vec<_>>()}else{m.claims.clone()};
-  if claims.is_empty()&&m.kind==Kind::Premise{continue;}
-  let (c,cr)=text_for(s,&g,&claims,&rendered,grant,cancel,&mut compose_budget)?;let(p,pr)=text_for(s,&g,&m.premises,&rendered,grant,cancel,&mut compose_budget)?;
-  let text=rhetorical(&s.language,m.kind,&p,&c,&m.relation);
-  paragraphs.push(text.clone());receipts.push(json!({"operator":kname(m.kind),"claims":claims,"parentClaims":m.premises,"sourceRoots":m.source_roots,"relationWitness":m.relation,"claimSurfaceComposition":cr,"parentSurfaceComposition":pr,"text":text,"semanticScopePreserved":true}));
- }
- if paragraphs.is_empty(){return Ok(None);}
- let text=paragraphs.join("\n\n");Ok(Some(json!({"schema":SCHEMA,"originalSpeechMeaning":s.meaning,"originalQuestionProjection":s.meaning["act"],"originalQueryStatus":s.answers["status"],"actualProofGraph":graph_value(&g),"surfaceClauses":rendered,"newNativeSurfaceSearches":new_surface,"rhetoricalMoves":receipts,"text":text,"unknownIsNotFalse":true,"causalRelationInvented":false,"actualWorldFactsAdded":false,"externalEffectsAuthorized":false})))
+ let Some(plan)=connected_proof::plan(s,&g,&rendered,grant,cancel)?else{return Ok(None);};
+ Ok(Some(json!({"schema":SCHEMA,"originalSpeechMeaning":s.meaning,"originalQuestionProjection":s.meaning["act"],"originalQueryStatus":s.answers["status"],"actualProofGraph":graph_value(&g),"surfaceClauses":rendered,"newNativeSurfaceSearches":new_surface,"rhetoricalMoves":plan["rhetoricalMoves"],"connectedProofPresentation":plan,"text":plan["text"],"unknownIsNotFalse":true,"causalRelationInvented":false,"actualWorldFactsAdded":false,"externalEffectsAuthorized":false})))
+
 }
 /// A causal model is distinct from a graph of proof entailments. Actual
 /// paired intervention distributions are expressed as such, never described

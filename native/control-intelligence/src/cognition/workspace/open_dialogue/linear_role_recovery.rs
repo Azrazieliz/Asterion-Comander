@@ -29,7 +29,7 @@ pub(super) fn candidates(s:&Interaction,model:&control_language_structure::Struc
  if significant.len()<3{return Ok(vec![]);}let mut out=vec![];
  for (offset,vi) in significant.iter().copied().enumerate().skip(1){
   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: joint source lexical role recovery".into());}let v=&nodes[vi];if !word(v).chars().all(char::is_alphabetic){continue;}
-  let lexical=lex.verbs(model,word(v),memory,cancel)?;if lexical.is_empty(){continue;}
+  let mut lexical=lex.verbs(model,word(v),memory,cancel)?;lexical.extend(dialogue::owner_verb_candidates(s,model,word(v),memory,cancel)?);if lexical.is_empty()&&!finite(v){continue;}
   let rid=id(v).ok_or("E_SOURCE: predicate identity")?;
   let mut remaining=significant[..offset].to_vec();let mut tail=significant[offset+1..].to_vec();let mut misc=vec![];let mut aux_seen=false;let mut neg_seen=false;
   // Acquired POS/function role plus exact source auxiliary or polarity

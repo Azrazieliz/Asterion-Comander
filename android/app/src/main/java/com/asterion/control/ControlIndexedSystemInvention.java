@@ -70,7 +70,7 @@ final class ControlIndexedSystemInvention {
     static JSONObject quantum(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostIndexedSystemInventionAuthority")))throw new SecurityException("Exact owner-reviewed original source invention required.");
         JSONObject scope=request.getJSONObject("reviewedIndexedSystemInvention"),current=admit(tasks,store,scope);
-        JSONObject stable=new JSONObject(request.toString());for(String key:new String[]{"requestId","grant","memoryBytes"})stable.remove(key);
+        JSONObject stable=new JSONObject(request.toString());for(String key:new String[]{"requestId","grant","memoryBytes","checkpoint"})stable.remove(key);
         if(!pin(stable).equals(pin(current)))throw new SecurityException("Exact original Work request changed.");
         JSONArray sources=new JSONArray(),indexes=scope.getJSONArray("originalIndexes");
         for(int i=0;i<indexes.length();i++){
@@ -86,6 +86,7 @@ final class ControlIndexedSystemInvention {
         // treated as a library of callable examples. Multiple independent
         // repositories remain separate until the owner selects a target.
         if(whole&&sources.length()==1){JSONObject selected=sources.getJSONObject(0);source=selected.getString("sourceRoot");nativeRequest.put("sourceRoot",source).put("snapshot",selected.getJSONObject("snapshot")).put("reviewedSourceRepositories",new JSONArray());}
+        if(whole&&request.has("checkpoint"))nativeRequest.put("checkpoint",request.getJSONObject("checkpoint"));
         JSONObject result=call.call(nativeRequest);JSONObject after=admit(tasks,store,scope);
         if(whole){if(!pin(current).equals(pin(after)))throw new SecurityException("Original whole project source changed.");return ControlWholeProjectGoal.finalizeResult(result,source,scope.getString("originalObjective")).put("sourceSelectedFromExistingRepositoryWork",true);}
         if(!pin(current).equals(pin(after))||!"asterion.control.invented-source-system/1".equals(result.opt("schema"))

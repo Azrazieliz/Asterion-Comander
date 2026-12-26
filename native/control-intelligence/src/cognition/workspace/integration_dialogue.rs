@@ -6,7 +6,7 @@ pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
  s.discourse[PENDING]["body"]["sourceRoot"].as_str().into_iter()
   .chain(s.discourse["lastIntegrationObservation"]["sourceRoot"].as_str()).chain(s.discourse["lastIntegrationObservation"]["originalSource"].as_str()).chain(s.discourse["lastIntegrationSkillRun"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str))
 }
-pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);row.remove("lastIntegrationObservation");row.remove("lastIntegrationSkillRun");row.remove("lastEvidenceObservationKind");}}
+pub(super) fn clear(s:&mut Interaction){if let Some(row)=s.discourse.as_object_mut(){row.remove(PENDING);row.remove("lastIntegrationObservation");row.remove("lastIntegrationSkillRun");row.remove("lastEvidenceObservationKind");row.remove("projectSourceMethodPending");row.remove("projectSourceAcquisition");row.remove("projectSourceAcquisitionObservations");}}
 fn catalog_ready(s:&Interaction)->bool{s.integration_catalog["schema"]=="asterion.control.integration-catalog/1"&&s.integration_catalog["externalEffectsAuthorized"]==false}
 pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
  let original=s.text.trim();
@@ -74,6 +74,30 @@ pub(super) fn offer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  experience(s,"integration.discovery",1,None,Value::Null);Ok(true)
 }
 
+/// Provide the same existing exact read selection path for a missing
+/// evidence role discovered during a larger ordinary objective. The
+/// underlying objective is retained verbatim; declared outputs only
+/// nominate a mechanism, never supply a missing observation.
+pub(super) fn offer_acquisition(s:&mut Interaction,objective:&str,root:&str,eligible:&BTreeSet<(String,String)>,grant:&Value,cancel:&AtomicBool)->Result<Option<(String,Value)>,String>{
+ if !catalog_ready(s)||eligible.is_empty(){return Ok(None);}
+ let (sources,_)=s.evidence.goal_workflow_sources()?;
+ let result=match super::super::integration::execute(&json!({"objective":objective,"catalog":s.integration_catalog,"sourceObservations":sources,"grant":grant}),cancel){
+  Ok(v)=>v,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
+ let options=result["options"].as_array().into_iter().flatten().filter(|v|{
+  matches!(v["access"].as_str(),Some("public-source-read"|"local-read"))&&v["readyForOwnerReview"]==true&&
+  eligible.contains(&(v["capability"].as_str().unwrap_or("").to_owned(),v["revision"].as_str().unwrap_or("").to_owned()))
+ }).cloned().collect::<Vec<_>>();
+ if options.is_empty(){return Ok(None);}
+ let body=json!({"sourceRoot":root,"originalObjective":objective,"catalogRevision":result["catalogRevision"],"options":options,
+  "sourceObligationContract":result["sourceObligationContract"]});
+ let pin=digest("control.integration.pending",&body)?;
+ if !s.discourse.is_object(){s.discourse=json!({});}
+ s.discourse[PENDING]=json!({"body":body,"digest":pin});
+ let mut answer=String::from("These existing read mechanisms may provide the missing originals:");
+ for(i,opt)in options.iter().enumerate(){answer.push_str(&format!("\n{}. {}",i+1,opt["title"].as_str().unwrap_or("Available read")));}
+ answer.push_str("\nChoose an integration explicitly. After it returns, say “continue” to assess the original objective against actual new evidence.");
+ Ok(Some((answer,json!(options.iter().map(|r|json!({"capability":r["capability"],"revision":r["revision"]})).collect::<Vec<_>>()))))
+}
 fn path_label(path:&str)->String{path.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~").replace(['_','-']," ").to_lowercase()}
 pub(super) fn recall(s:&mut Interaction)->Result<bool,String>{
  let Some(observation)=s.discourse.get("lastIntegrationObservation").cloned().filter(Value::is_object)else{return Ok(false);};

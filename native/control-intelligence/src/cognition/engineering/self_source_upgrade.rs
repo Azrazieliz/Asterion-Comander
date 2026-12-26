@@ -2,7 +2,7 @@
 //! default; independently established original source declarations may also
 //! introduce genuinely new attached owned modules. No production source
 //! changes, build or install are performed by native computation.
-use super::{natural_source_project,nonempty};
+use super::{natural_source_project,nonempty,digest,repository_architecture_repair,transfer_learning::Budget};
 use serde_json::{json,Value};
 use std::sync::atomic::AtomicBool;
 
@@ -40,9 +40,54 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
       Err(e)=>direct_issue=Some(e),
     }
  }
- let mut child=q.clone();child["operation"]=json!("cognition.engineering.repository.objective_repair");
+ let mut architecture_issue=Value::Null;
+ let architecture_cursor=q["checkpoint"]["body"]["schema"]=="asterion.control.self-source-architecture-cursor/1";
+ if architecture_cursor||q["checkpoint"].is_null()&&repository_architecture_repair::applicable(&objective){
+    let mut child=json!({"operation":"cognition.engineering.project.solve_original_goal","objective":objective,
+        "sourceRoot":format!("self-source:{revision}"),"snapshot":snapshot,"grant":q["grant"]});
+    if architecture_cursor{
+        let cp=&q["checkpoint"];let body=&cp["body"];
+        if cp["digest"]!=digest("control.self-source-architecture.cursor",body)?||body["sourceIdentity"]!=revision||
+           body["originalObjectiveSha256"]!=asterion_store::persistence::hash(objective.as_bytes()){
+            return Err("E_INTEGRITY: exact original self architecture continuation changed".into());
+        }
+        child["architectureIndexCheckpoint"]=body["indexCheckpoint"].clone();
+    }
+    let mut budget=Budget::new(&child)?;budget.memory(&child)?;
+    let memory=child["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
+    use control_language_structure::{embedded,embedded_boundary,embedded_semantic,objective as language};
+    let model=embedded::model(memory)?;let semantic=embedded_semantic::model(model,memory)?;let boundary=embedded_boundary::model(memory)?;
+    let contract=language::source_contract(model,Some(semantic),Some(boundary),&objective,memory,c)?;
+    match repository_architecture_repair::run(&child,&objective,&contract,&mut budget,c){
+        Ok(Some(mut result))=>{
+            if result["state"]=="native-original-architecture-index-incomplete"{
+                let cp=result["architectureIndexCheckpoint"].clone();
+                if cp.is_null(){return Err("E_RESOURCE: original architecture index did not retain a continuation".into());}
+                let body=json!({"schema":"asterion.control.self-source-architecture-cursor/1","sourceIdentity":revision,
+                    "originalObjectiveSha256":asterion_store::persistence::hash(objective.as_bytes()),"indexCheckpoint":cp});
+                let checkpoint=json!({"body":body,"digest":digest("control.self-source-architecture.cursor",&body)?});
+                result["state"]=json!("suspended");result["checkpoint"]=checkpoint;result["progress"]=result["originalSourceIndexProgress"].clone();
+                result.as_object_mut().unwrap().remove("architectureIndexCheckpoint");
+                return Ok(result);
+            }
+            if result["actualSourceTransaction"]["sourceEdits"].as_array().is_some_and(|x|!x.is_empty()){
+                result["actualOwnedSourceConstructionRoute"]=json!("original-source-architecture-and-multi-module-repair");
+                result["originalInstalledSourceIdentity"]=json!(revision);
+                if let Some(body)=result.as_object_mut(){body.remove("candidateSnapshot");}
+                return Ok(result);
+            }
+            architecture_issue=json!({"state":result["state"],"originalRequestedSourceRelations":result["originalRequestedSourceRelations"],
+              "actualOriginalRepositoryImpact":result["actualOriginalRepositoryImpact"],"actualRuntimeBindingEstablished":false});
+        },
+        Ok(None)=>{},
+        Err(e) if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),
+        Err(e)=>architecture_issue=json!({"state":"architecture-source-evidence-unresolved","reason":e}),
+    }
+ }
+ let mut child=q.clone();child["operation"]=json!("cognition.engineering.repository.objective_repair");if architecture_cursor{child.as_object_mut().unwrap().remove("checkpoint");}
  let mut result=super::execute_cancelable(&child,c)?;
  result["actualOwnedSourceConstructionRoute"]=json!("original-source-root-cause-diagnosis");
  if let Some(issue)=direct_issue{result["originalDirectSourceConstructionUnresolved"]=json!(issue);}
+ if !architecture_issue.is_null(){result["originalArchitectureSourceDiagnosis"]=architecture_issue;}
  Ok(result)
 }

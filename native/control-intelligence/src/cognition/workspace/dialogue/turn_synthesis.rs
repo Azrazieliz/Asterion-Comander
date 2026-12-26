@@ -101,6 +101,10 @@ fn contextual_category_evidence(s:&Interaction,bank:&mut control_language_struct
  }Ok(evidence)
 }
 fn lexical_answer(s:&mut Interaction,intent:Value,bank:&mut control_language_structure::lexical_knowledge::Bank,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if let Some([term])=intent["terms"].as_array().map(Vec::as_slice){if let Some(record)=source_lexeme_context::prior_definition(s,term["nominalLookupText"].as_str().unwrap_or("")){
+  let label=record["lexicalLabel"].as_str().unwrap_or("");let body=record["definitionBody"]["text"].as_str().unwrap_or("");
+  s.meaning=json!({"act":"source-conceptual-conversation","originalSource":s.source,"sourceOwnerLexicalEvidence":record,"sourceObligationContract":intent["originalSourceObligationContract"]});s.answers=json!({"status":"source-owner-concept-definition-recalled","actualOwnerDefinition":record,"independentWorldFactsNotAsserted":true});s.responses.push(json!({"text":format!("In your terminology, {label} means {body}.")}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;return Ok(true);
+ }}
  let mut concepts=vec![];for term in intent["terms"].as_array().into_iter().flatten(){let mut rows=definition_rows(bank,term,&s.text,cancel)?;if rows.is_empty(){return Ok(false);}
   // Proper names found in owned context are not definition requests for a
   // dictionary namesake. Prefer actual source relationship evidence.
@@ -246,7 +250,7 @@ fn ordinary_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<
 pub(super) fn finalize(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
  if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!registered_utterance(&s.source)||s.answers["sourceConversationalTurnPlan"].is_object(){return Ok(());}
  let mut moves=vec![];let mut text=vec![];
- let direct_composition=if budget>=64&&!cancel.load(Ordering::Acquire){ordinary_composition(s,grant,cancel)?}else{None};
+ let direct_composition=if budget>=64&&!cancel.load(Ordering::Acquire){let joined=binding_discourse::compose(s,grant,cancel)?;if joined.is_some(){joined}else{ordinary_composition(s,grant,cancel)?}}else{None};
  for r in &s.responses{if let Some(t)=r["text"].as_str().filter(|v|!v.is_empty()){if !text.contains(&t.to_owned()){text.push(t.to_owned());moves.push(json!({"operator":"existing-native-response","text":t,"basis":r["basis"],"actualResponseReceiptDigest":digest("control.source-turn-response",r).ok(),"verifiedByOriginalRouteNotReclassified":true}));}}}
  if budget>=64&&!cancel.load(Ordering::Acquire){
   if s.answers["status"]=="unknown"&&s.answers["closureComplete"]==true&&s.meaning["act"]=="query"&&matches!(s.language.as_str(),"en"|"auto"){
