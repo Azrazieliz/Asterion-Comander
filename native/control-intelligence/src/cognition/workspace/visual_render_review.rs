@@ -52,7 +52,7 @@ fn independent_contract(s:&Interaction,objective:&str,view_text:&str,memory:u64,
 // Compare source-linked content and actual rendered evidence without conflating
 // design change with improvement. Stable objective slots are not image labels.
 fn assessment_slots(kind:&str,coverage:&Value)->BTreeMap<String,Value>{
- let mut slots=BTreeMap::new();
+ let mut slots=BTreeMap::<String,Value>::new();
  let mut insert=|key:String,row:&Value,passed:Option<bool>,criterion:&str| {
   if !key.is_empty(){let prior=slots.get(&key);let prior_pass=prior.and_then(|v|v["independentPass"].as_bool());let aggregate=if prior.is_none(){passed}else if prior_pass==Some(false)||passed==Some(false){Some(false)}else if prior_pass==Some(true)&&passed==Some(true){Some(true)}else{None};let witness=if prior_pass==Some(false)&&passed!=Some(false){prior.and_then(|v|v.get("actualSourceWitness")).cloned().unwrap_or_else(||row.clone())}else{row.clone()};slots.insert(key,json!({"criterion":criterion,"independentPass":aggregate,"actualSourceWitness":witness}));}
  };

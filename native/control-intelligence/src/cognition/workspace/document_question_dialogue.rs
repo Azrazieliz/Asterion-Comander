@@ -159,7 +159,7 @@ fn answer_mode(s:&mut Interaction,grant:&Value,c:&AtomicBool,require_normative:b
  }
  if excerpts.is_empty(){return Ok(false);}
  excerpts.sort_by(|a,b|b["retrievalWitness"]["actualRetrievalScore"].as_f64().unwrap_or(0.).total_cmp(&a["retrievalWitness"]["actualRetrievalScore"].as_f64().unwrap_or(0.)));
- excerpts.truncate(3);let roots=excerpts.iter().filter_map(|r|r["sourceRoot"].as_str()).collect::<BTreeSet<_>>();
+ excerpts.truncate(3);let roots=excerpts.iter().filter_map(|r|r["sourceRoot"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
  let terms=s.text.split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2).map(str::to_lowercase).collect::<BTreeSet<_>>();remember_source_scope(s,&roots,&terms)?;
  let source_text=excerpts.iter().filter_map(|r|r["exactOriginalText"].as_str()).map(|v|format!("• {}",v)).collect::<Vec<_>>().join("\n");
  let reply=format!("The relevant passages in your selected source are:\n{}\nThese are the source's requirements or statements. I haven't established an independent implementation outcome from them.",source_text);

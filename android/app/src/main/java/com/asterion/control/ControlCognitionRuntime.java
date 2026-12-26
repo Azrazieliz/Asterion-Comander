@@ -2315,6 +2315,11 @@ public final class ControlCognitionRuntime {
     JSONObject converseReviewedEvidence(JSONObject original,JSONObject context,JSONArray sources,
                                       java.util.function.BooleanSupplier current,boolean useSavedContext,
                                       java.util.function.BooleanSupplier cancelled,ControlLanguageTrial.ReviewedModel reviewedModel)throws Exception{
+        return converseReviewedEvidence(original,context,sources,current,useSavedContext,cancelled,reviewedModel,null);
+    }
+    JSONObject converseReviewedEvidence(JSONObject original,JSONObject context,JSONArray sources,
+                                      java.util.function.BooleanSupplier current,boolean useSavedContext,
+                                      java.util.function.BooleanSupplier cancelled,ControlLanguageTrial.ReviewedModel reviewedModel,java.util.function.Consumer<String> provisionalSourceAnswer)throws Exception{
         if(current==null||!current.getAsBoolean()||(reviewedModel!=null&&!reviewedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
         JSONObject request=new JSONObject(original.toString()).put("reviewedSources",sources);
         request.remove("objectiveCatalog");request.remove("objectiveAnalysisAuthorized");request.remove("projectIntentContinuity");
@@ -2405,6 +2410,16 @@ public final class ControlCognitionRuntime {
             if(!current.getAsBoolean()||!transitionAdmission.current()||(selectedModel!=null&&!selectedModel.current()))throw new SecurityException("reviewed_source_revision_revoked");
             nativeCognition.validateReviewedContextPin(pinnedContext,project,conversation);
             ControlProjectKnowledge.validateReviewedPins(cognition.scopedProjectKnowledgeMetadata(project,projectModelRevision,projectPins,false),projectPins,project,projectModelRevision,modelTaskId,modelResultDigest,modelDigest);
+            // Only native provisional source evidence from the exact ongoing
+            // read-only semantic phase is displayed; it is not retained as a
+            // completed answer, spoken, or used to authorize an action.
+            JSONObject partial=result.optJSONObject("answers");
+            if(provisionalSourceAnswer!=null&&!cancelled.getAsBoolean()&&"suspended".equals(result.optString("state"))&&
+                "document-semantic-pending".equals(result.optString("phase"))&&partial!=null&&
+                "source-passages-found-semantic-reading-in-progress".equals(partial.optString("status"))&&
+                Boolean.FALSE.equals(partial.opt("externalEffectsAuthorized"))){
+                String preview=result.optString("answer","");if(!preview.isBlank())try{provisionalSourceAnswer.accept(preview);}catch(RuntimeException presentationUnavailable){}
+            }
             return result;
         };
         JSONObject answer=transientInteraction(request,context,cancelled,reviewedQuantum,activeModel);

@@ -37,53 +37,8 @@ fn insert(v:&mut Value,path:&str,value:Value)->R<()>{
   cur=m.entry(k).or_insert_with(||json!({}));
  }Err("E_TYPE: empty destination input path".into())
 }
-fn flat_input(row:&Value,shape:&Value)->R<Option<(Value,BTreeSet<String>)>>{
- let Some(m)=row.as_object()else{return Ok(None);};let mut expected=Vec::new();
- fn internal(s:&Value)->bool{s["kind"]=="supplied-by-upstream"||s["fields"].as_object().is_some_and(|f|f.values().any(internal))}
- fn select(shape:&Value,path:&str,depth:usize,row:&serde_json::Map<String,Value>,out:&mut Vec<(String,Value)>)->bool{
-  if shape["kind"]=="supplied-by-upstream"||shape["optional"]==true{return true;}
-  if let Some(fields)=shape["fields"].as_object(){
-   if depth>=2&&!internal(shape){let leaf=path.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~");
-    let matches=row.iter().filter(|(k,v)|canon(k)==canon(&leaf)&&fits(v,shape)).count();
-    if matches>1{return false;}if matches==1{out.push((path.to_owned(),shape.clone()));return true;}}
-   return fields.iter().all(|(k,v)|select(v,&format!("{path}/{}",escape(k)),depth+1,row,out));
-  }out.push((path.to_owned(),shape.clone()));true
- }
- if !select(shape,"",0,m,&mut expected){return Ok(None);}
- let mut value=json!({});let mut chosen=BTreeSet::new();
- for(path,ty)in expected{
-  let leaf=path.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~");
-  let matches=m.iter().filter(|(k,v)|canon(k)==canon(&leaf)&&fits(v,&ty)).collect::<Vec<_>>();
-  if matches.len()!=1||!chosen.insert(matches[0].0.clone()){return Ok(None);}
-  insert(&mut value,&path,matches[0].1.clone())?;
- }
- // Stage wrappers with no remaining external input are represented
- // as empty records; they do not require a fictitious source column.
- fn empty_wrappers(value:&mut Value,shape:&Value){
-  if let Some(fields)=shape["fields"].as_object(){if let Some(m)=value.as_object_mut(){
-   for(k,s)in fields{if s["optional"]==true||s["kind"]=="supplied-by-upstream"{continue;}
-    if !m.contains_key(k)&&s["kind"]=="record"{m.insert(k.clone(),json!({}));}
-    if let Some(v)=m.get_mut(k){empty_wrappers(v,s);}
-   }
-  }}
- }
- empty_wrappers(&mut value,shape);
- Ok(fits(&value,shape).then_some((value,chosen)))
-}
-fn row_case(row:&Value,input_shape:&Value,target:&str,target_shape:&Value,assessment:bool)->R<Option<(Value,Value)>>{
- let explicit=row.get("input").filter(|v|fits(v,input_shape));
- let (input,used)=if let Some(i)=explicit{(i.clone(),BTreeSet::from(["input".to_owned()]))}
- else{let Some(v)=flat_input(row,input_shape)?else{return Ok(None);};v};
- if !assessment{return Ok(Some((input,Value::Null)));}
- let nested=row.get("expected").or_else(||row.get("observedOutput")).or_else(||row.get("originalOutcome"));
- let expected=if let Some(v)=nested.and_then(|r|r.pointer(target).filter(|v|fits(v,target_shape)).or_else(||fits(r,target_shape).then_some(r))){v.clone()}
- else{
-  let leaf=target.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~");
-  let choices=row.as_object().into_iter().flatten().filter(|(k,v)|!used.contains(*k)&&canon(k)==canon(&leaf)&&fits(v,target_shape)).collect::<Vec<_>>();
-  if choices.len()!=1{return Ok(None);}choices[0].1.clone()
- };
- Ok(Some((input,expected)))
-}
+#[path="cross_project_source_binding.rs"]
+mod source_binding;
 fn tables(v:&Value,path:&str,out:&mut Vec<(String,Vec<Value>)>,depth:u8,c:&AtomicBool)->R<()>{
  stop(c)?;if depth>10||out.len()>24{return Err("E_RESOURCE: original destination source case tables".into());}
  if let Some(rows)=v.as_array(){if (2..=128).contains(&rows.len())&&rows.iter().all(Value::is_object){out.push((path.to_owned(),rows.clone()));}}
@@ -115,16 +70,17 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
   }else{tables(&doc,"",&mut candidates,0,c)?;}
   let mut compatible=Vec::new();
   for(path,rows)in candidates{
-   let mut cases=Vec::new();
-   for(i,r)in rows.iter().enumerate(){if let Some((input,expected))=row_case(r,&cap["body"]["externalInputShape"],target,target_shape,assessment)?{
-    let proof=json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"collectionPointer":path,"rowOrdinal":i,"originalRowSha256":sha(&r.to_string())});
+   let Some(binding)=source_binding::freeze(&rows,&cap["body"]["externalInputShape"],target,target_shape,assessment,c)?else{continue;};
+   let mut cases=Vec::new();let mapping=binding.witness();
+   for(i,r)in rows.iter().enumerate(){stop(c)?;let(input,expected)=binding.apply(r,&cap["body"]["externalInputShape"])?;
+    let proof=json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"collectionPointer":path,"rowOrdinal":i,"originalRowSha256":sha(&r.to_string()),"exactOriginalRoleMappingDigest":mapping["digest"]});
     cases.push(json!({"input":input,"expected":expected,"inputPin":sha(&input.to_string()),"originalWitness":proof}));
-   }}
-   if cases.len()==rows.len()&&cases.len()>=2{compatible.push((path,cases));}
+   }
+   if cases.len()==rows.len()&&cases.len()>=2{compatible.push((path,cases,mapping));}
   }
   if compatible.len()!=1{return Err(format!("E_SCOPE: select unique exact original destination case collection for {id}"));}
-  let(path,cases)=compatible.pop().unwrap();
-  witnesses.push(json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":upstream,"collectionPointer":path,"partition":if assessment{"independent-assessment"}else{"construction-replay"}}));
+  let(path,cases,mapping)=compatible.pop().unwrap();
+  witnesses.push(json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":upstream,"collectionPointer":path,"exactOriginalRoleMapping":mapping,"partition":if assessment{"independent-assessment"}else{"construction-replay"}}));
   if assessment{eval_cases.extend(cases);}else{fit_cases.extend(cases);}
  }
  if seen.len()!=fit.len()+eval.len(){return Err("E_SCOPE: original destination selected case sources unavailable".into());}
@@ -186,6 +142,9 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
  if v["schema"]!="asterion.control.cross-project-native-transfer-cursor/1"||v["revision"]!=revision(q){return Err("E_SCOPE: original cross-project source selection or origin capability changed".into());}
  let target=st(&v,"targetOutputPath")?.to_owned();
  let(fit,eval,source_witnesses)=source_cases(q,cap,&target,&v["targetShape"],c)?;
+ let binding_revision=sha(&json!(source_witnesses).to_string());
+ if v["exactOriginalRoleMappingRevision"].is_null(){if v["at"]!=0||!v["fitReceipts"].as_array().is_some_and(Vec::is_empty){return Err("E_SCOPE: transfer continuation predates frozen original role mapping".into());}v["exactOriginalRoleMappingRevision"]=json!(binding_revision);}
+ else if v["exactOriginalRoleMappingRevision"]!=binding_revision{return Err("E_SCOPE: exact original destination role mapping changed".into());}
  let at=v["at"].as_u64().unwrap_or(u64::MAX)as usize;
  let fitting=v["phase"]=="fit-replay";
  let cases=if fitting{&fit}else{&eval};

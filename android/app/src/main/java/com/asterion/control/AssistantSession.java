@@ -699,8 +699,13 @@ final class AssistantSession {
                         .put("project",project).put("conversation_id",target.id).put("requestId",invocation);
                     long reviewedBegan=android.os.SystemClock.elapsedRealtime();
                     JSONObject result;
+                    final ControlReviewedEvidence previewEvidence=evidence;
                     try{result=runtime.converseReviewedEvidence(computation,priorCurrent?admittedPrior:previousContext,
-                        evidence.sources(),evidence::current,retain,request::isCancelled,evidence.model());}
+                        evidence.sources(),evidence::current,retain,request::isCancelled,evidence.model(),preview->main.post(()->{
+                            if(activeRequest!=request||request.isCancelled()||conversation!=target||!project.equals(target.project)||target.revision!=generation||!target.running())return;
+                            if(!previewEvidence.current()){response.nativeProvisionalText="";changed();return;}
+                            if(!preview.equals(response.nativeProvisionalText)){response.nativeProvisionalText=preview;changed();}
+                        }));}
                     catch(Exception unavailable){
                         // Preserve the established local measurement, even when
                         // the general reasoning engine cannot admit this turn.
@@ -771,7 +776,7 @@ final class AssistantSession {
                     final JSONObject exactObservedResult=!referenceOnly&&ControlCognitivePresentation.verifiedObservedSelectedGoal(result)?result:null;
                     final long reviewedElapsed=android.os.SystemClock.elapsedRealtime()-reviewedBegan;
                     main.post(()->{
-                        if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";
+                        if(activeRequest!=request)return;activeRequest=null;activeNativeInvocation="";response.nativeProvisionalText="";
                         if(conversation!=target||!project.equals(target.project))return;
                         response.reviewedEvidence=true;response.nativeTaskId="";
                         boolean stopped=request.isCancelled(),current=validation.current();

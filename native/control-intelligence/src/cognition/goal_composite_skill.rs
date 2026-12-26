@@ -16,7 +16,6 @@ fn parts(ptr:&str)->R<(&str,&str)>{
     if !stage.starts_with("step")||stage[4..].parse::<usize>().is_err(){return Err("E_TYPE: original capsule stage pointer".into());}
     Ok((stage,rest))
 }
-fn path_leaf(s:&str)->String{s.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~")}
 fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
 fn insert(v:&mut Value,p:&str,x:Value)->R<()>{
     let mut dst=v;
@@ -96,9 +95,27 @@ fn collect_tables(v:&Value,path:&str,out:&mut Vec<(String,Vec<Value>)>,depth:u8,
     }else if let Some(m)=v.as_object(){for(k,v)in m{collect_tables(v,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),out,depth+1,c)?;}}
     Ok(())
 }
-fn fields(rows:&[Value],shape:&Value)->Vec<String>{
-    rows[0].as_object().unwrap().iter().filter(|(k,_)|rows.iter().all(|r|r.get(*k).is_some_and(|v|compatible(v,shape))))
-        .map(|(k,_)|k.clone()).collect()
+#[derive(Clone)]
+struct SourceField { pointer:String, leaf:String, ancestry:Vec<String> }
+/// Enumerate original nested record roles; arrays remain a single typed
+/// collection rather than allowing arbitrary cross-item splicing. The shape
+/// check uses all rows but never outcome equality or prediction accuracy.
+fn fields(rows:&[Value],shape:&Value,c:&AtomicBool)->R<Vec<SourceField>>{
+ fn walk(v:&Value,p:&str,ancestry:&[String],depth:usize,out:&mut Vec<SourceField>,c:&AtomicBool)->R<()>{
+  stop(c)?;if depth>10||out.len()>512{return Err("E_RESOURCE: original assessment nested role extent".into());}
+  if !p.is_empty(){out.push(SourceField{pointer:p.to_owned(),leaf:ancestry.last().cloned().unwrap_or_default(),ancestry:ancestry.to_vec()});}
+  if let Some(fields)=v.as_object(){for(k,v)in fields{let mut nested=ancestry.to_vec();nested.push(k.clone());walk(v,&format!("{p}/{}",k.replace('~',"~0").replace('/',"~1")),&nested,depth+1,out,c)?;}}
+  Ok(())
+ }
+ let mut candidates=Vec::new();walk(&rows[0],"",&[],0,&mut candidates,c)?;
+ candidates.retain(|f|rows.iter().all(|r|r.pointer(&f.pointer).is_some_and(|v|compatible(v,shape))));Ok(candidates)
+}
+fn overlaps(a:&str,b:&str)->bool{a==b||a.strip_prefix(b).is_some_and(|p|p.starts_with('/'))||b.strip_prefix(a).is_some_and(|p|p.starts_with('/'))}
+fn role_evidence(port:&str,field:&SourceField)->(usize,&'static str){
+ let path=port.split('/').filter(|p|!p.is_empty()).map(|p|canon(&p.replace("~1","/").replace("~0","~"))).collect::<Vec<_>>();
+ let source=field.ancestry.iter().map(|p|canon(p)).collect::<Vec<_>>();
+ let suffix=path.iter().rev().zip(source.iter().rev()).take_while(|(a,b)|a==b).count();
+ if suffix>=2{(100+suffix*20,"exact-nested-role-and-type")}else if suffix==1{(100,"exact-label-and-type")}else{(0,"typed-role-alternative")}
 }
 fn seal(v:&Value)->Value{json!({"body":v,"digest":sha(&v.to_string())})}
 pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{acquire_inner(q,c,false)}
@@ -109,7 +126,7 @@ fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
     stop(c)?;let (cap,target,roots)=compose(q,c,pure_study)?;
     let capability=goal_workflow_discovery::capability("composite",&cap)?;
     let target_port=capability.outputs.iter().find(|p|p.path==target).ok_or("E_INVARIANT: composed objective result port absent")?;
-    let mut choices=Vec::new();let mut original_rows=BTreeMap::new();
+    let mut choices=Vec::new();let mut original_rows=BTreeMap::new();let mut all_exact_search_complete=true;
     let mut source_ids=BTreeSet::new();let mut source_digests=BTreeSet::new();
     let mut original_goal_source_pins:BTreeSet<_>=q["goalDraft"]["body"]["inputBindings"].as_array().into_iter().flatten()
         .flat_map(|b|std::iter::once(b["source"]["sourceSha256"].as_str()).flatten().chain(b["source"]["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str))).collect();
@@ -141,31 +158,37 @@ fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
             let mut records=Vec::<&goal_workflow_discovery::Port>::new();
             for record in &capability.input_records{
                 if records.iter().any(|r|record.path.strip_prefix(r.path.as_str()).is_some_and(|p|p.starts_with('/'))){continue;}
-                let exact=fields(&rows,&record.shape).into_iter().filter(|f|canon(f)==canon(&path_leaf(&record.path))).count();
+                let exact=fields(&rows,&record.shape,c)?.into_iter().filter(|f|role_evidence(&record.path,f).0>=100).count();
                 if exact==1{records.push(record);}
             }
             let mut ports=records.iter().copied().chain(capability.inputs.iter().filter(|p|!records.iter().any(|r|p.path.strip_prefix(r.path.as_str()).is_some_and(|tail|tail.starts_with('/'))))).map(|p|(p.path.as_str(),&p.shape,false)).collect::<Vec<_>>();
             ports.push((target.as_str(),&target_port.shape,true));
             let mut beam=vec![(0usize,BTreeSet::<String>::new(),Vec::<Value>::new())];
+            let mut complete_exact_search=true;
             for(port,shape,output) in ports{
                 let mut next=Vec::new();
-                let leaf=canon(&path_leaf(port));
+                let candidates=fields(&rows,shape,c)?;
                 for (score,used,bindings) in beam{
-                    for f in fields(&rows,shape){
-                        if used.contains(&f){continue;}
-                        let rank=if canon(&f)==leaf{100}else{0};
+                    for f in &candidates{
+                        if used.iter().any(|p|overlaps(p,&f.pointer)){continue;}
+                        let(rank,evidence)=role_evidence(port,f);
                         if !output&&rank==0&&records.iter().any(|r|r.path.as_str()==port){continue;}
-                        let mut seen=used.clone();seen.insert(f.clone());
-                        let mut b=bindings.clone();b.push(json!({"port":port,"field":f,"expectedOutput":output,"shape":shape}));
+                        let mut seen=used.clone();seen.insert(f.pointer.clone());
+                        let mut b=bindings.clone();b.push(json!({"port":port,"field":f.leaf,"sourceFieldPointer":f.pointer,"sourceAncestry":f.ancestry,"correspondenceEvidence":evidence,"expectedOutput":output,"shape":shape}));
                         next.push((score+rank,seen,b));
                     }
                 }
-                next.sort_by(|a,b|b.0.cmp(&a.0).then_with(||json!(a.2).to_string().cmp(&json!(b.2).to_string())));
+                let exact=|v:&Vec<Value>|v.iter().all(|b|b["correspondenceEvidence"]!="typed-role-alternative");
+                // Exact-role alternatives precede merely structural ones,
+                // and truncation can never masquerade as a unique mapping.
+                next.sort_by(|a,b|exact(&b.2).cmp(&exact(&a.2)).then_with(||b.0.cmp(&a.0)).then_with(||json!(a.2).to_string().cmp(&json!(b.2).to_string())));
+                if next.iter().skip(16).any(|x|exact(&x.2)){complete_exact_search=false;}
                 next.truncate(16);beam=next;if beam.is_empty(){break;}
             }
+            all_exact_search_complete&=complete_exact_search;
             for(score,_,bindings) in beam{
                 let mut m=json!({"sourceId":id,"sourceSha256":source_sha,"sourceScopeDigest":scope,"originalIndependentWitnessSha256s":upstream,"collectionPointer":path,
-                    "tableKey":table_key,"rowCount":rows.len(),"bindings":bindings,"exactRoleScore":score,
+                    "tableKey":table_key,"rowCount":rows.len(),"bindings":bindings,"exactRoleScore":score,"exactRoleSearchComplete":complete_exact_search,
                     "requiresOriginalOutcomeMappingReview":true,"providerReportedOnly":false});
                 m["mappingDigest"]=json!(sha(&m.to_string()));choices.push(m);
                 if choices.len()>128{return Err("E_RESOURCE: narrow composite assessment source extent".into());}
@@ -174,9 +197,9 @@ fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
         }
     }
     choices.sort_by(|a,b|b["exactRoleScore"].as_u64().cmp(&a["exactRoleScore"].as_u64()));
-    let scope=sha(&json!([cap["digest"],target,choices]).to_string());
+    let scope=sha(&json!([cap["digest"],target,choices,all_exact_search_complete]).to_string());
     let Some(selection)=q["selectedMappingDigest"].as_str()else{
-        return Ok(json!({"state":"review-composite-skill-independent-assessment","scopeDigest":scope,"mappingChoices":choices,
+        return Ok(json!({"state":"review-composite-skill-independent-assessment","scopeDigest":scope,"mappingChoices":choices,"exactRoleSearchComplete":all_exact_search_complete,
             "portableCandidate":cap,"targetOutputPath":target,"originalGoalExecutionValuesEmbeddedInSkill":false,"activationAuthorized":false,"externalEffectsAuthorized":false}));
     };
     if q["scopeDigest"]!=scope{return Err("E_SCOPE: exact current composite assessment mapping required".into());}
@@ -186,7 +209,7 @@ fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
     for row in rows{
         let mut inputs=json!({});let mut expected=Value::Null;
         for bind in m["bindings"].as_array().unwrap(){
-            let v=row.get(st(bind,"field")?).ok_or("E_EVIDENCE: original composite assessment field missing")?.clone();
+            let v=row.pointer(st(bind,"sourceFieldPointer")?).ok_or("E_EVIDENCE: original composite assessment role pointer missing")?.clone();
             if bind["expectedOutput"]==true{expected=v;}else{insert(&mut inputs,st(bind,"port")?,v)?;}
         }
         let pin=sha(&inputs.to_string());

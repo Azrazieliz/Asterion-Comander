@@ -130,6 +130,18 @@ impl Bank{
             result.entry(label.to_owned()).and_modify(|prior:&mut usize|*prior=(*prior).min(ordinal)).or_insert(ordinal);
         }Ok(result)
     }
+    /// One exact original verb frame witness for an already identified
+    /// synset. No contextual ranking or unrelated sense tree is decoded.
+    pub fn original_verb_role_witness(&mut self,lemma:&str,synset:&str,arity:usize,cancel:&AtomicBool)->Result<Option<Value>>{
+        if !(1..=2).contains(&arity){return Ok(None);}let key=norm(lemma);if key.is_empty(){return Ok(None);}
+        let entry=self.lexical(&key,cancel)?;let mut matches=entry["senses"].as_array().into_iter().flatten().filter(|row|row["pos"]=="v"&&row["synset"]==synset&&row["subcat"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|v|if arity==2{v.starts_with("vt")}else{v.starts_with("vi")})).collect::<Vec<_>>();
+        // Same empty-context ordering as lookup; a synset may have multiple
+        // original lexical entries/inflections in the same source record.
+        matches.sort_by(|a,b|a["originalSenseOrdinal"].as_u64().cmp(&b["originalSenseOrdinal"].as_u64()).then_with(||a["sense"].as_str().cmp(&b["sense"].as_str())));
+        let Some(row)=matches.first()else{return Ok(None);};let source=self.concept(synset,cancel)?;if source.is_null(){return Err("E_INTEGRITY: original role witness synset unavailable".into());}
+        let entry_file=row["sourceFile"].as_str().ok_or("E_INTEGRITY: original lexical role entry")?;let source_file=source["sourceFile"].as_str().ok_or("E_INTEGRITY: original lexical role synset")?;let index=manifest()?;
+        Ok(Some(json!({"lexicalSense":row,"originalSynset":source,"contextScore":0,"definitionMatches":[],"memberMatches":[],"originalLexicalFileSha256":index["sourceFiles"][entry_file],"originalSynsetFileSha256":index["sourceFiles"][source_file],"sourceRoot":SOURCE_ROOT,"semanticMeaningEstablished":false})))
+    }
     /// Original noun synset ancestry. All-senses and context-ranked
     /// hypotheses are kept distinct; a contextual rank is not a proof of
     /// referent identity. Traverse only exact source hypernym edges.

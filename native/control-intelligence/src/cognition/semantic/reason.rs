@@ -87,6 +87,17 @@ fn candidate_slots<'a>(index:&'a BTreeMap<String,Vec<usize>>,scalar:&'a BTreeMap
     }
     index.get(&pattern.index_key()).map(Vec::as_slice).unwrap_or(&[])
 }
+fn read_slots<'a>(index:&'a BTreeMap<String,Vec<usize>>,scalar:&'a BTreeMap<String,Vec<usize>>,profile:u8,pattern:&Atom)->&'a [usize]{
+ let mut rows=index.get(&pattern.index_key()).map(Vec::as_slice).unwrap_or(&[]);
+ if profile==1{for (position,value) in pattern.arguments.iter().enumerate(){if let Some(key)=scalar_key(pattern,position,value){let candidate=scalar.get(&key).map(Vec::as_slice).unwrap_or(&[]);if candidate.len()<rows.len(){rows=candidate;}}}}
+ rows
+}
+/// Both polarity indexes are ordered by original insertion slot. Merge
+/// their candidates without copying the complete closure or changing
+/// witness order; full unification still decides every admitted match.
+struct ReadSlots<'a>{left:&'a[usize],right:&'a[usize],a:usize,b:usize}
+impl Iterator for ReadSlots<'_>{type Item=usize;fn next(&mut self)->Option<usize>{match(self.left.get(self.a).copied(),self.right.get(self.b).copied()){
+ (Some(a),Some(b))if a==b=>{self.a+=1;self.b+=1;Some(a)},(Some(a),Some(b))if a<b=>{self.a+=1;Some(a)},(Some(_),Some(b))=>{self.b+=1;Some(b)},(Some(a),None)=>{self.a+=1;Some(a)},(None,Some(b))=>{self.b+=1;Some(b)},(None,None)=>None}}}
 fn validate_sources(sources:&[String])->Result<(),String>{
     if sources.is_empty()||sources.iter().any(String::is_empty){Err("E_PROVENANCE: explicit nonempty source dependencies required".into())}else{Ok(())}
 }
@@ -172,22 +183,32 @@ impl ReasonState{
         else{return Ok(false);}
         self.work=next_work;Ok(true)
     }
+    fn read_candidates(&self,query:&Atom)->ReadSlots<'_>{
+        let opposite=query.opposite();
+        ReadSlots{left:read_slots(&self.index,&self.scalar_index,self.scalar_join_profile,query),right:read_slots(&self.index,&self.scalar_index,self.scalar_join_profile,&opposite),a:0,b:0}
+    }
     /// Next potentially matching belief in original monotonic slot order.
     /// Both polarities are considered; the full query unifier still decides.
     pub(crate) fn next_query_candidate(&self,query:&Atom,at:usize)->Option<usize>{
-        let bindings=Bindings::new();let opposite=query.opposite();
-        let same=candidate_slots(&self.index,&self.scalar_index,self.scalar_join_profile,query,&bindings);
-        let other=candidate_slots(&self.index,&self.scalar_index,self.scalar_join_profile,&opposite,&bindings);
-        let a=same.get(same.partition_point(|slot|*slot<at)).copied();
-        let b=other.get(other.partition_point(|slot|*slot<at)).copied();
-        match(a,b){(Some(a),Some(b))=>Some(a.min(b)),(a,b)=>a.or(b)}
+        let mut rows=self.read_candidates(query);rows.a=rows.left.partition_point(|slot|*slot<at);rows.b=rows.right.partition_point(|slot|*slot<at);rows.next()
+    }
+    /// Read-only predicate/arity candidates, both polarities, with actual
+    /// valid nonconditional witness identity. This is retrieval, not proof.
+    pub(crate) fn live_relation_beliefs(&self,predicate:&str,arity:usize,time:Option<i64>)->impl Iterator<Item=&Belief>{
+        let a=format!("false:{arity}:{predicate}");let b=format!("true:{arity}:{predicate}");
+        let slots=ReadSlots{left:self.index.get(&a).map(Vec::as_slice).unwrap_or(&[]),right:self.index.get(&b).map(Vec::as_slice).unwrap_or(&[]),a:0,b:0};
+        slots.filter_map(move|i|self.beliefs.get(i).and_then(Option::as_ref)).filter(move|b|!b.epistemic.conditional()&&b.valid.contains(time))
+    }
+    /// Cheap exact existence of either supported polarity for a complete
+    /// query role pattern. No proof receipts or answers are materialized.
+    pub(crate) fn has_live_query_witness(&self,query:&Atom,time:Option<i64>)->Result<bool,String>{
+        let opposite=query.opposite();for slot in self.read_candidates(query){let Some(b)=self.beliefs.get(slot).and_then(Option::as_ref)else{continue;};if b.epistemic.conditional()||!b.valid.contains(time){continue;}let pattern=if b.atom.negative==query.negative{query}else{&opposite};if unify_atom(pattern,&b.atom,&mut Bindings::new())?{return Ok(true);}}Ok(false)
     }
     pub fn query(&self,query:&Atom,time:Option<i64>)->Result<Value,String>{
-        query.validate(false)?;let mut answers=Vec::new();let mut negative=Vec::new();let mut conditional=Vec::new();
-        for b in self.beliefs.iter().flatten(){if !b.valid.contains(time){continue;}
-            let mut bindings=Bindings::new();let same=unify_atom(query,&b.atom,&mut bindings)?;
-            let mut opposite_bindings=Bindings::new();let opposite=unify_atom(&query.opposite(),&b.atom,&mut opposite_bindings)?;
-            if same||opposite{let row=json!({"belief":b.id,"atom":b.atom,"bindings":if same{bindings}else{opposite_bindings},"sources":b.sources,"epistemic":b.epistemic,"valid":b.valid,"supportsRequestedPolarity":same});
+        query.validate(false)?;let mut answers=Vec::new();let mut negative=Vec::new();let mut conditional=Vec::new();let opposite=query.opposite();
+        for slot in self.read_candidates(query){let Some(b)=self.beliefs.get(slot).and_then(Option::as_ref)else{continue;};if !b.valid.contains(time){continue;}
+            let same=b.atom.negative==query.negative;let mut bindings=Bindings::new();let pattern=if same{query}else{&opposite};
+            if unify_atom(pattern,&b.atom,&mut bindings)?{let row=json!({"belief":b.id,"atom":b.atom,"bindings":bindings,"sources":b.sources,"epistemic":b.epistemic,"valid":b.valid,"supportsRequestedPolarity":same});
                 if b.epistemic.conditional(){conditional.push(row);}else if same{answers.push(row);}else{negative.push(row);}
             }
         }
@@ -256,14 +277,19 @@ impl ReasonState{
             b.atom.validate(true)?;b.valid.validate()?;
             if b.sources.is_empty()||b.sources.iter().any(String::is_empty){return Err("E_PROVENANCE: checkpoint belief source dependencies".into());}
             if b.parents.iter().any(|&p|p>=slot||!self.beliefs.get(p).is_some_and(Option::is_some)){return Err("E_CONTINUATION: checkpoint proof dependency".into());}
-            if self.keys.get(&b.key()?)!=Some(&slot)||!self.index.get(&b.atom.index_key()).is_some_and(|rows|rows.contains(&slot)){return Err("E_CONTINUATION: checkpoint belief index".into());}
+            if self.keys.get(&b.key()?)!=Some(&slot)||!self.index.get(&b.atom.index_key()).is_some_and(|rows|rows.binary_search(&slot).is_ok()){return Err("E_CONTINUATION: checkpoint belief index".into());}
             if self.scalar_join_profile==1{for(position,value)in b.atom.arguments.iter().enumerate(){
                 if let Some(key)=scalar_key(&b.atom,position,value){if !self.scalar_index.get(&key).is_some_and(|rows|rows.binary_search(&slot).is_ok()){
                     return Err("E_CONTINUATION: checkpoint missing scalar witness".into());
                 }}
             }}
         }}
-        if self.index.values().flatten().any(|&slot|!self.beliefs.get(slot).is_some_and(Option::is_some)){return Err("E_CONTINUATION: checkpoint stale index".into());}
+        for(key,slots)in &self.index{
+            if slots.windows(2).any(|w|w[0]>=w[1]){return Err("E_CONTINUATION: checkpoint unordered belief index".into());}
+            for &slot in slots{let b=self.beliefs.get(slot).and_then(Option::as_ref).ok_or("E_CONTINUATION: checkpoint stale index")?;
+                if b.atom.index_key()!=*key{return Err("E_CONTINUATION: checkpoint mismatched belief index".into());}
+            }
+        }
         if self.scalar_join_profile==1{for(key,slots)in &self.scalar_index{
             if slots.windows(2).any(|w|w[0]>=w[1]){return Err("E_CONTINUATION: unordered scalar witness index".into());}
             for &slot in slots{

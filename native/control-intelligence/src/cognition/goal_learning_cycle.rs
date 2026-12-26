@@ -160,7 +160,7 @@ fn exact_composite_mapping(m:&Value)->bool{
  fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
  m["bindings"].as_array().is_some_and(|r|!r.is_empty()&&r.iter().all(|x|{
   let leaf=x["port"].as_str().unwrap_or("").rsplit('/').next().unwrap_or("");
-  let field=x["field"].as_str().unwrap_or("");!leaf.is_empty()&&canon(leaf)==canon(field)
+  let field=x["field"].as_str().unwrap_or("");!leaf.is_empty()&&canon(&leaf.replace("~1","/").replace("~0","~"))==canon(field)&&matches!(x["correspondenceEvidence"].as_str(),Some("exact-label-and-type"|"exact-nested-role-and-type"))
  }))
 }
 fn qualified_choice(preview:&Value,key:&str,check:fn(&Value)->bool)->Option<Value>{
@@ -265,7 +265,7 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
    assessment["reviewedGoalDraftDigest"]=v["goalDraft"]["digest"].clone();assessment["evaluationSourceIds"]=json!(p.whole);
    if v["phase"]=="whole-assessment-preview"{
     let preview=goal_composite_skill::acquire_pure_candidate(&assessment,c)?;
-    let Some(mapping)=qualified_choice(&preview,"mappingChoices",exact_composite_mapping)else{
+    let Some(mapping)=(if preview["exactRoleSearchComplete"]==true{qualified_choice(&preview,"mappingChoices",exact_composite_mapping)}else{None})else{
      return Ok(finish(&v,"original-goal-study-whole-assessment-role-review-required",preview));
     };
     v["wholeAssessmentSelection"]=json!({"scopeDigest":preview["scopeDigest"],"selectedMappingDigest":mapping["mappingDigest"],"actualOriginalMapping":mapping});

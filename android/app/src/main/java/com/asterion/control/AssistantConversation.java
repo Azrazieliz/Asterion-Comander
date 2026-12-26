@@ -11,6 +11,9 @@ final class AssistantConversation {
     static final class Message {
         final String id,role;
         String text,state;
+        // Volatile exact-source provisional presentation; never serialized or reused as a final answer.
+        String nativeProvisionalText="";
+        String displayText(){return "running".equals(state)&&!nativeProvisionalText.isEmpty()?nativeProvisionalText:text;}
         String sourceId="",sourceName="",sourceProject="";
         // An immutable owner objective identity, not copies of task results.
         String reviewedLocalWorkRoot="";
@@ -200,10 +203,10 @@ final class AssistantConversation {
     boolean update(long generation,String text,String state){
         if(generation!=revision||!running())return false;
         Message last=messages.get(messages.size()-1);
-        last.text=text;last.state=state;return true;
+        last.text=text;last.nativeProvisionalText="";last.state=state;return true;
     }
     void recover(){
-        for(Message m:messages)if(m.state.equals("running"))m.state="interrupted";
+        for(Message m:messages)if(m.state.equals("running")){m.state="interrupted";m.nativeProvisionalText="";}
         revision++;
     }
     void editFrom(int index,String text){

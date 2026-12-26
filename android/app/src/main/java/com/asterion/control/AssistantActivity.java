@@ -569,14 +569,14 @@ public final class AssistantActivity extends Activity {
                 if(!m.sourceName.isEmpty())turn.addView(label(m.sourceName,13,accent,true));
                 if(m.reviewedSources!=null)turn.addView(label(m.reviewedSources.summary(),13,accent,true));
                 LinearLayout answer=DesignSystem.vertical(this);turn.addView(answer);
-                if(m.state.equals("running")){liveAnswer=answer;liveText=m.text;}
+                if(m.state.equals("running")){liveAnswer=answer;liveText=m.displayText();}
                 if(m.captureComparison){
                     TextView comparison=label(m.text,15,text,false);
                     comparison.setTextIsSelectable(true);answer.addView(comparison);
                 }else if(m.role.equals("assistant")&&m.state.equals("completed")&&!m.visual&&!sourced)
                     AssistantMarkdown.render(this,answer,m.text,text,muted,panel,selection->submitSelection(c,m,selection),
                         artifact->exportArtifact(c,m,artifact),interfaceHost(c,m));
-                else AssistantMarkdown.render(this,answer,m.text,text,muted,panel);
+                else AssistantMarkdown.render(this,answer,m.displayText(),text,muted,panel);
                 if(!user&&m.nativeVisual!=null&&(m.state.equals("completed")||m.state.equals("unresolved"))){
                     answer.addView(AssistantNativeVisualView.render(this,m.nativeVisual,text,muted,panel,
                         m.state.equals("completed")?artifact->exportArtifact(c,m,artifact):null));
@@ -687,7 +687,7 @@ public final class AssistantActivity extends Activity {
             }
             drawnConversation=c.id;drawnRevision=c.revision;drawnCount=c.messages.size();drawnRunning=c.running();
         }else if(liveAnswer!=null&&c.running()){
-            String current=c.messages.get(c.messages.size()-1).text;
+            String current=c.messages.get(c.messages.size()-1).displayText();
             if(!current.equals(liveText)){liveAnswer.removeAllViews();AssistantMarkdown.render(this,liveAnswer,current,text,muted,panel);liveText=current;}
         }
         if(atBottom)transcript.post(()->{
