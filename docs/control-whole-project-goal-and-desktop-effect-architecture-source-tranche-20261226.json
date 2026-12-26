@@ -1,0 +1,29 @@
+{
+  "schema": "asterion.control.source-tranche/1",
+  "route": "cognition.engineering.project.solve_original_goal",
+  "source": {
+    "native/control-intelligence/src/cognition/engineering/whole_project_goal.rs": "47cac92e456bfc77a91a1db284c41afc03cd88b49cdeabdb2b16c5412f7f4e26",
+    "native/control-intelligence/src/cognition/engineering/source_effect_history.rs": "0b2ab377fb11cd0936fe505284b1a50ed04cbf5ca97a568c9e9cf88e1ccad35e",
+    "native/control-intelligence/src/cognition/engineering/source_effect_architecture.rs": "f8789b09908ac920fdac10f2126e9480dde9c950ae131fbe6ac680ac9cff64af",
+    "native/control-intelligence/src/cognition/engineering/source_system_packages.rs": "a75c81008fa2af7854d6eac90297989c227a3401aed74e5197c672e8f98bce72",
+    "native/control-intelligence/src/cognition/engineering/desktop_effect_runtime.py": "5f24acaafe32146433968b269a96f8de870e769edb0aad6a620b1274f5ebf09e",
+    "native/control-intelligence/src/cognition/engineering/desktop_effect_jobs.py": "23182ef3642b3fc63f2da465ab72a8daebc8e33e3fd3163dde09c3aa61d5742a",
+    "native/control-intelligence/src/cognition/engineering/desktop_effect_worker.py": "c63cf60c520ff63450da7a7f4435660668f87bca7b6c9e81f9c0cc6b641e46d4",
+    "native/control-intelligence/src/cognition/engineering/desktop_effect_acceptance.py": "6b67375c47dc2b94dbd41b399b58bb92af36fd457fea3284bc220ef9535974a9",
+    "native/control-intelligence/src/cognition/engineering/desktop_effect_runtime.js": "032ecd80e658aad56cb612d0d81c57de49cdb59a7de8c4f0d32b91ea569cdc38",
+    "native/control-intelligence/src/cognition/engineering/desktop_effect_jobs.js": "a2457175c7715d0713b0dbd752a7632923dfd64014fc7da3c31854cabf173b94",
+    "native/control-intelligence/src/cognition/engineering/desktop_effect_worker.js": "a91b6e5873bcc41a18a263a645e7d1d9b145838bc8b711bd5cabdab47cf92d2c",
+    "native/control-intelligence/src/cognition/engineering/desktop_effect_acceptance.js": "a9c2c75a45d8a86d13bb4394db02ea17b78cac98db1655d242050a52398076a0",
+    "android/app/src/main/java/com/asterion/control/ControlWholeProjectGoal.java": "35c11a74efe795b8746f1c608b4935542d318a7a205251e83dc8e691c1b32c40"
+  },
+  "qualification": "source-only; Python AST and Node syntax checks, no native relink, actual host worker execution or network",
+  "newMechanism": "whole original goal graph, objective-ranked actual repository indexing and bounded semantic source linking, source-grounded architecture and route selection across direct ordinary source, original documentary repair, source-example invention and admitted native construction; explicitly sequenced actual source-role workflows constructed without fitting examples, independently compared against separate original source execution and separately authored whole-objective cases; ordinary Python and JavaScript effect packages with approved HTTPS GET, asynchronous worker, durable SQLite state/result transactions, revision/lease fencing and original consecutive background history assessment",
+  "limitations": [
+    "unrestricted broad natural language objective interpretation not established; source role mapping and nonexample obligations remain explicitly unqualified",
+    "source-role sequence needs explicit sequential source evidence and uniquely compatible named typed links",
+    "Python/Node host effect runtimes unexecuted; Node requires actual installed DatabaseSync and fetch capabilities",
+    "only approved read-only HTTPS original service contracts admitted; no external effects performed",
+    "native source dataflow replay is not independent authorship of original objective",
+    "complete arbitrary project and target runtime behavior not established"
+  ]
+}

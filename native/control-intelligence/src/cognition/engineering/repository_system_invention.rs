@@ -196,3 +196,10 @@ pub(super) fn verify_bound_system(artifact:&Value,repositories:&Value,grant:&Val
 pub(super) fn package_invented_algorithm(p:&Value,input:&Value,output:&Value,objective:&str,independent:&[Value])->Result<(Vec<Value>,Value,bool),String>{
  packages::select(p,None,input,output,objective,&[],&BTreeSet::new(),independent,None)
 }
+
+/// Lower a hypothesis over explicitly sequenced actual source roles using the
+/// same complete platform package backends. Original goal interpretation and
+/// independent behavior remain distinct from this source lowering.
+pub(super) fn package_inferred_source_workflow(p:&Value,state:Option<&str>,input:&Value,output:&Value,objective:&str,independent:&[Value],effects:Option<&Value>)->Result<(Vec<Value>,Value,bool),String>{
+ packages::select(p,state,input,output,objective,&[],&BTreeSet::new(),independent,effects)
+}

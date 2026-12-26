@@ -54,7 +54,7 @@ def _read(transport,built_source,receipt_sha=None):
 
 
 def choices(**p):
-    return {'schema':'asterion.control.self-upgrade-observation-choices/1','choices':[{'receiptSha256':h,'allCandidateConfiguredGatesPassed':v['allCandidateConfiguredGatesPassed'],'sameProfileOutcomeImprovementObserved':v['sameProfileOutcomeImprovementObserved']} for h,v,_ in _read(**p)],'newBuildAuthorized':False}
+    return {'schema':'asterion.control.self-upgrade-observation-choices/1','choices':[{'receiptSha256':h,'allCandidateConfiguredGatesPassed':v['allCandidateConfiguredGatesPassed'],'sameProfileOutcomeImprovementObserved':v['sameProfileOutcomeImprovementObserved'],'independentWholeSuiteImprovementQualified':v.get('independentWholeSuiteImprovementQualified',False)} for h,v,_ in _read(**p)],'newBuildAuthorized':False}
 
 
 def observe(**p):

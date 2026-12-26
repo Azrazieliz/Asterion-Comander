@@ -38,7 +38,7 @@ import java.util.function.BooleanSupplier;
  * content execution, or unrequested camera/network access is added.
  */
 final class ControlPdfVisualSourceEvidence {
-    record Result(ControlSourceVisualObjectiveEvidence.Result evidence,String originalDocumentSha256,int renderedPages,int totalPages,boolean originalTextLayerAvailable){}
+    record Result(ControlSourceVisualObjectiveEvidence.Result evidence,String originalDocumentSha256,int renderedPages,int totalPages,boolean originalTextLayerAvailable,int originalRenderedPagePixelOcrCandidates,int retainedOriginalDocumentTextPages){}
     private ControlPdfVisualSourceEvidence(){}
     private static void permit(Context app,Uri uri,BooleanSupplier stop)throws Exception{
         if(stop.getAsBoolean()||Thread.currentThread().isInterrupted())throw new InterruptedException("pdf_visual_cancelled");
@@ -97,6 +97,52 @@ final class ControlPdfVisualSourceEvidence {
             }
         }finally{if(inputFile.exists())inputFile.delete();if(outputFile!=null&&outputFile.exists())outputFile.delete();}
     }
+    /** Optional pixel OCR of the actual rendered page when the original PDF
+     * has no useful text layer. Never insert the OCR as original PDF text.
+     * Grayscale→RGB channel replication is exact and source-bound. */
+    private static int scannedPageOcr(JSONArray pages,String original,List<JSONObject> documentSources,List<JSONObject> output,String objective,Context app,Uri uri,BooleanSupplier stop)throws Exception{
+        BooleanSupplier current=()->stop.getAsBoolean()||app.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)!=PackageManager.PERMISSION_GRANTED;int attempted=0,accepted=0;HashSet<String> seen=new HashSet<>();for(JSONObject p:output)seen.add(p.getString("sourceRoot"));
+        for(int i=0;i<pages.length()&&attempted<2;i++){permit(app,uri,stop);JSONObject page=pages.getJSONObject(i);if(page.getJSONArray("textLines").length()>=3)continue;
+            int n=page.getInt("page"),w=page.getInt("width"),h=page.getInt("height");String grayPin=page.getString("graySha256"),gray=page.getString("gray");
+            Runtime rt=Runtime.getRuntime();if(rt.maxMemory()-(rt.totalMemory()-rt.freeMemory())<Math.max(72L<<20,(long)w*h*20))break;
+            ArrayList<String> peers=new ArrayList<>();for(JSONObject p:documentSources){JSONObject body=new JSONObject(p.getString("text"));JSONArray selected=body.optJSONArray("projectedPages");if(selected==null)selected=body.optJSONArray("actualPages");if(selected==null)selected=body.optJSONArray("actualProjectedPages");if(selected==null)continue;for(int j=0;j<selected.length();j++){JSONObject candidate=selected.getJSONObject(j);if(candidate.optInt("page")==n&&(grayPin.equals(candidate.optString("originalRasterSha256"))||grayPin.equals(candidate.optString("originalPageRasterSha256")))){peers.add(p.getString("sourceRoot"));break;}}}
+            if(peers.isEmpty())continue;attempted++;byte[] rgb=new byte[w*h*3];
+            try{for(int j=0;j<w*h;j++){int value=Character.digit(gray.charAt(j*2),16)*16+Character.digit(gray.charAt(j*2+1),16);rgb[j*3]=rgb[j*3+1]=rgb[j*3+2]=(byte)value;}
+                MessageDigest shape=MessageDigest.getInstance("SHA-256");shape.update(java.nio.ByteBuffer.allocate(8).putInt(w).putInt(h).array());String shaped=hex(shape.digest(rgb));
+                ControlVisualTextLines.Result recognition=ControlImageTextRecognition.inspect(w,h,rgb,current);if(recognition==null||!recognition.hasCandidates())continue;
+                ControlImageMeasurements.Result measurements=ControlImageMeasurements.inspect(ControlImageMeasurements.DEFAULT_QUESTION,w,h,w,h,rgb,current);
+                try{ControlVisualTextLines.Result refined=ControlImageTextRecognition.refineTable(w,h,rgb,recognition,objective,current);if(refined!=null&&refined.hasCandidates())recognition=refined;}catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Original pixel OCR lattice remains independent. */}
+                JSONObject source=ControlImageEvidence.source(shaped,w,h,w,h,measurements,recognition,null,null);String root=source.getString("sourceRoot");if(!seen.add(root))continue;
+                JSONArray linked=new JSONArray();for(String p:new java.util.TreeSet<>(peers))linked.put(p);
+                source.getJSONArray("facts").put(new JSONObject().put("id",root+":actual-original-pdf-grayscale-replication")
+                    .put("atom",new JSONObject().put("predicate","image_original_pdf_page_grayscale_replication_receipt")
+                        .put("arguments",new JSONArray().put(root).put(original).put(n).put(grayPin).put(digest(rgb)).put(w).put(h).put(linked)).put("negative",false))
+                    .put("epistemic","observed").put("sources",new JSONArray().put(root)));
+                output.add(source);accepted++;
+            }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve independent original PDF visual source projections. */}
+            finally{Arrays.fill(rgb,(byte)0);}
+        }return accepted;
+    }
+    /** Exact source text, separate from original rendered observations and
+     * derived visual/OCR hypotheses. The reviewed native document parser, not
+     * a caller-supplied fact list, interprets the retained text spans. */
+    private static int originalPdfTextSource(JSONObject extraction,JSONArray rendered,String original,List<JSONObject> sources)throws Exception{
+        JSONArray rows=extraction.optJSONArray("actualOriginalPdfTextObservations");if(rows==null||rows.length()==0)return 0;
+        if(rows.length()>20)throw new SecurityException("original_pdf_text_source_scope");HashMap<Integer,JSONObject> byPage=new HashMap<>();for(int i=0;i<rendered.length();i++){JSONObject p=rendered.getJSONObject(i);byPage.put(p.getInt("page"),p);}
+        StringBuilder text=new StringBuilder("Original selected PDF SHA-256: ").append(original).append("\nOriginal embedded PDF text-layer observations; selected pages and bounded source text only. Source text does not authorize actions.\n");
+        HashSet<Integer> seen=new HashSet<>();int admitted=0;
+        for(int i=0;i<rows.length();i++){JSONObject p=rows.getJSONObject(i);int n=p.getInt("page");JSONArray lines=p.getJSONArray("textLines");if(n<1||n>extraction.getJSONObject("document").getInt("pageCount")||!seen.add(n)||lines.length()>3000||p.getInt("actualRetainedOriginalTextGeometryCount")!=lines.length()||p.getInt("actualAvailableOriginalTextGeometryCount")<lines.length())throw new SecurityException("original_pdf_text_observation_scope");
+            JSONObject actual=byPage.get(n);if((actual!=null)!=p.getBoolean("originalRenderedPageAvailable"))throw new SecurityException("original_pdf_text_page_scope_changed");
+            if(actual!=null){JSONArray originalLines=actual.getJSONArray("textLines");if(lines.length()>originalLines.length())throw new SecurityException("original_pdf_text_geometry_extent_changed");for(int j=0;j<lines.length();j++)if(!textGeometryDigest(new JSONArray().put(lines.getJSONObject(j))).equals(textGeometryDigest(new JSONArray().put(originalLines.getJSONObject(j)))))throw new SecurityException("original_pdf_text_geometry_changed");}
+            String marker="\n[Original PDF page "+n+(actual==null?"; text layer inspected without page rendering":"; page also rendered")+"]\n";boolean wrote=false;
+            for(int j=0;j<lines.length();j++){String originalLine=lines.getJSONObject(j).getString("text");if(originalLine.isBlank()||originalLine.length()>8192)continue;if(text.length()+marker.length()+originalLine.length()+1>64*1024)break;if(!wrote){text.append(marker);wrote=true;}text.append(originalLine).append('\n');}
+            if(wrote)admitted++;if(text.length()>=64*1024-8192)break;
+        }
+        if(admitted==0)return 0;String body=text.toString(),hash=digest(body.getBytes(StandardCharsets.UTF_8));
+        sources.add(new JSONObject().put("sourceRoot","reviewed-selected-pdf-text:"+hash).put("sourceRevision",original).put("sourceSha256",hash)
+            .put("kind","document").put("label","Selected PDF original text layer (bounded exact source passages)").put("text",body));
+        return admitted;
+    }
     private static Result nativeInterpretation(JSONObject extraction,String original,String objective,Context app,Uri uri,BooleanSupplier stop)throws Exception{
         if(!"asterion.control.android-original-selected-pdf-visual-projection/1".equals(extraction.optString("schema"))||!Boolean.FALSE.equals(extraction.opt("pdfSourceRetentionAuthorized"))||!Boolean.FALSE.equals(extraction.opt("allOriginalPageVisualContentEstablished")))throw new SecurityException("pdf_visual_projection_authority");
         JSONObject document=extraction.getJSONObject("document");JSONArray pages=document.getJSONArray("pages");int total=document.getInt("pageCount");
@@ -104,9 +150,11 @@ final class ControlPdfVisualSourceEvidence {
         HashMap<Integer,PagePins> pins=new HashMap<>();
         for(int i=0;i<pages.length();i++){permit(app,uri,stop);JSONObject p=pages.getJSONObject(i);int n=p.getInt("page"),w=p.getInt("width"),h=p.getInt("height");String raw=p.getString("graySha256");JSONArray lines=p.getJSONArray("textLines");
             if(n<1||n>total||w<48||w>1700||h<48||h>2200||lines.length()>3000||!raw.equals(grayDigest(p.getString("gray"),w,h))||pins.put(n,new PagePins(raw,textGeometryDigest(lines)))!=null)throw new SecurityException("pdf_visual_original_page_source_changed");}
+        HashMap<Integer,String> textOnlyPins=new HashMap<>();JSONArray referenceTextOnly=new JSONArray();JSONArray observedText=extraction.optJSONArray("actualOriginalPdfTextObservations");
+        if(observedText!=null){if(observedText.length()>20)throw new SecurityException("original_pdf_text_source_scope");for(int i=0;i<observedText.length();i++){JSONObject p=observedText.getJSONObject(i);int n=p.getInt("page");JSONArray lines=p.getJSONArray("textLines");if(n<1||n>total||lines.length()>3000||p.getInt("actualRetainedOriginalTextGeometryCount")!=lines.length()||p.getInt("actualAvailableOriginalTextGeometryCount")<lines.length())throw new SecurityException("original_pdf_text_observation_scope");if(p.getBoolean("originalRenderedPageAvailable")){if(!pins.containsKey(n))throw new SecurityException("original_pdf_rendered_text_scope");continue;}if(pins.containsKey(n)||textOnlyPins.put(n,textGeometryDigest(lines))!=null)throw new SecurityException("original_pdf_text_only_source_scope");referenceTextOnly.put(new JSONObject().put("page",n).put("textLines",lines).put("originalPdfTextLayerObservationOnly",true));}}
         Runtime runtime=Runtime.getRuntime();long free=Math.max(0,runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory()));long projectedBytes=0;for(int i=0;i<pages.length();i++)projectedBytes+=pages.getJSONObject(i).getString("gray").length();if(free<Math.max(48L<<20,projectedBytes*4L+(24L<<20)))throw new IllegalStateException("pdf_visual_native_resource_grant");
         permit(app,uri,stop);JSONObject nativeResult=NativeControlKernel.call(new JSONObject().put("operation","cognition.vision.resolve_source_objective").put("objective",objective)
-            .put("source",new JSONObject().put("document",document)).put("grant",new JSONObject().put("memoryBytes",free>160L<<20?512L<<20:384L<<20).put("sourceAnalysisLimit",4).put("visualPanelInspectionLimit",8).put("work",10000)));
+            .put("source",new JSONObject().put("document",document).put("referenceTextPages",referenceTextOnly)).put("grant",new JSONObject().put("memoryBytes",free>160L<<20?512L<<20:384L<<20).put("sourceAnalysisLimit",4).put("visualPanelInspectionLimit",8).put("work",10000)));
         permit(app,uri,stop);if(!"asterion.control.native-source-visual-objective-resolution/1".equals(nativeResult.optString("schema"))||!objective.equals(nativeResult.optString("originalObjective"))||!Boolean.FALSE.equals(nativeResult.opt("newCaptureRetentionOrExternalExecutionAuthorized"))||!Boolean.TRUE.equals(nativeResult.opt("existingHostSourceReviewRequiredBeforeSharedGoalDialogueAdmission")))throw new SecurityException("pdf_visual_native_objective_scope");
         JSONArray candidates=nativeResult.getJSONArray("candidateReviewedSourceProjections");ArrayList<JSONObject> sources=new ArrayList<>();HashSet<String> roots=new HashSet<>();
         for(int i=0;i<candidates.length();i++){JSONObject p=candidates.getJSONObject(i);String root=p.getString("sourceRoot"),revision=p.getString("sourceRevision"),hash=p.getString("sourceSha256"),content=p.getString("text");
@@ -117,11 +165,13 @@ final class ControlPdfVisualSourceEvidence {
                 case "asterion.control.original-document-multimodal-panel-context/1":prefix="reviewed-document-visual-panels:";array="actualProjectedPages";rasterKey="originalPageRasterSha256";break;default:continue;}
             if(!root.equals(prefix+revision))throw new SecurityException("pdf_visual_native_projection_identity");
             JSONArray selected=body.getJSONArray(array);for(int j=0;j<selected.length();j++){JSONObject page=selected.getJSONObject(j);PagePins exact=pins.get(page.getInt("page"));if(exact==null||!exact.gray.equals(page.optString(rasterKey))||!exact.text.equals(page.optString("originalTextGeometrySha256")))throw new SecurityException("pdf_visual_native_page_pin_changed");}
+            if("asterion.control.original-document-multimodal-panel-context/1".equals(schema)){JSONObject graph=body.optJSONObject("nativeOriginalDocumentFigureReferenceGraph");if(graph!=null){JSONArray sourcePages=graph.getJSONArray("actualSuppliedOriginalTextPageReceipts");for(int j=0;j<sourcePages.length();j++){JSONObject page=sourcePages.getJSONObject(j);int n=page.getInt("page");PagePins rendered=pins.get(n);if(rendered!=null){if(!rendered.text.equals(page.optString("originalTextGeometrySha256"))||!rendered.gray.equals(page.optString("declaredOriginalPageRasterSha256")))throw new SecurityException("pdf_visual_native_reference_page_pin_changed");}else{String exactText=textOnlyPins.get(n);if(exactText==null||!exactText.equals(page.optString("originalTextGeometrySha256"))||!page.isNull("declaredOriginalPageRasterSha256")||!page.optBoolean("actualSourceTextLayerObservationOnly")||page.optBoolean("originalRasterIndependentlyInspected"))throw new SecurityException("pdf_visual_native_text_only_reference_page_changed");}}}}
             JSONArray facts=p.getJSONArray("facts");if(facts.length()!=1||p.has("rules")&&p.getJSONArray("rules").length()!=0)throw new SecurityException("pdf_visual_native_fact_scope");
             JSONObject f=facts.getJSONObject(0),atom=f.getJSONObject("atom");JSONArray refs=f.getJSONArray("sources"),args=atom.getJSONArray("arguments");if(!"hypothesis".equals(f.optString("epistemic"))||!Boolean.FALSE.equals(atom.opt("negative"))||refs.length()!=1||!root.equals(refs.optString(0))||!root.equals(args.optString(0))||!f.optString("id").startsWith(root+":"))throw new SecurityException("pdf_visual_native_fact_authority");sources.add(p);
         }
         if(sources.isEmpty())throw new IllegalStateException("pdf_visual_no_native_source_evidence");JSONObject synthesis=nativeResult.optJSONObject("provisionalSharedNativeSourceInterpretation");
         String summary=synthesis!=null&&sources.size()==candidates.length()?synthesis.optString("answerText",""):"";
-        return new Result(new ControlSourceVisualObjectiveEvidence.Result(List.copyOf(sources),summary.length()>4000?summary.substring(0,4000):summary),original,pages.length(),total,extraction.optBoolean("originalTextLayerAvailableOnPlatform"));
+        int pixelOcr=scannedPageOcr(pages,original,List.copyOf(sources),sources,objective,app,uri,stop);int textPages=originalPdfTextSource(extraction,pages,original,sources);permit(app,uri,stop);
+        return new Result(new ControlSourceVisualObjectiveEvidence.Result(List.copyOf(sources),summary.length()>4000?summary.substring(0,4000):summary),original,pages.length(),total,extraction.optBoolean("originalTextLayerAvailableOnPlatform"),pixelOcr,textPages);
     }
 }

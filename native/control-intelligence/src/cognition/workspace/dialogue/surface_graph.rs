@@ -1,0 +1,119 @@
+//! Realize the actual shared semantic frame, not a stringified atom list.
+//! Event records reconstruct every source role and tense from independent
+//! native facts, then use a general grammar search and exact source replay.
+use super::*;
+fn display(s:&Interaction,v:&Value,subject:bool)->Option<String>{
+ let name=v.as_str()?;if name=="you"&&!subject{return Some("me".into());}Some(addressed(s,name))
+}
+fn render_frame(s:&Interaction,frame:Value,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if s.language!="en"{return Ok(None);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
+ control_language_structure::compositional_surface::realize(model,&frame,memory/2,cancel)
+}
+fn subject_features(s:&Interaction,v:&Value)->(Value,Value){
+ let Some(name)=v.as_str()else{return (Value::Null,Value::Null);};match name{"i"=>return (json!("2"),Value::Null),"you"=>return(json!("1"),json!("Sing")),"we"=>return(json!("1"),json!("Plur")),"they"=>return(json!("3"),json!("Plur")),_=>{}}
+ let plural=s.knowledge.beliefs.iter().flatten().any(|b|b.atom.predicate=="grammatical_number"&&!b.atom.negative&&b.atom.arguments==vec![v.clone(),json!("plural")]&&!b.epistemic.conditional()&&b.valid.contains(s.time));
+ (json!("3"),if plural{json!("Plur")}else{Value::Null})
+}
+/// Direct relational clauses have exact subject/object roles in the shared
+/// native representation. Unlabelled third arguments are not guessed.
+pub(super) fn realize_atom(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if atom.validate(true).is_err()||!(1..=2).contains(&atom.arguments.len())||atom.predicate.contains(':')||atom.predicate.starts_with("event_"){return Ok(None);}
+ let subject=&atom.arguments[0];let Some(ds)=display(s,subject,true)else{return Ok(None);};let(mut person,mut number)=subject_features(s,subject);
+ // Existing display perspective may switch owner/assistant; agreement is
+ // evaluated from the actual output subject rather than internal pronoun.
+ match ds.to_lowercase().as_str(){"i"=>{person=json!("1");number=json!("Sing")},"you"=>{person=json!("2");number=json!("Plur")},"we"=>{person=json!("1");number=json!("Plur")},_=>{}}
+ let mut roles=vec![json!({"role":"subject","value":subject,"display":ds})];
+ if let Some(obj)=atom.arguments.get(1){let Some(d)=display(s,obj,false)else{return Ok(None);};roles.push(json!({"role":if atom.predicate=="be"{"complement"}else{"object"},"value":obj,"display":d}));}
+ let frame=json!({"predicate":atom.predicate,"roles":roles,"negative":atom.negative,"tense":"present","subjectPerson":person,"subjectNumber":number,"speechAct":"assert","semanticAtom":atom,"sourceSemanticRolesExact":true});
+ let result=render_frame(s,frame,grant,cancel)?;Ok(result.map(|mut row|{row["state"]=json!("realized");row["meaning"]=json!({"act":"assert","atoms":[atom]});row["realizer"]=json!("native-source-compositional-frame-replay");row}))
+}
+pub(super) fn realize_event(s:&Interaction,event:&str,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if s.language!="en"||!event.starts_with("event:"){return Ok(None);}
+ let mut predicate=None;let mut roles=BTreeMap::<String,Value>::new();let mut tense=None;let mut witnesses=vec![];let mut roots=BTreeSet::new();
+ for b in s.knowledge.beliefs.iter().flatten().filter(|b|!b.epistemic.conditional()&&b.valid.contains(s.time)&&b.atom.arguments.first().and_then(Value::as_str)==Some(event)&&!b.atom.negative){
+  match b.atom.predicate.as_str(){
+   "event_relation"=>{let v=b.atom.arguments.get(1).and_then(Value::as_str).unwrap_or("");if predicate.as_deref().is_some_and(|p|p!=v){return Ok(None);}predicate=Some(v.to_owned());},
+   "event_argument"=>{let(Some(k),Some(v))=(b.atom.arguments.get(1).and_then(Value::as_str),b.atom.arguments.get(2))else{continue;};if roles.insert(k.to_owned(),v.clone()).is_some_and(|old|old!=*v){return Ok(None);}},
+   "event_grammatical_tense"=>{let Some(v)=b.atom.arguments.get(1).and_then(Value::as_str)else{continue;};if tense.as_deref().is_some_and(|p|p!=v){return Ok(None);}tense=Some(v.to_owned());},
+   _=>continue
+  }
+  witnesses.push(json!({"belief":b.id,"atom":b.atom,"sources":b.sources}));roots.extend(b.sources.iter().cloned());
+ }
+ let Some(predicate)=predicate else{return Ok(None);};let Some(subj)=roles.get("subject")else{return Ok(None);};let(person,number)=subject_features(s,subj);let mut frame_roles=vec![];
+ // Existing explicit location projection duplicate has same value as
+ // oblique source case role. Preserve its exact original case rather than
+ // adding a second unverified modifier.
+ let oblique_values=roles.iter().filter(|(k,_)|k.starts_with("oblique:")).map(|(_,v)|v.clone()).collect::<Vec<_>>();
+ for(k,v)in roles{if k=="location"&&oblique_values.contains(&v){continue;}let Some(label)=display(s,&v,k=="subject")else{return Ok(None);};frame_roles.push(json!({"role":k,"value":v,"display":label}));}
+ let Some(tense)=tense else{return Ok(None);};
+ let frame=json!({"predicate":predicate,"roles":frame_roles,"negative":false,"tense":tense,"subjectPerson":person,"subjectNumber":number,"speechAct":"assert","originalEventIdentity":event,"actualSourceRoleWitnesses":witnesses,"sourceRoots":roots,"sourceEventNotNewObservation":true});
+ render_frame(s,frame,grant,cancel)
+}
+fn complete_claim_scope(realization:&Value,claims:&[Value])->bool{
+ let available=claims.iter().filter_map(|r|decode::<Atom>(&r["atom"],"source event answer scope").ok()).map(|a|a.key()).collect::<BTreeSet<_>>();
+ realization["originalSemanticFrame"]["actualSourceRoleWitnesses"].as_array().into_iter().flatten().filter_map(|r|decode::<Atom>(&r["atom"],"source frame witness").ok()).all(|a|available.contains(&a.key()))
+}
+/// Contextual nominal references are admitted only when actual class
+/// evidence identifies exactly one of the source participants. No gender,
+/// personhood or new identity is inferred to make prose smoother.
+fn contextual_reference(s:&Interaction,prior:&Value,next:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let left=&prior["originalSemanticFrame"];let right=&next["originalSemanticFrame"];let Some(a)=left["roles"].as_array().into_iter().flatten().find(|r|r["role"]=="subject")else{return Ok(None);};let Some(b)=right["roles"].as_array().into_iter().flatten().find(|r|r["role"]=="subject")else{return Ok(None);};
+ if a["value"]!=b["value"]{return Ok(None);}let Some(entity)=a["value"].as_str().filter(|v|!matches!(*v,"i"|"me"|"you"|"we"|"us"|"they"))else{return Ok(None);};
+ let participants=left["roles"].as_array().into_iter().flatten().chain(right["roles"].as_array().into_iter().flatten()).filter_map(|r|r["value"].as_str()).collect::<BTreeSet<_>>();
+ let mut candidates=vec![];
+ for fact in s.knowledge.beliefs.iter().flatten().filter(|v|!v.epistemic.conditional()&&!v.atom.negative&&v.valid.contains(s.time)&&v.atom.predicate=="be"&&v.atom.arguments.first().and_then(Value::as_str)==Some(entity)){
+  let Some(class)=fact.atom.arguments.get(1).and_then(Value::as_str)else{continue;};let Some(class_label)=class.strip_prefix("a ").or_else(||class.strip_prefix("an "))else{continue;};if class_label.is_empty()||class_label.split_whitespace().count()>4{continue;}
+  let mut owners=BTreeSet::new();for name in &participants{let a=Atom{predicate:"be".into(),arguments:vec![json!(name),json!(class)],negative:false};if s.knowledge.query(&a,s.time)?.get("status").and_then(Value::as_str)==Some("supported"){owners.insert(*name);}}
+  if owners.len()!=1||!owners.contains(entity){continue;}candidates.push(json!({"display":format!("the {class_label}"),"canonicalEntity":entity,"sourceClassWitness":{"atom":fact.atom,"belief":fact.id,"sources":fact.sources},"allCurrentSourceParticipants":participants,"uniqueWithinActualDiscoursePair":true,"referenceMeaningRevalidated":true}));
+ }
+ candidates.sort_by_key(|r|(r["display"].as_str().map(str::len).unwrap_or(usize::MAX),r["display"].to_string()));candidates.dedup_by(|a,b|a["display"]==b["display"]);
+ let Some(reference)=candidates.first()else{return Ok(None);};let mut frame=right.clone();if let Some(role)=frame["roles"].as_array_mut().and_then(|v|v.iter_mut().find(|r|r["role"]=="subject")){role["display"]=reference["display"].clone();role["sourceContextReference"]=reference.clone();}
+ frame["originalReferenceContinuity"]=reference.clone();if let Some(mut realized)=render_frame(s,frame,grant,cancel)?{realized["originalReferenceContinuity"]=reference.clone();return Ok(Some(realized));}Ok(None)
+}
+/// Group source proof propositions that actually describe one event before
+/// realizing a multi-sentence answer; never say internal role triples as
+/// though they were distinct events. Return exact covered original atoms.
+pub(super) fn grouped_claims(s:&Interaction,claims:&[Value],grant:&Value,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let mut out=vec![];let mut seen=BTreeSet::new();let mut grouped=BTreeMap::<String,Vec<Value>>::new();let mut relations=vec![];
+ for c in claims{let Ok(a)=decode::<Atom>(&c["atom"],"source surface claim")else{out.push(c.clone());continue;};if matches!(a.predicate.as_str(),"event_relation"|"event_argument"|"event_grammatical_tense"|"event_source_statement"){if let Some(event)=a.arguments.first().and_then(Value::as_str){grouped.entry(event.into()).or_default().push(c.clone());continue;}}
+  if !a.negative&&matches!(a.predicate.as_str(),"event_before"|"event_reported_cause"|"event_overlap"|"event_temporal_association"|"event_reported_contrast"){relations.push((a,c.clone()));continue;}
+  if seen.insert(a.key()){out.push(c.clone());}
+ }
+ let mut realized=BTreeMap::new();for(event,rows)in grouped{if let Some(r)=realize_event(s,&event,grant,cancel)?{if complete_claim_scope(&r,&rows){realized.insert(event,(rows,r));}else{out.extend(rows);}}else{out.extend(rows);}}
+ let mut consumed=BTreeSet::new();let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=if s.language=="en"{control_language_structure::embedded::model(memory).ok()}else{None};
+ for(a,claim)in relations{let [left,right]=a.arguments.as_slice()else{out.push(claim);continue;};let(Some(l),Some(r))=(left.as_str(),right.as_str())else{out.push(claim);continue;};
+  let supported=s.knowledge.query(&a,s.time).ok().is_some_and(|v|v["status"]=="supported");
+  if supported&&!consumed.contains(l)&&!consumed.contains(r){
+   if let(Some(model),Some((lc,lr)),Some((rc,rr)))=(model,realized.get(l),realized.get(r)){
+    let source=json!({"relation":a.predicate,"actualSourceWitness":claim,"sourceAtom":a,"sourceReportedCauseNotIdentified":a.predicate=="event_reported_cause"});
+    let reference_realization=contextual_reference(s,lr,rr,grant,cancel)?;let chosen=reference_realization.as_ref().unwrap_or(rr);
+    let composed=control_language_structure::compositional_surface::compose_pair(model,lr,chosen,&source,memory/2,cancel)?;let composed=if composed.is_none()&&reference_realization.is_some(){control_language_structure::compositional_surface::compose_pair(model,lr,rr,&source,memory/2,cancel)?}else{composed};
+    if let Some(row)=composed{
+     let text=row["text"].as_str().unwrap_or("");let text=if a.predicate=="event_reported_cause"{format!("The source reports: {text}")}else{text.to_owned()};
+     out.push(json!({"text":text,"sourceEventIdentity":[l,r],"originalClaimsCovered":lc.iter().chain(rc).cloned().chain(std::iter::once(claim)).collect::<Vec<_>>(),"nativeEventFrameRealization":row,"allOriginalClaimsPreserved":true}));consumed.insert(l.to_owned());consumed.insert(r.to_owned());continue;
+    }
+   }
+  }
+  out.push(claim);
+ }
+ for(event,(rows,r))in realized{if !consumed.contains(&event){out.push(json!({"text":r["text"],"sourceEventIdentity":event,"originalClaimsCovered":rows,"nativeEventFrameRealization":r,"allOriginalClaimsPreserved":true}));}}
+ Ok(out)
+}
+
+/// Coherent direct answer generation for actual joined propositions, using
+/// general frame composition for shapes not covered by the older acquired
+/// binary conjunction profile. Exact source relation witnesses are required.
+pub(super) fn compose_joined(s:&Interaction,claims:&[Value],grant:&Value,cancel:&AtomicBool)->Result<Option<(String,Value)>,String>{
+ if s.language!="en"||claims.len()<2||claims.len()>12{return Ok(None);}let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
+ let mut consumed=BTreeSet::new();let mut sections=vec![];let mut proof=vec![];let mut attempted=0;
+ for i in 0..claims.len(){if consumed.contains(&i){continue;}let Some(a)=claims.get(i).and_then(|r|decode::<Atom>(&r["atom"],"direct source clause").ok())else{continue;};
+  for j in i+1..claims.len(){if attempted>=3||consumed.contains(&j){continue;}let Some(b)=claims.get(j).and_then(|r|decode::<Atom>(&r["atom"],"direct source clause").ok())else{continue;};
+   if a.opposite()==b||a.arguments.iter().all(|v|!b.arguments.contains(v)){continue;}attempted+=1;
+   let(Some(left),Some(right))=(realize_atom(s,&a,grant,cancel)?,realize_atom(s,&b,grant,cancel)?)else{continue;};
+   let relation=json!({"relation":"source_coordinated_conjunction","actualSourceWitness":{"first":claims[i],"second":claims[j],"joinedSolutionScopePreserved":true},"causalRelationImplied":false});
+   if let Some(row)=control_language_structure::compositional_surface::compose_pair(model,&left,&right,&relation,memory/2,cancel)?{if let Some(text)=row["text"].as_str(){sections.push((i,text.to_owned()));proof.push(row);consumed.insert(i);consumed.insert(j);break;}}
+  }
+ }
+ if proof.is_empty(){return Ok(None);}for (i,c) in claims.iter().enumerate(){if !consumed.contains(&i){let Some(text)=c["text"].as_str()else{return Ok(None);};sections.push((i,text.to_owned()));}}
+ sections.sort_by_key(|r|r.0);Ok(Some((sections.into_iter().map(|(_,v)|v).collect::<Vec<_>>().join(" "),json!({"actualGeneralFrameCompositions":proof,"originalClaimsCoveredByComposition":consumed,"originalClaimsRetained":true,"sourceScopePreserved":true}))))
+}

@@ -54,6 +54,7 @@ mod visual_artifact_dialogue;
 mod visual_semantic_discourse;
 mod visual_relation_reasoning;
 mod visual_practical_context;
+mod visual_artistic_understanding;
 mod research_compare;
 mod original_construction;
 mod paraphrase_feedback;
@@ -71,6 +72,7 @@ struct Interaction{
     schema:String,id:String,text:String,language:String,source:String,model:Value,
     knowledge:ReasonState,operators:Vec<planning::Operator>,phase:String,
     #[serde(default)] discourse:Value,
+    #[serde(default,skip_serializing_if="Value::is_null")] project_intent_continuity:Value,
     #[serde(default,skip_serializing_if="Value::is_null")] compound:Value,
     #[serde(default)] learning:adaptation::Learning,
     #[serde(default,skip_serializing_if="Option::is_none")] context_feedback_parent:Option<String>,
@@ -103,7 +105,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
         if s.schema!=SCHEMA||!compound::valid(&s)||!s.evidence.valid_cursor()||s.response_index>s.response_meanings.len()||!matches!(s.phase.as_str(),"evidence-acquire"|"visual-page-translation"|"parse"|"parse-native"|"adapt"|"context-adapt"|"joint-context-adapt"|"joint-source-adapt"|"paraphrase-adapt"|"paraphrase-parse"|"objective-understand"|"original-native-construction"|"original-native-program-execution"|"native-computation-skill-execution"|"conversation-sequence"|"integration-document-report"|"research-claim-comparison"|"original-native-acquisition"|"formal"|"translate"|"linguistic-investigate"|"linguistic-ground"|"linguistic-goal-ground"|"concept-catalog"|"grounded-concept"|"grounded-composition"|"grounded-goal"|"counterfactual"|"causal-evaluate"|"interpret"|"reason"|"verify"|"answer"|"answer-reviewed-source"|"formulate"|"explain"|"investigate"|"analogical-investigate"|"plan"|"regress"|"reviewed-prerequisite-admission"|"realize"|"done"|"blocked"|"awaiting-action"|"deleted"){
             return Err("E_REVISION: interaction checkpoint shape".into());
         }
-        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized"]{
+        for key in ["text","sourceId","language","objectiveId","time","model","knowledge","facts","rules","operators","selfModel","discourse","nativeLearning","reviewedSources","objectiveCatalog","integrationCatalog","objectiveAnalysisAuthorized","projectIntentContinuity"]{
             if let Some(value)=q.get(key){if s.input_bindings.get(key)!=Some(&input_hash(value)?){return Err(format!("E_REVISION: interaction {key} changed while resuming"));}}
         }
         s.knowledge.validate_resume()?;return Ok(s);
@@ -120,6 +122,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     let id=q.get("objectiveId").map(|v|v.as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or("E_TYPE: objectiveId")).transpose()?
         .unwrap_or(digest("control.interaction.objective",&json!({"source":source,"text":text}))?);
     let discourse=q.get("discourse").cloned().unwrap_or(Value::Null);
+    let project_intent_continuity=dialogue::project_intent_projection(q.get("projectIntentContinuity"))?;
     let learning:adaptation::Learning=q.get("nativeLearning").map(|v|decode(v,"retained neural state")).transpose()?.unwrap_or_default();
     let paraphrase_parent=learning.paraphrase.parent(&text)?;
     let objective_parent=objective_understanding::parent(&text,&discourse)?;
@@ -138,8 +141,9 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     if q.get("objectiveCatalog").is_some(){initial["objectiveCatalog"]=objective_catalog.clone();}
     if q.get("integrationCatalog").is_some(){initial["integrationCatalog"]=integration_catalog.clone();}
     if q.get("objectiveAnalysisAuthorized").is_some(){initial["objectiveAnalysisAuthorized"]=json!(objective_analysis_authorized);}
+    if q.get("projectIntentContinuity").is_some(){initial["projectIntentContinuity"]=project_intent_continuity.clone();}
     let input_bindings=initial.as_object().unwrap().iter().map(|(key,value)|Ok((key.clone(),input_hash(q.get(key).unwrap_or(value))?))).collect::<Result<BTreeMap<_,_>,String>>()?;
-    Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,learning,input_bindings,time,revision_receipt:Value::Null,
+    Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,project_intent_continuity,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
         context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
         compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None})
@@ -947,6 +951,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&visual_artifact_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_relation_reasoning::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_practical_context::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_artistic_understanding::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_semantic_discourse::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&stereo_depth_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_visual_scene_dialogue::answer(s,grant,cancel)?{return Ok(());}
@@ -986,6 +991,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::interlingual_class_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::contrastive_pending(s)&&dialogue::interpret(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::japanese_case_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::project_intent_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::cross_context_correction_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_foreign_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::foreign_first(s,grant,cancel)?{return Ok(());}

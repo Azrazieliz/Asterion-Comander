@@ -29,6 +29,34 @@ class OriginalWorkflowAcceptance(unittest.TestCase):
             for event,want in zip(history["events"],history["expected"]):
                 state=next_state(state,event)
                 self.assertEqual(state,want)
+    def test_original_consecutive_background_state_histories(self):
+        evidence=PLAN.get("actualIndependentBackgroundStateHistoryEvaluation")
+        if not evidence:
+            self.skipTest("original separate history evidence not supplied")
+        field=evidence["originalInferredStateField"]
+        for history in evidence["originalIndependentHistories"]:
+            with tempfile.TemporaryDirectory() as d:
+                db=Path(d)/"jobs.sqlite"
+                current_initialized=False
+                for step in history["steps"]:
+                    journal=Journal(db)
+                    request=dict(step["originalRequestInput"])
+                    if not current_initialized: request[field]=history["initialState"]
+                    prepared=journal.prepare(request)
+                    self.assertEqual(prepared["input"],step["completeRequestInputWithPriorState"])
+                    self.assertEqual(prepared["request"],step["independentExpectedRequest"])
+                    job=journal.enqueue(prepared,prepared["approvalDigest"])
+                    def transport(actual):
+                        self.assertEqual(actual,step["independentExpectedRequest"])
+                        return step["originalServiceResponse"]
+                    finished=journal.execute_one(transport)
+                    if step["independentExpectedRejection"]:
+                        self.assertEqual(finished["state"],"failed")
+                    else:
+                        self.assertEqual(finished["state"],"completed")
+                        self.assertEqual(finished["result"],step["independentExpectedOutput"])
+                        current_initialized=True
+                    self.assertEqual(Journal(db).snapshot(job),finished)
     def test_cancelled_job_cannot_execute(self):
         with tempfile.TemporaryDirectory() as d:
             journal=Journal(Path(d)/"jobs.sqlite")

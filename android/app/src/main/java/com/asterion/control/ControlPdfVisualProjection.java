@@ -73,9 +73,9 @@ final class ControlPdfVisualProjection {
             int pw=page.getWidth(),ph=page.getHeight();if(pw<1||ph<1)continue;JSONArray rows=sourceText(page,pw,ph);double score=explicit.contains(n)?10000:0;
             HashSet<String> covered=new HashSet<>();double local=0;boolean figureHead=false;for(int j=0;j<rows.length();j++){String text=rows.getJSONObject(j).getString("text");Set<String> r=terms(text);r.retainAll(q);covered.addAll(r);local=Math.max(local,r.size());String low=text.strip().toLowerCase(Locale.ROOT);if((low.startsWith("figure ")||low.startsWith("fig.")||low.startsWith("chart ")||low.startsWith("diagram ")||low.startsWith("table "))&&r.size()>=2)figureHead=true;}
             score+=covered.size()*4+local*2+(figureHead?8:0)+(n==1?0.2:0);chosen.add(new Candidate(n,pw,ph,rows,score));extractedPages++;
-            chosen.sort((a,b)->{int cmp=Double.compare(b.score,a.score);return cmp!=0?cmp:Integer.compare(a.page,b.page);});if(chosen.size()>8)chosen.remove(chosen.size()-1);
+            chosen.sort((a,b)->{int cmp=Double.compare(b.score,a.score);return cmp!=0?cmp:Integer.compare(a.page,b.page);});if(chosen.size()>20)chosen.remove(chosen.size()-1);
         }}
-        chosen.sort(java.util.Comparator.comparingInt(Candidate::page));JSONArray pages=new JSONArray();long bytes=0;
+        ArrayList<Candidate> textCandidates=new ArrayList<>(chosen);chosen=new ArrayList<>(chosen.subList(0,Math.min(8,chosen.size())));chosen.sort(java.util.Comparator.comparingInt(Candidate::page));JSONArray pages=new JSONArray();long bytes=0;
         for(Candidate c:chosen){try(PdfRenderer.Page page=pdf.openPage(c.page-1)){
             if(c.pointsW!=page.getWidth()||c.pointsH!=page.getHeight())throw new SecurityException("original_pdf_page_geometry_changed");
             double scale=Math.min(2.,960./Math.max(c.pointsW,c.pointsH));int w=Math.max(1,(int)Math.round(c.pointsW*scale)),h=Math.max(1,(int)Math.round(c.pointsH*scale));
@@ -86,8 +86,14 @@ final class ControlPdfVisualProjection {
         }}
         if(pages.length()==0)throw new IllegalArgumentException("pdf_visual_no_rendered_source_page");
         JSONObject document=new JSONObject().put("format","original-pdf-render-and-text-layer-v1").put("documentSha256",documentPin).put("pageCount",count).put("pages",pages);
+        HashSet<Integer> rendered=new HashSet<>();for(int i=0;i<pages.length();i++)rendered.add(pages.getJSONObject(i).getInt("page"));JSONArray textObservations=new JSONArray();long textBudget=1L<<20;
+        for(Candidate c:textCandidates){if(c.lines.length()==0||textBudget<=0)continue;JSONArray actual=new JSONArray();
+            for(int j=0;j<c.lines.length();j++){JSONObject line=c.lines.getJSONObject(j);long cost=line.toString().getBytes(StandardCharsets.UTF_8).length+2L;if(cost>textBudget)break;textBudget-=cost;actual.put(line);}
+            if(actual.length()>0)textObservations.put(new JSONObject().put("page",c.page).put("originalPointWidth",c.pointsW).put("originalPointHeight",c.pointsH).put("textLines",actual)
+                .put("actualAvailableOriginalTextGeometryCount",c.lines.length()).put("actualRetainedOriginalTextGeometryCount",actual.length()).put("originalRenderedPageAvailable",rendered.contains(c.page)));
+        }
         byte[] output=new JSONObject().put("schema","asterion.control.android-original-selected-pdf-visual-projection/1").put("document",document)
-            .put("actualTextGeometryScannedPageCount",extractedPages).put("actualRenderedPageCount",pages.length())
+            .put("actualTextGeometryScannedPageCount",extractedPages).put("actualOriginalPdfTextObservations",textObservations).put("actualRenderedPageCount",pages.length())
             .put("originalTextLayerAvailableOnPlatform",Build.VERSION.SDK_INT>=35).put("unprocessedOriginalPageCount",count-pages.length())
             .put("allOriginalPageVisualContentEstablished",false).put("pdfSourceRetentionAuthorized",false).toString().getBytes(StandardCharsets.UTF_8);
         if(output.length>MAX_BYTES){Arrays.fill(output,(byte)0);throw new IllegalArgumentException("pdf_visual_projection_budget");}return output;

@@ -3,6 +3,7 @@
 use super::*;
 
 mod open_realization;
+mod surface_graph;
 mod discourse_history;
 pub(super) fn retain_history(s:&Interaction,discourse:&mut Value){discourse_history::retain(s,discourse);}
 pub(super) fn surviving_history(s:&Interaction,removed:&BTreeSet<String>)->Value{discourse_history::surviving(s,removed)}
@@ -1021,14 +1022,17 @@ pub(super) fn render(s:&Interaction)->Option<Value>{
 }
 pub(super) fn realize_scoped_leaf(s:&Interaction,atom:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<String>,String>{
  if let Some(text)=sentence(s,atom){return Ok(Some(text));}
- Ok(open_realization::realize(s,atom,grant,cancel)?.and_then(|v|v["text"].as_str().map(str::to_owned)))
+ if let Some(row)=open_realization::realize(s,atom,grant,cancel)?{return Ok(row["text"].as_str().map(str::to_owned));}
+ if let Ok(a)=decode::<Atom>(atom,"verified semantic frame surface"){if let Some(row)=surface_graph::realize_atom(s,&a,grant,cancel)?{return Ok(row["text"].as_str().map(str::to_owned));}}
+ Ok(None)
 }
 pub(super) fn scoped_subject_label(s:&Interaction,name:&str)->String{let label=addressed(s,name);let mut chars=label.chars();chars.next().map(|c|format!("{}{}",c.to_uppercase(),chars.as_str())).unwrap_or_default()}
 pub(super) fn render_open(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
     let reviewed=s.answers["status"]=="conditional"&&s.answers["reviewedSourceQuery"].is_object();
     if s.language!="en"||(!reviewed&&!matches!(s.answers["status"].as_str(),Some("supported"|"refuted")))||s.answers["closureComplete"]!=true||!s.answers["conflicts"].as_array().is_some_and(Vec::is_empty){return Ok(None);}
     let meaning=&s.response_meanings[s.response_index];if meaning["act"]!="assert"||meaning["atoms"].as_array().is_none_or(|rows|rows.len()!=1){return Ok(None);}
-    open_realization::realize(s,&meaning["atoms"][0],grant,cancel)
+    if let Some(row)=open_realization::realize(s,&meaning["atoms"][0],grant,cancel)?{return Ok(Some(row));}
+    let Ok(a)=decode::<Atom>(&meaning["atoms"][0],"verified semantic frame")else{return Ok(None);};surface_graph::realize_atom(s,&a,grant,cancel)
 }
 fn sentence(s:&Interaction,a:&Value)->Option<String>{
     let subject=a["arguments"][0].as_str()?;
@@ -1226,6 +1230,8 @@ mod turn_synthesis;
 pub(super) fn conceptual_turn(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{turn_synthesis::conceptual(s,grant,cancel)}
 pub(super) fn turn_synthesis_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=turn_synthesis::finalize(s,grant,budget,cancel){if s.answers.is_object(){s.answers["sourceConversationalTurnPlanError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 mod intent_context;
+pub(super) fn project_intent_projection(v:Option<&Value>)->Result<Value,String>{intent_context::project_projection(v)}
+pub(super) fn project_intent_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::project_first(s,grant,cancel)}
 pub(super) fn context_resume_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::resume(s,grant,cancel)}
 pub(super) fn context_resume_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::choose_resume(s,grant,cancel)}
 pub(super) fn intent_context_choose(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{intent_context::choose_review(s,grant,cancel)}

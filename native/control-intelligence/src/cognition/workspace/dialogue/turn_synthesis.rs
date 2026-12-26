@@ -185,11 +185,13 @@ fn ordinary_composition(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  // conjuncts. Keep binding groups explicit when there are alternatives.
  let binding_rows=s.answers["solutions"].as_array().into_iter().flatten().filter_map(|r|r["bindings"].as_object()).map(|r|json!(r).to_string()).collect::<BTreeSet<_>>();
  if binding_rows.len()>1{return Ok(None);}
- let native=if s.language=="en"{compositional_response::realize(s,&claims,grant,cancel)?}else{None};
- let(text,witness)=native.unwrap_or_else(||(claims.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(if s.language=="ja"{""}else{" "}),Value::Null));
+ let grouped=surface_graph::grouped_claims(s,&claims,grant,cancel)?;
+ let event_grouped=grouped.iter().any(|r|r["nativeEventFrameRealization"].is_object());
+ let native=if s.language=="en"&&!event_grouped{let first=compositional_response::realize(s,&claims,grant,cancel)?;if first.as_ref().is_some_and(|(_,r)|r["verifiedCoveredRelations"].as_u64().unwrap_or(0)>0){first}else{surface_graph::compose_joined(s,&claims,grant,cancel)?.or(first)}}else{None};
+ let(text,witness)=native.unwrap_or_else(||(grouped.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(if s.language=="ja"{""}else{" "}),Value::Null));
  if text.is_empty(){return Ok(None);}
  let prefix=match s.language.as_str(){"fr"=>"Les éléments disponibles établissent ensemble :","de"=>"Die vorhandenen Belege stützen gemeinsam:","ja"=>"利用できる根拠は、次の関係をまとめて支持しています：",_=>"Taken together, the recorded evidence supports:"};
- Ok(Some(json!({"operator":"compositional-direct-joined-answer","text":format!("{prefix} {text}"),"originalJoinedClaims":claims,"nativeSurfaceComposition":witness,"actualJoinedSolutionScopePreserved":true,"externalEffectsAuthorized":false})))
+ Ok(Some(json!({"operator":"compositional-direct-joined-answer","text":format!("{prefix} {text}"),"originalJoinedClaims":claims,"groupedEventSurfaceClaims":grouped,"nativeSurfaceComposition":witness,"actualJoinedSolutionScopePreserved":true,"externalEffectsAuthorized":false})))
 }
 /// A turn plan is a small ordered graph of actual communicative operations.
 /// Direct response, correction effects and optional inquiry remain distinct;

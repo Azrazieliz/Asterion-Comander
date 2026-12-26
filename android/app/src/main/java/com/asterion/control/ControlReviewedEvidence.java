@@ -489,7 +489,7 @@ final class ControlReviewedEvidence {
     void visualDocument(ControlPdfVisualSourceEvidence.Result result)throws Exception{
         if(result==null)throw new IllegalStateException("pdf_visual_native_source_missing");
         imageSummary="Original selected PDF: "+result.renderedPages()+" actual locally rendered relevant page(s) out of "+result.totalPages()+". Original PDF text layer "+(result.originalTextLayerAvailable()?"available where provided":"not available on this platform")+". Uninspected pages and unrecognized source content remain unresolved.";
-        imageEvidence="Original PDF SHA-256 "+result.originalDocumentSha256()+". Actual selected original rendered page count "+result.renderedPages()+"; not document-wide visual completeness.";
+        imageEvidence="Original PDF SHA-256 "+result.originalDocumentSha256()+". Actual selected original rendered page count "+result.renderedPages()+"; not document-wide visual completeness.";if(result.retainedOriginalDocumentTextPages()>0)imageSummary+=" Exact original embedded PDF text observations from "+result.retainedOriginalDocumentTextPages()+" selected pages are separately available to the native document language path.";if(result.originalRenderedPagePixelOcrCandidates()>0)imageSummary+=" Separate local source-pixel OCR candidates from "+result.originalRenderedPagePixelOcrCandidates()+" actual rendered page(s) are available; they are not original embedded PDF text.";
         if(!visualSourceObjective(result.evidence()))throw new IllegalStateException("pdf_visual_native_source_missing");
     }
     boolean visualSourceObjective(ControlSourceVisualObjectiveEvidence.Result result)throws Exception{

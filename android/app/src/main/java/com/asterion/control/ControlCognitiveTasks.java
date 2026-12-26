@@ -1038,6 +1038,32 @@ public final class ControlCognitiveTasks implements AutoCloseable {
         if(task==null||active.containsKey(id)||!ControlWorkEvidence.automaticSelectable(task,project,conversation))return null;
         return ControlWorkEvidence.selection(task,project,conversation);
     }
+    /** Actual current project-visible goal identities. Other private
+     * conversation-scoped Work is not imported. This is a volatile scheduler
+     * observation, not a belief, new source grant or completion claim. */
+    synchronized JSONObject projectIntentContinuity(String project,String conversation,String query)throws Exception{
+        java.util.ArrayList<JSONObject> eligible=new java.util.ArrayList<>();AssistantMemorySearch ranker=new AssistantMemorySearch(query==null?"":query);
+        for(JSONObject task:tasks.values()){
+            JSONObject request=task.optJSONObject("request");if(request==null||!project.equals(request.optString("project","General"))||!ElysiumInitiative.visible(task)||!java.util.Set.of("queued","running","blocked","paused","completed").contains(task.optString("status")))continue;
+            String owner=request.optString("conversation_id",request.optString("conversationId",""));if(!owner.isEmpty()&&!conversation.equals(owner))continue;
+            String operation=request.optString("operation");if(!operation.startsWith("cognition.")||ControlNativeCognition.OPERATION.equals(operation)||"cognition.interact".equals(operation))continue;
+            String objective=projectWorkObjective(task,request);if(objective.isBlank()||objective.length()>8192)continue;
+            eligible.add(task);ranker.add(task.getString("id"),project,"Work original objective "+operation,objective+" "+task.optString("status"),task.optLong("updatedAt",0),true);
+        }
+        java.util.LinkedHashMap<String,JSONObject> selected=new java.util.LinkedHashMap<>();for(AssistantMemorySearch.Hit hit:ranker.selectedHits()){JSONObject t=tasks.get(hit.id);if(t!=null&&eligible.contains(t)){selected.put(hit.id,t);if(selected.size()>=16)break;}}
+        eligible.sort((a,b)->{int p=Boolean.compare("completed".equals(a.optString("status")),"completed".equals(b.optString("status")));return p!=0?p:Long.compare(b.optLong("updatedAt",0),a.optLong("updatedAt",0));});
+        for(JSONObject t:eligible){if(selected.size()>=24)break;selected.putIfAbsent(t.getString("id"),t);}
+        long observed=System.currentTimeMillis();JSONArray rows=new JSONArray();for(JSONObject t:selected.values()){
+            JSONObject req=t.getJSONObject("request"),result=t.optJSONObject("result");String id=t.getString("id"),objective=projectWorkObjective(t,req),requestPin=requestSha256(req),resultPin=result==null?"":requestSha256(result),status=t.getString("status");
+            String root="project-work:"+requestSha256(new JSONObject().put("taskId",id).put("requestDigest",requestPin).put("resultDigest",resultPin).put("status",status));
+            rows.put(new JSONObject().put("taskId",id).put("requestDigest",requestPin).put("resultDigest",resultPin).put("status",status).put("objective",objective).put("sourceRoot",root).put("observedAtMs",observed));
+        }
+        return new JSONObject().put("schema","asterion.control.project-work-intent-context/1").put("project",project).put("rows",rows).put("observedAtMs",observed).put("externalEffectsAuthorized",false);
+    }
+    private static String projectWorkObjective(JSONObject task,JSONObject request){
+        for(String key:new String[]{"originalObjective","probeObjective","parallelOriginalObjective","objective"})if(request.opt(key) instanceof String value&&!value.isBlank())return value;
+        return task.optString("objective","");
+    }
     private boolean scopedPendingWork(JSONObject task,String project,String conversation){
         JSONObject request=task.optJSONObject("request");
         return request!=null&&(request.optString("operation").startsWith("cognition.")||groundedOperation(request.opt("operation")))&&

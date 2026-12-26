@@ -205,7 +205,7 @@ fn event_pattern(ev:&BTreeMap<String,Event>,e:&[Edge],targets:&[String],directio
   out.push(json!({"pattern":pattern,"fitSourceWitnesses":independent.iter().map(|e|&e.fact).collect::<Vec<_>>(),"heldoutSourceWitnesses":matching,"heldoutDifferentOutcomes":differing,"sourceDisjointRecurrence":true,"heldoutNotUsedForFormation":true,"populationFrequencyEstablished":false,"hypothesisNotWorldFact":true}));
  }out
 }
-fn finish_inquiry(s:&mut Interaction,kind:&str,cancel:&AtomicBool)->Result<(),String>{
+fn finish_inquiry(s:&mut Interaction,kind:&str,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  let ev=events(s);let targets=s.meaning["targetEvents"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();let mut rows=vec![];let mut patterns=vec![];
  let before=edges(s,&ev,"event_before",cancel);
  if kind=="prior-pair-order"{
@@ -226,13 +226,13 @@ fn finish_inquiry(s:&mut Interaction,kind:&str,cancel:&AtomicBool)->Result<(),St
  if s.meaning["sourceEventReading"]["originalQuestionOperator"]["generalizationRequested"]==true&&matches!(kind,"successors"|"predecessors"){patterns=event_pattern(&ev,&before,&targets,kind);}
  let describe_text=|v:&Value|{let role=&v["roles"];let subject=role["subject"].as_str().unwrap_or("");let predicate=v["predicate"].as_str().unwrap_or("");let object=role["object"].as_str().unwrap_or("");format!("{subject} {predicate} {object}").trim().to_owned()};
  let mut text:String=if rows.is_empty(){"The retained source record does not establish a matching event relationship.".into()}else if kind=="reported-explanation"{"The source record reports these explanations for the occurrence:".into()}else{"The retained event record supports these related occurrences or temporal details:".into()};
- for row in &rows{if let Some(v)=row.get("relatedOccurrence"){let body=describe_text(v);text.push_str(&format!("\n• {body}"));}else if let Some(v)=row.get("value"){text.push_str(&format!("\n• Reported time: {v}"));}}
+ for row in &rows{if let Some(v)=row.get("relatedOccurrence"){let body=if let Some(event)=v["event"].as_str(){surface_graph::realize_event(s,event,grant,cancel)?.and_then(|r|r["text"].as_str().map(str::to_owned)).unwrap_or_else(||describe_text(v))}else{describe_text(v)};text.push_str(&format!("\n• {body}"));}else if let Some(v)=row.get("value"){text.push_str(&format!("\n• Reported time: {v}"));}}
  if kind=="reported-explanation"{text.push_str("\nThese are attributed explanations, not independently established causal effects.");}
  if !patterns.is_empty(){text.push_str(&format!("\nI found {} recurrent event-role pattern(s) with two independent fit sources and separate held-out source evidence. This supports a provisional generalization, not a universal rule or population frequency.",patterns.len()));}
  s.answers=json!({"status":if rows.is_empty(){"unknown"}else{"supported"},"sourceEventReasoning":{"schema":SCHEMA,"inquiryKind":kind,"targetEvents":targets,"actualRelatedOccurrences":rows,"sourceDisjointEventPatternHypotheses":patterns,"causalIdentificationEstablished":false,"unknownIsNotFalse":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
 }
 pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
- if let Some(kind)=s.meaning["eventInquiry"].as_str().map(str::to_owned){return finish_inquiry(s,&kind,cancel);}
+ if let Some(kind)=s.meaning["eventInquiry"].as_str().map(str::to_owned){return finish_inquiry(s,&kind,grant,cancel);}
  let q=atoms(&s.meaning)?;let [q]=q.as_slice()else{return Err("E_EVENT: event relation query not singular".into());};let [left,right]=q.arguments.as_slice()else{return Err("E_EVENT: event pair missing".into());};let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Err("E_EVENT: event identity missing".into());};
  let ev=events(s);let(Some(a),Some(b))=(ev.get(left),ev.get(right))else{reject(s,"source-event-revoked",json!({"originalReferencePreserved":true}));return Ok(());};
  let e=edges(s,&ev,&q.predicate,cancel);let transitive=q.predicate=="event_before";let symmetric=matches!(q.predicate.as_str(),"event_overlap"|"event_temporal_association"|"event_reported_contrast");

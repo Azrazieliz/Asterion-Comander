@@ -16,6 +16,7 @@ import re
 import tempfile
 from .native_product_build_gate import _git, _source_path
 from .isolated_test_runner import IsolatedGradleBuilds, IsolatedRustBuilds
+from .native_intelligence_behavior_gate import NativeIntelligenceBehaviorGate
 
 _SHA = re.compile(r"[a-f0-9]{64}")
 _COMMIT = re.compile(r"[a-f0-9]{40}|[a-f0-9]{64}")
@@ -66,7 +67,7 @@ def _receipt(gate,root,name,tree):
 
 
 class NativeSelfUpgradeGate:
-    def __init__(self, canonical_root, isolated_root, verification_pairs):
+    def __init__(self, canonical_root, isolated_root, verification_pairs, *, behavior_gate=None):
         self.canonical=Path(canonical_root).resolve(strict=True)
         self.isolated=Path(isolated_root).resolve(strict=True)
         if self.isolated==self.canonical or self.canonical in self.isolated.parents:
@@ -74,7 +75,11 @@ class NativeSelfUpgradeGate:
         # Each pair is configured by the owning host, not request JSON:
         # (baseline gate, candidate gate, approved task/profile identity).
         self.pairs=tuple(verification_pairs)
-        if not self.pairs or len(self.pairs)>8:
+        if behavior_gate is not None and not isinstance(behavior_gate,NativeIntelligenceBehaviorGate):raise ValueError("trusted_native_behavior_gate_required")
+        if behavior_gate is not None and any(p.is_relative_to(self.canonical) or p.is_relative_to(self.isolated) for p in (behavior_gate.suite_file,behavior_gate.comparator)):
+            raise ValueError("independent oracle and trusted comparator must remain outside source candidate trees")
+        self.behavior_gate=behavior_gate
+        if (not self.pairs and behavior_gate is None) or len(self.pairs)>8:
             raise ValueError("independent_whole_evolution_verification_profiles_required")
 
     def verify(self, *, transaction, approved_transport_sha256, baseline_commit, trusted_built_source_identity):
@@ -111,7 +116,7 @@ class NativeSelfUpgradeGate:
             if (len(old)>8*1024*1024 or len(new)>8*1024*1024 or old==new or _hash(old)!=original[path] or _hash(new)!=row["afterSha256"]):
                 raise ValueError("self_evolution_exact_source_content_changed")
             p=PurePosixPath(path)
-            if "tests" in p.parts or "androidTest" in p.parts or "test" in p.parts or p.name in {"Cargo.toml","Cargo.lock","build.gradle","build.gradle.kts","settings.gradle","settings.gradle.kts"}:
+            if "tests" in p.parts or "androidTest" in p.parts or "test" in p.parts or p.name in {"Cargo.toml","Cargo.lock","build.gradle","build.gradle.kts","settings.gradle","settings.gradle.kts","independent_intelligence_suite.rs"}:
                 raise ValueError("independent_verification_or_build_authority_cannot_be_edited_by_same_candidate")
             if path.startswith("native/control-"):affected.add("rust")
             elif path.startswith("android/app/src/main/"):affected.add("android")
@@ -133,6 +138,9 @@ class NativeSelfUpgradeGate:
             if op["candidate_sha256"]:
                 raise ValueError("baseline_must_not_include_candidate_source")
             covered.add("rust" if isinstance(old,IsolatedRustBuilds) else "android")
+        if self.behavior_gate is not None:
+            if original.get(self.behavior_gate.manifest_path)!=self.behavior_gate.original_manifest_sha256:raise ValueError("independent_intelligence_suite_original_manifest_changed")
+            covered.add("rust")
         if not affected.issubset(covered):raise ValueError("every_affected_runtime_requires_independent_verification_profile")
         if _git(self.canonical,"cat-file","-t",baseline_commit).strip()!=b"commit":raise ValueError("self_evolution_exact_baseline_unavailable")
         with tempfile.TemporaryDirectory(prefix="native-self-upgrade-",dir=self.isolated) as directory:
@@ -150,6 +158,7 @@ class NativeSelfUpgradeGate:
             for path,(_,blob) in entries.items():
                 if _hash(_git(clone,"cat-file","blob",blob))!=original[path]:raise RuntimeError("actual_original_built_source_differs_from_reviewed_baseline")
             baseline=[_receipt(old,clone,name,tree) for old,_,name in self.pairs]
+            baseline_behavior=self.behavior_gate.run(clone,tree) if self.behavior_gate is not None else None
             if _git(clone,"write-tree").decode('ascii').strip()!=tree:raise RuntimeError("baseline_gate_changed_source_tree")
             for path,data in replacements.items():
                 blob=_git(clone,"hash-object","-w","--no-filters","--stdin",data=data).decode('ascii').strip()
@@ -157,13 +166,17 @@ class NativeSelfUpgradeGate:
             successor=_git(clone,"write-tree").decode('ascii').strip()
             if successor==tree:raise RuntimeError("self_evolution_candidate_did_not_change_source")
             results=[_receipt(new,clone,name,successor) for _,new,name in self.pairs]
+            candidate_behavior=self.behavior_gate.run(clone,successor) if self.behavior_gate is not None else None
+            behavior=self.behavior_gate.compare(baseline_behavior,candidate_behavior) if self.behavior_gate is not None else None
             if _git(clone,"write-tree").decode('ascii').strip()!=successor:raise RuntimeError("candidate_gate_changed_source_tree")
             # Actually reconstruct the original tree after assessment; no
             # writes to the original repository or installed production app.
             _git(clone,"read-tree",baseline_commit)
             if _git(clone,"write-tree").decode('ascii').strip()!=tree:raise RuntimeError("exact_self_evolution_rollback_not_reconstructed")
             outcomes=[{"profile":old["verification_profile"],"baselineExitCode":old["exit_code"],"candidateExitCode":new["exit_code"],"baselineReceipt":old["receipt_sha256"],"candidateReceipt":new["receipt_sha256"],"baselineTranscript":old["transcript"],"candidateTranscript":new["transcript"],"baselineObservedOutputTail":old.get("output_tail",""),"candidateObservedOutputTail":new.get("output_tail",""),"sameProfileFailureNowPasses":old["exit_code"]!=0 and new["exit_code"]==0,"sameProfileRegression":old["exit_code"]==0 and new["exit_code"]!=0} for old,new in zip(baseline,results)]
-            receipt={"schema":"asterion.control.actual-isolated-self-upgrade-verification/1","approvedTransportSha256":exact,"actualBuiltSourceIdentity":trusted_built_source_identity,"exactBaselineCommit":baseline_commit,"originalTree":tree,"candidateTree":successor,"originalBuiltSourceManifestMatched":True,"exactOriginalTreeRollbackReconstructed":True,"actualChangedSourcePins":changed,"actualSameIndependentProfileComparisons":outcomes,"allCandidateConfiguredGatesPassed":all(x["candidateExitCode"]==0 for x in outcomes),"sameProfileOutcomeImprovementObserved":any(x["sameProfileFailureNowPasses"] for x in outcomes) and not any(x["sameProfileRegression"] for x in outcomes),"actualWholeIntelligenceBehaviorEstablished":False,"originalRepositoryModified":False,"productionKernelActivated":False,"releaseAuthorized":False,"publicationAuthorized":False,"externalEffectsAuthorized":False}
+            suite_report=behavior["actualOriginalIndependentSuiteComparison"]["report"]["body"] if behavior is not None else None
+            suite_all=suite_report is None or suite_report["actualCaseCount"]>0 and suite_report["candidatePassedCases"]==suite_report["actualCaseCount"] and suite_report["previouslyCorrectOriginalCaseRegressions"]==0
+            receipt={"schema":"asterion.control.actual-isolated-self-upgrade-verification/1","approvedTransportSha256":exact,"actualBuiltSourceIdentity":trusted_built_source_identity,"exactBaselineCommit":baseline_commit,"originalTree":tree,"candidateTree":successor,"originalBuiltSourceManifestMatched":True,"exactOriginalTreeRollbackReconstructed":True,"actualChangedSourcePins":changed,"actualSameIndependentProfileComparisons":outcomes,"actualIndependentWholeIntelligenceSuiteAssessment":behavior,"independentWholeSuiteImprovementQualified":bool(suite_report and suite_report["frozenOriginalBehaviorSuiteImprovementQualified"]),"allCandidateConfiguredGatesPassed":suite_all and all(x["candidateExitCode"]==0 for x in outcomes),"sameProfileOutcomeImprovementObserved":any(x["sameProfileFailureNowPasses"] for x in outcomes) and not any(x["sameProfileRegression"] for x in outcomes),"actualWholeIntelligenceBehaviorEstablished":False,"originalRepositoryModified":False,"productionKernelActivated":False,"releaseAuthorized":False,"publicationAuthorized":False,"externalEffectsAuthorized":False}
             sealed={"body":receipt,"receiptSha256":_hash(json.dumps(receipt,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode('utf-8'))}
             from . import self_upgrade_observations
             try:sealed["retainedWorkerObservation"]=self_upgrade_observations.record_if_enabled(sealed,(self.canonical,self.isolated))

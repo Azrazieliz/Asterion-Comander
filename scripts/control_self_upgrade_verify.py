@@ -16,6 +16,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from asterion_remote.isolated_test_runner import IsolatedGradleBuilds, IsolatedRustBuilds
 from asterion_remote.native_self_upgrade_gate import NativeSelfUpgradeGate
+from asterion_remote.native_intelligence_behavior_gate import NativeIntelligenceBehaviorGate
 
 
 def main():
@@ -32,7 +33,7 @@ def main():
         if any(path==r or r in path.parents for r in (canonical,isolated)):
             raise ValueError('trusted review and received outcome must remain outside source and disposable worktrees')
     pairs=[]
-    for profile in review['independentVerificationProfiles']:
+    for profile in review.get('independentVerificationProfiles',[]):
         kind=profile['kind'];cls={'rust':IsolatedRustBuilds,'android':IsolatedGradleBuilds}.get(kind)
         if cls is None:raise ValueError('unknown independently configured verification profile')
         name=profile['taskId'];resources=profile.get('resources',{})
@@ -48,7 +49,8 @@ def main():
         successor['candidate_sha256']=candidate_pins
         if set(resources)-{'timeout_s','memory_mb','work_mb','cpus'}:raise ValueError('unknown trusted gate resource field')
         pairs.append((cls(profile['imageDigest'],{name:baseline},**resources),cls(profile['imageDigest'],{name:successor},**resources),name))
-    gate=NativeSelfUpgradeGate(canonical,isolated,pairs)
+    behavior=NativeIntelligenceBehaviorGate(**review["independentBehaviorSuite"]) if "independentBehaviorSuite" in review else None
+    gate=NativeSelfUpgradeGate(canonical,isolated,pairs,behavior_gate=behavior)
     receipt=gate.verify(transaction=transaction,approved_transport_sha256=review['approvedTransportSha256'],baseline_commit=review['baselineCommit'],trusted_built_source_identity=review['actualBuiltSourceIdentity'])
     args.output.parent.mkdir(parents=True,exist_ok=True)
     # Exclusive publication of the receipt; no accidental replace of earlier independent evidence.

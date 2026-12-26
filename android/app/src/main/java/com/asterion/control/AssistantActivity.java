@@ -2333,7 +2333,7 @@ public final class AssistantActivity extends Activity {
         EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
         if(question.length()==0)question.setText("What do the important figures, text and visual relationships in this document mean?");
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label("Control renders relevant pages in the local isolated PDF worker and analyzes their actual grayscale visuals and original text geometry when available. Ask about a figure or page to focus the analysis. Only this selected file is used; the PDF itself is not imported or retained.",14,DesignSystem.MUTED,false));fields.addView(question);
+        fields.addView(label("Control renders relevant pages in the local isolated PDF worker and analyzes their actual grayscale visuals and original text geometry when available. Ask about a figure or page to focus the analysis. Only this selected file is used; history can retain derived answer/evidence, not the original PDF.",14,DesignSystem.MUTED,false));fields.addView(question);
         AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected PDF").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
         review.setOnDismissListener(d->sourceIntake.cancel(attempt));
         review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{

@@ -7,6 +7,9 @@ const FIELD:&str="sourceSharedIntentContext";
 const SCHEMA:&str="asterion.control.source-shared-intent-context/1";
 const MAX:usize=32;
 mod context_resume;
+mod project_work;
+pub(super) fn project_projection(v:Option<&Value>)->Result<Value,String>{project_work::projection(v)}
+pub(super) fn project_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{project_work::begin(s,grant,cancel)}
 pub(super) fn resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::begin(s,grant,cancel)}
 pub(super) fn choose_resume(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{context_resume::choose(s,grant,cancel)}
 pub(super) fn surviving_resume(s:&Interaction,removed:&BTreeSet<String>)->Value{context_resume::surviving(s,removed)}
@@ -167,6 +170,7 @@ fn assess_conditions(s:&mut Interaction,rows:&mut [Value],remaining:&mut u64,can
 }
 pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
  if !matches!(s.phase.as_str(),"done"|"blocked"|"awaiting-action")||!registered_utterance(&s.source){return Ok(());}
+ project_work::observe(s);
  let old=rows(s);let mut records=rebuild(s,&old)?;let mut remaining=budget;
  reconcile(s,&mut records,grant,&mut remaining,cancel)?;assess_conditions(s,&mut records,&mut remaining,cancel)?;
  records.sort_by_key(|r|(r["originalSource"]!=s.source,if r["kind"]=="task"||r["kind"]=="goal"{0}else if r["kind"]=="competing-interpretations"{1}else{2}));records.truncate(MAX);let edges=graph_links(&records);let active=records.iter().filter(|r|r["originalSource"]==s.source||r["identity"]==s.meaning["reviewedIntentIdentity"]).map(|r|&r["identity"]).collect::<Vec<_>>();

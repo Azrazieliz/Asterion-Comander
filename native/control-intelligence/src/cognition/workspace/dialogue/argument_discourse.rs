@@ -80,8 +80,10 @@ fn surface(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Value
 fn text_for(s:&Interaction,g:&Graph,ids:&[usize],rendered:&BTreeMap<usize,Value>,grant:&Value,cancel:&AtomicBool,compose_budget:&mut usize)->Result<(String,Value),String>{
  let mut seen=BTreeSet::new();let claims=ids.iter().filter_map(|i|{let n=g.nodes.get(i)?;let r=rendered.get(i)?;if !seen.insert(n.atom.key()){return None;}Some(json!({"atom":n.atom,"text":r["text"],"sources":n.roots,"epistemic":if n.conditional{"conditional"}else{"source-supported"}}))}).collect::<Vec<_>>();
  if claims.is_empty(){return Ok((String::new(),Value::Null));}
- if s.language=="en"&&claims.len()>1&&claims.len()<=12&&*compose_budget>0{*compose_budget-=1;if let Some((text,plan))=compositional_response::realize(s,&claims,grant,cancel)?{return Ok((text,plan));}}
- Ok((claims.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(if s.language=="ja"{""}else{" "}),Value::Null))
+ let grouped=if claims.iter().any(|r|r["atom"]["predicate"].as_str().is_some_and(|p|p.starts_with("event_")))&&*compose_budget>0{*compose_budget-=1;surface_graph::grouped_claims(s,&claims,grant,cancel)?}else{claims.clone()};
+ let event_grouped=grouped.iter().any(|r|r["nativeEventFrameRealization"].is_object());
+ if s.language=="en"&&!event_grouped&&claims.len()>1&&claims.len()<=12&&*compose_budget>0{*compose_budget-=1;if let Some((text,plan))=compositional_response::realize(s,&claims,grant,cancel)?{return Ok((text,plan));}}
+ Ok((grouped.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(if s.language=="ja"{""}else{" "}),if event_grouped{json!({"actualEventSourceClaimGrouping":grouped,"sourceScopePreserved":true})}else{Value::Null}))
 }
 fn trim_end(text:&str)->&str{text.trim_end_matches(['.','。','!','?','！','？']).trim_end()}
 /// Language-specific grammatical realizations of abstract argument operators.

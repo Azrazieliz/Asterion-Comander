@@ -71,7 +71,7 @@ fn orig(q:&Value,c:&AtomicBool)->R<Vec<Original>>{
 }
 fn witness(o:&Original,field:&str,v:&Value)->Value{json!({"source":o.source,"originalPointer":format!("{}/{}",o.path,esc(field)),
     "originalRecordSha256":sha(&o.record.to_string()),"originalFieldSha256":sha(&v.to_string())})}
-fn assertion(a:&Value)->R<bool>{
+pub(super) fn assertion(a:&Value)->R<bool>{
     let ptr=st(a,"outputPointer")?;let comparator=st(a,"comparison")?;
     if !ptr.starts_with('/')||ptr.len()>512{return Err("E_TYPE: exact original behavior output pointer".into());}
     match comparator{
@@ -85,7 +85,7 @@ fn assertion(a:&Value)->R<bool>{
     let substantive=!ptr.split('/').any(|p|matches!(p,"state"|"status"|"complete"|"objectiveComplete"|"passed"|"externalEffectsAuthorized"|"publicationAuthorized"|"activationAuthorized"));
     Ok(substantive)
 }
-fn original_request(v:&Value)->R<(&'static str,Value)>{
+pub(super) fn original_request(v:&Value)->R<(&'static str,Value)>{
     if let Some(turns)=v["turns"].as_array(){
         if turns.is_empty()||turns.len()>16||turns.iter().any(|t|!t["text"].as_str().is_some_and(|t|!t.trim().is_empty()&&t.len()<=8192)){
             return Err("E_TYPE: original independently authored multi-turn behavior input".into());
