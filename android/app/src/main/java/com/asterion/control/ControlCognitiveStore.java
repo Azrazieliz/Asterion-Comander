@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -396,6 +397,7 @@ public final class ControlCognitiveStore {
                     .thenComparing(Comparator.comparingLong((JSONObject r)->r.optLong("created_ms")).reversed())
                     .thenComparing(r->r.optString("id"));
                 PriorityQueue<JSONObject> best=new PriorityQueue<>(order.reversed());
+                try(RecallPages pages=new RecallPages(image)){
                 for(String id:keys(records)){
                     JSONObject row=records.getJSONObject(id);
                     if(!row.optBoolean("active",true)||"experience".equals(row.optString("category")))continue;
@@ -409,15 +411,16 @@ public final class ControlCognitiveStore {
                     if(!"*".equals(project)&&!p.equals(project)&&!p.equals("General"))continue;
                     double lexical=0;
                     if(literal!=null){
-                        if(!literal.matches(image,row))continue;
+                        if(!literal.matches(image,pages,row))continue;
                         lexical=1;
                     }else if(!terms.isEmpty()){
-                        int shared=overlap(image,row,terms);if(shared==0)continue;
+                        int shared=overlap(image,pages,row,terms);if(shared==0)continue;
                         lexical=(double)shared/terms.size();
                     }
                     double relevance=lexical+(p.equals(project)?0.2:0)+0.1*row.optDouble("importance",0.5);
                     best.add(new JSONObject().put("id",id).put("created_ms",row.optLong("created_ms")).put("relevance",relevance));
                     if(best.size()>limit)best.remove();
+                }
                 }
                 List<JSONObject> selected=new ArrayList<>(best);selected.sort(order);
                 JSONArray result=new JSONArray();
@@ -444,7 +447,7 @@ public final class ControlCognitiveStore {
             while(matched>0&&needle.charAt(matched)!=unit)matched=prefix[matched-1];
             return needle.charAt(matched)==unit?matched+1:0;
         }
-        boolean matches(Image image,JSONObject row)throws Exception{
+        boolean matches(Image image,RecallPages pages,JSONObject row)throws Exception{
             JSONObject span=row.optJSONObject("sourceSpan");
             String text=row.optString("text"),subject=row.optString("subject");
             if(text.contains(needle)||row.optString("predicate").contains(needle)||row.optString("project").contains(needle)
@@ -456,7 +459,7 @@ public final class ControlCognitiveStore {
             JSONObject source=spanSource(image,span);
             while(start<end){
                 int stop=start+Math.min(PAGE_UNITS-start%PAGE_UNITS,end-start);
-                String block=image.text(source,start,stop);
+                String block=pages.text(source,start,stop);
                 for(int i=0;i<block.length();i++){
                     matched=advance(matched,block.charAt(i));
                     if(matched==needle.length())return true;
@@ -467,7 +470,7 @@ public final class ControlCognitiveStore {
         }
     }
 
-    private static int overlap(Image image,JSONObject row,Set<String> terms)throws Exception{
+    private static int overlap(Image image,RecallPages pages,JSONObject row,Set<String> terms)throws Exception{
         Set<String> missing=new HashSet<>(terms);
         JSONObject span=row.optJSONObject("sourceSpan");
         // A lazy passage value is a locator, not prose. Score the actual
@@ -482,7 +485,7 @@ public final class ControlCognitiveStore {
             // nonbreaking spaces so typographic text stays page-local too.
             for(int start=span.getInt("start");start<end&&!missing.isEmpty();){
                 int stop=start+Math.min(PAGE_UNITS-start%PAGE_UNITS,end-start);
-                String block=image.text(source,start,stop);int split=block.length();
+                String block=pages.text(source,start,stop);int split=block.length();
                 if(stop<end)while(split>0){
                     char c=block.charAt(split-1);
                     if(Character.isWhitespace(c)||Character.isSpaceChar(c)||",;:()[]{}".indexOf(c)>=0)break;
@@ -970,6 +973,53 @@ public final class ControlCognitiveStore {
         void materialize(JSONObject source)throws Exception {
             if(!source.has("text")&&pages.containsKey(source.getString("id")))
                 source.put("text",text(source,0,length(source)));
+        }
+    }
+
+    /**
+     * One scoped recall operation can intersect hundreds of overlapping source
+     * passages. Reuse authenticated page bytes while the same immutable
+     * snapshot and both store locks are held. No page leaves the operation,
+     * no cross-conversation index exists, and the complete cache is wiped on
+     * success, expiry, interruption or authentication failure.
+     */
+    private final class RecallPages implements AutoCloseable {
+        private record PageKey(String identity,long extentOffset,int page){}
+        private static final int CAP=2*1024*1024;
+        private final Image image;
+        private final LinkedHashMap<PageKey,byte[]> cache=new LinkedHashMap<>(64,.75f,true);
+        private FileChannel input;
+        private int bytes;
+        RecallPages(Image image){this.image=image;}
+        String text(JSONObject source,int start,int end)throws Exception{
+            if(start<0||start>end||end>image.length(source))throw new IllegalArgumentException("invalid_source_span");
+            if(source.has("text"))return source.getString("text").substring(start,end);
+            if(start==end)return "";
+            Extent extent=image.pages.get(source.getString("id"));
+            String identity=source.getString("content_identity");
+            StringBuilder result=new StringBuilder(end-start);
+            for(int page=start/PAGE_UNITS;page<=(end-1)/PAGE_UNITS;page++){
+                int base=page*PAGE_UNITS,units=Math.min(PAGE_UNITS,extent.units-base);
+                PageKey key=new PageKey(identity,extent.offset,page);
+                byte[] plain=cache.get(key);
+                if(plain==null){
+                    if(input==null)input=FileChannel.open(snapshotFile,StandardOpenOption.READ);
+                    byte[] sealed=read(input,extent.offset+(long)page*PAGE_BYTES,2*units+SEAL_OVERHEAD);
+                    plain=unseal(sealed,pageAAD(source,extent.units,page));
+                    while(bytes+plain.length>CAP&&!cache.isEmpty()){
+                        Iterator<Map.Entry<PageKey,byte[]>> it=cache.entrySet().iterator();
+                        byte[] victim=it.next().getValue();it.remove();bytes-=victim.length;Arrays.fill(victim,(byte)0);
+                    }
+                    cache.put(key,plain);bytes+=plain.length;
+                }
+                result.append(ByteBuffer.wrap(plain).asCharBuffer(),Math.max(start-base,0),Math.min(end-base,units));
+            }
+            return result.toString();
+        }
+        @Override public void close()throws IOException {
+            for(byte[] plain:cache.values())Arrays.fill(plain,(byte)0);
+            cache.clear();bytes=0;
+            if(input!=null)input.close();
         }
     }
 

@@ -38,11 +38,19 @@ final class ControlVisualSceneEvidence {
         }finally{Arrays.fill(sample,(byte)0);}
     }
     static String appendToReviewedSource(JSONObject reviewed,JSONObject scene)throws Exception{
-        if(scene==null||!"asterion.control.owned-automatic-consistent-scene-graph/1".equals(scene.opt("schema"))||!"ranked".equals(scene.opt("state")))return "";
-        if(!Boolean.TRUE.equals(scene.opt("exactGlobalDiscreteAssignment"))||!Boolean.FALSE.equals(scene.opt("verifiedSceneTruthEstablished"))||!Boolean.FALSE.equals(scene.opt("relationshipExistsEstablished"))||!Boolean.FALSE.equals(scene.opt("externalModel")))throw new SecurityException("visual_scene_hypothesis_scope");
+        if(scene==null||!"asterion.control.owned-automatic-consistent-scene-graph/1".equals(scene.opt("schema")))return "";
+        if(!Boolean.FALSE.equals(scene.opt("verifiedSceneTruthEstablished"))||!Boolean.FALSE.equals(scene.opt("externalModel")))throw new SecurityException("visual_scene_hypothesis_scope");
         String root=reviewed.getString("sourceRoot");if(!root.startsWith("reviewed-image:"))throw new SecurityException("visual_scene_requires_exact_image");
-        JSONArray nodes=scene.getJSONArray("nodes"),edges=scene.getJSONArray("edges"),facts=reviewed.getJSONArray("facts");
-        JSONObject graph=new JSONObject().put("nodes",nodes).put("edges",edges).put("sourceModelDigest",scene.getString("sourceModelDigest")).put("sampleRasterSha256",scene.getString("originalRasterSha256")).put("sampleProjection",scene.getJSONObject("sampleProjection"))
+        JSONArray facts=reviewed.getJSONArray("facts");JSONObject structure=scene.optJSONObject("actualSourceObjectStructure");boolean structured=false;
+        if(structure!=null){JSONObject projection=scene.getJSONObject("sampleProjection");JSONArray extent=structure.getJSONArray("actualSourceRasterExtent");
+            if(!"asterion.control.source-object-structure/1".equals(structure.opt("schema"))||!scene.getString("originalRasterSha256").equals(structure.optString("actualSourceRasterSha256"))||extent.length()!=2||extent.getInt(0)!=projection.getInt("sampleWidth")||extent.getInt(1)!=projection.getInt("sampleHeight")||!Boolean.TRUE.equals(structure.opt("sourcePixelsOnlyNoLetterboxOrArtificialPadding"))||!Boolean.FALSE.equals(structure.opt("physicalSceneTruthEstablished")))throw new SecurityException("visual_source_part_structure_scope");
+            JSONObject structuralGraph=new JSONObject(structure.toString()).put("sampleProjection",projection);
+            facts.put(new JSONObject().put("id",root+":source-object-structure").put("atom",new JSONObject().put("predicate","image_original_source_object_structure").put("arguments",new JSONArray().put(root).put(structuralGraph)).put("negative",false)).put("epistemic","hypothesis").put("sources",new JSONArray().put(root)));structured=true;
+        }
+        if(!"ranked".equals(scene.opt("state")))return structured?"\n\nLocal source region structure was measured, but class relationships remain unresolved.":"";
+        if(!Boolean.TRUE.equals(scene.opt("exactGlobalDiscreteAssignment"))||!Boolean.FALSE.equals(scene.opt("relationshipExistsEstablished")))throw new SecurityException("visual_scene_hypothesis_scope");
+        JSONArray nodes=scene.getJSONArray("nodes"),edges=scene.getJSONArray("edges");
+        JSONObject graph=new JSONObject().put("nodes",nodes).put("edges",edges).put("sourceModelDigest",scene.getString("sourceModelDigest")).put("sampleRasterSha256",scene.getString("originalRasterSha256")).put("originalRasterSha256",scene.getString("originalRasterSha256")).put("sampleProjection",scene.getJSONObject("sampleProjection"))
             .put("exactGlobalDiscreteAssignment",true).put("globalRelativeLogScore",scene.getDouble("globalRelativeLogScore")).put("independentConsistentBaselineLogScore",scene.getDouble("independentConsistentBaselineLogScore")).put("sourceModelAssessment",scene.getJSONObject("sourceModelAssessment"));
         facts.put(new JSONObject().put("id",root+":owned-visual-scene-graph").put("atom",new JSONObject().put("predicate","image_consistent_scene_graph_hypothesis").put("arguments",new JSONArray().put(root).put(graph)).put("negative",false)).put("epistemic","hypothesis").put("sources",new JSONArray().put(root)));
         StringBuilder summary=new StringBuilder("\n\nOwned-model scene relationship hypotheses (not confirmed image content):");

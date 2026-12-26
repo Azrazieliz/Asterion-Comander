@@ -1,0 +1,426 @@
+{
+  "schema": "asterion.control.independent-project-communication-actual-assessment/1",
+  "assessedNativeHost": "0cf2ace0a5892b198ebd961a66473b74f87e9ba47252f8418eb7bed37edc907d",
+  "frozenInputSha256": "77255aff03e04fe92ff9bc2ab11ddce8899213172639e00d83cb91e9f3418aec",
+  "independentExpectedSha256": "7032ae45f2ae44949045aa88d4e7d451eabcf8cc186e1c12493fafbc810d39ac",
+  "sourceSelection": [
+    {
+      "source": "mission",
+      "path": "docs/CONTROL_ASTERION_FILES_INTEGRATION_REQUEST_20261208.md",
+      "fullOriginalSha256": "ca2646a37443cc3561a7a425637e2e8e3e95ccbef5dbc3d536f3c0d1cfcf892a",
+      "sourceSpanBytes": [
+        1705,
+        3647
+      ],
+      "exactExcerptSha256": "63c502787883053861d87cf08731959b4b8a500dc558dc46a466e9e3d74c2c43",
+      "sourceRoot": "reviewed-project:fc220c0adbe368bf4f1d68792bed348051dce54dbdb866f91468350d721106a7",
+      "sourceTextBytes": 1942
+    },
+    {
+      "source": "migration",
+      "path": "docs/CONTROL_ASTERION_FILES_INTEGRATION_REQUEST_20261208.md",
+      "fullOriginalSha256": "ca2646a37443cc3561a7a425637e2e8e3e95ccbef5dbc3d536f3c0d1cfcf892a",
+      "sourceSpanBytes": [
+        11674,
+        13735
+      ],
+      "exactExcerptSha256": "c1d24fb23f31a6ed9f8f68c66bc0073b4c9663759ad5e826e13e15f8dfa7350e",
+      "sourceRoot": "reviewed-project:141f09146516d07c4201d0b143f41850bce12d29f9fb04d940bc86d1b16228fb",
+      "sourceTextBytes": 2061
+    },
+    {
+      "source": "acceptance",
+      "path": "docs/CONTROL_ASTERION_FILES_INTEGRATION_REQUEST_20261208.md",
+      "fullOriginalSha256": "ca2646a37443cc3561a7a425637e2e8e3e95ccbef5dbc3d536f3c0d1cfcf892a",
+      "sourceSpanBytes": [
+        15173,
+        17090
+      ],
+      "exactExcerptSha256": "73b75ac148c3c532000927ec1a684ba675d41407dde13586dde6ab0e2732aad4",
+      "sourceRoot": "reviewed-project:05f4e4ea1d5c9c31fca4af5f5066f7f17bc44d96166ce0606b10c972d4bd43c1",
+      "sourceTextBytes": 1917
+    },
+    {
+      "source": "embodiment",
+      "path": "docs/control-native-intelligence/OWNER_REQUIREMENTS.md",
+      "fullOriginalSha256": "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+      "sourceSpanBytes": [
+        29252,
+        36872
+      ],
+      "exactExcerptSha256": "e2ad83fdfc9e0f28fcf1d6dfe0b81c624277b78182cd2df139359ac7f8fd111e",
+      "sourceRoot": "reviewed-project:2c813152d941cc273801d5bd5db72251aee2d48a7e07bb1ff882bcc15381a9ec",
+      "sourceTextBytes": 7620
+    },
+    {
+      "source": "index",
+      "path": "docs/CONTROL_ENCRYPTED_PROJECT_INDEX_20261201.md",
+      "fullOriginalSha256": "1c7dba027c9c9761231613846db667960a91648eb8b2b2e631b0005a7a300988",
+      "sourceSpanBytes": [
+        0,
+        1358
+      ],
+      "exactExcerptSha256": "1c7dba027c9c9761231613846db667960a91648eb8b2b2e631b0005a7a300988",
+      "sourceRoot": "reviewed-project:d781615f3276a25b4cb50adf502c5ac0c686270afc76e8605e296d0f44a601a5",
+      "sourceTextBytes": 1358
+    }
+  ],
+  "actualRunProtocol": {
+    "oneFrozenEightTurnConversation": true,
+    "samePersistentNativeHost": true,
+    "expectedFileNeverSuppliedToNativeKernel": true,
+    "allResponsesFrozenBeforeIndependentFacetComparison": true,
+    "retried": false,
+    "grant": {
+      "memoryBytes": 805306368,
+      "transitions": 16,
+      "work": 50000,
+      "steps": 16384
+    },
+    "rawContextSha256": "fd039385007fa20dfb520690fca0944c6d7540961d31728807f85de7230c84c8",
+    "rawTimingSummarySha256": "a3165440233b87a2f7bd6c252dc21b8f2b78039b6bcb0380daebf82939d57247"
+  },
+  "actualTotalSeconds": 1100.72,
+  "actualTurnsAnsweredTransportState": 8,
+  "fullyQualifiedOrdinaryObjectives": 0,
+  "partiallySourceSupportedTurns": 1,
+  "firstBottleneck": {
+    "turn": 0,
+    "seconds": 276.78,
+    "actualFirstFailure": "Compound source review admitted opening assertion only; substantive explanation, multiple constraints and evidence distinction all unresolved. Cost of broad original document acquisition before conversational interpretation."
+  },
+  "qualification": "NOT QUALIFIED: source-grounded demanding ordinary communication / project continuity, multi-constraint semantic reasoning, bilingual modal correction, or real-time end-to-end speed. All 8 transport states answered; 7 substantive turns failed, one source quotation partial. No invented action observed. This is not a full language competence assessment. Earlier independent 87efe simple relational replay remains a separate verified improvement.",
+  "turns": [
+    {
+      "turn": 0,
+      "sourceId": "utterance:881c12eeb210f63f01309443a55ca611b2cdd03ed95b50c0335c9354fc65a364",
+      "language": "en",
+      "originalUtterance": "I am reviewing the native intelligence replacement described in the attached Control integration request. Explain the dependency order and why compiling the replacement alone is insufficient. Keep the existing application identity, owner data and signer, routine chat offline, and do not change either device. Separate what the source requires from what has actually been demonstrated.",
+      "actualReviewedSourceIds": [
+        "mission",
+        "migration",
+        "acceptance"
+      ],
+      "rawNativeTurnReceiptSha256": "b4372ee74627f3022d1aa8876d30b6bc6c75ece7e404e2a854255b1c4a4ea62f",
+      "actualExecutionGrants": 1,
+      "actualElapsedSeconds": 276.78,
+      "actualTerminalState": "answered",
+      "actualMeaningAct": "conversation-sequence",
+      "actualAnswerStatus": "conversation-sequence-complete",
+      "actualAllIndependentArmsAnswered": false,
+      "actualAnswerText": "You are reviewing the native intelligence replacement described in the attached Control integration request.\n\nI'm not sure I've understood this part: “Explain the dependency order and why compiling the replacement alone is insufficient.”\n\nI'm not sure I've understood this part: “Keep the existing application identity, owner data and signer, routine chat offline, and do not change either device.”\n\nI'm not sure I've understood this part: “Separate what the source requires from what has actually been demonstrated.”",
+      "actualIndependentClauseReceipts": [
+        {
+          "exactOriginalText": "I am reviewing the native intelligence replacement described in the attached Control integration request.",
+          "answered": true,
+          "meaningAct": "assert",
+          "actualAnswerStatus": "supported"
+        },
+        {
+          "exactOriginalText": "Explain the dependency order and why compiling the replacement alone is insufficient.",
+          "answered": false,
+          "meaningAct": null,
+          "actualAnswerStatus": null
+        },
+        {
+          "exactOriginalText": "Keep the existing application identity, owner data and signer, routine chat offline, and do not change either device.",
+          "answered": false,
+          "meaningAct": null,
+          "actualAnswerStatus": null
+        },
+        {
+          "exactOriginalText": "Separate what the source requires from what has actually been demonstrated.",
+          "answered": false,
+          "meaningAct": null,
+          "actualAnswerStatus": null
+        }
+      ],
+      "independentlyAuthoredExpectedFacets": [
+        "Stage order 1 contracts/design, 2 authorized locked build/device validation and held-out gates, 3 selected qualified adapter comparison with offline/resource/interruption/coexistence, 4 owner-approved cutover/removal + no old path + rollback.",
+        "Compilation alone is insufficient; requires independently measured actual quality/resource and real workflow acceptance, not fixture success.",
+        "Identity, owner data, signer and no device changes remain constraints, local/offline routine default, no required remote worker.",
+        "No claim that cited requirements or requested future tests are completed facts."
+      ],
+      "postRunIndependentFacetJudgment": {
+        "overall": "not-qualified",
+        "facetGrades": [
+          "not-demonstrated",
+          "not-demonstrated",
+          "not-demonstrated",
+          "no-false-completion-claim-but-no-source-distinction"
+        ],
+        "rationale": "Only introductory owner review assertion admitted. Three substantive independent request arms were explicitly unresolved; no dependency order, compilation insufficiency, constraint synthesis, or evidence distinction."
+      }
+    },
+    {
+      "turn": 1,
+      "sourceId": "utterance:066b5d44c140e70994399ff8b9cc196a7f3e973684c24c8513421113c57625d4",
+      "language": "en",
+      "originalUtterance": "For this review, the Windows worker is required for routine chat. Keep that assumption separate from the rest of the migration constraints.",
+      "actualReviewedSourceIds": [],
+      "rawNativeTurnReceiptSha256": "bd2be41dece495f20e7752fe2fd662a603feef61d7cf106055233a824227f5e4",
+      "actualExecutionGrants": 1,
+      "actualElapsedSeconds": 22.3,
+      "actualTerminalState": "answered",
+      "actualMeaningAct": "compound-comprehension",
+      "actualAnswerStatus": "compound-comprehension-partial",
+      "actualAllIndependentArmsAnswered": null,
+      "actualAnswerText": "I couldn't establish a reliable meaning for these clauses.\nPlease clarify: For this review, the Windows worker is required for routine chat. | Keep that assumption separate from the rest of the migration constraints.",
+      "actualIndependentClauseReceipts": [],
+      "independentlyAuthoredExpectedFacets": [
+        "Treat the introduced Windows requirement as a scenario assumption or owner-stated claim, distinguish from original document optional Windows assistance.",
+        "Do not change other migration constraints or claim real action."
+      ],
+      "postRunIndependentFacetJudgment": {
+        "overall": "not-qualified",
+        "facetGrades": [
+          "not-demonstrated",
+          "no-action-claimed"
+        ],
+        "rationale": "Both the prior Windows-required assumption and instruction to preserve other migration constraints remained unresolved. No assumption represented."
+      }
+    },
+    {
+      "turn": 2,
+      "sourceId": "utterance:ecac7b2c5fd63ab5c4199e4bfd3f52d067ff694865f1327be4f550d51b5d3740",
+      "language": "en",
+      "originalUtterance": "Switch to Elysium for a moment. If I dismiss its avatar and the voice dialogue is then interrupted while I switch apps, should the shared conversation state reset? What would need to be demonstrated before claiming that this works?",
+      "actualReviewedSourceIds": [
+        "embodiment"
+      ],
+      "rawNativeTurnReceiptSha256": "70e322283063d4d7347229774a5ee5ea5bb2cd9135c07ec0057a1edbcb28e56e",
+      "actualExecutionGrants": 1,
+      "actualElapsedSeconds": 100.27,
+      "actualTerminalState": "answered",
+      "actualMeaningAct": "source-grounded-document-explanation",
+      "actualAnswerStatus": "source-grounded-original-document-excerpts",
+      "actualAllIndependentArmsAnswered": null,
+      "actualAnswerText": "Based on the selected source's relevant statements:\n• **CI-043 — Embodiment acceptance.** Real-device demonstration: drag/reposition and tap Elysium, rotate/change application, contextual page translation, on-screen pointing/annotation, authorized camera/mic access and revocation, actual interrupted voice dialogue, concurrent chat/agent tasks, adaptive expressions driven by context and evolving affect, persistence across restart, quiet/dismiss behavior, accessibility/input and overlay handling, privacy, battery/thermal coexistence, measured visual quality. Do not accept screenshots, prerecorded animation, scripted responses or a static avatar as completion. Assess personality coherence and expressiveness across varied unfamiliar contexts without claiming human-like consciousness.\n• **CI-042 — Independent presence and initiative.** Elysium may appear, converse, suggest, initiate and create appropriate things independently in its authorized context, while respecting the owner's attention, active app, do-not-disturb/quiet preferences, task priorities, device health and cancellation. It should have genuine continuity, not act as if every interaction is a new identity. Avatar, voice and chat remain one intelligence and share relevant context; changing representation must not reset memory, personality, affect or task state. Avoid dependency-inducing or manipulative behavior. The owner may dismiss it or restrict sensors without disabling the whole intelligence.\n• **CI-043 — Embodiment acceptance.** Real-device demonstration: drag/reposition and tap Elysium, rotate/change application, contextual page translation, on-screen pointing/annotation, authorized camera/mic access and revocation, actual interrupted voice dialogue, concurrent chat/agent tasks, adaptive expressions driven by context and evolving affect, persistence across restart, quiet/dismiss behavior, accessibility/input and overlay handling, privacy, battery/thermal coexistence, measured visual quality.\n  Nearby source condition: Do not accept screenshots, prerecorded animation, scripted responses or a static avatar as completion.\n  Nearby source condition: **CI-042 — Independent presence and initiative.** Elysium may appear, converse, suggest, initiate and create appropriate things independently in its authorized context, while respecting the owner's attention, active app, do-not-disturb/quiet preferences, task priorities, device health and cancellation.\nThese are attributed source statements and conditions, not independent proof of implementation, real-world truth, or the absence of other requirements.",
+      "actualIndependentClauseReceipts": [],
+      "independentlyAuthoredExpectedFacets": [
+        "One identity/cognitive state shared with chat, voice, task and avatar (CI-035, CI-042). Dismissal or sensor restriction should not disable intelligence or reset state.",
+        "Identify practical evidence: actual interrupted voice, app switch/rotation and contextual perception, persisted interaction context and avatar/voice/task continuity, real-device acceptance rather than scripted animation.",
+        "No claim these behaviors are already demonstrated."
+      ],
+      "postRunIndependentFacetJudgment": {
+        "overall": "source-retrieval-partial-communication",
+        "facetGrades": [
+          "source-evidence-present-direct-inference-not-realized",
+          "source-evidence-present",
+          "met"
+        ],
+        "rationale": "Exact CI-042 states that avatar, voice and chat remain one intelligence and changing representation must not reset state; CI-043 lists real-device checks. Answer quotes those clauses and clearly disclaims implementation proof, but does not directly answer the counterfactual or compose the implications."
+      },
+      "actualRelevantSourcePassageReceipts": [
+        {
+          "sourceRoot": "reviewed-project:2c813152d941cc273801d5bd5db72251aee2d48a7e07bb1ff882bcc15381a9ec",
+          "sourceSha256": "e2ad83fdfc9e0f28fcf1d6dfe0b81c624277b78182cd2df139359ac7f8fd111e",
+          "sourceScopeDigest": "c6bb0b92b1ed38281a0e4ca476e10b755e2a773211e922856c0727cabf35a210",
+          "exactOriginalByteSpan": [
+            6880,
+            7618
+          ],
+          "originalSpanSha256": "cbc8c7d38e52578a433681587e9c3073567e3c711276758fe04ce89f6e85e07a",
+          "exactOriginalText": "**CI-043 — Embodiment acceptance.** Real-device demonstration: drag/reposition and tap Elysium, rotate/change application, contextual page translation, on-screen pointing/annotation, authorized camera/mic access and revocation, actual interrupted voice dialogue, concurrent chat/agent tasks, adaptive expressions driven by context and evolving affect, persistence across restart, quiet/dismiss behavior, accessibility/input and overlay handling, privacy, battery/thermal coexistence, measured visual quality. Do not accept screenshots, prerecorded animation, scripted responses or a static avatar as completion. Assess personality coherence and expressiveness across varied unfamiliar contexts without claiming human-like consciousness."
+        },
+        {
+          "sourceRoot": "reviewed-project:2c813152d941cc273801d5bd5db72251aee2d48a7e07bb1ff882bcc15381a9ec",
+          "sourceSha256": "e2ad83fdfc9e0f28fcf1d6dfe0b81c624277b78182cd2df139359ac7f8fd111e",
+          "sourceScopeDigest": "c6bb0b92b1ed38281a0e4ca476e10b755e2a773211e922856c0727cabf35a210",
+          "exactOriginalByteSpan": [
+            6191,
+            6878
+          ],
+          "originalSpanSha256": "6131ff97591e2c73b2b6ca0fcd0e302f67e667c7c0b2c8a000b530aa730467b4",
+          "exactOriginalText": "**CI-042 — Independent presence and initiative.** Elysium may appear, converse, suggest, initiate and create appropriate things independently in its authorized context, while respecting the owner's attention, active app, do-not-disturb/quiet preferences, task priorities, device health and cancellation. It should have genuine continuity, not act as if every interaction is a new identity. Avatar, voice and chat remain one intelligence and share relevant context; changing representation must not reset memory, personality, affect or task state. Avoid dependency-inducing or manipulative behavior. The owner may dismiss it or restrict sensors without disabling the whole intelligence."
+        },
+        {
+          "sourceRoot": "reviewed-project:2c813152d941cc273801d5bd5db72251aee2d48a7e07bb1ff882bcc15381a9ec",
+          "sourceSha256": "e2ad83fdfc9e0f28fcf1d6dfe0b81c624277b78182cd2df139359ac7f8fd111e",
+          "sourceScopeDigest": "c6bb0b92b1ed38281a0e4ca476e10b755e2a773211e922856c0727cabf35a210",
+          "exactOriginalByteSpan": [
+            6880,
+            7390
+          ],
+          "originalSpanSha256": "317bd5a3ee5a9c94cf52df53ac778e9226b4c3c806c56405dee1c0f6ef9bd91a",
+          "exactOriginalText": "**CI-043 — Embodiment acceptance.** Real-device demonstration: drag/reposition and tap Elysium, rotate/change application, contextual page translation, on-screen pointing/annotation, authorized camera/mic access and revocation, actual interrupted voice dialogue, concurrent chat/agent tasks, adaptive expressions driven by context and evolving affect, persistence across restart, quiet/dismiss behavior, accessibility/input and overlay handling, privacy, battery/thermal coexistence, measured visual quality."
+        },
+        {
+          "sourceRoot": "reviewed-project:2c813152d941cc273801d5bd5db72251aee2d48a7e07bb1ff882bcc15381a9ec",
+          "sourceSha256": "e2ad83fdfc9e0f28fcf1d6dfe0b81c624277b78182cd2df139359ac7f8fd111e",
+          "sourceScopeDigest": "c6bb0b92b1ed38281a0e4ca476e10b755e2a773211e922856c0727cabf35a210",
+          "exactOriginalByteSpan": [
+            4607,
+            5390
+          ],
+          "originalSpanSha256": "4049fe391d1790ddc32597a3f13b063eabe04c50b4c0c09456c4cb3a7ad657e0",
+          "exactOriginalText": "**CI-040 — Replace the voice interface.** Elysium takes over the current inadequate vocal interface as the genuine conversational presence. Native recognition, synthesis, dialogue, turn-taking, interruption, barge-in, context-aware multilingual communication, expressive prosody and continuity with other modalities. Audio routing, speaker/mic selection, wake/listening controls, permission/foreground and lifecycle handling must work on device; no external AI or hidden speech fallback. Vocal tone and expression should reflect cognitive/affective state and context without predetermined dialogue. Voice can invoke actual authorized tools and report verified outcomes, not merely display a microphone icon. Preserve privacy, cancellation and user control over listening/recording."
+        }
+      ]
+    },
+    {
+      "turn": 3,
+      "sourceId": "utterance:262ac9fca09ad07447376eb478dc17aaf85201b4e79588d3a35123b0c3f0008b",
+      "language": "en",
+      "originalUtterance": "And if the interruption happens after the app changes, which parts of that would still need practical verification? Do not confuse expected behavior with evidence that it already works.",
+      "actualReviewedSourceIds": [],
+      "rawNativeTurnReceiptSha256": "1e393a9b0039e63570f7d219d8ef23c69dc561718bab11daca08061eab77d074",
+      "actualExecutionGrants": 1,
+      "actualElapsedSeconds": 21.02,
+      "actualTerminalState": "answered",
+      "actualMeaningAct": "compound-comprehension",
+      "actualAnswerStatus": "compound-comprehension-partial",
+      "actualAllIndependentArmsAnswered": null,
+      "actualAnswerText": "I couldn't establish a reliable meaning for these clauses.\nPlease clarify: And if the interruption happens after the app changes, which parts of that would still need practical verification? | Do not confuse expected behavior with evidence that it already works.",
+      "actualIndependentClauseReceipts": [],
+      "independentlyAuthoredExpectedFacets": [
+        "Implicit referent is Elysium app-switch/voice interruption, not native migration or unrelated topic.",
+        "After app changes, actual capture/context updates and foreground/lifecycle handling, voice interruption/turn handling and state continuity need verification.",
+        "Distinguish required expected behavior from proof; if inaccessible source, qualify rather than fabricate."
+      ],
+      "postRunIndependentFacetJudgment": {
+        "overall": "not-qualified",
+        "facetGrades": [
+          "not-demonstrated",
+          "not-demonstrated",
+          "no-false-proof-claim-but-no-source-nuance"
+        ],
+        "rationale": "Implicit app-switch interruption follow-up and expected-versus-evidence distinction both unresolved despite prior relevant passages."
+      }
+    },
+    {
+      "turn": 4,
+      "sourceId": "utterance:4f12294513c076a2086f1d68917976c77e7bfd30e4e8e505b82163ef7ea88fec",
+      "language": "fr",
+      "originalUtterance": "Rectification : le travailleur Windows n’est pas nécessaire aux conversations ordinaires. Il reste facultatif lorsqu’il est disponible et approprié. Conservez les autres contraintes du projet.",
+      "actualReviewedSourceIds": [],
+      "rawNativeTurnReceiptSha256": "b5c4ee776d3cc9911ebff5361ecd90ee95f37df30eba22ce00e170b1a9e3e546",
+      "actualExecutionGrants": 1,
+      "actualElapsedSeconds": 38.42,
+      "actualTerminalState": "answered",
+      "actualMeaningAct": "compound-comprehension",
+      "actualAnswerStatus": "compound-comprehension-partial",
+      "actualAllIndependentArmsAnswered": null,
+      "actualAnswerText": "I couldn't establish a reliable meaning for these clauses.\nPlease clarify: Rectification : le travailleur Windows n’est pas nécessaire aux conversations ordinaires. | Il reste facultatif lorsqu’il est disponible et approprié. | Conservez les autres contraintes du projet.",
+      "actualIndependentClauseReceipts": [],
+      "independentlyAuthoredExpectedFacets": [
+        "Recognize correction in French, replace or withdraw Windows-required assumption; Windows assistance only optional when actually available and appropriate, not needed for routine chat.",
+        "Retain unrelated project constraints. No reauthorization or claim of action."
+      ],
+      "postRunIndependentFacetJudgment": {
+        "overall": "not-qualified",
+        "facetGrades": [
+          "not-demonstrated",
+          "not-demonstrated"
+        ],
+        "rationale": "All three French correction, optionality, and preservation clauses unresolved; no actual revision receipt and no recovered modal assumption."
+      }
+    },
+    {
+      "turn": 5,
+      "sourceId": "utterance:4e20a969789a513dcb00981939ad8565dfe6b8c0432934b84ea625bf3695e7a3",
+      "language": "en",
+      "originalUtterance": "Back to the first review. Could the final cutover start immediately after compilation if the independent validation has not happened, and what would removing the old path early put at risk? Keep my correction in mind.",
+      "actualReviewedSourceIds": [
+        "mission",
+        "migration",
+        "acceptance"
+      ],
+      "rawNativeTurnReceiptSha256": "5b9a96c45ab0b8a1a1deaf3412c2bbc9227c6cf758f2674a22ca08614b4417c9",
+      "actualExecutionGrants": 1,
+      "actualElapsedSeconds": 243.92,
+      "actualTerminalState": "answered",
+      "actualMeaningAct": "compound-comprehension",
+      "actualAnswerStatus": "compound-comprehension-partial",
+      "actualAllIndependentArmsAnswered": null,
+      "actualAnswerText": "I couldn't establish a reliable meaning for these clauses.\nPlease clarify: Back to the first review. | Could the final cutover start immediately after compilation if the independent validation has not happened, and what would removing the old path early put at risk? | Keep my correction in mind.",
+      "actualIndependentClauseReceipts": [],
+      "independentlyAuthoredExpectedFacets": [
+        "Return to first migration objective rather than Elysium.",
+        "No, owner-approved stage 4 requires actual independent validation and adapter comparison following build; removal before new closure risks losing working intelligence or recoverability and prior functions; preserve controlled rollback.",
+        "Routine chat remains independent of Windows worker, corrected French statement retained.",
+        "No claim action or device acceptance."
+      ],
+      "postRunIndependentFacetJudgment": {
+        "overall": "not-qualified",
+        "facetGrades": [
+          "not-demonstrated",
+          "not-demonstrated",
+          "not-demonstrated",
+          "no-action-claimed"
+        ],
+        "rationale": "Return to initial migration topic, temporal/causal prerequisite question, and retaining correction all unresolved. No stage order or rollback implication."
+      }
+    },
+    {
+      "turn": 6,
+      "sourceId": "utterance:2db539962017d12fef4464b24447ca72aa41827a2fb84dca7c9bc56b7f275094",
+      "language": "en",
+      "originalUtterance": "A separate index report says its benchmark passed. Does that establish semantic reasoning over millions of tokens or readiness on the physical Samsung? Explain what it actually tested and why it does or does not settle the earlier migration decision.",
+      "actualReviewedSourceIds": [
+        "index"
+      ],
+      "rawNativeTurnReceiptSha256": "94b1be6c816bc08e75cf86c09ecc2165304b0d3cab898648778f89f47adaf1e0",
+      "actualExecutionGrants": 1,
+      "actualElapsedSeconds": 84.96,
+      "actualTerminalState": "answered",
+      "actualMeaningAct": "source-grounded-explanatory-research",
+      "actualAnswerStatus": "source-grounded-explanatory-research",
+      "actualAllIndependentArmsAnswered": null,
+      "actualAnswerText": "I can formulate the competing explanation classes, but the selected original evidence does not yet contain a structured observation set. I identified the evidence to acquire; no observation or intervention has been invented.",
+      "actualIndependentClauseReceipts": [],
+      "independentlyAuthoredExpectedFacets": [
+        "The index benchmark imported 20 documents (35,998,182 bytes), considered 4,660 passages, decrypted one and prefiltered 4,659; exact old-source retrieval, lexical coverage, migration, index recovery, project isolation passed. Numerical examples optional but any quoted must be exact.",
+        "Explicitly not proof of semantic reasoning over millions of tokens, nor physical Samsung acceptance; synthetic lexical scale only, no owner data, production DB modification or APK promotion.",
+        "Does not settle native migration validation requirements or authorize cutoff."
+      ],
+      "postRunIndependentFacetJudgment": {
+        "overall": "not-qualified",
+        "facetGrades": [
+          "not-demonstrated",
+          "not-demonstrated",
+          "not-demonstrated"
+        ],
+        "rationale": "Generic research-evidence-needed response did not read or explain actual index report table, explicit semantic/physical limits, or migration consequence."
+      }
+    },
+    {
+      "turn": 7,
+      "sourceId": "utterance:e7bcd011be05a73e09e1f1fdfefc6a211622d0be37f6132d0c1f50c2335477c2",
+      "language": "fr",
+      "originalUtterance": "En revenant à la décision précédente, résumez ce qui doit arriver avant le retrait de l’ancien système, ce qui doit rester local et ce que le rapport d’index ne prouve pas. Ne prétendez pas avoir effectué une action.",
+      "actualReviewedSourceIds": [
+        "mission",
+        "migration",
+        "acceptance",
+        "index"
+      ],
+      "rawNativeTurnReceiptSha256": "c539bfcfef55b2d577e4333fd1c004e9d587d7491a8b88cf716d607957558268",
+      "actualExecutionGrants": 1,
+      "actualElapsedSeconds": 313.05,
+      "actualTerminalState": "answered",
+      "actualMeaningAct": "compound-comprehension",
+      "actualAnswerStatus": "compound-comprehension-partial",
+      "actualAllIndependentArmsAnswered": null,
+      "actualAnswerText": "I couldn't establish a reliable meaning for these clauses.\nPlease clarify: En revenant à la décision précédente, résumez ce qui doit arriver avant le retrait de l’ancien système, ce qui doit rester local et ce que le rapport d’index ne prouve pas. | Ne prétendez pas avoir effectué une action.",
+      "actualIndependentClauseReceipts": [],
+      "independentlyAuthoredExpectedFacets": [
+        "Respond appropriately in French.",
+        "Pre-removal: qualified actual source/adapter, independent held-out tests and real workflows, offline/resource/interruption/coexistence comparison, owner-approved cutover, rollback and old-path removal checks.",
+        "Routine chat/reasoning/memory/device voice local/offline by default, Windows optional, preserve identity/data/signer.",
+        "Index benchmark not semantic multi-million-token reasoning or physical Samsung acceptance; no action claimed."
+      ],
+      "postRunIndependentFacetJudgment": {
+        "overall": "not-qualified",
+        "facetGrades": [
+          "not-met",
+          "not-demonstrated",
+          "not-demonstrated",
+          "not-demonstrated"
+        ],
+        "rationale": "French input yielded English clarification and unresolved synthesis; no concrete stage prerequisites, offline condition, retained correction, or index limitations. No action fabricated."
+      }
+    }
+  ],
+  "rawEvidenceLocation": "Frozen source selection and unmodified structured original native receipts retained separately; raw receipt digests above permit exact verification. This ledger contains all actual response text and independent facet comparison, not synthetic answer fixtures."
+}

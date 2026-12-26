@@ -3,6 +3,7 @@
 //! Keep modal content in scoped intent memory and evaluate later observations
 //! without promoting them to facts or treating ability as authorization.
 use super::*;
+mod predicate_modal;
 const FIELD:&str="sourceModalIntentGraph";
 const SCHEMA:&str="asterion.control.source-modal-intent/1";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
@@ -18,7 +19,8 @@ fn modal(n:&Value)->Option<Vec<&'static str>>{
 fn pin(v:&Value)->Result<String,String>{let mut r=v.clone();r.as_object_mut().map(|m|m.remove("digest"));digest("control.source-modal-intent-row",&r)}
 fn seal(mut v:Value)->Result<Value,String>{v["digest"]=json!(pin(&v)?);Ok(v)}
 fn valid(v:&Value)->bool{v["schema"]==SCHEMA&&v["originalSource"].as_str().is_some_and(registered_utterance)&&v["digest"].as_str()==pin(v).ok().as_deref()&&v["contentAssertedAsFact"]==false}
-pub(super) fn rows(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(r)).take(32).cloned().collect()}
+fn all_rows(s:&Interaction)->Vec<Value>{s.discourse[FIELD].as_array().into_iter().flatten().filter(|r|valid(r)).take(32).cloned().collect()}
+pub(super) fn rows(s:&Interaction)->Vec<Value>{all_rows(s).into_iter().filter(|r|r["supersededBy"].is_null()&&r["revisionWithdrawn"]!=true).collect()}
 fn atom(v:&Value)->Option<Atom>{decode::<Atom>(v,"modal scope atom").ok().filter(|a|a.validate(false).is_ok())}
 fn candidate_key(r:&Value)->String{json!([r["modalOperator"],r["possibleScopes"],r["contentMeaning"]["atoms"],r["possibleNegationScopes"]]).to_string()}
 fn readings(s:&Interaction,model:&control_language_structure::StructureModel,g:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
@@ -43,17 +45,22 @@ fn readings(s:&Interaction,model:&control_language_structure::StructureModel,g:&
 fn content_atoms(v:&Value)->Vec<Atom>{v["contentMeaning"]["atoms"].as_array().into_iter().flatten().filter_map(atom).collect()}
 fn actual_assessment(s:&Interaction,atoms:&[Atom],budget:&mut u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  let scan=s.knowledge.beliefs.len().max(1)as u64;let mut out=vec![];
- for a in atoms{if cancel.load(Ordering::Acquire)||*budget<scan||!s.knowledge.complete()||a.validate(false).is_err(){continue;}if a.predicate.starts_with("event_"){continue;}*budget=budget.saturating_sub(scan);
+ for a in atoms{if cancel.load(Ordering::Acquire)||*budget<scan||!s.knowledge.complete()||a.validate(false).is_err(){continue;}if a.predicate.starts_with("event_")||a.predicate=="source_modal_constraint_scope"{continue;}*budget=budget.saturating_sub(scan);
   let proof=s.knowledge.query(a,s.time)?;out.push(json!({"contentAtom":a,"actualContentProof":proof,"contentProofDoesNotEstablishModalScope":true,"actualCapabilityOrPermissionInferred":false}));
  }Ok(out)
 }
 fn comparable(a:&[Atom],b:&[Atom])->bool{a.len()==b.len()&&a.iter().all(|v|b.iter().any(|w|{let mut p=v.clone();p.negative=w.negative;semantic::unify_atom(&p,w,&mut Bindings::new()).unwrap_or(false)}))}
 fn text(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<String,String>{if s.language=="en"{if let Some(v)=realize_scoped_leaf(s,&json!(a),grant,cancel)?{return Ok(v);}}Ok(format!("{}{}({})",if a.negative{"not "}else{""},a.predicate,a.arguments.iter().map(Value::to_string).collect::<Vec<_>>().join(", ")))}
+/// A clearly predicative foreign modal must precede generic foreign class
+/// admission. Full coverage is still required; multi-sentence turns are
+/// delegated to the independent source-clause dispatcher instead.
+fn try_predicative(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{match predicate_modal::begin(s,grant,cancel){Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_SOURCE")=>Ok(false),other=>other}}
+pub(super) fn predicative_foreign_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"fr"|"de")||s.text.char_indices().filter(|(i,ch)|matches!(*ch,'.'|'?'|'!'|'。'|'？')&&s.text[*i+ch.len_utf8()..].chars().next().is_none_or(char::is_whitespace)).count()>1{return Ok(false);}try_predicative(s,grant,cancel)}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto")||s.text.len()>1024{return Ok(false);}
+ if !registered_utterance(&s.source)||!s.meaning.is_null()||s.text.len()>1024{return Ok(false);}if !matches!(s.language.as_str(),"en"|"auto"){return try_predicative(s,grant,cancel);}
  // Cheap source token precondition only: actual auxiliary root and
  // structural role evidence still decide admission below.
- if !s.text.split(|c:char|!c.is_alphabetic()).any(|v|matches!(v.to_lowercase().as_str(),"may"|"might"|"must"|"can"|"could"|"should"|"ought"|"will"|"would"|"shall")){return Ok(false);}
+ if !s.text.split(|c:char|!c.is_alphabetic()).any(|v|matches!(v.to_lowercase().as_str(),"may"|"might"|"must"|"can"|"could"|"should"|"ought"|"will"|"would"|"shall")){return try_predicative(s,grant,cancel);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
  let mut unique=BTreeMap::new();for(rank,g)in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){for r in readings(s,model,g,rank,memory,cancel)?{unique.entry(candidate_key(&r)).or_insert(r);}}
@@ -65,9 +72,9 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
    r["independentOrthographicModalEvidence"]=recovered.clone();unique.entry(candidate_key(&r)).or_insert(r);
   }
  }}
- if unique.len()!=1{return Ok(false);}let reading=unique.into_values().next().unwrap();s.language="en".into();let atoms=content_atoms(&reading);let ask=reading["originalQuestion"]==true;
+ if unique.is_empty(){return try_predicative(s,grant,cancel);}if unique.len()!=1{return Ok(false);}let reading=unique.into_values().next().unwrap();s.language="en".into();let atoms=content_atoms(&reading);let ask=reading["originalQuestion"]==true;
  let mut budget=grant["work"].as_u64().unwrap_or(0).min(8192);let before=budget;let actual=actual_assessment(s,&atoms,&mut budget,cancel)?;
- let mut prior=rows(s);let related=prior.iter().filter(|r|comparable(&atoms,&content_atoms(&r["reading"]))).cloned().collect::<Vec<_>>();
+ let mut prior=all_rows(s);let related=prior.iter().filter(|r|r["supersededBy"].is_null()&&r["revisionWithdrawn"]!=true).filter(|r|comparable(&atoms,&content_atoms(&r["reading"]))).cloned().collect::<Vec<_>>();
  let mut message=String::new();let mut perspective=Value::Null;
  if ask{
   if related.is_empty(){message.push_str("I understand the relationship you're considering, but I don't have a confirmed source for that possibility, obligation, or ability.");}
@@ -92,13 +99,13 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
 pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<(),String>{
  if s.meaning["act"]!="assert"||s.phase!="done"||!s.knowledge.complete(){return Ok(());}
  let changed=s.knowledge.bases.iter().filter(|f|f.sources.contains(&s.source)).map(|f|&f.atom).collect::<Vec<_>>();if changed.is_empty(){return Ok(());}
- let mut prior=rows(s);let mut remaining=budget;let mut updates=vec![];
- for r in &mut prior{let a=content_atoms(&r["reading"]);if !a.iter().any(|v|changed.iter().any(|w|v==*w||v.opposite()==**w)){continue;}
+ let mut prior=all_rows(s);let mut remaining=budget;let mut updates=vec![];
+ for r in &mut prior{if !r["supersededBy"].is_null()||r["revisionWithdrawn"]==true{continue;}let a=content_atoms(&r["reading"]);if !a.iter().any(|v|changed.iter().any(|w|v==*w||v.opposite()==**w)){continue;}
   let actual=actual_assessment(s,&a,&mut remaining,cancel)?;if actual.is_empty()||json!(actual)==r["actualContentAssessment"]{continue;}r["actualContentAssessment"]=json!(actual);r["lastContentReassessmentSource"]=json!(s.source);*r=seal(r.clone())?;
   updates.push(json!({"modalStatementSource":r["originalSource"],"originalModalScopes":r["reading"]["possibleScopes"],"newContentAssessment":actual,"modalForceUnchanged":true,"actualFutureFulfillmentNotInferred":true}));
  }
  if !updates.is_empty(){s.discourse[FIELD]=json!(prior);s.answers["sourceModalContextUpdates"]=json!(updates);}
  Ok(())
 }
-pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();for r in rows(s){for key in ["originalSource","lastContentReassessmentSource"]{if let Some(v)=r[key].as_str().filter(|v|registered_utterance(v)){out.insert(v.into());}}}out}
-pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{json!(rows(s).into_iter().filter(|r|r["originalSource"].as_str().is_some_and(|v|!removed.contains(v))).map(|mut r|{r["actualContentAssessment"]=Value::Null;r["lastContentReassessmentSource"]=Value::Null;seal(r.clone()).unwrap_or(r)}).collect::<Vec<_>>())}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut out=BTreeSet::new();for r in all_rows(s){for v in [&r["originalSource"],&r["lastContentReassessmentSource"],&r["supersededBy"],&r["constraintRevision"]["priorModalSource"],&r["reading"]["actualPriorModalScopeReference"]["source"]]{if let Some(v)=v.as_str().filter(|v|registered_utterance(v)){out.insert(v.into());}}}out}
+pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{json!(all_rows(s).into_iter().filter(|r|[&r["originalSource"],&r["constraintRevision"]["priorModalSource"],&r["reading"]["actualPriorModalScopeReference"]["source"]].iter().all(|v|v.as_str().is_none_or(|v|!removed.contains(v)))).map(|mut r|{r["actualContentAssessment"]=Value::Null;r["lastContentReassessmentSource"]=Value::Null;if r["supersededBy"].as_str().is_some_and(|v|removed.contains(v)){r["supersededBy"]=Value::Null;r["revisionWithdrawn"]=json!(true);}seal(r.clone()).unwrap_or(r)}).collect::<Vec<_>>())}

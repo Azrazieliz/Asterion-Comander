@@ -41,11 +41,14 @@ pub mod autonomous_scene_events;
 pub mod document_diagram;
 pub mod source_relation_matrix;
 pub mod source_hierarchical_representation;
+pub mod source_object_structure;
+pub mod source_role_appearance_transitions;
 pub mod source_glyph_sequence;
 pub mod source_glyph_regions;
 pub mod source_lattice_alignment;
 pub mod source_relational_semantics;
 pub mod source_labelled_diagram;
+pub mod source_joint_visual_binding;
 mod source_diagram_branch_context;
 
 mod scene_narrative;

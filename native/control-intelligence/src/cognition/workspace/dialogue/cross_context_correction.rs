@@ -8,7 +8,7 @@ mod historical;
 const FIELD:&str="pendingCrossContextCorrection";
 const SCHEMA:&str="asterion.control.cross-context-source-correction/1";
 fn marker_members(sense:&Value)->Vec<String>{sense["englishOriginalConcept"]["originalSynset"]["members"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|w|w.to_lowercase().replace('_'," ")).collect()}
-fn marker(sense:&Value)->bool{marker_members(sense).iter().any(|w|matches!(w.as_str(),"correction"|"rectification"|"revision"|"actually"|"rather"|"no"|"in fact"))}
+pub(super) fn marker(sense:&Value)->bool{marker_members(sense).iter().any(|w|matches!(w.as_str(),"correction"|"rectification"|"revision"|"actually"|"rather"|"no"|"in fact"))}
 fn owner_target(f:&Fact,s:&Interaction)->bool{
  !f.epistemic.conditional()&&f.valid.contains(s.time)&&f.sources.first().is_some_and(|id|registered_utterance(id)&&owner_statement_id(id,&f.atom).is_ok_and(|hash|hash==f.id))
 }

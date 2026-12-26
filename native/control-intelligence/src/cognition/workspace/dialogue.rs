@@ -1398,7 +1398,7 @@ pub(super) fn interlingual_source_query(s:&mut Interaction,grant:&Value,cancel:&
 pub(super) fn interlingual_lexical_translation(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_dialogue::translation(s,grant,cancel)}
 
 mod interlingual_class;
-pub(super) fn interlingual_class_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_class::begin(s,grant,cancel)}
+pub(super) fn interlingual_class_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{if modal_context::predicative_foreign_first(s,grant,cancel)?{return Ok(true);}interlingual_class::begin(s,grant,cancel)}
 pub(super) fn interlingual_taxonomy_prepare(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_class::prepare(s,grant,cancel)}
 pub(super) fn interlingual_class_reply(s:&Interaction)->Option<String>{interlingual_class::reply(s)}
 pub(super) fn interlingual_class_conditional_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{interlingual_class::conditional_query(s,grant,cancel)}
