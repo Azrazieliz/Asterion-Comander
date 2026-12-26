@@ -67,6 +67,8 @@ def prior_logits(x,base,prior):
     a=(raw-decode('meanBits'))*decode('inverseStdBits');w=decode('weightBits');p=hidden*width
     h=np.maximum(a@w[:p].reshape(hidden,width).T+w[p:p+hidden],0)
     start=p+hidden;last=start+hidden*len(prior['classIds']);return h@w[start:last].reshape(len(prior['classIds']),hidden).T+w[last:]
+def prior_probabilities(logits):
+    p=np.exp(logits-logits.max(axis=1,keepdims=True)).astype(np.float32);return p/p.sum(axis=1,keepdims=True,dtype=np.float32)
 def metrics(scores,labels,classes):
     # Positive target annotation ranking only. This does not establish that
     # every other enrolled class is absent from the source crop.
@@ -98,22 +100,29 @@ def fit(args):
     classes=[c for c in classes if sum((ids==c)&fit)>=6 and sum((ids==c)&select)>=3]
     assert len(classes)>=20
     admitted=np.isin(ids,classes);fit&=admitted;select&=admitted
-    y=np.asarray([classes.index(c)if c in classes else -1 for c in ids]);mean=x[fit].mean(axis=0).astype(np.float32);inv=(1./np.maximum(x[fit].std(axis=0),.005)).astype(np.float32);z=(x-mean)*inv
-    trials=[]
-    for C in [.008,.04,.2]:
-        start=time.monotonic();model=LogisticRegression(C=C,max_iter=180,class_weight='balanced',solver='lbfgs',random_state=20261226).fit(z[fit],y[fit]);w=model.coef_.T.astype(np.float32);b=model.intercept_.astype(np.float32);scores=z[select]@w+b;res=evaluate(scores,old[select],ids[select],classes,old_classes);trials.append((res,'linear',C,[w,b]));print('selection',C,res,'seconds',round(time.monotonic()-start,1),flush=True)
-    # A compact newly trained nonlinear projection; no external model.
-    start=time.monotonic();mlp=MLPClassifier(hidden_layer_sizes=(96,),activation='relu',solver='adam',alpha=.05,max_iter=100,batch_size=64,learning_rate_init=.001,random_state=20261226,shuffle=True).fit(z[fit],y[fit])
-    w1,w2=[v.astype(np.float32)for v in mlp.coefs_];b1,b2=[v.astype(np.float32)for v in mlp.intercepts_];scores=np.maximum(z[select]@w1+b1,0)@w2+b2;res=evaluate(scores,old[select],ids[select],classes,old_classes);trials.append((res,'hidden96',.05,[w1,b1,w2,b2]));print('selection nonlinear',res,'seconds',round(time.monotonic()-start,1),flush=True)
+    y=np.asarray([classes.index(c)if c in classes else -1 for c in ids]);trials=[]
+    # A frozen prior score vector is evidence, not an external label. The
+    # source-supervised head may learn to retain inherited class strength
+    # while correcting recurring confusions and discriminating new classes.
+    # The original parameters never update. Select between independent new
+    # descriptor-only and prior-context discrimination on fresh validation.
+    for stacked in [False,True]:
+        raw=np.concatenate([x,prior_probabilities(old)],axis=1)if stacked else x
+        mean=raw[fit].mean(axis=0).astype(np.float32);inv=(1./np.maximum(raw[fit].std(axis=0),.005)).astype(np.float32);z=(raw-mean)*inv
+        for C in [.008,.04,.2]:
+            start=time.monotonic();model=LogisticRegression(C=C,max_iter=180,class_weight='balanced',solver='lbfgs',random_state=20261226).fit(z[fit],y[fit]);w=model.coef_.T.astype(np.float32);b=model.intercept_.astype(np.float32);scores=z[select]@w+b;res=evaluate(scores,old[select],ids[select],classes,old_classes);trials.append((res,'linear',C,[w,b],mean,inv,stacked));print('selection',stacked,C,res,'seconds',round(time.monotonic()-start,1),flush=True)
+        if stacked:
+            start=time.monotonic();mlp=MLPClassifier(hidden_layer_sizes=(96,),activation='relu',solver='adam',alpha=.05,max_iter=100,batch_size=64,learning_rate_init=.001,random_state=20261226,shuffle=True).fit(z[fit],y[fit])
+            w1,w2=[v.astype(np.float32)for v in mlp.coefs_];b1,b2=[v.astype(np.float32)for v in mlp.intercepts_];scores=np.maximum(z[select]@w1+b1,0)@w2+b2;res=evaluate(scores,old[select],ids[select],classes,old_classes);trials.append((res,'hidden96',.05,[w1,b1,w2,b2],mean,inv,stacked));print('selection nonlinear',res,'seconds',round(time.monotonic()-start,1),flush=True)
     def score(entry):
         v=entry[0];return (qualified(v),v['commonCandidate']['top1Rate']+v['commonCandidate']['top5Rate']+v['novelCandidate']['top1Rate']+v['novelCandidate']['top5Rate'])
-    trials.sort(key=score,reverse=True);selected,profile,regularization,weights=trials[0]
+    trials.sort(key=score,reverse=True);selected,profile,regularization,weights,mean,inv,stacked=trials[0]
     parity_receipt=parity(args.kernel,args.source,meta,x,old,classes,args.assets)
     packed=bytearray();tensors={}
     names=['mean','inverseStd']+(['classW','classB']if profile=='linear'else['hiddenW','hiddenB','classW','classB'])
     for k,v in zip(names,[mean,inv]+weights):
         v=np.ascontiguousarray(v,dtype='<f4');data=v.tobytes();tensors[k]={'shape':list(v.shape),'offsetBytes':len(packed),'bytes':len(data),'sha256':sha(data)};packed.extend(data)
-    assets=args.assets;meta_pin=sha((args.source/'crop-metadata.json').read_bytes());raster_pin=sha((args.source/'crops.bin').read_bytes());manifest={'schema':'asterion.control.fresh-licensed-original-region-discriminator/1','originalEncoderSha256':m['packedModelSha256'],'existingPriorModelSha256':assessment['nativeModelDigest'],'classIds':classes,'classNames':[next(r['className']for r in meta if r['classId']==c)for c in classes],'featureWidth':740,'profile':profile,'regularization':regularization,'tensors':tensors,'packedSha256':sha(packed),'fitSourceOriginalMetadataSha256':meta_pin,'fitSourceRasterBytesSha256':raster_pin,'fitGroups':sorted(r['id']for r,f in zip(meta,fit)if f),'selectionGroups':sorted(r['id']for r,f in zip(meta,select)if f),'originalFitCount':int(fit.sum()),'originalSelectionCount':int(select.sum()),'selection':selected,'selectionChoices':[{'profile':p,'regularization':c,'metrics':v}for v,p,c,_ in trials],'predeclaredSelectionGate':'common top1/top5 at least prior; novel top1>=.08 top5>=.28; >=24 common/novel; compatible native descriptor parity','nativeFitSelectionDescriptorParity':parity_receipt,'selectionQualified':bool(qualified(selected)and parity_receipt is not None and parity_receipt['compatible']),'heldOpened':False,'originalUnknownClassAbsenceNotEstablished':True,'objectDetectionEstablished':False,'generalVisualQualified':False,'externalModel':False}
+    assets=args.assets;meta_pin=sha((args.source/'crop-metadata.json').read_bytes());raster_pin=sha((args.source/'crops.bin').read_bytes());manifest={'schema':'asterion.control.fresh-licensed-original-region-discriminator/1','originalEncoderSha256':m['packedModelSha256'],'existingPriorModelSha256':assessment['nativeModelDigest'],'classIds':classes,'classNames':[next(r['className']for r in meta if r['classId']==c)for c in classes],'featureWidth':len(mean),'priorContextStacked':stacked,'profile':profile,'regularization':regularization,'tensors':tensors,'packedSha256':sha(packed),'fitSourceOriginalMetadataSha256':meta_pin,'fitSourceRasterBytesSha256':raster_pin,'fitGroups':sorted(r['id']for r,f in zip(meta,fit)if f),'selectionGroups':sorted(r['id']for r,f in zip(meta,select)if f),'originalFitCount':int(fit.sum()),'originalSelectionCount':int(select.sum()),'selection':selected,'selectionChoices':[{'profile':p,'regularization':c,'priorContextStacked':stacked,'metrics':v}for v,p,c,_,_,_,stacked in trials],'predeclaredSelectionGate':'common top1/top5 at least prior; novel top1>=.08 top5>=.28; >=24 common/novel; compatible native descriptor parity','nativeFitSelectionDescriptorParity':parity_receipt,'selectionQualified':bool(qualified(selected)and parity_receipt is not None and parity_receipt['compatible']),'heldOpened':False,'originalUnknownClassAbsenceNotEstablished':True,'objectDetectionEstablished':False,'generalVisualQualified':False,'externalModel':False}
     args.out.mkdir(parents=True,exist_ok=True);(args.out/'weights.f32').write_bytes(packed);write(args.out/'frozen-manifest.json',manifest);print(json.dumps({k:manifest[k]for k in ['profile','originalFitCount','originalSelectionCount','selection','nativeFitSelectionDescriptorParity','selectionQualified','packedSha256']},indent=2),flush=True)
 def assess(args):
     manifest=read(args.out/'frozen-manifest.json');assert manifest['selectionQualified'] and manifest['heldOpened']is False,'Reserved originals not authorized without selection qualification'
@@ -121,7 +130,7 @@ def assess(args):
     for k,v in manifest['tensors'].items():
         data=raw[v['offsetBytes']:v['offsetBytes']+v['bytes']];assert sha(data)==v['sha256'];t[k]=np.frombuffer(data,dtype='<f4').reshape(v['shape'])
     rep=load_representation(args.assets);meta,x,old=features(args.source,args.assets,rep);assert all(r['partition']=='held'for r in meta);g={r['id']for r in meta};assert g.isdisjoint(manifest['fitGroups'])and g.isdisjoint(manifest['selectionGroups'])
-    z=(x-t['mean'])*t['inverseStd'];h=z if manifest['profile']=='linear'else np.maximum(z@t['hiddenW']+t['hiddenB'],0);scores=h@t['classW']+t['classB'];ids=np.asarray([r['classId']for r in meta]);valid=np.isin(ids,manifest['classIds']);res=evaluate(scores[valid],old[valid],ids[valid],manifest['classIds'],rep[2]['classIds']);q=qualified(res)
+    raw=np.concatenate([x,prior_probabilities(old)],axis=1)if manifest['priorContextStacked']else x;z=(raw-t['mean'])*t['inverseStd'];h=z if manifest['profile']=='linear'else np.maximum(z@t['hiddenW']+t['hiddenB'],0);scores=h@t['classW']+t['classB'];ids=np.asarray([r['classId']for r in meta]);valid=np.isin(ids,manifest['classIds']);res=evaluate(scores[valid],old[valid],ids[valid],manifest['classIds'],rep[2]['classIds']);q=qualified(res)
     report={'schema':'asterion.control.fresh-original-held-region-discriminator-assessment/1','frozenCandidateSha256':manifest['packedSha256'],'actualHeldOriginalSourceMetadataSha256':sha((args.source/'crop-metadata.json').read_bytes()),'actualHeldOriginalRasterBytesSha256':sha((args.source/'crops.bin').read_bytes()),'actualHeldSourceGroups':len(g),'actualHeldEnrolledCrops':int(valid.sum()),'heldGroupDisjointFromFitAndSelection':True,'heldParametersUpdated':False,'actualHeldComparativeMetrics':res,'qualifiedAnnotatedRegionCandidateRanking':q,'automaticActivationAuthorized':False,'objectDetectionEstablished':False,'generalVisualQualified':False,'externalModel':False};write(args.out/'assessment.json',report);print(json.dumps(report,indent=2),flush=True)
 def main():
     p=argparse.ArgumentParser();p.add_argument('--assets',type=pathlib.Path,required=True);p.add_argument('--source',type=pathlib.Path,required=True);p.add_argument('--out',type=pathlib.Path,required=True);p.add_argument('--kernel',type=pathlib.Path);p.add_argument('--assess-frozen',action='store_true');a=p.parse_args()

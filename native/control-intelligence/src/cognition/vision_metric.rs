@@ -40,7 +40,7 @@ fn local_features(rgb:&[u8],c:&AtomicBool)->Result<Vec<f32>,String>{
 }
 /// Reuse the exact original native crop descriptor for a newly learned
 /// source-supervised discriminator without changing the prior validated ranker.
-pub(crate) fn fresh_region_descriptor(rgb:&[u8],memory:u64,c:&AtomicBool)->Result<Vec<f32>,String>{let(mut pooled,_,_,_)=vision_narrative::metric_region_source(rgb,memory,c)?;normalize(&mut pooled);let local=local_features(rgb,c)?;pooled.extend(local);Ok(pooled)}
+pub(crate) fn fresh_region_descriptor(rgb:&[u8],include_prior:bool,memory:u64,c:&AtomicBool)->Result<Vec<f32>,String>{let(mut pooled,baseline,ids,_)=vision_narrative::metric_region_source(rgb,memory,c)?;normalize(&mut pooled);let local=local_features(rgb,c)?;pooled.extend(local);if include_prior{let(prior,_)=super::vision::embedded_source_ranker()?;if ids!=prior.class_ids||baseline.len()!=40{return Err("E_INTEGRITY: exact inherited region prior vocabulary".into());}let all=pooled.iter().chain(&baseline).copied().collect::<Vec<_>>();pooled.extend(prior.score(&all)?);}Ok(pooled)}
 pub fn descriptor(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: original RGB region")?;
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
