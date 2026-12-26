@@ -271,6 +271,7 @@ dependencies = [
  "syn 2.0.119",
  "tempfile",
  "unicode-normalization",
+ "wasmparser 0.228.0",
  "zip",
 ]
 

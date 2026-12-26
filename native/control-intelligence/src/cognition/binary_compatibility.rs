@@ -168,8 +168,9 @@ fn analyze(b:&[u8],c:&AtomicBool)->Result<Value,String>{
  if b.starts_with(b"\x7fELF"){elf(b,c)}
  else if b.starts_with(b"MZ"){pe(b,c)}
  else if b.starts_with(b"dex\n"){dex(b,c)}
+ else if b.starts_with(b"\0asm"){super::binary_wasm::analyze(b,c)}
  else if b.starts_with(b"PK\x03\x04"){archive(b,c)}
- else{Err("E_UNSUPPORTED: not a recognized observed ELF, PE, DEX or ZIP/APK artifact".into())}
+ else{Err("E_UNSUPPORTED: not a recognized observed ELF, PE, DEX, WebAssembly or ZIP/APK artifact".into())}
 }
 fn axml_len8(b:&[u8],i:&mut usize)->Result<usize,String>{let x=span(b,*i,1)?[0];*i=add(*i,1)?;if x&0x80==0{Ok(x as usize)}else{let y=span(b,*i,1)?[0];*i=add(*i,1)?;Ok(((x&0x7f)as usize)<<8|y as usize)}}
 fn axml_len16(b:&[u8],i:&mut usize)->Result<usize,String>{let x=number(b,*i,2,true)?as usize;*i=add(*i,2)?;if x&0x8000==0{Ok(x)}else{let y=number(b,*i,2,true)?as usize;*i=add(*i,2)?;Ok((x&0x7fff)<<16|y)}}
@@ -211,7 +212,7 @@ fn archive(b:&[u8],c:&AtomicBool)->Result<Value,String>{
   let name=file.name().to_owned();if name.len()>1024||file.enclosed_name().is_none(){return Err("E_ARCHIVE: nonlocal or unbounded original entry path".into());}
   android|=name=="AndroidManifest.xml";
   entries.push(json!({"name":name,"index":i,"declaredBytes":file.size(),"compressedBytes":file.compressed_size(),"crc32":file.crc32()}));
-  let selected=(name.starts_with("classes")&&name.ends_with(".dex"))||(name.starts_with("lib/")&&name.ends_with(".so"))||name=="AndroidManifest.xml";
+  let selected=(name.starts_with("classes")&&name.ends_with(".dex"))||(name.starts_with("lib/")&&name.ends_with(".so"))||name=="AndroidManifest.xml"||name.ends_with(".wasm");
   if !selected||file.size()>MAX_BYTES as u64||total.checked_add(file.size()as usize).is_none_or(|n|n>MAX_BYTES){continue;}
   let mut raw=vec![];(&mut file).take(MAX_BYTES as u64+1).read_to_end(&mut raw).map_err(|e|e.to_string())?;
   if raw.len()as u64!=file.size(){return Err("E_ARCHIVE: changed declared original entry extent".into());}total+=raw.len();
@@ -228,6 +229,7 @@ fn compare(a:&Value,b:&Value)->Value{
    if let(Some(name),Some(hash))=(f["symbol"].as_str(),f["sourceStructuralFlow"]["originalInstructionWordSha256"].as_str()){
     out.entry(name.into()).or_default().insert(hash.into());}
   }
+  for function in v["wasmFunctions"].as_array().into_iter().flatten(){if let Some(hash)=function["originalInstructionBytesSha256"].as_str(){for name in function["observedExportNames"].as_array().into_iter().flatten().filter_map(Value::as_str){out.entry(name.into()).or_default().insert(hash.into());}}}
   let methods=v["methods"].as_array().into_iter().flatten().filter_map(|m|m["methodIndex"].as_u64().map(|i|(i,json!([m["owner"],m["name"],m["prototype"]]).to_string()))).collect::<BTreeMap<_,_>>();
   for code in v["definedCodeItems"].as_array().into_iter().flatten(){if let(Some(name),Some(hash))=(code["methodIndex"].as_u64().and_then(|i|methods.get(&i)),code["originalInstructionBytesSha256"].as_str()){
    out.entry(name.clone()).or_default().insert(hash.into());}}
@@ -241,9 +243,15 @@ fn compare(a:&Value,b:&Value)->Value{
  let old=nested_index(a);let new=nested_index(b);let mut nested=vec![];
  for (n,x) in &old{if let Some(y)=new.get(n){if x["originalEntrySha256"]!=y["originalEntrySha256"]{nested.push(json!({"name":n,"originalEntrySha256":x["originalEntrySha256"],"candidateEntrySha256":y["originalEntrySha256"],"nestedObservedChanges":compare(&x["analysis"],&y["analysis"])}));}}else{nested.push(json!({"name":n,"state":"not-observed-in-candidate-bounded-analysis"}));}}
  for n in new.keys(){if !old.contains_key(n){nested.push(json!({"name":n,"state":"not-observed-in-original-bounded-analysis"}));}}
+ let mut wasm_abi=vec![];
+ if a["format"]=="WASM"&&b["format"]=="WASM"{
+  let interfaces=|v:&Value|->BTreeMap<(String,String),Value>{let mut out=BTreeMap::new();for group in ["imports","exports"]{for r in v[group].as_array().into_iter().flatten(){if let Some(n)=r["name"].as_str(){out.insert((group.into(),n.into()),json!({"kind":r.get("kind").or_else(||r["interface"].get("kind")),"declaredSignature":r["declaredSignature"],"declaredInterface":r["interface"].get("declaredType")}));}}}out};
+  let before=interfaces(a);let after=interfaces(b);let keys=before.keys().chain(after.keys()).cloned().collect::<BTreeSet<_>>();
+  for (group,name)in keys{let key=(group.clone(),name.clone());let x=before.get(&key);let y=after.get(&key);if x!=y{wasm_abi.push(json!({"interfaceGroup":group,"originalName":name,"originalObservedSignature":x,"candidateObservedSignature":y,"runtimeCompatibilityEstablished":false}));}}
+ }
  json!({"formatChanged":a["format"]!=b["format"],"machineCodeChanged":a["machineCode"]!=b["machineCode"],"observedInterfaceChanges":delta,
   "sourceBoundCodeChanges":{"originalNamedFunctionsOrMethodsObserved":x.len(),"candidateNamedFunctionsOrMethodsObserved":y.len(),"sameObservedInstructionFingerprints":equal,"removedObservedNames":removed,"addedObservedNames":added,"changedObservedInstructionFingerprints":changed},
-  "boundedNestedArtifactChanges":nested,"sameFingerprintEstablishesRuntimeBehavior":false,"behavioralCompatibilityEstablished":false})
+  "boundedNestedArtifactChanges":nested,"observedWebAssemblyInterfaceSignatureChanges":wasm_abi,"sameFingerprintEstablishesRuntimeBehavior":false,"behavioralCompatibilityEstablished":false})
 }
 fn reconstruct_symbol(a:&[u8],original:&Value,symbol:&str,sha:&str,authored:Option<&Value>,c:&AtomicBool)->Result<Value,String>{
  if original["format"]!="ELF"||original["machineCode"]!=183||original["byteOrder"]!="little"{return Err("E_SCOPE: source-equivalent candidate currently admits little-endian AArch64 ELF scalar functions only".into());}

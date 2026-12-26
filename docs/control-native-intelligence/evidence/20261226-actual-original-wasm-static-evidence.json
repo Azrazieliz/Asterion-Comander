@@ -1,0 +1,45 @@
+{
+  "scope": "Standalone native static parsing of original Asterion Files WebAssembly artifact, using exact locked existing wasmparser version; no module instantiation or execution, no recovered source or behavioral compatibility claim",
+  "sourceArtifact": "shared/asterion-files/samples/source/cranial.wasm",
+  "originalArtifactSha256": "e4cd1a86b839a0b5944ece8888c98c81f415d7d09d4210d5338e3081b140be62",
+  "actualNativeModuleSourceSha256": "ef663a73d05ae792648c302f9222068c4dcce6d3e9033629d3cde7dd8097b1dc",
+  "actualEvidenceSha256": "8e16af0748265f53c0472f29e5d0f179b286b634504e23066c969df03bb6c513",
+  "independentOriginalSectionCheckSha256": "808eebd27182ef7958fdca14c7bf273d3b01f3f7eea2a7482e6e1cd0b8e9703c",
+  "functionTypes": 15,
+  "functionBodies": 84,
+  "actualDirectCallReferences": 169,
+  "actualInstructionBoundaries": 12712,
+  "exportedInterfaces": [
+    {
+      "index": 0,
+      "kind": "memory",
+      "name": "memory",
+      "sourceOffset": 224
+    },
+    {
+      "declaredSignature": {
+        "parameters": [
+          "I32",
+          "I32",
+          "I32",
+          "I32",
+          "I32",
+          "I32"
+        ],
+        "results": [
+          "I64"
+        ]
+      },
+      "index": 13,
+      "kind": "function",
+      "name": "grow",
+      "sourceOffset": 233
+    }
+  ],
+  "indirectOrReferenceCallsObservedUnresolved": 23,
+  "independentRawByteSectionAndExportSignatureCheckPassed": true,
+  "nativeModuleStandaloneExecuted": true,
+  "originalArtifactExecuted": false,
+  "integratedHostQualificationPending": true,
+  "generalIntelligenceQualified": false
+}

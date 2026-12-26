@@ -1,0 +1,16 @@
+{
+  "scope": "Actual Linux x86_64 Rust host executable; host-only rlib manifest and two ownership fixes; no JNI, Android or device qualification",
+  "originalSourceCheckpoint": "37a659e1c9a7f41e83ee598b624d280cd58ecdc0",
+  "hostSourceCommit": "2dbff8dbb5029074db7f863f1ce3e3180d289dba",
+  "hostSourceTree": "19a52ff91cb68f960cd2e697345ba86a7c6ad58b",
+  "nativeInputsSha256": "aedcb6298fd199523c5f7bf03ebbe110abc8b13f8e8e24763d6a6260a3aa6836",
+  "nativeInputCount": 1294,
+  "actualHostBinarySha256": "66949ab063057041ecb02536f1767e633864da2493de7cf4ece924b80b559b1c",
+  "buildLogSha256": "16adbeea9d45482f6b2875139d760aaa1709e263a5a6b1b7825b1633d2c465f7",
+  "actualCliReceiptSha256": "09a087e3ebe20678d8de82c2d6ba768d55d7daa12655b8fa6b0e24fad4019673",
+  "originalHostCliIdentityMismatches": [],
+  "actualHostCompiled": true,
+  "jniQualified": false,
+  "androidExecuted": false,
+  "generalIntelligenceQualified": false
+}

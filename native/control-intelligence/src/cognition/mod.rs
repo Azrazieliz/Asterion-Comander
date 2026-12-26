@@ -42,6 +42,7 @@ use std::sync::atomic::AtomicBool;
 pub(crate) mod integration;
 mod partner_tool_intelligence;
 pub(crate) mod binary_compatibility;
+mod binary_wasm;
 mod binary_reconstruction;
 mod source_visual_objective;
 mod binary_flow;

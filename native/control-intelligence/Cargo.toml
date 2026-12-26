@@ -8,7 +8,7 @@ build = "build.rs"
 # acoustic acquisition can compile the exact same voice modules independently
 # rather than relinking the whole engineering and language intelligence.
 default = ["full-runtime"]
-full-runtime = ["dep:control-perception-core", "dep:control-source-compiler", "dep:control-language-structure", "dep:jni", "dep:control-python-syntax", "dep:syn", "dep:proc-macro2", "dep:quote", "dep:num-bigint", "dep:num-rational", "dep:num-traits", "dep:unicode-normalization", "dep:zip"]
+full-runtime = ["dep:control-perception-core", "dep:control-source-compiler", "dep:control-language-structure", "dep:jni", "dep:control-python-syntax", "dep:syn", "dep:proc-macro2", "dep:quote", "dep:num-bigint", "dep:num-rational", "dep:num-traits", "dep:unicode-normalization", "dep:zip", "dep:wasmparser"]
 [lib]
 crate-type = ["rlib", "cdylib"]
 [[bin]]
@@ -53,6 +53,7 @@ syn = { version = "=2.0.119", default-features = false, features = ["full", "par
 proc-macro2 = { version = "=1.0.107", features = ["span-locations"], optional = true }
 quote = { version = "=1.0.47", optional = true }
 zip = { version = "2.4", default-features = false, features = ["deflate"], optional = true }
+wasmparser = { version = "=0.228.0", default-features = false, optional = true }
 [build-dependencies]
 sha2 = "0.10"
 [profile.dev]
