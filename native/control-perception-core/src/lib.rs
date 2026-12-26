@@ -39,3 +39,9 @@ pub mod autonomous_scene_events;
 pub mod document_diagram;
 
 mod scene_narrative;
+
+pub mod visual_language_context;
+
+mod visual_active_context;
+
+pub mod scene_continuity;

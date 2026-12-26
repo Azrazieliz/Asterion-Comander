@@ -19,7 +19,10 @@ public final class NativeVoiceRuntime implements AutoCloseable {
     public record Recognition(String transcript, String language, boolean acquired,
                               boolean finalSegment, String status) {}
     /** firstSample is the zero-based per-channel frame clock, not a byte offset. */
-    public record Chunk(long firstSample, short[] pcm, int sampleRate, int channels, boolean finished) {}
+    public record Chunk(long firstSample, short[] pcm, int sampleRate, int channels, boolean finished,java.util.List<NativeVoicePlayback.PhoneSpan> phones) {
+        public Chunk(long firstSample,short[] pcm,int sampleRate,int channels,boolean finished){this(firstSample,pcm,sampleRate,channels,finished,java.util.List.of());}
+        public Chunk{phones=java.util.List.copyOf(phones);}
+    }
     public record Status(long epoch, State state, boolean microphonePermission,
                          boolean microphoneMuted, boolean microphoneActive,
                          boolean microphoneStateUncertain, String language, String replyOrigin, String reason) {}
@@ -326,7 +329,7 @@ public final class NativeVoiceRuntime implements AutoCloseable {
                 try {
                     long nextSample = validateChunk(chunk, format, expectedSample, 320);
                     while (currentId(turn) != null) {
-                        NativeVoicePlayback.Offer offered = playback.offer(output, chunk.pcm());
+                        NativeVoicePlayback.Offer offered = playback.offer(output, chunk.pcm(),chunk.phones());
                         if (offered == NativeVoicePlayback.Offer.ACCEPTED) break;
                         if (offered != NativeVoicePlayback.Offer.BACKPRESSURE) return;
                         LockSupport.parkNanos(2_000_000L);
@@ -362,6 +365,8 @@ public final class NativeVoiceRuntime implements AutoCloseable {
         return switch (value) {
             case "en", "en-US", "en-GB" -> "en";
             case "fr", "fr-FR" -> "fr";
+            case "de", "de-DE", "de-AT", "de-CH" -> "de";
+            case "ja", "ja-JP" -> "ja";
             case "und" -> "und";
             default -> "";
         };

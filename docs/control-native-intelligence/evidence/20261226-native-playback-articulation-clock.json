@@ -1,0 +1,16 @@
+{
+  "schema": "asterion.control.controlled-playback-articulation-clock/1",
+  "actualHostJavaExecution": true,
+  "exactNativeTimingProtocolExercisedInControlledSink": true,
+  "unpresentedAudioDidNotAnimate": true,
+  "playedFrameVowelPosesDiffered": true,
+  "invalidTimingRejectedBeforeAdmission": true,
+  "crossChunkUnitClipped": true,
+  "stopClearedArticulation": true,
+  "androidDeviceQualified": false,
+  "speechIntelligibilityQualified": false,
+  "sources": {
+    "android/app/src/main/java/com/asterion/control/NativeVoicePlayback.java": "4373ab9782c2f79a347537812771f3a45eb5dd4d516d5a91ea05fb7d152b6c71",
+    "tests/native_control/NativeVoiceArticulationClockTest.java": "14d52d9c6016ba0df12581ba6becb7c6740ce2fa0e6c89258fd92d468be6c4de"
+  }
+}

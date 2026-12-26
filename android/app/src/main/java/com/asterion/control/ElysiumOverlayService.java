@@ -114,6 +114,12 @@ public final class ElysiumOverlayService extends Service {
             return service.settings.getBoolean("quiet",false)?null:service.floating.clipToken();
         }catch(RuntimeException unavailable){return null;}
     }
+    static Runnable linkSpeechArticulation(NativeVoiceRuntime voice,long turn){
+        if(!isRunning()||Looper.myLooper()!=Looper.getMainLooper())return null;
+        ElysiumOverlayService service=current.get();
+        if(service==null||service.presence==null||service.settings.getBoolean("quiet",false))return null;
+        return service.presence.bindSpeechPresentation(()->voice.presentation(turn));
+    }
     static Runnable linkReadback(Object selection,NativeVoiceRuntime voice,long turn){
         if(selection==null||selection!=selectedReadbackClip())return null;
         ElysiumOverlayService service=current.get();

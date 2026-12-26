@@ -128,7 +128,13 @@ def decode_flac(raw: bytes, ffmpeg: str) -> bytes:
     pcm = proc.stdout
     # The native acoustic front end explicitly refuses clipped source hops.
     # Preserve the physical rule; do not normalize or replace the recording.
-    if any(pcm[i:i+2] in (b"\x00\x80", b"\xff\x7f") for i in range(0, len(pcm), 2)):
+    # Test actual aligned signed samples without allocating a new byte slice
+    # for every frame. This preserves the PCM identity and clipping criterion.
+    from array import array
+    import sys
+    sample_values=array("h");sample_values.frombytes(pcm)
+    if sys.byteorder!="little":sample_values.byteswap()
+    if min(sample_values)==-32768 or max(sample_values)==32767:
         raise ValueError("original recording contains a clipped PCM sample")
     return pcm
 

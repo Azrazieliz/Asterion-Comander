@@ -22,6 +22,23 @@ pub(super) fn eligible_read_only_recovery(s:&Interaction,receipt:&Value)->bool{
             clause_meaning(row).is_none_or(is_read_only)
     })
 }
+/// A query's source identity survives independently validated role
+/// projection. The checkpoint must still replay the exact original clause
+/// rather than accepting arbitrary new current meaning.
+fn same_clause_meaning(original:&Value,current:&Value)->bool{
+ if original==current{return true;}
+ let Some(receipts)=current["roleEquivalenceTransfer"].as_array().filter(|v|!v.is_empty())else{return false;};
+ let mut restored=current.clone();
+ let Some(atoms)=restored["atoms"].as_array_mut()else{return false;};
+ let mut seen=BTreeSet::new();
+ for receipt in receipts{
+  if receipt["sourceDisjointValidated"]!=true||receipt["originalAtom"].is_null()||receipt["transformedAtom"].is_null(){return false;}
+  let mut matching=atoms.iter_mut().enumerate().filter(|(i,a)|!seen.contains(i)&&**a==receipt["transformedAtom"]);
+  let Some((i,atom))=matching.next()else{return false;};*atom=receipt["originalAtom"].clone();seen.insert(i);
+ }
+ restored.as_object_mut().map(|m|m.remove("roleEquivalenceTransfer"));
+ restored==*original
+}
 pub(super) fn valid(s:&Interaction)->bool{
     if s.compound.is_null(){return true;}
     if s.compound["schema"]!=SCHEMA{return false;}
@@ -33,7 +50,7 @@ pub(super) fn valid(s:&Interaction)->bool{
         let end=row["endByte"].as_u64().and_then(|n|usize::try_from(n).ok());
         start.zip(end).and_then(|(a,b)|s.text.get(a..b)).is_some_and(|text|Some(text)==row["text"].as_str()&&
             (row["sourceInferredSingleMeaning"]!=true||row["interpretations"][0]["originalClauseSha256"]==asterion_store::persistence::hash(text.as_bytes())))&&clause_meaning(row).is_some_and(is_read_only)
-    })&&clause_meaning(&rows[cursor])==Some(&s.meaning)
+    })&&clause_meaning(&rows[cursor]).is_some_and(|original|same_clause_meaning(original,&s.meaning))
 }
 fn load(s:&mut Interaction,index:usize)->Result<(),String>{
     let row=s.compound["receipt"]["clauses"].get(index).ok_or("E_LANGUAGE_INVARIANT: compound clause cursor")?.clone();

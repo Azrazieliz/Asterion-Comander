@@ -108,7 +108,7 @@ fn parse_condition(words:&[Token],a:usize,b:usize,projection:&Value)->Option<Val
  }}
  if found.len()==1{found.pop()}else{None}
 }
-fn clause_spans(objective:&str)->Vec<(usize,usize)>{
+pub(super) fn clause_spans(objective:&str)->Vec<(usize,usize)>{
  let mut spans=vec![];let mut start=0;let mut quote=None;let mut escaped=false;let mut brackets=0usize;
  for(i,c)in objective.char_indices(){
   let end=i+c.len_utf8();
@@ -335,7 +335,7 @@ pub(super) fn expected_matches_shape(rule:&Value,shape:&Value)->bool{
  if body.get("expectedSourceException").is_some(){return body["entry"]["diagnosticExceptionalContracts"]==true;}
  if body.get("expectedReferenceObservation").is_some(){return true;}
  if let Some(expression)=body.get("expectedOutputExpression"){
-  matches!(expression["op"].as_str(),Some("input-field"|"concat"|"literal"))&&expression["shape"]==*shape
+  matches!(expression["op"].as_str(),Some("input-field"|"concat"|"literal"))&&(expression["shape"]==*shape||shape["kind"]=="any")
  }else{source_projection::matches_value_shape(shape,&body["expectedOutput"]).unwrap_or(false)}
 }
 fn evaluate_output(expression:&Value,input:&Value)->Option<Value>{

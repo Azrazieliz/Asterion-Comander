@@ -15,7 +15,7 @@ fn projection(act:&str)->Option<Projection>{match act{"query"=>Some(Projection::
 fn seal(r:&Value)->Result<String,String>{let mut a=r.clone();if let Some(o)=a.as_object_mut(){o.remove("digest");}digest("control.conversation-purpose",&a)}
 fn pin(mut r:Value)->Result<Value,String>{r["digest"]=json!(seal(&r)?);Ok(r)}
 fn registered(v:&Value)->bool{v.as_str().is_some_and(registered_utterance)}
-fn evidence_roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();fn walk(v:&Value,o:&mut BTreeSet<String>){match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"sources"|"sourceRoots"|"supportSources"|"constraintSources"|"referenceSources"){o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else{walk(v,o)}},Value::Array(a)=>for v in a{walk(v,o)},_=>{}}}walk(v,&mut out);out}
+fn evidence_roots(v:&Value)->BTreeSet<String>{let mut out=BTreeSet::new();fn walk(v:&Value,o:&mut BTreeSet<String>){match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"sources"|"sourceRoots"|"supportSources"|"constraintSources"|"referenceSources"|"fitSources"|"heldoutSources"){o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}else{walk(v,o)}},Value::Array(a)=>for v in a{walk(v,o)},_=>{}}}walk(v,&mut out);out}
 fn read_atoms(r:&Value)->Option<Vec<Atom>>{let a=decode::<Vec<Atom>>(&r["query"]["atoms"],"conversation purpose query").ok()?;if a.is_empty()||a.len()>8||a.iter().any(|q|q.validate(false).is_err()){return None;}Some(a)}
 fn valid(r:&Value)->bool{
  if r["schema"]!=SCHEMA||!registered(&r["originalSource"])||r["originalText"].as_str().is_none_or(|v|v.is_empty()||v.len()>4096)||r["digest"].as_str()!=seal(r).ok().as_deref()||r["query"]["act"].as_str().and_then(projection).is_none()||read_atoms(r).is_none(){return false;}
@@ -46,6 +46,31 @@ fn capture(s:&Interaction)->Result<Option<Value>,String>{
  let proven=evidence_roots(&s.answers);if proven.len()>256{return Ok(None);}
  let record=pin(json!({"schema":SCHEMA,"queryIdentity":key,"originalSource":s.source,"originalText":s.text,"originalLanguage":s.language,"originalTime":s.time,"query":query,"meaningRoots":roots,"proofRoots":proven,"lastOutcome":previous,"lastEvaluatedRevision":s.knowledge.revision,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
  Ok(valid(&record).then_some(record))
+}
+/// A compound turn is several question objects, not a single flattened
+/// witness conjunction. Preserve each exact sentence span and its independently
+/// admitted (possibly source-role projected) query.
+fn capture_compound(s:&Interaction)->Result<Vec<Value>,String>{
+ if s.phase!="done"||s.answers["status"]!="compound-answered"||!registered_utterance(&s.source)||!s.knowledge.complete(){return Ok(vec![]);}
+ let mut records=vec![];
+ for row in s.answers["clauses"].as_array().into_iter().flatten().take(8){
+  let clause=&row["clause"];let meaning=&row["meaning"];
+  if clause["verifiedSingleMeaning"]!=true||read_only_context(meaning){continue;}
+  let Some((start,end))=clause["startByte"].as_u64().zip(clause["endByte"].as_u64()).and_then(|(a,b)|usize::try_from(a).ok().zip(usize::try_from(b).ok()))else{continue;};
+  let Some(text)=s.text.get(start..end).filter(|v|Some(*v)==clause["text"].as_str())else{continue;};
+  let Some(act)=meaning["act"].as_str().filter(|v|projection(v).is_some())else{continue;};
+  let Some(previous)=outcome(&row["answer"])else{continue;};
+  let Ok(queries)=decode::<Vec<Atom>>(&meaning["atoms"],"original compound question scope")else{continue;};
+  if queries.is_empty()||queries.len()>8||queries.iter().any(|q|q.validate(false).is_err()){continue;}
+  if query::validate_exclusion(&queries,meaning.get("excludedBinding")).is_err(){continue;}
+  let query=json!({"act":act,"atoms":queries,"excludedBinding":meaning["excludedBinding"]});
+  let id=digest("control.dialogue-purpose-query",&json!([query,s.time,start,end]))?;
+  let mut roots=BTreeSet::from([s.source.clone()]);roots.extend(evidence_roots(meaning));roots.extend(evidence_roots(&clause["interpretations"]));
+  let proven=evidence_roots(&row["answer"]);if roots.len()>96||proven.len()>256{continue;}
+  let record=pin(json!({"schema":SCHEMA,"queryIdentity":id,"originalSource":s.source,"originalText":text,"originalSourceSpan":[start,end],"originalLanguage":s.language,"originalTime":s.time,"query":query,"meaningRoots":roots,"proofRoots":proven,"lastOutcome":previous,"lastEvaluatedRevision":s.knowledge.revision,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))?;
+  if valid(&record){records.push(record);}
+ }
+ Ok(records)
 }
 fn predicates(a:&[Atom])->BTreeSet<(String,usize)>{a.iter().map(|q|(q.predicate.clone(),q.arguments.len())).collect()}
 fn affected_predicates(s:&Interaction,mut changed:BTreeSet<(String,usize)>)->BTreeSet<(String,usize)>{
@@ -104,6 +129,7 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
   }
   if !feedback.is_empty(){s.answers["conversationPurposeUpdates"]=json!(feedback);}
  }
+ for r in capture_compound(s)?{if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FOCUS]=r["queryIdentity"].clone();records.retain(|p|p["queryIdentity"]!=r["queryIdentity"]);records.insert(0,r);}
  if let Some(r)=capture(s)?{if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FOCUS]=r["queryIdentity"].clone();records.retain(|p|p["queryIdentity"]!=r["queryIdentity"]);records.insert(0,r);}
  records.truncate(MAX);write(s,&records);Ok(())
 }

@@ -43,6 +43,7 @@ pub(crate) mod binary_compatibility;
 mod integration_report;
 mod contract_source;
 mod contract_evidence_document;
+mod source_work_skill;
 mod project_observation_study;
 mod project_build_observation;
 mod private_evidence_workbook;
@@ -73,9 +74,11 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
     if op=="cognition.vision.original_scene_motion"{return control_perception_core::original_scene_motion::run(request,cancel);}
     if op=="cognition.vision.autonomous_scene_events"{return control_perception_core::autonomous_scene_events::run(request,cancel);}
+    if op=="cognition.vision.autonomous_scene_continuity"{return control_perception_core::scene_continuity::run(request,cancel);}
     if op=="cognition.vision.original_motion_boundary_proposals"{return control_perception_core::original_scene_motion::discover_motion_boundary_regions(request,cancel);}
     if op=="cognition.vision.original_boundary_regions"{return control_perception_core::original_scene_motion::discover_original_boundary_regions(request,cancel);}
     if op=="cognition.vision.original_connected_photo_scene"{let mut source=request.clone();source["nativeConnectedSourceRegions"]=json!(true);return vision::embedded_scene_graph(&source,cancel);}
+    if op=="cognition.vision.open_source_visual_language_context"{return control_perception_core::visual_language_context::analyze(request,cancel);}
     if op=="cognition.vision.document_viewport"{return control_perception_core::document_viewport::run(request,cancel);}
     if op=="cognition.vision.document_layout"{return control_perception_core::document_layout::analyze(request,cancel);}
     if op=="cognition.vision.document_diagram_topology"{return control_perception_core::document_diagram::analyze(request,cancel);}

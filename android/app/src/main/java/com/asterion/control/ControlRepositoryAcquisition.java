@@ -350,6 +350,41 @@ final class ControlRepositoryAcquisition {
             }return seen.size()==count&&observedUnknown==unknown;
         }catch(Exception invalid){return false;}
     }
+    /** Exact reversible source artifact from the ordinary documented objective
+     * path. It is not a host build grant, source publication, or a claim that
+     * uncertain original intent has been established. */
+    static JSONObject reviewedDocumentedCandidateArtifact(ControlCognitiveTasks tasks,ControlCognitiveStore store,String nativeTaskId,String resultDigest)throws Exception{
+        JSONObject task=tasks.task(nativeTaskId),request=task.getJSONObject("request"),result=task.getJSONObject("result");
+        String state=result.optString("state");
+        if(!retained(request)||!OBJECTIVE_REPAIR_OPERATION.equals(request.opt("operation"))||
+            !("completed".equals(task.opt("status"))||"blocked".equals(task.opt("status")))||task.optBoolean("workerActive",false)||
+            task.optBoolean("deletionPending",false)||!task.optString("requestedControl","").isEmpty()||
+            !ControlCognitiveTasks.requestSha256(result).equals(resultDigest)||
+            !"asterion.control.documented-repository-objective-repair/1".equals(result.opt("schema"))||
+            !("native-documentary-repository-source-repair-proposed".equals(state)||"native-documentary-repository-source-candidate-needs-independent-objective-evidence".equals(state))||
+            !Boolean.TRUE.equals(result.opt("complete"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||
+            !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("originalSnapshotModified"))||
+            !Boolean.TRUE.equals(result.opt("allExplicitContractAndAuthoredChecksMatched")))throw new SecurityException("Original documented candidate evidence changed or is incomplete.");
+        validateCurrent(store,request);validateProbeCurrent(tasks,store,request);
+        JSONObject artifact=result.getJSONObject("editableCandidateArtifact");
+        if(!"asterion.control.editable-repository-source-candidate/1".equals(artifact.opt("schema"))||
+            !request.getString("probeObjective").equals(artifact.opt("originalObjective"))||
+            !artifact.optString("candidateDigest").matches("[a-f0-9]{64}")||!artifact.getString("candidateDigest").equals(result.opt("frozenSourceCandidateDigest"))||
+            !Boolean.FALSE.equals(artifact.opt("externalHostExecutionAuthorized"))||!Boolean.FALSE.equals(artifact.opt("originalSnapshotModified"))||
+            !Boolean.FALSE.equals(artifact.opt("publicationAuthorized")))throw new SecurityException("Source artifact authority exceeds the reviewed proposal.");
+        JSONObject manifest=new JSONObject();JSONArray sources=request.getJSONArray("repositoryReferences");
+        for(int i=0;i<sources.length();i++){JSONObject ref=sources.getJSONObject(i);String path=ref.getString("path");if(!canonicalPath(path)||manifest.has(path))throw new SecurityException("Invalid retained source manifest.");manifest.put(path,effectiveSourceSha256(ref));}
+        if(!ControlCognitiveTasks.requestSha256(manifest).equals(ControlCognitiveTasks.requestSha256(artifact.getJSONObject("originalSourceManifest"))))
+            throw new SecurityException("Source artifact original manifest changed.");
+        JSONArray edits=artifact.getJSONArray("sourceEdits"),nativeEdits=result.getJSONObject("actualSourceTransaction").getJSONArray("sourceEdits");Set<String> seen=new HashSet<>();
+        if(edits.length()==0||edits.length()!=nativeEdits.length())throw new SecurityException("Candidate source transaction extent changed.");
+        for(int i=0;i<edits.length();i++){JSONObject edit=edits.getJSONObject(i),origin=nativeEdits.getJSONObject(i);String path=edit.getString("path"),before=edit.getString("beforeSha256"),after=edit.getString("afterSha256");
+            if(!canonicalPath(path)||!seen.add(path)||!before.equals(manifest.opt(path))||before.equals(after)||!after.equals(hash(edit.getString("replacementSource")))||
+                !path.equals(origin.opt("path"))||!before.equals(origin.opt("beforeSha256"))||!after.equals(origin.opt("afterSha256"))||
+                !edit.getString("replacementSource").equals(origin.opt("afterSource")))throw new SecurityException("Documented candidate source preimage or exact replacement changed.");}
+        if(!ControlCognitiveTasks.requestSha256(tasks.task(nativeTaskId).getJSONObject("result")).equals(resultDigest))throw new SecurityException("Candidate changed during review.");
+        return new JSONObject(artifact.toString()).put("reviewedTaskId",nativeTaskId).put("reviewedResultDigest",resultDigest).put("ownerNeedsFurtherEvidence",!"native-documentary-repository-source-repair-proposed".equals(state)).put("hostExecutionAuthorized",false);
+    }
     static JSONObject reviewedNativeCandidateEnvelope(ControlCognitiveTasks tasks,ControlCognitiveStore store,String nativeTaskId,String resultDigest,String baseline,JSONArray reviewedPaths,String hostTaskId)throws Exception{
         if(baseline==null||!baseline.matches("[a-f0-9]{40}")||hostTaskId==null||!hostTaskId.matches("[a-z][a-z0-9_-]{3,79}")||reviewedPaths==null||reviewedPaths.length()==0)
             throw new IllegalArgumentException("The exact reviewed Git baseline, host qualification profile and candidate source scope are required");

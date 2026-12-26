@@ -1215,12 +1215,19 @@ public final class ControlCognitionRuntime {
     String admitContractGet(JSONObject reviewed)throws Exception{JSONObject req=ControlContractWork.admit(app,tasks,cognition,reviewed,this::cognitiveQuantum);return submit(new JSONObject().put("objective",reviewed.getJSONObject("purpose").getString("objective")).put("request",req),false,false,false,false,false,false,false,false,ReviewedToolAuthority.ONE_PUBLIC_CONTRACT_GET);}
     JSONArray originalServiceEvidenceChoices(String project,String task,String pin)throws Exception{return ControlContractEvidenceWork.choices(tasks,project,task,pin);}
     JSONObject prepareOriginalServiceEvidence(String project,JSONArray selectedResults,String objective)throws Exception{return ControlContractEvidenceWork.prepare(app,tasks,cognition,project,selectedResults,objective,this::cognitiveQuantum);}
+    JSONArray originalServiceSkillFreshChoices(String project,String acquiredReportTask,String acquiredReportPin)throws Exception{
+        return ControlContractEvidenceWork.freshChoices(app,tasks,cognition,project,acquiredReportTask,acquiredReportPin,this::cognitiveQuantum);
+    }
+    JSONObject prepareOriginalServiceSkillTransfer(String project,String acquiredReportTask,String acquiredReportPin,JSONArray freshResults)throws Exception{
+        return ControlContractEvidenceWork.prepareTransfer(app,tasks,cognition,project,acquiredReportTask,acquiredReportPin,freshResults,this::cognitiveQuantum);
+    }
     String submitOriginalServiceEvidence(JSONObject scope,JSONArray selectedViews)throws Exception{
         JSONObject req=ControlContractEvidenceWork.admit(app,tasks,cognition,scope,selectedViews,this::cognitiveQuantum);
         return submit(new JSONObject().put("objective",scope.getString("objective")).put("request",req),false,false,false,false,false,false,false,false,ReviewedToolAuthority.ORIGINAL_SERVICE_REPORT);
     }
     JSONArray archivedResearchChoices(String id,String pin)throws Exception{return ControlArchivedResearchStudy.alternatives(tasks,id,pin);}
     String compareArchivedResearch(JSONObject reviewed)throws Exception{JSONObject r=ControlArchivedResearchStudy.admit(tasks,reviewed);return submit(new JSONObject().put("objective","Compare two previously captured original studies").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.ARCHIVED_RESEARCH_PAIR);}
+    JSONObject reviewDocumentedCandidateArtifact(String id,String digest)throws Exception{return ControlRepositoryAcquisition.reviewedDocumentedCandidateArtifact(tasks,cognition,id,digest);}
     JSONArray differentialRepositoryChoices(String project)throws Exception{return ControlRepositoryDifferentialStudy.choices(cognition,project);}
     JSONObject reviewDifferentialRepository(String project,String objective,JSONObject target,JSONObject reference,boolean independentlyReviewed)throws Exception{return ControlRepositoryDifferentialStudy.review(cognition,project,objective,target,reference,independentlyReviewed);}
     String submitDifferentialRepository(JSONObject scope)throws Exception{JSONObject r=ControlRepositoryDifferentialStudy.admit(cognition,scope);return submit(new JSONObject().put("objective",scope.getString("originalObjective")).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.DIFFERENTIAL_REPOSITORY_STUDY);}

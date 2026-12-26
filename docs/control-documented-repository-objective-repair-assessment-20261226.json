@@ -1,0 +1,1387 @@
+{
+  "kernelSha256": "9db9d90dbc1d4874335a1c6abd5b8d4cef77ed3dca9ad15d67bd605134d69423",
+  "actualCrossFileEdits": 2,
+  "independentDisjointAuthoredAssertions": 1,
+  "derivedRequirementCount": 4,
+  "unresolvedOriginalIntentCount": 2,
+  "actualCandidateComparisons": 13,
+  "independentlyEvaluatedCompleteWorkflowInvocations": 25,
+  "referenceSourceSupplied": false,
+  "originalSecondAuthoredMacroAssertionNotStaticallyQualified": true,
+  "originalIntentFullyMapped": false,
+  "candidateEditable": true,
+  "device": false,
+  "sourceAssessment": "ordinary native repository objective dispatch; exact original README and owner objective typed into independent source constraints, no reference repository",
+  "actualOriginalBaselineFailingObservations": 25,
+  "actualContractFittingInvocations": 62,
+  "freshDocumentDerivedObservationsAfterFreeze": [
+    {
+      "candidate": "xq102",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "xq102",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "q102",
+        "prefix": "x"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "q46x",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "q46x",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "x",
+        "prefix": "q46"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "q46q106",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "q46q106",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "q106",
+        "prefix": "q46"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "q46Ω",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "q46Ω",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "Ω",
+        "prefix": "q46"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "Ωq110",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "Ωq110",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "q110",
+        "prefix": "Ω"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "xq114",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "xq114",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "q114",
+        "prefix": "x"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "q50x",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "q50x",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "x",
+        "prefix": "q50"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "q50q118",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "q50q118",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "q118",
+        "prefix": "q50"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "q50Ω",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "q50Ω",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "Ω",
+        "prefix": "q50"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "Ωq122",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "Ωq122",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "q122",
+        "prefix": "Ω"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "xq126",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "xq126",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "q126",
+        "prefix": "x"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "q54x",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "q54x",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "x",
+        "prefix": "q54"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "q54q130",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "q54q130",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "q130",
+        "prefix": "q54"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": "q54Ω",
+      "contractIds": [
+        "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+      ],
+      "expected": "q54Ω",
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "name": "Ω",
+        "prefix": "q54"
+      },
+      "matched": true,
+      "port": "display::display_label"
+    },
+    {
+      "candidate": true,
+      "contractIds": [
+        "a80f6b898c5f7e531fd447e10b4b0ac7136a0cdb37c5c6719fa84a634a1debd9"
+      ],
+      "expected": true,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": -1,
+        "estimated": -44
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": true,
+      "contractIds": [
+        "a80f6b898c5f7e531fd447e10b4b0ac7136a0cdb37c5c6719fa84a634a1debd9"
+      ],
+      "expected": true,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": 106,
+        "estimated": 1
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": false,
+      "contractIds": [
+        "aeb68c8e1e3cccbfbd567da9210c4e89315489d74e2a1aff6b396dc295cf65b3"
+      ],
+      "expected": false,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": 106,
+        "estimated": 107
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": true,
+      "contractIds": [
+        "a80f6b898c5f7e531fd447e10b4b0ac7136a0cdb37c5c6719fa84a634a1debd9"
+      ],
+      "expected": true,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": -107,
+        "estimated": -107
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": false,
+      "contractIds": [
+        "aeb68c8e1e3cccbfbd567da9210c4e89315489d74e2a1aff6b396dc295cf65b3"
+      ],
+      "expected": false,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": -107,
+        "estimated": 1
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": true,
+      "contractIds": [
+        "a80f6b898c5f7e531fd447e10b4b0ac7136a0cdb37c5c6719fa84a634a1debd9"
+      ],
+      "expected": true,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": 115,
+        "estimated": -2
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": false,
+      "contractIds": [
+        "aeb68c8e1e3cccbfbd567da9210c4e89315489d74e2a1aff6b396dc295cf65b3"
+      ],
+      "expected": false,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": 115,
+        "estimated": 116
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": true,
+      "contractIds": [
+        "a80f6b898c5f7e531fd447e10b4b0ac7136a0cdb37c5c6719fa84a634a1debd9"
+      ],
+      "expected": true,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": -116,
+        "estimated": -116
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": false,
+      "contractIds": [
+        "aeb68c8e1e3cccbfbd567da9210c4e89315489d74e2a1aff6b396dc295cf65b3"
+      ],
+      "expected": false,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": -116,
+        "estimated": -2
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": false,
+      "contractIds": [
+        "aeb68c8e1e3cccbfbd567da9210c4e89315489d74e2a1aff6b396dc295cf65b3"
+      ],
+      "expected": false,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": -7,
+        "estimated": 52
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": true,
+      "contractIds": [
+        "a80f6b898c5f7e531fd447e10b4b0ac7136a0cdb37c5c6719fa84a634a1debd9"
+      ],
+      "expected": true,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": 124,
+        "estimated": 52
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": false,
+      "contractIds": [
+        "aeb68c8e1e3cccbfbd567da9210c4e89315489d74e2a1aff6b396dc295cf65b3"
+      ],
+      "expected": false,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": 124,
+        "estimated": 125
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": true,
+      "contractIds": [
+        "a80f6b898c5f7e531fd447e10b4b0ac7136a0cdb37c5c6719fa84a634a1debd9"
+      ],
+      "expected": true,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": -125,
+        "estimated": -125
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": false,
+      "contractIds": [
+        "aeb68c8e1e3cccbfbd567da9210c4e89315489d74e2a1aff6b396dc295cf65b3"
+      ],
+      "expected": false,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": -125,
+        "estimated": 52
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": true,
+      "contractIds": [
+        "a80f6b898c5f7e531fd447e10b4b0ac7136a0cdb37c5c6719fa84a634a1debd9"
+      ],
+      "expected": true,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": 0,
+        "estimated": -53
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": true,
+      "contractIds": [
+        "a80f6b898c5f7e531fd447e10b4b0ac7136a0cdb37c5c6719fa84a634a1debd9"
+      ],
+      "expected": true,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": 1,
+        "estimated": -53
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    },
+    {
+      "candidate": true,
+      "contractIds": [
+        "a80f6b898c5f7e531fd447e10b4b0ac7136a0cdb37c5c6719fa84a634a1debd9"
+      ],
+      "expected": true,
+      "independentlyAuthoredEvaluation": false,
+      "input": {
+        "available": -1,
+        "estimated": -53
+      },
+      "matched": true,
+      "port": "routing::within_budget"
+    }
+  ],
+  "independentlyAuthoredOriginalAssertionsAfterFreeze": [
+    {
+      "candidate": true,
+      "expected": true,
+      "input": {
+        "available": 431,
+        "estimated": 431
+      },
+      "inputNotUsedForSemanticFitting": true,
+      "matched": true,
+      "originalSourceEvidence": {
+        "actualOriginalHostTestExecutedByNativeInference": false,
+        "assertionByteSpan": [
+          175,
+          215
+        ],
+        "authorIdentityVerified": false,
+        "expected": {
+          "kind": "return-literal",
+          "operator": "RustExact",
+          "value": true
+        },
+        "independentOfCurrentNativeObjectiveGeneration": true,
+        "input": {
+          "available": 431,
+          "estimated": 431
+        },
+        "literalFixtureBindings": {},
+        "originalRepositoryAuthoredEvidence": true,
+        "sourcePath": "src/routing.rs",
+        "sourceSha256": "4803121983df3b9a4f91c112dcf488811d5a3d554b8ca7cd6c1e10d003597773",
+        "targetSymbol": "within_budget",
+        "testByteSpan": [
+          144,
+          216
+        ],
+        "testSymbol": "exactly_available"
+      },
+      "port": "routing::within_budget"
+    }
+  ],
+  "originalObjectiveEvidence": {
+    "ambiguousOriginalRequirementRoles": [],
+    "derivedRequirements": [
+      {
+        "publicPort": "routing::within_budget",
+        "roleBindingHypothesis": true,
+        "rule": {
+          "contract": {
+            "conditions": [
+              {
+                "operator": "le",
+                "path": [
+                  "estimated"
+                ],
+                "sourceSpan": [
+                  57,
+                  87
+                ],
+                "valueExpression": {
+                  "op": "input-field",
+                  "path": [
+                    "available"
+                  ],
+                  "shape": {
+                    "kind": "integer"
+                  },
+                  "sourceSpan": [
+                    78,
+                    87
+                  ]
+                }
+              }
+            ],
+            "entry": {
+              "discoveredSourceRoleTokens": [
+                "budget",
+                "routing",
+                "rs",
+                "src",
+                "within"
+              ],
+              "language": "rust",
+              "path": "src/routing.rs",
+              "symbol": "within_budget"
+            },
+            "expectedOutput": true,
+            "expectedOutputOrigin": "explicit original objective consequent",
+            "independentlyAuthoredTestCases": false,
+            "inferredSourceRole": {
+              "confirmedMeaningEstablished": false,
+              "matchedTokens": 2,
+              "objectiveRoleTokens": [
+                "budget",
+                "within"
+              ],
+              "roleTokenCount": 2,
+              "sourceRoleTokens": [
+                "budget",
+                "routing",
+                "rs",
+                "src",
+                "within"
+              ]
+            },
+            "logicalScope": "biconditional",
+            "objectiveConditionsComposedNatively": true,
+            "oppositeOutputDerivable": true,
+            "originalRequirement": "The within budget decision must return true exactly when estimated is at most available",
+            "sourceObjectiveSha256": "5cb3a180679ecb8d16bbb3b4ba0cc544d04a834052ba2f5436659247e65c3fc5",
+            "sourceSpan": [
+              0,
+              87
+            ]
+          },
+          "id": "a80f6b898c5f7e531fd447e10b4b0ac7136a0cdb37c5c6719fa84a634a1debd9"
+        },
+        "source": {
+          "originalRequirement": "The within budget decision must return true exactly when estimated is at most available",
+          "sourcePath": "original-owner-objective",
+          "sourceSha256": "5cb3a180679ecb8d16bbb3b4ba0cc544d04a834052ba2f5436659247e65c3fc5",
+          "sourceSpan": [
+            0,
+            87
+          ]
+        }
+      },
+      {
+        "publicPort": "routing::within_budget",
+        "roleBindingHypothesis": true,
+        "rule": {
+          "contract": {
+            "conditions": [
+              {
+                "derivedLogicalPolarity": true,
+                "operator": "gt",
+                "path": [
+                  "estimated"
+                ],
+                "sourceSpan": [
+                  57,
+                  87
+                ],
+                "valueExpression": {
+                  "op": "input-field",
+                  "path": [
+                    "available"
+                  ],
+                  "shape": {
+                    "kind": "integer"
+                  },
+                  "sourceSpan": [
+                    78,
+                    87
+                  ]
+                }
+              }
+            ],
+            "entry": {
+              "discoveredSourceRoleTokens": [
+                "budget",
+                "routing",
+                "rs",
+                "src",
+                "within"
+              ],
+              "language": "rust",
+              "path": "src/routing.rs",
+              "symbol": "within_budget"
+            },
+            "expectedOutput": false,
+            "expectedOutputOrigin": "logical consequence of original condition scope",
+            "independentlyAuthoredTestCases": false,
+            "inferredSourceRole": {
+              "confirmedMeaningEstablished": false,
+              "matchedTokens": 2,
+              "objectiveRoleTokens": [
+                "budget",
+                "within"
+              ],
+              "roleTokenCount": 2,
+              "sourceRoleTokens": [
+                "budget",
+                "routing",
+                "rs",
+                "src",
+                "within"
+              ]
+            },
+            "logicalScope": "biconditional",
+            "objectiveConditionsComposedNatively": true,
+            "oppositeOutputDerivable": true,
+            "originalRequirement": "The within budget decision must return true exactly when estimated is at most available",
+            "sourceObjectiveSha256": "5cb3a180679ecb8d16bbb3b4ba0cc544d04a834052ba2f5436659247e65c3fc5",
+            "sourceSpan": [
+              0,
+              87
+            ]
+          },
+          "id": "aeb68c8e1e3cccbfbd567da9210c4e89315489d74e2a1aff6b396dc295cf65b3"
+        },
+        "source": {
+          "originalRequirement": "The within budget decision must return true exactly when estimated is at most available",
+          "sourcePath": "original-owner-objective",
+          "sourceSha256": "5cb3a180679ecb8d16bbb3b4ba0cc544d04a834052ba2f5436659247e65c3fc5",
+          "sourceSpan": [
+            0,
+            87
+          ]
+        }
+      },
+      {
+        "publicPort": "display::display_label",
+        "roleBindingHypothesis": true,
+        "rule": {
+          "contract": {
+            "conditions": [],
+            "entry": {
+              "discoveredSourceRoleTokens": [
+                "display",
+                "label",
+                "rs",
+                "src"
+              ],
+              "language": "rust",
+              "path": "src/display.rs",
+              "symbol": "display_label"
+            },
+            "expectedOutputExpression": {
+              "op": "concat",
+              "parts": [
+                {
+                  "op": "input-field",
+                  "path": [
+                    "prefix"
+                  ],
+                  "shape": {
+                    "kind": "string"
+                  },
+                  "sourceSpan": [
+                    30,
+                    36
+                  ]
+                },
+                {
+                  "op": "input-field",
+                  "path": [
+                    "name"
+                  ],
+                  "shape": {
+                    "kind": "string"
+                  },
+                  "sourceSpan": [
+                    49,
+                    53
+                  ]
+                }
+              ],
+              "shape": {
+                "kind": "string"
+              },
+              "sourceSpan": [
+                30,
+                53
+              ]
+            },
+            "expectedOutputOrigin": "explicit original typed output composition",
+            "independentlyAuthoredTestCases": false,
+            "inferredSourceRole": {
+              "confirmedMeaningEstablished": false,
+              "matchedTokens": 2,
+              "objectiveRoleTokens": [
+                "display",
+                "label"
+              ],
+              "roleTokenCount": 2,
+              "sourceRoleTokens": [
+                "display",
+                "label",
+                "rs",
+                "src"
+              ]
+            },
+            "originalRequirement": "The display label must return prefix followed by name",
+            "sourceObjectiveSha256": "ed9f125528f3ab3c2abdf3e1d461b7b43e7f70f45cac61aa61605af6c65d7e24",
+            "sourceSpan": [
+              0,
+              53
+            ]
+          },
+          "id": "c29a8d5ce72f21d5cf2e5fa6c8795b2ddd2b68740733432fe791d9fd0ae3418e"
+        },
+        "source": {
+          "originalRequirement": "The display label must return prefix followed by name",
+          "sourcePath": "README.md",
+          "sourceSha256": "ed9f125528f3ab3c2abdf3e1d461b7b43e7f70f45cac61aa61605af6c65d7e24",
+          "sourceSpan": [
+            0,
+            53
+          ]
+        }
+      },
+      {
+        "publicPort": "workspace::shipment_status",
+        "roleBindingHypothesis": true,
+        "rule": {
+          "contract": {
+            "conditions": [
+              {
+                "operator": "eq",
+                "path": [
+                  "estimated"
+                ],
+                "sourceSpan": [
+                  60,
+                  74
+                ],
+                "value": 7
+              },
+              {
+                "operator": "eq",
+                "path": [
+                  "available"
+                ],
+                "sourceSpan": [
+                  79,
+                  93
+                ],
+                "value": 7
+              },
+              {
+                "operator": "eq",
+                "path": [
+                  "prefix"
+                ],
+                "sourceSpan": [
+                  98,
+                  116
+                ],
+                "value": "route-"
+              },
+              {
+                "operator": "eq",
+                "path": [
+                  "name"
+                ],
+                "sourceSpan": [
+                  121,
+                  133
+                ],
+                "value": "id"
+              }
+            ],
+            "entry": {
+              "discoveredSourceRoleTokens": [
+                "rs",
+                "shipment",
+                "src",
+                "status",
+                "workspace"
+              ],
+              "language": "rust",
+              "path": "src/workspace.rs",
+              "symbol": "shipment_status"
+            },
+            "expectedOutput": {
+              "allowed": true,
+              "label": "route-id"
+            },
+            "expectedOutputOrigin": "explicit original objective consequent",
+            "independentlyAuthoredTestCases": false,
+            "inferredSourceRole": {
+              "confirmedMeaningEstablished": false,
+              "matchedTokens": 2,
+              "objectiveRoleTokens": [
+                "shipment",
+                "status"
+              ],
+              "roleTokenCount": 2,
+              "sourceRoleTokens": [
+                "rs",
+                "shipment",
+                "src",
+                "status",
+                "workspace"
+              ]
+            },
+            "originalRequirement": "When estimated is 7 and available is 7 and prefix is \"route-\" and name is \"id\", the shipment status must return {\"allowed\":true,\"label\":\"route-id\"}",
+            "sourceObjectiveSha256": "ed9f125528f3ab3c2abdf3e1d461b7b43e7f70f45cac61aa61605af6c65d7e24",
+            "sourceSpan": [
+              55,
+              202
+            ]
+          },
+          "id": "843cfa406fcdaf4f881d2390fb00822c8ac444683182ae8d231e251a5f3531a4"
+        },
+        "source": {
+          "originalRequirement": "When estimated is 7 and available is 7 and prefix is \"route-\" and name is \"id\", the shipment status must return {\"allowed\":true,\"label\":\"route-id\"}",
+          "sourcePath": "README.md",
+          "sourceSha256": "ed9f125528f3ab3c2abdf3e1d461b7b43e7f70f45cac61aa61605af6c65d7e24",
+          "sourceSpan": [
+            55,
+            202
+          ]
+        }
+      }
+    ],
+    "independentUnderstandingOfAllOriginalIntentEstablished": false,
+    "originalTextRewritten": false,
+    "roleBindingIsSemanticHypothesis": true,
+    "unresolvedOriginalIntent": [
+      {
+        "originalText": "Also preserve the user's operational workflow",
+        "reason": "no unambiguous supported typed behavioral requirement established",
+        "sourcePath": "original-owner-objective",
+        "sourceSha256": "5cb3a180679ecb8d16bbb3b4ba0cc544d04a834052ba2f5436659247e65c3fc5",
+        "sourceSpan": [
+          88,
+          134
+        ]
+      },
+      {
+        "originalText": "The interface should inspire confidence and remain ergonomic",
+        "reason": "no unambiguous supported typed behavioral requirement established",
+        "sourcePath": "README.md",
+        "sourceSha256": "ed9f125528f3ab3c2abdf3e1d461b7b43e7f70f45cac61aa61605af6c65d7e24",
+        "sourceSpan": [
+          204,
+          264
+        ]
+      }
+    ]
+  },
+  "unresolvedDownstreamBehaviorChanges": [
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "xq22"
+      },
+      "input": {
+        "available": 0,
+        "estimated": -1,
+        "name": "q22",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": true,
+        "label": "q22x"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "xq22"
+      },
+      "input": {
+        "available": 1,
+        "estimated": -1,
+        "name": "q22",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": true,
+        "label": "q22x"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "xq22"
+      },
+      "input": {
+        "available": -1,
+        "estimated": -1,
+        "name": "q22",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "q22x"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "xq22"
+      },
+      "input": {
+        "available": 2,
+        "estimated": 2,
+        "name": "q22",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "q22x"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": false,
+        "label": "xq22"
+      },
+      "input": {
+        "available": -2,
+        "estimated": 2,
+        "name": "q22",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "q22x"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "xq22"
+      },
+      "input": {
+        "available": 7,
+        "estimated": 2,
+        "name": "q22",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": true,
+        "label": "q22x"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": false,
+        "label": "xq22"
+      },
+      "input": {
+        "available": -7,
+        "estimated": -2,
+        "name": "q22",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "q22x"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "xq22"
+      },
+      "input": {
+        "available": 7,
+        "estimated": -2,
+        "name": "q22",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": true,
+        "label": "q22x"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": false,
+        "label": "xq22"
+      },
+      "input": {
+        "available": -8,
+        "estimated": -2,
+        "name": "q22",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "q22x"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": false,
+        "label": "xΩ"
+      },
+      "input": {
+        "available": 0,
+        "estimated": 7,
+        "name": "Ω",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "Ωx"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": false,
+        "label": "xΩ"
+      },
+      "input": {
+        "available": 1,
+        "estimated": 7,
+        "name": "Ω",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "Ωx"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": false,
+        "label": "xΩ"
+      },
+      "input": {
+        "available": -1,
+        "estimated": 7,
+        "name": "Ω",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "Ωx"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "xΩ"
+      },
+      "input": {
+        "available": 2,
+        "estimated": -7,
+        "name": "Ω",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": true,
+        "label": "Ωx"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "xΩ"
+      },
+      "input": {
+        "available": -2,
+        "estimated": -7,
+        "name": "Ω",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": true,
+        "label": "Ωx"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "xΩ"
+      },
+      "input": {
+        "available": 7,
+        "estimated": -7,
+        "name": "Ω",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": true,
+        "label": "Ωx"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": false,
+        "label": "xΩ"
+      },
+      "input": {
+        "available": -7,
+        "estimated": 16,
+        "name": "Ω",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "Ωx"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "xΩ"
+      },
+      "input": {
+        "available": 16,
+        "estimated": 16,
+        "name": "Ω",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "Ωx"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": false,
+        "label": "xΩ"
+      },
+      "input": {
+        "available": -17,
+        "estimated": 16,
+        "name": "Ω",
+        "prefix": "x"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "Ωx"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "q34x"
+      },
+      "input": {
+        "available": 0,
+        "estimated": -1,
+        "name": "x",
+        "prefix": "q34"
+      },
+      "originalObservation": {
+        "allowed": true,
+        "label": "xq34"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "q34x"
+      },
+      "input": {
+        "available": 1,
+        "estimated": -1,
+        "name": "x",
+        "prefix": "q34"
+      },
+      "originalObservation": {
+        "allowed": true,
+        "label": "xq34"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "q34x"
+      },
+      "input": {
+        "available": -1,
+        "estimated": -1,
+        "name": "x",
+        "prefix": "q34"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "xq34"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": true,
+        "label": "q34x"
+      },
+      "input": {
+        "available": 2,
+        "estimated": 2,
+        "name": "x",
+        "prefix": "q34"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "xq34"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    },
+    {
+      "candidateObservation": {
+        "allowed": false,
+        "label": "q34x"
+      },
+      "input": {
+        "available": -2,
+        "estimated": 2,
+        "name": "x",
+        "prefix": "q34"
+      },
+      "originalObservation": {
+        "allowed": false,
+        "label": "xq34"
+      },
+      "port": "workspace::shipment_status",
+      "requirementMeaningUnresolved": true
+    }
+  ],
+  "exactSourceTransaction": {
+    "activationAuthorized": false,
+    "candidateDigest": "ed09b0abbc73a463431af0cdc40b2fde9f80144ebcf10241cee826d654a65afa",
+    "sourceEdits": [
+      {
+        "afterSha256": "8a4abe539e456e763b1a6a0068e7ac8d08a2e408f2149d80e68a1576c2413bdf",
+        "afterSource": "pub fn within_budget(estimated:i64, available:i64)->bool { estimated <= available }\n#[cfg(test)] mod independently_written_checks {use super::*; #[test] fn exactly_available(){assert_eq!(within_budget(431,431),true);}}\n",
+        "beforeSha256": "4803121983df3b9a4f91c112dcf488811d5a3d554b8ca7cd6c1e10d003597773",
+        "beforeSource": "pub fn within_budget(estimated:i64, available:i64)->bool { estimated < available }\n#[cfg(test)] mod independently_written_checks {use super::*; #[test] fn exactly_available(){assert_eq!(within_budget(431,431),true);}}\n",
+        "path": "src/routing.rs"
+      },
+      {
+        "afterSha256": "5867916fb17d1f3ec34a4ce7464fa43825d7aa5be846eff8b6cc8b0556d32dd1",
+        "afterSource": "use serde_json::{json,Value};\nfn assemble(left:&str,right:&str)->Value { json!(format!(\"{}{}\",left,right)) }\npub fn display_label(prefix:&str,name:&str)->Value { assemble(prefix,name) }\n#[cfg(test)] mod independently_written_checks {use super::*; #[test] fn original_label(){assert_eq!(display_label(\"inventory-\",\"E42\"),json!(\"inventory-E42\"));}}\n",
+        "beforeSha256": "e100b409e0d31fc206bca61365b064c5d5b589e0fde55f9923dabe21233a27b2",
+        "beforeSource": "use serde_json::{json,Value};\nfn assemble(left:&str,right:&str)->Value { json!(format!(\"{}{}\",left,right)) }\npub fn display_label(prefix:&str,name:&str)->Value { assemble(name,prefix) }\n#[cfg(test)] mod independently_written_checks {use super::*; #[test] fn original_label(){assert_eq!(display_label(\"inventory-\",\"E42\"),json!(\"inventory-E42\"));}}\n",
+        "path": "src/display.rs"
+      }
+    ],
+    "sourceExpressionEdits": [
+      {
+        "endByte": 70,
+        "mechanism": "source-operator-alternative",
+        "original": "<",
+        "originalSymbol": "within_budget",
+        "path": "src/routing.rs",
+        "replacement": "<=",
+        "startByte": 69
+      },
+      {
+        "endByte": 183,
+        "mechanism": "source-call-argument-role-exchange",
+        "original": "assemble(name,prefix)",
+        "originalSymbol": "display_label",
+        "path": "src/display.rs",
+        "replacement": "assemble(prefix,name)",
+        "startByte": 162
+      }
+    ]
+  },
+  "editableCandidateArtifact": {
+    "candidateDigest": "ed09b0abbc73a463431af0cdc40b2fde9f80144ebcf10241cee826d654a65afa",
+    "externalHostExecutionAuthorized": false,
+    "independentOriginalAuthoredQualificationEstablished": true,
+    "objectiveMeaningUnresolved": true,
+    "originalObjective": "The within budget decision must return true exactly when estimated is at most available. Also preserve the user's operational workflow.",
+    "originalSnapshotModified": false,
+    "originalSourceManifest": {
+      "README.md": "ed9f125528f3ab3c2abdf3e1d461b7b43e7f70f45cac61aa61605af6c65d7e24",
+      "src/display.rs": "e100b409e0d31fc206bca61365b064c5d5b589e0fde55f9923dabe21233a27b2",
+      "src/lib.rs": "5cb555bbd23b57369ab72f3d0da30cf706313ee61d65f02f6e9a0c64dc9366fc",
+      "src/routing.rs": "4803121983df3b9a4f91c112dcf488811d5a3d554b8ca7cd6c1e10d003597773",
+      "src/workspace.rs": "c88d951604dd28c20eabeeea3704975e3f316177ac84421f67db7478538bdefd"
+    },
+    "publicationAuthorized": false,
+    "schema": "asterion.control.editable-repository-source-candidate/1",
+    "sourceEdits": [
+      {
+        "afterSha256": "8a4abe539e456e763b1a6a0068e7ac8d08a2e408f2149d80e68a1576c2413bdf",
+        "beforeSha256": "4803121983df3b9a4f91c112dcf488811d5a3d554b8ca7cd6c1e10d003597773",
+        "path": "src/routing.rs",
+        "replacementSource": "pub fn within_budget(estimated:i64, available:i64)->bool { estimated <= available }\n#[cfg(test)] mod independently_written_checks {use super::*; #[test] fn exactly_available(){assert_eq!(within_budget(431,431),true);}}\n"
+      },
+      {
+        "afterSha256": "5867916fb17d1f3ec34a4ce7464fa43825d7aa5be846eff8b6cc8b0556d32dd1",
+        "beforeSha256": "e100b409e0d31fc206bca61365b064c5d5b589e0fde55f9923dabe21233a27b2",
+        "path": "src/display.rs",
+        "replacementSource": "use serde_json::{json,Value};\nfn assemble(left:&str,right:&str)->Value { json!(format!(\"{}{}\",left,right)) }\npub fn display_label(prefix:&str,name:&str)->Value { assemble(prefix,name) }\n#[cfg(test)] mod independently_written_checks {use super::*; #[test] fn original_label(){assert_eq!(display_label(\"inventory-\",\"E42\"),json!(\"inventory-E42\"));}}\n"
+      }
+    ]
+  },
+  "candidateState": "native-documentary-repository-source-candidate-needs-independent-objective-evidence",
+  "frozenSourceCandidateDigest": "ed09b0abbc73a463431af0cdc40b2fde9f80144ebcf10241cee826d654a65afa",
+  "rawNativeEvidenceSha256": "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450",
+  "nativeExecutionMethod": "focused linked source machinery, actual pinned B25 original importer and native interpreter, no full product link",
+  "pinnedOriginalImporterSha256": "708e2aa9ad3ff7041339f48442e4663d75a1f9581b9b97b244fc984cf2e2355d",
+  "originalObjective": "The within budget decision must return true exactly when estimated is at most available. Also preserve the user's operational workflow.",
+  "naturalLanguageObjectiveInterpretationProven": false,
+  "globalRepairOptimalityProven": false,
+  "androidCompiledOrDeviceQualified": false,
+  "actualNativeBudgetReceipt": {
+    "candidateExecutionAuthority": "pure owned native program; no ambient effects",
+    "nativePrimitiveWork": 73580,
+    "nativeSteps": 7224
+  }
+}

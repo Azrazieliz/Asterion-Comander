@@ -266,7 +266,17 @@ final class NativeVoiceKernelEngine implements NativeVoiceRuntime.Engine {
                     throw new IllegalStateException("E_PROTOCOL: native PCM output is not signed PCM16");
                 samples[i] = (short) exact;
             }
-            NativeVoiceRuntime.Chunk chunk = new NativeVoiceRuntime.Chunk(firstSample, samples, sampleRate, channels, (Boolean) finality);
+            java.util.ArrayList<NativeVoicePlayback.PhoneSpan> phones=new java.util.ArrayList<>();
+            JSONArray timings=result.optJSONArray("phonemes");
+            if(timings!=null){if(timings.length()>maximumSamples)throw new IllegalStateException("Native phoneme extent exceeds PCM work");
+                for(int i=0;i<timings.length();i++){JSONObject span=timings.getJSONObject(i);
+                    long first=unsignedInteger(span,"first_sample"),end=unsignedInteger(span,"end_sample");
+                    String phone=span.getString("phone");
+                    if(end<=first||!NativeVoicePlayback.Mouth.forPhone(phone).nativePhone())throw new IllegalStateException("Malformed native articulation");
+                    phones.add(new NativeVoicePlayback.PhoneSpan(first,end,phone));
+                }
+            }
+            NativeVoiceRuntime.Chunk chunk = new NativeVoiceRuntime.Chunk(firstSample, samples, sampleRate, channels, (Boolean) finality,phones);
             accepted = true; return chunk;
         } finally {
             if (!accepted) java.util.Arrays.fill(samples, (short) 0);

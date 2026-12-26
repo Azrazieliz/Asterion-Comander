@@ -22,6 +22,7 @@ pub fn feature_contract()->Value{json!({"schema":"asterion.control.original-dual
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Model{
  schema:String,pub fit_plan_sha256:String,pub feature_manifest_sha256:String,pub actual_source_rows:usize,pub actual_source_visits:u64,pub optimizer_updates:u64,pub completed_epochs:u64,
+ #[serde(default)] source_alignment_objective:Value,
  char_vocabulary:Vec<String>,phone_vocabulary:Vec<String>,parameters:Vec<f32>,
 }
 #[derive(Clone,Copy)]struct Layout{input:usize,blocks:[usize;4],chars:usize,phones:usize,n:usize}
@@ -32,6 +33,13 @@ fn linear(row:&[f32],w:&[f32],b:&[f32],o:&mut[f32]){
 }
 impl Model{
  pub fn validate(&self)->Result<(),String>{
+  if !self.source_alignment_objective.is_null(){
+   let a=&self.source_alignment_objective;
+   if a["schema"]!="asterion.control.same-original-word-boundary-agreement/1"||a["weight"].as_f64().is_none_or(|v|!v.is_finite()||!(0.0..=0.5).contains(&v))||a["observedAlignedBoundaryVisits"].as_u64().is_none(){
+    return Err("E_CONV_MODEL: invalid original boundary alignment receipt".into());
+   }
+  }
+
   if self.schema!=SCHEMA||!pin(&self.fit_plan_sha256)||!pin(&self.feature_manifest_sha256)||self.actual_source_rows==0||self.completed_epochs==0||(self.actual_source_rows as u64).checked_mul(self.completed_epochs)!=Some(self.actual_source_visits)||self.optimizer_updates==0||!vocab(&self.char_vocabulary)||!vocab(&self.phone_vocabulary)||self.parameters.len()!=Layout::new(self.char_vocabulary.len(),self.phone_vocabulary.len()).n||self.parameters.iter().any(|v|!v.is_finite()||v.abs()>1000.){return Err("E_CONV_MODEL: exact finite complete owned fitted model required".into());}Ok(())
  }
  pub fn logits(&self,f:&[i8])->Result<(Vec<Vec<f32>>,Vec<Vec<f32>>),String>{
@@ -51,7 +59,7 @@ impl Model{
   let f=features(pcm)?;let (chars,phones)=self.logits(&f)?;
   let raw=self.decode_raw_rows(&chars,&phones,pcm.len())?;
   let mut result=super::source_cross_modal_decode::decode(&chars,&phones,&self.char_vocabulary,&self.phone_vocabulary,pcm.len(),fit_words)?;
-  result["actualSourceFitRows"]=json!(self.actual_source_rows);result["actualSourceVisits"]=json!(self.actual_source_visits);
+  result["sourceAlignmentObjective"]=self.source_alignment_objective.clone();result["actualSourceFitRows"]=json!(self.actual_source_rows);result["actualSourceVisits"]=json!(self.actual_source_visits);
   // Raw baseline remains exact original eight-wide beam; inference reused.
   result["rawOriginalCandidate"]=raw;
   Ok(result)

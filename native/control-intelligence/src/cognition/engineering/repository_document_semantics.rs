@@ -1,0 +1,78 @@
+//! Bind original objective and repository documentation to resolved original
+//! source callables using the shared native typed requirement parser. Each
+//! requirement has an exact source span, a uniquely supported role, and
+//! explicit conditions. The repair search never reads source assertions
+//! reserved for independent post-freeze qualification.
+use super::*;
+use super::super::{repository_probe_objective as meaning,repository_autodiscovery};
+struct RequirementSet{by_port:BTreeMap<String,Vec<Value>>,receipt:Value,explicit_objective_rules:usize}
+fn docs(s:&Value)->Vec<(&str,&str)>{s["files"].as_array().into_iter().flatten().filter_map(|row|{let path=row["path"].as_str()?;let lower=path.to_lowercase();let body=row["source"].as_str()?;if body.len()>256*1024||!(lower.ends_with(".md")||lower.ends_with(".rst")||lower.ends_with(".txt")){return None;}Some((path,body))}).collect()}
+pub(in super::super) fn eligible(q:&Value)->bool{q.get("checkpoint").is_none()&&q.get("entries").is_none()&&q["diagnoseOnly"]!=true&&q["repairFromOriginalAuthoredEvidence"]!=true&&!docs(&q["snapshot"]).is_empty()&&q["snapshot"]["files"].as_array().is_some_and(|a|a.iter().filter(|v|v["path"].as_str().is_some_and(|p|p=="lib.rs"||p.ends_with("/lib.rs"))).count()==1)}
+fn source_requirements(s:&Value,objective:&str,ports:&BTreeMap<String,Port>,c:&AtomicBool,b:&mut Budget)->Result<RequirementSet,String>{
+ let mut sources=vec![("original-owner-objective",objective)];sources.extend(docs(s));let mut by_port=BTreeMap::<String,Vec<Value>>::new();let mut mapped=vec![];let mut ambiguous=vec![];let mut unresolved=vec![];let mut explicit_objective_rules=0;
+ for(path,body)in sources{let hash=asterion_store::persistence::hash(body.as_bytes());let mut grouped=BTreeMap::<(u64,u64),BTreeMap<String,Vec<Value>>>::new();
+  for(n,p)in ports{if c.load(Ordering::Acquire){return Err("E_CANCELLED: native repository requirement interpretation".into());}b.spend(1,body.len()as u64)?;let mut entry=p.entry.clone();let mut role=repository_autodiscovery::words(n);role.extend(repository_autodiscovery::words(p.entry["path"].as_str().unwrap_or("")));entry["discoveredSourceRoleTokens"]=json!(role);
+   for rule in meaning::derive(body,&entry,&p.signature["inputProjection"])?{if !meaning::expected_matches_shape(&rule,&p.signature["returnProjection"]["shape"])||rule["contract"].get("expectedReferenceObservation").is_some()||rule["contract"].get("expectedSourceException").is_some(){continue;}let span=&rule["contract"]["sourceSpan"];let Some((a,z))=span[0].as_u64().zip(span[1].as_u64())else{continue;};grouped.entry((a,z)).or_default().entry(n.clone()).or_default().push(rule);}
+  }
+  let mut resolved=BTreeSet::new();for ((a,z),mut candidates)in grouped{let top=candidates.values().filter_map(|v|v.first()).map(|r|meaning::role_score(&r["contract"]["inferredSourceRole"])).max();let winners=candidates.iter().filter(|(_,r)|r.first().is_some_and(|r|Some(meaning::role_score(&r["contract"]["inferredSourceRole"]))==top)).map(|(n,_)|n.clone()).collect::<Vec<_>>();
+   let phrase=body.get(a as usize..z as usize).unwrap_or("");let identity=json!({"sourcePath":path,"sourceSha256":hash,"sourceSpan":[a,z],"originalRequirement":phrase});
+   if winners.len()!=1{ambiguous.push(json!({"source":identity,"candidatePublicRoles":winners,"reason":"no unique original callable role"}));continue;}
+   let n=&winners[0];let rules=candidates.remove(n).unwrap();if path=="original-owner-objective"{explicit_objective_rules+=rules.len();}
+   for rule in &rules{mapped.push(json!({"source":identity,"publicPort":n,"rule":rule,"roleBindingHypothesis":rule["contract"].get("inferredSourceRole").is_some()}));}
+   resolved.insert((a,z));by_port.entry(n.clone()).or_default().extend(rules);
+  }
+  for(a,z)in meaning::clause_spans(body){let phrase=body[a..z].trim();if phrase.is_empty(){continue;}let normative=phrase.split(|ch:char|!ch.is_alphabetic()).any(|w|matches!(w.to_ascii_lowercase().as_str(),"must"|"should"|"shall"|"required"|"never"|"always"));
+   if (path=="original-owner-objective"||normative)&&!resolved.iter().any(|(x,y)|*x>=a as u64&&*y<=z as u64){unresolved.push(json!({"sourcePath":path,"sourceSha256":hash,"sourceSpan":[a,z],"originalText":phrase,"reason":"no unambiguous supported typed behavioral requirement established"}));}}
+ }
+ Ok(RequirementSet{by_port,receipt:json!({"derivedRequirements":mapped,"ambiguousOriginalRequirementRoles":ambiguous,"unresolvedOriginalIntent":unresolved,"originalTextRewritten":false,"roleBindingIsSemanticHypothesis":true,"independentUnderstandingOfAllOriginalIntentEstablished":false}),explicit_objective_rules})
+}
+fn at_path<'a>(x:&'a Value,path:&Value)->Option<&'a Value>{let mut a=x;for key in path.as_array()?{a=a.get(key.as_str()?)?;}Some(a)}
+fn assign_path(x:&mut Value,path:&Value,value:Option<Value>)->Option<()>{let (last,parents)=path.as_array()?.split_last()?;let mut a=x;for key in parents{a=a.get_mut(key.as_str()?)?;}let key=last.as_str()?;let fields=a.as_object_mut()?;if let Some(v)=value{fields.insert(key.into(),v);}else{fields.remove(key);}Some(())}
+fn witness(p:&Port,rule:&Value,seed:usize)->Option<Value>{let shape=&p.signature["inputProjection"]["shape"];let mut x=generated(shape,seed,0)?;let conditions=rule["contract"]["conditions"].as_array()?;
+ // Exact typed relations are solved by assigning boundary-adjacent values
+ // to the original input paths; recheck every relation after assignment.
+ for _ in 0..conditions.len().max(1){for row in conditions{if meaning::condition_covers(row,&x){continue;}let path=&row["path"];let op=row["operator"].as_str()?;if op=="absent"{assign_path(&mut x,path,None)?;continue;}
+  let wanted=if let Some(expr)=row.get("valueExpression"){at_path(&x,&expr["path"])?.clone()}else{row.get("value").cloned().unwrap_or(Value::Null)};
+  let next=match op{"eq"=>wanted,"ne"=>match wanted{Value::Bool(v)=>json!(!v),Value::String(v)=>json!(format!("{v}{seed}")),Value::Number(v)=>json!(v.as_i64()?.checked_add(1)?),_=>return None},"gt"=>json!(wanted.as_i64()?.checked_add(1)?),"lt"=>json!(wanted.as_i64()?.checked_sub(1)?),"le"|"ge"=>wanted,_=>return None};assign_path(&mut x,path,Some(next))?;}}
+ if meaning::covers(rule,&x)&&source_projection::matches(&p.signature["inputProjection"],&x).ok()?{Some(x)}else{None}
+}
+fn expectation(rules:&[Value],input:&Value)->Result<Option<(Value,Vec<Value>)>,String>{let rows=meaning::assess(rules,&json!({"input":input,"state":"unobserved"}));let mut found:Option<Value>=None;let mut ids=vec![];for row in rows{let Some(value)=row.get("expected")else{continue;};if found.as_ref().is_some_and(|old|old!=value){return Err("E_EVIDENCE: original documented expectations conflict on the same typed invocation".into());}found=Some(value.clone());ids.push(row["contractId"].clone());}Ok(found.map(|v|(v,ids)))}
+fn samples(p:&Port,rules:&[Value],seed:usize,max:usize)->Vec<Value>{let shape=&p.signature["inputProjection"]["shape"];let mut seen=BTreeSet::new();let mut out=vec![];let mut add=|x:Value|{if out.len()<max&&seen.insert(x.to_string()){out.push(x);}};
+ if let Some(domain)=finite_domain(shape,32){for x in domain{add(x);}}
+ for i in seed..seed+32{for rule in rules{if let Some(x)=witness(p,rule,i){add(x);}}if let Some(x)=generated(shape,i,0){add(x);}}out}
+pub(in super::super) fn try_run(q:&Value,c:&AtomicBool)->Result<Option<Value>,String>{if !eligible(q){return Ok(None);}
+ let objective=nonempty(q,"probeObjective")?;let mut b=Budget::new(q)?;b.memory(q)?;let m=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);let s=&q["snapshot"];let hashes=source_hashes(s)?;
+ let ports=match inventory(s,m,c,&mut b){Ok(ports)=>ports,Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>return Ok(None)};
+ let req=source_requirements(s,&objective,&ports,c,&mut b)?;
+ // No supported requirement means preserve the ordinary repository discovery
+ // path. Partial/ambiguous meanings of admitted requirements remain visible.
+ if req.by_port.is_empty(){return Ok(None);}
+ let mut cases=vec![];let mut used=BTreeSet::new();let mut coverage=BTreeSet::<String>::new();let mut unknown=vec![];let mut fitted=0;
+ for(n,p)in &ports{let empty=vec![];let rules=req.by_port.get(n).unwrap_or(&empty);for input in samples(p,rules,0,48){
+   if let Some((want,ids))=expectation(rules,&input)?{for id in ids{if let Some(s)=id.as_str(){coverage.insert(s.into());}}add_case(&mut cases,&mut used,n,&input,&want,"native-derived-original-objective-or-documentation-contract",p,&mut b,c)?;fitted+=1;}
+   else if let Some(before)=observe(p,&input,&mut b,c)?{unknown.push((n.clone(),input,before));}
+ }}
+ let unexercised=req.by_port.values().flatten().filter(|r|!coverage.contains(r["id"].as_str().unwrap_or(""))).map(|r|r["id"].clone()).collect::<Vec<_>>();
+ // Unknown downstream behaviors are not presumed correct or wrong. They
+ // are assessed after freeze independently from explicit contract fitting.
+ let (mut result,frozen)=search(q,s,&hashes,&ports,&cases,&mut b,c)?;
+ result["schema"]=json!("asterion.control.documented-repository-objective-repair/1");result["nativeDocumentedCandidate"]=json!(true);result["originalObjective"]=json!(objective);result["originalObjectiveEvidence"]=req.receipt;result["explicitOwnerObjectiveRules"]=json!(req.explicit_objective_rules);result["actualContractFittingInvocations"]=json!(fitted);result["unexercisedOriginalContractIds"]=json!(unexercised);result["objectiveNaturalLanguageInterpretationProven"]=json!(false);result["independentReferenceSourceSupplied"]=json!(false);result["complete"]=json!(true);result["objectiveComplete"]=json!(false);result["originalSnapshotModified"]=json!(false);
+ if fitted==0{result["state"]=json!("native-original-documentation-no-valid-typed-contract-witnesses");return Ok(Some(result));}
+ let Some(frozen)=frozen else{return Ok(Some(result));};
+ let mut documentary_replay=vec![];let mut authored_replay=vec![];let mut downstream_changes=vec![];let mut all=unexercised.is_empty();let mut disjoint_authored=0;
+ for(n,p)in &ports{let updated=&frozen.next[n];let empty=vec![];let rules=req.by_port.get(n).unwrap_or(&empty);
+  for input in samples(p,rules,101,48){if used.contains(&(n.clone(),input.to_string())){continue;}if let Some((want,ids))=expectation(rules,&input)?{let actual=observe(updated,&input,&mut b,c)?;let matched=actual.as_ref()==Some(&want);all&=matched;documentary_replay.push(json!({"port":n,"input":input,"expected":want,"candidate":actual,"matched":matched,"contractIds":ids,"independentlyAuthoredEvaluation":false}));}}
+  // Only here, after the source candidate digest is frozen, extract actual
+  // separately authored original assertion expectations.
+  for row in authored::discover(s,&p.entry,&Value::Null,m/4,c)?.0{let ev=&row["evidence"];let input=&ev["input"];let want=&ev["expected"]["value"];let actual=observe(updated,input,&mut b,c)?;let matched=actual.as_ref()==Some(want);all&=matched;let disjoint=!used.contains(&(n.clone(),input.to_string()));if disjoint{disjoint_authored+=1;}
+   authored_replay.push(json!({"port":n,"originalSourceEvidence":ev,"input":input,"expected":want,"candidate":actual,"matched":matched,"inputNotUsedForSemanticFitting":disjoint}));}
+ }
+ for(n,input,before)in unknown{let actual=observe(&frozen.next[&n],&input,&mut b,c)?;if actual.as_ref()!=Some(&before){downstream_changes.push(json!({"port":n,"input":input,"originalObservation":before,"candidateObservation":actual,"requirementMeaningUnresolved":true}));}}
+ result["freshDocumentDerivedObservationsAfterFreeze"]=json!(documentary_replay);result["independentlyAuthoredOriginalAssertionsAfterFreeze"]=json!(authored_replay);result["independentDisjointAuthoredInputs"]=json!(disjoint_authored);result["unresolvedDownstreamBehaviorChanges"]=json!(downstream_changes);result["allExplicitContractAndAuthoredChecksMatched"]=json!(all);result["receipt"]=b.receipt();
+ if !all {result["state"]=json!("native-frozen-documentary-repair-failed-original-evidence");return Ok(Some(result));}
+ let fully_interpreted=result["originalObjectiveEvidence"]["unresolvedOriginalIntent"].as_array().is_some_and(Vec::is_empty)&&result["originalObjectiveEvidence"]["ambiguousOriginalRequirementRoles"].as_array().is_some_and(Vec::is_empty)&&req.explicit_objective_rules>0;
+ let independent=disjoint_authored>0;result["independentOriginalAuthoredQualificationEstablished"]=json!(independent);result["completeOriginalIntentMapped"]=json!(fully_interpreted);
+ result["state"]=json!(if independent&&fully_interpreted&&downstream_changes.is_empty(){"native-documentary-repository-source-repair-proposed"}else{"native-documentary-repository-source-candidate-needs-independent-objective-evidence"});artifact(&mut result,s,&hashes,&frozen)?;
+ let source_edits=result["actualSourceTransaction"]["sourceEdits"].as_array().unwrap().iter().map(|x|json!({"path":x["path"],"beforeSha256":x["beforeSha256"],"afterSha256":x["afterSha256"],"replacementSource":x["afterSource"]})).collect::<Vec<_>>();
+ result["editableCandidateArtifact"]=json!({"schema":"asterion.control.editable-repository-source-candidate/1","originalObjective":result["originalObjective"],"candidateDigest":frozen.pin,"sourceEdits":source_edits,"originalSourceManifest":hashes,"independentOriginalAuthoredQualificationEstablished":independent,"objectiveMeaningUnresolved":!fully_interpreted,"externalHostExecutionAuthorized":false,"publicationAuthorized":false,"originalSnapshotModified":false});Ok(Some(result))
+}

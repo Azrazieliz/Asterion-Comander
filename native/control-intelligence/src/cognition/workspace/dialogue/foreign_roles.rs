@@ -134,8 +134,59 @@ pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&A
  let mut seen=BTreeSet::new();rows.retain(|r|seen.insert(r["meaning"]["atoms"].to_string()));
  if rows.len()==1{Ok(rows.pop())}else{Ok(None)}
 }
+/// Independent sentence boundaries carry no inferred coordination operator.
+/// Each clause is acquired with the same original native structural model.
+/// Questions keep separate answer-variable scopes; assertions retain their
+/// own atoms and exact byte spans within a shared attributed utterance.
+fn independent_source_spans(text:&str)->Option<Vec<(usize,usize)>>{
+ let mut spans=vec![];let mut start=0usize;
+ for(i,c)in text.char_indices(){
+  if !matches!(c,'.'|'?'|'!'){continue;}
+  let end=i+c.len_utf8();
+  if text.get(end..)?.chars().next().is_some_and(|v|!v.is_whitespace()){continue;}
+  let raw=text.get(start..end)?;let trimmed=raw.trim_start();let a=end-trimmed.len();
+  if trimmed.is_empty(){return None;}
+  spans.push((a,end));start=end;if spans.len()>8{return None;}
+ }
+ if !text.get(start..)?.trim().is_empty()||spans.len()<2{return None;}Some(spans)
+}
+fn compound_first(s:&mut Interaction,selection:&automatic_language::Selection,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let Some(spans)=independent_source_spans(&s.text)else{return Ok(false);};
+ let mut candidates=vec![];
+ for language in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de")){
+  let mut clauses=vec![];let mut acts=BTreeSet::new();
+  for &(start,end) in &spans{
+   let raw=s.text.get(start..end).unwrap_or_default();
+   let Some(row)=read(s,raw,language,grant,cancel)?else{break;};
+   let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or_default();
+   let Some(witness)=automatic_language::lexical_witness(selection,language,lemma,"VERB",grant,cancel)?else{break;};
+   let mut meaning=row["meaning"].clone();meaning["sourceLanguageIdentification"]=witness;
+   acts.insert(meaning["act"].as_str().unwrap_or_default().to_owned());
+   clauses.push(json!({"startByte":start,"endByte":end,"text":raw,"state":"understood","verifiedSingleMeaning":true,"interpretations":[{"meaning":meaning,"originalForeignStructure":row,"originalUtteranceSource":s.source}]}));
+  }
+  if clauses.len()==spans.len()&&acts.len()==1{candidates.push((language.clone(),clauses,acts.into_iter().next().unwrap_or_default()));}
+ }
+ if candidates.len()!=1||automatic_language::english_source_conflict(s,selection,grant,cancel)?{return Ok(false);}
+ let(language,clauses,act)=candidates.pop().unwrap();
+ let boundaries=spans.windows(2).map(|p|json!({"startByte":p[0].1,"endByte":p[1].0,"text":s.text.get(p[0].1..p[1].0).unwrap_or_default()})).collect::<Vec<_>>();
+ let receipt=json!({"schema":"asterion.control.compound-language/1","originalSurfacePreserved":true,"complete":true,"fullyUnderstood":true,"clauses":clauses,"boundaries":boundaries,"originalSourceLanguage":language,"independentClauseScopes":true,"crossClauseVariableBindingAssumed":false});
+ s.language=language;
+ if act=="query"{
+  super::super::compound::begin(s,&json!({"compoundInterpretation":receipt}))?;
+ }else if act=="assert"{
+  let mut atoms=vec![];
+  for clause in receipt["clauses"].as_array().into_iter().flatten(){
+   let rows=decode::<Vec<Atom>>(&clause["interpretations"][0]["meaning"]["atoms"],"multilingual compound source assertion")?;
+   if rows.iter().any(|a|a.validate(true).is_err()){return Ok(false);}atoms.extend(rows);
+  }
+  s.meaning=json!({"act":"assert","atoms":atoms,"composition":SCHEMA,"foreignCompoundStructure":receipt,"completeSourceCoverage":true});
+  s.interpretations=Value::Array(receipt["clauses"].as_array().into_iter().flatten().flat_map(|r|r["interpretations"].as_array().into_iter().flatten().cloned()).collect());
+  s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
+ }else{return Ok(false);}
+ experience(s,"language.native-multilingual-composition",1,Some(true),Value::Null);Ok(true)
+}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let selection=automatic_language::candidates(s,grant)?;let mut candidates=vec![];for selected in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de")){let Some(row)=read(s,&s.text,selected,grant,cancel)?else{continue;};let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or("");let Some(witness)=automatic_language::lexical_witness(&selection,selected,lemma,"VERB",grant,cancel)?else{continue;};candidates.push((selected.clone(),row,witness));}if candidates.len()!=1||automatic_language::english_source_conflict(s,&selection,grant,cancel)?{return Ok(false);}let (selected,row,witness)=candidates.pop().unwrap();
+ if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}let selection=automatic_language::candidates(s,grant)?;if compound_first(s,&selection,grant,cancel)?{return Ok(true);}let mut candidates=vec![];for selected in selection.languages.iter().filter(|v|matches!(v.as_str(),"fr"|"de")){let Some(row)=read(s,&s.text,selected,grant,cancel)?else{continue;};let lemma=row["sourceEvidence"]["sourceLemma"].as_str().unwrap_or("");let Some(witness)=automatic_language::lexical_witness(&selection,selected,lemma,"VERB",grant,cancel)?else{continue;};candidates.push((selected.clone(),row,witness));}if candidates.len()!=1||automatic_language::english_source_conflict(s,&selection,grant,cancel)?{return Ok(false);}let (selected,row,witness)=candidates.pop().unwrap();
  s.meaning=row["meaning"].clone();s.meaning["sourceLanguageIdentification"]=witness;s.interpretations=json!([{"meaning":s.meaning,"originalForeignStructure":row,"originalUtteranceSource":s.source,"externalEffectsAuthorized":false}]);
  s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language=selected;experience(s,"language.native-multilingual-role-composition",1,Some(true),Value::Null);Ok(true)
 }

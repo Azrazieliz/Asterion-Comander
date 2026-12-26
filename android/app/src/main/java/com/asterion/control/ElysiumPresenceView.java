@@ -38,6 +38,14 @@ public class ElysiumPresenceView extends View {
     private Work workSummary=new Work(0,0,0,0,true);
     private final ElysiumDiscourseScore.Track discourse=new ElysiumDiscourseScore.Track();
     private boolean bound,quiet;
+    private java.util.function.Supplier<NativeVoicePlayback.Presentation> speechPresentation;
+    private double jaw,rounded,spread;
+    /** A transient pose source tracks the same native speech playback epoch. */
+    Runnable bindSpeechPresentation(java.util.function.Supplier<NativeVoicePlayback.Presentation> source){
+        speechPresentation=source;invalidate();
+        return ()->{if(speechPresentation==source){speechPresentation=null;jaw=rounded=spread=0;invalidate();}};
+    }
+
     private long lastFrame,settleBy;
     private int frames;
     private long drawNanos;
@@ -212,6 +220,13 @@ public class ElysiumPresenceView extends View {
         brace=quiet?0:remain*brace+blend*targetBrace;
         if(quiet||!isShown()||getWindowVisibility()!=VISIBLE)discourse.stop();
         ElysiumDiscourseScore.Pose speechPose=discourse.pose(now);
+        NativeVoicePlayback.Presentation presented=null;
+        if(!quiet&&speechPresentation!=null&&isShown()&&getWindowVisibility()==VISIBLE)
+            try{presented=speechPresentation.get();}catch(RuntimeException unavailable){}
+        boolean speaking=presented!=null&&presented.active()&&presented.mouth().nativePhone();
+        NativeVoicePlayback.Mouth mouth=speaking?presented.mouth():NativeVoicePlayback.Mouth.NEUTRAL;
+        jaw=.32*jaw+.68*mouth.jaw();rounded=.32*rounded+.68*mouth.round();spread=.32*spread+.68*mouth.spread();
+
         float s=Math.min(getWidth()/112f,getHeight()/160f);c.save();c.translate((getWidth()-112*s)/2f,(getHeight()-160*s)/2f);c.scale(s,s);
         fill(Color.WHITE);p.setShader(aura);
         c.drawOval(0,9,112,155,p);p.setShader(null);
@@ -240,10 +255,15 @@ public class ElysiumPresenceView extends View {
         stroke(0xFF8477B5,1.2f);
         curve(c,40,eyeY-6-curiosity*2,44,eyeY-7-arousal*2-accent*3-speechPose.brow(),48,eyeY-6);
         curve(c,61,eyeY-6,65,eyeY-7-arousal*2-.45f*speechPose.brow(),69,eyeY-6-curiosity*2);
-        stroke(0xFFAC7F9D,1.35f);curve(c,50,69,56,69+valence*3,61,69);fill(0x326E63C3);c.drawCircle(40,66,3.8f,p);c.drawCircle(71,66,3.8f,p);
+        stroke(0xFFAC7F9D,1.35f);
+        if(speaking||jaw>.02){float half=(float)(5.5+spread*1.6-rounded*2.7),depth=(float)(jaw*4.5);
+            if(depth>.25){fill(0xFF714B68);c.drawOval(56-half,69-depth*.42f,56+half,69+depth,p);}
+            else curve(c,56-half,69,56,69+(float)(rounded*.8),56+half,69);
+        }else curve(c,50,69,56,69+valence*3,61,69);
+        fill(0x326E63C3);c.drawCircle(40,66,3.8f,p);c.drawCircle(71,66,3.8f,p);
         fill(0xFF9CEDE8);path.reset();path.moveTo(77,34);path.lineTo(84,39);path.lineTo(78,46);path.lineTo(75,41);path.close();c.drawPath(path,p);
         stroke(quiet?0xFF9593B1:0xFF83E7E1,1.3f);c.drawArc(44,150,70,160,20,140,false,p);c.restore();c.restore();frames++;drawNanos+=System.nanoTime()-start;
         // Finite easing after actual state changes; no permanent animation loop.
-        if(!quiet&&(now<settleBy||discourse.active(now))&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(32);
+        if(!quiet&&(now<settleBy||discourse.active(now)||speechPresentation!=null||jaw>.02)&&isShown()&&getWindowVisibility()==VISIBLE)postInvalidateDelayed(32);
     }
 }

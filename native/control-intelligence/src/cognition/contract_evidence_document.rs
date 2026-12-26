@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use super::contract_source;
+use super::{contract_source,source_work_skill};
 type R<T> = Result<T, String>;
 fn sha(s: &str) -> String { asterion_store::persistence::hash(s.as_bytes()) }
 fn st<'a>(v: &'a Value,k: &str) -> R<&'a str> {
@@ -133,16 +133,19 @@ fn catalog(rows:&[Evidence],objective:&str)->Value {
 // relational interpreter used by Office and other actual observation sources.
 // Each field family is an isolated table so equal-looking names from unrelated
 // contracts cannot silently become one measured quantity.
-fn relational_answers(objective:&str,rows:&[Evidence],views:&[Value],c:&AtomicBool)->R<Vec<Value>> {
+fn relational_answers(objective:&str,rows:&[Evidence],views:&[Value],aliases:&BTreeMap<String,Value>,c:&AtomicBool)->R<Vec<Value>> {
     use super::relational_observation::{collection_query,EvidenceFact,Source};
     let mut answers=Vec::new();
     for view in views {
         cancelled(c)?;
-        if !view["objectiveRelevance"]["matchedFieldTerms"].as_array().is_some_and(|v|!v.is_empty()) {
-            continue;
-        }
         let family=st(view,"fieldFamilyDigest")?;
-        let name=st(view,"fieldName")?;
+        let alias=aliases.get(family);
+        if alias.is_none()&&!view["objectiveRelevance"]["matchedFieldTerms"].as_array().is_some_and(|v|!v.is_empty()) {continue;}
+        // Preserve the acquired comparison-only role without inventing a new
+        // operation. A mapped computational role must replay the original
+        // intended calculation on fresh values using its logical port.
+        if alias.is_some_and(|r|r["queryConstraint"].is_null()){continue;}
+        let name=if let Some(role)=alias{st(role,"logicalFieldName")?}else{st(view,"fieldName")?};
         let original:Vec<_>=rows.iter().filter(|r|r.family==family).map(|r|&r.row).collect();
         let data:Vec<_>=original.iter().map(|r|json!({(name):r["value"]})).collect();
         let payload=json!({"observations":data});
@@ -167,22 +170,30 @@ fn relational_answers(objective:&str,rows:&[Evidence],views:&[Value],c:&AtomicBo
         }
         let (plan,text,mut witness)=match collection_query(objective,&source,&facts) {
             Ok(Some(v))=>v,
-            Ok(None)=>continue,
-            Err(e) if e.starts_with("E_INPUT:")=>continue, // objective needs a clearer field/filter
+            Ok(None) if alias.is_none()=>continue,
+            Err(e) if e.starts_with("E_INPUT:")&&alias.is_none()=>continue,
+            Ok(None)=>return Err("E_EVIDENCE: fresh source could not realize the acquired objective operation".into()),
             Err(e)=>return Err(e),
         };
+        if let Some(role)=alias {
+            if source_work_skill::query_constraint(&plan)?!=role["queryConstraint"]{
+                return Err("E_EVIDENCE: fresh calculation differs from the original acquired operation constraints".into());
+            }
+        }
         for w in &mut witness {
             w["originalEvidence"]=lineage.get(st(w,"factId")?).cloned().ok_or("E_INTEGRITY: relational result lost exact original witness")?;
         }
-        answers.push(json!({"fieldFamilyDigest":family,"fieldName":name,
+        let mut answer=json!({"fieldFamilyDigest":family,"fieldName":view["fieldName"],
             "state":"answered-from-selected-observations","answer":text,"sharedRelationalQuery":plan,
             "observationWitnesses":witness,"projectionSha256":projection,
             "calculationDomain":"only-the-owner-selected-typed-field-observations",
-            "sourceTruthIndependentlyEstablished":false,"crossContextCausalMeaningEstablished":false}));
+            "sourceTruthIndependentlyEstablished":false,"crossContextCausalMeaningEstablished":false});
+        if alias.is_some(){answer["logicalRoleName"]=json!(name);}
+        answers.push(answer);
     }
     Ok(answers)
 }
-fn knowledge(objective:&str,rows:&[Evidence],views:&[Value],c:&AtomicBool)->R<Value> {
+fn knowledge(objective:&str,rows:&[Evidence],views:&[Value],aliases:&BTreeMap<String,Value>,c:&AtomicBool)->R<Value> {
     let mut comparisons=Vec::new();
     for v in views {
         let group:Vec<_>=rows.iter().filter(|r|r.family==v["fieldFamilyDigest"]).map(|r|&r.row).collect();
@@ -196,7 +207,7 @@ fn knowledge(objective:&str,rows:&[Evidence],views:&[Value],c:&AtomicBool)->R<Va
             "externalTruthEstablished":false,"causalExplanationEstablished":false}));
     }
     Ok(json!({"schema":"asterion.control.selected-original-service-knowledge/1","observations":rows.iter().map(|r|&r.row).collect::<Vec<_>>(),
-        "fieldComparisons":comparisons,"derivedAnswers":relational_answers(objective,rows,views,c)?,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false,
+        "fieldComparisons":comparisons,"derivedAnswers":relational_answers(objective,rows,views,aliases,c)?,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false,
         "retentionAuthorityGranted":false,"publicationAuthorized":false}))
 }
 fn manifest_document(objective:&str, knowledge:&Value)->R<(Value,String)> {
@@ -214,6 +225,10 @@ fn manifest_document(objective:&str, knowledge:&Value)->R<(Value,String)> {
             _=>return Err("E_TYPE: unknown source comparison".into())
         };
         paragraph(&mut blocks,relation);
+        for mapping in knowledge["skillTransfer"]["freshRoleBindings"].as_array().into_iter().flatten().filter(|m|m["freshFieldFamilyDigest"]==v["fieldFamilyDigest"]){
+            paragraph(&mut blocks,format!("Owner-selected logical role {} maps to original source field {}. This is a local computation binding, not an independent assertion of identical field semantics.",
+                st(mapping,"logicalFieldName")?,st(mapping,"freshOriginalPointer")?));
+        }
         for a in knowledge["derivedAnswers"].as_array().into_iter().flatten().filter(|a|a["fieldFamilyDigest"]==v["fieldFamilyDigest"]){
             paragraph(&mut blocks,format!("Calculated from selected observations: {}",st(a,"answer")?));
             paragraph(&mut blocks,"The arithmetic applies to the selected observed values only; their external meaning and comparability are not independently certified.");
@@ -245,23 +260,60 @@ pub(super) fn prepare(q:&Value,c:&AtomicBool)->R<Value> {
     if extent.saturating_mul(16)>memory{return Err("E_RESOURCE: exact settled source extent".into());}
     let rows=evidence(q,c)?;
     let views=catalog(&rows,objective);
-    let scope=json!({"objective":objective,"views":views,"settledResultPins":q["selectedRuns"].as_array().unwrap().iter().map(|r|json!({"workId":r["workId"],"resultPin":r["resultPin"]})).collect::<Vec<_>>()});
-    let scope_digest=sha(&scope.to_string());
-    let Some(selection)=q["selectedViewDigests"].as_array() else {
-        return Ok(json!({"state":"review-original-service-report","scope":scope,"scopeDigest":scope_digest,
-            "originalObservationsReplayed":true,"newNetworkReadExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
+    let base_scope=json!({"objective":objective,"views":views,"settledResultPins":q["selectedRuns"].as_array().unwrap().iter().map(|r|json!({"workId":r["workId"],"resultPin":r["resultPin"]})).collect::<Vec<_>>()});
+    let (selected,aliases,transfer,scope_digest,selection)=if let Some(skill)=q.get("sourceSkill") {
+        if q["selectedViewDigests"].is_array(){return Err("E_SCOPE: skill mappings must bind acquired roles explicitly".into());}
+        let fresh_views=views.as_array().unwrap().iter().map(|v|{
+            let mut view=v.clone();
+            let family=v["fieldFamilyDigest"].as_str().unwrap_or("");
+            let group:Vec<_>=rows.iter().filter(|r|r.family==family).collect();
+            view["distinctWorkResults"]=json!(group.iter().filter_map(|r|r.row["workId"].as_str()).collect::<BTreeSet<_>>().len());
+            let receipt_digests=group.iter().filter_map(|r|r.row["sourceReceiptDigest"].as_str()).collect::<BTreeSet<_>>();
+            view["distinctSourceReceipts"]=json!(receipt_digests.len());
+            view["freshSourceReceiptDigests"]=json!(receipt_digests);
+            view
+        }).collect::<Vec<_>>();
+        let offered=source_work_skill::review(skill,&fresh_views,objective,c)?;
+        let scope=json!({"freshEvidence":base_scope,"sourceSkillDigest":skill["digest"],"roleChoices":offered,
+            "historicalValuesReused":false,"networkAuthorityReused":false});
+        let digest=sha(&scope.to_string());
+        let Some(bindings)=q.get("selectedSkillBindings") else {
+            return Ok(json!({"state":"review-source-work-skill-bindings","scope":scope,"scopeDigest":digest,
+                "originalObservationsReplayed":true,"newNetworkReadExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
+        };
+        if q["scopeDigest"]!=digest{return Err("E_SCOPE: stale source-work skill binding scope".into());}
+        let (selected,aliases,receipt)=source_work_skill::bind(skill,&offered,bindings,views.as_array().unwrap())?;
+        let selection=json!(selected.iter().map(|v|&v["viewDigest"]).collect::<Vec<_>>());
+        (selected,aliases,Some(receipt),digest,selection)
+    }else{
+        let digest=sha(&base_scope.to_string());
+        let Some(selection)=q["selectedViewDigests"].as_array() else {
+            return Ok(json!({"state":"review-original-service-report","scope":base_scope,"scopeDigest":digest,
+                "originalObservationsReplayed":true,"newNetworkReadExecuted":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
+        };
+        if q["scopeDigest"]!=digest||selection.is_empty()||selection.len()>64{return Err("E_SCOPE: stale or empty selected evidence view".into());}
+        let mut chosen=BTreeSet::new();
+        let mut selected=Vec::new();
+        for v in selection {
+            let k=v.as_str().ok_or("E_TYPE: selected view digest")?;
+            let view=views.as_array().unwrap().iter().find(|r|r["viewDigest"]==k).ok_or("E_SCOPE: unreviewed report view")?;
+            if !chosen.insert(st(view,"fieldFamilyDigest")?.to_owned()) {return Err("E_SCOPE: duplicate selected evidence view".into());}
+            selected.push(view.clone());
+        }
+        (selected,BTreeMap::new(),None,digest,json!(selection))
     };
-    if q["scopeDigest"]!=scope_digest||selection.is_empty()||selection.len()>64{return Err("E_SCOPE: stale or empty selected evidence view".into());}
-    let mut chosen=BTreeSet::new();
-    let mut selected=Vec::new();
-    for v in selection {
-        let k=v.as_str().ok_or("E_TYPE: selected view digest")?;
-        let view=views.as_array().unwrap().iter().find(|r|r["viewDigest"]==k).ok_or("E_SCOPE: unreviewed report view")?;
-        if !chosen.insert(st(view,"fieldFamilyDigest")?.to_owned()) {return Err("E_SCOPE: duplicate selected evidence view".into());}
-        selected.push(view.clone());
+    let chosen:BTreeSet<_>=selected.iter().filter_map(|v|v["fieldFamilyDigest"].as_str()).collect();
+    let chosen_rows:Vec<_>=rows.into_iter().filter(|r|chosen.contains(r.family.as_str())).collect();
+    let mut know=knowledge(objective,&chosen_rows,&selected,&aliases,c)?;
+    if let Some(t)=&transfer{know["skillTransfer"]=t.clone();}
+    let skill=if let Some(prior)=q.get("sourceSkill"){prior.clone()}else{source_work_skill::acquire(q,&selected,&know,c)?};
+    // Host revalidates the original report Work by replaying the source intent
+    // and skill derivation rather than regenerating its binary document.
+    if q["replayAcquiredSkillOnly"]==true {
+        return Ok(json!({"state":"reconstructed-source-work-skill","scopeDigest":scope_digest,"sourceWorkSkill":skill,
+            "knowledge":know,"originalObservationsReplayed":true,"newNetworkReadExecuted":false,
+            "externalEffectsAuthorized":false,"publicationAuthorized":false}));
     }
-    let chosen_rows:Vec<_>=rows.into_iter().filter(|r|chosen.contains(&r.family)).collect();
-    let know=knowledge(objective,&chosen_rows,&selected,c)?;
     let (doc,plain)=manifest_document(objective,&know)?;
     let mut budget=asterion_store::owned_inference::Budget::new(memory,q["grant"]["work"].as_u64().unwrap_or(50_000_000).min(200_000_000));
     let codec=json!({"schema":"asterion.codec/1","format":"docx","input":"document","maximumTextBytes":1<<20,"maximumParagraphs":4096,"maximumOutputBytes":4<<20});
@@ -277,10 +329,12 @@ pub(super) fn prepare(q:&Value,c:&AtomicBool)->R<Value> {
         return Err("E_INTEGRITY: encoded editable document does not reproduce selected source text".into());
     }
     let knowledge_source=serde_json::to_string_pretty(&know).map_err(|e|e.to_string())?;
+    let skill_source=serde_json::to_string_pretty(&skill).map_err(|e|e.to_string())?;
     Ok(json!({"schema":"asterion.control.source-evidence-document/1","state":"native-document-created","scopeDigest":scope_digest,
-        "selectedViewDigests":selection,"document":doc,"knowledge":know,
+        "selectedViewDigests":selection,"document":doc,"knowledge":know,"sourceWorkSkill":skill,"sourceWorkSkillTransfer":transfer,
         "generatedArtifacts":[{"filename":"original-service-evidence.docx","mime":encoded["mime"],"sha256":encoded["sha256"],"bytes":bytes},
-          {"filename":"original-service-knowledge.json","mime":"application/json","sha256":sha(&knowledge_source),"source":knowledge_source}],
+          {"filename":"original-service-knowledge.json","mime":"application/json","sha256":sha(&knowledge_source),"source":knowledge_source},
+          {"filename":"source-work-skill.json","mime":"application/json","sha256":sha(&skill_source),"source":skill_source}],
         "actualConventionalDocumentEncoded":true,"editableDocumentTextReadbackVerified":true,"originalObservationsReplayed":true,
         "newNetworkReadExecuted":false,"knowledgeRetentionAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false}))
 }

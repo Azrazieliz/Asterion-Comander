@@ -141,6 +141,10 @@ pub fn prototype_indices(image:&[f32],objective:Option<&str>,memory:u64,c:&Atomi
  }
  scores.sort_by(|a,b|b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));Ok(scores)
 }
+/// Internal source bank access for cross-view semantic induction. It returns
+/// the exact immutable fit-caption receipts, never labels inferred from an
+/// unrelated caller or a second external model.
+pub(crate) fn original_analogue_bank(memory:u64)->Result<(&'static [Value],Value),String>{let m=model(memory)?;let b=prototypes(memory,m)?;Ok((&b.rows,json!({"modelSha256":m.manifest["packedModelSha256"],"sourcePrototypeMetadataSha256":b.assessment["prototypeMetadataSha256"],"exactFitPrototypeCount":b.rows.len(),"externalModel":false})))}
 pub fn analogue_query(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let rgb:Vec<u8>=serde_json::from_value(q["rgb96"].clone()).map_err(|_|"E_VISUAL_INPUT: source-preprocessed RGB bytes")?;
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);let m=model(memory)?;let bank=prototypes(memory,m)?;

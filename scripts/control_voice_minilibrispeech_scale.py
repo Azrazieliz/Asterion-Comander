@@ -102,7 +102,12 @@ def main():
   inventory_pin=seal_json(stage/"fit-inventory.json",inventory)
   for part in held:seal_json(stage/f"{part}-source-evidence.json",{"schema":"asterion.control.native-original-acoustic-holdout/1","partition":part,"rows":held[part]})
   seal_json(stage/"original-source-receipt.json",{"schema":"asterion.control.native-original-acoustic-source-receipt/1","sourcePlanSha256":plan_pin,"sourcePlan":plan,"admitted":rows,"refused":{"fit":refused,"calibration":audit["refused"]["calibration"],"evaluation":audit["refused"]["evaluation"]},"fitInventorySha256":inventory_pin,"fitPermissionSha256":permission_pin,"normalizationPerformed":False,"externalWeights":False,"recognitionAcquired":False,"activationAuthorized":False,"heldOutWaveformOrTranscriptReadByPreparation":False,"archiveBackedOriginalFlac":True})
-  shutil.copy2(baseline/"development-gate-policy.json",stage/"development-gate-policy.json")
+  # Source restoration is separate from signed candidate acceptance. A missing
+  # prior evaluation policy must not destroy already prepared original audio.
+  # Never manufacture a policy or imply that acquisition grants activation.
+  policy=baseline/"development-gate-policy.json"
+  if policy.is_file() and not policy.is_symlink():shutil.copy2(policy,stage/"development-gate-policy.json")
+  seal_json(stage/"development-policy-status.json",{"schema":"asterion.control.acoustic-development-policy-status/1","originalPolicyPreserved":policy.is_file() and not policy.is_symlink(),"independentAdmissionEstablished":False,"activationAuthorized":False})
   stage.rename(out)
  print(json.dumps({"state":"scaled_original_cohort_prepared","fitRecordings":len(fit),"fitSpeakers":len({x["speakerId"] for x in fit}),"fitSeconds":sum(x["samples"] for x in fit)/16000,"fitRefused":len(refused),"calibrationAndEvaluationUnchanged":True,"fitInventorySha256":inventory_pin,"recognitionAcquired":False}),flush=True)
 if __name__=="__main__":main()

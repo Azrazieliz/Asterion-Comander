@@ -1773,7 +1773,7 @@ public final class ControlCognitionActivity extends Activity {
         LinearLayout sensors=card("Sensors & voice","Elysium uses only access you have granted. Native conversation requires an independently accepted local speech model. Opening the panel does not start recording.");
         gap(sensors,12);sensors.addView(button("Native conversation",()->{
             if(voiceTurn!=null)voiceTurn.close();
-            voiceTurn=new NativeVoiceTurnPanel(this);
+            voiceTurn=new NativeVoiceTurnPanel(this,presence);
         }));
         gap(sensors,12);sensors.addView(button("Observe current screen",()->new AlertDialog.Builder(this).setTitle("Observe the current screen?").setMessage("This reads one sample from an already authorized sharing session and available accessibility controls. It does not start sharing or infer hidden text. For another app, use Observe in Elysium's visible notification while that app is open.")
             .setNegativeButton("Cancel",null).setPositiveButton("Observe",(d,w)->observeScreen()).show()));
@@ -2945,6 +2945,8 @@ public final class ControlCognitionActivity extends Activity {
             addAction(row,"Create document…",()->originalServiceReport(observed,sheet));
         }
         if(sheet!=null&&value instanceof JSONObject follow&&"asterion.control.one-approved-contract-get-result/1".equals(follow.opt("schema"))&&"review-next-concrete-service-get".equals(follow.opt("state")))addAction(row,"Review next read…",()->continueOriginalContract(follow,sheet));
+        if(sheet!=null&&value instanceof JSONObject acquired&&acquired.optJSONObject("sourceWorkSkill")!=null&&"asterion.control.source-evidence-document/1".equals(acquired.opt("schema")))addAction(row,"Reuse learned workflow…",()->reuseOriginalServiceSkill(acquired,sheet));
+        if(sheet!=null&&value instanceof JSONObject candidate&&candidate.optJSONObject("editableCandidateArtifact")!=null)addAction(row,"Export source candidate…",()->exportDocumentedCandidate(candidate,sheet));
         if(sheet!=null&&value instanceof JSONObject captured&&ControlArchivedResearchStudy.supported(captured))addAction(row,"Compare earlier capture…",()->earlierResearchSources(captured,sheet));
         if(sheet!=null&&value instanceof JSONObject built&&ControlObservedProjectBuild.supported(built))addAction(row,"Check prior builds…",()->previousBuildForDraft(built,sheet));
         if(sheet!=null&&value instanceof JSONObject local&&ControlPrivateEvidenceWorkbook.supported(local))addAction(row,"Create private workbook…",()->privateWorkbookChoices(local,sheet));
@@ -3292,6 +3294,70 @@ StringBuilder digest=new StringBuilder(64);
     private void observedProjectSources(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;perform(()->new JSONObject().put("documents",runtime.observedProjectDocuments(owner.id(),pin)),v->{try{JSONArray a=v.getJSONArray("documents");if(a.length()==0){showNotice("No independent project dataset is retained.");return;}String[] labels=new String[a.length()];for(int i=0;i<a.length();i++)labels[i]=a.getJSONObject(i).getString("name");if(!owner.current(state))return;track(new AlertDialog.Builder(this).setTitle("Choose the independent JSON dataset").setItems(labels,(d,j)->track(new AlertDialog.Builder(this).setTitle("Was this original obtained separately?").setMessage("Control will inspect field shapes without running the project. Its own generated examples do not count as independent observations.").setNegativeButton("Cancel",null).setPositiveButton("Yes, compare fields",(dd,w)->perform(()->runtime.prepareObservedProjectStudy(owner.id(),pin,a.getJSONObject(j)),p->{try{JSONArray z=p.getJSONArray("choices");if(z.length()==0){showNotice("No supported structural mapping was found. No program was run.");return;}String[] fields=new String[z.length()];for(int k=0;k<z.length();k++){JSONObject b=z.getJSONObject(k);fields[k]=b.getString("inputPath")+" → "+b.getString("observedPath")+" vs program output "+b.getString("outputPath");}if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;track(new AlertDialog.Builder(this).setTitle("Choose the mapping to run locally").setItems(fields,(ddd,k)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitObservedProjectStudy(p.getJSONObject("review"),z.getJSONObject(k))),rr->toast("Project comparison started in Work."));}).setNegativeButton("Cancel",null).create(),sheet);}catch(Exception changed){showNotice("The original mapping changed.");}})).create(),sheet)).setNegativeButton("Cancel",null).create(),sheet);}catch(Exception changed){showNotice("Original data unavailable.");}});}catch(Exception changed){showNotice("Reopen the completed project.");}}
     private void chooseProjectExperiment(JSONObject result,WorkEvidence sheet){if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;try{WorkOwner s=sheet.exportOwner(state);if(s==null)return;String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=s.exactResult(pin);if(!owner.current(state))return;perform(()->runtime.projectExperimentChoices(owner.id(),pin),v->{try{JSONArray a=v.getJSONArray("choices");if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;if(a.length()==0){showNotice("No independent comparable row supports a bounded experiment.");return;}String[] labels=new String[a.length()];for(int i=0;i<a.length();i++){JSONObject p=a.getJSONObject(i);labels[i]="Rows "+p.getInt("mismatchRow")+" + "+p.getInt("controlRow")+" · "+p.getJSONArray("differingInputPaths")+" · "+p.getInt("plannedExecutions")+" local runs";}track(new AlertDialog.Builder(this).setTitle("Run which controlled model experiment?").setItems(labels,(d,j)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.runProjectExperiment(v.getJSONObject("scope"),a.getJSONObject(j))),res->toast("Local experiment started. Original data is unchanged."));}).setNegativeButton("Cancel",null).create(),sheet);}catch(Exception changed){showNotice("The original evidence changed.");}});}catch(Exception changed){showNotice("Reopen the completed comparison.");}}
     private void originalContractDesign(JSONObject doc){if(!alive||!started)return;LinearLayout form=form();EditText goal=editor("What should the original service data tell you?",false),args=editor("Public named inputs as JSON, e.g. {}",true);form.addView(goal);form.addView(args);track(new AlertDialog.Builder(this).setTitle("Plan from this service definition").setView(form).setMessage("Use only public inputs, never tokens or personal data. Planning is local. Review the exact public URI before each read.").setNegativeButton("Cancel",null).setPositiveButton("Find read plans",(d,w)->perform(()->runtime.sourceContractDesigns(doc.getString("source_id"),doc.getString("sha256"),goal.getText().toString(),new JSONObject(args.getText().toString().isBlank()?"{}":args.getText().toString())),v->{try{JSONArray a=v.getJSONObject("designs").getJSONArray("choices");if(a.length()==0){showNotice("No supported response-linked plan was found. Nothing was contacted.");return;}String[] labels=new String[a.length()];for(int i=0;i<a.length();i++){JSONObject p=a.getJSONObject(i);JSONArray steps=p.getJSONArray("steps");java.util.List<String> parts=new java.util.ArrayList<>();for(int j=0;j<steps.length();j++){JSONObject step=steps.getJSONObject(j),params=step.getJSONObject("parameters");java.util.Set<Integer> deps=new java.util.TreeSet<>();java.util.Iterator<String> keys=params.keys();while(keys.hasNext()){JSONObject arg=params.getJSONObject(keys.next());if("response".equals(arg.optString("source")))deps.add(arg.getInt("step")+1);}parts.add((j+1)+". "+step.getString("operationId")+(deps.isEmpty()?"":" (uses "+deps+")"));}JSONObject output=p.getJSONObject("output");if("observed-field-bundle".equals(output.optString("kind"))){JSONArray fields=output.getJSONArray("fields");java.util.List<String> names=new java.util.ArrayList<>();for(int k=0;k<fields.length();k++){JSONObject f=fields.getJSONObject(k);names.add(f.getString("name")+" (read "+(f.getInt("step")+1)+")");}labels[i]=String.join("\n",parts)+"\nResults: "+String.join(", ",names);}else labels[i]=String.join("\n",parts)+"\nResult: "+output.getString("pointer");}track(new AlertDialog.Builder(this).setTitle("Choose the source-derived plan").setItems(labels,(dd,j)->perform(()->runtime.nextContractGet(v.getJSONObject("purpose"),a.getJSONObject(j)),r->contractGetApproval(r,null,null))).setNegativeButton("Cancel",null).create());}catch(Exception changed){showNotice("The selected definition changed.");}})).create());}
+    private void exportDocumentedCandidate(JSONObject result,WorkEvidence sheet){
+        if(pendingExport!=null||!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;
+            String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=selected.exactResult(pin);
+            if(!owner.current(state))return;
+            perform(()->runtime.reviewDocumentedCandidateArtifact(owner.id(),pin),artifact->{
+                if(pendingExport!=null||!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                try{
+                    pendingExport=new PendingExport(pretty(artifact).getBytes(StandardCharsets.UTF_8),owner);
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE)
+                        .putExtra(Intent.EXTRA_TITLE,"Control-repository-candidate.json"),EXPORT_RESULT);
+                }catch(Exception changed){pendingExport=null;showNotice("The selected candidate or save destination changed.");}
+            });
+        }catch(Exception changed){showNotice("Reopen the original candidate evidence.");}
+    }
+    private void reuseOriginalServiceSkill(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;
+            String pin=ControlCognitiveTasks.requestSha256(result);WorkOwner owner=selected.exactResult(pin);
+            if(!owner.current(state))return;
+            String project=sheet.row(state).getJSONObject("request").getString("project");
+            perform(()->new JSONObject().put("choices",runtime.originalServiceSkillFreshChoices(project,owner.id(),pin)),r->{
+                if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                try{
+                    JSONArray a=r.getJSONArray("choices");if(a.length()==0){showNotice("No new settled source observations are available for this learned workflow.");return;}
+                    String[] labels=new String[a.length()];boolean[] checked=new boolean[a.length()];
+                    for(int i=0;i<a.length();i++){JSONObject row=a.getJSONObject(i);labels[i]=row.getString("objective")+" · "+row.getString("origin");}
+                    track(new AlertDialog.Builder(this).setTitle("Apply the learned workflow to new evidence").setMultiChoiceItems(labels,checked,(d,j,on)->checked[j]=on)
+                        .setNegativeButton("Cancel",null).setPositiveButton("Match new source fields",(d,w)->{
+                            try{
+                                JSONArray refs=new JSONArray();
+                                for(int j=0;j<a.length();j++)if(checked[j])refs.put(new JSONObject().put("taskId",a.getJSONObject(j).getString("taskId")).put("resultPin",a.getJSONObject(j).getString("resultPin")));
+                                if(refs.length()==0||refs.length()>8){showNotice("Select one to eight new settled observations.");return;}
+                                if(owner.current(state))perform(()->runtime.prepareOriginalServiceSkillTransfer(project,owner.id(),pin,refs),scope->mapOriginalServiceSkillRole(scope,0,new JSONArray(),sheet,owner));
+                            }catch(Exception invalid){showNotice("The source selection changed.");}
+                        }).create(),sheet);
+                }catch(Exception changed){showNotice("New evidence could not be selected.");}
+            });
+        }catch(Exception changed){showNotice("Reopen the learned workflow result.");}
+    }
+    private void mapOriginalServiceSkillRole(JSONObject scope,int index,JSONArray mappings,WorkEvidence sheet,WorkOwner owner){
+        if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            JSONArray roles=scope.getJSONArray("roleChoices");
+            if(index==roles.length()){
+                track(new AlertDialog.Builder(this).setTitle("Apply the original objective")
+                    .setMessage(scope.getString("objective")+"\n\nUse the selected fresh evidence mappings to create a new editable report, without reusing historical response values or making network requests.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Run learned workflow",(d,w)->{
+                        if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitOriginalServiceEvidence(scope,mappings)),v->{select("Work");toast("Learned workflow queued");refresh();});
+                    }).create(),sheet);return;
+            }
+            JSONObject role=roles.getJSONObject(index);JSONArray options=role.getJSONArray("compatibleFreshViews");
+            java.util.Set<String> used=new java.util.HashSet<>();for(int i=0;i<mappings.length();i++)used.add(mappings.getJSONObject(i).getString("viewDigest"));
+            ArrayList<JSONObject> eligible=new ArrayList<>();for(int i=0;i<options.length();i++){JSONObject opt=options.getJSONObject(i);if(!used.contains(opt.getString("viewDigest")))eligible.add(opt);}
+            if(eligible.isEmpty()){showNotice("No distinct compatible fresh evidence was established for "+role.getString("logicalFieldName")+".");return;}
+            String[] labels=eligible.stream().map(o->o.optString("fieldName")+" · "+o.optString("serviceOrigin")+" · "+o.optInt("observations")+" observation(s)").toArray(String[]::new);
+            track(new AlertDialog.Builder(this).setTitle("Match "+role.getString("logicalFieldName")+" to the new source").setItems(labels,(d,j)->{
+                try{mappings.put(new JSONObject().put("roleId",role.getString("roleId")).put("viewDigest",eligible.get(j).getString("viewDigest")));mapOriginalServiceSkillRole(scope,index+1,mappings,sheet,owner);}
+                catch(Exception changed){showNotice("The exact field mapping changed.");}
+            }).setNegativeButton("Cancel",null).create(),sheet);
+        }catch(Exception changed){showNotice("The learned workflow scope changed.");}
+    }
     private void reviewDifferentialOriginal(JSONObject report){
         if(!alive||!started)return;
         try{

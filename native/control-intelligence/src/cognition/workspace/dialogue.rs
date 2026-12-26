@@ -1003,9 +1003,9 @@ pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
     }else if let Some(id)=s.meaning["supersedesFact"].as_str(){
         let mut bases=s.knowledge.bases.clone();
         let Some(i)=bases.iter().position(|f|f.id==id)else{return Err("E_REVISION: correction target changed".into());};
-        bases.remove(i);bases.extend(add);
+        let prior=bases.remove(i);let replacement_atoms=add.iter().map(|f|f.atom.clone()).collect::<Vec<_>>();bases.extend(add);
         s.knowledge=ReasonState::new(bases,s.knowledge.rules.clone())?;
-        s.revision_receipt=json!({"supersededFact":id,"replacementSource":s.source});
+        s.revision_receipt=json!({"supersededFact":id,"priorAtom":prior.atom,"priorSources":prior.sources,"replacementAtoms":replacement_atoms,"replacementSource":s.source});
     }else{s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),add,vec![])?;}
     Ok(())
 }
@@ -1206,7 +1206,7 @@ pub(super) fn pattern_first(s:&mut Interaction)->Result<bool,String>{pattern_dis
 pub(super) fn pattern_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{pattern_discovery::finish(s,grant,cancel)}
 
 mod discourse_dependencies;
-pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots.extend(goal_deliberation::roots(s));roots.extend(cross_context_correction::roots(s));roots}
+pub(super) fn discourse_roots(s:&Interaction)->BTreeSet<String>{let mut roots=discourse_dependencies::roots(s);roots.extend(pragmatic_roots(s));roots.extend(concept_induction::roots(s));roots.extend(evidence_dialogue::roots(s));roots.extend(goal_deliberation::roots(s));roots.extend(cross_context_correction::roots(s));roots.extend(task_continuity::roots(s));roots}
 
 mod pattern_feedback;
 pub(super) fn pattern_feedback(s:&mut Interaction,budget:usize,cancel:&AtomicBool){
@@ -1221,6 +1221,7 @@ mod role_equivalence_learning;
 pub(super) fn role_equivalence_teach(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::teach(s,grant,cancel)}
 pub(super) fn role_equivalence_apply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{role_equivalence_learning::apply(s,grant,cancel)}
 pub(super) fn role_equivalence_roots(s:&Interaction)->BTreeSet<String>{role_equivalence_learning::roots(s)}
+pub(super) fn synchronize_role_projections(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{role_equivalence_learning::synchronize_projections(s,grant,cancel)}
 
 mod foreign_roles;
 pub(super) fn foreign_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{foreign_roles::begin(s,grant,cancel)}
@@ -1259,12 +1260,14 @@ pub(super) fn judgment_finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool
 
 /// Preserve independent acquired reasoning records across unrelated source
 /// deletion, while removing dependent definitions/investigations/feedback.
-pub(super) fn learned_reasoning_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut out=json!({});let concepts=concept_induction::retained_after_retraction(s,removed);if concepts.is_object(){out["nativeConceptHypotheses"]=concepts;}let evidence=evidence_dialogue::retained_after_retraction(s,removed);if evidence.is_object(){out["activeSourceInvestigation"]=evidence;}let deliberation=goal_deliberation::retained_after_retraction(s,removed);if let Some(fields)=deliberation.as_object(){for(k,v)in fields{out[k]=v.clone();}}out}
+pub(super) fn learned_reasoning_retained(s:&Interaction,removed:&BTreeSet<String>)->Value{let mut out=json!({});let concepts=concept_induction::retained_after_retraction(s,removed);if concepts.is_object(){out["nativeConceptHypotheses"]=concepts;}let evidence=evidence_dialogue::retained_after_retraction(s,removed);if evidence.is_object(){out["activeSourceInvestigation"]=evidence;}out["sourceSemanticTaskContinuity"]=task_continuity::surviving(s,removed);let mapping=role_equivalence_learning::retained_after_retraction(s,removed);if mapping.is_object(){out["roleEquivalenceLearning"]=mapping;}let deliberation=goal_deliberation::retained_after_retraction(s,removed);if let Some(fields)=deliberation.as_object(){for(k,v)in fields{out[k]=v.clone();}}out}
 
 mod narrative_dialogue;
 pub(super) fn narrative_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{narrative_dialogue::begin(s,grant,cancel)}
 
 mod goal_deliberation;
+mod task_continuity;
+pub(super) fn task_continuity_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=task_continuity::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["semanticTaskContinuityError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 mod cross_context_correction;
 pub(super) fn cross_context_correction_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{cross_context_correction::begin(s,grant,cancel)}
 pub(super) fn goal_deliberation_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{goal_deliberation::begin(s,grant,cancel)}

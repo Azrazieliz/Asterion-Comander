@@ -4,6 +4,8 @@
 use serde_json::{json,Value};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{digest,resident_bytes};
+const REVIEWED_DESIGN:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_reviewed_design.js"),"\n",include_str!("visual_reviewed_design_page.js"));
+const REVIEWED_DESIGN_HASH:&str="ZkLxjeYnwD1eprXxadXw74ESSKx9Z2rgRsdTyyRo8b8=";
 const EDITORIAL:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_editorial.js"),"\n",include_str!("visual_editorial_page.js"));
 const EDITORIAL_HASH:&str="/1oJ7KERRBHQWAkOk4w2cqZDWa2Zz6H5HvY8+UIkXsY=";
 const CONSTRUCT:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_constructive.js"),"\n",include_str!("visual_edit.js"),"\n",include_str!("visual_page.js"));
@@ -24,7 +26,7 @@ const FIGURE:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!
 const FIGURE_HASH:&str="Giu57z+tGNenlqmvX/E6e8yEzL5paYyifze7GuWiYUg=";
 const ARGUMENT:&str=concat!(include_str!("visual_argument.js"),"\n",include_str!("visual_page.js"));
 const ARGUMENT_HASH:&str="Dafxvk33fhodnjyxwiWe2poUOecUX4v87zrlAxmrUzU=";
-fn executable(kind:&str)->(&'static str,&'static str){match kind{"editorial-design"=>(EDITORIAL,EDITORIAL_HASH),"constructive-illustration"=>(CONSTRUCT,CONSTRUCT_HASH),"notation-scene"=>(RECOMPOSE,RECOMPOSE_HASH),"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
+fn executable(kind:&str)->(&'static str,&'static str){match kind{"reviewed-visual-design"=>(REVIEWED_DESIGN,REVIEWED_DESIGN_HASH),"editorial-design"=>(EDITORIAL,EDITORIAL_HASH),"constructive-illustration"=>(CONSTRUCT,CONSTRUCT_HASH),"notation-scene"=>(RECOMPOSE,RECOMPOSE_HASH),"narrative-figure"=>(STORY,STORY_HASH),"learned-mark-sheet"|"apply-mark-sheet"=>(LEARN,LEARN_HASH),"reviewed-visual-argument"=>(ARGUMENT,ARGUMENT_HASH),"abstract"=>(ART,ART_HASH),"source-illustration"|"selected-illustration"=>(FIGURE,FIGURE_HASH),_=>(DATA,DATA_HASH)}}
 fn bounded_text(v:&Value,max:usize)->bool{v.as_str().is_some_and(|s|s.len()<=max&&!s.contains('\0'))}
 fn safe_number(v:&Value)->bool{v.as_f64().is_some_and(|x|x.is_finite()&&x.abs()<=9_007_199_254_740_991.0)}
 fn err(s:&str)->String{format!("E_INPUT: visual document: {s}")}
@@ -115,8 +117,24 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool)->Result<Value,String>{
  let brief=q["objective"].as_str().filter(|s|!s.trim().is_empty()&&s.len()<=4096).ok_or_else(||err("bounded original visual objective required"))?;
  let root=q["sourceRoot"].as_str().filter(|s|!s.is_empty()&&s.len()<=512).ok_or_else(||err("original source root absent"))?;
  let source=&q["source"];let (kind,cells,source_work)=if reviewed{
-  if source["kind"]!="reviewed-visual-argument"||source["newImageRead"]!=false||source["pixelReconstructionAuthorized"]!=false||source["projection"]["worldTruthEstablished"]!=false||source["projection"]["sourceRoot"]!=source["originalImage"]{return Err("E_EVIDENCE: reviewed source argument lacks grounded provenance".into());}
-  let evidence=source["witnesses"].as_array().filter(|w|!w.is_empty()&&w.len()<=1024).ok_or("E_EVIDENCE: bounded original measurement witnesses required")?;("reviewed-visual-argument",evidence.len(),source["sourceScanWork"].as_u64().ok_or("E_RESOURCE: original source scan work")?)
+  if source["kind"]=="reviewed-visual-design"{
+   if source["newImageRead"]!=false||source["pixelReconstructionAuthorized"]!=false||source["worldTruthEstablished"]!=false||source["originalEvidenceModified"]!=false||source["externalEffectsAuthorized"]!=false{return Err("E_EVIDENCE: reviewed design lacks grounded provenance".into());}
+   let roots=source["sourceRoots"].as_array().filter(|v|!v.is_empty()&&v.len()<=3).ok_or("E_EVIDENCE: reviewed design roots")?;
+   let nodes=source["sourceNodes"].as_array().filter(|v|!v.is_empty()&&v.len()<=48).ok_or("E_EVIDENCE: reviewed design components")?;
+   let edges=source["sourceRelations"].as_array().filter(|v|v.len()<=120).ok_or("E_EVIDENCE: reviewed design relations")?;
+   let groups=source["sourceGroups"].as_array().filter(|v|!v.is_empty()&&v.len()<=12).ok_or("E_EVIDENCE: reviewed design groups")?;
+   let mut ids=std::collections::BTreeSet::new();
+   for n in nodes{let source_root=n["sourceRoot"].as_str().ok_or("E_EVIDENCE: component source root")?;
+    let id=n["id"].as_str().filter(|v|v.strip_prefix(source_root).is_some_and(|s|s.starts_with(':'))&&ids.insert(*v)).ok_or("E_EVIDENCE: unique source component identity")?;
+    if id.is_empty()||!roots.iter().any(|r|r==source_root)||n["realWorldEntityEstablished"]!=false||n["sourceFactIds"].as_array().is_none_or(|v|v.is_empty())||
+     !groups.iter().any(|g|g["id"]==n["sourceGroup"]&&g["sourceRoot"]==source_root){return Err("E_EVIDENCE: component source lineage".into());}
+   }
+   for e in edges{if e["semanticDependencyEstablished"]!=false||e["from"].as_str().is_none_or(|v|!ids.contains(v))||e["to"].as_str().is_none_or(|v|!ids.contains(v))||e["sourceFactIds"].as_array().is_none_or(|v|v.is_empty()){return Err("E_EVIDENCE: source relation lineage".into());}}
+   ("reviewed-visual-design",nodes.len()+edges.len(),source["sourceScanWork"].as_u64().ok_or("E_RESOURCE: original source scan work")?)
+  }else{
+   if source["kind"]!="reviewed-visual-argument"||source["newImageRead"]!=false||source["pixelReconstructionAuthorized"]!=false||source["projection"]["worldTruthEstablished"]!=false||source["projection"]["sourceRoot"]!=source["originalImage"]{return Err("E_EVIDENCE: reviewed source argument lacks grounded provenance".into());}
+   let evidence=source["witnesses"].as_array().filter(|w|!w.is_empty()&&w.len()<=1024).ok_or("E_EVIDENCE: bounded original measurement witnesses required")?;("reviewed-visual-argument",evidence.len(),source["sourceScanWork"].as_u64().ok_or("E_RESOURCE: original source scan work")?)
+  }
  }else{let(k,c)=validate(source)?;(k,c,0)};let (script,static_hash)=executable(kind);let source_mem=resident_bytes(source)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20);
  if source_mem>6<<20||source_mem.saturating_mul(8).saturating_add(((script.len()+PAGE.len())*10)as u64)>memory{
   return Err("E_RESOURCE: visual source and closed document do not fit memory grant".into());}

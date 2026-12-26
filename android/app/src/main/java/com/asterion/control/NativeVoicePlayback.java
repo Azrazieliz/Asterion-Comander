@@ -29,12 +29,33 @@ public final class NativeVoicePlayback implements AutoCloseable {
         void failed(long epoch, String reason);
     }
     @FunctionalInterface public interface Guard { void check() throws Exception; }
-    /** Coarse output envelope sampled from device-reported frames, not a phoneme,
-     * microphone observation or evidence of audible/Character fidelity. */
-    public record Presentation(long epoch, boolean active, long playedFrames, double rms,int sampleRate) {
-        public Presentation(long epoch,boolean active,long playedFrames,double rms){this(epoch,active,playedFrames,rms,0);}
+    /** Native planned articulation synchronized with observed device frame clock.
+     * This is a generated pose, not verified audible speech or character fidelity. */
+    public record PhoneSpan(long firstFrame,long endFrame,String phone){}
+    public record Mouth(double jaw,double round,double spread,boolean nativePhone){
+        static final Mouth NEUTRAL=new Mouth(0,0,0,false);
+        static Mouth forPhone(String phone){
+            if(phone==null)return NEUTRAL;
+            return switch(phone){
+                case "Pause","P","B","M" -> new Mouth(0,0,0,true);
+                case "AA","AE","AH","AW" -> new Mouth(.90,.12,.15,true);
+                case "AO","OW","OY" -> new Mouth(.68,.77,.04,true);
+                case "UW","UH","YF","EU","OE","W" -> new Mouth(.36,.92,.01,true);
+                case "IY","IH","EY","Y" -> new Mouth(.28,.03,.92,true);
+                case "EH","ER","AX","AN","EN","ON","UN","AY" -> new Mouth(.55,.21,.38,true);
+                case "F","V" -> new Mouth(.14,.02,.4,true);
+                case "S","Z","SH","ZH","CH","JH","TH","DH" -> new Mouth(.23,.18,.4,true);
+                case "T","D","K","G","N","NG","NY","L","R","RF","H" -> new Mouth(.29,.12,.28,true);
+                default -> NEUTRAL;
+            };
+        }
+    }
+    public record Presentation(long epoch, boolean active, long playedFrames, double rms,int sampleRate,Mouth mouth) {
+        public Presentation(long epoch,boolean active,long playedFrames,double rms){this(epoch,active,playedFrames,rms,0,Mouth.NEUTRAL);}
+        public Presentation(long epoch,boolean active,long playedFrames,double rms,int sampleRate){this(epoch,active,playedFrames,rms,sampleRate,Mouth.NEUTRAL);}
     }
     private record Envelope(long endFrame, double rms) {}
+    private record Articulation(long endFrame,Mouth mouth){}
     public enum Offer { ACCEPTED, BACKPRESSURE, STALE, FINISHED }
     public record Snapshot(long epoch, String state, long acceptedFrames, long writtenFrames,
                            long playedFrames, long droppedFrames, long firstAudioNanos,
@@ -46,6 +67,8 @@ public final class NativeVoicePlayback implements AutoCloseable {
     private final int maximumBufferedMillis;
     private final ArrayDeque<short[]> queue = new ArrayDeque<>();
     private final ArrayDeque<Envelope> envelopes = new ArrayDeque<>();
+    private final ArrayDeque<Articulation> articulation=new ArrayDeque<>();
+    private Mouth playedMouth=Mouth.NEUTRAL;
     private Guard guard;
     private long checkedAt, advancedAt, progressAt;
     private final long stallNanos;
@@ -105,7 +128,8 @@ public final class NativeVoicePlayback implements AutoCloseable {
      * Copies a bounded chunk. Backpressure never discards part of a chunk. The
      * bound includes both this queue and frames already accepted by the device.
      */
-    public Offer offer(long expectedEpoch, short[] samples) {
+    public Offer offer(long expectedEpoch,short[] samples){return offer(expectedEpoch,samples,java.util.List.of());}
+    public Offer offer(long expectedEpoch, short[] samples,java.util.List<PhoneSpan> phones) {
         if (samples == null) throw new NullPointerException();
         synchronized (gate) {
             if (!active(expectedEpoch)) return Offer.STALE;
@@ -115,6 +139,20 @@ public final class NativeVoicePlayback implements AutoCloseable {
             if (frames == 0) return Offer.ACCEPTED;
             if (frames > maximumBufferedFrames || accepted - played + frames > maximumBufferedFrames)
                 return Offer.BACKPRESSURE;
+            // Work is admitted atomically with the actual PCM. Clip each full
+            // native phoneme to this exact accepted source chunk; repeated extents
+            // across adjacent reads do not duplicate playback frames.
+            long endAccepted=Math.addExact(accepted,frames),cursor=accepted;
+            java.util.ArrayList<Articulation> observed=new java.util.ArrayList<>();
+            for(PhoneSpan span:phones){
+                long begin=Math.max(accepted,span.firstFrame()),end=Math.min(endAccepted,span.endFrame());
+                Mouth mouth=Mouth.forPhone(span.phone());
+                if(begin!=cursor||end<=begin||!mouth.nativePhone())throw new IllegalArgumentException("Invalid native articulation clock");
+                observed.add(new Articulation(end,mouth));cursor=end;
+            }
+            if(!phones.isEmpty()&&cursor!=endAccepted)throw new IllegalArgumentException("Incomplete native articulation clock");
+            if(phones.isEmpty())observed.add(new Articulation(endAccepted,Mouth.NEUTRAL));
+            articulation.addAll(observed);
             // Envelope memory shares the PCM frame bound. No samples are retained
             // beyond the existing playback queue; one value per <=20 ms block.
             int window = Math.max(1, sampleRate / 50);
@@ -166,7 +204,7 @@ public final class NativeVoicePlayback implements AutoCloseable {
         synchronized (gate) {
             boolean current = active(epoch) && played > 0 && advancedAt != 0
                     && System.nanoTime() - advancedAt <= PRESENTATION_FRESH_NS;
-            return new Presentation(epoch, current, played, current ? playedRms : 0,sampleRate);
+            return new Presentation(epoch, current, played, current ? playedRms : 0,sampleRate,current?playedMouth:Mouth.NEUTRAL);
         }
     }
 
@@ -184,6 +222,8 @@ public final class NativeVoicePlayback implements AutoCloseable {
             while (!envelopes.isEmpty() && envelopes.peekFirst().endFrame() < observed)
                 envelopes.removeFirst();
             playedRms = envelopes.isEmpty() ? 0 : envelopes.peekFirst().rms();
+            while(!articulation.isEmpty()&&articulation.peekFirst().endFrame()<observed)articulation.removeFirst();
+            playedMouth=articulation.isEmpty()?Mouth.NEUTRAL:articulation.peekFirst().mouth();
         }
         played = observed;
     }
@@ -203,7 +243,7 @@ public final class NativeVoicePlayback implements AutoCloseable {
         if (current != null) Arrays.fill(current, (short) 0);
         for (short[] chunk : queue) Arrays.fill(chunk, (short) 0);
         queue.clear();
-        envelopes.clear(); guard = null; checkedAt = advancedAt = 0; playedRms = 0;
+        envelopes.clear();articulation.clear();playedMouth=Mouth.NEUTRAL; guard = null; checkedAt = advancedAt = 0; playedRms = 0;
         current = null;
         offset = 0;
         playing = false;

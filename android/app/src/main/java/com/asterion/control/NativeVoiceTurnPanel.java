@@ -15,6 +15,8 @@ import java.util.concurrent.ExecutorService;
  * acceptance never starts Android speech or the microphone. */
 final class NativeVoiceTurnPanel implements AutoCloseable {
     private final Activity owner;
+    private final ElysiumPresenceView workspacePresence;
+    private Runnable unlinkSpeechWorkspace,unlinkSpeechOverlay;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService query=Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"Control speech acceptance readiness");t.setDaemon(true);return t;
@@ -48,8 +50,9 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
     private long epoch;
     private boolean restoringMicPreference;
     private final Runnable monitor=this::monitor;
-    NativeVoiceTurnPanel(Activity owner){
-        this.owner=owner;microphone=new NativeVoiceMicrophone(owner);
+    NativeVoiceTurnPanel(Activity owner){this(owner,null);}
+    NativeVoiceTurnPanel(Activity owner,ElysiumPresenceView workspacePresence){
+        this.owner=owner;this.workspacePresence=workspacePresence;microphone=new NativeVoiceMicrophone(owner);
         LinearLayout content=DesignSystem.vertical(owner);content.setPadding(24,16,24,16);
         content.addView(DesignSystem.text(owner,"Foreground native conversation",18,DesignSystem.TEXT,true));
         content.addView(DesignSystem.text(owner,"Requires an independently accepted local speech model. Start explicitly enables this microphone turn. Finish submits only a current accepted final to the existing conversation. Any response uses experimental generic local PCM, not a Character voice. Unfamiliar words may be pronounced approximately. No system speech fallback. Continuous mode is a separate explicit choice.",14,DesignSystem.MUTED,false));
@@ -210,7 +213,7 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
         long ticket=continuity.settled(status.state()==NativeVoiceRuntime.State.STOPPED&&"completed".equals(status.reason()),
             !status.microphoneActive()&&!status.microphoneStateUncertain()&&microphone.canBegin(),ownerVisible());
         if(ticket==0){retireRuntime();state.setText("Continuous conversation ended. No new microphone turn opened.");refreshBinding();return;}
-        ui.removeCallbacks(monitor);finish.setEnabled(false);stop.setEnabled(true);replyMotion.retire();
+        ui.removeCallbacks(monitor);finish.setEnabled(false);stop.setEnabled(true);replyMotion.retire();retireSpeechPresentation();
         state.setText("Playback drained. Checking the accepted model before the next utterance…");
         try{query.execute(()->{
             NativeVoiceKernelEngine.ActiveBinding found=null;
@@ -268,6 +271,8 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
                 status.microphoneActive()?"Closing the microphone…":"Microphone closed. Native recognition or canonical conversation processing…");finish.setEnabled(false);}
             case SPEAKING -> {
                 NativeVoiceRuntime exact=runtime;
+                if(unlinkSpeechWorkspace==null&&workspacePresence!=null)unlinkSpeechWorkspace=workspacePresence.bindSpeechPresentation(()->exact.presentation(status.epoch()));
+                if(unlinkSpeechOverlay==null)unlinkSpeechOverlay=ElysiumOverlayService.linkSpeechArticulation(exact,status.epoch());
                 NativeVoiceReplyMotion.State linked=replyMotion.speaking(status.epoch(),
                     selection->ElysiumOverlayService.linkReadback(selection,exact,status.epoch()));
                 String display=switch(linked){
@@ -296,10 +301,14 @@ final class NativeVoiceTurnPanel implements AutoCloseable {
             }
         }
     }
+    private void retireSpeechPresentation(){
+        Runnable old=unlinkSpeechWorkspace;unlinkSpeechWorkspace=null;if(old!=null)old.run();
+        old=unlinkSpeechOverlay;unlinkSpeechOverlay=null;if(old!=null)old.run();
+    }
     private void retireRuntime(){
         continuity.stop();ui.removeCallbacks(monitor);finish.setEnabled(false);stop.setEnabled(false);
         NativeVoiceRuntime old=runtime;runtime=null;ownerTurn=null;capture=null;epoch=0;wake=null;
-        replyMotion.retire();
+        replyMotion.retire();retireSpeechPresentation();
         if(old!=null)old.close();
     }
     @Override public void close(){
