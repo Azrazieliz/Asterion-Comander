@@ -26,7 +26,7 @@ fn observed_shape_complete(s:&Value)->bool{
     }
 }
 #[derive(Clone)]
-struct Table{source:String,scope:String,sha:String,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>,shapes:BTreeMap<String,Value>,partition:String}
+struct Table{source:String,scope:String,sha:String,upstream:BTreeSet<String>,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>,shapes:BTreeMap<String,Value>,partition:String}
 fn find_tables(doc:&Value,path:&str,source:&Table,out:&mut Vec<Table>,depth:u8,c:&AtomicBool)->R<()>{
     stop(c)?;if depth>8||out.len()>64{return Err("E_RESOURCE: original competence tables".into());}
     if let Some(rows)=doc.as_array(){
@@ -46,7 +46,7 @@ fn find_tables(doc:&Value,path:&str,source:&Table,out:&mut Vec<Table>,depth:u8,c
     Ok(())
 }
 fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
-    let mut out=Vec::new();let mut ids=BTreeSet::new();let mut scopes=BTreeSet::new();let mut body_pins=BTreeSet::new();
+    let mut out=Vec::new();let mut ids=BTreeSet::new();let mut scopes=BTreeSet::new();let mut body_pins=BTreeSet::new();let mut fit_witnesses=BTreeSet::new();let mut eval_witnesses=BTreeSet::new();
     let fit=q["fitSourceIds"].as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: select original construction sources")?;
     let eval=q["evaluationSourceIds"].as_array().filter(|v|!v.is_empty()).ok_or("E_SCOPE: select separate original evaluation sources")?;
     let fit:BTreeSet<_>=fit.iter().filter_map(Value::as_str).collect();let eval:BTreeSet<_>=eval.iter().filter_map(Value::as_str).collect();
@@ -60,7 +60,9 @@ fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
         if !ids.insert(id)||!scopes.insert(scope)||!body_pins.insert(digest)||!hex(scope)||!hex(digest)||sha(raw)!=digest||raw.len()>512*1024||
             r["originalSourceSelected"]!=true||r["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: distinct exact selected original bodies required".into());}
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original structured competence evidence")?;
-        let source=Table{source:id.into(),scope:scope.into(),sha:digest.into(),path:String::new(),rows:vec![],fields:BTreeMap::new(),shapes:BTreeMap::new(),partition:partition.into()};
+        let upstream=r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().map(|p|p.as_str().filter(|p|hex(p)).map(str::to_owned).ok_or("E_SCOPE: original upstream source witness pin")).collect::<Result<BTreeSet<_>,_>>()?;
+        let partition_witnesses=if partition=="fit"{&mut fit_witnesses}else{&mut eval_witnesses};partition_witnesses.insert(digest.to_owned());partition_witnesses.extend(upstream.iter().cloned());
+        let source=Table{source:id.into(),scope:scope.into(),sha:digest.into(),upstream,path:String::new(),rows:vec![],fields:BTreeMap::new(),shapes:BTreeMap::new(),partition:partition.into()};
         // Preserve the original pointer selection, if the source was a
         // narrow connector result rather than an entire chosen document.
         if let Some(pointers)=r.get("selectedPointers"){
@@ -70,6 +72,7 @@ fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
             }
         }else{find_tables(&doc,"",&source,&mut out,0,c)?;}
     }
+    if !fit_witnesses.is_disjoint(&eval_witnesses){return Err("E_SCOPE: original upstream observation witnesses overlap between construction and assessment".into());}
     if !fit.iter().all(|i|ids.contains(i))||!eval.iter().all(|i|ids.contains(i)){return Err("E_SCOPE: selected source not currently available".into());}
     Ok(out)
 }
@@ -135,7 +138,7 @@ fn interface_bindings(fit:&Table,evaluation:&Table,outputs:&BTreeSet<String>,eou
         bindings.sort_by(|a,b|a["role"].as_str().cmp(&b["role"].as_str()));(score,bindings)
     }).collect())
 }
-fn table_ref(t:&Table)->Value{json!({"sourceId":t.source,"scopeDigest":t.scope,"sourceSha256":t.sha,"collectionPointer":t.path,"rowCount":t.rows.len(),"partition":t.partition})}
+fn table_ref(t:&Table)->Value{json!({"sourceId":t.source,"scopeDigest":t.scope,"sourceSha256":t.sha,"originalIndependentWitnessSha256s":t.upstream,"collectionPointer":t.path,"rowCount":t.rows.len(),"partition":t.partition})}
 fn exact_record_columns(fit:&Table,evaluation:&Table,required:&Value)->Option<(Vec<Value>,BTreeSet<String>,BTreeSet<String>)>{
     let fields=required["fields"].as_object()?;if fields.is_empty()||fields.len()>16{return None;}
     let mut bindings=Vec::new();let mut used_fit=BTreeSet::new();let mut used_eval=BTreeSet::new();
@@ -353,6 +356,12 @@ pub(super) fn original_assessment_cases(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
         .ok_or("E_SCOPE: current original assessment collection unavailable")?;
     cases(table,mapping,true)
 }
+fn role_obligation(q:&Value,mapping:&Value)->R<Value>{
+ let (role,shape,objective)=target(q)?;let body=&q["goalDraft"]["body"];
+ let consumer=if let Some(g)=q.get("selectedGap"){body["nodes"].as_array().into_iter().flatten().find(|n|n["id"]==g["node"]).map(|n|json!({"capabilityDigest":n["capabilityDigest"],"inputPath":g["inputPath"]})).unwrap_or(Value::Null)}else{Value::Null};
+ Ok(json!({"originalObjectiveSha256":sha(&objective),"goalLogicalRole":role,"mappedOutcomeRole":mapping["fieldRole"],"originalRequiredShape":shape,"outputShape":mapping["outputShape"],"originalConsumerContract":consumer}))
+}
+fn witness_pins(table:&Value)->BTreeSet<String>{std::iter::once(table["sourceSha256"].as_str()).flatten().chain(table["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect()}
 pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let ts=tables(q,c)?;let choices=mappings(q,&ts,c)?;
     let discovered=super::source_operator_corpus::discover(q,c)?;
@@ -363,26 +372,27 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
     };
     if q["scopeDigest"]!=scope{return Err("E_SCOPE: original source competence mapping changed".into());}
     let mapping=choices.iter().find(|m|m["mappingDigest"]==selected).ok_or("E_SCOPE: unreviewed original competence mapping")?;
-    let mut former_inputs=BTreeSet::new();
+    let mut former_inputs=BTreeSet::new();let mut prior_executable=Value::Null;let obligation=role_obligation(q,mapping)?;
     if !q["priorFailureLearningReceipt"].is_null(){
         let failure=checkpoint(&q["priorFailureLearningReceipt"])?;
         if failure["schema"]!="asterion.control.original-competence-failure/1"||
-            failure["goalDigest"]!=q["goalDraft"]["digest"]||failure["originalObjective"]!=mapping["originalObjective"]||
+            (failure["goalDigest"]!=q["goalDraft"]["digest"]&&failure["originalStableRoleObligation"]!=obligation)||failure["originalObjective"]!=mapping["originalObjective"]||
             failure["externalEffectsAuthorized"]!=false||failure["originalAssessment"]["passed"]==true{
             return Err("E_SCOPE: exact earlier failed original-objective assessment required".into());
         }
         if q["previousFailureDiagnosticReviewed"]!=true{return Err("E_SCOPE: explicitly review use of failed assessment for revised construction".into());}
         let evaluation=&mapping["evaluationTable"];let original_holdout=&failure["previousEvaluationTable"];let revised_fit=&mapping["fitTable"];
-        if revised_fit["sourceId"]==original_holdout["sourceId"]||revised_fit["sourceSha256"]==original_holdout["sourceSha256"]||
+        if revised_fit["sourceId"]==original_holdout["sourceId"]||!witness_pins(revised_fit).is_disjoint(&witness_pins(original_holdout))||
             q["sourceObservations"].as_array().into_iter().flatten().any(|r|q["operatorSourceIds"].as_array().into_iter().flatten().any(|id|id==&r["sourceId"])&&
-                (r["sourceId"]==original_holdout["sourceId"]||r["sourceSha256"]==original_holdout["sourceSha256"])){
+                (r["sourceId"]==original_holdout["sourceId"]||!witness_pins(r).is_disjoint(&witness_pins(original_holdout)))){
             return Err("E_SCOPE: prior failed independent outcome sources cannot become construction labels or source operators".into());
         }
         for prior in [&failure["previousFitTable"],original_holdout]{
-            if evaluation["sourceId"]==prior["sourceId"]||evaluation["sourceSha256"]==prior["sourceSha256"]{
+            if evaluation["sourceId"]==prior["sourceId"]||!witness_pins(evaluation).is_disjoint(&witness_pins(prior)){
                 return Err("E_SCOPE: revised candidate requires a genuinely new independent assessment source".into());
             }
         }
+        if failure["failedExecutable"]["program"].is_object(){if failure["failedExecutable"]["programDigest"]!=failure["originalAssessment"]["programDigest"]||failure["failedExecutable"]["programContentSha256"]!=sha(&failure["failedExecutable"]["program"].to_string()){return Err("E_INTEGRITY: previous independently assessed failed executable changed".into());}prior_executable=failure["failedExecutable"].clone();}
         for x in failure["originalEvaluationInputPins"].as_array().into_iter().flatten().filter_map(Value::as_str){former_inputs.insert(x.to_owned());}
     }
     let mut v=if q["checkpoint"].is_null(){
@@ -451,6 +461,9 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             let search_reason=search["reason"].clone();
             if search["state"]=="candidate"{
                 let candidate=search["candidate"].clone();
+                if prior_executable["programContentSha256"].as_str()==Some(sha(&candidate["program"].to_string()).as_str()){
+                    return Ok(json!({"state":"competence-repeated-previous-failed-mechanism","selectedMapping":mapping,"actualEarlierFailedProgramDigest":prior_executable["programDigest"],"actualRepeatedProgramContentSha256":prior_executable["programContentSha256"],"freshIndependentAssessmentConsumed":false,"requiresNewDiscriminatingConstructionObservationsOrMechanism":true,"heldOutLabelsFedBackIntoSearch":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));
+                }
                 let contract=actual_input_contract(&candidate["program"],&effective_mapping,&v["fit"])?;
                 let effective_fit=projected_cases(&v["fit"],&contract)?;
                 let effective_eval=match projected_cases(&v["evaluation"],&contract){
@@ -495,7 +508,8 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 let failure=seal(&json!({"schema":"asterion.control.original-competence-failure/1",
                     "goalDigest":q["goalDraft"]["digest"],"originalObjective":mapping["originalObjective"],
                     "failedCandidateDigest":sha(&v["candidate"].to_string()),"originalAssessment":assessed,
-                    "previousFitTable":mapping["fitTable"],"previousEvaluationTable":mapping["evaluationTable"],
+                    "previousFitTable":mapping["fitTable"],"previousEvaluationTable":mapping["evaluationTable"],"originalStableRoleObligation":obligation,
+                    "failedExecutable":{"program":v["candidate"]["program"],"programContentSha256":sha(&v["candidate"]["program"].to_string()),"programDigest":assessed["programDigest"],"trainingRoots":v["candidate"]["trainingRoots"],"actualInputContract":v["effectiveInputContract"]},
                     "originalEvaluationInputPins":v["evaluation"].as_array().unwrap().iter().map(|r|sha(&r["input"].to_string())).collect::<BTreeSet<_>>(),
                     "externalEffectsAuthorized":false}));
                 return Ok(json!({"state":"competence-independent-evaluation-failed","selectedMapping":mapping,"actualDerivedInputContract":v["effectiveInputContract"],
@@ -503,7 +517,19 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                     "requiresNewIndependentEvaluationSourceBeforeAnotherCandidate":true,"externalEffectsAuthorized":false,"activationAuthorized":false}));
             }
             v["assessment"]=assessed;v["phase"]=json!("portable-skill-construction");v["child"]=Value::Null;
+            if prior_executable["program"].is_object()&&prior_executable["actualInputContract"]["selectedActualInputRoles"]==v["effectiveInputContract"]["selectedActualInputRoles"]{
+                let mut baseline=json!({"program":prior_executable["program"],"cases":v["evaluation"]});if prior_executable["trainingRoots"].is_array(){baseline["trainingRoots"]=prior_executable["trainingRoots"].clone();}
+                v["child"]=engineering::start_evaluation(&baseline)?;v["phase"]=json!("independent-prior-mechanism-comparison");
+            }
             Ok(suspended(&v,Value::Null))
+        }
+        Some("independent-prior-mechanism-comparison")=>{
+            let baseline=engineering::resume_evaluation(&v["child"],&g,c)?;
+            if baseline["state"]=="suspended"{v["child"]=baseline["checkpoint"].clone();return Ok(suspended(&v,baseline["blocker"].clone()));}
+            if baseline["state"]!="evaluated"||baseline["programDigest"]!=prior_executable["programDigest"]||baseline["evidenceDigest"]!=v["assessment"]["evidenceDigest"]{return Err("E_INTEGRITY: actual fresh prior mechanism comparison changed".into());}
+            let failures=baseline["failedObservations"].as_array().map(Vec::len).unwrap_or(0);
+            v["freshDifferentialPriorMechanismAssessment"]=json!({"priorProgramDigest":baseline["programDigest"],"candidateProgramDigest":v["assessment"]["programDigest"],"freshSharedIndependentEvidenceDigest":baseline["evidenceDigest"],"baselineActualResultDigest":baseline["resultDigest"],"candidateActualResultDigest":v["assessment"]["resultDigest"],"actualPriorFailureCasesOnFreshAssessment":failures,"actualCorrectedFreshCases":failures,"candidatePassedAllFreshCases":true,"demonstratedFreshDifferentialImprovement":failures>0,"historicalHeldOutLabelsReused":false,"activationAuthorized":false});
+            v["child"]=Value::Null;v["phase"]=json!("portable-skill-construction");Ok(suspended(&v,Value::Null))
         }
         Some("portable-skill-construction")=>{
             let role=st(mapping,"fieldRole")?;
@@ -533,7 +559,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             if created["state"]!="native-computation-skill-created"{return Err("E_EVIDENCE: acquired source did not establish a portable typed skill".into());}
             Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,
                 "capsule":created["capsule"],"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],
-                "actualDerivedInputContract":v["effectiveInputContract"],"independentAssessmentComparedCompleteStructuredOutcome":true,
+                "actualDerivedInputContract":v["effectiveInputContract"],"freshDifferentialPriorMechanismAssessment":v["freshDifferentialPriorMechanismAssessment"],"independentAssessmentComparedCompleteStructuredOutcome":true,
                 "actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
                 "actualObservedTransitionConstructionUnresolved":v["actualObservedTransitionConstructionUnresolved"],
                 "originalObservedStateTraceRoleReceipt":if v["originalObservedStateTracePlan"].is_object(){json!({"alignmentDigest":v["originalObservedStateTracePlan"]["digest"],

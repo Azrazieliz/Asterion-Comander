@@ -1,0 +1,58 @@
+{
+  "schema": "asterion.control.actual-native-unfamiliar-workflow-qualification/1",
+  "originalObjectiveSha256": "bca11b5f885220b93bb109ae171d1e897b4cb795443214fa64b168452fb118a1",
+  "priorBaselineSha256": "6abe52bcd42ee77911892d83701604f10596fa9104451d135654ed1437844fe0",
+  "nativeKernelSha256": "119d113b96b4af335b2c32202396aa87640a632e968fb3142892cc18e7861a36",
+  "nativeSource": "87efe54e729ac9ac515666d6c67b53e1ba69a06d plus exact compile-only corrections",
+  "actualNativeResponseSha256": "74efb6d111967942b44448b80f50b6fe138f078b5a0451a39f12e0d202aebf30",
+  "independentQualificationLogSha256": "86a0e95da3beca722a008184cf5622d4071ca618f31fc5e2f45b0d35ea0dad01",
+  "independentQualificationLog": [
+    "{\"case\": \"real_dispatch_7x4\", \"expected\": [59, 24], \"actual\": [59, 24], \"expanded\": 14, \"assignmentWitnessValidated\": true}",
+    "{\"case\": \"capacity_shortage\", \"expected\": [39, 18], \"actual\": [39, 18], \"expanded\": 10, \"assignmentWitnessValidated\": true}",
+    "{\"case\": \"no_requests\", \"expected\": [0, 0], \"actual\": [0, 0], \"expanded\": 1, \"assignmentWitnessValidated\": true}",
+    "{\"case\": \"zero_eligible\", \"expected\": [0, 0], \"actual\": [0, 0], \"expanded\": 2, \"assignmentWitnessValidated\": true}",
+    "Durable background optimizer: exact original [59,24] and persisted proposed result.",
+    "Invalid revision rejected; valid operator revision recomputed to [16,7]; stale approval rejected; exact revised plan approved.",
+    "Separate process reopen preserved data, approval history, partial completion and final completed state.",
+    "New source dataset version blocked stale plan approval and cancellation persisted.",
+    "Expired lease recovered after independent connection reopen; stale worker commit rejected.",
+    "{\"candidateState\": \"native-ordinary-assignment-application-source-proposed-runtime-unverified\", \"frozenCandidateDigest\": \"84eea0c82fe6ed73503f09cf7febd02488f0c44c525a355829e3e333f0ba3294\", \"filesVerified\": 6, \"wholeObjectiveFulfillmentEstablished\": false}"
+  ],
+  "unmodifiedGeneratedSourceFiles": [
+    {
+      "path": "README.md",
+      "sha256": "8e285c45d94949e09322ce1195df545123bad22dbdc8dff52e20acb1bfb99f19",
+      "bytes": 1490
+    },
+    {
+      "path": "assignment-contract.json",
+      "sha256": "263f41fe6afa44eb6c74fd5df7b17c977840e005ce1b94c8fb8b322c45e55885",
+      "bytes": 4922
+    },
+    {
+      "path": "assignment_search.py",
+      "sha256": "96fd9f6a5c85aad28b98358714323856c8aceafb5856040e2014a12e087504e2",
+      "bytes": 4577
+    },
+    {
+      "path": "cli.py",
+      "sha256": "5a25d23ddd1b4e2ff706e5aaf8990d1bb140f44f694329df4d07b39750495074",
+      "bytes": 2790
+    },
+    {
+      "path": "natural_assignment_ui.py",
+      "sha256": "68eb14154601aaf507039bd2f36a90aa629490164c73c148a128e5282faec876",
+      "bytes": 10849
+    },
+    {
+      "path": "natural_assignment_workflow.py",
+      "sha256": "760ba4c60058fe6cc3a87b9253a326625fce7f3a67973e0feba8431c6decee91",
+      "bytes": 14560
+    }
+  ],
+  "frozenCandidateDigest": "84eea0c82fe6ed73503f09cf7febd02488f0c44c525a355829e3e333f0ba3294",
+  "actualRuntimeLifecycleEstablished": true,
+  "graphicalInteractionEstablished": false,
+  "originalWholeObjectiveFulfillmentEstablished": false,
+  "manualDevelopmentContribution": "Reusable general assignment workflow mechanism, template-backed implementation and independent validator; Control inferred original workflow obligations and instantiated generated source. Autonomous invention of a wholly new architectural family not established."
+}

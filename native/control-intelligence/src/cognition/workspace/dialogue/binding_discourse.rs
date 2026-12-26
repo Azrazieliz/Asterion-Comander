@@ -25,7 +25,7 @@ pub(super) fn compose(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Op
  // If there is a specific answer role (rather than an entire tuple), give
  // the projected labels first and retain all distinct joined memberships.
  let answer=if variables.contains("answer"){Some("answer")}else if variables.len()==1{variables.first().map(String::as_str)}else{None};
- let mut names=BTreeSet::new();let mut paragraphs=vec![];let mut proof=vec![];let mut surface_budget=10usize;
+ let mut names=BTreeSet::new();let mut paragraphs=vec![];let mut proof=vec![];let mut projected_claims=vec![];let mut surface_budget=10usize;
  for(_,group)in groups{
   if cancel.load(Ordering::Acquire){return Ok(None);}let bindings=decode::<Bindings>(&group["actualOriginalBinding"],"actual retained binding group")?;
   let projected=answer.and_then(|v|bindings.get(v)).map(|v|label(s,v));if let Some(v)=&projected{names.insert(v.clone());}
@@ -38,6 +38,7 @@ pub(super) fn compose(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Op
    claims.push(json!({"atom":grounded,"text":prose,"actualSourceWitnesses":witnesses,"originalBinding":bindings}));
   }
   let whole=claims.len()==queries.iter().map(|a|semantic::substitute_atom(a,&bindings).ok().map(|a|a.key())).collect::<BTreeSet<_>>().len();
+  if queries.len()==1&&variables.len()==1&&whole&&claims.len()==1&&claims[0]["text"].is_string(){projected_claims.push(claims[0].clone());}
   // Do not generate a claim composition from only some matching atoms.
   let composition=if whole&&claims.len()>1&&claims.iter().all(|c|c["text"].is_string())&&surface_budget>0{
    surface_budget-=1;if s.language=="en"{let first=compositional_response::realize(s,&claims,grant,cancel)?;if first.is_some(){first}else{surface_graph::compose_joined(s,&claims,grant,cancel)?}}else{surface_graph::multilingual_answer(s,&claims,grant,cancel)?}
@@ -53,8 +54,16 @@ pub(super) fn compose(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Op
   proof.push(json!({"actualOriginalBindingGroup":group,"groundedOriginalClaims":claims,"wholeConjunctionWitnessed":whole,"nativeClaimComposition":composition.map(|(_,v)|v),"distinctBindingMembershipPreserved":true}));
  }
  let intro=match s.language.as_str(){"fr"=>"Les réponses établies par les éléments disponibles :","de"=>"Die durch die vorhandenen Belege gestützten Antworten:","ja"=>"根拠から確認できる回答：",_=>"The supported answers are:"};
- let mut text=if !names.is_empty(){format!("{intro} {}",names.into_iter().collect::<Vec<_>>().join(", "))}else{intro.into()};
+ // A single projected role has independent binding memberships, not a
+ // joined cross-product. Surface conjunction is valid only when exactly
+ // one fully witnessed ground proposition represents every projected value.
+ let mut projected_realization=Value::Null;let mut generated=None;
+ if omitted==0&&queries.len()==1&&variables.len()==1&&projected_claims.len()==proof.len()&&(2..=6).contains(&projected_claims.len())&&surface_budget>0{
+  let candidate=if s.language=="en"{compositional_response::realize(s,&projected_claims,grant,cancel)?.filter(|(_,r)|r["verifiedCoveredRelations"].as_u64()==Some(projected_claims.len()as u64)&&r["allOriginalVerifiedSourceClaimsRetained"]==true)}else{surface_graph::multilingual_answer(s,&projected_claims,grant,cancel)?.filter(|(_,r)|r["allOriginalPropositionsReplayed"]==true)};
+  if let Some((text,witness))=candidate.filter(|(t,_)|!t.trim().is_empty()){projected_realization=json!({"exactIndependentBindingMemberships":projected_claims,"sourceTrainedSurfaceReplay":witness,"bindingGroupsNotJoined":true,"allProjectedValuesRepresented":true});generated=Some(text);}
+ }
+ let mut text=generated.unwrap_or_else(||if !names.is_empty(){format!("{intro} {}",names.into_iter().collect::<Vec<_>>().join(", "))}else{intro.into()});
  if !paragraphs.is_empty(){text.push_str("\n");text.push_str(&paragraphs.join("\n"));}
  if omitted>0{text.push_str("\nAdditional joined bindings remain in the structured answer.");}
- Ok(Some(json!({"operator":"native-binding-partitioned-answer","text":text,"originalQuestionVariables":variables,"actualBindingGroups":proof,"surfaceSearchesBounded":true,"allOriginalJoinedAnswerReceiptsRetainedByOriginalQuery":true,"unshownBindingRows":omitted,"namedBindingsNotCrossCombined":true,"externalEffectsAuthorized":false})))
+ Ok(Some(json!({"operator":"native-binding-partitioned-answer","text":text,"originalQuestionVariables":variables,"actualBindingGroups":proof,"nativeProjectedBindingSurface":projected_realization,"surfaceSearchesBounded":true,"allOriginalJoinedAnswerReceiptsRetainedByOriginalQuery":true,"unshownBindingRows":omitted,"namedBindingsNotCrossCombined":true,"externalEffectsAuthorized":false})))
 }

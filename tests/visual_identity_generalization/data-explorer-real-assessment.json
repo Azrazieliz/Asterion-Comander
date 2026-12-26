@@ -1,0 +1,956 @@
+{
+  "originalObjective": "Create a Python command-line application that imports a CSV of municipal energy meter readings. Each reading contains a building name as text, consumption as a number, billing rate as a number, and an active flag as boolean. Keep only readings where active is true. Calculate cost as consumption times billing rate. Group readings by building name. Sum cost as total cost. Sort by total cost descending. Export JSON. Reject malformed input and report useful errors.",
+  "actualNativeArchitectureCopiedFromPriorSourceExecution": true,
+  "actualNativeArchitectureSha256": "85191bfc18ef950d56d9c75385dbccbe0539588d4af226a8b8f1c4a7a128ad45",
+  "nativeInterfaceProjectionGeneratedThisRun": false,
+  "actualIntegratedDataflowPageAndEventHandlersExecuted": true,
+  "actualAllLocalPipelineStageResultsMatched": true,
+  "actualFullOutputValuesIndependentlyMatched": true,
+  "actualOriginalSourceRows": 49,
+  "actualFullResultCount": 24,
+  "browserCssGeometryEstablished": false,
+  "snapshots": [
+    {
+      "name": "01-complete-result",
+      "actualExplorerText": "Explore the complete local resultRead-only analysis. Changing the view does not change the original computed output.View RecordsCount by categoryExact values by categoryMean by categorySum by categoryDistributionMeasure Total costGroup Building nameSearch complete result 24 of 24 original result recordsBuilding 24Building 24130.5Building 23Building 23127Building 22Building 22123.5Building 21Building 21120Building 20Building 20116.5Building 19Building 19113Building 18Building 18109.5Building 17Building 17106Building 16Building 16102.5Building 15Building 15990130.5Building 24 · 130.5Building 23 · 127Building 22 · 123.5Building 21 · 120Building 20 · 116.5Building 19 · 113Building 18 · 109.5Building 17 · 106Building 16 · 102.5Building 15 · 99Previous groupsNext groups1–10 of 24 groups; all groups use the same complete-result scale.Matching result records24 result records · 1–12 shownBuilding nameTotal costBuilding 24130.5Building 23127Building 22123.5Building 21120Building 20116.5Building 19113Building 18109.5Building 17106Building 16102.5Building 1599Building 1495.5Building 1392Previous recordsNext records",
+      "actualDetailRows": [
+        [
+          0,
+          "Building 24130.5"
+        ],
+        [
+          1,
+          "Building 23127"
+        ],
+        [
+          2,
+          "Building 22123.5"
+        ],
+        [
+          3,
+          "Building 21120"
+        ],
+        [
+          4,
+          "Building 20116.5"
+        ],
+        [
+          5,
+          "Building 19113"
+        ],
+        [
+          6,
+          "Building 18109.5"
+        ],
+        [
+          7,
+          "Building 17106"
+        ],
+        [
+          8,
+          "Building 16102.5"
+        ],
+        [
+          9,
+          "Building 1599"
+        ],
+        [
+          10,
+          "Building 1495.5"
+        ],
+        [
+          11,
+          "Building 1392"
+        ]
+      ],
+      "actualGroupMarks": [
+        {
+          "id": "group-0",
+          "width": 310
+        },
+        {
+          "id": "group-1",
+          "width": 301.6858237547892
+        },
+        {
+          "id": "group-2",
+          "width": 293.37164750957857
+        },
+        {
+          "id": "group-3",
+          "width": 285.0574712643678
+        },
+        {
+          "id": "group-4",
+          "width": 276.7432950191571
+        },
+        {
+          "id": "group-5",
+          "width": 268.42911877394636
+        },
+        {
+          "id": "group-6",
+          "width": 260.11494252873564
+        },
+        {
+          "id": "group-7",
+          "width": 251.80076628352492
+        },
+        {
+          "id": "group-8",
+          "width": 243.48659003831415
+        },
+        {
+          "id": "group-9",
+          "width": 235.1724137931035
+        }
+      ],
+      "actualChartPaint": {
+        "width": 650,
+        "height": 390,
+        "sha256": "c5f038f58d40f0b873621426b0a2a111c2553817f15f905acc899ce519d68e0e"
+      },
+      "actualEventReceipt": {
+        "schema": "asterion.control.complete-local-result-visual-explorer/1",
+        "originalObjective": "Create a Python command-line application that imports a CSV of municipal energy meter readings. Each reading contains a building name as text, consumption as a number, billing rate as a number, and an active flag as boolean. Keep only readings where active is true. Calculate cost as consumption times billing rate. Group readings by building name. Sum cost as total cost. Sort by total cost descending. Export JSON. Reject malformed input and report useful errors.",
+        "actualCompleteResultRowCount": 24,
+        "actualFilteredResultRowCount": 24,
+        "actualMissingNumericRows": 0,
+        "actualGroupCount": 24,
+        "renderedGroupReceipts": [
+          {
+            "id": "group-0",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-1",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-2",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-3",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-4",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-5",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-6",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-7",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-8",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-9",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          }
+        ],
+        "actualGroupMembershipPartition": true,
+        "actualSourceRecordDrilldownPreserved": true,
+        "selectedGroupRecordCount": null,
+        "actualDisplayedDetailCount": 12,
+        "defaultHierarchy": {
+          "metric": "total_cost",
+          "dimension": "building_name",
+          "mode": "values"
+        },
+        "originalNativeAggregateStageId": "stage-2",
+        "originalNativeMetricFields": [
+          "total_cost"
+        ],
+        "originalNativeGroupFields": [
+          "building_name"
+        ],
+        "selectedMode": "values",
+        "selectedMetric": "total_cost",
+        "selectedDimension": "building_name",
+        "actualSourceResultMutated": false,
+        "actualExternalEffectsExecuted": false,
+        "error": null,
+        "actualMeasuredEvidencePass": true
+      }
+    },
+    {
+      "name": "02-next-groups",
+      "actualExplorerText": "Explore the complete local resultRead-only analysis. Changing the view does not change the original computed output.View RecordsCount by categoryExact values by categoryMean by categorySum by categoryDistributionMeasure Total costGroup Building nameSearch complete result 24 of 24 original result recordsBuilding 14Building 1495.5Building 13Building 1392Building 12Building 1288.5Building 11Building 1185Building 10Building 1081.5Building 09Building 0978Building 08Building 0874.5Building 07Building 0771Building 06Building 0667.5Building 05Building 05640130.5Building 14 · 95.5Building 13 · 92Building 12 · 88.5Building 11 · 85Building 10 · 81.5Building 09 · 78Building 08 · 74.5Building 07 · 71Building 06 · 67.5Building 05 · 64Previous groupsNext groups11–20 of 24 groups; all groups use the same complete-result scale.Matching result records24 result records · 1–12 shownBuilding nameTotal costBuilding 24130.5Building 23127Building 22123.5Building 21120Building 20116.5Building 19113Building 18109.5Building 17106Building 16102.5Building 1599Building 1495.5Building 1392Previous recordsNext records",
+      "actualDetailRows": [
+        [
+          0,
+          "Building 24130.5"
+        ],
+        [
+          1,
+          "Building 23127"
+        ],
+        [
+          2,
+          "Building 22123.5"
+        ],
+        [
+          3,
+          "Building 21120"
+        ],
+        [
+          4,
+          "Building 20116.5"
+        ],
+        [
+          5,
+          "Building 19113"
+        ],
+        [
+          6,
+          "Building 18109.5"
+        ],
+        [
+          7,
+          "Building 17106"
+        ],
+        [
+          8,
+          "Building 16102.5"
+        ],
+        [
+          9,
+          "Building 1599"
+        ],
+        [
+          10,
+          "Building 1495.5"
+        ],
+        [
+          11,
+          "Building 1392"
+        ]
+      ],
+      "actualGroupMarks": [
+        {
+          "id": "group-10",
+          "width": 226.8582375478927
+        },
+        {
+          "id": "group-11",
+          "width": 218.544061302682
+        },
+        {
+          "id": "group-12",
+          "width": 210.22988505747128
+        },
+        {
+          "id": "group-13",
+          "width": 201.9157088122605
+        },
+        {
+          "id": "group-14",
+          "width": 193.60153256704984
+        },
+        {
+          "id": "group-15",
+          "width": 185.28735632183907
+        },
+        {
+          "id": "group-16",
+          "width": 176.97318007662835
+        },
+        {
+          "id": "group-17",
+          "width": 168.65900383141764
+        },
+        {
+          "id": "group-18",
+          "width": 160.34482758620686
+        },
+        {
+          "id": "group-19",
+          "width": 152.0306513409962
+        }
+      ],
+      "actualChartPaint": {
+        "width": 650,
+        "height": 390,
+        "sha256": "a57583a781d01fa518d4de3c51ccf5f63ba058d019390bf0dd003d38191f8b77"
+      },
+      "actualEventReceipt": {
+        "schema": "asterion.control.complete-local-result-visual-explorer/1",
+        "originalObjective": "Create a Python command-line application that imports a CSV of municipal energy meter readings. Each reading contains a building name as text, consumption as a number, billing rate as a number, and an active flag as boolean. Keep only readings where active is true. Calculate cost as consumption times billing rate. Group readings by building name. Sum cost as total cost. Sort by total cost descending. Export JSON. Reject malformed input and report useful errors.",
+        "actualCompleteResultRowCount": 24,
+        "actualFilteredResultRowCount": 24,
+        "actualMissingNumericRows": 0,
+        "actualGroupCount": 24,
+        "renderedGroupReceipts": [
+          {
+            "id": "group-10",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-11",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-12",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-13",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-14",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-15",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-16",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-17",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-18",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-19",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          }
+        ],
+        "actualGroupMembershipPartition": true,
+        "actualSourceRecordDrilldownPreserved": true,
+        "selectedGroupRecordCount": null,
+        "actualDisplayedDetailCount": 12,
+        "defaultHierarchy": {
+          "metric": "total_cost",
+          "dimension": "building_name",
+          "mode": "values"
+        },
+        "originalNativeAggregateStageId": "stage-2",
+        "originalNativeMetricFields": [
+          "total_cost"
+        ],
+        "originalNativeGroupFields": [
+          "building_name"
+        ],
+        "selectedMode": "values",
+        "selectedMetric": "total_cost",
+        "selectedDimension": "building_name",
+        "actualSourceResultMutated": false,
+        "actualExternalEffectsExecuted": false,
+        "error": null,
+        "actualMeasuredEvidencePass": true
+      }
+    },
+    {
+      "name": "03-group-selection",
+      "actualExplorerText": "Explore the complete local resultRead-only analysis. Changing the view does not change the original computed output.View RecordsCount by categoryExact values by categoryMean by categorySum by categoryDistributionMeasure Total costGroup Building nameSearch complete result 24 of 24 original result recordsBuilding 14Building 1495.5Building 13Building 1392Building 12Building 1288.5Building 11Building 1185Building 10Building 1081.5Building 09Building 0978Building 08Building 0874.5Building 07Building 0771Building 06Building 0667.5Building 05Building 05640130.5Building 14 · 95.5Building 13 · 92Building 12 · 88.5Building 11 · 85Building 10 · 81.5Building 09 · 78Building 08 · 74.5Building 07 · 71Building 06 · 67.5Building 05 · 64Previous groupsNext groups11–20 of 24 groups; all groups use the same complete-result scale.Building 14 · source result records1 result records · 1–1 shownClear selected groupBuilding nameTotal costBuilding 1495.5Previous recordsNext records",
+      "actualDetailRows": [
+        [
+          10,
+          "Building 1495.5"
+        ]
+      ],
+      "actualGroupMarks": [
+        {
+          "id": "group-10",
+          "width": 226.8582375478927
+        },
+        {
+          "id": "group-11",
+          "width": 218.544061302682
+        },
+        {
+          "id": "group-12",
+          "width": 210.22988505747128
+        },
+        {
+          "id": "group-13",
+          "width": 201.9157088122605
+        },
+        {
+          "id": "group-14",
+          "width": 193.60153256704984
+        },
+        {
+          "id": "group-15",
+          "width": 185.28735632183907
+        },
+        {
+          "id": "group-16",
+          "width": 176.97318007662835
+        },
+        {
+          "id": "group-17",
+          "width": 168.65900383141764
+        },
+        {
+          "id": "group-18",
+          "width": 160.34482758620686
+        },
+        {
+          "id": "group-19",
+          "width": 152.0306513409962
+        }
+      ],
+      "actualChartPaint": {
+        "width": 650,
+        "height": 390,
+        "sha256": "a57583a781d01fa518d4de3c51ccf5f63ba058d019390bf0dd003d38191f8b77"
+      },
+      "actualEventReceipt": {
+        "schema": "asterion.control.complete-local-result-visual-explorer/1",
+        "originalObjective": "Create a Python command-line application that imports a CSV of municipal energy meter readings. Each reading contains a building name as text, consumption as a number, billing rate as a number, and an active flag as boolean. Keep only readings where active is true. Calculate cost as consumption times billing rate. Group readings by building name. Sum cost as total cost. Sort by total cost descending. Export JSON. Reject malformed input and report useful errors.",
+        "actualCompleteResultRowCount": 24,
+        "actualFilteredResultRowCount": 24,
+        "actualMissingNumericRows": 0,
+        "actualGroupCount": 24,
+        "renderedGroupReceipts": [
+          {
+            "id": "group-10",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-11",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-12",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-13",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-14",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-15",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-16",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-17",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-18",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-19",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          }
+        ],
+        "actualGroupMembershipPartition": true,
+        "actualSourceRecordDrilldownPreserved": true,
+        "selectedGroupRecordCount": 1,
+        "actualDisplayedDetailCount": 1,
+        "defaultHierarchy": {
+          "metric": "total_cost",
+          "dimension": "building_name",
+          "mode": "values"
+        },
+        "originalNativeAggregateStageId": "stage-2",
+        "originalNativeMetricFields": [
+          "total_cost"
+        ],
+        "originalNativeGroupFields": [
+          "building_name"
+        ],
+        "selectedMode": "values",
+        "selectedMetric": "total_cost",
+        "selectedDimension": "building_name",
+        "actualSourceResultMutated": false,
+        "actualExternalEffectsExecuted": false,
+        "error": null,
+        "actualMeasuredEvidencePass": true
+      }
+    },
+    {
+      "name": "04-filtered-result",
+      "actualExplorerText": "Explore the complete local resultRead-only analysis. Changing the view does not change the original computed output.View RecordsCount by categoryExact values by categoryMean by categorySum by categoryDistributionMeasure Total costGroup Building nameSearch complete result 9 of 24 original result recordsBuilding 09Building 0978Building 08Building 0874.5Building 07Building 0771Building 06Building 0667.5Building 05Building 0564Building 04Building 0460.5Building 03Building 0357Building 02Building 0253.5Building 01Building 0150078Building 09 · 78Building 08 · 74.5Building 07 · 71Building 06 · 67.5Building 05 · 64Building 04 · 60.5Building 03 · 57Building 02 · 53.5Building 01 · 50Previous groupsNext groups1–9 of 9 groups; all groups use the same complete-result scale.Matching result records9 result records · 1–9 shownBuilding nameTotal costBuilding 0978Building 0874.5Building 0771Building 0667.5Building 0564Building 0460.5Building 0357Building 0253.5Building 0150Previous recordsNext records",
+      "actualDetailRows": [
+        [
+          15,
+          "Building 0978"
+        ],
+        [
+          16,
+          "Building 0874.5"
+        ],
+        [
+          17,
+          "Building 0771"
+        ],
+        [
+          18,
+          "Building 0667.5"
+        ],
+        [
+          19,
+          "Building 0564"
+        ],
+        [
+          20,
+          "Building 0460.5"
+        ],
+        [
+          21,
+          "Building 0357"
+        ],
+        [
+          22,
+          "Building 0253.5"
+        ],
+        [
+          23,
+          "Building 0150"
+        ]
+      ],
+      "actualGroupMarks": [
+        {
+          "id": "group-0",
+          "width": 310
+        },
+        {
+          "id": "group-1",
+          "width": 296.08974358974365
+        },
+        {
+          "id": "group-2",
+          "width": 282.1794871794872
+        },
+        {
+          "id": "group-3",
+          "width": 268.2692307692308
+        },
+        {
+          "id": "group-4",
+          "width": 254.35897435897436
+        },
+        {
+          "id": "group-5",
+          "width": 240.44871794871796
+        },
+        {
+          "id": "group-6",
+          "width": 226.53846153846155
+        },
+        {
+          "id": "group-7",
+          "width": 212.62820512820514
+        },
+        {
+          "id": "group-8",
+          "width": 198.71794871794873
+        }
+      ],
+      "actualChartPaint": {
+        "width": 650,
+        "height": 355,
+        "sha256": "4b38110b010996eebabd010732242d373ce4c2a4de3fc0e564d1e6056e6aa136"
+      },
+      "actualEventReceipt": {
+        "schema": "asterion.control.complete-local-result-visual-explorer/1",
+        "originalObjective": "Create a Python command-line application that imports a CSV of municipal energy meter readings. Each reading contains a building name as text, consumption as a number, billing rate as a number, and an active flag as boolean. Keep only readings where active is true. Calculate cost as consumption times billing rate. Group readings by building name. Sum cost as total cost. Sort by total cost descending. Export JSON. Reject malformed input and report useful errors.",
+        "actualCompleteResultRowCount": 24,
+        "actualFilteredResultRowCount": 9,
+        "actualMissingNumericRows": 0,
+        "actualGroupCount": 9,
+        "renderedGroupReceipts": [
+          {
+            "id": "group-0",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-1",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-2",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-3",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-4",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-5",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-6",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-7",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "group-8",
+            "sourceRecordCount": 1,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          }
+        ],
+        "actualGroupMembershipPartition": true,
+        "actualSourceRecordDrilldownPreserved": true,
+        "selectedGroupRecordCount": null,
+        "actualDisplayedDetailCount": 9,
+        "defaultHierarchy": {
+          "metric": "total_cost",
+          "dimension": "building_name",
+          "mode": "values"
+        },
+        "originalNativeAggregateStageId": "stage-2",
+        "originalNativeMetricFields": [
+          "total_cost"
+        ],
+        "originalNativeGroupFields": [
+          "building_name"
+        ],
+        "selectedMode": "values",
+        "selectedMetric": "total_cost",
+        "selectedDimension": "building_name",
+        "actualSourceResultMutated": false,
+        "actualExternalEffectsExecuted": false,
+        "error": null,
+        "actualMeasuredEvidencePass": true
+      }
+    },
+    {
+      "name": "05-distribution",
+      "actualExplorerText": "Explore the complete local resultRead-only analysis. Changing the view does not change the original computed output.View RecordsCount by categoryExact values by categoryMean by categorySum by categoryDistributionMeasure Total costGroup Building nameSearch complete result 24 of 24 original result records0550–66.155066.1–82.2566.182.2–98.3482.298.3–114.4598.3114.4–130.55114.4Intervals · choose a bin for exact endpoints and records50–66.1 · 566.1–82.2 · 582.2–98.3 · 498.3–114.4 · 5114.4–130.5 · 5Previous groupsNext groups1–5 of 5 groups; all groups use the same complete-result scale.Matching result records24 result records · 1–12 shownBuilding nameTotal costBuilding 24130.5Building 23127Building 22123.5Building 21120Building 20116.5Building 19113Building 18109.5Building 17106Building 16102.5Building 1599Building 1495.5Building 1392Previous recordsNext records",
+      "actualDetailRows": [
+        [
+          0,
+          "Building 24130.5"
+        ],
+        [
+          1,
+          "Building 23127"
+        ],
+        [
+          2,
+          "Building 22123.5"
+        ],
+        [
+          3,
+          "Building 21120"
+        ],
+        [
+          4,
+          "Building 20116.5"
+        ],
+        [
+          5,
+          "Building 19113"
+        ],
+        [
+          6,
+          "Building 18109.5"
+        ],
+        [
+          7,
+          "Building 17106"
+        ],
+        [
+          8,
+          "Building 16102.5"
+        ],
+        [
+          9,
+          "Building 1599"
+        ],
+        [
+          10,
+          "Building 1495.5"
+        ],
+        [
+          11,
+          "Building 1392"
+        ]
+      ],
+      "actualGroupMarks": [
+        {
+          "id": "bin-0",
+          "width": 96
+        },
+        {
+          "id": "bin-1",
+          "width": 96
+        },
+        {
+          "id": "bin-2",
+          "width": 96
+        },
+        {
+          "id": "bin-3",
+          "width": 96
+        },
+        {
+          "id": "bin-4",
+          "width": 96
+        }
+      ],
+      "actualChartPaint": {
+        "width": 650,
+        "height": 272,
+        "sha256": "19a044b2f40b9469c3ca69dd4e1c6786d6ead9ba24cf4d4f4d279b5579b43385"
+      },
+      "actualEventReceipt": {
+        "schema": "asterion.control.complete-local-result-visual-explorer/1",
+        "originalObjective": "Create a Python command-line application that imports a CSV of municipal energy meter readings. Each reading contains a building name as text, consumption as a number, billing rate as a number, and an active flag as boolean. Keep only readings where active is true. Calculate cost as consumption times billing rate. Group readings by building name. Sum cost as total cost. Sort by total cost descending. Export JSON. Reject malformed input and report useful errors.",
+        "actualCompleteResultRowCount": 24,
+        "actualFilteredResultRowCount": 24,
+        "actualMissingNumericRows": 0,
+        "actualGroupCount": 5,
+        "renderedGroupReceipts": [
+          {
+            "id": "bin-0",
+            "sourceRecordCount": 5,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "bin-1",
+            "sourceRecordCount": 5,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "bin-2",
+            "sourceRecordCount": 4,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "bin-3",
+            "sourceRecordCount": 5,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          },
+          {
+            "id": "bin-4",
+            "sourceRecordCount": 5,
+            "actualRenderedValueMatchesIndependentSource": true,
+            "actualGeometryMatchesSource": true
+          }
+        ],
+        "actualGroupMembershipPartition": true,
+        "actualSourceRecordDrilldownPreserved": true,
+        "selectedGroupRecordCount": null,
+        "actualDisplayedDetailCount": 12,
+        "defaultHierarchy": {
+          "metric": "total_cost",
+          "dimension": "building_name",
+          "mode": "values"
+        },
+        "originalNativeAggregateStageId": "stage-2",
+        "originalNativeMetricFields": [
+          "total_cost"
+        ],
+        "originalNativeGroupFields": [
+          "building_name"
+        ],
+        "selectedMode": "distribution",
+        "selectedMetric": "total_cost",
+        "selectedDimension": "building_name",
+        "actualSourceResultMutated": false,
+        "actualExternalEffectsExecuted": false,
+        "error": null,
+        "actualMeasuredEvidencePass": true
+      }
+    },
+    {
+      "name": "06-record-paging",
+      "actualExplorerText": "Explore the complete local resultRead-only analysis. Changing the view does not change the original computed output.View RecordsCount by categoryExact values by categoryMean by categorySum by categoryDistributionMeasure Total costGroup Building nameSearch complete result 24 of 24 original result recordsMatching result records24 result records · 13–24 shownBuilding nameTotal costBuilding 1288.5Building 1185Building 1081.5Building 0978Building 0874.5Building 0771Building 0667.5Building 0564Building 0460.5Building 0357Building 0253.5Building 0150Previous recordsNext records",
+      "actualDetailRows": [
+        [
+          12,
+          "Building 1288.5"
+        ],
+        [
+          13,
+          "Building 1185"
+        ],
+        [
+          14,
+          "Building 1081.5"
+        ],
+        [
+          15,
+          "Building 0978"
+        ],
+        [
+          16,
+          "Building 0874.5"
+        ],
+        [
+          17,
+          "Building 0771"
+        ],
+        [
+          18,
+          "Building 0667.5"
+        ],
+        [
+          19,
+          "Building 0564"
+        ],
+        [
+          20,
+          "Building 0460.5"
+        ],
+        [
+          21,
+          "Building 0357"
+        ],
+        [
+          22,
+          "Building 0253.5"
+        ],
+        [
+          23,
+          "Building 0150"
+        ]
+      ],
+      "actualGroupMarks": [],
+      "actualChartPaint": null,
+      "actualEventReceipt": {
+        "schema": "asterion.control.complete-local-result-visual-explorer/1",
+        "originalObjective": "Create a Python command-line application that imports a CSV of municipal energy meter readings. Each reading contains a building name as text, consumption as a number, billing rate as a number, and an active flag as boolean. Keep only readings where active is true. Calculate cost as consumption times billing rate. Group readings by building name. Sum cost as total cost. Sort by total cost descending. Export JSON. Reject malformed input and report useful errors.",
+        "actualCompleteResultRowCount": 24,
+        "actualFilteredResultRowCount": 24,
+        "actualMissingNumericRows": 0,
+        "actualGroupCount": 0,
+        "renderedGroupReceipts": [],
+        "actualGroupMembershipPartition": true,
+        "actualSourceRecordDrilldownPreserved": true,
+        "selectedGroupRecordCount": null,
+        "actualDisplayedDetailCount": 12,
+        "defaultHierarchy": {
+          "metric": "total_cost",
+          "dimension": "building_name",
+          "mode": "values"
+        },
+        "originalNativeAggregateStageId": "stage-2",
+        "originalNativeMetricFields": [
+          "total_cost"
+        ],
+        "originalNativeGroupFields": [
+          "building_name"
+        ],
+        "selectedMode": "records",
+        "selectedMetric": "total_cost",
+        "selectedDimension": "building_name",
+        "actualSourceResultMutated": false,
+        "actualExternalEffectsExecuted": false,
+        "error": null,
+        "actualMeasuredEvidencePass": true
+      }
+    }
+  ]
+}

@@ -38,11 +38,17 @@ pub(super) fn realize_multilingual(s:&Interaction,a:&Atom,grant:&Value,cancel:&A
  if a.predicate.starts_with(&prefix){mapped.push((a.clone(),Value::Null));}
  else{
   let mut proposals=role_equivalence_learning::correction_candidates(s,a,cancel).into_iter().filter_map(|r|{let atom=decode::<Atom>(&r["atom"],"source-equivalent target proposition").ok()?;if !atom.predicate.starts_with(&prefix)||atom.negative!=a.negative||atom.arguments.len()!=a.arguments.len(){return None;}Some((atom,r))}).collect::<Vec<_>>();
-  proposals.sort_by_key(|(a,_)|a.key());proposals.dedup_by(|a,b|a.0==b.0);if proposals.len()==1{mapped.extend(proposals);}
+  proposals.sort_by_key(|(a,_)|a.key());proposals.dedup_by(|a,b|a.0==b.0);if proposals.len()==1{mapped.extend(proposals);}else if proposals.is_empty(){
+   // A previous owner correction can establish an exact local bilingual
+   // tuple without qualifying global predicate transfer. Only re-realize
+   // that same canonical participant tuple; no fresh role or name guessed.
+   let mut local=BTreeMap::<String,(Atom,Vec<Value>)>::new();for receipt in source_revision_discourse::applicable_role_corrections(s){if receipt["historicalConditionalOnly"]==true{continue;}let Ok(canonical)=decode::<Atom>(&receipt["targetAtom"],"corrected canonical surface")else{continue;};let Ok(mut foreign)=decode::<Atom>(&receipt["foreignAtom"],"corrected original foreign surface")else{continue;};if canonical.predicate!=a.predicate||canonical.arguments!=a.arguments||!foreign.predicate.starts_with(&prefix)||foreign.arguments.len()!=a.arguments.len()||foreign.negative!=canonical.negative{continue;}foreign.negative=a.negative;let entry=local.entry(foreign.key()).or_insert_with(||(foreign,vec![]));entry.1.push(receipt);}
+   if local.len()==1{let (foreign,witnesses)=local.into_values().next().unwrap();mapped.push((foreign,json!({"actualLocalOwnerCorrectionWitnesses":witnesses,"exactCanonicalParticipantTuple":true,"globalRoleEquivalenceNotClaimed":true,"localSourceScopeOnly":true})));}
+  }
  }
  let Some((target,mapping))=mapped.into_iter().next()else{return Ok(None);};
  let result=if language=="ja"{japanese_roles::render_original_atom(s,&target,grant,cancel)?}else{foreign_roles::render_original_atom(s,&target,grant,cancel)?};
- Ok(result.map(|mut r|{r["originalCanonicalAtom"]=json!(a);r["realizedTargetAtom"]=json!(target);r["independentlyQualifiedSourceRoleMapping"]=mapping;r["originalSemanticScopePreserved"]=json!(true);r}))
+ Ok(result.map(|mut r|{r["originalCanonicalAtom"]=json!(a);r["realizedTargetAtom"]=json!(target);if mapping["localSourceScopeOnly"]==true{r["ownerQualifiedLocalSourceRoleMapping"]=mapping;}else{r["independentlyQualifiedSourceRoleMapping"]=mapping;}r["originalSemanticScopePreserved"]=json!(true);r}))
 }
 /// Coherent target-language proof clauses ordered by original witness
 /// dependency, while leaving bindings and inference strength untouched.
@@ -139,7 +145,8 @@ pub(super) fn compose_joined(s:&Interaction,claims:&[Value],grant:&Value,cancel:
    if a.opposite()==b||a.arguments.iter().all(|v|!b.arguments.contains(v)){continue;}attempted+=1;
    let(Some(left),Some(right))=(realize_atom(s,&a,grant,cancel)?,realize_atom(s,&b,grant,cancel)?)else{continue;};
    let relation=json!({"relation":"source_coordinated_conjunction","actualSourceWitness":{"first":claims[i],"second":claims[j],"joinedSolutionScopePreserved":true},"causalRelationImplied":false});
-   if let Some(row)=control_language_structure::compositional_surface::compose_pair(model,&left,&right,&relation,memory/2,cancel)?{if let Some(text)=row["text"].as_str(){sections.push((i,text.to_owned()));proof.push(row);consumed.insert(i);consumed.insert(j);break;}}
+   let reference=contextual_reference(s,&left,&right,grant,cancel)?;let chosen=reference.as_ref().unwrap_or(&right);let mut composed=control_language_structure::compositional_surface::compose_pair(model,&left,chosen,&relation,memory/2,cancel)?;if composed.is_none()&&reference.is_some(){composed=control_language_structure::compositional_surface::compose_pair(model,&left,&right,&relation,memory/2,cancel)?;}
+   if let Some(row)=composed{if let Some(text)=row["text"].as_str(){sections.push((i,text.to_owned()));proof.push(row);consumed.insert(i);consumed.insert(j);break;}}
   }
  }
  if proof.is_empty(){return Ok(None);}for (i,c) in claims.iter().enumerate(){if !consumed.contains(&i){let Some(text)=c["text"].as_str()else{return Ok(None);};sections.push((i,text.to_owned()));}}

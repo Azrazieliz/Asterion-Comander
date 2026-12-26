@@ -1,0 +1,112 @@
+{
+  "schema": "asterion.control.actual-native-receipt-relation-consolidation-observation/1",
+  "compiledSourceCheckpoint": "87efe",
+  "actualHostKernelSha256": "119d113b96b4af335b2c32202396aa87640a632e968fb3142892cc18e7861a36",
+  "exactRawHostRequestAndResultSha256": "a37459d2b6f3b552854296b6eca9e10e7130edfc68d60a1f8f738c890bdfc819",
+  "baselineExactRequestPreserved": true,
+  "actualNativeState": "original-goal-study-competence-role-review-required",
+  "actualSourcePins": [
+    {
+      "sourceId": "repository-semantic",
+      "sourceSha256": "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+      "sourceScopeDigest": "73b3ce4b4b5e28524c969cc4db7686a185209c724f0b202a880d5cc26cd6ee1f",
+      "selectedPointers": [
+        "/independentPublicObservationsAfterFreeze"
+      ]
+    },
+    {
+      "sourceId": "documented-repository",
+      "sourceSha256": "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450",
+      "sourceScopeDigest": "40a5b811d4a1790b7150883c8cd83fec0ea9edc5f7f57c5ae3b780897ae9d389",
+      "selectedPointers": [
+        "/freshDocumentDerivedObservationsAfterFreeze"
+      ]
+    },
+    {
+      "sourceId": "composed-source-system",
+      "sourceSha256": "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+      "sourceScopeDigest": "ba184d938f48e12524226689fc406e130d5418a36bb8dbae4a6ff96d1e9410e6",
+      "selectedPointers": [
+        "/independentFrozenObjectiveEvaluation"
+      ]
+    },
+    {
+      "sourceId": "energy-dataflow",
+      "sourceSha256": "e339eeaf4f2532f6956e0c886dd87b08f15b72f11bf9b7b5ad94c210cd4548fa",
+      "sourceScopeDigest": "e12413e82c8a4aa6c8ccdc89922de71e358c1051a6c1eef737b79b42ddcae3af",
+      "selectedPointers": [
+        "/actualObservedWorkflow"
+      ]
+    }
+  ],
+  "actualStudyPartitions": {
+    "goalSourceIds": [],
+    "fitSourceIds": [
+      "repository-semantic",
+      "documented-repository"
+    ],
+    "competenceEvaluationSourceIds": [
+      "energy-dataflow"
+    ],
+    "wholeGoalEvaluationSourceIds": [
+      "composed-source-system"
+    ],
+    "operatorSourceIds": []
+  },
+  "actualOriginalFitRows": 49,
+  "actualSourceDisjointHeldoutRows": 3,
+  "actualPortableCapsuleDigest": "4cad9feca55e7f31052572c8ab3482ae358207c4ec58e82523f1362b39331713",
+  "actualRetainedRule": {
+    "body": {
+      "family": "projected-graph",
+      "qualifiedOnObservedSourceDisjointCases": true,
+      "relation": "paired-value-identity",
+      "roles": [
+        "actual-source-relation-origin",
+        "actual-source-relation-counterpart"
+      ],
+      "sourcePins": [
+        "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+        "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+        "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450"
+      ]
+    },
+    "digest": "977e2c46b0d124ff31e9d0ff7558b3349dd1d58975b9b357d00d7cdbe7001ff1"
+  },
+  "actualNativeConsolidation": {
+    "historicalValuesRetained": false,
+    "materiallyDistinctCandidateCompetitions": [],
+    "newExecutableCompetenceEstablished": false,
+    "originalCandidateRuleCount": 4,
+    "retainedQualifiedRuleCount": 1,
+    "sameObservedSourcePairsRequired": true,
+    "subsumedRuleCount": 3,
+    "subsumedRuleProvenance": [
+      {
+        "distinctCompetenceCountIncreased": false,
+        "reason": "same actual source-disjoint pair evidence and stronger finite relation logically subsumes weaker correspondence",
+        "redundantRuleDigest": "3c95111ad925e0c9bd08db7f1f1a9d36e814bcd5fdd5943f0244af0243092d10",
+        "relation": "forward-functional",
+        "retainedStrongerRuleDigest": "977e2c46b0d124ff31e9d0ff7558b3349dd1d58975b9b357d00d7cdbe7001ff1"
+      },
+      {
+        "distinctCompetenceCountIncreased": false,
+        "reason": "same actual source-disjoint pair evidence and stronger finite relation logically subsumes weaker correspondence",
+        "redundantRuleDigest": "95aafba486ef39be78ed9a75169a381337d4a3cea403c47c3748237b8c559d2f",
+        "relation": "inverse-functional",
+        "retainedStrongerRuleDigest": "977e2c46b0d124ff31e9d0ff7558b3349dd1d58975b9b357d00d7cdbe7001ff1"
+      },
+      {
+        "distinctCompetenceCountIncreased": false,
+        "reason": "same actual source-disjoint pair evidence and stronger finite relation logically subsumes weaker correspondence",
+        "redundantRuleDigest": "41c2064a2ce3a2e20629a607d5091ea8ec0d7254f881e138bc610686066345f5",
+        "relation": "reversible-functional",
+        "retainedStrongerRuleDigest": "977e2c46b0d124ff31e9d0ff7558b3349dd1d58975b9b357d00d7cdbe7001ff1"
+      }
+    ]
+  },
+  "actualOriginalGoalExecutionEstablished": false,
+  "actualSourceDerivedCompetenceAcquisitionCount": 0,
+  "actualLearnedRepairPredictionEstablished": false,
+  "scopeLimitation": "Every selected expected/actual pair matched. Four finite redundant equality implications consolidate into one observed equality relation; no discriminatory failure/success prediction or acquired executable competence."
+}

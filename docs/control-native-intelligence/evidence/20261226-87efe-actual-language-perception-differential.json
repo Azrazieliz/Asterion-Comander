@@ -1,0 +1,204 @@
+{
+  "schema": "asterion.control.actual-native-language-perception-differential/1",
+  "nativeKernelSha256": "119d113b96b4af335b2c32202396aa87640a632e968fb3142892cc18e7861a36",
+  "nativeSource": "87efe54e729ac9ac515666d6c67b53e1ba69a06d plus exact compile-only corrections",
+  "language": {
+    "actualTimingSummarySha256": "828465752e2f4c7bcc11350048dda18a8484453ca265c03a1e90c0734e2cfc85",
+    "originalReceiptHashes": [
+      {
+        "turn": 0,
+        "sha256": "23a61352fce15fabda6b0e5cb8ebbab56517f630c554a0eeb389937cc350f3d0"
+      },
+      {
+        "turn": 1,
+        "sha256": "672d86601d0260083c924585a973dffc1c0e68a2040dae910fe7bb8d9accb376"
+      },
+      {
+        "turn": 2,
+        "sha256": "0f08d4075c812843d7c48eddd09be762ff9d776dee54d3499f4500b4fd505d16"
+      },
+      {
+        "turn": 3,
+        "sha256": "9a1a6e23d5a7940c14fb7a1bdea5e052d0cebb65816a9925ec238bca8bd4d709"
+      },
+      {
+        "turn": 4,
+        "sha256": "4ec282aa1e12db6ca71b3bdd3e13c01325eb806e8377ce1c050fb4a66be0bfb0"
+      },
+      {
+        "turn": 5,
+        "sha256": "dfab712f778c09dbe748feeb58b719760d86477b263b75ce6e978c6ed07a9e7d"
+      },
+      {
+        "turn": 6,
+        "sha256": "08293905d514d0e60953b230d2f5c9bdaf6c49c0aef85dfdbf4ae6c640479eb2"
+      },
+      {
+        "turn": 7,
+        "sha256": "30b709b47de34db5abc0088c7cf75b101936c80a7e59aa1e649319bd058a7d35"
+      }
+    ],
+    "actualTurns": [
+      {
+        "i": 0,
+        "language": "en",
+        "text": "The conservator stores glass fragments.",
+        "state": "answered",
+        "answer": "The conservator stores glass fragments.",
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "the conservator",
+              "glass fragments"
+            ],
+            "negative": false,
+            "predicate": "store"
+          }
+        ],
+        "status": "supported",
+        "attempts": 1,
+        "seconds": 65.1
+      },
+      {
+        "i": 1,
+        "language": "en",
+        "text": "The conservator stores bronze fittings.",
+        "state": "answered",
+        "answer": "The conservator stores bronze fittings.",
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "the conservator",
+              "bronze fittings"
+            ],
+            "negative": false,
+            "predicate": "store"
+          }
+        ],
+        "status": "supported",
+        "attempts": 1,
+        "seconds": 0.1
+      },
+      {
+        "i": 2,
+        "language": "fr",
+        "text": "Rectification, le conservateur ne stocke pas les fragments de verre.",
+        "state": "answered",
+        "answer": "J’ai corrigé la déclaration précédente conformément à votre précision : Rectification, le conservateur ne stocke pas les fragments de verre.",
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "the conservator",
+              "glass fragments"
+            ],
+            "negative": true,
+            "predicate": "store"
+          }
+        ],
+        "status": "supported",
+        "attempts": 1,
+        "seconds": 8.1
+      },
+      {
+        "i": 3,
+        "language": "en",
+        "text": "What does the conservator store?",
+        "state": "answered",
+        "answer": "The conservator stores bronze fittings.",
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              "the conservator",
+              {
+                "var": "object"
+              }
+            ],
+            "negative": false,
+            "predicate": "store"
+          }
+        ],
+        "status": "supported",
+        "attempts": 1,
+        "seconds": 6.6
+      },
+      {
+        "i": 4,
+        "language": "fr",
+        "text": "Que stocke le conservateur ?",
+        "state": "answered",
+        "answer": "Si « stocker » est employé ici au sens de « store » (the conservator) : Bronze fittings\nLes dictionnaires originaux étayent ces sens possibles ; la correspondance exacte des rôles n’a pas encore été confirmée indépendamment.",
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              "le conservateur",
+              {
+                "var": "answer"
+              }
+            ],
+            "negative": false,
+            "predicate": "fr:stocker"
+          }
+        ],
+        "status": "source-interlingual-conditional-query",
+        "attempts": 1,
+        "seconds": 1.5
+      },
+      {
+        "i": 5,
+        "language": "en",
+        "text": "A curator manages the collection. A registrar records the collection.",
+        "state": "answered",
+        "answer": "I've noted that. A curator manages the collection. A registrar records the collection.",
+        "act": "conversation-sequence",
+        "atoms": null,
+        "status": "conversation-sequence-complete",
+        "attempts": 1,
+        "seconds": 13.5
+      },
+      {
+        "i": 6,
+        "language": "en",
+        "text": "Who manages the collection and who records it?",
+        "state": "answered",
+        "answer": "A curator.\n\nA registrar.",
+        "act": "conversation-sequence",
+        "atoms": null,
+        "status": "conversation-sequence-complete",
+        "attempts": 1,
+        "seconds": 18.8
+      },
+      {
+        "i": 7,
+        "language": "en",
+        "text": "Which person records the collection, and which person manages it?",
+        "state": "answered",
+        "answer": "A registrar\n\nA curator",
+        "act": "conversation-sequence",
+        "atoms": null,
+        "status": "conversation-sequence-complete",
+        "attempts": 1,
+        "seconds": 20.1
+      }
+    ],
+    "allEightAnsweredWithoutRetry": true,
+    "qualifiedScope": "automatic cross-language correction of actual prior proposition, live corrected membership queries and two independent compound question arms, typed paraphrase",
+    "generalCommunicationQualified": false,
+    "foreignLexicalMappingConditional": true
+  },
+  "perception": {
+    "actualSourceResponseSha256": "d320c136ec34d95b2854c1cc47852a33661648e30bc2f5d9622328e4cedabb4b",
+    "actualNativeDialogueSha256": "caf99df42cf5576f8bcdbe319e6b65dc44bab300e3cd336ca4c3c3f865a6d7c6",
+    "priorSameObjectiveSeconds": 106.2,
+    "actualSeconds": 81.1,
+    "actualRoleReferences": 10,
+    "actualProjectedPairEvents": 1,
+    "result": "Semantic objective remains unqualified; actual ordinary answer regressed to generic multi-epoch summary. Dog hypothesized only on samples 2–4; two roles no actual track support. Scale, second puppy, hand, lift and purpose not established.",
+    "generalVisualUnderstandingQualified": false
+  },
+  "physicalAndroidQualified": false
+}

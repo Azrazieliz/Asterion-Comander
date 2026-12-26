@@ -696,7 +696,9 @@ final class ControlGoalWorkflowSynthesis {
                 if(b!=null&&"asterion.control.original-competence-failure/1".equals(b.optString("schema"))&&f.optString("digest").matches("[0-9a-f]{64}")){
                     row.put("actualFailedCompetenceLearningBasis",new JSONObject().put("failureLearningReceiptDigest",f.getString("digest"))
                         .put("originalGoalDigest",b.optString("goalDigest")).put("originalObjective",b.optString("originalObjective"))
-                        .put("failedCandidateDigest",b.optString("failedCandidateDigest")).put("originalFieldRole",m==null?"":m.optString("fieldRole"))
+                        .put("failedCandidateDigest",b.optString("failedCandidateDigest")).put("originalStableRoleObligation",b.optJSONObject("originalStableRoleObligation")==null?JSONObject.NULL:b.getJSONObject("originalStableRoleObligation")).put("originalFieldRole",m==null?"":m.optString("fieldRole"))
+                        .put("previousOriginalFitWitnessPins",b.optJSONObject("previousFitTable")==null?JSONObject.NULL:b.getJSONObject("previousFitTable").optJSONArray("originalIndependentWitnessSha256s"))
+                        .put("previousOriginalEvaluationWitnessPins",b.optJSONObject("previousEvaluationTable")==null?JSONObject.NULL:b.getJSONObject("previousEvaluationTable").optJSONArray("originalIndependentWitnessSha256s"))
                         .put("previousFitSourceSha256",b.optJSONObject("previousFitTable")==null?"":b.getJSONObject("previousFitTable").optString("sourceSha256"))
                         .put("previousEvaluationSourceSha256",b.optJSONObject("previousEvaluationTable")==null?"":b.getJSONObject("previousEvaluationTable").optString("sourceSha256"))
                         .put("freshIndependentAssessmentRequired",true));

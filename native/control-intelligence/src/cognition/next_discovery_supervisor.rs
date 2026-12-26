@@ -142,7 +142,7 @@ fn obligations(map:&mut BTreeMap<String,Proposal>,goal:&Value,research:&Value,ob
             "producerClaimUsedAsOutcomeEvidence":false,"expectedAnswerInvented":false}),
         "original independent outcome",1,63,0,true);
 }
-fn work_actions(map:&mut BTreeMap<String,Proposal>,work:&[Value],goal_digest:&Value){
+fn work_actions(map:&mut BTreeMap<String,Proposal>,work:&[Value],goal_digest:&Value,goal:&Value,q:&Value){
     for w in work{
         let id=w["taskId"].as_str().unwrap_or("");let pin=&w["resultPin"];
         if w["sourceWorkSkillDigest"].as_str().is_some_and(hex){
@@ -152,13 +152,19 @@ fn work_actions(map:&mut BTreeMap<String,Proposal>,work:&[Value],goal_digest:&Va
                     "hostContinuation":"prepareOriginalServiceSkillTransfer"}),"fresh original evidence skill transfer",2,67,3,true);
         }
         let failed=&w["actualFailedCompetenceLearningBasis"];
-        if failed["originalGoalDigest"]==*goal_digest&&failed["failureLearningReceiptDigest"].as_str().is_some_and(hex){
+        let stable=&failed["originalStableRoleObligation"];let role=stable["goalLogicalRole"].as_str().unwrap_or("");
+        let same_role=stable["originalObjectiveSha256"].as_str()==goal["originalObjective"].as_str().map(sha).as_deref()&&if role.is_empty(){goal["status"]=="workflow-competence-unresolved"}else{
+            goal["missingEvidence"].as_array().into_iter().flatten().any(|g|g["logicalRole"]==role&&g["reason"]=="no established producer or original observation"&&g["requiredShape"]==stable["originalRequiredShape"]&&g["inputPath"]==stable["originalConsumerContract"]["inputPath"]&&goal["nodes"].as_array().into_iter().flatten().any(|n|n["id"]==g["node"]&&n["capabilityDigest"]==stable["originalConsumerContract"]["capabilityDigest"]))
+        };
+        if (failed["originalGoalDigest"]==*goal_digest||same_role)&&failed["failureLearningReceiptDigest"].as_str().is_some_and(hex){
             let role=failed["originalFieldRole"].as_str().filter(|s|!s.is_empty()).unwrap_or("original workflow competence");
+            let prior=std::iter::once(failed["previousFitSourceSha256"].as_str()).flatten().chain(std::iter::once(failed["previousEvaluationSourceSha256"].as_str()).flatten()).chain(failed["previousOriginalFitWitnessPins"].as_array().into_iter().flatten().filter_map(Value::as_str)).chain(failed["previousOriginalEvaluationWitnessPins"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>();
+            let fresh=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["originalSourceSelected"]==true&&r["externalEffectsAuthorized"]==false&&r["sourceSha256"].as_str().is_some_and(|p|hex(p)&&!prior.contains(p))&&r["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|p|!prior.contains(p))).map(|r|json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]})).collect::<Vec<_>>();
             offer(map,"revise-actual-failed-competence",&format!("Derive a revised mechanism for {role} using fresh independent assessment sources"),
                 json!({"taskId":id,"resultPin":pin,"originalGoalDraftDigest":goal_digest,"actualFailedCompetenceLearningBasis":failed,
-                    "requiresNewIndependentAssessmentSource":true,"historicalHeldOutLabelsReusable":false,
+                    "requiresNewIndependentAssessmentSource":true,"currentFreshSourceCandidates":fresh,"currentFreshSourceCandidatesAreNotYetQualifiedAssessment":true,"historicalHeldOutLabelsReusable":false,
                     "nativeContinuation":"cognition.integration.hybrid_workflow.acquire_competence","activationAuthorized":false}),
-                role,4,114,4,true);
+                role,4,114,if fresh.is_empty(){0}else{7},true);
         }
         if w["sourceSynthesisMethodDigest"].as_str().is_some_and(hex){
             offer(map,"review-reusable-source-synthesis-method","Retain the actual original-source reading method for source-disjoint transfer",
@@ -263,8 +269,16 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
             let relevant=roles.intersection(&relevant_terms).cloned().collect::<Vec<_>>();
             if !valid||relevant.is_empty(){continue;}
             let relation=r["relation"].as_str().unwrap_or("source relation");
-            let title=format!("Check whether a previously learned {relation} principle applies to {}",relevant.join(", "));
-            offer(&mut proposals,"review-current-source-principle-hypothesis",&title,json!({"currentPrincipleProfileDigest":profile["digest"],"ruleDigest":r["ruleDigest"],"currentRoleMappings":mappings,"relation":relation,"freshRelationEstablished":false,"historicalValuesReused":false,"requiredIndependentOriginalObservation":true}),&relevant.join(" / "),relevant.len(),81,4,true);
+            let contradicted=r["contradictingIndependentCurrentSources"].as_u64().unwrap_or(0);
+            let supported=r["supportedIndependentCurrentSources"].as_u64().unwrap_or(0);
+            if contradicted>0{
+                offer(&mut proposals,"review-current-source-principle-hypothesis",&format!("Distinguish why the learned {relation} relation fails on current {} evidence",relevant.join(", ")),
+                    json!({"currentPrincipleProfileDigest":profile["digest"],"ruleDigest":r["ruleDigest"],"currentRoleMappings":mappings,"relation":relation,"currentContradictingSourceCount":contradicted,"actualCounterexampleRevisionProposals":r["counterfactualRevisionProposals"],"currentSupportingSourceCount":supported,"freshRelationEstablished":false,"historicalValuesReused":false,"requiredIndependentOriginalObservation":true}),&relevant.join(" / "),relevant.len().max(2),109,6,true);continue;
+            }
+            if supported>0&&r["state"]!="current-role-disambiguation-needed"{continue;} // current observed check already performed
+            let discriminators=r["informativeObservationProposals"].as_array().into_iter().flatten().filter(|p|p["digest"].as_str()==Some(sha(&p["body"].to_string()).as_str())).flat_map(|p|p["body"]["observationProposals"].as_array().into_iter().flatten()).filter(|p|p["relationOutcomeUsedToChooseMapping"]==false).max_by_key(|p|p["distinguishedHypothesisPairs"].as_u64().unwrap_or(0));
+            let title=if discriminators.is_some(){format!("Resolve competing {relation} role mappings for {} with the most distinguishing original observation",relevant.join(", "))}else{format!("Check whether a previously learned {relation} principle applies to {}",relevant.join(", "))};
+            offer(&mut proposals,"review-current-source-principle-hypothesis",&title,json!({"currentPrincipleProfileDigest":profile["digest"],"ruleDigest":r["ruleDigest"],"currentRoleMappings":mappings,"relation":relation,"bestCurrentDiscriminatingObservation":discriminators,"freshRelationEstablished":false,"historicalValuesReused":false,"requiredIndependentOriginalObservation":true}),&relevant.join(" / "),relevant.len(),if discriminators.is_some(){95}else{81},4,true);
         }
     }
     let mut current_original_graph=Value::Null;
@@ -354,7 +368,7 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
                 role,4,110,5,true);
         }
     }
-    work_actions(&mut proposals,&work,&goal["digest"]);
+    work_actions(&mut proposals,&work,&goal["digest"],gb,q);
     // Previous proposals are not success evidence. Do not endlessly send the
     // same discovery when no selected source, capability, or result changed.
     let prior=q.get("priorDiscovery");

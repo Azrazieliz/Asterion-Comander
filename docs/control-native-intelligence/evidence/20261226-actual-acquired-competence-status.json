@@ -1,6 +1,6 @@
 {
   "schema": "asterion.control.actual-acquired-intelligence-evidence/1",
-  "asOf": "2026-12-26 20:19 CET",
+  "asOf": "2026-12-26 20:46 CET",
   "actualAcquiredOrExecutedCapabilities": [
     {
       "capability": "Whole persistent library CLI within native relational lifecycle family",
@@ -65,6 +65,53 @@
       "actualEvidence": "Isolated Rust differential gradient check passed for three head settings including prefix-only gradients",
       "actualLearnedLanguageParametersActivated": 0,
       "devicePerformanceMeasured": false
+    },
+    {
+      "capability": "Complex source-grounded quantitative report",
+      "actualEvidence": "Four-page vector PDF from an unfamiliar ordinary source brief; 11 exact source observations, 10 independently verified raster chart marks, 66 original source lines, missing datum retained as a gap",
+      "pdfSha256": "31fcc57789529f46244677f88b87a7e0edd8fa34410c88ec6c2a0a8924e392f4",
+      "assessmentSha256": "51428ddddbd6c07082eb11e02c454357a0a105f383d555d5a27526bf7e3a8dfe",
+      "arbitrarySpreadsheetUnderstandingEstablished": false,
+      "nativeRustIntegratedEndToEnd": false
+    },
+    {
+      "capability": "Editable symbolic artistic composition",
+      "actualEvidence": "Actual paired 1000x645 source-derived render; four visible conceptual roles, both relationship marks painted; measured critique loss 0.264294→0.258839",
+      "assessmentSha256": "43ca3cd098f64b9a3edc8f73fb4b22199345e6e940c9fb9be9a05c708cea3278",
+      "professionalFigurativeArtEstablished": false
+    },
+    {
+      "capability": "Native x86 AVX2 dense and block-int8 numerical kernel execution",
+      "actualEvidence": "Exact current numeric source standalone differential against portable scalar reference for widths 0–1027 and tail cases, dense dot, signed-int8 dot and gradient AXPY. Actual AVX2 selected; both tests pass. No device performance measured.",
+      "testLogSha256": "83fca09dc2ea8f64a30de6f306d51a9076dbe4f20d77cfb7c9e498629a751771",
+      "actualTargetDeviceQualification": false
+    },
+    {
+      "capability": "Generated durable field-service application workflow",
+      "actualEvidence": "Six unchanged hash-pinned emitted files; actual independently executed persistence, background worker, constraint-checked revision and approval, restart/completion/history, stale dataset rejection, cancel, expired lease and stale worker fencing; all four original exhaustive assignment comparisons preserved",
+      "evidence": "20261226-87efe-actual-unfamiliar-assignment-lifecycle.json",
+      "actualGraphicalInteractionEstablished": false,
+      "independentArchitectureInventionEstablished": false
+    },
+    {
+      "capability": "Redundancy consolidation using original independent relation evidence",
+      "actualEvidence": "Same actual 49 fit and 3 heldout pairs on compiled 87efe: 4 prior finite implications collapsed to one paired-value-identity rule with all source observations and explicit subsumed rules",
+      "evidence": "20261226-87efe-actual-native-receipt-relation-consolidation.json",
+      "newPredictiveOrExecutableCompetenceEstablished": false
+    },
+    {
+      "capability": "Continuous bilingual correction and compound reference on eight actual ordinary turns",
+      "actualEvidence": "French correction applied automatically; both English and French follow-ups return corrected bronze-only membership; two compound questions including typed paraphrase both answer their independent arms; exact eight turns answered without retries",
+      "evidence": "20261226-87efe-actual-language-perception-differential.json",
+      "broadGeneralLanguageQualified": false,
+      "foreignLexicalAlignmentConditional": true
+    },
+    {
+      "capability": "Interactive source-driven data exploration",
+      "actualEvidence": "Actual local production dataflow-page handlers on prior independent native municipal-energy architecture receipt with fresh 49-row CSV, 24 independently matched aggregates, six event-driven chart/search/page/drilldown states and five observed actual SVG paints",
+      "assessmentSha256": "063a3672103ff15c9a9c9d9ae52bf4ed2ea1c004fcb347e8dc934fa0bd19ef82",
+      "actualBrowserOrAndroidQualified": false,
+      "newNativeArchitectureProjectionEstablished": false
     }
   ],
   "actualUnqualifiedCapabilities": [
@@ -100,8 +147,29 @@
     {
       "capability": "Independent real voice recognition",
       "actualEvidence": "40 unseen calibration recordings: 97.31% word error, 61.90% character error; model inactive, heldout evaluation not opened"
+    },
+    {
+      "capability": "Complex original-source visual scene meaning and multi-object temporal tracking",
+      "actualEvidence": "87efe same real nine-frame objective: 81.1 seconds, 10 role references and 1 pair event; actual summary regressed, wrong labels and missed scale/second puppy/lift; this is not closed",
+      "evidence": "20261226-87efe-actual-language-perception-differential.json"
     }
   ],
   "qualificationRule": "Actual independently generated and executed work and source-grounded real use are separate from implementation, parameter capacity, test number, and source-only architecture proposals. No general intelligence or phone-release acceptance claimed.",
-  "latestNativeActualReplays": "20261226-02e0-actual-practical-replays.json"
+  "latestNativeActualReplays": "20261226-02e0-actual-practical-replays.json",
+  "currentVerifiedHost": {
+    "sourceRevision": "87efe54e729ac9ac515666d6c67b53e1ba69a06d",
+    "nativeKernelSha256": "119d113b96b4af335b2c32202396aa87640a632e968fb3142892cc18e7861a36",
+    "nativeBuildLogSha256": "ad7dfbced3e10944f4ab6beefdc760d09caf369328e5d31580c2c88dc1387903",
+    "compileOnlyCorrections": [
+      "transfer_repertoire.rs match-arm comma",
+      "interlingual_dialogue.rs common source iterator collection for Fact and Belief"
+    ],
+    "replaysRunning": false,
+    "physicalAndroidQualified": false
+  },
+  "latestPublishedSourceCheckpoint": {
+    "remote": "847a7c94b1d28ee078c302d975feefc0894f126d",
+    "local": "1bdfcd6b0b0dbb3e2f51b7b14021b8aaea50943f",
+    "nativeIntegrationQualified": false
+  }
 }
