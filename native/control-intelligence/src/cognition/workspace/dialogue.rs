@@ -1116,6 +1116,7 @@ pub(super) fn realize_document_conclusion(s:&Interaction,atom:&Value,grant:&Valu
  if s.language=="ja"{return Ok(japanese_roles::render_original_atom(s,&a,grant,cancel)?.and_then(|v|v["text"].as_str().map(str::to_owned)));}
  realize_scoped_leaf(s,atom,grant,cancel)
 }
+pub(super) fn realize_ambiguity_query(s:&Interaction,atom:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{surface_graph::realize_read_only_query(s,atom,grant,cancel)}
 pub(super) fn scoped_subject_label(s:&Interaction,name:&str)->String{let label=addressed(s,name);let mut chars=label.chars();chars.next().map(|c|format!("{}{}",c.to_uppercase(),chars.as_str())).unwrap_or_default()}
 pub(super) fn render_open(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
     let reviewed=s.answers["status"]=="conditional"&&s.answers["reviewedSourceQuery"].is_object();

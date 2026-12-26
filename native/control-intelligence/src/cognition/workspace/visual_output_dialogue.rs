@@ -6,10 +6,12 @@ use super::*;
 #[path="reviewed_visual_design.rs"]mod reviewed_design;
 #[path="reviewed_visual_edit.rs"]mod reviewed_edit;
 #[path="selected_source_publication.rs"]mod selected_source_publication;
+#[path="project_evidence_publication.rs"]mod project_evidence_publication;
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !s.objective_analysis_authorized||!s.meaning.is_null()||!matches!(s.language.as_str(),"en"|"auto")||
   !s.source.strip_prefix("utterance:").or_else(||s.source.strip_prefix("transient:")).is_some_and(|x|x.len()==64&&x.bytes().all(|b|b.is_ascii_hexdigit())){return Ok(false);}
  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: visual document interaction".into());}
+ if project_evidence_publication::begin(s,grant,cancel)?{return Ok(true);}
  if selected_source_publication::begin(s,grant,cancel)?{return Ok(true);}
  let pixel=super::super::engineering::visual_document::pixel_edit_from_utterance(&s.text,s.evidence.original_image_facts().next().is_some())?;
  let interface=super::super::engineering::visual_document::interface_from_utterance(&s.text)?;

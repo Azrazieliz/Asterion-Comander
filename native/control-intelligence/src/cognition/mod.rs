@@ -50,6 +50,7 @@ mod binary_objective;
 mod objective_audit;
 mod integration_report;
 mod contract_source;
+mod contract_schema;
 mod contract_evidence_document;
 mod source_work_skill;
 mod project_observation_study;
@@ -212,6 +213,7 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op=="cognition.operational_self.query"{return operational_self::execute(request,cancel);}
     if op=="cognition.integration.private_project.intervene"{return project_observation_study::intervention::step(request,cancel,|q|match q["operation"].as_str(){Some("cognition.engineering.analyze")=>engineering::execute_cancelable(q,cancel),Some("cognition.program.run"|"cognition.program.resume")=>continuation::execute_cancelable(q,cancel),_=>Err("E_SCOPE: closed-project comparison child".into())});}
     if op=="cognition.integration.original_contract.plan"{return contract_source::step(request,cancel);}
+    if op=="cognition.integration.original_contract.inspect_schema"{return contract_schema::inspect(request,cancel);}
     if op=="cognition.integration.original_contract_evidence.prepare"{return contract_evidence_document::prepare(request,cancel);}
     if op=="cognition.integration.private_project.observation_study"{return project_observation_study::step(request,cancel,|q|match q["operation"].as_str(){Some("cognition.engineering.analyze")=>engineering::execute_cancelable(q,cancel),Some("cognition.program.run"|"cognition.program.resume")=>continuation::execute_cancelable(q,cancel),_=>Err("E_SCOPE: closed-project comparison child".into())});}
     if op=="cognition.integration.private_evidence.workbook"{return private_evidence_workbook::prepare(request,cancel);}

@@ -1,0 +1,246 @@
+{
+  "scope": "Single distinct original self-evolution requirements source question, independently predeclared facets; exact provisional answer and terminal response through renewable native source-clause continuation. No repeated original test; distinct question from earlier operational source timeout; elapsed values are not a controlled same-input comparison.",
+  "hostSourceCommit": "3efccb0378e34377721a2dab390f4de05f3c7528",
+  "hostBinarySha256": "9730ce9b163500c02fe9342337054cc0eb57eff00f5dd3d2209ce30ab8b4d717",
+  "requestSha256": "927a2d94be2ce3611dac8e2ab6424a05f7323588d4d9afb3e84d2bcbef55ceae",
+  "independentPreFrozenOracleSha256": "ac4a05954a08d76f20863a2ada846c4e46720348629123073a8991987e3069d0",
+  "originalQuestion": "According to the selected original requirements, if a new learning method scores better on its own fitting data but loses a previously acquired competence, should Control adopt it? Explain what actually establishes an improvement, how continuity and recovery must be preserved, and why additional storage does not substitute for computation.",
+  "exactOriginalSelectedSource": {
+    "sourceRoot": "reviewed-project:662b49d1d631bf2ff2f47e3782469001a0aad45201d6bee6f9490df70e733f4e",
+    "sourceRevision": "1b42141701c5a743718dcf22e13f5e618595bedbb391df0ece01e8b6c55b02f6",
+    "sourceSha256": "662b49d1d631bf2ff2f47e3782469001a0aad45201d6bee6f9490df70e733f4e",
+    "kind": "document",
+    "language": "en",
+    "label": "docs/control-native-intelligence/OWNER_REQUIREMENTS.md exact CI-018–026 range"
+  },
+  "actualQuantumTiming": [
+    {
+      "quantum": 0,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 33.937,
+      "elapsedSinceStartSeconds": 33.939,
+      "progress": {
+        "actualNativeRequestWallMs": 33702.211488,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 32818.173045999996,
+            "originalPhase": "evidence-acquire"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.000161,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 1,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 1,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 1,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 3.213,
+      "elapsedSinceStartSeconds": 37.154,
+      "progress": {
+        "actualNativeRequestWallMs": 2778.263974,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 1631.718693,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.00018099999999999998,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 2,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 2,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 2,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 3.529,
+      "elapsedSinceStartSeconds": 40.687,
+      "progress": {
+        "actualNativeRequestWallMs": 3165.1321270000003,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 2034.814291,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.00023999999999999998,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 3,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 3,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 3,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 3.856,
+      "elapsedSinceStartSeconds": 44.549,
+      "progress": {
+        "actualNativeRequestWallMs": 3484.531688,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 2219.585473,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.00016999999999999999,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 4,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 4,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 4,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 3.383,
+      "elapsedSinceStartSeconds": 47.94,
+      "progress": {
+        "actualNativeRequestWallMs": 3057.1190420000003,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 1618.113013,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.000381,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 5,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 5,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 5,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 3.696,
+      "elapsedSinceStartSeconds": 51.642,
+      "progress": {
+        "actualNativeRequestWallMs": 3160.596573,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 2007.677647,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.00016999999999999999,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 6,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 6,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 6,
+      "ok": true,
+      "state": "suspended",
+      "phase": "document-semantic-pending",
+      "elapsedSeconds": 11.279,
+      "elapsedSinceStartSeconds": 62.936,
+      "progress": {
+        "actualNativeRequestWallMs": 10723.05695,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 8992.927520000001,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 0.00025100000000000003,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 7,
+        "terminalTurnObserversExecuted": false,
+        "transitions": 1,
+        "workThisGrant": 1,
+        "workTotal": 7,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    },
+    {
+      "quantum": 7,
+      "ok": true,
+      "state": "answered",
+      "phase": "done",
+      "elapsedSeconds": 3.063,
+      "elapsedSinceStartSeconds": 66.006,
+      "progress": {
+        "actualNativeRequestWallMs": 2105.9482150000003,
+        "actualPhaseWallTimings": [
+          {
+            "elapsedMs": 175.654373,
+            "originalPhase": "document-semantic-pending"
+          }
+        ],
+        "actualTerminalObserverWallMs": 145.05020499999998,
+        "previousComputationalWorkReplayed": 0,
+        "revision": 8,
+        "terminalTurnObserversExecuted": true,
+        "transitions": 1,
+        "workThisGrant": 0,
+        "workTotal": 7,
+        "zeroProgress": false
+      },
+      "answerNonempty": true
+    }
+  ],
+  "firstProvisionalResponseSeconds": 33.939,
+  "terminalAnswerSeconds": 66.006,
+  "actualInitialEvidencePhaseMs": 32818.173045999996,
+  "actualTerminalTransportAnswer": true,
+  "actualAnswer": "Here are the source statements relevant to the separate parts of your request.\n\n**if a new learning method scores better on it s own fitting data but loses a previously acquired competence ,**\n• **CI-020 — Genuine self-evolution from the beginning.** Control must independently improve its own intelligence, not merely store preferences, change prompts or adjust fixed model parameters. Enable source comprehension, computational self-observation, identification of missing competence and inefficient strategies, invention of new mechanisms, candidate modification of its own code, algorithms, executable components, knowledge structure, learning machinery, reasoning and planning strategies, native runtime and component architecture. It can propose new architecture, implement source candidates, perform experiments and establish actual improvement without dependence on external AI. Do not hardcode a final topology that prevents meaningful evolution. New competence may be self-created, including capabilities not anticipated by the initial specification.\n• Enable source comprehension, computational self-observation, identification of missing competence and inefficient strategies, invention of new mechanisms, candidate modification of its own code, algorithms, executable components, knowledge structure, learning machinery, reasoning and planning strategies, native runtime and component architecture.\n\n**but loses a previously acquired competence**\n• **CI-023 — Beyond fixed neural training.** Translate the historical L0–L4 learning goals into native adaptive working cognition, durable Knowledge, verified executable skills/methodologies, actual acquired competence, learned components and genuine computational/source architecture evolution.\n• **CI-023 — Beyond fixed neural training.** Translate the historical L0–L4 learning goals into native adaptive working cognition, durable Knowledge, verified executable skills/methodologies, actual acquired competence, learned components and genuine computational/source architecture evolution. Support learning from author-provided materials and independently acquired knowledge. Numerical or learned parameters are permitted as internal native mechanisms if independently useful; they are not the definition of the intelligence or a constraint on its evolution. No mandatory external teacher, pretrained conventional model, hardcoded fixture answers, arbitrary model size ceiling or requirement for a conventional training recipe.\n\n**According to the selected original requirements , if a new learning method scores better on it s own fitting data but loses a previously acquired competence , should Control adopt it ?**\nThis part refers to the same original passages quoted above.\n\n**Explain what actually establishes an improvement , how continuity and recovery must be preserved , and why additional storage does not substitute for computation .**\n• **CI-019 — Storage and data integrity.** Leverage existing Nexus/TeraBox cloud-backed storage accessible from phone, with local/offline working sets, authenticated streaming, versioned identities and checksums, efficient caching, interruption/recovery, access control, scoped encryption and private artifacts. Do not presume storage is extra RAM or a compute accelerator. Do not copy entire libraries unnecessarily. Preserve owner IDs, histories, source assets, ratings, signing identity, pairing and data. Distinguish normal live reads from frozen evidence snapshots; verify actual originals when needed.\n• **CI-022 — Governed succession and recovery.** Candidate intelligence may edit and rebuild its own source and mechanisms in an isolated, scoped environment. Use exact revision identity, independent checks, compatible migration, atomic activation, recoverable last-known-working successor, rollback, protected verifier/authorization/signing boundaries, data integrity and owner stop/recovery controls. No uncontrolled in-place live mutation, self-grant, silent authority expansion or rewriting the acceptance result to manufacture improvement. Routine validated evolution may proceed within an established authorization; material expansion of permissions or consequential production changes require appropriate independent/owner authorization. Preserve previous competence via meaningful regression and retention checks. A failed or regressive candidate must not replace the only working intelligence.\n\n**, how continuity and recovery must be preserved , and why additional storage does not substitute for computation**\n• **CI-019 — Storage and data integrity.** Leverage existing Nexus/TeraBox cloud-backed storage accessible from phone, with local/offline working sets, authenticated streaming, versioned identities and checksums, efficient caching, interruption/recovery, access control, scoped encryption and private artifacts.\n\n**, and why additional storage does not substitute for computation**\n• Do not presume storage is extra RAM or a compute accelerator.\n\nThese are attributed source statements and conditions, not independent evidence that implementation or an action actually succeeded.",
+  "actualFacetJudgments": {
+    "adoptOldVersusCandidate": "Relevant original CI-022 quote rejects regressive candidate, but no independently synthesized direct adoption decision",
+    "improvementCycle": "Related CI-020 and CI-023 passages; missing direct complete native CI-021 improvement-cycle explanation",
+    "continuityAndRecovery": "Actual relevant CI-022 original source statement; partial source-grounded rather than independently composed answer",
+    "storageVersusComputation": "Actual directly relevant CI-019 statement; quote only, no explanation of mechanism"
+  },
+  "actualIndependentCompleteReasoningQualified": false,
+  "realTimeCommunicationQualified": false,
+  "rawTerminalReceiptBytes": 9338239,
+  "actualDecodedAnswerObjectCompactBytes": 3509570,
+  "actualInitialAnswerCharacters": 2251,
+  "actualTerminalAnswerCharacters": 5117,
+  "actualInitialProvisionalReceiptSha256": "ab27d163b7f0697dc1b77a0b96a1a2019f0f9125b8f9b64bc2608a378c1661e3",
+  "actualTerminalReceiptSha256": "cae6a8283f95570f267e220884ae0ac041bd8d7cde48943a30c8d6bd36019272",
+  "subsequentFasterPreliminaryAndDeduplicatedSourceGraphNotInTestedBinary": true
+}

@@ -20,14 +20,20 @@ fn scoped(q:&Value,selected:&BTreeSet<String>)->Value{
  json!({"objective":q["objective"],"objectiveSource":q["originLeaseDigest"],"sourceObservations":rows("sourceObservations"),"sourceScopes":rows("sourceScopes"),
   "originalExplanatoryDocuments":rows("originalExplanatoryDocuments"),"grant":q["grant"],"externalEffectsAuthorized":false})
 }
+fn pin_set(v:&Value)->R<BTreeSet<String>>{
+ if v.is_null(){return Ok(BTreeSet::new());}let rows=v.as_array().filter(|a|a.len()<=2048).ok_or("E_SCOPE: original content witness extent")?;
+ let mut pins=BTreeSet::new();for row in rows{let p=row.as_str().filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_INTEGRITY: original content witness pin")?;if !pins.insert(p.to_owned()){return Err("E_INTEGRITY: duplicate original content witness pin".into());}}Ok(pins)
+}
 fn reviewed_source_partitions(q:&Value)->R<(BTreeSet<String>,BTreeSet<String>)>{
  let f=ids(&q["fitSourceIds"])?;let e=ids(&q["evaluationSourceIds"])?;if !f.is_disjoint(&e){return Err("E_SCOPE: fresh destination method source partitions intersect".into());}
- let historic=q["originOriginalContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let mut historic=pin_set(&q["originOriginalContentPins"])?;historic.extend(pin_set(&q["originArtifact"]["body"]["originalSourceContentPins"])?);
  let mut seen=BTreeSet::new();let mut pins=BTreeMap::new();
  for r in q["sourceObservations"].as_array().into_iter().flatten().chain(q["originalExplanatoryDocuments"].as_array().into_iter().flatten()){
-  let id=st(r,"sourceId")?;let pin=st(r,"sourceSha256")?;let raw=r["sourceJson"].as_str().or_else(||r["originalText"].as_str()).ok_or("E_EVIDENCE: exact destination original source content required")?;
-  if !seen.insert(id.to_owned())||historic.contains(pin)||(!f.contains(id)&&!e.contains(id))||sha(raw)!=pin||r["originalSourceSelected"]!=true||r["externalEffectsAuthorized"]!=false||
-    pins.insert(pin.to_owned(),e.contains(id)).is_some_and(|prior|prior!=e.contains(id)){return Err("E_SCOPE: original destination source partitions are not independently disjoint from origin".into());}
+  let id=st(r,"sourceId")?;let pin=st(r,"sourceSha256")?;let scope=st(r,"sourceScopeDigest")?;let assessed=e.contains(id);let raw=r["sourceJson"].as_str().or_else(||r["originalText"].as_str()).ok_or("E_EVIDENCE: exact destination original source content required")?;
+  if !seen.insert(id.to_owned())||(!f.contains(id)&&!assessed)||sha(raw)!=pin||r["originalSourceSelected"]!=true||r["externalEffectsAuthorized"]!=false||r["providerReportedOnly"]==true||r["originalSourceOperatorOnly"]==true||
+    !q["sourceScopes"].as_array().into_iter().flatten().any(|s|s["sourceId"]==id&&s["scopeDigest"]==scope&&s["ownerSelected"]==true&&s["externalEffectsAuthorized"]==false){return Err("E_SCOPE: exact current original destination source selection required".into());}
+  let mut witnesses=pin_set(&r["originalIndependentWitnessSha256s"])?;witnesses.insert(pin.into());
+  for p in witnesses{if historic.contains(&p)||pins.insert(p,assessed).is_some_and(|prior|prior!=assessed){return Err("E_SCOPE: original destination source/upstream partitions overlap origin or each other".into());}}
  }
  if seen.len()!=f.len()+e.len(){return Err("E_SCOPE: exact original destination source unavailable".into());}Ok((f,e))
 }
@@ -50,8 +56,9 @@ fn normalized_prior(origin:&Value,origin_pins:&Value)->R<Value>{
   },
   _=>return Err("E_SCOPE: actual retained portable source/research method required".into())
  }
+ let mut all_pins=pin_set(origin_pins)?;all_pins.extend(pin_set(&b["originalSourceContentPins"])?);
  let body=json!({"schema":"asterion.control.portable-source-synthesis-method/1","originalObjective":b["originalObjective"],
-  "actualObservedRoleSchemas":schemas,"originalSourceContentPins":origin_pins,"originMethodDigest":origin["digest"],
+  "actualObservedRoleSchemas":schemas,"originalSourceContentPins":all_pins,"originMethodDigest":origin["digest"],
   "observedValuesRetained":false,"historicalAuthorityRetained":false,"independentTransferQualificationEstablished":false});
  Ok(json!({"body":body,"digest":sha(&body.to_string())}))
 }
@@ -100,7 +107,7 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
  if origin["body"]["schema"]=="asterion.control.relational-discriminative-abstraction/1"{return relational(q,&fit,&eval,origin,c);}
  let prior=normalized_prior(origin,&q["originOriginalContentPins"])?;
  let revision=sha(&json!([q["objective"],q["originLeaseDigest"],origin["digest"],q["fitSourceIds"],q["evaluationSourceIds"],
-  q["sourceObservations"].as_array().into_iter().flatten().chain(q["originalExplanatoryDocuments"].as_array().into_iter().flatten()).map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["selectedPointers"]])).collect::<Vec<_>>()]).to_string());
+  q["sourceObservations"].as_array().into_iter().flatten().chain(q["originalExplanatoryDocuments"].as_array().into_iter().flatten()).map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["selectedPointers"],r["originalIndependentWitnessSha256s"]])).collect::<Vec<_>>()]).to_string());
  if q["checkpoint"].is_null(){
   let mut source=scoped(q,&fit);source["projectCompetenceCatalog"]=transient_catalog(&[("origin-method-role-prior",&prior)]);
   let result=super::workspace::source_synthesis_work(&source,c)?;
@@ -118,16 +125,37 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
  let fresh=super::workspace::source_synthesis_work(&assessment,c)?;
  let fresh_method=&fresh["body"]["portableMethodCandidate"];
  let origin_roles=role_schemas(&prior);let fit_roles=role_schemas(candidate);let eval_roles=role_schemas(fresh_method);
- let current=fit_roles.intersection(&eval_roles).count();
+ let supported_roles=fit_roles.intersection(&eval_roles).cloned().collect::<BTreeSet<_>>();
+ let origin_fresh_roles=origin_roles.intersection(&supported_roles).cloned().collect::<BTreeSet<_>>();
  let prior_fit=origin_roles.intersection(&fit_roles).count();let prior_eval=origin_roles.intersection(&eval_roles).count();
- let supported=current>0&&fresh["state"]=="source-synthesis-original-evidence-reviewed";
- let reused_prior=supported&&prior_fit>0&&prior_eval>0;
- // Distinct new original evidence can substantiate a procedural role
- // schema. This is not a factual, causal or outcome qualification.
+ let supported=!supported_roles.is_empty()&&fresh["state"]=="source-synthesis-original-evidence-reviewed";
+ let reused_prior=supported&&!origin_fresh_roles.is_empty();
+ // Compact current procedure to only role schemas independently repeated
+ // across the actual original destination partitions. A role occurring in
+ // fit and a different role in holdout cannot qualify origin transfer.
+ let mut compact=candidate["body"].clone();
+ let schema_values=supported_roles.iter().map(|r|serde_json::from_str::<Value>(r).map_err(|_|"E_INTEGRITY: exact supported destination role schema")).collect::<Result<Vec<_>,_>>()?;
+ compact["actualObservedRoleSchemas"]=json!(schema_values);
+ let mut current_pins=pin_set(&candidate["body"]["originalSourceContentPins"])?;current_pins.extend(pin_set(&fresh_method["body"]["originalSourceContentPins"])?);
+ // Bind all admitted original source/upstream pins participating in the
+ // separate destination acquisition/assessment scope, not only wrapper bytes.
+ for r in q["sourceObservations"].as_array().into_iter().flatten().chain(q["originalExplanatoryDocuments"].as_array().into_iter().flatten()){
+  current_pins.insert(st(r,"sourceSha256")?.into());current_pins.extend(pin_set(&r["originalIndependentWitnessSha256s"])?);
+ }
+ compact["originalSourceContentPins"]=json!(current_pins);
+ compact["actualIndependentRoleSupport"]=json!({"originalConstructionMethodDigest":candidate["digest"],"originalSeparateAssessmentMethodDigest":fresh_method["digest"],"repeatedExactRoleSchemaCount":supported_roles.len(),"actualRoleCoverageComparedOnSameFreshSources":true,"truthOrProcedureOutcomeQualified":false});
+ compact["oneCompatiblePredecessorMethodDigest"]=if reused_prior{origin["digest"].clone()}else{Value::Null};
+ let retained=json!({"body":compact,"digest":sha(&compact.to_string())});
+ let newly_supported=supported_roles.difference(&origin_roles).count();
+ let origin_unobserved=origin_roles.difference(&supported_roles).count();
+ // This is a role-coverage competition, not an outcome/speed comparison.
+ // Do not suppress a prior method merely because source roles were absent.
+ let disposition=if !supported{"no-fresh-role-support"}else if !reused_prior{"new-destination-role-method-origin-transfer-unestablished"}else if newly_supported>0{"retain-expanded-destination-role-method-with-one-compatible-predecessor"}else{"reuse-compatible-role-procedure-with-fresh-local-source-pins"};
  let body=json!({"schema":"asterion.control.cross-project-original-source-method-requalification/1","originalObjective":q["objective"],
-  "portableMethodCandidate":candidate,"originMethodDigest":origin["digest"],"actualDestinationOriginalFit":fitted,"actualDestinationOriginalAssessment":fresh,
-  "freshRoleSchemaSupport":{"exactDestinationRoleShapesSupportedAcrossDisjointSources":current,"originRoleShapesSeenInDestinationFit":prior_fit,
-    "originRoleShapesSeenInDestinationAssessment":prior_eval,"originRolePriorTransferSupported":reused_prior,
+  "portableMethodCandidate":if supported{retained}else{Value::Null},"originMethodDigest":origin["digest"],"actualDestinationOriginalFit":fitted,"actualDestinationOriginalAssessment":fresh,
+  "freshRoleSchemaSupport":{"exactDestinationRoleShapesSupportedAcrossDisjointSources":supported_roles.len(),"originRoleShapesSeenInDestinationFit":prior_fit,
+    "originRoleShapesSeenInDestinationAssessment":prior_eval,"sameOriginRoleShapesSupportedInBothDestinationPartitions":origin_fresh_roles.len(),"originRolePriorTransferSupported":reused_prior,
+    "actualSameFreshSourceRoleCoverageComparison":{"disposition":disposition,"actualNewlySupportedRoleCount":newly_supported,"originalRoleCountNotObservedInBothFreshPartitions":origin_unobserved,"oneCompatiblePredecessorMethodDigest":if reused_prior{origin["digest"].clone()}else{Value::Null},"absenceIsNotAnObservedFailure":true,"procedureOutcomeImprovementEstablished":false},
     "sourceTruthIndependentlyEstablished":false,"semanticRoleEquivalenceIndependentlyEstablished":false},
   "historicalValuesRetained":false,"historicalAuthorityRetained":false,"externalEffectsAuthorized":false});
  Ok(json!({"state":if supported{"cross-project-source-method-freshly-supported"}else{"cross-project-source-method-unqualified"},

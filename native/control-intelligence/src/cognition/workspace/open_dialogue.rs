@@ -657,7 +657,8 @@ fn orthographic_recovery(s:&Interaction,model:&control_language_structure::Struc
  }
  Ok(out)
 }
-pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool)->Result<bool,String>{
+pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool)->Result<bool,String>{recover_with_grant(s,model,baseline,lattice,memory,None,cancel)}
+pub(super) fn recover_with_grant(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,grant:Option<&Value>,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||s.meaning.is_object(){return Ok(false);}
  let mut lex=LexicalRecovery::new(memory);let mut proposals=derive(s,model,baseline,0,memory,cancel,&mut lex)?;proposals.extend(event_frame(s,model,baseline,0,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,baseline,0,memory,cancel,&mut lex)?);
  let mut relatives=relative_conjunction(s,model,baseline,0,memory,cancel,&mut lex)?;
@@ -720,16 +721,21 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  // Read-only conjunctions assembled from uniquely covered source clauses
  // need not ask a redundant confirmation once all predicates are already
  // present in the conversation. Distinct interpretations remain reviewable.
+ let mut conditional_meaning_cases=Value::Null;
+ let complete_competing_readings=proposals.len()>1&&proposals.iter().all(|p|structurally_admitted(p)&&p["meaning"]["act"]=="query"&&p["unresolvedReference"].is_null());
+ if complete_competing_readings{
+  if let Some(grant)=grant{let mut local=grant.clone();local["memoryBytes"]=json!(grant["memoryBytes"].as_u64().unwrap_or(memory).min(memory));if let Some(mut assessment)=semantic_choice::assess_open_structural(s,&proposals,&local,cancel)?{if assessment["invariantAnswerDelivered"]==true{return Ok(true);}conditional_meaning_cases=std::mem::take(&mut assessment);}}
+ }
  let unique_coordinated=proposals.len()==1&&(proposals[0]["meaning"]["coordination"]=="conjunction"||proposals[0]["meaning"]["relativeConjunction"]==true)&&proposals[0]["completeSourceCoverage"]==true;
  let known=proposals.iter().filter(|p|p["knownPredicateInConversation"]==true&&(p["structureRank"]==0||unique_coordinated||p["sourceQuestionRoleVerified"]==true)).cloned().collect::<Vec<_>>();
- if known.len()==1&&proposals.iter().filter(|p|p["knownPredicateInConversation"]==true).count()==1&&known[0]["meaning"]["act"]=="query"{
+ if !(complete_competing_readings&&grant.is_some())&&known.len()==1&&proposals.iter().filter(|p|p["knownPredicateInConversation"]==true).count()==1&&known[0]["meaning"]["act"]=="query"{
   s.meaning=known[0]["meaning"].clone();s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":known[0],"ownerReviewedPriorPredicate":true,"externalEffectsAuthorized":false}]);s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;return Ok(true);
  }
  let rows=proposals.iter().map(|p|{let a=&p["meaning"]["atoms"][0];let arg=|v:&Value|if v.is_object(){"?".to_owned()}else{v.as_str().unwrap_or("").to_owned()};let show=|a:&Value|format!("{} — {}{} — {}",arg(&a["arguments"][0]),if a["negative"]==true{"not "}else{""},a["predicate"].as_str().unwrap_or(""),arg(&a["arguments"][1]));let label=if let Some(roles)=p["meaning"]["openEventFrame"]["roles"].as_array(){let frame=&p["meaning"]["openEventFrame"];format!("{}: {}",frame["predicate"].as_str().unwrap_or("event"),roles.iter().map(|r|format!("{} = {}",r["role"].as_str().unwrap_or(""),arg(&r["value"]))).collect::<Vec<_>>().join("; "))}else if p["meaning"]["openCorrectionPrior"].is_object(){format!("Replace {} with {}",show(&p["meaning"]["openCorrectionPrior"]),show(a))}else{p["meaning"]["atoms"].as_array().into_iter().flatten().map(show).collect::<Vec<_>>().join(" AND ")};json!({"label":label,"candidate":p})}).collect::<Vec<_>>();
  let body=json!({"schema":SCHEMA,"source":s.source,"text":s.text,"textSha256":asterion_store::persistence::hash(s.text.as_bytes()),"modelRevision":model.revision,"choices":rows});let pin=digest("control.open-dialogue-pending",&body)?;
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[PENDING]=json!({"body":body,"digest":pin});
  let mut response=String::from("Did I understand the relationship correctly?");for (i,row) in rows.iter().enumerate(){response.push_str(&format!("\n{}. {}",i+1,row["label"].as_str().unwrap_or("")));}
- s.responses.clear();s.response_meanings.clear();s.response_index=0;s.answers=json!({"status":"open-dialogue-clarification","options":rows.iter().map(|r|r["label"].clone()).collect::<Vec<_>>(),"meaningEstablished":false,"externalEffectsAuthorized":false});s.responses.push(json!({"text":response}));reject(s,"open-dialogue-clarification",json!({"originalMeaningPreserved":true,"externalEffectsAuthorized":false}));Ok(true)
+ s.responses.clear();s.response_meanings.clear();s.response_index=0;s.answers=json!({"status":"open-dialogue-clarification","options":rows.iter().map(|r|r["label"].clone()).collect::<Vec<_>>(),"meaningEstablished":false,"externalEffectsAuthorized":false});if conditional_meaning_cases.is_object(){let mut cases=Vec::new();for c in conditional_meaning_cases["conditionalCases"].as_array().into_iter().flatten(){if let Some(row)=rows.iter().find(|r|digest("control.acquired-choice-meaning",&r["candidate"]["meaning"]).ok().as_deref()==c["meaningDigest"].as_str()){if let(Some(label),Some(content))=(row["label"].as_str(),c["content"].as_str()){cases.push(format!("{label} — {content}"));}}}if !cases.is_empty(){response=format!("The evidence gives different possible results:\n{}\n\n{response}",cases.join("\n"));s.answers["actualConditionalMeaningProofs"]=conditional_meaning_cases;}}s.responses.push(json!({"text":response}));reject(s,"open-dialogue-clarification",json!({"originalMeaningPreserved":true,"externalEffectsAuthorized":false}));Ok(true)
 }
 pub(super) fn choose(s:&mut Interaction)->Result<bool,String>{
  let Some(record)=s.discourse.get(PENDING).cloned()else{return Ok(false);};let body=&record["body"];

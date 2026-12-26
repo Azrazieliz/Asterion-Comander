@@ -152,6 +152,40 @@ fn exact_record_columns(fit:&Table,evaluation:&Table,required:&Value)->Option<(V
     }
     Some((bindings,used_fit,used_eval))
 }
+/// A uniquely aligned same-interface cohort supplies multiple actual
+/// independent sources without choosing a successful table after evaluation.
+/// Ambiguous collections within a source remain separate reviewed choices.
+fn coalesce_exact_mappings(choices:Vec<(usize,Value)>)->Vec<(usize,Value)>{
+ let mut groups=BTreeMap::<String,Vec<(usize,Value)>>::new();let mut result=Vec::new();
+ for (score,m) in choices{
+  let exact=m["fitOutputField"]==m["evaluationOutputField"]&&m["inputRoles"].as_array().is_some_and(|a|!a.is_empty()&&a.iter().all(|r|r["correspondenceEvidence"]=="exact-label-and-type"));
+  if !exact{result.push((score,m));continue;}
+  let mut signature=m.clone();if let Some(b)=signature.as_object_mut(){for k in ["fitTable","evaluationTable","mappingDigest"]{b.remove(k);}}
+  groups.entry(signature.to_string()).or_default().push((score,m));
+ }
+ for(_,mut group)in groups{
+  let mut fit=BTreeMap::<String,Value>::new();let mut hold=BTreeMap::<String,Value>::new();let mut ambiguity=false;
+  for(_,m)in &group{for(key,part)in [("fitTable",&mut fit),("evaluationTable",&mut hold)]{
+   let t=&m[key];let root=t["sourceId"].as_str().unwrap_or("").to_owned();if root.is_empty(){ambiguity=true;continue;}
+   if part.insert(root,t.clone()).is_some_and(|prior|prior!=*t){ambiguity=true;}
+  }}
+  let extent=|part:&BTreeMap<String,Value>|part.values().map(|t|t["rowCount"].as_u64().unwrap_or(257)).sum::<u64>();
+  // Complete Cartesian fit/evaluation correspondence proves a single
+  // shared interface; do not silently combine partly compatible cohorts.
+  if ambiguity||group.len()!=fit.len().saturating_mul(hold.len())||extent(&fit)>256||extent(&hold)>256||fit.len()+hold.len()<=2{
+   result.extend(group);continue;
+  }
+  group.sort_by_key(|(_,m)|m["mappingDigest"].as_str().unwrap_or("").to_owned());let(score,mut m)=group.remove(0);
+  let fits=fit.into_values().collect::<Vec<_>>();let holds=hold.into_values().collect::<Vec<_>>();
+  m["fitTable"]=fits[0].clone();m["evaluationTable"]=holds[0].clone();m["fitTables"]=json!(fits);m["evaluationTables"]=json!(holds);
+  m["exactCommonInterfaceMultipleOriginalSources"]=json!(true);m["sourceTableCohortFrozenBeforeOutcomeEvaluation"]=json!(true);
+  m.as_object_mut().unwrap().remove("mappingDigest");m["mappingDigest"]=json!(sha(&m.to_string()));result.push((score,m));
+ }result
+}
+pub(super) fn mapping_tables(mapping:&Value,eval:bool)->Vec<&Value>{
+ let(singular,plural)=if eval{("evaluationTable","evaluationTables")}else{("fitTable","fitTables")};
+ mapping[plural].as_array().map(|a|a.iter().collect()).unwrap_or_else(||vec![&mapping[singular]])
+}
 fn mappings(q:&Value,ts:&[Table],c:&AtomicBool)->R<Vec<Value>>{
     let (role,kind,objective)=target(q)?;let goal=terms(&objective);let mut out=Vec::new();
     for fit in ts.iter().filter(|t|t.partition=="fit"){
@@ -193,6 +227,7 @@ fn mappings(q:&Value,ts:&[Table],c:&AtomicBool)->R<Vec<Value>>{
             }
         }
     }
+    let mut out=coalesce_exact_mappings(out);
     out.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1["mappingDigest"].as_str().cmp(&b.1["mappingDigest"].as_str())));
     Ok(out.into_iter().take(128).map(|(_,m)|m).collect())
 }
@@ -219,11 +254,20 @@ fn cases(table:&Table,m:&Value,eval:bool)->R<Vec<Value>>{
         output.push(json!({"id":sha(&json!([table.source,table.path,i,table.sha]).to_string()),"sourceRoot":table.source,
             "partition":if eval{"evaluation"}else{"fit"},"input":input,"output":y}));
     }
-    if output.len()<2{return Err("E_EVIDENCE: at least two distinct original inputs in each partition".into());}
-    if !eval&&output.iter().map(|r|r["output"].to_string()).collect::<BTreeSet<_>>().len()<2{
-        return Err("E_EVIDENCE: original construction observations do not distinguish a varying output from a constant".into());
-    }
     Ok(output)
+}
+fn cohort_cases(ts:&[Table],mapping:&Value,eval:bool)->R<Vec<Value>>{
+ let mut out=Vec::new();let mut known=BTreeMap::new();let part=if eval{"evaluation"}else{"fit"};
+ for reference in mapping_tables(mapping,eval){
+  let table=ts.iter().find(|t|t.partition==part&&table_ref(t)==*reference).ok_or("E_SCOPE: exact selected original cohort table unavailable")?;
+  let before=out.len();for row in cases(table,mapping,eval)?{let pin=sha(&row["input"].to_string());if let Some(old)=known.insert(pin,row["output"].clone()){
+    if old!=row["output"]{return Err("E_EVIDENCE: contradictory original labels across selected source cohort".into());}continue;
+   }out.push(row);}
+  if out.len()==before{return Err("E_EVIDENCE: selected source cohort member contributes no distinct original case".into());}
+ }
+ if !(2..=256).contains(&out.len()){return Err("E_EVIDENCE: bounded distinct original inputs required in each source cohort".into());}
+ if !eval&&out.iter().map(|r|r["output"].to_string()).collect::<BTreeSet<_>>().len()<2{return Err("E_EVIDENCE: original construction observations do not distinguish a varying output from a constant".into());}
+ Ok(out)
 }
 fn corpus(q:&Value,mapping:&Value,discovered:&[Value],c:&AtomicBool)->R<Vec<Value>>{
     let mut corpus=Vec::new();
@@ -304,15 +348,16 @@ fn actual_input_contract(program:&Value,mapping:&Value,fit:&Value)->R<Value>{
 }
 fn projected_cases(rows:&Value,contract:&Value)->R<Vec<Value>>{
     let roles=contract["selectedActualInputRoles"].as_array().ok_or("E_TYPE: actual source program input-role contract")?;
-    let mut known=BTreeMap::new();let mut output=Vec::new();
-    for row in rows.as_array().ok_or("E_TYPE: original source cases")?{
+    let mut known=BTreeMap::new();let mut output=Vec::new();let all=rows.as_array().ok_or("E_TYPE: original source cases")?;
+    let roots=all.iter().filter_map(|r|r["sourceRoot"].as_str()).collect::<BTreeSet<_>>();
+    for row in all{
         let selected=roles.iter().map(|name|{let key=name.as_str().ok_or("E_TYPE: actual input role name")?;
             Ok((key.to_owned(),row["input"].get(key).ok_or("E_EVIDENCE: original case lacks actual program input role")?.clone()))}).collect::<R<BTreeMap<_,_>>>()?;
         let input=json!(selected);let pin=sha(&input.to_string());let y=row["output"].clone();
         if let Some(prior)=known.insert(pin,y.clone()){if prior!=y{return Err("E_EVIDENCE: actual computation input projection has contradictory original outcome labels".into());}continue;}
         let mut current=row.clone();current["input"]=input;output.push(current);
     }
-    if output.len()<2{return Err("E_EVIDENCE: actual learned input interface lacks distinct original observations".into());}Ok(output)
+    if output.len()<2||output.iter().filter_map(|r|r["sourceRoot"].as_str()).collect::<BTreeSet<_>>()!=roots{return Err("E_EVIDENCE: actual learned input interface lacks distinct original observations from each selected source".into());}Ok(output)
 }
 pub(super) fn augment_structural_grammar(grammar:&Value,mapping:&Value)->R<Value>{
     let mut out=grammar.clone();let shape=&mapping["outputShape"];
@@ -423,17 +468,13 @@ pub(super) fn original_assessment_cases(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
     let t=tables(q,c)?;let m=mappings(q,&t,c)?;
     let mapping=m.iter().find(|r|r["mappingDigest"]==q["selectedMappingDigest"])
         .ok_or("E_SCOPE: exact selected revised assessment mapping")?;
-    let reference=&mapping["evaluationTable"];
-    let table=t.iter().find(|t|t.partition=="evaluation"&&t.source==reference["sourceId"]&&t.path==reference["collectionPointer"])
-        .ok_or("E_SCOPE: current original assessment collection unavailable")?;
-    cases(table,mapping,true)
+    cohort_cases(&t,mapping,true)
 }
 fn acquisition_source_lineage(v:&Value,mapping:&Value)->(Vec<Value>,BTreeSet<String>){
     let mut original_sources=Vec::new();
-    for (key,kind) in [("fitTable","construction"),("evaluationTable","independent-assessment")]{
-        let t=&mapping[key];original_sources.push(json!({"sourceId":t["sourceId"],"sourceSha256":t["sourceSha256"],
-            "sourceScopeDigest":t["scopeDigest"],"originalIndependentWitnessSha256s":t["originalIndependentWitnessSha256s"],"supportKind":kind}));
-    }
+    for (eval,kind) in [(false,"construction"),(true,"independent-assessment")]{for t in mapping_tables(mapping,eval){original_sources.push(json!({"sourceId":t["sourceId"],"sourceSha256":t["sourceSha256"],
+            "sourceScopeDigest":t["scopeDigest"],"originalIndependentWitnessSha256s":t["originalIndependentWitnessSha256s"],"supportKind":kind}));}}
+
     for r in v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("sourceProgramWitness")){
         original_sources.push(json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],
             "sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"],"supportKind":"source-operator"}));
@@ -472,6 +513,8 @@ fn local_transition_study(q:&Value,v:&Value,c:&AtomicBool)->R<Option<Value>>{
  // select an explicitly scoped extent. Parent whole-sequence assessment
  // remains separate and complete.
  evaluation.sort_by_key(|r|sha(&r["input"].to_string()));evaluation.truncate(256);
+ let expected_roots=mapping_tables(&v["mapping"],true).into_iter().filter_map(|r|r["sourceId"].as_str()).collect::<BTreeSet<_>>();
+ if evaluation.iter().filter_map(|r|r["sourceRoot"].as_str()).collect::<BTreeSet<_>>()!=expected_roots{return Ok(None);}
  let mut fitting=fitting;fitting.sort_by_key(|r|sha(&r["input"].to_string()));
  let fit_count=fitting.len();
  if fitting.len()>48{let total=fitting.len();fitting=(0..48).map(|i|fitting[i*(total-1)/47].clone()).collect();}
@@ -606,25 +649,18 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             return Err("E_SCOPE: exact earlier failed original-objective assessment required".into());
         }
         if q["previousFailureDiagnosticReviewed"]!=true{return Err("E_SCOPE: explicitly review use of failed assessment for revised construction".into());}
-        let evaluation=&mapping["evaluationTable"];let original_holdout=&failure["previousEvaluationTable"];let revised_fit=&mapping["fitTable"];
-        if revised_fit["sourceId"]==original_holdout["sourceId"]||!witness_pins(revised_fit).is_disjoint(&witness_pins(original_holdout))||
-            q["sourceObservations"].as_array().into_iter().flatten().any(|r|q["operatorSourceIds"].as_array().into_iter().flatten().any(|id|id==&r["sourceId"])&&
-                (r["sourceId"]==original_holdout["sourceId"]||!witness_pins(r).is_disjoint(&witness_pins(original_holdout)))){
+        let old_tables=|eval:bool|{let(one,many)=if eval{("previousEvaluationTable","previousEvaluationTables")}else{("previousFitTable","previousFitTables")};failure[many].as_array().map(|a|a.iter().collect::<Vec<_>>()).unwrap_or_else(||vec![&failure[one]])};
+        let old_holdout=old_tables(true);let old_fit=old_tables(false);let overlap=|a:&Value,b:&Value|a["sourceId"]==b["sourceId"]||!witness_pins(a).is_disjoint(&witness_pins(b));
+        if old_holdout.iter().any(|old|mapping_tables(mapping,false).iter().any(|r|overlap(r,old))||
+            q["sourceObservations"].as_array().into_iter().flatten().any(|r|q["operatorSourceIds"].as_array().into_iter().flatten().any(|id|id==&r["sourceId"])&&overlap(r,old))){
             return Err("E_SCOPE: prior failed independent outcome sources cannot become construction labels or source operators".into());
         }
-        for prior in [&failure["previousFitTable"],original_holdout]{
-            if evaluation["sourceId"]==prior["sourceId"]||!witness_pins(evaluation).is_disjoint(&witness_pins(prior)){
-                return Err("E_SCOPE: revised candidate requires a genuinely new independent assessment source".into());
-            }
-        }
+        if old_fit.iter().chain(old_holdout.iter()).any(|prior|mapping_tables(mapping,true).iter().any(|r|overlap(r,prior))){return Err("E_SCOPE: revised candidate requires a genuinely new independent assessment source".into());}
         if failure["failedExecutable"]["program"].is_object(){if failure["failedExecutable"]["programDigest"]!=failure["originalAssessment"]["programDigest"]||failure["failedExecutable"]["programContentSha256"]!=sha(&failure["failedExecutable"]["program"].to_string()){return Err("E_INTEGRITY: previous independently assessed failed executable changed".into());}prior_executable=failure["failedExecutable"].clone();}
         for x in failure["originalEvaluationInputPins"].as_array().into_iter().flatten().filter_map(Value::as_str){former_inputs.insert(x.to_owned());}
     }
     let mut v=if q["checkpoint"].is_null(){
-        let find=|partition:&str,reference:&Value|ts.iter().find(|t|t.partition==partition&&t.source==reference["sourceId"]&&t.path==reference["collectionPointer"]);
-        let fit=find("fit",&mapping["fitTable"]).ok_or("E_SCOPE: selected original construction table")?;
-        let eval=find("evaluation",&mapping["evaluationTable"]).ok_or("E_SCOPE: selected original evaluation table")?;
-        let fit_cases=cases(fit,mapping,false)?;let eval_cases=cases(eval,mapping,true)?;
+        let fit_cases=cohort_cases(&ts,mapping,false)?;let eval_cases=cohort_cases(&ts,mapping,true)?;
         let trace=super::state_trace_synthesis::detect(&fit_cases,mapping,c)?;
         let suspected=super::state_trace_synthesis::suspected_observation_only_roles(&fit_cases,mapping);
         if trace.is_none()&&!suspected.is_empty(){
@@ -764,7 +800,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                 let failure=seal(&json!({"schema":"asterion.control.original-competence-failure/1",
                     "goalDigest":q["goalDraft"]["digest"],"originalObjective":mapping["originalObjective"],
                     "failedCandidateDigest":sha(&v["candidate"].to_string()),"originalAssessment":assessed,
-                    "previousFitTable":mapping["fitTable"],"previousEvaluationTable":mapping["evaluationTable"],"originalStableRoleObligation":obligation,
+                    "previousFitTable":mapping["fitTable"],"previousEvaluationTable":mapping["evaluationTable"],"previousFitTables":mapping_tables(mapping,false),"previousEvaluationTables":mapping_tables(mapping,true),"originalStableRoleObligation":obligation,
                     "failedExecutable":{"program":v["candidate"]["program"],"programContentSha256":sha(&v["candidate"]["program"].to_string()),"programDigest":assessed["programDigest"],"trainingRoots":v["candidate"]["trainingRoots"],"actualInputContract":v["effectiveInputContract"]},
                     "originalEvaluationInputPins":v["evaluation"].as_array().unwrap().iter().map(|r|sha(&r["input"].to_string())).collect::<BTreeSet<_>>(),
                     "externalEffectsAuthorized":false}));

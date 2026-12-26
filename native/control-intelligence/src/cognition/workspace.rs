@@ -123,6 +123,7 @@ struct Interaction{
     #[serde(default,skip_serializing_if="evidence::Evidence::is_empty")] evidence:evidence::Evidence,
     #[serde(default,skip_serializing_if="Option::is_none")] image_projection:Option<String>,
     #[serde(default,skip_serializing_if="Option::is_none")] document_semantic_cursor:Option<Value>,
+    #[serde(default)] document_preliminary_scope_attempted:bool,
 }
 mod cursor_cache;
 pub(crate) fn retire_host_continuations(request:&str){cursor_cache::retire(request);}
@@ -218,7 +219,7 @@ fn open(q:&Value,cancel:&AtomicBool)->Result<Interaction,String>{
     Ok(Interaction{schema:SCHEMA.into(),id,text,language,source,model,knowledge,operators,discourse,source_text_origin_offset,project_intent_continuity,project_competence_catalog,learning,input_bindings,time,revision_receipt:Value::Null,
         context_feedback_parent,context_learning_receipt:Value::Null,paraphrase_receipt:Value::Null,paraphrase_parent,objective_catalog,integration_catalog,objective_analysis_authorized,objective_analysis:Value::Null,objective_parent,
         context_revisions:BTreeSet::new(),latest_context_revision:String::new(),phase:if evidence.is_empty(){"parse-native"}else{"evidence-acquire"}.into(),pending:None,meaning:Value::Null,interpretations:Value::Null,answers:Value::Null,
-        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None})
+        compound:Value::Null,response_meanings:vec![],response_index:0,responses:vec![],plan:Value::Null,capability_plans:Value::Null,blocker:Value::Null,turn:0,total_work:0,experiences,evidence,image_projection:None,document_semantic_cursor:None,document_preliminary_scope_attempted:false})
 }
 // Keep reusable source-bound solution hypotheses in the existing durable
 // discourse. Recent success affects order, not admission or qualification.
@@ -1034,6 +1035,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&source_relational_event_principles::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::projected_dynamics_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::relational_motif_answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_context_graph::local_counterfactual_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::temporal_causal_scene_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::cross_modal_entity_role_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::joint_source_answer(s,grant,cancel)?{return Ok(());}
@@ -1233,7 +1235,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                     }
                 }
             }
-            else if result["state"]=="ambiguous"&&semantic_choice::offer(s,&result)?{}
+            else if result["state"]=="ambiguous"&&semantic_choice::offer_with_context(s,&result,grant,cancel)?{}
             else{reject(s,"linguistic-evidence",result);}
         },
         "translate"=>{

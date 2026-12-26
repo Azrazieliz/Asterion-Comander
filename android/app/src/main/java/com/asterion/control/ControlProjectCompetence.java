@@ -5,6 +5,7 @@ import org.json.*;
 import java.util.LinkedHashSet;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.TreeMap;
 
@@ -49,6 +50,19 @@ final class ControlProjectCompetence {
      * resolves. Keep that actual qualification distinct: only an exact
      * source-disjoint component receipt from the original authenticated
      * study may be chosen, never a partial frontier or producer claim. */
+    /** All original cohort members were frozen before actual VM execution. */
+    private static LinkedHashSet<String> mappingRoots(JSONObject mapping,boolean evaluation)throws Exception{
+        String singular=evaluation?"evaluationTable":"fitTable",plural=evaluation?"evaluationTables":"fitTables";
+        JSONObject first=mapping.getJSONObject(singular);JSONArray tables=mapping.optJSONArray(plural);LinkedHashSet<String> roots=new LinkedHashSet<>();
+        if(tables==null){roots.add(first.getString("sourceId"));return roots;}
+        if(tables.length()==0||tables.length()>16||!Boolean.TRUE.equals(mapping.opt("exactCommonInterfaceMultipleOriginalSources"))||
+            !Boolean.TRUE.equals(mapping.opt("sourceTableCohortFrozenBeforeOutcomeEvaluation"))||!pin(first).equals(pin(tables.getJSONObject(0))))
+            throw new SecurityException("Exact frozen original source cohort changed.");
+        for(int i=0;i<tables.length();i++){JSONObject table=tables.getJSONObject(i);String root=table.getString("sourceId");
+            if(root.isBlank()||!sha(table.optString("sourceSha256"))||!sha(table.optString("scopeDigest"))||
+                !((evaluation?"evaluation":"fit").equals(table.opt("partition")))||!roots.add(root))throw new SecurityException("Original source cohort member changed.");}
+        return roots;
+    }
     private static boolean actualQualifiedAcquisition(JSONObject a)throws Exception{
         if(a==null)return false;
         JSONObject cap=a.getJSONObject("capsule"),body=cap.getJSONObject("body"),assessment=a.getJSONObject("independentAssessment"),construction=a.getJSONObject("constructionCandidate");
@@ -59,10 +73,10 @@ final class ControlProjectCompetence {
             !sha(assessment.optString("evidenceDigest"))||!sha(assessment.optString("resultDigest"))||
             !"evaluated".equals(assessment.opt("state"))||!Boolean.TRUE.equals(assessment.opt("passed"))||!construction.getString("programDigest").equals(assessment.opt("programDigest")))return false;
         JSONArray outcomes=assessment.getJSONArray("results");if(outcomes.length()<2)return false;
-        JSONObject mapping=a.getJSONObject("selectedMapping");String fitRoot=mapping.getJSONObject("fitTable").getString("sourceId"),evaluationRoot=mapping.getJSONObject("evaluationTable").getString("sourceId");
-        if(fitRoot.equals(evaluationRoot))return false;LinkedHashSet<String> ids=new LinkedHashSet<>();
-        for(int j=0;j<outcomes.length();j++){JSONObject outcome=outcomes.getJSONObject(j);if(!Boolean.TRUE.equals(outcome.opt("passed"))||!"evaluation".equals(outcome.opt("partition"))||!evaluationRoot.equals(outcome.opt("sourceRoot"))||!ids.add(outcome.getString("observation")))return false;}
-        return true;
+        JSONObject mapping=a.getJSONObject("selectedMapping");LinkedHashSet<String> fitRoots=mappingRoots(mapping,false),evaluationRoots=mappingRoots(mapping,true);
+        if(!Collections.disjoint(fitRoots,evaluationRoots))return false;LinkedHashSet<String> ids=new LinkedHashSet<>(),actualRoots=new LinkedHashSet<>();
+        for(int j=0;j<outcomes.length();j++){JSONObject outcome=outcomes.getJSONObject(j);if(!Boolean.TRUE.equals(outcome.opt("passed"))||!"evaluation".equals(outcome.opt("partition"))||!evaluationRoots.contains(outcome.optString("sourceRoot"))||!ids.add(outcome.getString("observation")))return false;actualRoots.add(outcome.getString("sourceRoot"));}
+        return actualRoots.equals(evaluationRoots);
     }
     private static JSONArray qualifiedStudyComponents(JSONObject full,JSONObject result){
         JSONArray selected=new JSONArray(),primary=result.optJSONArray("actualSourceDerivedCompetenceAcquisitions"),auxiliary=result.optJSONArray("actualSourceDerivedTransitionCompetenceAcquisitions");
@@ -108,18 +122,20 @@ final class ControlProjectCompetence {
         if(!ControlGoalLearningCycleWork.OP.equals(request.optString("operation")))throw new SecurityException("Exact original unified component Work required.");
         ControlGoalLearningCycleWork.requireAdmitted(request);
         JSONObject scope=request.getJSONObject("reviewedGoalLearningCycle"),selected=row.getJSONObject("actualAcquisition").getJSONObject("selectedMapping"),parts=scope.getJSONObject("studyPartitions");
-        String fit=selected.getJSONObject("fitTable").getString("sourceId"),evaluation=selected.getJSONObject("evaluationTable").getString("sourceId");
+        LinkedHashSet<String> fit=mappingRoots(selected,false),evaluation=mappingRoots(selected,true);
         if(!scope.getString("reviewDigest").equals(full.opt("reviewedUnifiedGoalStudyScopeDigest"))||!scope.getString("sourceAndSkillBasisDigest").equals(full.opt("sourceAndSkillBasisDigest"))||
-            fit.equals(evaluation)||!contains(parts.getJSONArray("fitSourceIds"),fit)||!contains(parts.getJSONArray("competenceEvaluationSourceIds"),evaluation))
-            throw new SecurityException("Original independently assessed component source partitions changed.");
+            !Collections.disjoint(fit,evaluation))throw new SecurityException("Original independently assessed component source partitions changed.");
+        for(String root:fit)if(!contains(parts.getJSONArray("fitSourceIds"),root))throw new SecurityException("Original component fit cohort changed.");
+        for(String root:evaluation)if(!contains(parts.getJSONArray("competenceEvaluationSourceIds"),root))throw new SecurityException("Original component assessment cohort changed.");
     }
     private static void validateStandaloneTransitionScope(JSONObject request,JSONObject full,JSONObject local)throws Exception{
         if(!ControlCompetenceAcquisitionWork.OP.equals(request.optString("operation")))throw new SecurityException("Exact original local transition acquisition Work required.");
         ControlCompetenceAcquisitionWork.requireAdmitted(request);
         JSONObject scope=request.getJSONObject("reviewedCompetenceAcquisition"),m=local.getJSONObject("selectedMapping");
-        String fit=m.getJSONObject("fitTable").getString("sourceId"),evaluation=m.getJSONObject("evaluationTable").getString("sourceId");
-        if(!scope.getString("reviewDigest").equals(full.opt("reviewedCompetenceAcquisitionScopeDigest"))||fit.equals(evaluation)||
-            !contains(scope.getJSONArray("fitSourceIds"),fit)||!contains(scope.getJSONArray("evaluationSourceIds"),evaluation))throw new SecurityException("Original separately assessed local transition scope changed.");
+        LinkedHashSet<String> fit=mappingRoots(m,false),evaluation=mappingRoots(m,true);
+        if(!scope.getString("reviewDigest").equals(full.opt("reviewedCompetenceAcquisitionScopeDigest"))||!Collections.disjoint(fit,evaluation))throw new SecurityException("Original separately assessed local transition scope changed.");
+        for(String root:fit)if(!contains(scope.getJSONArray("fitSourceIds"),root))throw new SecurityException("Original transition fit cohort changed.");
+        for(String root:evaluation)if(!contains(scope.getJSONArray("evaluationSourceIds"),root))throw new SecurityException("Original transition assessment cohort changed.");
     }
     /** A replacement/reuse decision must point to an actual same-source
      * independent comparison of the frozen incumbent, not a catalog score. */
@@ -186,6 +202,9 @@ final class ControlProjectCompetence {
             validateStandaloneTransitionScope(request,full,chosenLocal);selectedAcquisition=chosenLocal;artifact=chosenLocal.getJSONObject("capsule");kind="native-computation";
             assessment=new JSONObject().put("actualComponentIndependentAssessment",chosenLocal.getJSONObject("independentAssessment")).put("singleStateTransitionCompetence",true).put("componentOnly",true);
         }else if("acquired-source-derived-workflow-competence".equals(state)&&Boolean.TRUE.equals(result.opt("sourceDisjointEvaluationPassed"))){
+            if(!actualQualifiedAcquisition(result))throw new SecurityException("Original independently assessed executable cohort changed.");
+            validateStandaloneTransitionScope(request,full,result);
+            if(!request.getJSONObject("reviewedCompetenceAcquisition").getString("mappingDigest").equals(result.getJSONObject("selectedMapping").optString("mappingDigest")))throw new SecurityException("Selected original executable mapping changed.");
             selectedAcquisition=result;artifact=result.optJSONObject("capsule");assessment=result.optJSONObject("independentAssessment");kind="native-computation";
         }else if("native-independent-source-system-package-proposed".equals(state)&&ControlSourceSystemInvention.OP.equals(request.optString("operation"))&&Boolean.TRUE.equals(full.opt("hostOriginalCompetenceSourcesRevalidated"))){
             // Exact original source Work was independently evaluated by the

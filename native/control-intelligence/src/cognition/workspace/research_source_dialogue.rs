@@ -75,7 +75,7 @@ fn observed_fields(s:&Interaction,facets:&[Facet],out:&mut Vec<Value>,c:&AtomicB
 }
 fn source_readings(model:&Value,documents:&Value,facets:&[Facet],hints:&BTreeSet<String>,memory:u64,c:&AtomicBool)->R<Vec<Value>>{
  #[derive(Clone)]
- struct Passage<'a>{id:&'a str,pin:&'a str,scope:&'a str,start:usize,text:&'a str,rank:usize,coverage:Vec<String>,neighbor:Option<(usize,usize)>}
+ struct Passage<'a>{id:&'a str,pin:&'a str,scope:&'a str,upstream:&'a Value,start:usize,text:&'a str,rank:usize,coverage:Vec<String>,neighbor:Option<(usize,usize)>}
  let mut per_source=BTreeMap::<String,Vec<Passage>>::new();
  for row in documents.as_array().into_iter().flatten(){
   stop(c)?;let id=row["sourceId"].as_str().ok_or("E_EVIDENCE: original synthesis source identity")?;
@@ -91,7 +91,7 @@ fn source_readings(model:&Value,documents:&Value,facets:&[Facet],hints:&BTreeSet
    let terms=words(t);let coverage=matching(facets,&terms);
    let objective_rank=facets.iter().map(|f|f.terms.intersection(&terms).count()).sum::<usize>()+coverage.len();
    let rank=objective_rank.saturating_mul(8)+hints.intersection(&terms).count().min(7);
-   passages.push(Passage{id,pin,scope,start:a,text:t,rank,coverage,neighbor:None});
+   passages.push(Passage{id,pin,scope,upstream:&row["originalIndependentWitnessSha256s"],start:a,text:t,rank,coverage,neighbor:None});
    if passages.len()>4096{break;}
   }
   // Direct objective witnesses are selected first. A bounded adjacent
@@ -116,7 +116,7 @@ fn source_readings(model:&Value,documents:&Value,facets:&[Facet],hints:&BTreeSet
   for passages in per_source.values(){
    stop(c)?;if out.len()>=32{return Ok(out);}
    let Some(p)=passages.get(cursor)else{continue;};
-   let mut row=json!({"kind":"original-author-passage","source":{"sourceId":p.id,"sourceSha256":p.pin,"sourceScopeDigest":p.scope},
+   let mut row=json!({"kind":"original-author-passage","source":{"sourceId":p.id,"sourceSha256":p.pin,"sourceScopeDigest":p.scope,"originalIndependentWitnessSha256s":p.upstream},
       "sourceSpan":[p.start,p.start+p.text.len()],"originalSpan":p.text,"originalSpanSha256":sha(p.text),
       "candidateObjectiveFacets":p.coverage,"adjacentOriginalContextOfSourceSpan":p.neighbor.map(|(a,b)|json!([a,b])),"adjacentContextProximityNotIndependentGoalRelevance":p.neighbor.is_some(),"claimTruthEstablished":false,"conditionalReading":Value::Null,"atoms":[]});
    if semantic_budget>0{
@@ -167,9 +167,16 @@ fn relevant_mechanisms(catalog:&Value,competence:&Value,f:&Facet)->Vec<Value>{
  }
  found.sort_by_key(|(n,_)|std::cmp::Reverse(*n));found.into_iter().take(5).map(|(_,r)|r).collect()
 }
+fn original_content_witnesses(v:&Value)->impl Iterator<Item=&str>{
+ std::iter::once(v["sourceSha256"].as_str()).flatten().chain(v["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str)).filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit()))
+}
+fn validate_original_witnesses(v:&Value)->R<()>{
+ if v["originalIndependentWitnessSha256s"].is_null(){return Ok(());}let pins=v["originalIndependentWitnessSha256s"].as_array().filter(|a|a.len()<=256).ok_or("E_SCOPE: original research upstream witness extent")?;
+ let mut seen=BTreeSet::new();for pin in pins{if !pin.as_str().is_some_and(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())&&seen.insert(p)){return Err("E_INTEGRITY: original research upstream witness pin".into());}}Ok(())
+}
 fn method_profile(objective:&str,facets:&[Facet],readings:&[Value],fields:&[Value],coverage:&[Value])->Value{
  let mut schemas=BTreeMap::<String,Value>::new();let mut original_pins=BTreeSet::new();
- for r in readings.iter().chain(fields.iter()){if let Some(h)=r["source"]["sourceSha256"].as_str(){original_pins.insert(h.to_owned());}}
+ for r in readings.iter().chain(fields.iter()){original_pins.extend(original_content_witnesses(&r["source"]).map(str::to_owned));}
  // Actual field roles, scalar types, semantic predicate arity and
  // conditional structure are derived from original observations, not the
  // historical claims or their values. These form transferable read roles.
@@ -221,8 +228,8 @@ fn transfer_profile(objective:&str,competence:&Value,current:&Value)->Value{
 /// Original-objective coverage remains primary: old role words cannot add
 /// an unrelated passage, decide a claim, or substitute a new source value.
 fn reading_hints(objective:&str,competence:&Value,original:&Value,docs:&Value,fields:&[Value])->(BTreeSet<String>,Vec<Value>){
- let fresh=original.as_array().into_iter().flatten().chain(docs.as_array().into_iter().flatten()).filter_map(|r|r["sourceSha256"].as_str())
-   .chain(fields.iter().filter_map(|r|r["source"]["sourceSha256"].as_str())).collect::<BTreeSet<_>>();
+ let fresh=original.as_array().into_iter().flatten().chain(docs.as_array().into_iter().flatten()).flat_map(original_content_witnesses)
+   .chain(fields.iter().flat_map(|r|original_content_witnesses(&r["source"]))).collect::<BTreeSet<_>>();
  let mut hints=BTreeSet::new();let mut receipts=Vec::new();let intent=words(objective);
  for(name,method)in competence["methods"].as_object().into_iter().flatten(){
   let b=&method["body"];
@@ -252,12 +259,13 @@ fn objective_contract(objective:&str,existing:&Value,memory:u64,c:&AtomicBool)->
 fn build(objective:&str,original_source:&Value,contract:Value,original:&Value,scopes:&Value,docs:&Value,model:&Value,
  catalog:&Value,competence:&Value,mut fields:Vec<Value>,memory:u64,c:&AtomicBool)->R<Option<(Value,BTreeSet<String>)>>{
  let facets=facets(objective,&contract);
+ for r in original.as_array().into_iter().flatten().chain(docs.as_array().into_iter().flatten()){validate_original_witnesses(r)?;}
  let (hints,mut used_methods)=reading_hints(objective,competence,original,docs,&fields);
  for r in original.as_array().into_iter().flatten(){
   stop(c)?;let raw=r["sourceJson"].as_str().ok_or("E_EVIDENCE: original structured research source")?;
   if r["sourceSha256"].as_str()!=Some(sha(raw).as_str())||r["originalSourceSelected"]!=true{return Err("E_EVIDENCE: original structured research source changed".into());}
   let v:Value=serde_json::from_str(raw).map_err(|e|format!("E_EVIDENCE: original structured research source: {e}"))?;
-  let scope=json!({"sourceId":r["sourceId"],"sourceKind":r["sourceKind"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"]});
+  let scope=json!({"sourceId":r["sourceId"],"sourceKind":r["sourceKind"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"]});
   let selected=r.get("selectedPointers").map(|v|v.as_array().ok_or("E_SCOPE: exact selected source pointers")).transpose()?;
   if let Some(selected)=selected{if selected.is_empty()||selected.iter().any(|p|p.as_str().is_none_or(|p|v.pointer(p).is_none())){return Err("E_SCOPE: selected original source field missing".into());}}
   structured(&v,"",&scope,selected,&facets,&hints,&mut fields,0,c)?;

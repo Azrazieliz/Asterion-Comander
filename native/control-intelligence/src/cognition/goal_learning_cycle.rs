@@ -226,8 +226,7 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
    }
    let cap=&result["capsule"];native_skill::validate_capsule(cap)?;let id=format!("transient-study:{}",st(cap,"digest")?);
    if v["skills"].as_object().unwrap().contains_key(&id){return Ok(finish(&v,"original-goal-study-no-new-mechanism",result));}
-   let used=st(&a["originalRoleMapping"]["evaluationTable"],"sourceId")?.to_owned();
-   v["usedComponentEvaluationSources"].as_array_mut().unwrap().push(json!(used));
+   for row in goal_competence_acquisition::mapping_tables(&a["originalRoleMapping"],true){let used=st(row,"sourceId")?.to_owned();v["usedComponentEvaluationSources"].as_array_mut().unwrap().push(json!(used));}
    let competition=&result["actualIndependentIncumbentCompetition"];
    let preferred=competition["preferredExistingCompetenceDigest"].as_str();
    let redundant=competition["recommendedRetention"]=="reuse-existing-equally-qualified-incumbent"&&

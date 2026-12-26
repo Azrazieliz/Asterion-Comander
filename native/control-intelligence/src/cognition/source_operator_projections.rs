@@ -12,23 +12,16 @@ fn snapshot(v:&Value)->bool{v["files"].as_array().is_some_and(|a|!a.is_empty()&&
 fn refs<'a>(doc:&'a Value,mut shape:&'a Value)->Option<&'a Value>{
  let mut seen=BTreeSet::new();while let Some(reference)=shape["$ref"].as_str(){let p=reference.strip_prefix('#')?;if !p.starts_with('/')||!seen.insert(p)||seen.len()>12{return None;}shape=doc.pointer(p)?;}Some(shape)
 }
-fn response_fields(doc:&Value,shape:&Value,path:&str,fields:&mut BTreeMap<String,String>,depth:u8){
- if depth>8||fields.len()>=64{return;}let Some(shape)=refs(doc,shape)else{return;};
- if shape["nullable"]==true||shape.get("oneOf").is_some()||shape.get("anyOf").is_some()||shape.get("allOf").is_some(){return;}
- let kind=shape["type"].as_str().unwrap_or(if shape["properties"].is_object(){"object"}else{""});
- if !path.is_empty()&&matches!(kind,"integer"|"number"|"string"|"boolean"|"object"|"array"){fields.insert(path.into(),kind.into());}
- if kind=="object"{if let Some(required)=shape["required"].as_array(){for name in required.iter().filter_map(Value::as_str){if let Some(child)=shape["properties"].get(name){response_fields(doc,child,&format!("{path}/{}",esc(name)),fields,depth+1);}}}}
-}
 fn openapi(doc:&Value,pointer:&str,c:&AtomicBool)->R<Vec<(String,Value,Value)>>{
  let mut result=Vec::new();let Some(paths)=doc["paths"].as_object()else{return Ok(result)};
  if !doc["openapi"].is_string(){return Ok(result);}
  for(path,methods)in paths{for(method,operation)in methods.as_object().into_iter().flatten(){stop(c)?;if method!="get"&&method!="head"{continue;} // schema accessors may never become action templates
   for(status,response)in operation["responses"].as_object().into_iter().flatten(){
    if !status.starts_with('2')||status.len()!=3{continue;}let Some(response_def)=refs(doc,response)else{continue;};let schema=&response_def["content"]["application/json"]["schema"];if !schema.is_object(){continue;}
-   let mut fields=BTreeMap::new();response_fields(doc,schema,"",&mut fields,0);
+   let fields=super::super::contract_schema::declared_response_projections(doc,schema,c)?;
    let source_pointer=format!("{pointer}/paths/{}/{}/responses/{}",esc(path),esc(method),esc(status));
-   for (field,kind) in fields{let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":{},"body":{"op":"input","path":field}});
-    let evidence=json!({"declaredInterfaceOnly":true,"originalResponseDeclarationPointer":source_pointer,"declaredResponseFieldPointer":field,"inputTypes":{(field.clone()):kind},"originalResponseSchemaHash":sha(&schema.to_string()),"actualResponseObserved":false,"actualNetworkReadAuthorized":false});
+   for projection in fields{let field=projection.path;let program=json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":{},"body":projection.body});
+    let evidence=json!({"declaredInterfaceOnly":true,"originalResponseDeclarationPointer":source_pointer,"declaredResponseFieldPointer":field,"inputTypes":{(field.clone()):projection.input_kind},"declaredOutputType":projection.output_kind,"actualOriginalSchemaReferences":projection.refs,"declaredOutputStructuralShape":projection.declared_shape,"originalResponseSchemaHash":sha(&schema.to_string()),"actualResponseObserved":false,"actualNetworkReadAuthorized":false});
     result.push((source_pointer.clone(),program,evidence));
     if result.len()>128{return Err("E_RESOURCE: narrow selected original service response schema".into());}
    }

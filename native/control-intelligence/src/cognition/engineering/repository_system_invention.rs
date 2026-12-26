@@ -319,6 +319,34 @@ fn composite_abstractions(p:&Value,donors:&[Donor],fit:&[Example],independent:&[
  }
  Ok(retained)
 }
+/// Reuse native source search for an internally inventoried repository
+/// feature. Ports have already been independently linked from exact current
+/// source or re-opened reviewed source receipts, never accepted as user IR.
+pub(super) fn invent_repository_feature(q:&Value,fit:&[Example],ports:&[(String,source_port_inventory::Port)],b:&mut Budget,c:&AtomicBool)->Result<Value,String>{
+ let objective=nonempty(q,"objective")?;if fit.len()<3||ports.len()>8{return Err("E_SCOPE: bounded original repository feature observations and linked roles".into());}
+ let inputs=fit.iter().map(|e|e.input.clone()).collect::<Vec<_>>();let outputs=fit.iter().map(|e|e.output.clone()).collect::<Vec<_>>();
+ if shape(&inputs)["kind"]!="record"{return Err("E_SCOPE: stable original repository feature input record required".into());}
+ let mut donors=vec![];for (root,port) in ports{analysis::pure_closed(&port.program)?;let signature=&port.signature["inputProjection"];source_projection::validate(signature)?;
+  let Some(args)=signature["shape"]["fields"].as_object().filter(|a|a.len()<=6)else{continue;};let return_shape=port.signature["returnProjection"]["shape"].clone();source_projection::matches_value_shape(&return_shape,&Value::Null)?;
+  let pin=digest("control.target-source-program",&port.program)?;if pin!=port.program_digest{return Err("E_INTEGRITY: current repository linked feature source changed".into());}
+  let (link,entry)=mechanism_linker::link(&port.program,&format!("repository-original-feature:{root}:{}",port.declaration.name))?;
+  donors.push(Donor{root:root.clone(),symbol:port.declaration.name.clone(),language:port.declaration.language.clone(),program:port.program.clone(),names:args.iter().map(|(k,v)|(k.clone(),v.clone())).collect(),return_shape,source_binding:json!({"actualOriginalDeclaration":port.declaration.entry,"actualOriginalSourceBinding":port.actual_source_binding}),link,entry,pin});
+ }
+ let mut count=0;let latent=latent_stream_invention::search(&inputs,&outputs,q,&objective,b,c)?;
+ let (candidate,assignments,depth)=if latent.is_some(){(latent,0,0)}else{compose_grid(&inputs,&outputs,&donors,q,b,c,&mut count)?};
+ let mut result=json!({"actualSourceRoleInventory":donors.iter().map(|d|json!({"sourceRoot":d.root,"sourcePort":d.symbol,"programDigest":d.pin,"originalSourceBinding":d.source_binding})).collect::<Vec<_>>(),"actualSourceOperandAssignments":count,"initialDirectAssignments":assignments,"completedCompositionDepth":depth,"fitOnlyOriginalObjectiveEvidence":true,"independentOriginalEvidenceUsed":false,"actualOriginalRepositoryWritten":false});
+ let Some(mut t)=candidate else{result["state"]=json!("native-original-repository-feature-mechanism-unresolved");return Ok(result);};
+ if t.ambiguous&&!t.alternatives.is_empty(){let defs=donors.iter().flat_map(|d|d.link.iter().map(|(k,v)|(k.clone(),v.clone()))).collect::<BTreeMap<_,_>>();let input=shape(&inputs);
+  if let Some(a)=normal(&t.code,&BTreeMap::new(),&defs,&input,0){if t.alternatives.iter().all(|v|normal(v,&BTreeMap::new(),&defs,&input,0).as_ref()==Some(&a)){t.ambiguous=false;}}
+ }
+ if t.ambiguous||t.sources.is_empty()&&!intrinsic_mechanism::contains_invention(&t.description){result["state"]=json!("native-original-repository-feature-mechanism-ambiguous");result["provisionalArchitecture"]=t.description;result["actualCompetingExpressions"]=json!(t.alternatives);return Ok(result);}
+ let mut defs=BTreeMap::new();for i in &t.sources{for(k,v)in &donors[*i].link{if defs.insert(k.clone(),v.clone()).is_some(){return Err("E_INTEGRITY: repository feature source namespace collision".into());}}}
+ let p=program(t.code,&defs);analysis::pure_closed(&p)?;let mut fit_evidence=vec![];
+ for row in fit{let r=b.run(&p,&row.input,c)?;if r["output"]!=row.output{return Err("E_INTEGRITY: newly invented repository feature failed original fit".into());}fit_evidence.push(json!({"input":row.input,"actual":r["output"],"expected":row.output,"sourceSpan":[row.span.0,row.span.1],"matched":true,"receipt":r["receipt"]}));}
+ result["state"]=json!("native-original-repository-feature-mechanism-frozen");result["frozenNativeProgramDigest"]=json!(digest("control.target-source-program",&p)?);result["program"]=p;result["actualOriginalFeatureFitExecution"]=json!(fit_evidence);result["derivedPublicInputInterface"]=shape(&inputs);result["derivedPublicOutputInterface"]=shape(&outputs);result["inferredArchitecture"]=t.description;
+ result["selectedStaticSourceDependencies"]=json!(t.sources.iter().map(|i|{let d=&donors[*i];json!({"sourceRoot":d.root,"sourcePort":d.symbol,"language":d.language,"originalSourceBinding":d.source_binding,"linkedEntry":d.entry,"exactLinkedFunctionNames":d.link.keys().collect::<Vec<_>>(),"originalProgramDigest":d.pin})}).collect::<Vec<_>>());
+ Ok(result)
+}
 pub(super) fn replay_synthesized_ui_action(plan:&Value,input:&Value,expected:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{synthesized_interaction_ui::independent_replay(plan,input,expected,b,c)}
 pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{let objective=nonempty(q,"objective")?;let fit=examples(&objective)?;run_with_fit(q,fit,None,c)}
 /// Internally derived fit constraints are not owner-provided examples or

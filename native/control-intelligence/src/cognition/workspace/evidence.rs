@@ -360,6 +360,10 @@ pub(super) struct Evidence{
 }
 impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
+    pub(super) fn restore_eager_document_scope(&mut self){
+        self.cursor=0;self.pending=None;
+        self.receipts.retain(|r|r["basis"]!="exact selected original prose admitted for focused read-only clause analysis");
+    }
     pub(super) fn roots(&self)->impl Iterator<Item=&str>{self.sources.iter().map(|s|s.source_root.as_str())}
     pub(super) fn historical_owner_passages(&self)->Result<Vec<Value>,String>{
         let mut rows=vec![];for source in &self.sources{if let Some(row)=source.historical_owner_provenance()?{rows.push(row);if rows.len()>=12{break;}}}Ok(rows)
@@ -812,8 +816,8 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         let deferred_eligible=bounded&&!historical&&(only_documents||exact_selected)&&originals.iter().all(|v|v.facts.is_empty()&&v.rules.is_empty());
         let originals_receipts=if deferred_eligible{originals.iter().map(|source|json!({"sourceRoot":source.source_root,"sourceRevision":source.source_revision,"sourceSha256":source.source_sha256,"kind":"document","assertionCount":0,"ruleCount":0,"basis":"exact selected original prose admitted for focused read-only clause analysis","fullOriginalDocumentSemanticsEagerlyAcquired":false,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false})).collect::<Vec<_>>()}else{vec![]};
         let fast=if bounded&&!historical&&only_documents{super::document_question_dialogue::fast_answer(s,grant,cancel)?}else if bounded&&!historical&&exact_selected{super::document_question_dialogue::mixed_source_fast_answer(s,grant,cancel)?}else{false};
-        if !fast&&deferred_eligible{
-            if super::document_question_dialogue::deferred_source_scope(s,grant,cancel)?{
+        if !fast&&deferred_eligible&&!s.document_preliminary_scope_attempted{
+            if super::document_question_dialogue::deferred_source_scope(s,grant,cancel,only_documents)?{
                 if mixed_conditional{
                     let typed=s.evidence.sources.iter().filter(|v|v.kind=="retained-conditional-document").map(|v|(v.source_root.clone(),v.facts.clone(),v.rules.clone())).collect::<Vec<_>>();
                     for (root,facts,rules) in typed{let(nf,nr)=(facts.len(),rules.len());integrate(s,facts,rules)?;s.evidence.receipts.push(json!({"sourceRoot":root,"actualConditionalFactCount":nf,"actualConditionalRuleCount":nr,"ordinaryNativeIntegrationUsed":true,"conditionalClaimsPromotedToObservedTruth":false}));}

@@ -166,3 +166,18 @@ pub(super) fn coordinate_independent(s:&Interaction,left:&Value,right:&Value,gra
  let Some(text)=surface["text"].as_str()else{return Ok(None);};let Some(before)=l["text"].as_str()else{return Ok(None);};
  if !text.starts_with(before.trim_end_matches('.')){return Ok(None);}Ok(Some(surface))
 }
+
+/// Realize a simple read-only meaning as a natural question for an owner's
+/// ambiguity choice. The original source interrogative supplies the display
+/// role; every generated role and polarity is independently replayed.
+pub(super) fn realize_read_only_query(s:&Interaction,a:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if !matches!(s.language.as_str(),"auto"|"en")||a.validate(false).is_err()||!(1..=2).contains(&a.arguments.len())||a.predicate.starts_with("event_")||a.predicate.contains(':'){return Ok(None);}
+ let vars=a.arguments.iter().flat_map(semantic::variables).collect::<BTreeSet<_>>();if vars.len()>1||a.arguments.iter().filter(|v|!semantic::variables(v).is_empty()).count()>1{return Ok(None);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
+ let wh=if vars.is_empty(){None}else{let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let forms=graph["tokens"].as_array().into_iter().flatten().filter(|n|n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int"))&&matches!(n["partOfSpeech"].as_str(),Some("PRON"|"ADV"))).filter_map(|n|n["surface"].as_str()).collect::<Vec<_>>();if forms.len()!=1{return Ok(None);}Some(forms[0].to_owned())};
+ let mut roles=vec![];for(i,v)in a.arguments.iter().enumerate(){let label=if semantic::variables(v).is_empty(){let Some(text)=display(s,v,i==0)else{return Ok(None);};text}else{let Some(label)=wh.clone()else{return Ok(None);};label};
+ roles.push(json!({"role":if i==0{"subject"}else if a.predicate=="be"{"complement"}else{"object"},"value":v,"display":label}));}
+ let(mut person,mut number)=subject_features(s,&a.arguments[0]);match roles[0]["display"].as_str().unwrap_or("").to_lowercase().as_str(){"i"=>{person=json!("1");number=json!("Sing")},"you"=>{person=json!("2");number=json!("Plur")},"we"=>{person=json!("1");number=json!("Plur")},_=>{}}
+ let frame=json!({"predicate":a.predicate,"roles":roles,"negative":a.negative,"tense":"present","subjectPerson":person,"subjectNumber":number,"speechAct":"query","semanticAtom":a,"originalMeaningNotSelected":true});
+ control_language_structure::compositional_surface::realize(model,&frame,memory/2,cancel)
+}

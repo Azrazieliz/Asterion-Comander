@@ -130,7 +130,7 @@ fn try_source_meaning(s:&mut Interaction,model:&control_language_structure::Stru
 /// decisions. The new joint decoder is an independent candidate producer;
 /// its alternatives do not silently override an established reading. Exact
 /// source roles, lexical evidence and owner confirmation are still required.
-fn try_joint_source_meaning(s:&mut Interaction,model:&control_language_structure::StructureModel,semantic:&control_language_structure::semantic_graph::SemanticGraphModel,result:&Value,memory:u64,cancel:&AtomicBool)->Result<bool,String>{
+fn try_joint_source_meaning(s:&mut Interaction,model:&control_language_structure::StructureModel,semantic:&control_language_structure::semantic_graph::SemanticGraphModel,result:&Value,memory:u64,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
     if !matches!(s.language.as_str(),"auto"|"en")||result["structure"]["sentenceRoots"].as_array().is_some_and(|r|r.len()!=1){return Ok(false);}
     let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
     let bank=joint_meaning::bank(s,model)?;let admitted=s.learning.source_semantic.admitted();
@@ -156,8 +156,8 @@ fn try_joint_source_meaning(s:&mut Interaction,model:&control_language_structure
     }
     accepted.sort_by(|a,b|b["ownerConfirmable"].as_bool().cmp(&a["ownerConfirmable"].as_bool()).then_with(||b["jointScore"].as_i64().cmp(&a["jointScore"].as_i64())));
     s.objective_analysis["jointStructureRecovery"]=json!({"tagAssignments":lattice["retainedTagAssignments"],"evaluatedAlternativeStructures":evaluated,"sourceRoleCandidates":accepted.len(),"priorGreedyMeaningUnresolved":true,"automaticAdmission":false});
-    let Some(mut hypotheses)=aggregate else{return open_dialogue::recover(s,model,&result["structure"],&lattice,memory,cancel);};hypotheses["jointHypotheses"]=json!(accepted);
-    if joint_meaning::offer_review_only(s,&hypotheses)?{s.objective_analysis["jointStructureRecovery"]["ownerReviewOffered"]=json!(true);return Ok(true);}open_dialogue::recover(s,model,&result["structure"],&lattice,memory,cancel)
+    let Some(mut hypotheses)=aggregate else{return open_dialogue::recover_with_grant(s,model,&result["structure"],&lattice,memory,Some(grant),cancel);};hypotheses["jointHypotheses"]=json!(accepted);
+    let mut local_grant=grant.clone();local_grant["memoryBytes"]=json!(grant["memoryBytes"].as_u64().unwrap_or(memory).min(memory));if joint_meaning::offer_review_with_invariance(s,&hypotheses,&local_grant,cancel)?{s.objective_analysis["jointStructureRecovery"]["ownerReviewOffered"]=json!(s.phase=="blocked");return Ok(true);}open_dialogue::recover_with_grant(s,model,&result["structure"],&lattice,memory,Some(grant),cancel)
 }
 pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
     let available=grant["memoryBytes"].as_u64().unwrap_or(64<<20);
@@ -276,7 +276,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         }
     }
     if reconsideration.is_none()&&old["acquiredCompoundReceipt"].is_null(){
-        match try_joint_source_meaning(s,model,semantic,&result,analyzer_memory,cancel){
+        match try_joint_source_meaning(s,model,semantic,&result,analyzer_memory,grant,cancel){
             Ok(true)=>return Ok(()),Ok(false)=>{},Err(error) if error.starts_with("E_RESOURCE")=>{s.objective_analysis["jointStructureRecovery"]=json!({"state":"deferred","detail":error,"automaticAdmission":false});},Err(error)=>return Err(error),
         }
     }

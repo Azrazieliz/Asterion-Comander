@@ -311,6 +311,25 @@ pub(super) fn independent_read_only_clause(s:&Interaction,original:&str,hypothes
 }
 pub(super) fn offer(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{offer_with_admission(s,hypotheses,true)}
 pub(super) fn offer_review_only(s:&mut Interaction,hypotheses:&Value)->Result<bool,String>{offer_with_admission(s,hypotheses,false)}
+/// Independently learned read-only frame alternatives may give an answer
+/// invariant across all complete original meanings. This does not admit a
+/// partial or unqualified frame, choose an owner meaning, or fit new data.
+pub(super) fn offer_review_with_invariance(s:&mut Interaction,hypotheses:&Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ let mut rows=vec![];let mut ambiguous=Value::Null;
+ if hypotheses["schema"]=="asterion.control.dependency-semantic-hypotheses/1"&&valid_frame_revision(s,&hypotheses["frameRevision"])&&hypotheses["originalSha256"]==asterion_store::persistence::hash(s.text.as_bytes())&&hypotheses["meaningEstablished"]==false{
+  let complete=hypotheses["jointHypotheses"].as_array().into_iter().flatten().filter(|r|r["ownerConfirmable"]==true&&admissible(r)&&evidence_valid(s,r)).collect::<Vec<_>>();
+  if (2..=16).contains(&complete.len()){
+   for proof in complete{let Some(evidence)=independently_assessed_query(s,proof)else{rows.clear();break;};rows.push(json!({"meaning":proof["meaningHypothesis"],"independentlyAssessedFrame":true,"sourceSemanticHypothesis":proof,"ownerConfirmedLexicalRoleEvidence":evidence,"surfaceReplayed":false}));}
+   if rows.len()>=2{if let Some(mut assessment)=semantic_choice::assess_acquired_read_only(s,&rows,grant,cancel)?{if assessment["invariantAnswerDelivered"]==true{return Ok(true);}ambiguous=std::mem::take(&mut assessment);}}
+  }
+ }
+ if !offer_with_admission(s,hypotheses,false)?{return Ok(false);}
+ if ambiguous.is_object(){let choices=&s.discourse[FIELD]["body"]["choices"];let mut lines=vec![];for c in ambiguous["conditionalCases"].as_array().into_iter().flatten(){let Some(row)=choices.as_array().into_iter().flatten().find(|r|digest("control.acquired-choice-meaning",&r["hypothesis"]["meaningHypothesis"]).ok().as_deref()==c["meaningDigest"].as_str())else{continue;};if let (Some(label),Some(content))=(row["label"].as_str(),c["content"].as_str()){lines.push(format!("{label} — {content}"));}}
+  if !lines.is_empty(){if let Some(response)=s.responses.last_mut(){let previous=response["text"].as_str().unwrap_or("").to_owned();response["text"]=json!(format!("The source evidence gives these possible results:\n{}\n\n{previous}",lines.join("\n")));}s.answers["actualConditionalMeaningProofs"]=ambiguous;}
+ }
+ Ok(true)
+}
+
 fn offer_with_admission(s:&mut Interaction,hypotheses:&Value,allow_independent_admission:bool)->Result<bool,String>{
     if hypotheses["schema"]!="asterion.control.dependency-semantic-hypotheses/1"||!valid_frame_revision(s,&hypotheses["frameRevision"])||
         hypotheses["originalSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||hypotheses["meaningEstablished"]!=false{return Ok(false);}
