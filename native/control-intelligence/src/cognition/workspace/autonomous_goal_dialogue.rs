@@ -69,6 +69,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
  let has_methods=s.project_competence_catalog["methods"].as_object().is_some_and(|m|!m.is_empty());
  if !has_sources&&!has_skills&&!has_methods{return Ok(false);}
  let profiles=goal_learning_profile::priors(s,objective,&observations,&skills);
+ let principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,c)?;
  let mut q=json!({"objective":objective,"skills":skills,"catalog":s.integration_catalog,"sourceObservations":observations,"sourceScopes":scopes,
     "originalExplanatoryDocuments":documents,"grant":grant,"externalEffectsAuthorized":false});
  let discovery=match analysis{
@@ -94,11 +95,12 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
    s.meaning=json!({"act":"source-grounded-native-goal","composition":"ordinary-original-source-pure-goal/1","utteranceSource":s.source,"operandSources":operands});
    let profile=goal_learning_profile::candidate(s,goal,objective,root,&observations)?;
    s.answers=json!({"status":"source-grounded-native-goal-running","selectedGoal":selected,"projectCompetenceBinding":binding,"actualGoalDraftDigest":goal["digest"],
-     "actualOriginalObjective":objective,"valueFreeGoalProfileCandidate":profile,"externalEffectsAuthorized":false});
+     "actualOriginalObjective":objective,"valueFreeGoalProfileCandidate":profile,"sourcePrinciplePlanningChecks":principle_checks,"externalEffectsAuthorized":false});
    clear(s);s.pending=Some(start["checkpoint"].clone());s.phase="project-competence-workflow".into();s.blocker=Value::Null;return Ok(true);
   }
  }
  q["goalDraft"]=goal.clone();
+ q["priorPrinciplePlanningChecks"]=principle_checks.clone();
  // The next-discovery engine analyzes actual selected source relations,
  // missing competence, independently required outcomes and live available
  // mechanisms using shared role contracts. Never execute these proposals.
@@ -124,7 +126,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
  let text=if same{format!("The original goal still needs {title}. No newly selected source or capability changed the plan, so I have not repeated its execution.")}else{format!("For the original objective, the next useful step is: {title}. I derived this from the currently available source and capability requirements. If you add the missing original evidence, say “continue the objective”; I will replan without reusing old values or permissions.")};
  s.meaning=json!({"act":"source-grounded-objective-discovery","composition":"ordinary-source-goal-discovery/1","utteranceSource":s.source,"operandSources":roots,"originalGoalSource":root});
  s.answers=json!({"status":"ordinary-original-source-goal-discovery","actualNativeGoalPlan":discovery,
-  "candidateNextDiscovery":next,"sameCurrentProposalIsNotOutcome":same,"projectCompetenceBinding":project_binding(s,goal),"externalEffectsAuthorized":false});
+  "candidateNextDiscovery":next,"sourcePrinciplePlanningChecks":principle_checks,"sameCurrentProposalIsNotOutcome":same,"projectCompetenceBinding":project_binding(s,goal),"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":text}));s.phase="done".into();s.blocker=Value::Null;s.pending=None;
  Ok(true)
 }

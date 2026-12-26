@@ -39,7 +39,7 @@ fn revision(q:&Value,goal:&Value,research:&Value,work:&[Value])->String{
     let scopes=q["sourceScopes"].as_array().into_iter().flatten().map(|v|json!([v["sourceId"],v["scopeDigest"]])).collect::<Vec<_>>();
     sha(&json!({"objective":q["objective"],"goalDigest":goal["digest"],"researchDigest":research["digest"],"skills":skills,
         "originalSources":sources,"originalTextDocuments":q["originalExplanatoryDocuments"].as_array().into_iter().flatten().map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"]])).collect::<Vec<_>>(),
-        "selectedScopes":scopes,"catalogRevision":q["catalog"]["catalogRevision"],
+        "selectedScopes":scopes,"catalogRevision":q["catalog"]["catalogRevision"],"currentPrinciplePlanningChecks":q["priorPrinciplePlanningChecks"].as_array().into_iter().flatten().map(|p|p["digest"].clone()).collect::<Vec<_>>(),
         "settledWork":work.iter().map(|v|json!([v["taskId"],v["resultPin"]])).collect::<Vec<_>>()}).to_string())
 }
 fn downstream(body:&Value,start:&str)->usize{
@@ -242,6 +242,31 @@ pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
     let current_revision=revision(q,&goal,&research,&work);
     let mut proposals=BTreeMap::new();
     obligations(&mut proposals,gb,rb,objective);
+    // A previously acquired principle is only a hypothesis about fresh
+    // selected roles. Use it to propose relevant discriminating observations,
+    // never to fabricate an answer or skip the original independent outcome.
+    let mut relevant_terms=words(objective);
+    for gap in gb["missingEvidence"].as_array().into_iter().flatten(){relevant_terms.extend(words(gap["logicalRole"].as_str().unwrap_or("")));}
+    for profile in q["priorPrinciplePlanningChecks"].as_array().into_iter().flatten().take(8){
+        stop(c)?;let b=&profile["body"];let checks=&b["currentPrinciplePlanningChecks"];let cb=&checks["body"];
+        if profile["digest"]!=sha(&b.to_string())||checks["digest"]!=sha(&cb.to_string())||b["schema"]!="asterion.control.current-goal-principle-planning-profile/1"||cb["schema"]!="asterion.control.fresh-principle-planning-obligations/1"||b["freshOutcomeEstablished"]!=false||cb["historicalValuesReused"]!=false||cb["externalEffectsAuthorized"]!=false{continue;}
+        for r in cb["currentRoleChecks"].as_array().into_iter().flatten().take(128){
+            if r["freshRelationEstablished"]!=false||r["historicalValuesReused"]!=false||!matches!(r["state"].as_str(),Some("current-relation-check-proposed"|"current-role-disambiguation-needed")){continue;}
+            let mappings=r["currentRoleMappings"].as_array().filter(|v|!v.is_empty()&&v.len()<=16);
+            let Some(mappings)=mappings else{continue};
+            let mut roles=BTreeSet::new();let mut valid=true;
+            for m in mappings{for n in m.as_array().into_iter().flatten(){
+                let Some(path)=n["currentRolePointer"].as_str() else{valid=false;break;};
+                if !q["sourceObservations"].as_array().into_iter().flatten().any(|a|a["sourceId"]==n["sourceId"]&&a["sourceScopeDigest"]==n["sourceScopeDigest"]&&a["sourceSha256"]==n["sourceSha256"]&&a["originalSourceSelected"]==true&&a["externalEffectsAuthorized"]==false){valid=false;break;}
+                roles.extend(words(path));
+            }}
+            let relevant=roles.intersection(&relevant_terms).cloned().collect::<Vec<_>>();
+            if !valid||relevant.is_empty(){continue;}
+            let relation=r["relation"].as_str().unwrap_or("source relation");
+            let title=format!("Check whether a previously learned {relation} principle applies to {}",relevant.join(", "));
+            offer(&mut proposals,"review-current-source-principle-hypothesis",&title,json!({"currentPrincipleProfileDigest":profile["digest"],"ruleDigest":r["ruleDigest"],"currentRoleMappings":mappings,"relation":relation,"freshRelationEstablished":false,"historicalValuesReused":false,"requiredIndependentOriginalObservation":true}),&relevant.join(" / "),relevant.len(),81,4,true);
+        }
+    }
     let mut current_original_graph=Value::Null;
     if q["sourceObservations"].as_array().is_some_and(|r|!r.is_empty()){
         let mut graph_query=q.clone();graph_query["goalDraft"]=goal.clone();
@@ -407,6 +432,7 @@ pub(super) fn advance(q:&Value,c:&AtomicBool)->R<Value>{
         Some("review-original-evidence-graph")=>{
             let mut query=q.clone();query["goalDraft"]=goal.clone();super::research_evidence_graph::study(&query,c)?
         },
+        Some("review-current-source-principle-hypothesis")=>json!({"state":"review-current-source-principle-observation","selectedScope":scope,"historicalOutcomeTreatedAsCurrent":false,"actualReadAuthorized":false,"externalEffectsAuthorized":false}),
         Some("resolve-original-evidence-contradiction")=>json!({"state":"review-next-original-evidence-acquisition",
             "selectedScope":scope,"externalEffectsAuthorized":false,"actualReadAuthorized":false}),
 

@@ -31,3 +31,5 @@ pub fn model(structure:&StructureModel,memory:u64)->Result<&'static SemanticGrap
 pub fn optional_model(structure:&StructureModel,memory:u64)->Result<Option<&'static SemanticGraphModel>>{
     if memory<required_memory(){Ok(None)}else{model(structure,memory).map(Some)}
 }
+
+pub fn resident_coefficients()->usize{MODEL.get().and_then(|v|v.as_ref().ok()).map(|m|m.coefficient_count()).unwrap_or(0)}

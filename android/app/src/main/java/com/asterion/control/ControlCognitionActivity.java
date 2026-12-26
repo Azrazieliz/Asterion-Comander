@@ -2985,6 +2985,8 @@ public final class ControlCognitionActivity extends Activity {
             addAction(row,"Export exact isolated compiler plan",()->exportOriginalProjectCompiler(compiler,sheet));
             addAction(row,"Continue from actual compiler evidence…",()->continueOriginalProjectCompiler(compiler,sheet));
         }
+        if(sheet!=null&&value instanceof JSONObject composite&&"asterion.control.invented-source-system/1".equals(composite.opt("schema"))&&"native-independent-source-system-package-proposed".equals(composite.opt("state"))&&composite.optJSONArray("derivedCompositeSourceAbstractions")!=null&&composite.optJSONArray("derivedCompositeSourceAbstractions").length()>0)
+            addAction(row,"Retain reusable source system…",()->retainCompositeSourceSystem(composite,sheet));
         if(sheet!=null&&value instanceof JSONObject generated&&generatedSystemFiles(generated)!=null){
             addAction(row,"asterion.control.mechanism-invention/1".equals(generated.opt("schema"))?"Export invented mechanism source ZIP":"asterion.control.interface-invention/1".equals(generated.opt("schema"))?"Export interactive application source ZIP":"Export generated project ZIP",()->exportGeneratedSystem(generated,sheet));
         }
@@ -3317,6 +3319,12 @@ StringBuilder digest=new StringBuilder(64);
         Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE)
             .putExtra(Intent.EXTRA_TITLE,suggestedJsonName(title,pendingExport.bytes()));
         try{startActivityForResult(create,EXPORT_RESULT);}catch(RuntimeException unavailable){pendingExport=null;showNotice("No export destination is available.");}
+    }
+    private void retainCompositeSourceSystem(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))return;
+            track(new AlertDialog.Builder(this).setTitle("Retain reusable source system?").setMessage("Save the exact independently assessed composition to this project's private sources. In a new objective, select this saved system together with its original repositories and separate prior assessment. The new objective will independently reopen the source mechanism and verify its own behavior.").setNegativeButton("Cancel",null).setPositiveButton("Retain",(d,k)->{if(owner.current(state))perform(()->runtime.retainCompositeSourceSystem(owner.id(),owner.exactResultDigest()),v->{if("project".equals(v.opt("retention")))toast("Reusable source system retained in project sources.");else showNotice("Retention could not be verified.");});}).create(),sheet);
+        }catch(Exception changed){showNotice("Reopen the original source system Work result.");}
     }
     private void retainOriginalProjectCompetence(JSONObject result,WorkEvidence sheet){
         if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;

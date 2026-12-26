@@ -1,0 +1,48 @@
+{
+  "schema": "asterion.control.native-language-capacity-inventory/1",
+  "originalSourceCheckpoint": "a6c08ec877288b9db032fe63a18a97bb3721e2c4",
+  "observedShippedNumericSlots": {
+    "English": {
+      "sparseTagger": 488957,
+      "sparseDependencyParser": 2409491,
+      "lexemeVectorCoefficients": 1262688,
+      "subwordVectorCoefficients": 7153440,
+      "contextualSemanticSparse": 1413450,
+      "discourseBoundarySparse": 21838,
+      "total": 12749864
+    },
+    "French": {
+      "tagger": 199046,
+      "parser": 1012715,
+      "lexemeCoefficients": 943488,
+      "subwordCoefficients": 5706240,
+      "total": 7861489
+    },
+    "German": {
+      "tagger": 172564,
+      "parser": 775899,
+      "lexemeCoefficients": 662688,
+      "subwordCoefficients": 4311936,
+      "total": 5923087
+    },
+    "Japanese": {
+      "tagger": 165199,
+      "parser": 741603,
+      "lexemeCoefficients": 910656,
+      "subwordCoefficients": 5089440,
+      "total": 6906898
+    },
+    "languageIdentificationSlots": 160000,
+    "total": 33601338
+  },
+  "method": "Decoded shipped original gzip-part assets. Count sparse weight, narrow weight or map-row coefficients, count numeric coordinates in lexeme and subword vectors; exclude index/label arrays and lexical count dictionaries. Language identification 40000 x 4 from source configuration. Separate specialist inventories, not a simultaneous single learned model.",
+  "actualGenerationArchitecture": "Symbolic source-grounded language composition and learned specialist retrieval/classification; not a trained autoregressive sequence generator.",
+  "existingNeuralPairCandidates": {
+    "meanPooled": 604227,
+    "tokenAlignment": 604804,
+    "channelAlignment": 665092,
+    "activeInOrdinaryDialogue": false,
+    "architectureTotal": 1874123
+  },
+  "interpretation": "Parameter capacity and architecture both limit ordinary conversational generalization; not meaningful to compare coefficient count alone with a dense pretrained LLM. No untrained candidate activated."
+}

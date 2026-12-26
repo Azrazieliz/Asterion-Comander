@@ -116,3 +116,5 @@ pub fn segments(model:&BoundaryModel,text:&str,c:&AtomicBool)->Result<Vec<Value>
     }
     Ok(spans)
 }
+
+impl BoundaryModel{pub fn coefficient_count(&self)->usize{self.weights.coefficient_count()}}

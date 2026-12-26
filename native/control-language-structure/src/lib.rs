@@ -28,6 +28,7 @@ pub mod morphology;
 pub mod lexical_knowledge;
 pub mod contextual_sense;
 pub mod neural_pair;
+pub mod causal_sequence;
 pub mod structural_pair;
 pub mod proposition_pair;
 pub mod lexical_entailment;
@@ -126,6 +127,7 @@ pub struct SparseWeights{pub classes:usize,#[serde(default,skip_serializing_if="
     #[serde(default,skip_serializing_if="Vec::is_empty")]pub labels:Vec<u32>,#[serde(default,skip_serializing_if="Vec::is_empty")]pub weights:Vec<i32>,
     #[serde(default,skip_serializing_if="Vec::is_empty")]pub narrow_offsets:Vec<u32>,#[serde(default,skip_serializing_if="Vec::is_empty")]pub narrow_labels:Vec<u16>,#[serde(default,skip_serializing_if="Vec::is_empty")]pub narrow_weights:Vec<i16>}
 impl SparseWeights{
+    pub fn coefficient_count(&self)->usize{self.weights.len()+self.narrow_weights.len()+self.values.values().map(Vec::len).sum::<usize>()}
     fn empty(classes:usize)->Self{Self{classes,values:BTreeMap::new(),keys:vec![],offsets:vec![],labels:vec![],weights:vec![],narrow_offsets:vec![],narrow_labels:vec![],narrow_weights:vec![]}}
     fn scores(&self,features:&[u64])->Vec<i64>{let mut scores=vec![0i64;self.classes];for id in features{
         if !self.keys.is_empty(){if let Ok(i)=self.keys.binary_search(id){if !self.narrow_offsets.is_empty(){let a=self.narrow_offsets[i]as usize;let b=self.narrow_offsets[i+1]as usize;for index in a..b{let label=self.narrow_labels[index]as usize;if let Some(score)=scores.get_mut(label){*score=(*score).saturating_add(i64::from(self.narrow_weights[index]));}}}else{let a=self.offsets[i]as usize;let b=self.offsets[i+1]as usize;for index in a..b{let label=self.labels[index]as usize;if let Some(score)=scores.get_mut(label){*score=(*score).saturating_add(i64::from(self.weights[index]));}}}}}
@@ -398,3 +400,5 @@ pub mod proof_discourse;
 pub mod nary_discourse;
 
 pub mod orthographic_clause;
+
+pub fn structure_coefficient_count(model:&StructureModel)->usize{model.tagger.coefficient_count()+model.parser.coefficient_count()+model.semantic.as_ref().map(|s|s.lexemes.values().map(Vec::len).sum::<usize>()+s.subwords.values().map(Vec::len).sum::<usize>()).unwrap_or(0)}

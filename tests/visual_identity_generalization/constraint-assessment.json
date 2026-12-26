@@ -1,0 +1,73 @@
+{
+  "schema": "asterion.control.constraint-residual-unit-assessment/1",
+  "sourceEngineExecuted": true,
+  "syntheticObservationOnly": true,
+  "results": [
+    {
+      "op": "aligned-horizontal",
+      "baselineError": 0.405,
+      "correctedError": 0,
+      "lockedGeometryPreserved": true
+    },
+    {
+      "op": "aligned-vertical",
+      "baselineError": 0.425,
+      "correctedError": 0,
+      "lockedGeometryPreserved": true
+    },
+    {
+      "op": "aligned-left",
+      "baselineError": 0.44999999999999996,
+      "correctedError": 0,
+      "lockedGeometryPreserved": true
+    },
+    {
+      "op": "aligned-right",
+      "baselineError": 0.4,
+      "correctedError": 0,
+      "lockedGeometryPreserved": true
+    },
+    {
+      "op": "aligned-top",
+      "baselineError": 0.43,
+      "correctedError": 0,
+      "lockedGeometryPreserved": true
+    },
+    {
+      "op": "aligned-bottom",
+      "baselineError": 0.38,
+      "correctedError": 0,
+      "lockedGeometryPreserved": true
+    },
+    {
+      "op": "equal-size",
+      "baselineError": 0.579818495252942,
+      "correctedError": 0,
+      "lockedGeometryPreserved": true
+    },
+    {
+      "op": "adjacent",
+      "baselineError": 0.4163816418115579,
+      "correctedError": 0,
+      "lockedGeometryPreserved": true
+    },
+    {
+      "op": "separated",
+      "baselineError": 0.2,
+      "correctedError": 0,
+      "lockedGeometryPreserved": true
+    },
+    {
+      "op": "centered-on",
+      "baselineError": 0.5874146527838174,
+      "correctedError": 0,
+      "lockedGeometryPreserved": true
+    },
+    {
+      "op": "repeated-interval",
+      "baselineError": 0.09000000000000011,
+      "correctedError": 0,
+      "lockedGeometryPreserved": true
+    }
+  ]
+}

@@ -103,6 +103,7 @@ pub(crate) fn execute_learning_owned(request:Value,cancel:&AtomicBool)->Result<V
 pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value, String> {
     cancelled(cancel)?;
     match text(request, "operation")? {
+        "cognition.language.causal_sequence.pack"|"cognition.language.causal_sequence.capacity"|"cognition.language.causal_sequence.inspect"|"cognition.language.causal_sequence.fit"|"cognition.language.causal_sequence.generate"|"cognition.language.causal_sequence.assess"=>control_language_structure::causal_sequence::execute(request,cancel),
         "cognition.language.acquire" => acquire(request, cancel),
         "cognition.language.diagnose" => diagnostics::diagnose(request,cancel),
         "cognition.language.generalize" => abstraction::generalize(request,cancel),

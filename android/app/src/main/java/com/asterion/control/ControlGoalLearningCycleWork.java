@@ -95,4 +95,54 @@ final class ControlGoalLearningCycleWork {
             .put("hostWholeGoalLearningStudySourcePartitionsRevalidated",true).put("reviewedUnifiedGoalStudyScopeDigest",scope.getString("reviewDigest"))
             .put("complete",!"suspended".equals(result.optString("state"))).put("objectiveComplete",false);
     }
+    /** A settled Work may carry independently observed relational principles even
+     * when the original whole goal remained unresolved. Reopen exact original
+     * source roles and retained basis; a selected receipt gives no effect grant. */
+    static JSONObject reviewedPrincipleAttachment(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,ControlNativeCognition engine,
+            ControlWorkEvidence.Lease lease,ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject request=lease.request();if(!OP.equals(request.opt("operation")))return null;
+        requireAdmitted(request);
+        JSONObject task=tasks.task(lease.id()),result=task==null?null:task.optJSONObject("result");
+        if(result==null||!lease.current()||!lease.digest().equals(pin(result)))throw new SecurityException("Selected original principle Work changed.");
+        JSONObject scope=request.getJSONObject("reviewedGoalLearningCycle"),study=result.optJSONObject("sourceRelationalPrincipleEvidence");
+        if(study==null)return null;
+        JSONObject capsule=study.optJSONObject("portablePrincipleCapsule"),body=capsule==null?null:capsule.optJSONObject("body"),report=study.optJSONObject("body");
+        if(body==null||report==null)return null;
+        if(!"asterion.control.portable-observed-principle-capsule/1".equals(body.opt("schema"))||
+            !"asterion.control.source-relational-principle-evidence/1".equals(report.opt("schema"))||
+            !pin(body).equals(capsule.opt("digest"))||!pin(report).equals(study.opt("digest"))||
+            !Boolean.FALSE.equals(body.opt("historicalValuesRetained"))||!Boolean.FALSE.equals(body.opt("activationAuthorized"))||!Boolean.FALSE.equals(body.opt("externalEffectsAuthorized"))||
+            !Boolean.TRUE.equals(result.opt("hostOriginalCompetenceSourcesRevalidated"))||!Boolean.TRUE.equals(result.opt("hostSelectedOriginalSourcesRevalidated"))||
+            !Boolean.TRUE.equals(result.opt("hostWholeGoalLearningStudySourcePartitionsRevalidated"))||!Boolean.TRUE.equals(result.opt("complete"))||
+            !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("activationAuthorized"))||
+            !scope.getString("reviewDigest").equals(result.opt("reviewedUnifiedGoalStudyScopeDigest"))||!scope.getString("sourceAndSkillBasisDigest").equals(result.opt("sourceAndSkillBasisDigest")))
+            throw new SecurityException("Settled original principle Work provenance changed.");
+        JSONArray rules=body.getJSONArray("rules");if(rules.length()==0)return null;if(rules.length()>256)throw new SecurityException("Portable principle extent changed.");
+        JSONObject partitions=scope.getJSONObject("studyPartitions");
+        if(!partitions.getJSONArray("fitSourceIds").toString().equals(report.getJSONArray("fitSourceIds").toString())||
+            !partitions.getJSONArray("wholeGoalEvaluationSourceIds").toString().equals(report.getJSONArray("independentEvaluationSourceIds").toString()))throw new SecurityException("Portable principle partitions changed.");
+        JSONObject fresh=review(app,tasks,store,engine,scope.getString("project"),scope.getString("conversation"),scope.getString("originalObjective"),
+            scope.getJSONArray("reviewedSourceRefs"),partitions,call);
+        if(!pin(fresh).equals(pin(scope)))throw new SecurityException("Portable principle original reviewed source basis is no longer current.");
+        JSONObject basis=choices(app,tasks,store,engine,scope.getString("project"),scope.getString("conversation"),scope.getString("originalObjective"),scope.getJSONArray("reviewedSourceRefs"),call);
+        HashMap<String,JSONObject> byId=new HashMap<>();JSONArray original=basis.getJSONArray("actualOriginalStudySources");
+        for(int i=0;i<original.length();i++){JSONObject source=original.getJSONObject(i);byId.put(source.getString("sourceId"),source);}
+        HashSet<String> fit=new HashSet<>(),heldout=new HashSet<>();for(int i=0;i<partitions.getJSONArray("fitSourceIds").length();i++)fit.add(partitions.getJSONArray("fitSourceIds").getString(i));
+        for(int i=0;i<partitions.getJSONArray("wholeGoalEvaluationSourceIds").length();i++)heldout.add(partitions.getJSONArray("wholeGoalEvaluationSourceIds").getString(i));
+        HashMap<String,String> witnessRoles=new HashMap<>();JSONArray deps=body.getJSONArray("sourceDependencies");
+        for(int i=0;i<deps.length();i++){JSONObject dep=deps.getJSONObject(i),source=byId.get(dep.getString("sourceId"));String id=dep.getString("sourceId"),sha=dep.getString("sourceSha256");
+            if(source==null||!sha.equals(source.opt("sourceSha256"))||!dep.getString("sourceScopeDigest").equals(source.opt("sourceScopeDigest"))||!fit.contains(id)&&!heldout.contains(id)||witnessRoles.put(sha,fit.contains(id)?"fit":"holdout")!=null)
+                throw new SecurityException("Portable principle original observation pin changed.");}
+        for(int i=0;i<rules.length();i++){JSONObject rule=rules.getJSONObject(i),r=rule.getJSONObject("body");if(!pin(r).equals(rule.opt("digest"))||!Boolean.TRUE.equals(r.opt("qualifiedOnObservedSourceDisjointCases")))throw new SecurityException("Portable principle rule changed.");
+            JSONArray pins=r.getJSONArray("sourcePins");HashSet<String> seen=new HashSet<>();int train=0,evaluation=0;
+            for(int j=0;j<pins.length();j++){String p=pins.getString(j),role=witnessRoles.get(p);if(role==null||!seen.add(p))throw new SecurityException("Portable principle witness changed.");if("fit".equals(role))train++;else evaluation++;}
+            if(train<2||evaluation<1)throw new SecurityException("Portable principle independent witnesses unavailable.");}
+        if(!lease.current())throw new SecurityException("Selected original principle Work changed during revalidation.");
+        return new JSONObject().put("schema","asterion.control.reviewed-work-principle-attachment/1").put("taskId",lease.id()).put("resultDigest",lease.digest())
+            .put("originalStudyDigest",study.getString("digest")).put("reviewedOriginalStudyScopeDigest",scope.getString("reviewDigest"))
+            .put("portablePrincipleCapsule",capsule).put("sourceDependencies",scope.getJSONArray("sourceDependencies"))
+            .put("hostSelectedOriginalSourcesRevalidated",true).put("historicalValuesAreNotInvocationDefaults",true)
+            .put("externalEffectsAuthorized",false).put("activationAuthorized",false);
+    }
+
 }

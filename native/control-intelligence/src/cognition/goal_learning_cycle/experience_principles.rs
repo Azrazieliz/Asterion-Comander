@@ -179,6 +179,53 @@ fn graph_reports(fit:&[Table],fresh:&[Table],c:&AtomicBool)->R<Vec<Value>>{
   out.push(json!({"relation":rule.relation,"referenceStructuralRole":rule.from,"referentStructuralRole":rule.to,"fitEvidence":train,"freshActualEvidence":evidence,"freshActualEvaluationPassed":passed,"state":if passed{"source-disjoint-graph-correspondence"}else if ambiguous||evidence.is_empty(){"fresh-structural-correspondence-unresolved"}else{"fresh-outcome-rejected"},"historicalValuesReused":false}));if out.len()>=256{break;}
  }Ok(out)
 }
+/// Retain only abstract descriptors from observed study results. Cases,
+/// historical field names and values are not copied into portable principles.
+fn capsule(report:&Value)->Value{
+ let mut rules=Vec::new();let mut dependencies=BTreeMap::<String,Value>::new();
+ for (family,key,fields) in [("binary","principles",vec!["firstStructuralRole","secondStructuralRole"]),("conditional","conditionedPrinciples",vec!["contextStructuralRole","contrastStructuralRole","outcomeStructuralRole"]),("graph","graphCorrespondencePrinciples",vec!["referenceStructuralRole","referentStructuralRole"]) ]{
+  for p in report[key].as_array().into_iter().flatten().filter(|p|p["freshActualEvaluationPassed"]==true){
+   let mut pins=BTreeSet::new();for row in p["fitEvidence"].as_array().into_iter().flatten().chain(p["freshActualEvidence"].as_array().into_iter().flatten()){
+    if let(Some(id),Some(pin))=(row["sourceId"].as_str(),row["sourceSha256"].as_str()){pins.insert(pin.to_owned());dependencies.insert(pin.to_owned(),json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":row["sourceScopeDigest"]}));}}
+   if pins.len()<3{continue;}
+   let roles=fields.iter().map(|name|p[*name].clone()).collect::<Vec<_>>();
+   let body=json!({"family":family,"relation":p["relation"],"roles":roles,"sourcePins":pins,"qualifiedOnObservedSourceDisjointCases":true});
+   rules.push(json!({"body":body,"digest":sha(&body.to_string())}));if rules.len()>=256{break;}
+  }if rules.len()>=256{break;}
+ }
+ let body=json!({"schema":"asterion.control.portable-observed-principle-capsule/1","rules":rules,"sourceDependencies":dependencies.into_values().collect::<Vec<_>>(),"historicalValuesRetained":false,"activationAuthorized":false,"externalEffectsAuthorized":false});json!({"body":body,"digest":sha(&body.to_string())})
+}
+/// Apply previously qualified descriptors to current structural observations.
+/// The result is a planning check list with actual role candidates, not an
+/// execution receipt or an answer. Mapping never tests its proposed relation.
+/// Inverse and composition are derived only for relations with the requisite
+/// structural semantics; composition still requires checking fresh evidence.
+pub(in crate::cognition) fn apply_principle_capsule(cap:&Value,q:&Value,current:&BTreeSet<String>,c:&AtomicBool)->R<Value>{
+ let b=&cap["body"];if cap["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.portable-observed-principle-capsule/1"||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false||b["activationAuthorized"]!=false{return Err("E_INTEGRITY: portable observed principle capsule changed".into());}
+ let rules=b["rules"].as_array().filter(|v|v.len()<=256).ok_or("E_SCOPE: portable principle extent")?;
+ let history=b["sourceDependencies"].as_array().ok_or("E_SCOPE: portable principle source lineage")?.iter().filter_map(|x|x["sourceSha256"].as_str()).collect::<BTreeSet<_>>();
+ let current_tables=tables(q,current,c)?.into_iter().filter(|t|!history.contains(t.pin.as_str())).collect::<Vec<_>>();
+ let graph=graph_mappings(&current_tables);let conditioned=current_tables.iter().map(conditional_maps).collect::<Vec<_>>();let mut checks=Vec::new();let mut edges=Vec::<(Value,Value,String,String)>::new();
+ for p in rules{stop(c)?;let r=&p["body"];if p["digest"].as_str()!=Some(sha(&r.to_string()).as_str())||r["qualifiedOnObservedSourceDisjointCases"]!=true||r["sourcePins"].as_array().is_none_or(|a|a.len()<3||a.iter().any(|id|!id.as_str().is_some_and(|id|history.contains(id)))){return Err("E_INTEGRITY: portable principle rule provenance changed".into());}
+  let relation=st(r,"relation")?;let family=st(r,"family")?;let roles=r["roles"].as_array().ok_or("E_SCOPE: abstract roles")?;let role=|i:usize|roles.get(i).and_then(Value::as_str).map(str::to_owned).ok_or("E_TYPE: abstract role".to_owned());
+  let mut matches=Vec::<Vec<Value>>::new();let node=|t:&Table,path:&str|json!({"sourceId":t.source,"sourceSha256":t.pin,"sourceScopeDigest":t.scope,"collectionPointer":t.path,"currentRolePointer":path});
+  match family{
+   "binary"=>{let op=*OPS.iter().find(|x|**x==relation).ok_or("E_TYPE: portable binary relation")?;let rule=Rule{a:role(0)?,b:role(1)?,op};for t in &current_tables{for(a,b)in pairs(t,&rule){matches.push(vec![node(t,&a),node(t,&b)]);}}},
+   "conditional"=>{if relation!="conditioned-contrast-outcome-stability"{return Err("E_TYPE: portable conditioned relation".into());}let rule=Conditional{context:role(0)?,contrast:role(1)?,outcome:role(2)?};for(t,m)in current_tables.iter().zip(&conditioned){for(a,b,z)in m.get(&rule).into_iter().flatten(){matches.push(vec![node(t,a),node(t,b),node(t,z)]);}}},
+   "graph"=>{let relation=match relation{"reference-resolution"=>"reference-resolution","reversible-correspondence"=>"reversible-correspondence",_=>return Err("E_TYPE: portable graph relation".into())};let rule=GraphRule{from:role(0)?,to:role(1)?,relation};for m in graph.get(&rule).into_iter().flatten(){matches.push(vec![node(&current_tables[m.from_table],&m.from_role),node(&current_tables[m.to_table],&m.to_role)]);}},
+   _=>return Err("E_TYPE: portable principle family".into())
+  }
+  let unique=matches.len()==1;let digest=st(p,"digest")?;
+  if unique&&matches!(relation,"identity"|"strict-order"|"reference-resolution"|"reversible-correspondence"){
+   let m=&matches[0];edges.push((m[0].clone(),m[1].clone(),relation.to_owned(),digest.to_owned()));if matches!(relation,"identity"|"reversible-correspondence"){edges.push((m[1].clone(),m[0].clone(),relation.to_owned(),digest.to_owned()));}
+  }
+  checks.push(json!({"ruleDigest":digest,"relation":relation,"currentRoleMappings":matches,"state":if unique{"current-relation-check-proposed"}else if matches.is_empty(){"current-structural-observation-needed"}else{"current-role-disambiguation-needed"},"freshRelationEstablished":false,"reverseDirectionPermittedAsHypothesis":matches!(relation,"identity"|"reversible-correspondence"),"historicalValuesReused":false}));
+ }
+ let mut compositions=Vec::new();for(a,b,ar,ad)in &edges{for(x,z,zr,zd)in &edges{if b!=x||a==z||ar!=zr{continue;}if !matches!(ar.as_str(),"identity"|"strict-order"|"reversible-correspondence"){continue;}
+  compositions.push(json!({"relation":ar,"from":a,"sharedIntermediateRole":b,"to":z,"componentPrinciples":[ad,zd],"state":"fresh-composite-relation-check-proposed","freshRelationEstablished":false}));if compositions.len()>=128{break;}}
+ if compositions.len()>=128{break;}}
+ let body=json!({"schema":"asterion.control.fresh-principle-planning-obligations/1","originalCapsuleDigest":cap["digest"],"currentRoleChecks":checks,"compositeChecks":compositions,"historicalValuesReused":false,"freshOutcomeEstablished":false,"externalEffectsAuthorized":false});Ok(json!({"body":body,"digest":sha(&body.to_string())}))
+}
 pub(in crate::cognition) fn study(q:&Value,fit:&BTreeSet<String>,heldout:&BTreeSet<String>,c:&AtomicBool)->R<Value>{
  if fit.len()<2||heldout.is_empty()||!fit.is_disjoint(heldout){return Ok(json!({"state":"independent-principle-examples-needed"}));}
  let fit_tables=tables(q,fit,c)?;let evaluation=tables(q,heldout,c)?;
@@ -195,7 +242,8 @@ pub(in crate::cognition) fn study(q:&Value,fit:&BTreeSet<String>,heldout:&BTreeS
  let conditioned=conditional_reports(&fit_tables,&evaluation,c)?;
  let graph=graph_reports(&fit_tables,&evaluation,c)?;
  let body=json!({"schema":"asterion.control.source-relational-principle-evidence/1","principles":reports,"conditionedPrinciples":conditioned,"graphCorrespondencePrinciples":graph,"fitSourceIds":fit,"independentEvaluationSourceIds":heldout,"externalEffectsAuthorized":false,"activationAuthorized":false,"generalizationBeyondObservedCasesEstablished":false});
- Ok(json!({"body":body,"digest":sha(&body.to_string())}))
+ let portable=capsule(&body);
+ Ok(json!({"body":body,"digest":sha(&body.to_string()),"portablePrincipleCapsule":portable}))
 }
 
 #[cfg(test)]
@@ -233,6 +281,15 @@ mod tests {
   let f=BTreeSet::from(["code".to_owned(),"document".to_owned()]);let h=BTreeSet::from(["vision".to_owned()]);let mut q=json!({"sourceObservations":[create("code",("id","dependencies","declarations","calls"),false),create("document",("ref","citations","paragraphs","mentions"),false),create("vision",("object","members","detections","regions"),false)]});let c=AtomicBool::new(false);
   let result=study(&q,&f,&h,&c).unwrap();assert!(result["body"]["graphCorrespondencePrinciples"].as_array().unwrap().iter().any(|r|r["relation"]=="reference-resolution"&&r["freshActualEvaluationPassed"]==true));
   q["sourceObservations"][2]=create("vision",("object","members","detections","regions"),true);let result=study(&q,&f,&h,&c).unwrap();assert!(result["body"]["graphCorrespondencePrinciples"].as_array().unwrap().iter().any(|r|r["state"]=="fresh-outcome-rejected"));
+ }
+
+ #[test]fn portable_principle_plans_new_role_check_without_historical_value(){
+  let f=BTreeSet::from(["code".to_owned(),"document".to_owned()]);let h=BTreeSet::from(["vision".to_owned()]);let q=json!({"sourceObservations":[source("code",("member","container"),false),source("document",("word","phrase"),false),source("vision",("object","region"),false)]});let c=AtomicBool::new(false);
+  let studied=study(&q,&f,&h,&c).unwrap();let cap=&studied["portablePrincipleCapsule"];
+  let fresh=json!({"sourceObservations":[source("new",("item","collection"),true)]});let a=apply_principle_capsule(cap,&fresh,&BTreeSet::from(["new".into()]),&c).unwrap();
+  assert!(a["body"]["currentRoleChecks"].as_array().unwrap().iter().any(|r|r["relation"]=="membership"&&r["state"]=="current-relation-check-proposed"&&r["freshRelationEstablished"]==false));
+  let overlap=apply_principle_capsule(cap,&q,&h,&c).unwrap();assert!(overlap["body"]["currentRoleChecks"].as_array().unwrap().iter().all(|r|r["state"]=="current-structural-observation-needed"));
+  assert!(!cap.to_string().contains("code-0"));
  }
 
 }

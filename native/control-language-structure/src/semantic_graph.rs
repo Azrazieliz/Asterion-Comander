@@ -273,3 +273,5 @@ pub fn interpret(model:&SemanticGraphModel,structure:&StructureModel,text:&str,m
     let graph=analyze(structure,text,memory,c)?;let mut result=annotate_graph(model,structure,text,&graph,memory,c)?;
     result["structure"]=graph;Ok(result)
 }
+
+impl SemanticGraphModel{pub fn coefficient_count(&self)->usize{self.channels.iter().map(|c|c.weights.coefficient_count()).sum()}}

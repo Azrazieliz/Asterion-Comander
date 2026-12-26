@@ -100,6 +100,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let (values,witnesses)=named_literals(&s.text,&all)?;
  let (observations,source_scopes)=autonomous_goal_dialogue::actual_original_observations(s)?;
  let profiles=goal_learning_profile::priors(s,&s.text,&observations,&all);
+ let principle_checks=goal_learning_profile::principle_planning_priors(s,&observations,cancel)?;
  let mut q=json!({"objective":s.text,"skills":all,"catalog":s.integration_catalog,"sourceObservations":observations,"sourceScopes":source_scopes,"grant":grant});
  if values.as_object().is_some_and(|m|!m.is_empty())&&!s.text.rsplit_once(" with ").is_some_and(|(_,v)|v.trim_start().starts_with('{')){
   q["publicInputs"]=values;q["publicInputsDeclared"]=json!(true);
@@ -116,7 +117,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
      "selectedGoal":selected,"hostAuthorityGranted":false});
  if result["state"]!="hybrid-workflow-constructed"{
   let missing=body["missingEvidence"].as_array().into_iter().flatten().filter_map(|m|m["acquisitionObjective"].as_str()).collect::<Vec<_>>();
-  s.answers=json!({"status":"project-competence-original-goal-unresolved","actualNativeGoalPlan":result,"projectCompetenceBinding":binding,"externalEffectsAuthorized":false});
+  s.answers=json!({"status":"project-competence-original-goal-unresolved","actualNativeGoalPlan":result,"sourcePrinciplePlanningChecks":principle_checks,"projectCompetenceBinding":binding,"externalEffectsAuthorized":false});
   s.responses.push(json!({"text":if missing.is_empty(){"I found a previously qualified project competence relevant to this objective, but the original typed source or constraint correspondence still needs review. No execution or new permission was inferred.".to_owned()}else{format!("I can reuse the project's previously qualified computation for this objective, but these original inputs are still missing: {}",missing.join("; "))}}));
   s.phase="done".into();s.pending=None;s.blocker=Value::Null;return Ok(true);
  }

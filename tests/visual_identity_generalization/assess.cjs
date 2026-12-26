@@ -2,7 +2,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
 const root=path.resolve(__dirname,'../../native/control-intelligence/src/cognition/engineering/visual_output');
 const ctx=vm.createContext({console});
-for(const f of ['visual_objective_constraints.js','visual_conceptual.js','visual_storyboard.js'])vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),ctx,{filename:f});
+for(const f of ['visual_objective_constraints.js','visual_constraint_graph.js','visual_conceptual.js','visual_storyboard.js'])vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),ctx,{filename:f});
 vm.runInContext('globalThis.engine={CVConceptual,CVStoryboard}',ctx);
 const {CVConceptual:C,CVStoryboard:S}=ctx.engine,receipts=[];
 // Attribute-bearing mentions must survive every event operand position and

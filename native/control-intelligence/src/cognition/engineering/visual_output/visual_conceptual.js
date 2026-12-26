@@ -10,7 +10,7 @@ const CVConceptual=(()=>{
  const hsl=(h,s,l)=>'hsl('+Math.round((h+360)%360)+','+Math.round(s)+'%,'+Math.round(l)+'%)';
  const colors={red:4,coral:13,orange:27,copper:30,gold:46,yellow:53,green:135,teal:173,turquoise:180,cyan:190,blue:216,indigo:244,purple:279,violet:268,rose:340,pink:331};
  const visualModifiers=/\b(?:dark|bright|light|luminous|glowing|transparent|translucent|glass|metallic|soft|matte|large|small|tiny|tall|short|wide|narrow|slender|elongated|round|rounded|circular|oval|elliptical|angular|faceted|sharp|polygonal|fragmented|layered|hollow|open|solid|smooth|curved|symmetric|asymmetric|radial|linear|vertical|horizontal|red|coral|orange|copper|gold|yellow|green|teal|turquoise|cyan|blue|indigo|purple|violet|rose|pink)\b/gi;
- const relationPatterns=[
+ const relationPatterns=[...CVConstraintGraph.patterns,
   ['contain',/\b(?:contains?|encloses?|surrounds?|encircles?|holds? within)\b/i],
   ['inside',/\b(?:inside|within|nested in|in the aperture of)\b/i],
   ['left',/\b(?:left of|to the left of|west of)\b/i],['right',/\b(?:right of|to the right of|east of)\b/i],
@@ -167,7 +167,8 @@ const CVConceptual=(()=>{
  function spatialPlan(m){
   const idx=id=>m.nodes.findIndex(n=>n.id===id),constraints=[],evidence=[],spatial=new Set(['contain','inside','left','right','above','below','behind','front','overlap','larger','smaller']);
   const add=(a,b,op,source,origin)=>{const x=idx(a),y=idx(b);if(x<0||y<0||x===y)return;if(!constraints.some(c=>c.x===x&&c.y===y&&c.op===op)){constraints.push({x,y,op,source});evidence.push({x,y,op,origin,source});}};
-  for(const r of m.relations.filter(r=>spatial.has(r.kind))){
+  for(const group of m.originalRepeatedSpatialGroups||[]){const members=group.members.map(idx).filter(i=>i>=0);if(members.length>=3){const entry={x:members[0],y:members[1],members,op:'repeated-interval',axis:group.axis,source:group.source,origin:'original-spatial-objective'};constraints.push(entry);evidence.push(entry);}}
+  for(const r of m.relations.filter(r=>(spatial.has(r.kind)||CVConstraintGraph.supported(r.kind)))){
    let a=r.a,b=r.b,op=r.kind;
    if(op==='contain'){[a,b]=[b,a];op='inside-aperture';}
    else if(op==='inside')op='inside-aperture';
@@ -177,10 +178,10 @@ const CVConceptual=(()=>{
   // Design conventions for functional relations are deliberately separate
   // from the owner's actual spatial constraints. Keep only cycle-free ranks.
   for(const a of m.nodes.filter(n=>n.meaning.sizeIntent==='large'))for(const b of m.nodes.filter(n=>n.meaning.sizeIntent==='small'))add(a.id,b.id,'larger','relative size adjective convention','inferred-size-convention');
-  const functional=m.relations.filter(r=>!spatial.has(r.kind)&&!r.conditional),axis=m.p.orientation==='portrait'?'above':'left';
+  const functional=m.relations.filter(r=>!(spatial.has(r.kind)||CVConstraintGraph.supported(r.kind))&&!r.conditional),axis=m.p.orientation==='portrait'?'above':'left';
   const can=(a,b,op)=>{const x=idx(a),y=idx(b),queue=[y],seen=new Set();while(queue.length){const v=queue.pop();if(v===x)return false;if(seen.has(v))continue;seen.add(v);for(const r of constraints)if(r.op===op&&r.x===v)queue.push(r.y);}return true;};
   for(const r of functional){let a=r.a,b=r.b;if(r.kind==='collect')[a,b]=[b,a];if(r.kind==='adjacent')continue;
-   if(!constraints.some(c=>(c.x===idx(a)&&c.y===idx(b)||c.x===idx(b)&&c.y===idx(a))&&['left','above','inside-aperture','overlap','behind'].includes(c.op))&&can(a,b,axis))add(a,b,axis,'visual flow convention for '+r.id,'inferred-design-convention');
+   if(!constraints.some(c=>(c.x===idx(a)&&c.y===idx(b)||c.x===idx(b)&&c.y===idx(a))&&(['left','above','inside-aperture','overlap','behind'].includes(c.op)||CVConstraintGraph.supported(c.op)))&&can(a,b,axis))add(a,b,axis,'visual flow convention for '+r.id,'inferred-design-convention');
   }
   // Give otherwise unconnected concepts a deterministic, explicitly inferred
   // ordering so the visual composer has a starting spatial structure.
@@ -219,7 +220,7 @@ const CVConceptual=(()=>{
   const subjects=[...svg.querySelectorAll('g[data-subject]')];svg.insertBefore(layer,subjects[0]||null);
   const mark=id=>marks[m.nodes.findIndex(n=>n.id===id)];
   const point=(a,b,at)=>{const dx=b.cx-a.cx,dy=b.cy-a.cy,f=Math.min(Math.abs((dx>0?a.right-a.cx:a.left-a.cx)/(dx||1e-6)),Math.abs((dy>0?a.bottom-a.cy:a.top-a.cy)/(dy||1e-6)));return{x:(a.cx+dx*Math.max(0,Math.min(1,f))*at)*w,y:(a.cy+dy*Math.max(0,Math.min(1,f))*at)*h};};
-  const functional=new Set(['flow','collect','transform','connect','support','split','adjacent']);
+  const functional=new Set(['flow','collect','transform','connect','support','split']);
   for(const r of m.relations.filter(r=>functional.has(r.kind))){
    const a=mark(r.a),b=mark(r.b);if(!a||!b)continue;const proximity=Math.hypot(a.cx-b.cx,a.cy-b.cy);
    if(r.kind==='adjacent'){relationProof.push({id:r.id,kind:r.kind,normalizedCenterDistance:proximity,established:proximity<=.52,measurement:'measured raster subject centers'});continue;}

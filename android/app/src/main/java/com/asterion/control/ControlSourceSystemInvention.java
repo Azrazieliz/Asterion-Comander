@@ -22,7 +22,35 @@ final class ControlSourceSystemInvention {
             .put("maxAssignments",18000).put("maxObservationClasses",3000).put("maxCompositionDepth",3);
     }
     static JSONObject review(ControlCognitiveStore store,String project,String objective,JSONArray selected,JSONObject independent)throws Exception{
-        return reviewInternal(store,project,objective,selected,independent,false);
+        return reviewCompositeSelections(store,project,objective,selected,independent);
+    }
+    /** Existing retained-document picker supports prior source-system results without a new mode.
+     * All original repository and acceptance documents must also be explicitly selected. */
+    private static JSONObject reviewCompositeSelections(ControlCognitiveStore store,String project,String objective,JSONArray selected,JSONObject independent)throws Exception{
+        if(selected==null||selected.length()==0||selected.length()>8)throw new SecurityException("Choose one to eight retained original source documents.");
+        java.util.LinkedHashMap<String,JSONObject> docs=new java.util.LinkedHashMap<>();java.util.Map<String,JSONObject> artifacts=new java.util.LinkedHashMap<>();
+        Set<String> hashes=new HashSet<>();
+        for(int i=0;i<selected.length();i++){JSONObject doc=ControlDocumentObjectiveWork.scope(store,selected.getJSONObject(i),project);
+            if(docs.put(doc.getString("sourceRoot"),doc)!=null||!hashes.add(doc.getString("sourceSha256")))throw new SecurityException("Distinct selected evidence required.");
+            String text=load(store,doc);try{JSONObject value=new JSONObject(text);if("asterion.control.invented-source-system/1".equals(value.opt("schema")))artifacts.put(doc.getString("sourceRoot"),value);}catch(org.json.JSONException notJson){} }
+        if(artifacts.isEmpty())return reviewInternal(store,project,objective,selected,independent,false);
+        if(artifacts.size()>2)throw new SecurityException("Choose at most two prior composite systems.");
+        JSONArray compositeScopes=new JSONArray();Set<String> priorAcceptanceRoots=new HashSet<>();
+        for(var entry:artifacts.entrySet()){
+            JSONObject artifact=entry.getValue();if(!"native-independent-source-system-package-proposed".equals(artifact.opt("state"))||!Boolean.FALSE.equals(artifact.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(artifact.opt("publicationAuthorized"))||!Boolean.FALSE.equals(artifact.opt("externalEffectsAuthorized")))throw new SecurityException("Prior independently assessed source system required.");
+            JSONArray nested=artifact.optJSONArray("reviewedCompositeAbstractions"),algorithms=artifact.optJSONArray("reviewedInventedAlgorithms");if(nested!=null&&nested.length()>0||algorithms!=null&&algorithms.length()>0)throw new SecurityException("Prior source system requires flattened exact original repository evidence.");
+            JSONArray inventory=artifact.getJSONArray("originalOperatorPortsInventoried"),originals=new JSONArray();Set<String> used=new java.util.LinkedHashSet<>();
+            for(int j=0;j<inventory.length();j++)used.add(inventory.getJSONObject(j).getString("root"));for(String root:used){JSONObject doc=docs.get(root);if(doc==null||artifacts.containsKey(root))throw new SecurityException("Select every prior original repository together with the prior composite artifact.");originals.put(doc);}
+            JSONArray held=artifact.getJSONArray("independentFrozenObjectiveEvaluation");if(held.length()<2)throw new SecurityException("Prior independent original assessment is missing.");String sha=held.getJSONObject(0).getString("sourceSha256");JSONObject acceptance=null;
+            for(JSONObject doc:docs.values())if(sha.equals(doc.getString("sourceSha256")))acceptance=doc;
+            if(acceptance==null||used.contains(acceptance.getString("sourceRoot"))||artifacts.containsKey(acceptance.getString("sourceRoot")))throw new SecurityException("Select the prior independently authored assessment document together with its source system.");
+            for(int j=0;j<held.length();j++)if(!sha.equals(held.getJSONObject(j).opt("sourceSha256")))throw new SecurityException("Prior assessment document changed.");
+            priorAcceptanceRoots.add(acceptance.getString("sourceRoot"));JSONArray available=artifact.getJSONArray("derivedCompositeSourceAbstractions");if(available.length()==0)throw new SecurityException("Prior system has no recovered reusable multi-stage abstraction.");JSONObject abstraction=available.getJSONObject(0);String pin=abstraction.getString("programDigest");if(!NexusLibraryProtocol.sha(pin))throw new SecurityException("Prior abstraction identity missing.");
+            compositeScopes.put(new JSONObject().put("artifactDocument",docs.get(entry.getKey())).put("originalRepositoryDocuments",originals).put("independentEvaluationDocument",acceptance).put("abstractionProgramDigest",pin));
+        }
+        JSONArray repositories=new JSONArray();for(var entry:docs.entrySet())if(!artifacts.containsKey(entry.getKey())&&!priorAcceptanceRoots.contains(entry.getKey()))repositories.put(entry.getValue());
+        if(independent!=null&&docs.containsKey(independent.getString("sourceRoot")))throw new SecurityException("Current assessment must be distinct from all prior construction documents.");
+        JSONObject r=reviewInternal(store,project,objective,repositories,independent,true);r.remove("reviewDigest");return r.put("selectedCompositeSourceDocuments",selected).put("reviewedCompositeAbstractionDocuments",compositeScopes).put("reviewDigest",ControlCognitiveTasks.requestSha256(r));
     }
     private static JSONObject reviewInternal(ControlCognitiveStore store,String project,String objective,JSONArray selected,JSONObject independent,boolean allowNoRepositories)throws Exception{
         if(project==null||project.isBlank()||objective==null||objective.isBlank()||objective.length()>32768||selected==null||(!allowNoRepositories&&selected.length()==0)||selected.length()>8)
@@ -79,7 +107,7 @@ final class ControlSourceSystemInvention {
         r.remove("reviewDigest");return r.put("reviewedInventedAlgorithmDocuments",admitted).put("independentStateWorkflowDocument",workflow==null?JSONObject.NULL:workflow).put("reviewDigest",ControlCognitiveTasks.requestSha256(r));
     }
     static JSONObject admit(ControlCognitiveStore store,JSONObject granted)throws Exception{
-        JSONObject fresh=granted.has("reviewedInventedAlgorithmDocuments")
+        JSONObject fresh=granted.has("selectedCompositeSourceDocuments")?reviewCompositeSelections(store,granted.getString("project"),granted.getString("objective"),granted.getJSONArray("selectedCompositeSourceDocuments"),granted.optJSONObject("independentEvaluationDocument")):granted.has("reviewedInventedAlgorithmDocuments")
             ?reviewWithAlgorithms(store,granted.getString("project"),granted.getString("objective"),granted.getJSONArray("reviewedSourceRepositoryDocuments"),granted.optJSONObject("independentEvaluationDocument"),granted.optJSONObject("reviewedServiceContractDocument"),granted.optJSONObject("independentEffectWorkflowDocument"),granted.getJSONArray("reviewedInventedAlgorithmDocuments"),granted.optJSONObject("independentStateWorkflowDocument"))
             :reviewWithEffects(store,granted.getString("project"),granted.getString("objective"),granted.getJSONArray("reviewedSourceRepositoryDocuments"),granted.optJSONObject("independentEvaluationDocument"),granted.optJSONObject("reviewedServiceContractDocument"),granted.optJSONObject("independentEffectWorkflowDocument"));
         if(!ControlCognitiveTasks.requestSha256(fresh).equals(ControlCognitiveTasks.requestSha256(granted)))
@@ -87,6 +115,7 @@ final class ControlSourceSystemInvention {
         JSONArray docs=fresh.getJSONArray("reviewedSourceRepositoryDocuments"),deps=new JSONArray();for(int i=0;i<docs.length();i++)deps.put(docs.getJSONObject(i).getString("sourceRoot"));
         JSONObject independent=fresh.optJSONObject("independentEvaluationDocument");if(independent!=null)deps.put(independent.getString("sourceRoot"));for(String key:new String[]{"reviewedServiceContractDocument","independentEffectWorkflowDocument"}){JSONObject doc=fresh.optJSONObject(key);if(doc!=null)deps.put(doc.getString("sourceRoot"));}
         JSONArray algorithms=fresh.optJSONArray("reviewedInventedAlgorithmDocuments");if(algorithms!=null)for(int i=0;i<algorithms.length();i++){JSONObject row=algorithms.getJSONObject(i);for(String key:new String[]{"artifactDocument","originalObjectiveDocument","independentEvaluationDocument"})deps.put(row.getJSONObject(key).getString("sourceRoot"));}
+        JSONArray compositeDocs=fresh.optJSONArray("selectedCompositeSourceDocuments");if(compositeDocs!=null)for(int i=0;i<compositeDocs.length();i++){String root=compositeDocs.getJSONObject(i).getString("sourceRoot");boolean exists=false;for(int j=0;j<deps.length();j++)exists|=root.equals(deps.optString(j));if(!exists)deps.put(root);}
         JSONObject state=fresh.optJSONObject("independentStateWorkflowDocument");if(state!=null)deps.put(state.getString("sourceRoot"));
         return new JSONObject().put("operation",OP).put("hostSourceSystemInventionAuthority",AUTH).put("reviewedSystemInvention",fresh).put("project",fresh.getString("project")).put("sourceDependencies",deps)
             .put("memory_bytes",Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L));
@@ -129,7 +158,7 @@ final class ControlSourceSystemInvention {
     }
     static JSONObject quantum(ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostSourceSystemInventionAuthority")))throw new SecurityException("Reviewed original source invention required.");
-        for(String k:new String[]{"program","operators","stateField","reviewedSourceRepositories","reviewedInventedAlgorithms","independentStateWorkflowDocument","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","checkpoint"})if(request.has(k))throw new SecurityException("Caller-directed source machinery not admitted.");
+        for(String k:new String[]{"program","operators","stateField","reviewedSourceRepositories","reviewedInventedAlgorithms","reviewedCompositeAbstractions","independentStateWorkflowDocument","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","checkpoint"})if(request.has(k))throw new SecurityException("Caller-directed source machinery not admitted.");
         JSONObject scope=request.getJSONObject("reviewedSystemInvention"),checked=admit(store,scope);
         if(!checked.getString("project").equals(request.opt("project")))throw new SecurityException("Original project scope changed.");
         JSONArray docs=scope.getJSONArray("reviewedSourceRepositoryDocuments"),sources=new JSONArray();
@@ -141,6 +170,8 @@ final class ControlSourceSystemInvention {
         JSONArray algorithms=scope.optJSONArray("reviewedInventedAlgorithmDocuments");if(algorithms!=null){JSONArray components=new JSONArray();for(int i=0;i<algorithms.length();i++){JSONObject row=algorithms.getJSONObject(i);JSONObject component=new JSONObject().put("artifact",new JSONObject(load(store,row.getJSONObject("artifactDocument"))));
             for(String key:new String[]{"originalObjectiveDocument","independentEvaluationDocument"}){JSONObject doc=row.getJSONObject(key);component.put(key,new JSONObject().put("sourceRoot",doc.getString("sourceRoot")).put("sha256",doc.getString("sourceSha256")).put("text",load(store,doc)));}components.put(component);}
             q.put("reviewedInventedAlgorithms",components);}
+        JSONArray compositeScopes=scope.optJSONArray("reviewedCompositeAbstractionDocuments");if(compositeScopes!=null){JSONArray components=new JSONArray();for(int i=0;i<compositeScopes.length();i++){JSONObject row=compositeScopes.getJSONObject(i),assessment=row.getJSONObject("independentEvaluationDocument");JSONArray originals=row.getJSONArray("originalRepositoryDocuments"),originalSources=new JSONArray();for(int j=0;j<originals.length();j++){JSONObject doc=originals.getJSONObject(j);originalSources.put(new JSONObject().put("sourceRoot",doc.getString("sourceRoot")).put("snapshot",new JSONObject(load(store,doc))));}
+            components.put(new JSONObject().put("priorSystemArtifact",new JSONObject(load(store,row.getJSONObject("artifactDocument")))).put("reviewedOriginalSourceRepositories",originalSources).put("originalIndependentEvaluationDocument",new JSONObject().put("sourceRoot",assessment.getString("sourceRoot")).put("sha256",assessment.getString("sourceSha256")).put("text",load(store,assessment))).put("abstractionProgramDigest",row.getString("abstractionProgramDigest")));}q.put("reviewedCompositeAbstractions",components);}
         JSONObject state=scope.optJSONObject("independentStateWorkflowDocument");if(state!=null)q.put("independentStateWorkflowDocument",new JSONObject().put("sourceRoot",state.getString("sourceRoot")).put("sha256",state.getString("sourceSha256")).put("text",load(store,state)));
         JSONObject r=call.call(q);admit(store,scope);
         if(!"asterion.control.invented-source-system/1".equals(r.opt("schema"))||!root.equals(r.opt("sourceRoot"))||!scope.getString("objective").equals(r.opt("originalObjective"))||

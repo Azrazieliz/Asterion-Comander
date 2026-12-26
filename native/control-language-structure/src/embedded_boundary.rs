@@ -12,3 +12,5 @@ pub fn model(memory:u64)->Result<&'static BoundaryModel>{
     MODEL.get_or_init(||{let result=boundary::read_gzip(&include_bytes!("../assets/discourse-boundary-model.json.gz")[..],DECODE_BYTES)?;
         if result.revision!=MODEL_REVISION{return Err("E_INTEGRITY: discourse boundary revision changed".into());}Ok(result)}).as_ref().map_err(Clone::clone)
 }
+
+pub fn resident_coefficients()->usize{MODEL.get().and_then(|v|v.as_ref().ok()).map(|m|m.coefficient_count()).unwrap_or(0)}

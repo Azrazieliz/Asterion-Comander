@@ -1,0 +1,77 @@
+{
+  "checkpointLocalSource": "a6c08ec877288b9db032fe63a18a97bb3721e2c4",
+  "publishedSource": "2d5d6e291e03c292f1c67915dda189e623c20239",
+  "sourceTree": "da0d4b0a042b08be955ed88b6f09866014d16062",
+  "hostCompiledWithCorrections": {
+    "sourcePathDiffSha256": "7994013ab1ea1e6ccccce25b49e75914d69368855830cc8c30de6967fc99601c",
+    "artifactSha256": "f6f7db70013f92acbf37e66421359377862ffcca7b8524b871f3127d49be5ebc",
+    "compilerLogSha256": "972a931243325e322f933c4a43555393660f0a9f3beadd87c8d5ff8337492805",
+    "hostLinkPassed": true,
+    "androidBuild": false
+  },
+  "actualUnchangedDialogue": {
+    "rawResponseSha256": "b115d30a6d3ed440842d00cb3637ff5532c7292300a488c855085cdb11d13b44",
+    "turns": [
+      {
+        "input": "Our community library lends tablets to visitors. It does not lend headphones.",
+        "sourceId": "utterance:e6147ab111eb7d40fddfe7ebbe2a83626cd0fb685cae4d556c8d437b397d6eb4",
+        "state": "answered",
+        "answer": "I've noted that. Our community library lends tablets to visitors. It does not lend headphones."
+      },
+      {
+        "input": "What do we lend and what do we not lend?",
+        "sourceId": "utterance:be744272d9a9eef5d71c37f4a26b603e2e32789f86a69f8b327ac168da6add30",
+        "state": "answered",
+        "answer": "Tablets.\n\nHeadphones."
+      },
+      {
+        "input": "En fait, la bibliothèque prête aussi des écouteurs.",
+        "sourceId": "utterance:0c639806820169265fbf24025e7c903d46d9f8e64920a7eb382ec7f936802f21",
+        "state": "answered",
+        "answer": "J’ai corrigé la déclaration précédente conformément à votre précision : En fait, la bibliothèque prête aussi des écouteurs.\nThat also changes the evidence for your earlier question, “what do we not lend?” The conclusion is not established by the current evidence.\nThat also changes the evidence for your earlier question, “What do we lend” The supported matches have changed. Current supported values: Headphones; Tablets."
+      },
+      {
+        "input": "What changed about our lending policy, and what can visitors borrow now?",
+        "sourceId": "utterance:591a169591dfda5855a47555e51521fa0bb9a6606e2b630e5150ce62fdef5340",
+        "state": "answered",
+        "answer": "Earlier, you said: not lend(\"our community library\", \"headphones\") Your correction changed that to: lend(\"our community library\", \"headphones\")"
+      }
+    ],
+    "newObservedCapability": "French correction affects previous English question conclusions; broad follow-up now reports changed earlier proposition; not general language qualification"
+  },
+  "actualUnchangedAndroidObjective": {
+    "rawResponseSha256": "27bd86eca1cba45f58b2d09934db0840f7e88e30243a86ab1b665e14857ebb70",
+    "candidateEvidence": "20261226-a6c08-actual-native-generated-android-inspection-project.json",
+    "exactFiles": 12,
+    "actualStateTransitionMethods": 4,
+    "actualStateSpecificRenderingMethods": 3,
+    "unresolvedOriginalClauses": [
+      {
+        "originalText": "Create an Android application for field inspection",
+        "sourceMeaningNotEstablished": true,
+        "span": [
+          0,
+          50
+        ]
+      },
+      {
+        "originalText": "Persist the state across restarts",
+        "sourceMeaningNotEstablished": true,
+        "span": [
+          415,
+          448
+        ]
+      },
+      {
+        "originalText": "Provide a visual interface with different screens for draft, review and complete",
+        "sourceMeaningNotEstablished": true,
+        "span": [
+          450,
+          530
+        ]
+      }
+    ],
+    "androidDeviceExecution": false,
+    "actualOriginalFulfillmentEstablished": false
+  }
+}

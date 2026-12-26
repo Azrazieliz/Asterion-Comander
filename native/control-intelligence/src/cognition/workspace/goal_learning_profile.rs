@@ -5,6 +5,7 @@
 use super::*;
 type R<T>=Result<T,String>;
 const KEY:&str="sourceGoalExecutionProfiles";
+const PRINCIPLES:&str="sourceRelationalPrincipleProfiles";
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn words(v:&str)->BTreeSet<String>{v.split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2&&!matches!(*w,"the"|"and"|"for"|"from"|"with")).map(str::to_lowercase).collect()}
 pub(super) fn candidate(s:&Interaction,goal:&Value,objective:&str,root:&str,observations:&Value)->R<Value>{
@@ -61,12 +62,53 @@ pub(super) fn record(s:&mut Interaction,actual:&Value,output:&Value)->R<()>{
  s.answers["actualValueFreeExecutionProfile"]=sealed;Ok(())
 }
 pub(super) fn roots(s:&Interaction)->impl Iterator<Item=&str>{
- s.discourse[KEY].as_array().into_iter().flatten().flat_map(|p|p["body"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str)
+ s.discourse[KEY].as_array().into_iter().flatten().chain(s.discourse[PRINCIPLES].as_array().into_iter().flatten()).flat_map(|p|p["body"]["sourceDependencies"].as_array().into_iter().flatten()).filter_map(Value::as_str)
 }
 pub(super) fn retract(s:&mut Interaction,removed:&BTreeSet<String>){
- if let Some(history)=s.discourse[KEY].as_array_mut(){
+ for key in [KEY,PRINCIPLES]{if let Some(history)=s.discourse[key].as_array_mut(){
   history.retain(|p|!p["body"]["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|removed.contains(r)));
+ }}
+}
+/// Retain a different record type from ordinary execution ordering profiles.
+/// Verify a supplied study by actually replaying native relation induction over
+/// the exact currently admitted source observations, not a result assertion.
+pub(super) fn retain_principle_study(s:&mut Interaction,study:&Value,_observations:&Value,c:&AtomicBool)->R<Value>{
+ let b=&study["body"];let cap=&study["portablePrincipleCapsule"];
+ if b["schema"]!="asterion.control.source-relational-principle-evidence/1"||study["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["externalEffectsAuthorized"]!=false||cap["body"]["schema"]!="asterion.control.portable-observed-principle-capsule/1"||cap["digest"].as_str()!=Some(sha(&cap["body"].to_string()).as_str()){
+  return Err("E_INTEGRITY: original native principle study and capsule required".into());}
+ let ids=|key:&str|->R<BTreeSet<String>>{let rows=b[key].as_array().ok_or("E_SCOPE: original principle partition")?;let set=rows.iter().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();if set.len()!=rows.len(){return Err("E_SCOPE: duplicate or invalid source id".into());}Ok(set)};
+ let fit=ids("fitSourceIds")?;let heldout=ids("independentEvaluationSourceIds")?;
+ if fit.len()<2||heldout.is_empty()||!fit.is_disjoint(&heldout)||fit.len()+heldout.len()>32{return Err("E_SCOPE: separately selected principle fit and evaluation sources".into());}
+ let(observations,scopes)=autonomous_goal_dialogue::actual_original_observations(s)?;
+ let roots=fit.union(&heldout).cloned().collect::<BTreeSet<_>>();let mut hashes=BTreeSet::new();let mut pins=Vec::new();
+ for id in &roots{
+  let row=observations.as_array().into_iter().flatten().find(|row|row["sourceId"]==id.as_str()).ok_or("E_SCOPE: original principle source no longer admitted")?;
+  let raw=row["sourceJson"].as_str().ok_or("E_SCOPE: original principle source bytes")?;let pin=sha(raw);
+  if row["sourceSha256"]!=pin||row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false||row["providerReportedOnly"]==true||row["sourceKind"]=="reviewed-partner-outcome-observation"||!hashes.insert(pin.clone())||
+   !scopes.as_array().into_iter().flatten().any(|scope|scope["sourceId"]==id.as_str()&&scope["scopeDigest"]==row["sourceScopeDigest"]&&scope["ownerSelected"]==true&&scope["externalEffectsAuthorized"]==false){return Err("E_SCOPE: original principle selected extent, identity or independence changed".into());}
+  pins.push(json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":row["sourceScopeDigest"]}));
  }
+ let actual=crate::cognition::goal_learning_cycle::study_experience_principles(&json!({"sourceObservations":observations}),&fit,&heldout,c)?;
+ if actual["digest"]!=study["digest"]||actual["portablePrincipleCapsule"]!=*cap{return Err("E_INTEGRITY: independent native principle study replay differed".into());}
+ if cap["body"]["rules"].as_array().is_none_or(Vec::is_empty){return Ok(json!({"state":"no-transferable-principle-observed"}));}
+ let body=json!({"schema":"asterion.control.retained-original-principle-study-profile/1","actualSourceStudyDigest":study["digest"],"portablePrincipleCapsule":cap,"originalSourcePins":pins,"sourceDependencies":roots,"actualNativeStudyReplayed":true,"historicalValuesRetained":false,"externalEffectsAuthorized":false});
+ let sealed=json!({"body":body,"digest":sha(&body.to_string())});if !s.discourse.is_object(){s.discourse=json!({});}
+ let mut history=s.discourse[PRINCIPLES].as_array().cloned().unwrap_or_default();history.retain(|r|r["digest"]!=sealed["digest"]);history.push(sealed.clone());if history.len()>8{history.drain(0..history.len()-8);}s.discourse[PRINCIPLES]=json!(history);Ok(sealed)
+}
+/// A retained profile proposes new checks against current original evidence.
+/// Historical examples are never default values or authorization, and an
+/// unresolved graph mapping cannot become a native goal execution receipt.
+pub(super) fn principle_planning_priors(s:&Interaction,current:&Value,c:&AtomicBool)->R<Value>{
+ let roots=current.as_array().into_iter().flatten().filter(|r|r["originalSourceSelected"]==true&&r["externalEffectsAuthorized"]==false).filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ if roots.is_empty(){return Ok(json!([]));}
+ let q=json!({"sourceObservations":current});let mut out=Vec::new();
+ for profile in s.discourse[PRINCIPLES].as_array().into_iter().flatten().rev().take(8){let b=&profile["body"];
+  if profile["digest"].as_str()!=Some(sha(&b.to_string()).as_str())||b["schema"]!="asterion.control.retained-original-principle-study-profile/1"||b["actualNativeStudyReplayed"]!=true||b["historicalValuesRetained"]!=false||b["externalEffectsAuthorized"]!=false{continue;}
+  let result=crate::cognition::goal_learning_cycle::apply_principle_capsule(&b["portablePrincipleCapsule"],&q,&roots,c)?;
+  if result["body"]["currentRoleChecks"].as_array().is_some_and(|a|a.iter().any(|r|r["state"]!="current-structural-observation-needed")){
+   let body=json!({"schema":"asterion.control.current-goal-principle-planning-profile/1","retainedOriginalStudyProfileDigest":profile["digest"],"currentPrinciplePlanningChecks":result,"freshOutcomeEstablished":false,"externalEffectsAuthorized":false});out.push(json!({"body":body,"digest":sha(&body.to_string())}));}
+ }
+ Ok(json!(out))
 }
 pub(super) fn priors(s:&Interaction,objective:&str,current:&Value,skills:&Value)->Value{
  let intent=words(objective);let current_hashes=current.as_array().into_iter().flatten().filter_map(|r|r["sourceSha256"].as_str()).collect::<BTreeSet<_>>();

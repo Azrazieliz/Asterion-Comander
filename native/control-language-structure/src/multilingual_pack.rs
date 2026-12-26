@@ -89,3 +89,5 @@ pub fn lexical_language_candidates(text:&str)->Vec<&'static str>{
   source(lang).and_then(|p|decode(p.manifest).ok()).is_some_and(|m|m["finiteSpellingListSha256"]==hash(spellings.as_bytes()))&&spellings.lines().any(|w|words.contains(w))
  }).collect()
 }
+
+pub fn resident_coefficients(language:&str)->usize{source(language).and_then(|s|s.cell.get()).and_then(|v|v.as_ref().ok()).map(|p|crate::structure_coefficient_count(&p.model)).unwrap_or(0)}
