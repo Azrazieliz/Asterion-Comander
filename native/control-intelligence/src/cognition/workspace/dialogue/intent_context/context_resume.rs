@@ -58,15 +58,17 @@ fn source_reading(s:&Interaction,language:&str,model:&control_language_structure
  // Conditional clause is allowed to supply a new isolated assumption;
  // an unrelated embedded objective must use ordinary full source inference.
  let mut conditional=Value::Null;
- if language=="en"&&question{
+ if matches!(language,"en"|"fr"|"de")&&question{
   for sub in children(nodes,rid).filter(|n|rel(n)=="advcl"&&pos(n)=="VERB"){
-   let Some(sid)=id(sub)else{continue;};let markers=children(nodes,sid).filter(|n|rel(n)=="mark"&&word(n).eq_ignore_ascii_case("if")).collect::<Vec<_>>();let [mark]=markers.as_slice()else{continue;};let Some(mi)=id(mark)else{continue;};
+   let Some(sid)=id(sub)else{continue;};let markers=children(nodes,sid).filter(|n|rel(n)=="mark"&&id(n).is_some_and(|i|children(nodes,i).next().is_none())&&control_language_structure::conceptual_roles::subordinate_marker_candidates(language,n,false)==["conditional-trigger"]).collect::<Vec<_>>();let [mark]=markers.as_slice()else{continue;};let Some(mi)=id(mark)else{continue;};
    let mut ids=subtree(nodes,sid);ids.remove(&mi);ids.retain(|i|nodes.iter().find(|n|id(n)==Some(*i)).is_some_and(|n|pos(n)!="PUNCT"));
    let Some((a,b))=span(nodes,&ids,&s.text)else{continue;};let Some(raw)=s.text.get(a..b)else{continue;};
-   let Some((assumptions,receipt))=scenario_reasoning::read_context_assumption(s,raw,memory,cancel)?else{continue;};
+   let admission=if language=="en"{scenario_reasoning::read_context_assumption(s,raw,memory,cancel)?}else{
+    let Some(row)=foreign_roles::repair_reading(s,raw,language,&json!({"memoryBytes":memory}),cancel)?else{continue;};if row["meaning"]["act"]!="assert"||row["sourceEvidence"]["completeSourceCoverage"]!=true{continue;}Some((atoms(&row["meaning"])? ,row))
+   };let Some((assumptions,receipt))=admission else{continue;};
    if assumptions.is_empty()||assumptions.iter().any(|a|a.validate(true).is_err()){continue;}
    if !conditional.is_null(){return Ok(None);}
-   conditional=json!({"assumptions":assumptions,"originalSourceSpan":[a,b],"originalMarkerSpan":mark["byteSpan"],"originalAssumptionEvidence":receipt,"isolatedHypotheticalOnly":true});
+   conditional=json!({"assumptions":assumptions,"originalSourceSpan":[a,b],"originalMarkerSpan":mark["byteSpan"],"originalAssumptionEvidence":receipt,"sourceLanguage":language,"isolatedHypotheticalOnly":true});
   }
  }
  let prior=temporal_qualifiers.contains_key("prior-reference")||temporal_qualifiers.contains_key("previous-reference");let latest=temporal_qualifiers.contains_key("latest-reference");let current=temporal_qualifiers.contains_key("current-reference");if [prior,latest,current].into_iter().filter(|x|*x).count()>1{return Ok(None);}let temporal=if temporal_qualifiers.contains_key("previous-reference"){"previous"}else if prior{"prior"}else if latest{"latest"}else if current{"current"}else{"unspecified"};
@@ -116,13 +118,29 @@ fn candidates(s:&Interaction,witness:&Value,english:&mut control_language_struct
  // only duplicate task/goal views of the same original command coalesce.
  result.dedup_by(|a,b|a["record"]["identity"]==b["record"]["identity"]||a["record"]["originalSource"]==b["record"]["originalSource"]&&[&a["record"]["kind"],&b["record"]["kind"]].into_iter().all(|k|matches!(k.as_str(),Some("task"|"goal"))));Ok(result)
 }
+/// A foreign assumption can affect a prior objective in another language
+/// only through one independently qualified role mapping to a relevant
+/// predicate/arity/polarity in its actual backward dependency graph.
+fn hypothetical_role_projections(s:&Interaction,query:&[Atom],original:&[Atom],cancel:&AtomicBool)->(Vec<Atom>,Vec<Value>,BTreeSet<String>){
+ let key=|a:&Atom|(a.predicate.clone(),a.arguments.len());let mut required=query.iter().map(key).collect::<BTreeSet<_>>();
+ for _ in 0..32{let old=required.clone();for r in &s.knowledge.rules{if !r.epistemic.conditional()&&old.contains(&key(&r.conclusion)){required.extend(r.premises.iter().map(key));if required.len()>256{return(original.to_vec(),vec![],BTreeSet::new());}}}if old==required{break;}}
+ let mut actual=original.to_vec();let mut receipts=vec![];let mut roots=BTreeSet::new();
+ for a in original{if cancel.load(Ordering::Acquire){break;}if required.contains(&key(a)){continue;}
+  let mut candidates=BTreeMap::<String,(Atom,Value)>::new();for row in role_equivalence_learning::correction_candidates(s,a,cancel){if row["sourceDisjointValidated"]!=true{continue;}let Ok(b)=decode::<Atom>(&row["atom"],"hypothetical role-equivalent proposition")else{continue;};if b.validate(true).is_err()||b.negative!=a.negative||!required.contains(&key(&b)){continue;}candidates.entry(b.key()).or_insert((b,row));}
+  if candidates.len()!=1{if !candidates.is_empty(){receipts.push(json!({"originalAssumption":a,"competingRelevantRoleProjections":candidates.into_values().map(|(_,r)|r).collect::<Vec<_>>(),"projectionNotSelected":true}));}continue;}
+  let(b,row)=candidates.into_values().next().unwrap();for edge in row["mappingPath"].as_array().into_iter().flatten(){for k in ["fitSources","heldoutSources"]{roots.extend(edge[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}
+  if !actual.contains(&b){actual.push(b.clone());}receipts.push(json!({"originalAssumption":a,"projectedAssumption":b,"actualQualifiedRoleMapping":row,"isolatedBranchOnly":true,"originalSourcePreserved":true}));
+ }
+ (actual,receipts,roots)
+}
 fn replay(s:&mut Interaction,row:&Value,witness:&Value,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let Some(identity)=row["identity"].as_str()else{return Ok(false);};let language=witness["sourceLanguage"].as_str().unwrap_or("en");let op=witness["operation"].as_str().unwrap_or("");
  if op=="hypothetical-reconsideration"{
   let Some(question)=discourse_purpose::query_identity(s,identity)else{return Ok(false);};let query=&question["query"];if query["act"]!="query"{return Ok(false);}
-  let query_atoms=atoms(query)?;let assumptions=decode::<Vec<Atom>>(&witness["conditional"]["assumptions"],"original contextual assumptions")?;if assumptions.is_empty()||query_atoms.is_empty(){return Ok(false);}
+  let query_atoms=atoms(query)?;let original_assumptions=decode::<Vec<Atom>>(&witness["conditional"]["assumptions"],"original contextual assumptions")?;if original_assumptions.is_empty()||query_atoms.is_empty(){return Ok(false);}let(assumptions,projection_receipts,projection_roots)=hypothetical_role_projections(s,&query_atoms,&original_assumptions,cancel);
+ let mut roots=row["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();roots.extend(projection_roots);
   s.time=decode(&question["originalTime"],"original hypothetical query time")?;
-  s.meaning=json!({"act":"counterfactual-query","atoms":query_atoms,"assumptions":assumptions,"retract":[],"replaceOpposites":true,"composition":"asterion.control.conversational-scenario/1","scenarioSource":s.source,"scenarioSourceEvidence":{"originalAssumptionEvidence":witness["conditional"],"querySourceEvidence":{"priorQuerySource":question["originalSource"],"priorQuestionText":question["originalText"],"queryIdentity":identity},"originalQueryPreserved":true},"queryExcluded":query["excludedBinding"],"selectedIntentIdentity":identity,"contextualResumeWitness":witness,"sourceRoots":row["sourceRoots"],"factualContextUnmodified":true,"externalEffectsAuthorized":false});
+  s.meaning=json!({"act":"counterfactual-query","atoms":query_atoms,"assumptions":assumptions,"originalSourceAssumptions":original_assumptions,"qualifiedIsolatedAssumptionRoleProjections":projection_receipts,"retract":[],"replaceOpposites":true,"composition":"asterion.control.conversational-scenario/1","scenarioSource":s.source,"scenarioSourceEvidence":{"originalAssumptionEvidence":witness["conditional"],"querySourceEvidence":{"priorQuerySource":question["originalSource"],"priorQuestionText":question["originalText"],"queryIdentity":identity},"originalQueryPreserved":true},"queryExcluded":query["excludedBinding"],"selectedIntentIdentity":identity,"contextualResumeWitness":witness,"sourceRoots":roots,"factualContextUnmodified":true,"externalEffectsAuthorized":false});
   let affected=discourse_purpose::hypothetical_purposes(s,&assumptions,&[]).into_iter().filter(|r|r["queryIdentity"]!=identity).take(5).collect::<Vec<_>>();
  if !affected.is_empty(){s.meaning["conversationPurposes"]=json!(affected);}
  if query["excludedBinding"].is_null(){s.meaning.as_object_mut().map(|m|m.remove("queryExcluded"));}

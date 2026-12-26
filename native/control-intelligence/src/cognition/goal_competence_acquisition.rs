@@ -428,6 +428,159 @@ pub(super) fn original_assessment_cases(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
         .ok_or("E_SCOPE: current original assessment collection unavailable")?;
     cases(table,mapping,true)
 }
+fn acquisition_source_lineage(v:&Value,mapping:&Value)->(Vec<Value>,BTreeSet<String>){
+    let mut original_sources=Vec::new();
+    for (key,kind) in [("fitTable","construction"),("evaluationTable","independent-assessment")]{
+        let t=&mapping[key];original_sources.push(json!({"sourceId":t["sourceId"],"sourceSha256":t["sourceSha256"],
+            "sourceScopeDigest":t["scopeDigest"],"originalIndependentWitnessSha256s":t["originalIndependentWitnessSha256s"],"supportKind":kind}));
+    }
+    for r in v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("sourceProgramWitness")){
+        original_sources.push(json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],
+            "sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"],"supportKind":"source-operator"}));
+    }
+    for r in v["corpus"].as_array().into_iter().flatten().flat_map(|r|r["retainedSourceEvidence"].as_array().into_iter().flatten()){
+        original_sources.push(json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"],"supportKind":"source-operator"}));
+    }
+    let mut seen=BTreeSet::new();original_sources.retain(|r|seen.insert(r.to_string()));
+    let inherited:BTreeSet<String>=v["corpus"].as_array().into_iter().flatten().flat_map(|r|r["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned).collect();
+    (original_sources,inherited)
+}
+fn local_transition_available(v:&Value)->bool{
+ v["candidate"]["actualTransitionSourceCandidate"]["program"].is_object()&&v["originalObservedStateTracePlan"].is_object()
+}
+fn next_portable_phase(v:&Value)->&'static str{if local_transition_available(v){"prepare-local-transition-transfer"}else{"portable-skill-construction"}}
+/// Prepare a distinct reusable step only from the actual frozen transition
+/// source and later original independently observed transitions. Project
+/// external roles using fit source alone, then remove any evaluation input
+/// already observed in that exact local interface.
+fn local_transition_study(q:&Value,v:&Value,c:&AtomicBool)->R<Option<Value>>{
+ let plan=&v["originalObservedStateTracePlan"];let candidate=&v["candidate"]["actualTransitionSourceCandidate"];
+ let fit=&plan["body"]["actualOriginalFitTransitionCases"];let Some(rows)=fit.as_array().filter(|a|a.len()>=2)else{return Ok(None);};
+ let Some(fields)=rows[0]["input"].as_object()else{return Ok(None);};
+ let roles=fields.keys().map(|name|json!({"role":name})).collect::<Vec<_>>();
+ let contract=actual_input_contract(&candidate["program"],&json!({"inputRoles":roles}),fit)?;
+ let fitting=match projected_cases(fit,&contract){Ok(case)=>case,Err(_)=>return Ok(None)};
+ // The original whole-goal mapping and source scope have already been
+ // verified. Reopen original raw trajectory rows, not generated model states.
+ let raw=original_assessment_cases(q,c)?;
+ let Some(held)=super::state_trace_synthesis::independent_transition_cases(plan,&raw,c)?else{return Ok(None);};
+ let all_evaluation=match projected_cases(&json!(held),&contract){Ok(case)=>case,Err(_)=>return Ok(None)};
+ let original_count=all_evaluation.len();let fit_inputs=fitting.iter().map(|r|sha(&r["input"].to_string())).collect::<BTreeSet<_>>();
+ let mut evaluation=all_evaluation.into_iter().filter(|r|!fit_inputs.contains(&sha(&r["input"].to_string()))).collect::<Vec<_>>();
+ if evaluation.len()<2||evaluation.iter().filter_map(|r|r["originalTrajectoryCaseId"].as_str()).collect::<BTreeSet<_>>().len()<2{return Ok(None);}
+ // Bounded proposal uses source identity order, never outcome labels, to
+ // select an explicitly scoped extent. Parent whole-sequence assessment
+ // remains separate and complete.
+ evaluation.sort_by_key(|r|sha(&r["input"].to_string()));evaluation.truncate(256);
+ let mut fitting=fitting;fitting.sort_by_key(|r|sha(&r["input"].to_string()));
+ let fit_count=fitting.len();
+ if fitting.len()>48{let total=fitting.len();fitting=(0..48).map(|i|fitting[i*(total-1)/47].clone()).collect();}
+ Ok(Some(json!({"candidate":candidate,"actualInputContract":contract,"fit":fitting,"evaluation":evaluation,
+  "originalDistinctTransitionFitCount":fit_count,"originalDistinctTransitionAssessmentCount":original_count,
+  "freshLocalAssessmentCount":evaluation.len(),"originalObservedAlignmentDigest":plan["digest"],
+  "candidateFrozenInOriginalWholeSequenceBeforeEvaluation":true,"historicalIndependentLabelsFedIntoConstruction":false})))
+}
+/// A retained pure mechanism may already solve the fresh objective. Freeze
+/// bounded source-disjoint competitors using original fit interface and
+/// structural role correspondence alone, before any heldout execution.
+/// No historical inputs, labels, or constants are copied into bindings.
+fn freeze_incumbent_competition(q:&Value,mapping:&Value,fit:&[Value],evaluation:&[Value],candidate:&Value,c:&AtomicBool)->R<Vec<Value>>{
+ let Ok(current_input)=native_skill::shape(&fit.iter().map(|r|&r["input"]).collect::<Vec<_>>())else{return Ok(vec![]);};
+ let Ok(current_output)=native_skill::shape(&fit.iter().map(|r|&r["output"]).collect::<Vec<_>>())else{return Ok(vec![]);};
+ let Some(current_fields)=current_input["fields"].as_object()else{return Ok(vec![]);};
+ let output_role=st(mapping,"fieldRole")?;
+ let evaluation_roots=q["evaluationSourceIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let evaluation_pins=q["sourceObservations"].as_array().into_iter().flatten().filter(|r|r["sourceId"].as_str().is_some_and(|s|evaluation_roots.contains(s))).flat_map(witness_pins).collect::<BTreeSet<_>>();
+ let mut choices=Vec::new();let mut seen=BTreeSet::new();
+ for(name,cap)in q["skills"].as_object().into_iter().flatten().take(64){
+  stop(c)?;
+  // Only the existing host retained project catalog or an actually
+  // independently acquired transient study skill can be an incumbent.
+  if !name.starts_with("project:")&&!name.starts_with("transient-study:"){continue;}
+  native_skill::validate_capsule(cap)?;let b=&cap["body"];
+  let Some([stage])=b["stages"].as_array().map(Vec::as_slice)else{continue;};
+  if b["links"].as_array().is_none_or(|a|!a.is_empty()){continue;}
+  let mut roots=BTreeSet::<String>::new();for v in [&b["creationSource"],&stage["sourceRoot"]]{if let Some(s)=v.as_str(){roots.insert(s.to_owned());}}
+  roots.extend(b["derivedSkillSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+  let mut pins=b["originalSourceContentPins"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
+  for support in stage["originalEvidenceSources"].as_array().into_iter().flatten(){if let Some(s)=support["sourceId"].as_str(){roots.insert(s.to_owned());}pins.extend(witness_pins(support));}
+  if roots.iter().any(|r|evaluation_roots.contains(r.as_str()))||!pins.is_disjoint(&evaluation_pins){continue;}
+  let Some(prior_fields)=stage["inputShape"]["fields"].as_object()else{continue;};
+  let Some(outputs)=stage["outputShape"]["fields"].as_object()else{continue;};
+  let output=if outputs.get(output_role).is_some_and(|s|native_skill::compatible(&current_output,s)||native_skill::compatible(s,&current_output)){output_role.to_owned()}
+   else{let possible=outputs.iter().filter(|(_,s)|native_skill::compatible(&current_output,s)||native_skill::compatible(s,&current_output)).map(|(n,_)|n.clone()).collect::<Vec<_>>();let [name]=possible.as_slice()else{continue;};name.clone()};
+  let mut correspondence=BTreeMap::<String,String>::new();let mut used=BTreeSet::new();let mut valid=true;
+  // Exact named source roles first. Unnamed cross-schema roles may only
+  // bind through a unique remaining compatible structural correspondence.
+  for(p,s)in prior_fields{if let Some(fresh)=current_fields.get(p){if !native_skill::compatible(fresh,s){valid=false;break;}correspondence.insert(p.clone(),p.clone());used.insert(p.clone());}}
+  if !valid{continue;}
+  for(p,s)in prior_fields{if correspondence.contains_key(p){continue;}
+   let available=current_fields.iter().filter(|(k,fresh)|!used.contains(*k)&&native_skill::compatible(fresh,s)).map(|(k,_)|k.clone()).collect::<Vec<_>>();
+   let [role]=available.as_slice()else{valid=false;break;};correspondence.insert(p.clone(),role.clone());used.insert(role.clone());
+  }
+  if !valid||correspondence.is_empty(){continue;}
+  let historical_inputs=stage["sourceExamples"].as_array().into_iter().flatten().map(|r|sha(&r["input"].to_string())).collect::<BTreeSet<_>>();
+  // Input identity is not a label. A previously observed identical stage
+  // input cannot provide fresh independent behavioral comparison even when
+  // it is repackaged in a different current source document.
+  if evaluation.iter().any(|r|{
+    let fresh=correspondence.iter().map(|(old,current)|r["input"].get(current).map(|v|(old.clone(),v))).collect::<Option<BTreeMap<_,_>>>();
+    fresh.is_none_or(|x|historical_inputs.contains(&sha(&json!(x).to_string())))
+  }){continue;}
+  let direct_input=correspondence.iter().all(|(a,b)|a==b)&&current_fields.len()==prior_fields.len();
+  let direct_role=direct_input&&output==output_role;
+  let original=&stage["program"];
+  let direct_body=if direct_input&&original["body"]["op"]=="record"{original["body"]["fields"].get(&output).cloned()}else{None};
+  let pure_direct=direct_body.is_some();
+  let program=if let Some(body)=direct_body{let mut p=original.clone();p["body"]=body;p}
+   else{
+    let Ok((functions,callable))=engineering::link_pure_mechanism(original,&format!("retained-fresh-competition:{}",cap["digest"]))else{continue;};
+    let fields=correspondence.iter().map(|(prior,fresh)|(prior.clone(),json!({"op":"input","path":format!("/{}",esc(fresh))}))).collect::<BTreeMap<_,_>>();
+    json!({"schema":"asterion.program/1","numericPolicy":"strict-reference-v1","functions":functions,
+      "body":{"op":"get","value":{"op":"call","name":callable,"args":[{"op":"record","fields":fields}]},"path":format!("/{}",esc(&output))}})
+   };
+  if engineering::validate_owned_execution(&program).is_err(){continue;}let identity=sha(&program.to_string());
+  if !seen.insert(identity.clone()){continue;}
+  choices.push(json!({"retainedSkillName":name,"retainedCapsuleDigest":cap["digest"],"retainedStageProgramDigest":stage["programDigest"],
+    "program":program,"programDigest":engineering::digest("control.engineering.source",&program)?,"programContentSha256":identity,"trainingRoots":roots,"originalSourceContentPins":pins,
+    "actualFrozenInputCorrespondence":correspondence,"actualFrozenOutputCorrespondence":output,"exactSameExternalRoleContract":direct_role,
+    "comparableDirectNativeProgram":pure_direct&&direct_role,"identicalCandidateProgramContent":program==candidate["program"],
+    "independentLabelsUsedToSelectCorrespondence":false,"externalEffectsAuthorized":false}));
+ }
+ choices.sort_by_key(|r|(!r["exactSameExternalRoleContract"].as_bool().unwrap_or(false),!r["comparableDirectNativeProgram"].as_bool().unwrap_or(false),r["retainedCapsuleDigest"].as_str().unwrap_or("").to_owned()));
+ choices.truncate(2);Ok(choices)
+}
+fn after_candidate_assessment_phase(v:&Value)->&'static str{
+ if v["frozenIncumbentCompetition"].as_array().is_some_and(|a|!a.is_empty())&&v["incumbentCompetitionCompleted"]!=true{"compare-incumbent-original-fit"}else{next_portable_phase(v)}
+}
+fn advance_incumbent(v:&mut Value){let next=v["incumbentAt"].as_u64().unwrap_or(0)+1;v["incumbentAt"]=json!(next);v["incumbentFitReplay"]=Value::Null;v["child"]=Value::Null;v["phase"]=json!("compare-incumbent-original-fit");}
+fn independent_native_work(assessment:&Value)->Option<u64>{
+ assessment["results"].as_array()?.iter().try_fold(0u64,|sum,row|sum.checked_add(row["receipt"]["totalNativeWork"].as_u64()?))
+}
+fn incumbent_decision(v:&Value)->Value{
+ let rows=v["actualIncumbentComparisons"].as_array().cloned().unwrap_or_default();
+ let candidate_steps=v["assessment"]["receipt"]["nativeStepsTotal"].as_u64().unwrap_or(u64::MAX);
+ let candidate_work=independent_native_work(&v["assessment"]);
+ let best=rows.iter().filter(|r|r["actualIndependentAssessmentPassed"]==true&&r["exactSameExternalRoleContract"]==true).min_by_key(|r|(r["actualIndependentNativeSteps"].as_u64().unwrap_or(u64::MAX),r["retainedCapsuleDigest"].as_str().unwrap_or("").to_owned()));
+ let defeated=rows.iter().filter(|r|r["actualIndependentAssessmentPassed"]==false&&r["actualOriginalFitAllMatched"]==true&&r["exactSameExternalRoleContract"]==true).collect::<Vec<_>>();
+ let mut recommendation="retain-new-source-derived-candidate";let mut selected=Value::Null;let mut replacement=Value::Null;
+ if let Some(old)=best{
+  let prior_steps=old["actualIndependentNativeSteps"].as_u64().unwrap_or(0);
+  // Only like-for-like direct native execution can establish an actual
+  // measured computational speed improvement, not alias-wrapper overhead.
+  let prior_work=old["actualIndependentNativeWork"].as_u64();
+  let faster=old["comparableDirectNativeProgram"]==true&&candidate_steps.saturating_mul(5)<prior_steps.saturating_mul(4)
+      &&candidate_work.zip(prior_work).is_some_and(|(new,prior)|new.saturating_mul(5)<prior.saturating_mul(4));
+  if faster{recommendation="replace-exact-incumbent-after-owner-review";replacement=old["retainedCapsuleDigest"].clone();}
+  else{recommendation="reuse-existing-equally-qualified-incumbent";selected=old["retainedCapsuleDigest"].clone();}
+ }else if let [old]=defeated.as_slice(){recommendation="replace-exact-incumbent-after-owner-review";replacement=old["retainedCapsuleDigest"].clone();}
+ json!({"schema":"asterion.control.actual-fresh-executable-competence-competition/1","actualFrozenCompetitorCount":v["frozenIncumbentCompetition"].as_array().map(Vec::len).unwrap_or(0),
+  "actualSameFreshSourceCompetitorComparisons":rows,"candidateProgramDigest":v["assessment"]["programDigest"],"candidateIndependentResultDigest":v["assessment"]["resultDigest"],
+  "freshIndependentEvidenceDigest":v["assessment"]["evidenceDigest"],"candidatePassedAllFreshOriginalCases":v["assessment"]["passed"],"candidateActualIndependentNativeSteps":candidate_steps,"candidateActualIndependentNativeWork":candidate_work,
+  "recommendedRetention":recommendation,"preferredExistingCompetenceDigest":selected,"exactImprovedIncumbentCapsuleDigest":replacement,
+  "newIndependentBehavioralOrMeasuredExecutionBenefitEstablished":recommendation=="replace-exact-incumbent-after-owner-review",
+  "historicalLabelsUsedToConstructAlternateCandidate":false,"activationAuthorized":false,"externalEffectsAuthorized":false})
+}
 fn role_obligation(q:&Value,mapping:&Value)->R<Value>{
  let (role,shape,objective)=target(q)?;let body=&q["goalDraft"]["body"];
  let consumer=if let Some(g)=q.get("selectedGap"){body["nodes"].as_array().into_iter().flatten().find(|n|n["id"]==g["node"]).map(|n|json!({"capabilityDigest":n["capabilityDigest"],"inputPath":g["inputPath"]})).unwrap_or(Value::Null)}else{Value::Null};
@@ -550,6 +703,8 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                         "actualDerivedInputContract":contract,"actualFailureReason":"actual learned input interface repeats a fit input in the independent original assessment",
                         "freshIndependentAssessmentSourceRequired":true,"heldOutLabelsFedBackIntoSearch":false,"externalEffectsAuthorized":false,"activationAuthorized":false}));
                 }
+                v["frozenIncumbentCompetition"]=json!(freeze_incumbent_competition(q,mapping,&effective_fit,&effective_eval,&candidate,c)?);
+                v["actualIncumbentComparisons"]=json!([]);v["incumbentAt"]=json!(0);v["incumbentCompetitionCompleted"]=json!(false);v["incumbentFitReplay"]=Value::Null;
                 // Local field/transition fits have not yet executed the
                 // assembled whole original procedure. Reserve independent
                 // evaluation until that actual source fit is replayed.
@@ -617,7 +772,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                     "independentAssessment":assessed,"failureLearningReceipt":failure,"heldOutLabelsFedBackIntoSearch":false,
                     "requiresNewIndependentEvaluationSourceBeforeAnotherCandidate":true,"externalEffectsAuthorized":false,"activationAuthorized":false}));
             }
-            v["assessment"]=assessed;v["phase"]=json!("portable-skill-construction");v["child"]=Value::Null;
+            v["assessment"]=assessed;v["phase"]=json!(after_candidate_assessment_phase(&v));v["child"]=Value::Null;
             if prior_executable["program"].is_object()&&prior_executable["actualInputContract"]["selectedActualInputRoles"]==v["effectiveInputContract"]["selectedActualInputRoles"]{
                 let mut baseline=json!({"program":prior_executable["program"],"cases":v["evaluation"]});if prior_executable["trainingRoots"].is_array(){baseline["trainingRoots"]=prior_executable["trainingRoots"].clone();}
                 v["child"]=engineering::start_evaluation(&baseline)?;v["phase"]=json!("independent-prior-mechanism-comparison");
@@ -630,7 +785,109 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             if baseline["state"]!="evaluated"||baseline["programDigest"]!=prior_executable["programDigest"]||baseline["evidenceDigest"]!=v["assessment"]["evidenceDigest"]{return Err("E_INTEGRITY: actual fresh prior mechanism comparison changed".into());}
             let failures=baseline["failedObservations"].as_array().map(Vec::len).unwrap_or(0);
             v["freshDifferentialPriorMechanismAssessment"]=json!({"priorProgramDigest":baseline["programDigest"],"candidateProgramDigest":v["assessment"]["programDigest"],"freshSharedIndependentEvidenceDigest":baseline["evidenceDigest"],"baselineActualResultDigest":baseline["resultDigest"],"candidateActualResultDigest":v["assessment"]["resultDigest"],"actualPriorFailureCasesOnFreshAssessment":failures,"actualCorrectedFreshCases":failures,"candidatePassedAllFreshCases":true,"demonstratedFreshDifferentialImprovement":failures>0,"historicalHeldOutLabelsReused":false,"activationAuthorized":false});
-            v["child"]=Value::Null;v["phase"]=json!("portable-skill-construction");Ok(suspended(&v,Value::Null))
+            v["child"]=Value::Null;v["phase"]=json!(after_candidate_assessment_phase(&v));Ok(suspended(&v,Value::Null))
+        }
+        Some("compare-incumbent-original-fit")=>{
+            let at=v["incumbentAt"].as_u64().unwrap_or(0)as usize;
+            let competitors=v["frozenIncumbentCompetition"].as_array().ok_or("E_INTEGRITY: original frozen incumbent competition")?;
+            let Some(old)=competitors.get(at).cloned()else{
+                v["incumbentCompetitionCompleted"]=json!(true);v["actualIndependentIncumbentCompetition"]=incumbent_decision(&v);
+                v["frozenIncumbentCompetition"]=Value::Null;v["phase"]=json!(next_portable_phase(&v));return Ok(suspended(&v,Value::Null));
+            };
+            let fit=v["fit"].as_array().ok_or("E_INTEGRITY: exact current original fit observations")?.clone();
+            let replay=resume_whole_fit_replay(&mut v["incumbentFitReplay"],&old["program"],&fit,&g,c)?;
+            if replay["state"]=="suspended"{return Ok(suspended(&v,replay["blocker"].clone()));}
+            if replay["state"]!="replayed"{
+                v["actualIncumbentComparisons"].as_array_mut().unwrap().push(json!({"retainedCapsuleDigest":old["retainedCapsuleDigest"],"retainedSkillName":old["retainedSkillName"],
+                    "actualFrozenInputCorrespondence":old["actualFrozenInputCorrespondence"],"exactSameExternalRoleContract":old["exactSameExternalRoleContract"],
+                    "actualOriginalFitAllMatched":false,"actualOriginalFitContradiction":replay,"freshIndependentAssessmentConsumedForIncumbent":false}));
+                advance_incumbent(&mut v);return Ok(suspended(&v,Value::Null));
+            }
+            v["incumbentFitReceipt"]=replay;v["incumbentFitReplay"]=Value::Null;
+            v["child"]=engineering::start_evaluation(&json!({"program":old["program"],"trainingRoots":old["trainingRoots"],"cases":v["evaluation"]}))?;
+            v["phase"]=json!("compare-incumbent-independent-source");Ok(suspended(&v,Value::Null))
+        }
+        Some("compare-incumbent-independent-source")=>{
+            let at=v["incumbentAt"].as_u64().unwrap_or(0)as usize;
+            let old=v["frozenIncumbentCompetition"].as_array().and_then(|a|a.get(at)).ok_or("E_INTEGRITY: original frozen incumbent competition")?.clone();
+            let assessed=engineering::resume_evaluation(&v["child"],&g,c)?;
+            if assessed["state"]=="suspended"{return Ok({v["child"]=assessed["checkpoint"].clone();suspended(&v,assessed["blocker"].clone())});}
+            if assessed["state"]!="evaluated"||assessed["programDigest"]!=old["programDigest"]||assessed["evidenceDigest"]!=v["assessment"]["evidenceDigest"]{return Err("E_INTEGRITY: exact original same fresh incumbent assessment changed".into());}
+            let fail=assessed["failedObservations"].as_array().map(Vec::len).unwrap_or(0);
+            let comparison=json!({"retainedCapsuleDigest":old["retainedCapsuleDigest"],"retainedSkillName":old["retainedSkillName"],
+                "retainedStageProgramDigest":old["retainedStageProgramDigest"],"actualComparedProgramDigest":assessed["programDigest"],"actualFrozenInputCorrespondence":old["actualFrozenInputCorrespondence"],
+                "actualFrozenOutputCorrespondence":old["actualFrozenOutputCorrespondence"],"exactSameExternalRoleContract":old["exactSameExternalRoleContract"],"comparableDirectNativeProgram":old["comparableDirectNativeProgram"],
+                "identicalCandidateProgramContent":old["identicalCandidateProgramContent"],"actualOriginalFitAllMatched":true,"actualOriginalFitReplay":v["incumbentFitReceipt"],
+                "actualIndependentAssessmentPassed":assessed["passed"],"actualIndependentFailureCount":fail,"actualIndependentResultDigest":assessed["resultDigest"],
+                "actualIndependentEvidenceDigest":assessed["evidenceDigest"],"actualIndependentNativeSteps":assessed["receipt"]["nativeStepsTotal"],"actualIndependentNativeWork":independent_native_work(&assessed),"freshIndependentAssessmentConsumedForIncumbent":true,
+                "candidatePassedAllFreshOriginalCases":true,"activationAuthorized":false});
+            v["actualIncumbentComparisons"].as_array_mut().unwrap().push(comparison);
+            v["incumbentFitReceipt"]=Value::Null;advance_incumbent(&mut v);Ok(suspended(&v,Value::Null))
+        }
+        Some("prepare-local-transition-transfer")=>{
+            let Some(study)=local_transition_study(q,&v,c)?else{
+                v["localTransitionQualificationDisposition"]=json!({"state":"independent-original-transition-evidence-insufficient","wholeSequenceQualificationPreserved":true});
+                v["phase"]=json!("portable-skill-construction");return Ok(suspended(&v,Value::Null));
+            };
+            let assessment=engineering::start_evaluation(&json!({"candidate":study["candidate"],"cases":study["evaluation"]}))?;
+            v["localTransitionStudy"]=study;v["child"]=assessment;v["phase"]=json!("independent-local-transition-evaluation");
+            Ok(suspended(&v,Value::Null))
+        }
+        Some("independent-local-transition-evaluation")=>{
+            let evaluated=engineering::resume_evaluation(&v["child"],&g,c)?;
+            if evaluated["state"]=="suspended"{v["child"]=evaluated["checkpoint"].clone();return Ok(suspended(&v,evaluated["blocker"].clone()));}
+            if evaluated["state"]!="evaluated"||evaluated["passed"]!=true{
+                // Independent transition labels cannot tune the frozen local
+                // procedure. The separately qualified whole goal is retained.
+                v["localTransitionQualificationDisposition"]=json!({"state":"independent-local-transition-assessment-failed","assessment":evaluated,"wholeSequenceQualificationPreserved":true});
+                v["localTransitionStudy"]=Value::Null;v["child"]=Value::Null;v["phase"]=json!("portable-skill-construction");return Ok(suspended(&v,Value::Null));
+            }
+            let rows=v["localTransitionStudy"]["evaluation"].as_array().ok_or("E_INTEGRITY: original independent local transition rows")?;
+            let outputs=rows.iter().map(|r|json!({"state":r["output"]})).collect::<Vec<_>>();
+            let (Ok(input_shape),Ok(output_shape))=(native_skill::shape(&rows.iter().map(|r|&r["input"]).collect::<Vec<_>>()),native_skill::shape(&outputs.iter().collect::<Vec<_>>()))else{
+                v["localTransitionQualificationDisposition"]=json!({"state":"independent-local-transition-port-shape-unresolved","wholeSequenceQualificationPreserved":true});
+                v["localTransitionStudy"]=Value::Null;v["child"]=Value::Null;v["phase"]=json!("portable-skill-construction");return Ok(suspended(&v,Value::Null));
+            };
+            v["localTransitionStudy"]["independentObservedInputShape"]=input_shape;v["localTransitionStudy"]["independentObservedOutputShape"]=output_shape;
+            v["localTransitionStudy"]["independentAssessment"]=evaluated;v["localTransitionStudy"]["evaluation"]=Value::Null;
+            v["child"]=Value::Null;v["phase"]=json!("portable-local-transition-skill");Ok(suspended(&v,Value::Null))
+        }
+        Some("portable-local-transition-skill")=>{
+            let study=&v["localTransitionStudy"];let mut program=study["candidate"]["program"].clone();let body=program["body"].take();
+            program["body"]=json!({"op":"record","fields":{"state":body}});
+            let examples=study["fit"].as_array().ok_or("E_INTEGRITY: original actual local transition fit observations")?.iter().map(|row|{
+                let output=json!({"state":row["output"]});
+                json!({"input":row["input"],"expected":output,"actual":output,"matched":true,"evidenceKind":"source-executable-prediction-replay","sourceRowId":row["id"]})
+            }).collect::<Vec<_>>();
+            let source=format!("acquired-original-local-transition:{scope}");let objective=format!("Apply one independently observed state transition: {}",st(mapping,"originalObjective")?);
+            let (sources,pins)=acquisition_source_lineage(&v,mapping);
+            let source_candidate=json!({"originalEvidenceSources":sources,"originalSourceContentPins":pins,"complete":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,
+              "sourceRoot":source,"originalObjective":objective,"program":program,"prospectiveEvaluation":examples,"sourceExamplesAreExecutablePredictions":true});
+            match native_skill::create(&json!({"name":format!("local-transition-{}",&scope[..16]),"objective":objective,"sourceRoot":source,"candidates":[source_candidate],"grant":g}),c){
+                Ok(created)if created["state"]=="native-computation-skill-created"&&
+                    native_skill::compatible(&study["independentObservedInputShape"],&created["capsule"]["body"]["stages"][0]["inputShape"])&&
+                    native_skill::compatible(&study["independentObservedOutputShape"],&created["capsule"]["body"]["stages"][0]["outputShape"])=>{
+                    let local_stage=&created["capsule"]["body"]["stages"][0];
+                    let identical=q["skills"].as_object().into_iter().flatten().filter(|(name,_)|name.starts_with("project:")||name.starts_with("transient-study:")).find_map(|(_,cap)|{
+                        let [stage]=cap["body"]["stages"].as_array()?.as_slice()else{return None;};
+                        if cap["body"]["links"].as_array().is_some_and(Vec::is_empty)&&stage["program"]==local_stage["program"]&&stage["inputShape"]==local_stage["inputShape"]&&stage["outputShape"]==local_stage["outputShape"]{cap["digest"].as_str()}else{None}
+                    });
+                    if let Some(existing)=identical{
+                        v["localTransitionQualificationDisposition"]=json!({"state":"existing-identical-local-transition-mechanism","existingCapsuleDigest":existing,
+                            "actualRecentIndependentLocalAssessmentResultDigest":study["independentAssessment"]["resultDigest"],"actualSameExecutableAndPortContract":true,
+                            "historicalIncumbentSourceDisjointTransferClaimed":false,"newDuplicateExecutableNotRetained":true,"wholeSequenceQualificationPreserved":true});
+                    }else{v["actualIndependentlyQualifiedTransitionCompetence"]=json!({"state":"acquired-source-derived-workflow-competence","capsule":created["capsule"],"constructionCandidate":study["candidate"],
+                        "selectedMapping":mapping,"actualDerivedInputContract":study["actualInputContract"],"independentAssessment":study["independentAssessment"],
+                        "originalObservedAlignmentDigest":study["originalObservedAlignmentDigest"],"actualOriginalDistinctFitTransitionCount":study["originalDistinctTransitionFitCount"],
+                        "actualOriginalDistinctAssessmentTransitionCount":study["originalDistinctTransitionAssessmentCount"],"actualFreshLocalTransitionAssessmentCount":study["freshLocalAssessmentCount"],
+                        "actualPortableLocalTransitionFitReplayCount":examples.len(),"singleStateTransitionCompetence":true,"wholeSequenceCompetenceNotDuplicated":true,
+                        "sourceDisjointEvaluationPassed":true,"historicalEvaluationLabelsFedIntoConstruction":false,"requiresHostOriginalSourceAuthenticationBeforeRetention":true,
+                        "activationAuthorized":false,"publicationAuthorized":false,"externalEffectsAuthorized":false});}
+                },
+                Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),
+                _=>v["localTransitionQualificationDisposition"]=json!({"state":"portable-local-transition-interface-unresolved","wholeSequenceQualificationPreserved":true})
+            }
+            v["localTransitionStudy"]=Value::Null;v["phase"]=json!("portable-skill-construction");Ok(suspended(&v,Value::Null))
         }
         Some("portable-skill-construction")=>{
             let role=st(mapping,"fieldRole")?;
@@ -643,20 +900,7 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
                     "sourceRowId":r["id"],"evidenceKind":"source-executable-prediction-replay"})
             }).collect::<Vec<_>>();
             let source=format!("acquired-workflow-competence:{scope}");
-            let mut original_sources=Vec::new();
-            for (key,kind) in [("fitTable","construction"),("evaluationTable","independent-assessment")]{
-                let t=&mapping[key];original_sources.push(json!({"sourceId":t["sourceId"],"sourceSha256":t["sourceSha256"],
-                    "sourceScopeDigest":t["scopeDigest"],"originalIndependentWitnessSha256s":t["originalIndependentWitnessSha256s"],"supportKind":kind}));
-            }
-            for r in v["corpus"].as_array().into_iter().flatten().filter_map(|r|r.get("sourceProgramWitness")){
-                original_sources.push(json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],
-                    "sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"],"supportKind":"source-operator"}));
-            }
-            for r in v["corpus"].as_array().into_iter().flatten().flat_map(|r|r["retainedSourceEvidence"].as_array().into_iter().flatten()){
-                original_sources.push(json!({"sourceId":r["sourceId"],"sourceSha256":r["sourceSha256"],"sourceScopeDigest":r["sourceScopeDigest"],"originalIndependentWitnessSha256s":r["originalIndependentWitnessSha256s"],"supportKind":"source-operator"}));
-            }
-            let mut seen=BTreeSet::new();original_sources.retain(|r|seen.insert(r.to_string()));
-            let inherited=v["corpus"].as_array().into_iter().flatten().flat_map(|r|r["sourceContentLineage"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>();
+            let (original_sources,inherited)=acquisition_source_lineage(&v,mapping);
             let candidate=json!({"originalEvidenceSources":original_sources,"originalSourceContentPins":inherited,"complete":true,"externalEffectsAuthorized":false,"publicationAuthorized":false,"sourceRoot":source,
                 "originalObjective":mapping["originalObjective"],"program":program,"prospectiveEvaluation":examples,
                 "sourceExamplesAreExecutablePredictions":true});
@@ -665,6 +909,9 @@ pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
             if created["state"]!="native-computation-skill-created"{return Err("E_EVIDENCE: acquired source did not establish a portable typed skill".into());}
             Ok(json!({"state":"acquired-source-derived-workflow-competence","selectedMapping":mapping,
                 "capsule":created["capsule"],"constructionCandidate":v["candidate"],"independentAssessment":v["assessment"],
+                "actualIndependentIncumbentCompetition":v["actualIndependentIncumbentCompetition"],
+                "actualIndependentlyQualifiedTransitionCompetence":v["actualIndependentlyQualifiedTransitionCompetence"],
+                "localTransitionQualificationDisposition":v["localTransitionQualificationDisposition"],
                 "actualDerivedInputContract":v["effectiveInputContract"],"freshDifferentialPriorMechanismAssessment":v["freshDifferentialPriorMechanismAssessment"],"independentAssessmentComparedCompleteStructuredOutcome":true,
                 "actualFactorizedConstructionUnresolved":v["actualFactorizedConstructionUnresolved"],
                 "actualComposedWholeOriginalFitReplay":v["actualComposedWholeOriginalFitReplay"],"actualComposedWholeFitContradiction":v["actualComposedWholeFitContradiction"],

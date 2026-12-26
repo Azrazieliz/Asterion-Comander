@@ -7,6 +7,7 @@ use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::{AtomicBool,Ordering};
 use super::{engineering,native_skill};
+#[path="state_delta_synthesis.rs"] mod delta;
 type R<T>=Result<T,String>;
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.is_empty()).ok_or_else(||format!("E_INPUT: state trace synthesis {k}"))}
@@ -230,6 +231,56 @@ pub(super) fn detect(fit:&[Value],mapping:&Value,cancel:&AtomicBool)->R<Option<V
   if let Some(prefix)=detect_prefix_observations(fit,mapping,cancel)?{Ok(Some(prefix))}else{detect_after_state_history(fit,mapping,cancel)}
  }else{Ok(None)}
 }
+/// Reopen only actual independent original before/after state pairs after
+/// the entire learned sequence has been frozen and assessed. No predicted
+/// intermediate state, new role selection or interpolation is permitted.
+pub(super) fn independent_transition_cases(plan:&Value,rows:&[Value],cancel:&AtomicBool)->R<Option<Vec<Value>>>{
+ let b=unseal(plan)?;let event=st(&b,"eventInputRole")?;let trace=b["observedTraceRole"].as_str();
+ let contexts=b["contextRoles"].as_array().ok_or("E_SCOPE: original frozen transition context roles")?.iter().filter_map(Value::as_str).collect::<Vec<_>>();
+ let initial_role=b["initialState"]["role"].as_str();let post_only=b["derivedFromOriginalPostEventObservationsWithoutInventingInitialState"]==true;
+ let prefix_based=b["derivedFromObservedAdjacentPrefixesRatherThanAvailableFullTrace"]==true;
+ let mut inputs=Vec::new();
+ for row in rows{
+  if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original independent transition observations".into());}
+  if row["partition"]!="evaluation"{return Err("E_SCOPE: local transition evaluation requires original independent source".into());}
+  let Some(events)=row["input"][event].as_array().filter(|a|a.len()<=256)else{return Ok(None);};
+  let init=if let Some(role)=initial_role{let Some(v)=row["input"].get(role)else{return Ok(None);};v.clone()}else{b["initialState"]["value"].clone()};
+  let context=contexts.iter().map(|name|row["input"].get(*name).map(|v|((*name).to_owned(),v.clone()))).collect::<Option<BTreeMap<_,_>>>();
+  let Some(context)=context else{return Ok(None);};
+  inputs.push((row,events,init,context));
+ }
+ let mut observations=Vec::new();let mut unique=BTreeMap::<String,Value>::new();
+ let mut add=|row:&Value,index:usize,state:&Value,event_value:&Value,prefix:&[Value],context:&BTreeMap<String,Value>,out:&Value,previous:Option<&Value>|->R<bool>{
+    let x=json!({"state":state,"event":event_value,"index":index,"prefix":prefix,"context":context});
+    let key=sha(&x.to_string());if let Some(old)=unique.insert(key,out.clone()){return Ok(old==*out);}
+    let id=sha(&json!([row["id"],previous.map(|r|&r["id"]),event,index,"independent-original-transition"]).to_string());
+    observations.push(json!({"id":id,"sourceRoot":row["sourceRoot"],"partition":"evaluation","input":x,"output":out,
+      "originalTrajectoryCaseId":row["id"],"originalEarlierPrefixCaseId":previous.map(|r|&r["id"])}));
+    Ok(observations.len()<=2048)
+ };
+ if prefix_based{
+  let mut by_prefix=BTreeMap::<String,usize>::new();
+  for(i,(row,events,init,ctx))in inputs.iter().enumerate(){let key=sha(&json!([init,ctx,events]).to_string());if let Some(prior)=by_prefix.insert(key,i){if inputs[prior].0["output"]!=row["output"]{return Ok(None);}}}
+  for(row,events,init,ctx)in &inputs{
+   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original independent prefix transitions".into());}
+   if events.is_empty(){continue;}let at=events.len()-1;let key=sha(&json!([init,ctx,&events[..at]]).to_string());
+   let Some(&p)=by_prefix.get(&key)else{continue;};let before=inputs[p].0;
+   if !add(row,at,&before["output"],&events[at],&events[..at],ctx,&row["output"],Some(before))?{return Ok(None);}
+  }
+ }else{
+  for(row,events,init,ctx)in &inputs{
+   if cancel.load(Ordering::Acquire){return Err("E_CANCELLED: original independent trace transitions".into());}
+   let states=if let Some(role)=trace{row["input"][role].as_array()}else{row["output"].as_array()};let Some(states)=states else{return Ok(None);};
+   if states.len()!=events.len()+usize::from(!post_only)||!post_only&&states.first()!=Some(init){return Ok(None);}
+   if trace.is_some()&&states.last().unwrap_or(init)!=&row["output"]{return Ok(None);}
+   for(i,e)in events.iter().enumerate(){
+    let before=if post_only{if i==0{init}else{&states[i-1]}}else{&states[i]};let after=&states[i+usize::from(!post_only)];
+    if !add(row,i,before,e,&events[..i],ctx,after,None)?{return Ok(None);}
+   }
+  }
+ }
+ if observations.len()<2{return Ok(None);}Ok(Some(observations))
+}
 pub(super) fn sanitized_mapping(mapping:&Value,plan:&Value)->R<Value>{
  let b=unseal(plan)?;let mut result=mapping.clone();
  let excluded=b["excludedObservationOnlyInputRoles"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
@@ -354,8 +405,10 @@ fn compose_protocol(plan:&Value,observed:&Value)->R<Value>{
 pub(super) fn start(grammar:&Value,plan:&Value,mapping:&Value)->R<Value>{
  let b=unseal(plan)?;let grammar=transition_grammar(grammar,plan,mapping)?;
  let rows=&b["actualOriginalFitTransitionCases"];
- let structured=super::structured_program_synthesis::start(&grammar,rows,&b["stateShape"])?;
- let (phase,child)=if let Some(cursor)=structured{("structured-transition",cursor)}else{("transition",engineering::start_search(&json!({"grammar":grammar,"observations":rows}),false)?)};
+ let (phase,child)=if let Some(cursor)=delta::start(&grammar,rows,mapping)?{("delta-transition",cursor)}else{
+  let structured=super::structured_program_synthesis::start(&grammar,rows,&b["stateShape"])?;
+  if let Some(cursor)=structured{("structured-transition",cursor)}else{("transition",engineering::start_search(&json!({"grammar":grammar,"observations":rows}),false)?)}
+ };
  Ok(seal(&json!({"schema":"asterion.control.original-state-transition-search/1","planDigest":plan["digest"],"grammar":grammar,"phase":phase,"child":child})))
 }
 pub(super) fn resume(cursor:&Value,plan:&Value,grant:&Value,cancel:&AtomicBool)->R<Value>{
@@ -369,10 +422,17 @@ pub(super) fn resume(cursor:&Value,plan:&Value,grant:&Value,cancel:&AtomicBool)-
     if observed["state"]=="candidate"{return Ok(json!({"state":"candidate","candidate":compose_protocol(plan,&observed)?,"actualOriginalWholeSequenceIndependentEvaluationRequired":true}));}
     return Ok(json!({"state":"original-state-transition-construction-unresolved","actualLatentProtocolDisposition":observed,"independentWholeSequenceLabelsConsulted":false}));
  }
- let actual=if v["phase"]=="structured-transition"{super::structured_program_synthesis::resume(&v["child"],&v["grammar"],rows,grant,cancel)?}
+ let actual=if v["phase"]=="delta-transition"{delta::resume(&v["child"],rows,grant,cancel)?}
+  else if v["phase"]=="structured-transition"{super::structured_program_synthesis::resume(&v["child"],&v["grammar"],rows,grant,cancel)?}
   else{let grammar=v["grammar"].clone();super::goal_competence_acquisition::resume_acquired_fit_search(&mut v,&grammar,rows,grant,cancel)?};
  if actual["state"]=="suspended"{v["child"]=actual["checkpoint"].clone();return Ok(json!({"state":"suspended","checkpoint":seal(&v)}));}
  if actual["state"]=="candidate"{return Ok(json!({"state":"candidate","candidate":compose(plan,&actual["candidate"])?,"actualOriginalWholeSequenceIndependentEvaluationRequired":true}));}
+ if v["phase"]=="delta-transition"{
+  v["actualObservedDeltaConstructionUnresolved"]=actual;
+  let structured=super::structured_program_synthesis::start(&v["grammar"],rows,&b["stateShape"])?;
+  if let Some(cursor)=structured{v["phase"]=json!("structured-transition");v["child"]=cursor;}else{v["phase"]=json!("transition");v["child"]=engineering::start_search(&json!({"grammar":v["grammar"],"observations":rows}),false)?;}
+  return Ok(json!({"state":"suspended","checkpoint":seal(&v)}));
+ }
  if v["phase"]=="structured-transition"{v["phase"]=json!("transition");super::goal_competence_acquisition::reset_acquired_fit_priority(&mut v);v["child"]=engineering::start_search(&json!({"grammar":v["grammar"],"observations":rows}),false)?;
   return Ok(json!({"state":"suspended","checkpoint":seal(&v)}));}
  if b["actualOriginalFitProtocolTraces"].as_array().is_some_and(|r|r.len()>=2){v["phase"]=json!("latent-protocol");super::goal_competence_acquisition::reset_acquired_fit_priority(&mut v);v["child"]=Value::Null;v["actualDirectTransitionConstructionUnresolved"]=actual;return Ok(json!({"state":"suspended","checkpoint":seal(&v)}));}

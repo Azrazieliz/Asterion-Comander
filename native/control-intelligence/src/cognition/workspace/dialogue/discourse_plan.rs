@@ -12,14 +12,10 @@ pub(super) fn arm(s:&Interaction,grant:&Value,cancel:&AtomicBool,forced_question
  let Some(tokens)=graph["tokens"].as_array()else{return Ok(Value::Null);};
  // Exact source byte coverage is required even for dispatch proposals.
  if tokens.iter().any(|n|n["byteSpan"][0].as_u64().zip(n["byteSpan"][1].as_u64()).and_then(|(a,b)|s.text.get(a as usize..b as usize)).is_none_or(|v|Some(v)!=n["surface"].as_str())){return Ok(Value::Null);}
+ let scope=control_language_structure::conceptual_roles::structural_scope(model,&graph,&s.text,0).unwrap_or(Value::Null);
  let mut references=vec![];let mut conditions=vec![];let mut modal=vec![];
- for n in tokens{
-  let tag=n["tag"].as_str().unwrap_or("");let rel=n["relation"].as_str().unwrap_or("").split(':').next().unwrap_or("");
-  if tag.contains("PronType=Dem")||tag.contains("PronType=Prs")&&tag.contains("Person=3")||tag.contains("Poss=Yes"){references.push(n["byteSpan"].clone());}
-  // Subordinate markers are only possible scope, never assumed conditional.
-  if matches!(rel,"advcl"|"mark"){conditions.push(n["byteSpan"].clone());}
-  if tag.contains("VerbType=Mod")||matches!(rel,"aux"|"cop"){modal.push(n["byteSpan"].clone());}
- }
+ for row in scope["operatorWitnesses"].as_array().into_iter().flatten(){let kinds=&row["candidateOperatorFamilies"];let span=&row["originalOperator"]["originalSpan"];if kinds.as_array().is_some_and(|v|v.iter().any(|x|x=="reference")){references.push(span.clone());}if kinds.as_array().is_some_and(|v|v.iter().any(|x|x=="subordinate-marker"||x=="conditional-mood")){conditions.push(span.clone());}if kinds.as_array().is_some_and(|v|v.iter().any(|x|x=="modal-or-auxiliary")){modal.push(span.clone());}}
+ let conditional_edges=scope["scopeEdges"].as_array().into_iter().flatten().filter(|row|row["actualPredictedAttachment"]=="advcl").collect::<Vec<_>>();
  let questions=forced_question||s.text.trim_end().ends_with(['?','？'])||tokens.iter().any(|n|n["tag"].as_str().is_some_and(|t|t.contains("PronType=Int")));
  let current=norm(&s.text);let candidates=intent_context::planning_references(s);
  let mut matches=vec![];let mut active=0usize;
@@ -29,5 +25,5 @@ pub(super) fn arm(s:&Interaction,grant:&Value,cancel:&AtomicBool,forced_question
   if !exact.is_empty()||r["active"]==true&&!references.is_empty(){matches.push(json!({"identity":r["identity"],"kind":r["kind"],"originalSource":r["originalSource"],"sourceRoots":r["sourceRoots"],"exactCurrentMentionCandidates":exact,"currentActive":r["active"]}));}
  }
  let has_context=!matches.is_empty()||active>0&&!conditions.is_empty();
- Ok(json!({"schema":"asterion.control.source-discourse-dispatch-plan/1","originalUtteranceSource":s.source,"originalUtteranceByteOffset":s.source_text_origin_offset,"originalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"sourceStructureRevision":model.revision,"sourceLanguageCandidate":lang,"independentQuestionForce":questions,"possibleReferenceSpans":references,"possibleConditionSpans":conditions,"possibleModalSpans":modal,"candidatePriorSourceIntents":matches,"tryContextFirst":questions&&has_context,"tryModalFirst":!questions&&!modal.is_empty(),"selectionIsNotMeaningAdmission":true,"externalEffectsAuthorized":false}))
+ Ok(json!({"schema":"asterion.control.source-discourse-dispatch-plan/1","originalUtteranceSource":s.source,"originalUtteranceByteOffset":s.source_text_origin_offset,"originalTextSha256":asterion_store::persistence::hash(s.text.as_bytes()),"sourceStructureRevision":model.revision,"sourceLanguageCandidate":lang,"independentQuestionForce":questions,"possibleReferenceSpans":references,"possibleConditionSpans":conditions,"originalConditionalAttachmentCandidates":conditional_edges,"originalStructuralScopeGraph":scope,"possibleModalSpans":modal,"candidatePriorSourceIntents":matches,"tryContextFirst":questions&&has_context,"tryModalFirst":!questions&&!modal.is_empty(),"selectionIsNotMeaningAdmission":true,"externalEffectsAuthorized":false}))
 }

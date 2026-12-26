@@ -49,43 +49,58 @@ final class ControlProjectCompetence {
      * resolves. Keep that actual qualification distinct: only an exact
      * source-disjoint component receipt from the original authenticated
      * study may be chosen, never a partial frontier or producer claim. */
+    private static boolean actualQualifiedAcquisition(JSONObject a)throws Exception{
+        if(a==null)return false;
+        JSONObject cap=a.getJSONObject("capsule"),body=cap.getJSONObject("body"),assessment=a.getJSONObject("independentAssessment"),construction=a.getJSONObject("constructionCandidate");
+        if(!"acquired-source-derived-workflow-competence".equals(a.opt("state"))||!Boolean.TRUE.equals(a.opt("sourceDisjointEvaluationPassed"))||
+            !Boolean.TRUE.equals(a.opt("requiresHostOriginalSourceAuthenticationBeforeRetention"))||!Boolean.FALSE.equals(a.opt("historicalEvaluationLabelsFedIntoConstruction"))||
+            !Boolean.FALSE.equals(a.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(a.opt("activationAuthorized"))||!Boolean.FALSE.equals(a.opt("publicationAuthorized"))||
+            !"asterion.control.native-computation-skill/1".equals(body.opt("schema"))||!sha(cap.optString("digest"))||
+            !sha(assessment.optString("evidenceDigest"))||!sha(assessment.optString("resultDigest"))||
+            !"evaluated".equals(assessment.opt("state"))||!Boolean.TRUE.equals(assessment.opt("passed"))||!construction.getString("programDigest").equals(assessment.opt("programDigest")))return false;
+        JSONArray outcomes=assessment.getJSONArray("results");if(outcomes.length()<2)return false;
+        JSONObject mapping=a.getJSONObject("selectedMapping");String fitRoot=mapping.getJSONObject("fitTable").getString("sourceId"),evaluationRoot=mapping.getJSONObject("evaluationTable").getString("sourceId");
+        if(fitRoot.equals(evaluationRoot))return false;LinkedHashSet<String> ids=new LinkedHashSet<>();
+        for(int j=0;j<outcomes.length();j++){JSONObject outcome=outcomes.getJSONObject(j);if(!Boolean.TRUE.equals(outcome.opt("passed"))||!"evaluation".equals(outcome.opt("partition"))||!evaluationRoot.equals(outcome.opt("sourceRoot"))||!ids.add(outcome.getString("observation")))return false;}
+        return true;
+    }
     private static JSONArray qualifiedStudyComponents(JSONObject full,JSONObject result){
-        JSONArray selected=new JSONArray(),rows=result.optJSONArray("actualSourceDerivedCompetenceAcquisitions");
-        if(rows==null||rows.length()==0||rows.length()>3||!Boolean.TRUE.equals(full.opt("hostWholeGoalLearningStudySourcePartitionsRevalidated"))||
+        JSONArray selected=new JSONArray(),primary=result.optJSONArray("actualSourceDerivedCompetenceAcquisitions"),auxiliary=result.optJSONArray("actualSourceDerivedTransitionCompetenceAcquisitions");
+        if(primary==null||primary.length()>3||auxiliary!=null&&auxiliary.length()>3||!Boolean.TRUE.equals(full.opt("hostWholeGoalLearningStudySourcePartitionsRevalidated"))||
             !Boolean.TRUE.equals(full.opt("hostOriginalCompetenceSourcesRevalidated"))||!Boolean.TRUE.equals(full.opt("complete"))||
             !Boolean.FALSE.equals(full.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("activationAuthorized")))return selected;
         try{
             LinkedHashSet<String> seen=new LinkedHashSet<>();
-            for(int i=0;i<rows.length();i++){
-                JSONObject row=rows.getJSONObject(i),a=row.getJSONObject("actualAcquisition"),cap=a.getJSONObject("capsule"),body=cap.getJSONObject("body"),assessment=a.getJSONObject("independentAssessment"),construction=a.getJSONObject("constructionCandidate");
-                String digest=cap.getString("digest");
-                if(!"acquired-source-derived-workflow-competence".equals(a.opt("state"))||!Boolean.TRUE.equals(a.opt("sourceDisjointEvaluationPassed"))||
-                    !Boolean.TRUE.equals(a.opt("requiresHostOriginalSourceAuthenticationBeforeRetention"))||!Boolean.FALSE.equals(a.opt("historicalEvaluationLabelsFedIntoConstruction"))||
-                    !Boolean.FALSE.equals(a.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(a.opt("activationAuthorized"))||!Boolean.FALSE.equals(row.opt("activationAuthorized"))||
-                    !Boolean.FALSE.equals(a.opt("publicationAuthorized"))||!"asterion.control.native-computation-skill/1".equals(body.opt("schema"))||!sha(digest)||!("transient-study:"+digest).equals(row.opt("transientSkillId"))||
-                    !sha(row.optString("originalPreAcquisitionGoalDigest"))||!sha(assessment.optString("evidenceDigest"))||!sha(assessment.optString("resultDigest"))||
-                    !"evaluated".equals(assessment.opt("state"))||!Boolean.TRUE.equals(assessment.opt("passed"))||
-                    !construction.getString("programDigest").equals(assessment.opt("programDigest"))||!seen.add(digest))return new JSONArray();
-                JSONArray outcomes=assessment.getJSONArray("results");if(outcomes.length()<2)return new JSONArray();
-                JSONObject mapping=a.getJSONObject("selectedMapping");String fitRoot=mapping.getJSONObject("fitTable").getString("sourceId"),evaluationRoot=mapping.getJSONObject("evaluationTable").getString("sourceId");
-                if(fitRoot.equals(evaluationRoot))return new JSONArray();LinkedHashSet<String> outcomeIds=new LinkedHashSet<>();
-                for(int j=0;j<outcomes.length();j++){JSONObject outcome=outcomes.getJSONObject(j);if(!Boolean.TRUE.equals(outcome.opt("passed"))||!"evaluation".equals(outcome.opt("partition"))||!evaluationRoot.equals(outcome.opt("sourceRoot"))||!outcomeIds.add(outcome.getString("observation")))return new JSONArray();}
+            for(JSONArray rows:new JSONArray[]{primary,auxiliary})for(int i=0;rows!=null&&i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i),a=row.getJSONObject("actualAcquisition");String digest=a.getJSONObject("capsule").getString("digest");
+                if(!actualQualifiedAcquisition(a)||!Boolean.FALSE.equals(row.opt("activationAuthorized"))||!("transient-study:"+digest).equals(row.opt("transientSkillId"))||
+                    !sha(row.optString("originalPreAcquisitionGoalDigest"))||!seen.add(digest)||rows==auxiliary&&!Boolean.TRUE.equals(a.opt("singleStateTransitionCompetence")))return new JSONArray();
                 selected.put(row);
             }
         }catch(Exception changed){return new JSONArray();}
         return selected;
     }
+    private static JSONObject standaloneLocalTransition(JSONObject full,JSONObject result){
+        if(!Boolean.TRUE.equals(full.opt("hostOriginalCompetenceSourcesRevalidated"))||!Boolean.TRUE.equals(full.opt("complete"))||
+            !Boolean.FALSE.equals(full.opt("externalEffectsAuthorized")))return null;
+        JSONObject local=result.optJSONObject("actualIndependentlyQualifiedTransitionCompetence");
+        try{return local!=null&&Boolean.TRUE.equals(local.opt("singleStateTransitionCompetence"))&&actualQualifiedAcquisition(result)&&actualQualifiedAcquisition(local)?local:null;}
+        catch(Exception changed){return null;}
+    }
+    private static JSONObject choice(JSONObject cap,boolean component)throws Exception{
+        return new JSONObject().put("artifactDigest",cap.getString("digest")).put("name",cap.getJSONObject("body").optString("originalObjective","Independently assessed capability")).put("componentOnly",component);
+    }
     static JSONArray retentionStudyChoices(JSONObject full)throws Exception{
         JSONObject result=full.optJSONObject("nativeContinuationResult");if(result==null)result=full;
         JSONArray components=qualifiedStudyComponents(full,result),choices=new JSONArray();
+        JSONObject standalone=standaloneLocalTransition(full,result);
+        if(standalone!=null){choices.put(choice(result.getJSONObject("capsule"),false));choices.put(choice(standalone.getJSONObject("capsule"),true));return choices;}
         if(components.length()==0)return choices;
         JSONObject whole=result.optJSONObject("portableGoalCapsule");
         if("unified-goal-learning-study-qualified".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("wholeGoalSourceDisjointAssessmentPassed"))&&
             Boolean.TRUE.equals(result.opt("actualOriginalGoalExecutionEstablished"))&&whole!=null&&sha(whole.optString("digest")))
             choices.put(new JSONObject().put("artifactDigest",whole.getString("digest")).put("name","Complete independently assessed goal").put("componentOnly",false));
-        for(int i=0;i<components.length();i++){JSONObject a=components.getJSONObject(i).getJSONObject("actualAcquisition"),cap=a.getJSONObject("capsule");
-            choices.put(new JSONObject().put("artifactDigest",cap.getString("digest"))
-                .put("name",cap.getJSONObject("body").optString("originalObjective","Independently assessed component")).put("componentOnly",true));}
+        for(int i=0;i<components.length();i++)choices.put(choice(components.getJSONObject(i).getJSONObject("actualAcquisition").getJSONObject("capsule"),true));
         return choices;
     }
     private static boolean contains(JSONArray a,String value)throws Exception{for(int i=0;i<a.length();i++)if(value.equals(a.getString(i)))return true;return false;}
@@ -97,6 +112,45 @@ final class ControlProjectCompetence {
         if(!scope.getString("reviewDigest").equals(full.opt("reviewedUnifiedGoalStudyScopeDigest"))||!scope.getString("sourceAndSkillBasisDigest").equals(full.opt("sourceAndSkillBasisDigest"))||
             fit.equals(evaluation)||!contains(parts.getJSONArray("fitSourceIds"),fit)||!contains(parts.getJSONArray("competenceEvaluationSourceIds"),evaluation))
             throw new SecurityException("Original independently assessed component source partitions changed.");
+    }
+    private static void validateStandaloneTransitionScope(JSONObject request,JSONObject full,JSONObject local)throws Exception{
+        if(!ControlCompetenceAcquisitionWork.OP.equals(request.optString("operation")))throw new SecurityException("Exact original local transition acquisition Work required.");
+        ControlCompetenceAcquisitionWork.requireAdmitted(request);
+        JSONObject scope=request.getJSONObject("reviewedCompetenceAcquisition"),m=local.getJSONObject("selectedMapping");
+        String fit=m.getJSONObject("fitTable").getString("sourceId"),evaluation=m.getJSONObject("evaluationTable").getString("sourceId");
+        if(!scope.getString("reviewDigest").equals(full.opt("reviewedCompetenceAcquisitionScopeDigest"))||fit.equals(evaluation)||
+            !contains(scope.getJSONArray("fitSourceIds"),fit)||!contains(scope.getJSONArray("evaluationSourceIds"),evaluation))throw new SecurityException("Original separately assessed local transition scope changed.");
+    }
+    /** A replacement/reuse decision must point to an actual same-source
+     * independent comparison of the frozen incumbent, not a catalog score. */
+    private static JSONObject actualIncumbentDecision(JSONObject acquisition)throws Exception{
+        if(acquisition==null)return null;JSONObject comparison=acquisition.optJSONObject("actualIndependentIncumbentCompetition");
+        if(comparison==null)return null;
+        JSONObject current=acquisition.getJSONObject("independentAssessment");
+        String recommendation=comparison.optString("recommendedRetention"),prior="reuse-existing-equally-qualified-incumbent".equals(recommendation)?
+            comparison.optString("preferredExistingCompetenceDigest"):"replace-exact-incumbent-after-owner-review".equals(recommendation)?comparison.optString("exactImprovedIncumbentCapsuleDigest"):"";
+        if(prior.isEmpty()||"null".equals(prior))return null;
+        if(!sha(prior)||!"asterion.control.actual-fresh-executable-competence-competition/1".equals(comparison.opt("schema"))||
+            !Boolean.TRUE.equals(comparison.opt("candidatePassedAllFreshOriginalCases"))||!Boolean.FALSE.equals(comparison.opt("historicalLabelsUsedToConstructAlternateCandidate"))||
+            !Boolean.FALSE.equals(comparison.opt("activationAuthorized"))||!Boolean.FALSE.equals(comparison.opt("externalEffectsAuthorized"))||
+            !current.getString("programDigest").equals(comparison.opt("candidateProgramDigest"))||!current.getString("resultDigest").equals(comparison.opt("candidateIndependentResultDigest"))||
+            !current.getString("evidenceDigest").equals(comparison.opt("freshIndependentEvidenceDigest")))throw new SecurityException("Exact original independent incumbent competition changed.");
+        JSONArray rows=comparison.getJSONArray("actualSameFreshSourceCompetitorComparisons");if(rows.length()==0||rows.length()>2)throw new SecurityException("Original incumbent comparison extent changed.");
+        JSONObject selected=null;for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if(prior.equals(row.opt("retainedCapsuleDigest"))){if(selected!=null)throw new SecurityException("Ambiguous original incumbent comparison.");selected=row;}}
+        if(selected==null||!Boolean.TRUE.equals(selected.opt("exactSameExternalRoleContract"))||!Boolean.TRUE.equals(selected.opt("actualOriginalFitAllMatched"))||
+            !Boolean.TRUE.equals(selected.opt("freshIndependentAssessmentConsumedForIncumbent"))||!Boolean.TRUE.equals(selected.opt("candidatePassedAllFreshOriginalCases"))||
+            !current.getString("evidenceDigest").equals(selected.opt("actualIndependentEvidenceDigest"))||!sha(selected.optString("actualIndependentResultDigest")))throw new SecurityException("Fresh exact original incumbent comparison unavailable.");
+        if("reuse-existing-equally-qualified-incumbent".equals(recommendation)){
+            if(!Boolean.TRUE.equals(selected.opt("actualIndependentAssessmentPassed")))throw new SecurityException("Original equally qualified incumbent did not pass.");
+        }else{
+            boolean behavioral=Boolean.FALSE.equals(selected.opt("actualIndependentAssessmentPassed"))&&selected.optInt("actualIndependentFailureCount",0)>0;
+            long oldSteps=selected.optLong("actualIndependentNativeSteps",-1),newSteps=comparison.optLong("candidateActualIndependentNativeSteps",-1),oldWork=selected.optLong("actualIndependentNativeWork",-1),newWork=comparison.optLong("candidateActualIndependentNativeWork",-1);
+            boolean measured=Boolean.TRUE.equals(selected.opt("actualIndependentAssessmentPassed"))&&Boolean.TRUE.equals(selected.opt("comparableDirectNativeProgram"))&&oldSteps>0&&newSteps>=0&&oldWork>0&&newWork>=0&&
+                java.math.BigInteger.valueOf(newSteps).multiply(java.math.BigInteger.valueOf(5)).compareTo(java.math.BigInteger.valueOf(oldSteps).multiply(java.math.BigInteger.valueOf(4)))<0&&
+                java.math.BigInteger.valueOf(newWork).multiply(java.math.BigInteger.valueOf(5)).compareTo(java.math.BigInteger.valueOf(oldWork).multiply(java.math.BigInteger.valueOf(4)))<0;
+            if(!Boolean.TRUE.equals(comparison.opt("newIndependentBehavioralOrMeasuredExecutionBenefitEstablished"))||!behavioral&&!measured)throw new SecurityException("Actual original improvement over incumbent not established.");
+        }
+        return comparison;
     }
     private static Origin origin(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String originalConversation,String id,
                                  String resultPin,ControlNativeCognition.Kernel call,boolean validateNative)throws Exception{
@@ -114,7 +168,9 @@ final class ControlProjectCompetence {
             if(!Boolean.TRUE.equals(full.opt("hostCrossProjectOriginRevalidated")))throw new SecurityException("Original cross-project method lease was not revalidated.");
             ControlCrossProjectLearningWork.currentOrigin(tasks,store,full.getJSONObject("crossProjectOriginLease"),call);
         }
-        JSONObject chosenComponent=null;JSONArray components=qualifiedStudyComponents(full,result);
+        JSONObject chosenComponent=null,chosenLocal=null,selectedAcquisition=null;JSONArray components=qualifiedStudyComponents(full,result);
+        JSONObject standalone=standaloneLocalTransition(full,result);
+        if(standalone!=null&&requestedArtifactDigest!=null&&requestedArtifactDigest.equals(standalone.getJSONObject("capsule").getString("digest")))chosenLocal=standalone;
         if(components.length()>0){
             String requested=requestedArtifactDigest==null?"":requestedArtifactDigest;
             if(!requested.isBlank()){for(int i=0;i<components.length();i++){JSONObject rowComponent=components.getJSONObject(i);if(requested.equals(rowComponent.getJSONObject("actualAcquisition").getJSONObject("capsule").getString("digest")))chosenComponent=rowComponent;}}
@@ -122,12 +178,15 @@ final class ControlProjectCompetence {
         }
         if(chosenComponent!=null){
             validateComponentScope(request,full,chosenComponent);JSONObject a=chosenComponent.getJSONObject("actualAcquisition");
-            artifact=a.getJSONObject("capsule");kind="native-computation";
+            selectedAcquisition=a;artifact=a.getJSONObject("capsule");kind="native-computation";
             assessment=new JSONObject().put("actualComponentIndependentAssessment",a.getJSONObject("independentAssessment"))
                 .put("actualTransientComponentSkillId",chosenComponent.getString("transientSkillId"))
                 .put("originalPreAcquisitionGoalDigest",chosenComponent.getString("originalPreAcquisitionGoalDigest")).put("componentOnly",true);
+        }else if(chosenLocal!=null){
+            validateStandaloneTransitionScope(request,full,chosenLocal);selectedAcquisition=chosenLocal;artifact=chosenLocal.getJSONObject("capsule");kind="native-computation";
+            assessment=new JSONObject().put("actualComponentIndependentAssessment",chosenLocal.getJSONObject("independentAssessment")).put("singleStateTransitionCompetence",true).put("componentOnly",true);
         }else if("acquired-source-derived-workflow-competence".equals(state)&&Boolean.TRUE.equals(result.opt("sourceDisjointEvaluationPassed"))){
-            artifact=result.optJSONObject("capsule");assessment=result.optJSONObject("independentAssessment");kind="native-computation";
+            selectedAcquisition=result;artifact=result.optJSONObject("capsule");assessment=result.optJSONObject("independentAssessment");kind="native-computation";
         }else if("native-independent-source-system-package-proposed".equals(state)&&ControlSourceSystemInvention.OP.equals(request.optString("operation"))&&Boolean.TRUE.equals(full.opt("hostOriginalCompetenceSourcesRevalidated"))){
             // Exact original source Work was independently evaluated by the
             // native interpreter. Generated package compilation is separate.
@@ -194,6 +253,11 @@ final class ControlProjectCompetence {
         if(artifact==null||assessment==null||!sha(artifact.optString("digest"))||kind.isBlank())
             throw new SecurityException("Select actual independently evaluated computation or source-backed reusable research method, not a producer claim.");
         if(requestedArtifactDigest!=null&&!requestedArtifactDigest.isBlank()&&!requestedArtifactDigest.equals(artifact.getString("digest")))throw new SecurityException("Exact owner-selected acquired component changed.");
+        JSONObject competition=actualIncumbentDecision(selectedAcquisition);
+        if(competition!=null){
+            if("replace-exact-incumbent-after-owner-review".equals(competition.opt("recommendedRetention")))baseline=competition.getString("exactImprovedIncumbentCapsuleDigest");
+            assessment=new JSONObject().put("selectedCandidateAssessment",assessment).put("actualFreshIncumbentCompetition",competition);
+        }
         // Only actual host-owned source result receipts may be retained.
         if(!Boolean.TRUE.equals(full.opt("hostSelectedOriginalSourcesRevalidated"))&&
             !Boolean.TRUE.equals(full.opt("hostOriginalBaselineAndIndependentWorkflowSourcesRevalidated"))&&
@@ -213,7 +277,10 @@ final class ControlProjectCompetence {
             JSONObject body=artifact.getJSONObject("body");
             descriptor.put("originalObjective",body.getString("originalObjective")).put("externalInputShape",body.getJSONObject("externalInputShape"))
                 .put("outputShape",body.getJSONObject("outputShape")).put("portablePureExecution",true);
-            if(chosenComponent!=null)descriptor.put("componentOnly",true).put("wholeOriginalGoalQualificationImplied",false);
+            if(chosenComponent!=null||chosenLocal!=null)descriptor.put("componentOnly",true).put("wholeOriginalGoalQualificationImplied",false);
+            if(selectedAcquisition!=null&&Boolean.TRUE.equals(selectedAcquisition.opt("singleStateTransitionCompetence")))descriptor.put("singleStateTransitionCompetence",true);
+            if(competition!=null){descriptor.put("freshIncumbentCompetitionDisposition",competition.getString("recommendedRetention"));
+                if("reuse-existing-equally-qualified-incumbent".equals(competition.opt("recommendedRetention")))descriptor.put("preferredExistingCompetenceDigest",competition.getString("preferredExistingCompetenceDigest"));}
         }else{
             JSONObject body=artifact.getJSONObject("body");
             descriptor.put("originalObjective",body.optString("originalObjective",row.optString("objective")))
@@ -267,6 +334,14 @@ final class ControlProjectCompetence {
                              String task,String resultPin,String expectedPriorRecord,String requestedArtifactDigest,ControlNativeCognition.Kernel call)throws Exception{
         if(project.isBlank()||originalConversation.isBlank()||!alias(name))throw new SecurityException("Choose exact original project skill identity.");
         Origin original=origin(tasks,store,project,originalConversation,task,resultPin,requestedArtifactDigest,call,true);
+        String preferred=original.descriptor.optString("preferredExistingCompetenceDigest","");
+        if(sha(preferred)){JSONObject retained=store.scopedHostPropertyRecords(project,PREDICATE);
+            for(var it=retained.keys();it.hasNext();){JSONObject r=retained.getJSONObject(it.next()),v=r.optJSONObject("value");
+                if(r.optBoolean("active",true)&&v!=null&&preferred.equals(v.opt("artifactDigest"))){
+                    try{live(tasks,store,project,r,call);}catch(Exception withdrawn){continue;}
+                    throw new SecurityException("The same external capability already passes these fresh original cases as retained project competence "+r.optString("subject")+". Reuse that incumbent instead of retaining a redundant active copy.");
+                }}
+        }
         JSONObject prior=active(store,project,name);
         String previous=prior==null?"":prior.getString("id");
         if(!previous.equals(expectedPriorRecord==null?"":expectedPriorRecord))throw new SecurityException("Existing project competence revision changed; select exact predecessor.");
@@ -274,7 +349,7 @@ final class ControlProjectCompetence {
             String old=prior.getJSONObject("value").getString("artifactDigest");
             if(old.equals(original.artifact.getString("digest")))throw new SecurityException("Exact competence is already retained.");
             if(!"native-computation".equals(original.kind)||!old.equals(original.replacedBaselineDigest))
-                throw new SecurityException("A whole-workflow independent differential improvement is required to replace an active project competence.");
+                throw new SecurityException("A fresh independently assessed differential improvement of the exact incumbent capability is required to replace an active project competence.");
         }
         JSONObject scope=new JSONObject().put("schema",AUTH).put("project",project).put("originalConversation",originalConversation)
             .put("retentionAction",prior==null?"retain":"replace").put("alias",name).put("originTaskId",task).put("originResultPin",resultPin)

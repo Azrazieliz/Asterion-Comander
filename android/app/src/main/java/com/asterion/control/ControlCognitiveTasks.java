@@ -1190,6 +1190,43 @@ public final class ControlCognitiveTasks implements AutoCloseable {
                 &&!"objective_completion_invalid".equals(row.opt("blockKind"));
         }catch(Exception unavailable){return false;}
     }
+    /** Exact owner-visible identity of an independently numerically qualified
+     * dense language checkpoint. Raw packed bytes remain an internal Work
+     * input; neither the choice list nor public result exposes them. */
+    synchronized JSONObject reviewedSequencePredecessor(String id,String digest,String project,boolean includePacked)throws Exception{
+        if(!reviewedResultCurrent(id,digest,project,""))throw new SecurityException("sequence_predecessor_revoked");
+        JSONObject task=requireTask(id),request=task.getJSONObject("request"),result=task.getJSONObject("result");
+        JSONObject scope=request.optJSONObject("sequenceScope");
+        if(!"completed".equals(task.optString("status"))||!ControlSequenceWork.OP.equals(request.optString("operation"))||
+            scope==null||!"native-candidate-study-complete".equals(result.optString("state"))||
+            !result.optBoolean("candidateRetainedInPrivateWorkCheckpoint")||result.optBoolean("candidateActivated",true)||
+            !ControlSequenceWork.numericalEvidence(result.optJSONObject("selectionAssessment"))||
+            !ControlSequenceWork.numericalEvidence(result.optJSONObject("heldoutAssessment")))throw new SecurityException("sequence_predecessor_not_independently_qualified");
+        JSONObject cfg=scope.getJSONObject("configuration");
+        if(cfg.optBoolean("gated_memory",false))throw new SecurityException("sequence_predecessor_already_uses_gated_memory");
+        JSONObject envelope=task.getJSONObject("checkpoint").getJSONObject("nativeComputation").getJSONObject("checkpoint");
+        requireEvidenceAvailable(envelope);
+        String packed=envelope.optString("checkpointPacked",""),pin=envelope.optString("checkpointSha256","");
+        if(packed.isEmpty()||!pin.matches("[a-f0-9]{64}")||!pin.equals(result.optString("checkpointSha256")))throw new SecurityException("sequence_predecessor_dense_checkpoint_changed");
+        JSONArray groups=new JSONArray(),references=scope.getJSONArray("references");
+        for(int i=0;i<references.length();i++)groups.put(references.getJSONObject(i).getString("sourceGroup"));
+        JSONObject descriptor=new JSONObject().put("taskId",id).put("resultDigest",digest).put("project",project)
+            .put("checkpointSha256",pin).put("configuration",copy(cfg)).put("originalSourceGroups",groups)
+            .put("sourceDependencies",new JSONArray(request.getJSONArray("sourceDependencies").toString()))
+            .put("selectionAssessmentPin",requestSha256(result.getJSONObject("selectionAssessment")))
+            .put("heldoutAssessmentPin",requestSha256(result.getJSONObject("heldoutAssessment")));
+        if(includePacked)descriptor.put("checkpointPacked",packed);
+        return descriptor;
+    }
+    synchronized JSONArray reviewedSequencePredecessorChoices(String project)throws Exception{
+        JSONArray choices=new JSONArray();
+        for(JSONObject row:tasks.values()){
+            JSONObject request=row.optJSONObject("request"),result=row.optJSONObject("result");
+            if(request==null||result==null||!ControlSequenceWork.OP.equals(request.optString("operation"))||!project.equals(request.optString("project")))continue;
+            try{choices.put(reviewedSequencePredecessor(row.getString("id"),requestSha256(result),project,false));}catch(Exception ineligible){}
+        }
+        return choices;
+    }
     synchronized JSONObject readingCandidateRequest(String id,String revision)throws Exception{
         if(!readingCandidateCurrent(id,revision))throw new SecurityException("reading_candidate_revoked");
         return copy(requireTask(id).getJSONObject("request"));

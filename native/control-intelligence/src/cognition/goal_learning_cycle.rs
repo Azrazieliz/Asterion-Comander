@@ -82,7 +82,7 @@ fn initial(q:&Value)->R<Value>{
  let mut skills=BTreeMap::new();for(k,v)in q["skills"].as_object().into_iter().flatten(){native_skill::validate_capsule(v)?;skills.insert(k.clone(),v.clone());}
  if skills.len()>64{return Err("E_RESOURCE: unified original study skill extent".into());}
  Ok(json!({"schema":"asterion.control.unified-original-goal-learning-cursor/1","originalRevision":original_revision(q),
-  "phase":"discover","skills":skills,"actualAcquiredCompetences":[],"usedComponentEvaluationSources":[],"goalDraft":null,"replanningHistory":[],
+  "phase":"discover","skills":skills,"actualAcquiredCompetences":[],"actualAuxiliaryTransitionCompetences":[],"usedComponentEvaluationSources":[],"goalDraft":null,"replanningHistory":[],
   "acquisition":null,"child":null,"wholeGoalIndependentAssessment":null,"compiledDefinition":null,"actualOriginalExecution":null}))
 }
 fn validate_cursor(q:&Value,v:&Value)->R<()>{
@@ -93,8 +93,9 @@ fn validate_cursor(q:&Value,v:&Value)->R<()>{
  let actual=v["skills"].as_object().ok_or("E_INTEGRITY: current transient study skill catalog")?;
  for(k,cap)in retained{if actual.get(k)!=Some(cap){return Err("E_SCOPE: retained original skill changed during study".into());}}
  let learned=v["actualAcquiredCompetences"].as_array().ok_or("E_INTEGRITY: actual acquired competence lineage")?;
- if learned.len()>3||actual.len()!=retained.len()+learned.len(){return Err("E_INTEGRITY: transient acquired original skill count changed".into());}
- for r in learned{
+ let auxiliary=v["actualAuxiliaryTransitionCompetences"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+ if learned.len()>3||auxiliary.len()>3||actual.len()!=retained.len()+learned.len()+auxiliary.len(){return Err("E_INTEGRITY: transient acquired original skill count changed".into());}
+ for r in learned.iter().chain(auxiliary){
   let id=st(r,"transientSkillId")?;let cap=&r["actualAcquisition"]["capsule"];
   if r["actualAcquisition"]["state"]!="acquired-source-derived-workflow-competence"||r["actualAcquisition"]["sourceDisjointEvaluationPassed"]!=true||
    r["actualAcquisition"]["activationAuthorized"]!=false||actual.get(id)!=Some(cap){return Err("E_INTEGRITY: transient original acquisition was not independently assessed".into());}
@@ -103,7 +104,7 @@ fn validate_cursor(q:&Value,v:&Value)->R<()>{
  Ok(())
 }
 fn suspended(v:&Value,reason:&str)->Value{
- json!({"state":"suspended","checkpoint":seal(v),"currentStudyPhase":v["phase"],"actualAcquiredCompetenceCount":v["actualAcquiredCompetences"].as_array().map(Vec::len).unwrap_or(0),
+ json!({"state":"suspended","checkpoint":seal(v),"currentStudyPhase":v["phase"],"actualAcquiredCompetenceCount":v["actualAcquiredCompetences"].as_array().map(Vec::len).unwrap_or(0),"actualAuxiliaryTransitionCompetenceCount":v["actualAuxiliaryTransitionCompetences"].as_array().map(Vec::len).unwrap_or(0),
   "originalGoalReplanningCount":v["replanningHistory"].as_array().map(Vec::len).unwrap_or(0),"reason":reason,
   "externalEffectsAuthorized":false,"activationAuthorized":false,"publicationAuthorized":false})
 }
@@ -113,7 +114,7 @@ fn finish(v:&Value,state:&str,detail:Value)->Value{
  let selected_result=selected["node"].as_str().and_then(|node|v["actualOriginalExecution"]["outputs"].get(node))
    .and_then(|output|selected["outputPath"].as_str().and_then(|path|output.pointer(path)));
  let executed=v["actualOriginalExecution"]["state"]=="completed"&&selected_result.is_some();
- json!({"state":state,"originalGoalDraft":v["goalDraft"],"actualSourceDerivedCompetenceAcquisitions":v["actualAcquiredCompetences"],
+ json!({"state":state,"originalGoalDraft":v["goalDraft"],"actualSourceDerivedCompetenceAcquisitions":v["actualAcquiredCompetences"],"actualSourceDerivedTransitionCompetenceAcquisitions":v["actualAuxiliaryTransitionCompetences"],"actualRedundantCompetenceComparisons":v["actualRedundantCompetenceComparisons"],
   "actualOriginalGoalReplanningHistory":v["replanningHistory"],"wholeGoalIndependentAssessment":v["wholeGoalIndependentAssessment"],
   "portableGoalCapsule":if whole{v["wholeGoalIndependentAssessment"]["capsule"].clone()}else{Value::Null},
   "wholeGoalSourceDisjointAssessmentPassed":whole,"actualOriginalGoalExecutionEstablished":executed,"actualOriginalGoalExecution":v["actualOriginalExecution"],"actualSelectedOriginalGoalResult":selected_result,
@@ -123,7 +124,18 @@ fn finish(v:&Value,state:&str,detail:Value)->Value{
   "complete":true,"objectiveComplete":false,"externalEffectsAuthorized":false,"activationAuthorized":false,"publicationAuthorized":false})
 }
 fn goal_query(q:&Value,p:&Partitions,v:&Value)->Value{
- let mut goal=scoped(q,&p.goal);goal["skills"]=v["skills"].clone();goal
+ let mut goal=scoped(q,&p.goal);let mut skills=v["skills"].clone();
+ // This is a local current-goal choice only. A directly comparable
+ // incumbent that lost on the same fresh original role cases does not
+ // compete again for that role in this same study. The host retained
+ // incumbent and its predecessor are never mutated or globally disabled.
+ let superseded=v["actualAcquiredCompetences"].as_array().into_iter().flatten().filter_map(|row|{
+  let a=&row["actualAcquisition"];let cmp=&a["actualIndependentIncumbentCompetition"];
+  if a["sourceDisjointEvaluationPassed"]==true&&cmp["recommendedRetention"]=="replace-exact-incumbent-after-owner-review"&&
+     cmp["newIndependentBehavioralOrMeasuredExecutionBenefitEstablished"]==true&&cmp["activationAuthorized"]==false{cmp["exactImprovedIncumbentCapsuleDigest"].as_str()}else{None}
+ }).collect::<BTreeSet<_>>();
+ if let Some(catalog)=skills.as_object_mut(){catalog.retain(|_,cap|cap["digest"].as_str().is_none_or(|d|!superseded.contains(d)));}
+ goal["skills"]=skills;goal
 }
 fn missing_gap(d:&Value)->Option<Value>{
  let b=&d["body"];let impact=|node:&str|{let mut seen=BTreeSet::new();let mut todo=VecDeque::from([node.to_owned()]);while let Some(n)=todo.pop_front(){if !seen.insert(n.clone()){continue;}
@@ -216,9 +228,33 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
    if v["skills"].as_object().unwrap().contains_key(&id){return Ok(finish(&v,"original-goal-study-no-new-mechanism",result));}
    let used=st(&a["originalRoleMapping"]["evaluationTable"],"sourceId")?.to_owned();
    v["usedComponentEvaluationSources"].as_array_mut().unwrap().push(json!(used));
-   v["skills"][id.as_str()]=cap.clone();
-   let receipt=json!({"transientSkillId":id,"originalPreAcquisitionGoalDigest":v["goalDraft"]["digest"],"actualAcquisition":result,"activationAuthorized":false});
-   v["actualAcquiredCompetences"].as_array_mut().unwrap().push(receipt);
+   let competition=&result["actualIndependentIncumbentCompetition"];
+   let preferred=competition["preferredExistingCompetenceDigest"].as_str();
+   let redundant=competition["recommendedRetention"]=="reuse-existing-equally-qualified-incumbent"&&
+    preferred.is_some_and(|digest|v["skills"].as_object().into_iter().flatten().any(|(_,cap)|cap["digest"].as_str()==Some(digest)));
+   if !redundant{v["skills"][id.as_str()]=cap.clone();}
+   let mut local_added=false;
+   let local=&result["actualIndependentlyQualifiedTransitionCompetence"];
+   if local["state"]=="acquired-source-derived-workflow-competence"&&local["sourceDisjointEvaluationPassed"]==true&&local["singleStateTransitionCompetence"]==true&&local["activationAuthorized"]==false{
+    let local_cap=&local["capsule"];native_skill::validate_capsule(local_cap)?;
+    let local_id=format!("transient-study:{}",st(local_cap,"digest")?);
+    if local_id!=id&&!v["skills"].as_object().unwrap().contains_key(&local_id){
+     if v["actualAuxiliaryTransitionCompetences"].is_null(){v["actualAuxiliaryTransitionCompetences"]=json!([]);}
+     if v["actualAuxiliaryTransitionCompetences"].as_array().is_some_and(|a|a.len()<3)&&v["skills"].as_object().unwrap().len()<64{
+      v["skills"][local_id.as_str()]=local_cap.clone();
+      let auxiliary=json!({"transientSkillId":local_id,"originalPreAcquisitionGoalDigest":v["goalDraft"]["digest"],"actualAcquisition":local,"activationAuthorized":false});
+      v["actualAuxiliaryTransitionCompetences"].as_array_mut().unwrap().push(auxiliary);local_added=true;
+     }
+    }
+   }
+   if redundant{
+    let mut confirmed=v["actualRedundantCompetenceComparisons"].as_array().cloned().unwrap_or_default();
+    confirmed.push(competition.clone());v["actualRedundantCompetenceComparisons"]=json!(confirmed);
+    if !local_added{return Ok(finish(&v,"original-goal-study-existing-competence-confirmed-but-goal-role-unresolved",result));}
+   }else{
+    let receipt=json!({"transientSkillId":id,"originalPreAcquisitionGoalDigest":v["goalDraft"]["digest"],"actualAcquisition":result,"activationAuthorized":false});
+    v["actualAcquiredCompetences"].as_array_mut().unwrap().push(receipt);
+   }
    v["phase"]=json!("discover");v["child"]=Value::Null;v["acquisition"]=Value::Null;
    Ok(suspended(&v,"new actually assessed temporary skill acquired; deriving revised original goal graph"))
   }

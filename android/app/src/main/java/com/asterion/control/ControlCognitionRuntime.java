@@ -167,7 +167,7 @@ public final class ControlCognitionRuntime {
             }
             if(ControlReviewedWorkflowLearning.retained(request))ControlReviewedWorkflowLearning.validateCurrent(tasks,cognition,request);
             execution.checkpoint(execution.checkpoint().put("operation",operation).put("last_started_at_ms",System.currentTimeMillis()));
-            JSONObject result=ControlSequenceWork.operation(operation)?ControlSequenceWork.run(app,cognition,request,execution,this::cognitiveQuantum):
+            JSONObject result=ControlSequenceWork.operation(operation)?ControlSequenceWork.run(app,cognition,tasks,request,execution,this::cognitiveQuantum):
                 operation.equals("competence.construct")?constructCompetence(request,execution):
                 operation.equals(ControlNativeCognition.OPERATION)?nativeCognition.run(request,execution,quantum->conversationQuantum(request,quantum,null)):
                 operation.equals(ControlHybridWork.OPERATION)?ControlNativeCognition.runComputation(request,execution,quantum->ControlHybridWork.quantum(app,quantum,this::cognitiveQuantum)):
@@ -387,6 +387,11 @@ public final class ControlCognitionRuntime {
     String submitSequenceWork(String project,String language,java.util.List<String> fit,java.util.List<String> selection,java.util.List<String> heldout,JSONObject configuration)throws Exception{
         JSONObject request=ControlSequenceWork.request(app,cognition,project,language,fit,selection,heldout,configuration);
         return submit(new JSONObject().put("objective","Train and independently assess an owner-selected native communication candidate").put("request",request),true);
+    }
+    JSONArray reviewedSequenceEvolutionChoices(String project)throws Exception{return tasks.reviewedSequencePredecessorChoices(project);}
+    String submitSequenceEvolutionWork(String project,String language,java.util.List<String> fit,java.util.List<String> selection,java.util.List<String> heldout,String priorTask,String priorDigest)throws Exception{
+        JSONObject request=ControlSequenceWork.requestFromPredecessor(app,cognition,tasks,project,language,fit,selection,heldout,priorTask,priorDigest);
+        return submit(new JSONObject().put("objective","Evolve and independently compare a reviewed native communication predecessor").put("request",request),true);
     }
     String submitRetainedCorpus(String project,String language,java.util.List<String> fit,java.util.List<String> selection)throws Exception{
         JSONObject request=ControlCorpusAcquisition.request(cognition,project,language,fit,selection);

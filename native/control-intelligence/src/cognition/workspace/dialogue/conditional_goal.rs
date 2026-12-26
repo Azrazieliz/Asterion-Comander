@@ -18,14 +18,9 @@ fn projection(g:&Value,root:u64,ids:&BTreeSet<u64>,excluded:&BTreeSet<u64>,contr
 }
 fn source_rows(nodes:&[Value],ids:&BTreeSet<u64>,text:&str)->Vec<Value>{nodes.iter().filter(|n|id(n).is_some_and(|i|ids.contains(&i))).filter_map(|n|{let a=n["byteSpan"][0].as_u64()?as usize;let b=n["byteSpan"][1].as_u64()?as usize;Some(json!({"token":n["id"],"originalSpan":[a,b],"originalText":text.get(a..b)?}))}).collect()}
 fn marker(language:&str,n:&Value,multi:bool)->Option<&'static str>{
- if rel(n)!="mark"||!matches!(pos(n),"SCONJ"|"ADP"|"ADV"|"PART"){return None;}
- match(language,word(n).to_lowercase().as_str(),multi){
-  ("en","if",false)|("fr","si",false)|("de","wenn",false)|("de","falls",false)=>Some("sufficient-trigger"),
-  ("en","if",true)=>Some("necessary-condition"),
-  ("en","unless",false)=>Some("exception-condition"),
-  ("en","when",false)|("fr","quand",false)|("de","sobald",false)=>Some("temporal-trigger"),
-  _=>None
- }
+ let candidates=control_language_structure::conceptual_roles::subordinate_marker_candidates(language,n,multi);
+ if multi&&language=="en"&&word(n).eq_ignore_ascii_case("if")&&candidates.contains(&"necessary-condition"){return Some("necessary-condition");}
+ match candidates.as_slice(){["conditional-trigger"]=>Some("sufficient-trigger"),["exception-condition"]=>Some("exception-condition"),["temporal-association"]=>Some("temporal-trigger"),["temporal-association","conditional-trigger"]|["conditional-trigger","temporal-association"]=>Some("temporal-or-conditional-trigger-unresolved"),_=>None}
 }
 fn lex(language:&str,form:&str,part:&str,english:&mut control_language_structure::lexical_knowledge::Bank,inter:&mut control_language_structure::interlingual_bank::Bank,cancel:&AtomicBool)->Result<BTreeSet<String>,String>{
  if language=="en"{return Ok(english.original_candidates(form,part,cancel)?.into_keys().collect());}let p=match part{"v"=>"VERB","a"=>"ADJ",_=>"NOUN"};
@@ -73,7 +68,7 @@ fn reading(s:&Interaction,language:&str,model:&control_language_structure::Struc
    let modifiers=children(nodes,id(m).unwrap_or(0)).collect::<Vec<_>>();let only=language=="en"&&modifiers.len()==1&&word(modifiers[0]).eq_ignore_ascii_case("only");
    if !modifiers.is_empty()&&!only{return Ok(None);}let Some(kind)=marker(language,m,only)else{return Ok(None);};
    if !all.insert(child)||all.len()>10{return Ok(None);}frontier.push(child);
-   edges.push(json!({"scopeParent":head,"guardClauseRoot":child,"conditionKind":kind,"originalMarker":m,"originalMarkerModifiers":modifiers,"guardNotWorldFact":true}));
+   edges.push(json!({"scopeParent":head,"guardClauseRoot":child,"conditionKind":kind,"originalMarker":m,"originalMarkerModifiers":modifiers,"originalMarkerMeaningCandidates":control_language_structure::conceptual_roles::subordinate_marker_candidates(language,m,only),"guardNotWorldFact":true}));
   }
  }
  if edges.is_empty(){return Ok(None);}
@@ -113,7 +108,7 @@ fn assess(s:&Interaction,reading:&Value)->R<Value>{
   let status=if conflicting{"conflicting"}else if support{"supported"}else if refuted{"refuted"}else{"unknown"};
   let kind=g["originalScopeEdge"]["conditionKind"].as_str().unwrap_or("");
   let applicability=if nested{"nested-condition-scope-retained-not-flattened"}else{match(kind,status){
-   ("sufficient-trigger","supported")=>"trigger-established",("sufficient-trigger","refuted")=>"trigger-not-established",("exception-condition","supported")=>"exception-established",("exception-condition","refuted")=>"exception-excluded-by-evidence",("necessary-condition","refuted")=>"necessary-condition-explicitly-refuted",("necessary-condition","supported")=>"necessary-condition-met-not-sufficient",("temporal-trigger",_)=>"temporal-trigger-needs-occurrence-scope",_=>"condition-unresolved"}};
+   ("sufficient-trigger","supported")=>"trigger-established",("sufficient-trigger","refuted")=>"trigger-not-established",("exception-condition","supported")=>"exception-established",("exception-condition","refuted")=>"exception-excluded-by-evidence",("necessary-condition","refuted")=>"necessary-condition-explicitly-refuted",("necessary-condition","supported")=>"necessary-condition-met-not-sufficient",("temporal-trigger",_)=>"temporal-trigger-needs-occurrence-scope",("temporal-or-conditional-trigger-unresolved",_)=>"condition-unresolved",_=>"condition-unresolved"}};
   if !nested{direct_state.push(applicability);}
   guards.push(json!({"originalGuard":g,"currentUnderlyingEvidence":results,"guardStatus":status,"applicability":applicability,"unknownNotFalse":true}));
  }

@@ -125,7 +125,7 @@ fn obligation_contract(model:&StructureModel,original:&str,graph:&Value,semantic
                "semanticScopeAlternatives":cl.scope,"independentOutcomeEvidenceRequired":true,"meaningEstablished":false})
     }).collect::<Vec<_>>();
     json!({"schema":"asterion.control.original-objective-obligation-graph/1","originalObjective":original,"originalSha256":hash(original.as_bytes()),
-       "sourceStructureRevision":model.revision,"sourceTokens":tokens,"sourceModifierSignals":modifiers,"candidateObligations":obligations,
+       "sourceStructureRevision":model.revision,"sourceTokens":tokens,"sourceModifierSignals":modifiers,"candidateObligations":obligations,"originalStructuralScopeGraph":crate::conceptual_roles::structural_scope(model,graph,original,0).unwrap_or(Value::Null),
        "generatedCandidateConsulted":false,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false})
 }
 /// Reuse an already acquired original graph; no second structural decode.

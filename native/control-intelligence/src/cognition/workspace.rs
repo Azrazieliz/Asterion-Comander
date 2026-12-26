@@ -1028,6 +1028,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&visual_context_graph::document_spatial_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::recording_visual_text_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_recording_speech_dialogue::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_context_graph::projected_dynamics_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::temporal_causal_scene_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::cross_modal_entity_role_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::joint_source_answer(s,grant,cancel)?{return Ok(());}

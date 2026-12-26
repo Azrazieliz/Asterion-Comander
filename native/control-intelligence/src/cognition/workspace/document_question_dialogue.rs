@@ -4,6 +4,7 @@
 use super::*;
 #[path="document_role_relevance.rs"]mod document_role_relevance;
 #[path="document_structured_observation.rs"]mod document_structured_observation;
+pub(super) fn independent_structured_inventory(original:&str,c:&AtomicBool)->Result<Value,String>{document_structured_observation::inventory(original,c)}
 fn normative_question(text:&str)->bool{
  if !text.trim_end().ends_with(['?','？']){return false;}
  let terms=text.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_owned).collect::<BTreeSet<_>>();
