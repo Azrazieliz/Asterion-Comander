@@ -33,6 +33,7 @@ mod repository_objective_repair;
 mod repository_repair_competition;
 mod repository_semantic_search;
 mod repository_system_invention;
+mod effect_protocol_invention;
 mod self_upgrade_observation;
 mod self_source_upgrade;
 mod self_evolution_bundle;

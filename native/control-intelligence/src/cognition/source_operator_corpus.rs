@@ -60,10 +60,12 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
             let typed_identity=sha(&json!([program_sha,projection["inputTypes"]]).to_string());
             if !seen.insert(typed_identity.clone()){continue;}
             let key=if projection.is_null(){sha(&json!([id,scope,source_sha,pointer,program_sha]).to_string())}else{sha(&json!([id,scope,source_sha,pointer,program_sha,typed_identity]).to_string())};
+            let extra=projection["additionalOriginalSourceContentPins"].as_array().into_iter().flatten().map(|p|p.as_str().filter(|p|p.len()==64&&p.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("E_INTEGRITY: original revision operator content witness")).collect::<Result<BTreeSet<_>,_>>()?;
+            if !extra.is_disjoint(&eval_hashes){return Err("E_SCOPE: original revision operator shares independent assessment source bytes".into());}
             let mut witness=json!({"sourceId":id,"sourceKind":row["sourceKind"],"sourceScopeDigest":scope,"sourceSha256":source_sha,"programPointer":pointer,"programSha256":program_sha,"exactSourceDerivedOperatorProjection":projection});
-            witness["originalIndependentWitnessSha256s"]=row["originalIndependentWitnessSha256s"].clone();
+            witness["originalIndependentWitnessSha256s"]=row["originalIndependentWitnessSha256s"].clone();witness["additionalOriginalSourceContentPins"]=json!(extra);
             result.push(json!({"sourceRoot":format!("source-operator:{key}"),"sourceLineage":[id],
-              "program":program,"inputTypes":if projection["inputTypes"].is_object(){projection["inputTypes"].clone()}else{json!({})},"sourceProgramWitness":witness,"sourceContentLineage":std::iter::once(source_sha).chain(row["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str)).collect::<BTreeSet<_>>(),
+              "program":program,"inputTypes":if projection["inputTypes"].is_object(){projection["inputTypes"].clone()}else{json!({})},"sourceProgramWitness":witness,"sourceContentLineage":std::iter::once(source_sha).chain(row["originalIndependentWitnessSha256s"].as_array().into_iter().flatten().filter_map(Value::as_str)).chain(extra.iter().copied()).collect::<BTreeSet<_>>(),
               "originalCodeIsNotIndependentOutcomeEvidence":true,"externalEffectsAuthorized":false}));
             if result.len()>64{return Err("E_RESOURCE: narrow selected original operator sources".into());}
         }

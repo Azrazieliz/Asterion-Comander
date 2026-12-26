@@ -3,6 +3,7 @@
 //! code is lowered by the shared owned multilingual linker; interface schemas
 //! supply only pure local field accessors, never examples or expected values.
 use super::{esc,sha,stop,R};
+#[path="source_revision_operator_projections.rs"] mod revisions;
 use serde_json::{json,Value};
 use std::collections::{BTreeMap,BTreeSet};
 use std::sync::atomic::AtomicBool;
@@ -35,7 +36,8 @@ fn openapi(doc:&Value,pointer:&str,c:&AtomicBool)->R<Vec<(String,Value,Value)>>{
  }}Ok(result)
 }
 pub(super) fn discover(v:&Value,path:&str,grant:&Value,c:&AtomicBool)->R<Vec<(String,Value,Value)>>{
- stop(c)?;if snapshot(v){let ports=super::super::engineering::acquisition_operators(v,grant,c)?;return ports.into_iter().map(|mut p|{let program=p["program"].take();Ok((path.into(),program,p))}).collect();}
+ stop(c)?;let actual_revisions=revisions::discover(v,path,grant,c)?;if !actual_revisions.is_empty(){return Ok(actual_revisions);}
+ if snapshot(v){let ports=super::super::engineering::acquisition_operators(v,grant,c)?;return ports.into_iter().map(|mut p|{let program=p["program"].take();Ok((path.into(),program,p))}).collect();}
  if v["openapi"].is_string()&&v["paths"].is_object(){return openapi(v,path,c);}
  Ok(Vec::new())
 }
