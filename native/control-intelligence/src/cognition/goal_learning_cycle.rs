@@ -1,0 +1,255 @@
+//! A resumable original-objective local learning study: discover the actual
+//! native goal graph, acquire missing typed machinery from distinct original
+//! fit/evaluation sources, replan using the newly qualified transient
+//! capsule, assess the *entire* graph on separately held-out original
+//! outcomes, and execute the exact original-input pure candidate.
+//! No source mutation, connector invocation, activation or historic answer
+//! transfer occurs. A proposal or passed component is not a qualified goal.
+use serde_json::{json,Value};
+use std::collections::{BTreeMap,BTreeSet,VecDeque};
+use std::sync::atomic::{AtomicBool,Ordering};
+use super::{goal_workflow_adapter,goal_competence_acquisition,goal_composite_skill,hybrid_workflow,native_skill};
+type R<T>=Result<T,String>;
+fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_INPUT: unified source study {k}"))}
+fn stop(c:&AtomicBool)->R<()>{if c.load(Ordering::Acquire){Err("E_CANCELLED: unified original goal learning cycle".into())}else{Ok(())}}
+fn seal(v:&Value)->Value{json!({"body":v,"digest":sha(&v.to_string())})}
+fn unseal(v:&Value)->R<Value>{if v["digest"].as_str()!=Some(sha(&v["body"].to_string()).as_str()){return Err("E_INTEGRITY: original goal learning cursor changed".into());}Ok(v["body"].clone())}
+fn ids(v:&Value,key:&str)->R<BTreeSet<String>>{
+ let list=v[key].as_array().ok_or_else(||format!("E_SCOPE: original separately selected {key} required"))?;
+ let mut out=BTreeSet::new();for id in list{let s=id.as_str().filter(|s|!s.is_empty()).ok_or("E_SCOPE: original source id")?;if !out.insert(s.to_owned()){return Err("E_SCOPE: repeated independently partitioned source".into());}}
+ Ok(out)
+}
+#[derive(Clone)]
+struct Partitions{goal:BTreeSet<String>,fit:BTreeSet<String>,component:BTreeSet<String>,whole:BTreeSet<String>,operators:BTreeSet<String>}
+fn partitions(q:&Value)->R<Partitions>{
+ let v=&q["studyPartitions"];
+ let p=Partitions{goal:ids(v,"goalSourceIds")?,fit:ids(v,"fitSourceIds")?,component:ids(v,"competenceEvaluationSourceIds")?,whole:ids(v,"wholeGoalEvaluationSourceIds")?,operators:ids(v,"operatorSourceIds")?};
+ let mut claimed=BTreeMap::<String,usize>::new();
+ for(i,group)in [&p.goal,&p.fit,&p.component,&p.whole,&p.operators].into_iter().enumerate(){for id in group{if claimed.insert(id.clone(),i).is_some(){return Err("E_SCOPE: original fit, assessment and execution roots must be disjoint".into());}}}
+ if p.whole.is_empty()||claimed.len()>32||(!p.fit.is_empty()&&p.component.is_empty())||(!p.component.is_empty()&&p.fit.is_empty()){
+  return Err("E_SCOPE: separate whole-goal original evaluation and balanced skill acquisition sources required".into());
+ }
+ let mut available=BTreeSet::new();let mut original_pins=BTreeMap::<String,usize>::new();
+ for row in q["sourceObservations"].as_array().into_iter().flatten().chain(q["originalExplanatoryDocuments"].as_array().into_iter().flatten()){
+  let id=st(row,"sourceId")?;let pin=st(row,"sourceSha256")?;let raw=row["sourceJson"].as_str().or_else(||row["originalText"].as_str()).ok_or("E_EVIDENCE: exact original source bytes required")?;
+  let partition=*claimed.get(id).ok_or("E_SCOPE: unassigned original source extent")?;
+  if !available.insert(id.to_owned())||sha(raw)!=pin||row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false||
+     !q["sourceScopes"].as_array().into_iter().flatten().any(|s|s["sourceId"]==id&&s["scopeDigest"]==row["sourceScopeDigest"]&&s["ownerSelected"]==true&&s["externalEffectsAuthorized"]==false){
+      return Err("E_SCOPE: current original source study identity or scope changed".into());
+  }
+  if original_pins.insert(pin.to_owned(),partition).is_some_and(|prior|prior!=partition){return Err("E_SCOPE: identical original bytes cannot cross study partitions".into());}
+  // A fit/evaluation case table must be a selected original observation, not
+  // an unresolved text summary or an unverified provider-claimed outcome.
+  if partition==1||partition==2||partition==3{
+    if row["sourceJson"].is_null()||row["providerReportedOnly"]==true||row["sourceKind"]=="reviewed-partner-outcome-observation"{
+      return Err("E_SCOPE: actual separate original case observations required for fit and independent assessment".into());
+    }
+  }
+ }
+ if claimed.keys().any(|id|!available.contains(id)){return Err("E_SCOPE: selected study source is currently unavailable".into());}
+ Ok(p)
+}
+fn scoped(q:&Value,selected:&BTreeSet<String>)->Value{
+ let rows=|key:&str|q[key].as_array().into_iter().flatten().filter(|v|v["sourceId"].as_str().is_some_and(|id|selected.contains(id))).cloned().collect::<Vec<_>>();
+ // Construct fresh request rather than cloning held-out source bodies into
+ // discovery or construction requests. No oracle labels are accessible to
+ // the original goal planner or original-input execution path.
+ json!({"objective":q["objective"],"sourceObservations":rows("sourceObservations"),"sourceScopes":rows("sourceScopes"),
+    "originalExplanatoryDocuments":rows("originalExplanatoryDocuments"),"catalog":q["catalog"],"grant":q["grant"],"externalEffectsAuthorized":false})
+}
+fn original_revision(q:&Value)->String{
+ sha(&json!({"objective":q["objective"],"studyPartitions":q["studyPartitions"],
+  "sourcePins":q["sourceObservations"].as_array().into_iter().flatten().chain(q["originalExplanatoryDocuments"].as_array().into_iter().flatten())
+    .map(|r|json!([r["sourceId"],r["sourceSha256"],r["sourceScopeDigest"],r["selectedPointers"]])).collect::<Vec<_>>(),
+  "retainedSkills":q["skills"].as_object().into_iter().flatten().map(|(k,r)|json!([k,r["digest"]])).collect::<Vec<_>>(),
+  "catalogRevision":q["catalog"]["catalogRevision"],"reviewedOriginalStudyScope":q["reviewedOriginalStudyScope"]}).to_string())
+}
+fn initial(q:&Value)->R<Value>{
+ let mut skills=BTreeMap::new();for(k,v)in q["skills"].as_object().into_iter().flatten(){native_skill::validate_capsule(v)?;skills.insert(k.clone(),v.clone());}
+ if skills.len()>64{return Err("E_RESOURCE: unified original study skill extent".into());}
+ Ok(json!({"schema":"asterion.control.unified-original-goal-learning-cursor/1","originalRevision":original_revision(q),
+  "phase":"discover","skills":skills,"actualAcquiredCompetences":[],"usedComponentEvaluationSources":[],"goalDraft":null,"replanningHistory":[],
+  "acquisition":null,"child":null,"wholeGoalIndependentAssessment":null,"compiledDefinition":null,"actualOriginalExecution":null}))
+}
+fn validate_cursor(q:&Value,v:&Value)->R<()>{
+ if v["schema"]!="asterion.control.unified-original-goal-learning-cursor/1"||v["originalRevision"]!=original_revision(q){
+  return Err("E_SCOPE: newly selected original source study or retained competence changed".into());
+ }
+ let retained=q["skills"].as_object().ok_or("E_TYPE: current retained skill catalog")?;
+ let actual=v["skills"].as_object().ok_or("E_INTEGRITY: current transient study skill catalog")?;
+ for(k,cap)in retained{if actual.get(k)!=Some(cap){return Err("E_SCOPE: retained original skill changed during study".into());}}
+ let learned=v["actualAcquiredCompetences"].as_array().ok_or("E_INTEGRITY: actual acquired competence lineage")?;
+ if learned.len()>3||actual.len()!=retained.len()+learned.len(){return Err("E_INTEGRITY: transient acquired original skill count changed".into());}
+ for r in learned{
+  let id=st(r,"transientSkillId")?;let cap=&r["actualAcquisition"]["capsule"];
+  if r["actualAcquisition"]["state"]!="acquired-source-derived-workflow-competence"||r["actualAcquisition"]["sourceDisjointEvaluationPassed"]!=true||
+   r["actualAcquisition"]["activationAuthorized"]!=false||actual.get(id)!=Some(cap){return Err("E_INTEGRITY: transient original acquisition was not independently assessed".into());}
+  native_skill::validate_capsule(cap)?;
+ }
+ Ok(())
+}
+fn suspended(v:&Value,reason:&str)->Value{
+ json!({"state":"suspended","checkpoint":seal(v),"currentStudyPhase":v["phase"],"actualAcquiredCompetenceCount":v["actualAcquiredCompetences"].as_array().map(Vec::len).unwrap_or(0),
+  "originalGoalReplanningCount":v["replanningHistory"].as_array().map(Vec::len).unwrap_or(0),"reason":reason,
+  "externalEffectsAuthorized":false,"activationAuthorized":false,"publicationAuthorized":false})
+}
+fn finish(v:&Value,state:&str,detail:Value)->Value{
+ let whole=v["wholeGoalIndependentAssessment"]["state"]=="composite-skill-independent-assessment-passed"&&v["wholeGoalIndependentAssessment"]["sourceDisjointEvaluationPassed"]==true;
+ let selected=&v["goalDraft"]["body"]["selectedGoal"];
+ let selected_result=selected["node"].as_str().and_then(|node|v["actualOriginalExecution"]["outputs"].get(node))
+   .and_then(|output|selected["outputPath"].as_str().and_then(|path|output.pointer(path)));
+ let executed=v["actualOriginalExecution"]["state"]=="completed"&&selected_result.is_some();
+ json!({"state":state,"originalGoalDraft":v["goalDraft"],"actualSourceDerivedCompetenceAcquisitions":v["actualAcquiredCompetences"],
+  "actualOriginalGoalReplanningHistory":v["replanningHistory"],"wholeGoalIndependentAssessment":v["wholeGoalIndependentAssessment"],
+  "portableGoalCapsule":if whole{v["wholeGoalIndependentAssessment"]["capsule"].clone()}else{Value::Null},
+  "wholeGoalSourceDisjointAssessmentPassed":whole,"actualOriginalGoalExecutionEstablished":executed,"actualOriginalGoalExecution":v["actualOriginalExecution"],"actualSelectedOriginalGoalResult":selected_result,
+  "actualSelectedOriginalGoalResultDigest":selected_result.map(|r|sha(&r.to_string())),
+  "nextOriginalStudyRequirement":detail,"historicalHoldoutLabelsUsedInGoalDiscoveryOrConstruction":false,"transientCapabilitiesActivated":false,
+  "actualObjectiveFulfillmentEstablished":false,"wholeGoalObservedBehaviorQualifiedOnlyForSelectedOriginalAssessment":whole,
+  "complete":true,"objectiveComplete":false,"externalEffectsAuthorized":false,"activationAuthorized":false,"publicationAuthorized":false})
+}
+fn goal_query(q:&Value,p:&Partitions,v:&Value)->Value{
+ let mut goal=scoped(q,&p.goal);goal["skills"]=v["skills"].clone();goal
+}
+fn missing_gap(d:&Value)->Option<Value>{
+ let b=&d["body"];let impact=|node:&str|{let mut seen=BTreeSet::new();let mut todo=VecDeque::from([node.to_owned()]);while let Some(n)=todo.pop_front(){if !seen.insert(n.clone()){continue;}
+  for e in b["links"].as_array().into_iter().flatten().filter(|e|e["fromNode"]==n){if let Some(to)=e["toNode"].as_str(){todo.push_back(to.into());}}
+ }seen.len()};
+ b["missingEvidence"].as_array().into_iter().flatten().filter(|m|m["reason"]=="no established producer or original observation"&&
+  matches!(m["requiredShape"]["kind"].as_str().or_else(||m["requiredShape"]["type"].as_str()),Some("integer"|"number"|"boolean"|"string")))
+  .max_by_key(|m|impact(m["node"].as_str().unwrap_or(""))).map(|m|json!({"node":m["node"],"inputPath":m["inputPath"]}))
+}
+fn acquisition_query(q:&Value,p:&Partitions,v:&Value,gap:&Value)->R<Value>{
+ let used=v["usedComponentEvaluationSources"].as_array().ok_or("E_INTEGRITY: consumed independent assessment roots")?.iter().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let evaluation=p.component.iter().filter(|x|!used.contains(x.as_str())).cloned().collect::<BTreeSet<_>>();
+ let all=p.fit.union(&evaluation).cloned().chain(p.operators.iter().cloned()).collect::<BTreeSet<_>>();
+ let mut a=scoped(q,&all);a["goalDraft"]=v["goalDraft"].clone();if !gap.is_null(){a["selectedGap"]=gap.clone();}
+ a["fitSourceIds"]=json!(p.fit);a["evaluationSourceIds"]=json!(evaluation);a["operatorSourceIds"]=json!(p.operators);
+ Ok(a)
+}
+fn exact_mapping(m:&Value)->bool{
+ m["fitOutputField"]==m["evaluationOutputField"]&&m["inputRoles"].as_array().is_some_and(|r|!r.is_empty()&&r.iter().all(|x|x["correspondenceEvidence"]=="exact-label-and-type"))
+}
+fn exact_composite_mapping(m:&Value)->bool{
+ fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
+ m["bindings"].as_array().is_some_and(|r|!r.is_empty()&&r.iter().all(|x|{
+  let leaf=x["port"].as_str().unwrap_or("").rsplit('/').next().unwrap_or("");
+  let field=x["field"].as_str().unwrap_or("");!leaf.is_empty()&&canon(leaf)==canon(field)
+ }))
+}
+fn qualified_choice(preview:&Value,key:&str,check:fn(&Value)->bool)->Option<Value>{
+ let exact=preview[key].as_array()?.iter().filter(|x|check(x)).collect::<Vec<_>>();
+ // Never use expected outcome values or test success as a mapping rank.
+ // More than one original role mapping requires explicit semantic review.
+ if exact.len()==1{Some(exact[0].clone())}else{None}
+}
+pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
+ stop(c)?;
+ if st(q,"objective")?.len()>4096||q["externalEffectsAuthorized"]!=false||q["pureLocalStudyOnly"]!=true{return Err("E_SCOPE: exact original objective for a reviewed pure local learning study required".into());}
+ let p=partitions(q)?;
+ let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+ if q.to_string().len() as u64>memory/3{return Err("E_RESOURCE: selected original study source extent".into());}
+ let mut v=if q["checkpoint"].is_null(){initial(q)?}else{unseal(&q["checkpoint"])?};
+ validate_cursor(q,&v)?;
+ match v["phase"].as_str(){
+  Some("discover")=>{
+   let goal=goal_query(q,&p,&v);
+   let discovery=goal_workflow_adapter::discover(&goal,c,false)?;
+   let draft=discovery["draft"].clone();
+   if draft["digest"].as_str().is_none(){return Ok(finish(&v,"original-goal-study-planning-unresolved",discovery));}
+   let prior=v["goalDraft"]["digest"].clone();
+   let receipt=json!({"previousGoalDraftDigest":prior,"currentGoalDraftDigest":draft["digest"],
+    "currentActualSkillDigests":v["skills"].as_object().unwrap().values().map(|x|x["digest"].clone()).collect::<Vec<_>>(),
+    "originalGoalSourceOnly":true,"currentMissingEvidence":draft["body"]["missingEvidence"],"currentStatus":draft["state"]});
+   v["replanningHistory"].as_array_mut().unwrap().push(receipt);
+   v["goalDraft"]=draft.clone();
+   if draft["state"]=="review-source-derived-workflow"{
+    let b=&draft["body"];let critical=b["independentOriginalObjectiveCoverageReview"]["candidateUnrepresentedModifierSignals"].as_array().into_iter().flatten()
+      .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true);
+    if critical||b["sharedObjectiveAnalysis"]["constraintClauses"].as_array().is_some_and(|a|!a.is_empty()){
+     return Ok(finish(&v,"original-goal-study-original-constraints-review-required",b["sourceObligationContract"].clone()));
+    }
+    v["phase"]=json!("whole-assessment-preview");return Ok(suspended(&v,"actual complete typed goal graph ready for independent whole-goal assessment"));
+   }
+   if prior==draft["digest"]||v["actualAcquiredCompetences"].as_array().unwrap().len()>=3||p.fit.is_empty(){
+    return Ok(finish(&v,"original-goal-study-missing-competence-or-evidence",draft["body"]["missingEvidence"].clone()));
+   }
+   let gap=missing_gap(&draft).unwrap_or(Value::Null);
+   if gap.is_null()&&draft["state"]!="workflow-competence-unresolved"{
+    return Ok(finish(&v,"original-goal-study-unresolved-source-role-mapping",draft["body"]["missingEvidence"].clone()));
+   }
+   let query=acquisition_query(q,&p,&v,&gap)?;
+   if query["evaluationSourceIds"].as_array().is_none_or(Vec::is_empty){return Ok(finish(&v,"original-goal-study-fresh-component-assessment-needed",json!({"selectedGap":gap,"newIndependentSourceRequired":true}))); }
+   let preview=goal_competence_acquisition::acquire(&query,c)?;
+   let Some(mapping)=qualified_choice(&preview,"choices",exact_mapping)else{
+    return Ok(finish(&v,"original-goal-study-competence-role-review-required",json!({"selectedGap":gap,"actualMappingPreview":preview})));
+   };
+   v["acquisition"]=json!({"selectedGap":gap,"scopeDigest":preview["scopeDigest"],"selectedMappingDigest":mapping["mappingDigest"],"originalRoleMapping":mapping});
+   v["phase"]=json!("acquire");v["child"]=Value::Null;
+   Ok(suspended(&v,"unique exact typed source roles selected for local candidate construction"))
+  }
+  Some("acquire")=>{
+   let a=v["acquisition"].clone();let mut query=acquisition_query(q,&p,&v,&a["selectedGap"])?;
+   query["scopeDigest"]=a["scopeDigest"].clone();query["selectedMappingDigest"]=a["selectedMappingDigest"].clone();if !v["child"].is_null(){query["checkpoint"]=v["child"].clone();}
+   let result=goal_competence_acquisition::acquire(&query,c)?;
+   if result["state"]=="suspended"{v["child"]=result["checkpoint"].clone();return Ok(suspended(&v,"constructing and independently assessing a new original mechanism"));}
+   if result["state"]!="acquired-source-derived-workflow-competence"||result["sourceDisjointEvaluationPassed"]!=true{
+    return Ok(finish(&v,"original-goal-study-component-acquisition-unqualified",result));
+   }
+   let cap=&result["capsule"];native_skill::validate_capsule(cap)?;let id=format!("transient-study:{}",st(cap,"digest")?);
+   if v["skills"].as_object().unwrap().contains_key(&id){return Ok(finish(&v,"original-goal-study-no-new-mechanism",result));}
+   let used=st(&a["originalRoleMapping"]["evaluationTable"],"sourceId")?.to_owned();
+   v["usedComponentEvaluationSources"].as_array_mut().unwrap().push(json!(used));
+   v["skills"][id.as_str()]=cap.clone();
+   let receipt=json!({"transientSkillId":id,"originalPreAcquisitionGoalDigest":v["goalDraft"]["digest"],"actualAcquisition":result,"activationAuthorized":false});
+   v["actualAcquiredCompetences"].as_array_mut().unwrap().push(receipt);
+   v["phase"]=json!("discover");v["child"]=Value::Null;v["acquisition"]=Value::Null;
+   Ok(suspended(&v,"new actually assessed temporary skill acquired; deriving revised original goal graph"))
+  }
+  Some("whole-assessment-preview")|Some("whole-assessment")=>{
+   // Whole-goal holdout sources are passed only into the independent
+   // composite assessment. No original outcome labels enter graph discovery.
+   let mut assessment=scoped(q,&p.whole);assessment["goalDraft"]=v["goalDraft"].clone();assessment["skills"]=v["skills"].clone();
+   assessment["reviewedGoalDraftDigest"]=v["goalDraft"]["digest"].clone();assessment["evaluationSourceIds"]=json!(p.whole);
+   if v["phase"]=="whole-assessment-preview"{
+    let preview=goal_composite_skill::acquire_pure_candidate(&assessment,c)?;
+    let Some(mapping)=qualified_choice(&preview,"mappingChoices",exact_composite_mapping)else{
+     return Ok(finish(&v,"original-goal-study-whole-assessment-role-review-required",preview));
+    };
+    v["wholeAssessmentSelection"]=json!({"scopeDigest":preview["scopeDigest"],"selectedMappingDigest":mapping["mappingDigest"],"actualOriginalMapping":mapping});
+    v["phase"]=json!("whole-assessment");v["child"]=Value::Null;
+    return Ok(suspended(&v,"whole-goal independent original source role mapping selected"));
+   }
+   assessment["scopeDigest"]=v["wholeAssessmentSelection"]["scopeDigest"].clone();assessment["selectedMappingDigest"]=v["wholeAssessmentSelection"]["selectedMappingDigest"].clone();
+   if !v["child"].is_null(){assessment["checkpoint"]=v["child"].clone();}
+   let result=goal_composite_skill::acquire_pure_candidate(&assessment,c)?;
+   if result["state"]=="suspended"{v["child"]=result["checkpoint"].clone();return Ok(suspended(&v,"executing whole goal candidate on independent original outcome cases"));}
+   v["wholeGoalIndependentAssessment"]=result.clone();
+   if result["state"]!="composite-skill-independent-assessment-passed"||result["sourceDisjointEvaluationPassed"]!=true{
+    return Ok(finish(&v,"original-goal-study-whole-assessment-unqualified",result));
+   }
+   // The original-input execution query contains only current actual goal
+   // source values. It cannot inherit any held-out expected output.
+   let goal=goal_query(q,&p,&v);
+   let compiled=goal_workflow_adapter::compile_reviewed_goal(&goal,&v["goalDraft"],c)?;
+   let definition=compiled["definition"].clone();
+   if definition["body"]["nodes"].as_array().is_none_or(|a|a.is_empty()||a.iter().any(|n|n["kind"]!="native")){
+    return Ok(finish(&v,"original-goal-study-pure-original-execution-unresolved",compiled));
+   }
+   let started=hybrid_workflow::start(&json!({"definition":definition,"requestId":format!("goal-study-{}",&original_revision(q)[..24]),"grant":q["grant"]}),c)?;
+   v["compiledDefinition"]=definition;v["child"]=started["checkpoint"].clone();v["phase"]=json!("original-execution");
+   Ok(suspended(&v,"whole goal independently assessed; executing exact current original inputs"))
+  }
+  Some("original-execution")=>{
+   let actual=hybrid_workflow::advance(&json!({"checkpoint":v["child"],"grant":q["grant"]}),c)?;
+   if actual["state"]=="suspended"{v["child"]=actual["checkpoint"].clone();return Ok(suspended(&v,"executing original local workflow stages"));}
+   v["actualOriginalExecution"]=actual.clone();
+   let selected=&v["goalDraft"]["body"]["selectedGoal"];
+   let terminal=selected["node"].as_str().and_then(|node|actual["outputs"].get(node)).and_then(|out|selected["outputPath"].as_str().and_then(|path|out.pointer(path)));
+   if actual["state"]=="completed"&&terminal.is_some(){Ok(finish(&v,"unified-goal-learning-study-qualified",Value::Null))}
+   else{Ok(finish(&v,"original-goal-study-execution-unqualified",actual))}
+  }
+  _=>Err("E_INTEGRITY: unknown original goal study cursor phase".into())
+ }
+}

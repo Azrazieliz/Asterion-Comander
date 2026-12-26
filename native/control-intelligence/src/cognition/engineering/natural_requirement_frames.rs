@@ -24,7 +24,7 @@ fn emit(rows:&mut Vec<Clause>,mut p:Vec<Word>){while p.last().is_some_and(|w|coo
 /// Commas inside nominal lists are not predicate boundaries; commas and
 /// conjunctions introducing actual independent actions are. A parser label
 /// may support a split but cannot discard the retained exact source words.
-pub(super) fn segment(s:&str,words:&[Word],graph:&Value,known:impl Fn(&str)->bool+Copy)->Vec<Clause>{let mut rows=vec![];let mut part=vec![];for(i,w)in words.iter().enumerate(){let gap=if i==0{""}else{&s[words[i-1].z..w.a]};let sentence=gap.chars().any(|c|matches!(c,'.'|';'|'!'|'?'|'\n'));let comma=gap.contains(',')&&next_head(words,i,graph,known);
+pub(super) fn segment(s:&str,words:&[Word],graph:&Value,known:impl Fn(&str)->bool+Copy)->Vec<Clause>{let mut rows=vec![];let mut part=vec![];for(i,w)in words.iter().enumerate(){let gap=if i==0{""}else{&s[words[i-1].z..w.a]};let decimal_gap=i>0&&gap=="."&&words[i-1].word.bytes().all(|b|b.is_ascii_digit())&&w.word.bytes().all(|b|b.is_ascii_digit());let sentence=!decimal_gap&&gap.chars().any(|c|matches!(c,'.'|';'|'!'|'?'|'\n'));let comma=gap.contains(',')&&next_head(words,i,graph,known);
  let coordinated=coordinator(&w.word)&&next_head(words,i+1,graph,known)&&part.iter().any(|p:&Word|known(&p.word)||has_predicate(graph,p));
  if (sentence||comma||coordinated)&&!part.is_empty(){emit(&mut rows,std::mem::take(&mut part));}part.push(w.clone());}emit(&mut rows,part);rows}
 /// Split independent coordinated entity noun phrases inside one action frame.

@@ -136,7 +136,7 @@ class NativeSelfUpgradeGate:
         # Require a same-profile baseline/candidate comparison for every
         # changed runtime surface. The actual configured tests/targets, not
         # a source-generated checklist, establish the assessment extent.
-        covered=set()
+        covered=set();profile_identities=[]
         for old,new,name in self.pairs:
             op=_profile(old,name,original,{});np=_profile(new,name,original,changed)
             if type(old) is not type(new) or any(getattr(old,k)!=getattr(new,k) for k in ("image","timeout_s","memory_mb","work_mb","cpus")):
@@ -145,6 +145,8 @@ class NativeSelfUpgradeGate:
                 raise ValueError("evolution_comparison_independent_profile_changed")
             if op["candidate_sha256"]:
                 raise ValueError("baseline_must_not_include_candidate_source")
+            profile_identity={"name":name,"kind":type(old).__name__,"configuration":{k:v for k,v in op.items() if k!="candidate_sha256"},"toolchainAndResources":{k:getattr(old,k) for k in ("image","timeout_s","memory_mb","work_mb","cpus")}}
+            profile_identities.append(_hash(json.dumps(profile_identity,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode('utf-8')))
             covered.add("rust" if isinstance(old,IsolatedRustBuilds) else "android")
         if self.behavior_gate is not None:
             if original.get(self.behavior_gate.manifest_path)!=self.behavior_gate.original_manifest_sha256:raise ValueError("independent_intelligence_suite_original_manifest_changed")
@@ -190,7 +192,7 @@ class NativeSelfUpgradeGate:
             # writes to the original repository or installed production app.
             _git(clone,"read-tree",baseline_commit)
             if _git(clone,"write-tree").decode('ascii').strip()!=tree:raise RuntimeError("exact_self_evolution_rollback_not_reconstructed")
-            outcomes=[{"profile":old["verification_profile"],"baselineExitCode":old["exit_code"],"candidateExitCode":new["exit_code"],"baselineReceipt":old["receipt_sha256"],"candidateReceipt":new["receipt_sha256"],"baselineTranscript":old["transcript"],"candidateTranscript":new["transcript"],"baselineObservedOutputTail":old.get("output_tail",""),"candidateObservedOutputTail":new.get("output_tail",""),"sameProfileFailureNowPasses":old["exit_code"]!=0 and new["exit_code"]==0,"sameProfileRegression":old["exit_code"]==0 and new["exit_code"]!=0} for old,new in zip(baseline,results)]
+            outcomes=[{"profile":old["verification_profile"],"exactIndependentProfileIdentity":profile_identity,"baselineExitCode":old["exit_code"],"candidateExitCode":new["exit_code"],"baselineReceipt":old["receipt_sha256"],"candidateReceipt":new["receipt_sha256"],"baselineTranscript":old["transcript"],"candidateTranscript":new["transcript"],"baselineObservedOutputTail":old.get("output_tail",""),"candidateObservedOutputTail":new.get("output_tail",""),"sameProfileFailureNowPasses":old["exit_code"]!=0 and new["exit_code"]==0,"sameProfileRegression":old["exit_code"]==0 and new["exit_code"]!=0} for old,new,profile_identity in zip(baseline,results,profile_identities)]
             suite_report=behavior["actualOriginalIndependentSuiteComparison"]["report"]["body"] if behavior is not None else None
             suite_all=suite_report is None or suite_report["actualCaseCount"]>0 and suite_report["candidatePassedCases"]==suite_report["actualCaseCount"] and suite_report["previouslyCorrectOriginalCaseRegressions"]==0
             continuity=behavior["actualCrossVersionConversationContinuity"] if behavior is not None else None

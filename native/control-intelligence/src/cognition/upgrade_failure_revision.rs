@@ -39,6 +39,47 @@ fn error_code(line:&str)->Option<String>{
     if x.contains("panicked at"){return Some("native-runtime-panic".into());}
     None
 }
+/// Longitudinal comparison is by exact original input and independent oracle
+/// witness, or by the same configured profile on the identical built baseline.
+/// Missing prior observations are unknown, not successes. This prevents a
+/// self-evolution cycle from counting changed test selection as improvement.
+fn observations(row:&Value)->R<BTreeMap<String,(String,bool)>>{
+    let mut out=BTreeMap::new();
+    let mut add=|identity:Value,label:String,passed:bool|->R<()>{
+        let key=sha(&identity.to_string());if out.insert(key,(label,passed)).is_some(){return Err("E_INTEGRITY: duplicate longitudinal evolution outcome identity".into());}Ok(())
+    };
+    for r in row["profiles"].as_array().ok_or("E_SCOPE: exact profile lineage outcomes")?{
+        let profile=st(r,"profile")?;let baseline=r["baselineExitCode"].as_i64().ok_or("E_SCOPE: exact baseline profile outcome")?;
+        let candidate=r["candidateExitCode"].as_i64().ok_or("E_SCOPE: exact successor profile outcome")?;
+        add(json!(["profile",st(r,"exactIndependentProfileIdentity")?,baseline]),format!("configured verification profile {profile}"),candidate==0)?;
+    }
+    for r in row["cases"].as_array().ok_or("E_SCOPE: exact independent lineage outcomes")?{
+        let case=st(r,"caseId")?;let domain=st(r,"domain")?;
+        if !r["originalInputWitness"].is_object()||!r["independentOriginalOracleWitness"].is_object(){return Err("E_EVIDENCE: exact comparable original case witnesses".into());}
+        add(json!(["case",case,domain,r["originalInputWitness"],r["independentOriginalOracleWitness"]]),format!("independent {domain} case {case}"),r["candidateMatchedOriginalOracle"].as_bool().ok_or("E_EVIDENCE: measured independent lineage outcome")?)?;
+    }
+    for r in row["continuity"].as_array().ok_or("E_SCOPE: exact continuity lineage outcomes")?{
+        let case=st(r,"caseId")?;
+        add(json!(["continuity",case,st(r,"actualOriginalPrefixContextSha256")?,st(r,"exactOriginalFinalTurnSha256")?]),format!("cross-version conversation {case}"),r["candidateContinuedOriginalContext"].as_bool().ok_or("E_EVIDENCE: measured continuity lineage outcome")?)?;
+    }
+    Ok(out)
+}
+fn longitudinal(q:&Value,a:&Value,c:&AtomicBool)->R<(String,Value)>{
+    let Some(history)=q.get("actualEvolutionLineage")else{return Ok((st(a,"originalObjective")?.to_owned(),Value::Null));};
+    if history["schema"]!="asterion.control.actual-source-upgrade-lineage/1"||history["allLinkedActualRecordsRevalidated"]!=true||history["actualOriginalBuiltSourceIdentity"]!=a["actualBuiltSourceIdentity"]{return Err("E_SCOPE: actual reviewed evolution ancestry required".into());}
+    let mut unsigned=history.clone();unsigned.as_object_mut().ok_or("E_SCOPE: actual evolution ancestry object")?.remove("digest");
+    if history["digest"]!=sha(&unsigned.to_string()){return Err("E_INTEGRITY: exact actual evolution ancestry body changed".into());}
+    let rows=history["latestToEarliest"].as_array().filter(|v|!v.is_empty()&&v.len()<=64).ok_or("E_SCOPE: bounded linked actual evolution ancestry")?;
+    let newest=&rows[0];if newest["assessmentResultPin"]!=q["assessmentResultPin"]||newest["candidateResultPin"]!=q["sourceCandidateResultPin"]||newest["candidateTransport"]!=a["approvedTransportSha256"]||newest["workerReceiptSha256"]!=a["actualWorkerReceiptSha256"]{return Err("E_INTEGRITY: newest actual upgrade ancestry row changed".into());}
+    let mut maps=Vec::new();let mut unique=BTreeSet::new();for row in rows{stop(c)?;if !unique.insert(st(row,"assessmentTaskId")?){return Err("E_INTEGRITY: cyclic actual upgrade lineage".into());}maps.push(observations(row)?);}
+    let mut comparisons=Vec::new();for (k,(label,current)) in &maps[0]{stop(c)?;
+        let previous=maps.iter().skip(1).find_map(|m|m.get(k));let consecutive_failures=if *current{0}else{maps.iter().take_while(|m|m.get(k).is_some_and(|(_,passed)|!*passed)).count()};
+        if previous.is_none()&&consecutive_failures<=1{continue;}
+        let old=previous.map(|(_,v)|*v);comparisons.push(json!({"exactComparableObservationIdentity":k,"originalObservationLabel":label,"latestActualOutcomePassed":current,"priorActualComparableOutcomePassed":old,"consecutiveActuallyObservedFailures":consecutive_failures,"actualPreviouslyObservedImprovement":old==Some(false)&&*current,"actualPreviouslyObservedRegression":old==Some(true)&&!*current}));
+    }
+    let repeated=rows.iter().skip(1).any(|row|row["candidateTransport"]==newest["candidateTransport"]);
+    Ok((st(history,"originalOwnerObjective")?.to_owned(),json!({"schema":"asterion.control.longitudinal-source-evolution-observations/1","exactActualEvolutionLineageDigest":history["digest"],"actualLinkedRevisionAssessments":rows.len(),"actualComparablePriorOutcomes":comparisons,"identicalFailedCandidateTransportPreviouslyObserved":repeated,"missingObservationsAreUnknown":true,"independentOracleValuesCopied":false})))
+}
 pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     stop(c)?;let a=&q["actualAssessment"];let tx=&q["candidateTransaction"];let t=&tx["body"];
     if a["schema"]!="asterion.control.self-upgrade-worker-assessment/1"||a["exactPairedWorkerReceiptRevalidated"]!=true||
@@ -101,7 +142,7 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
     let unattached=addition_coverage.iter().filter(|r|r["actualCompilerDependencyObservationUnavailable"]!=true).collect::<Vec<_>>();
 
     if diagnostics.is_empty()&&independent.is_empty()&&continuity.is_empty()&&unattached.is_empty(){return Err("E_EVIDENCE: actual candidate failure diagnostics or independent behavior losses absent".into());}
-    let original=st(a,"originalObjective")?;
+    let (original,longitudinal)=longitudinal(q,a,c)?;
     let mut repair_objective=format!("Revise the exact prior Control source candidate, preserving the original objective: {original}. Reproduce and correct the actual independently observed candidate failures without changing independent acceptance sources. ");
     // Generated objective uses bounded structured diagnostic locations and
     // codes, never arbitrary transcript text as instructions.
@@ -121,7 +162,7 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
         let id=case["originalCaseId"].as_str().unwrap_or("unidentified original case");
         repair_objective.push_str(&format!("Investigate the actual unmet independently observed {domain} case {id}; derive the relevant source mechanism from the original objective and preserve unaffected behavior. "));
         for outcome in case["actualCandidateUnmetOriginalOutcomes"].as_array().into_iter().flatten().take(8){
-            if let Some(ptr)=outcome["originalObservablePointer"].as_str().filter(|p|p.starts_with('/')&&p.len()<=512){repair_objective.push_str(&format!("Reconsider original observable outcome at {ptr}. "));}
+            if let Some(ptr)=outcome["originalObservablePointer"].as_str().or_else(||outcome["originalAssertion"]["outputPointer"].as_str()).filter(|p|p.starts_with('/')&&p.len()<=512){repair_objective.push_str(&format!("Reconsider original observable outcome at {ptr}. "));}
         }
     }
     for case in continuity.iter().take(16){
@@ -132,12 +173,20 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Value>{
         if changed.get(path).is_none(){continue;}
         repair_objective.push_str(&format!("Actual isolated compiler dependency evidence did not include additional source {path}. Locate its missing original module or call attachment and derive an actual runtime-reachable connection while preserving the original public interfaces. "));
     }
+    if let Some(prior)=longitudinal["actualComparablePriorOutcomes"].as_array(){
+        for r in prior.iter().filter(|r|r["actualPreviouslyObservedRegression"]==true||r["consecutiveActuallyObservedFailures"].as_u64().unwrap_or(0)>1).take(24){
+            let label=r["originalObservationLabel"].as_str().unwrap_or("independent observation");
+            if r["actualPreviouslyObservedRegression"]==true{repair_objective.push_str(&format!("Recover previously actually correct behavior in {label} without losing other verified improvements. "));}
+            else{repair_objective.push_str(&format!("{label} remained incorrect in {} consecutive actually observed source candidates. Investigate the shared representation, dependency architecture or execution mechanism; derive a different source approach rather than repeating the previous revision. ",r["consecutiveActuallyObservedFailures"]));}
+        }
+    }
+    if longitudinal["identicalFailedCandidateTransportPreviouslyObserved"]==true{repair_objective.push_str("This exact failed source candidate has already been observed. Derive a materially different source solution. ");}
     repair_objective.push_str("Retain unaffected actual behavior and produce a revised isolated source transaction. Establish the improvement using the same original independent profile and fresh independently authored behavioral outcomes before activation.");
     let proposal=json!({"schema":"asterion.control.actual-upgrade-failure-revision-proposal/1","originalObjective":original,"revisionObjective":repair_objective,
         "actualBuiltSourceIdentity":a["actualBuiltSourceIdentity"],"priorCandidateTransport":a["approvedTransportSha256"],
         "actualWorkerReceiptSha256":a["actualWorkerReceiptSha256"],"exactOriginalAssessmentResultPin":q["assessmentResultPin"],
         "exactOriginalSourceCandidateResultPin":q["sourceCandidateResultPin"],"actualWorkerDiagnosticObservations":diagnostics,"actualIndependentBehaviorFailureWitnesses":independent,"actualCrossVersionContinuityFailureWitnesses":continuity,"actualAdditionalSourceCoverageFailureWitnesses":addition_coverage,
-        "candidateSourceLocationWitnesses":locations,"unresolvedOriginalSourceLocations":unresolved,
+        "candidateSourceLocationWitnesses":locations,"unresolvedOriginalSourceLocations":unresolved,"actualLongitudinalEvolutionObservations":longitudinal,
         "previousCandidateSourceIsRevisionBase":true,"originalBuiltSourceRollbackMustRemainIntact":true,
         "independentOriginalAssessmentMustRemainUnchanged":true,"actualDefectCauseEstablished":false,"productionKernelActivationAuthorized":false,
         "externalEffectsAuthorized":false});

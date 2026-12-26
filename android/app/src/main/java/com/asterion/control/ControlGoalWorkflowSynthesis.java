@@ -368,6 +368,99 @@ final class ControlGoalWorkflowSynthesis {
         }
         return new ResearchOrigins(studies,pins,deps);
     }
+    private record GoalLearningInputs(Selected originals,JSONObject skills,JSONObject projectCatalog,JSONObject basis){}
+    private static GoalLearningInputs goalLearningInputs(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            String project,String conversation,String objective,JSONArray selectedSources,ControlNativeCognition.Kernel call,boolean replayContracts)throws Exception{
+        if(project.isBlank()||conversation.isBlank()||objective.isBlank()||objective.length()>4096)throw new SecurityException("Exact original source study objective required.");
+        Selected originals=select(app,ts,store,project,conversation,selectedSources,call,replayContracts);
+        JSONObject context=cognition.reviewedContext(project,conversation),discourse=context==null?null:context.optJSONObject("discourse");
+        JSONObject nativeSkills=discourse==null?null:discourse.optJSONObject("nativeComputationSkillCatalog");
+        JSONObject skills=nativeSkills==null?new JSONObject():new JSONObject(nativeSkills.toString());
+        JSONObject projectCatalog=ControlProjectCompetence.catalog(ts,store,project,objective,16,6L<<20,call);
+        JSONObject projectCapsules=projectCatalog.getJSONObject("capsules");
+        for(var it=projectCapsules.keys();it.hasNext();){String name=it.next();if(skills.has(name))throw new SecurityException("Ambiguous retained project competence alias.");skills.put(name,projectCapsules.getJSONObject(name));}
+        if(skills.length()>64)throw new SecurityException("Select bounded actual retained goal study competence.");
+        LinkedHashSet<String> roots=new LinkedHashSet<>(),works=new LinkedHashSet<>(),historicalRoots=new LinkedHashSet<>(),historicalContentPins=new LinkedHashSet<>();
+        for(int i=0;i<originals.sourceDependencies.length();i++)roots.add(originals.sourceDependencies.getString(i));
+        for(int i=0;i<originals.evidenceDependencies.length();i++)works.add(originals.evidenceDependencies.getString(i));
+        JSONArray capPins=projectCatalog.getJSONArray("capsulePins");
+        for(int i=0;i<capPins.length();i++){JSONObject p=capPins.getJSONObject(i);works.add(p.getString("originTaskId"));
+            JSONArray deps=p.getJSONArray("sourceDependencies");for(int j=0;j<deps.length();j++){String id=deps.getString(j);roots.add(id);historicalRoots.add(id);}}
+        if(nativeSkills!=null&&nativeSkills.length()>0&&context!=null){JSONArray deps=context.optJSONArray("sourceDependencies");
+            if(deps!=null)for(int i=0;i<deps.length();i++)roots.add(deps.getString(i));}
+        for(var it=skills.keys();it.hasNext();){JSONObject b=skills.getJSONObject(it.next()).getJSONObject("body");String creation=b.optString("creationSource");if(!creation.isBlank())historicalRoots.add(creation);
+            JSONArray derived=b.optJSONArray("derivedSkillSources");if(derived!=null)for(int i=0;i<derived.length();i++)historicalRoots.add(derived.getString(i));
+            JSONArray stages=b.getJSONArray("stages");for(int i=0;i<stages.length();i++){String r=stages.getJSONObject(i).optString("sourceRoot");if(!r.isBlank())historicalRoots.add(r);}}
+        // Alias-by-copy must not turn a known prior capsule source into a
+        // new holdout. Virtual candidate roots may not refer to stored
+        // original bytes, so their identities remain excluded separately.
+        for(String id:historicalRoots)try{
+            JSONObject row=store.sourceSnapshot(id);if(row!=null&&row.has("text"))historicalContentPins.add(sha(row.getString("text")));
+        }catch(Exception virtualOrUnavailable){}
+        java.util.HashMap<String,JSONObject> byId=new java.util.HashMap<>();
+        for(JSONArray source:new JSONArray[]{originals.observations,originals.explanatoryDocuments})for(int i=0;i<source.length();i++){
+            JSONObject row=source.getJSONObject(i);if(byId.put(row.getString("sourceId"),row)!=null)throw new SecurityException("Duplicate exact original study source identity.");
+        }
+        JSONArray choices=new JSONArray();JSONObject suggestion=new JSONObject();
+        String[] partitionKeys={"goalSourceIds","fitSourceIds","competenceEvaluationSourceIds","wholeGoalEvaluationSourceIds","operatorSourceIds"};
+        for(String key:partitionKeys)suggestion.put(key,new JSONArray());
+        for(int i=0;i<originals.scopes.length();i++){
+            JSONObject scope=originals.scopes.getJSONObject(i);String id=scope.getString("sourceId");JSONObject row=byId.get(id);
+            if(row==null)throw new SecurityException("Selected source has no admitted original study body.");
+            boolean structured=row.has("sourceJson"),previous=historicalRoots.contains(id)||historicalContentPins.contains(row.getString("sourceSha256"));
+            String kind=scope.getString("sourceKind"),label=scope.optString("name",id);
+            boolean evaluation=structured&&!previous&&!row.optBoolean("providerReportedOnly")&&java.util.Set.of("reviewed-original-document","reviewed-connector-observation").contains(kind);
+            JSONArray allowed=new JSONArray().put("goalSourceIds");
+            if(structured&&!row.optBoolean("providerReportedOnly"))allowed.put("fitSourceIds").put("operatorSourceIds");
+            if(evaluation)allowed.put("competenceEvaluationSourceIds").put("wholeGoalEvaluationSourceIds");
+            String l=label.toLowerCase(java.util.Locale.ROOT),proposed="goalSourceIds";
+            if(evaluation&&l.matches("(?s).*(whole[- ]?goal|end[- ]?to[- ]?end|final[- ]?outcome|independent[- ]?goal).*"))proposed="wholeGoalEvaluationSourceIds";
+            else if(evaluation&&l.matches("(?s).*(hold[- ]?out|validation|assessment|test[- ]?cases).*"))proposed="competenceEvaluationSourceIds";
+            else if(structured&&!row.optBoolean("providerReportedOnly")&&l.matches("(?s).*(training|construction|fit[- ]?cases|examples).*"))proposed="fitSourceIds";
+            else if(structured&&!row.optBoolean("providerReportedOnly")&&l.matches("(?s).*(operator|source[- ]?program|algorithm|mechanism).*"))proposed="operatorSourceIds";
+            suggestion.getJSONArray(proposed).put(id);
+            choices.put(new JSONObject().put("sourceId",id).put("sourceSha256",row.getString("sourceSha256")).put("sourceScopeDigest",row.getString("sourceScopeDigest"))
+                .put("sourceKind",kind).put("label",label).put("allowedStudyRoles",allowed).put("suggestedStudyRole",proposed)
+                .put("knownHistoricalSkillSource",previous).put("sourceRoleSuggestionNotIndependenceProof",true));
+        }
+        JSONObject evidenceIdentity=new JSONObject().put("sourceObservations",originals.observations).put("originalDocuments",originals.explanatoryDocuments)
+            .put("sourceScopes",originals.scopes).put("skills",skills).put("projectCapsulePins",capPins)
+            .put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(works));
+        JSONObject basis=new JSONObject().put("sourceAndSkillBasisDigest",pin(evidenceIdentity)).put("actualOriginalStudySources",choices)
+            .put("suggestedSourcePartitions",suggestion).put("sourceDependencies",new JSONArray(roots)).put("hostEvidenceTaskDependencies",new JSONArray(works))
+            .put("actualRetainedSkillCount",skills.length()).put("sourceTruthIndependentlyEstablished",false).put("externalEffectsAuthorized",false);
+        return new GoalLearningInputs(originals,skills,projectCatalog,basis);
+    }
+    static JSONObject goalLearningBasis(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            String project,String conversation,String objective,JSONArray selectedSources,ControlNativeCognition.Kernel call,boolean replayContracts)throws Exception{
+        return goalLearningInputs(app,ts,store,cognition,project,conversation,objective,selectedSources,call,replayContracts).basis;
+    }
+    static JSONObject goalLearningQuantum(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            JSONObject scope,JSONObject checkpoint,JSONObject grant,ControlNativeCognition.Kernel call)throws Exception{
+        String project=scope.getString("project"),conversation=scope.getString("conversation"),objective=scope.getString("originalObjective");
+        JSONArray refs=scope.getJSONArray("reviewedSourceRefs");
+        GoalLearningInputs actual=goalLearningInputs(app,ts,store,cognition,project,conversation,objective,refs,call,checkpoint==null);
+        String basis=actual.basis.getString("sourceAndSkillBasisDigest");
+        if(!basis.equals(scope.getString("sourceAndSkillBasisDigest"))||
+            !ControlGoalLearningCycleWork.partitions(actual.basis,scope.getJSONObject("studyPartitions")).toString().equals(scope.getJSONObject("studyPartitions").toString()))
+            throw new SecurityException("Original partitioned study source or retained capability scope changed.");
+        JSONObject q=new JSONObject().put("operation",ControlGoalLearningCycleWork.NATIVE).put("objective",objective)
+            .put("reviewedOriginalStudyScope",scope.getString("reviewDigest")).put("pureLocalStudyOnly",true)
+            .put("sourceObservations",actual.originals.observations).put("sourceScopes",actual.originals.scopes)
+            .put("originalExplanatoryDocuments",actual.originals.explanatoryDocuments).put("skills",actual.skills)
+            .put("studyPartitions",scope.getJSONObject("studyPartitions")).put("externalEffectsAuthorized",false)
+            .put("grant",new JSONObject().put("memoryBytes",Math.min(128L<<20,grant==null?128L<<20:grant.optLong("memoryBytes",128L<<20)))
+                .put("work",100_000L).put("steps",100_000L).put("primitiveWork",4_000_000L));
+        if(checkpoint!=null)q.put("checkpoint",checkpoint);
+        JSONObject result=call.call(q);
+        GoalLearningInputs current=goalLearningInputs(app,ts,store,cognition,project,conversation,objective,refs,call,false);
+        ControlProjectCompetence.validateCatalog(ts,store,project,actual.projectCatalog,call);
+        if(!basis.equals(current.basis.getString("sourceAndSkillBasisDigest"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||
+            !Boolean.FALSE.equals(result.opt("activationAuthorized")))throw new SecurityException("Original unified goal study scope changed during local execution.");
+        return result.put("sourceAndSkillBasisDigest",basis).put("sourceDependencies",actual.basis.getJSONArray("sourceDependencies"))
+            .put("hostEvidenceTaskDependencies",actual.basis.getJSONArray("hostEvidenceTaskDependencies"));
+    }
+
     private static String sourceSynthesisPin(Selected selected)throws Exception{
         return pin(new JSONObject().put("sourceObservations",selected.observations).put("sourceScopes",selected.scopes).put("originalExplanatoryDocuments",selected.explanatoryDocuments)
             .put("sourceDependencies",selected.sourceDependencies).put("hostEvidenceTaskDependencies",selected.evidenceDependencies));

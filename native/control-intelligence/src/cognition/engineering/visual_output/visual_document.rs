@@ -18,8 +18,8 @@ const INTERFACE:&str=concat!(include_str!("visual_objective_constraints.js"),"\n
 const INTERFACE_HASH:&str="tc3y5mHIbnjx4Iellz4wAaDg9ciHAxk90UkSHCiDC6o=";
 const REVIEWED_DESIGN:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_reviewed_design.js"),"\n",include_str!("visual_reviewed_design_page.js"));
 const REVIEWED_DESIGN_HASH:&str="NBO2l/+JzaNYV/w8bQDamjP//8Koa7GBWOJ1mqd9VMY=";
-const PUBLICATION:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_design_identity.js"),"\n",include_str!("visual_publication.js"),"\n",include_str!("visual_render_review_package.js"),"\n",include_str!("visual_publication_page.js"));
-const PUBLICATION_HASH:&str="/Li3saMmhu+VkyExNoKYhsSh0U7hpmAZj16tEOLxRS4=";
+const PUBLICATION:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_design_identity.js"),"\n",include_str!("visual_argument_atlas.js"),"\n",include_str!("visual_publication_paint.js"),"\n",include_str!("visual_publication.js"),"\n",include_str!("visual_render_review_package.js"),"\n",include_str!("visual_publication_page.js"));
+const PUBLICATION_HASH:&str="reL6rTedWfk3jpCnKnit0hGWYvNjy+aQjZtsVehvK3U=";
 const EDITORIAL:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_editorial.js"),"\n",include_str!("visual_editorial_page.js"));
 const EDITORIAL_HASH:&str="/1oJ7KERRBHQWAkOk4w2cqZDWa2Zz6H5HvY8+UIkXsY=";
 const CONSTRUCT:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_constructive.js"),"\n",include_str!("visual_edit.js"),"\n",include_str!("visual_page.js"));

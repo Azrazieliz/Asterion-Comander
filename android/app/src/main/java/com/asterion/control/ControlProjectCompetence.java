@@ -55,6 +55,14 @@ final class ControlProjectCompetence {
         String state=result.optString("state"),kind="",baseline="";JSONObject artifact=null,assessment=null;
         if("acquired-source-derived-workflow-competence".equals(state)&&Boolean.TRUE.equals(result.opt("sourceDisjointEvaluationPassed"))){
             artifact=result.optJSONObject("capsule");assessment=result.optJSONObject("independentAssessment");kind="native-computation";
+        }else if("unified-goal-learning-study-qualified".equals(state)&&Boolean.TRUE.equals(result.opt("wholeGoalSourceDisjointAssessmentPassed"))&&
+            Boolean.TRUE.equals(result.opt("actualOriginalGoalExecutionEstablished"))&&Boolean.TRUE.equals(full.opt("hostWholeGoalLearningStudySourcePartitionsRevalidated"))){
+            artifact=result.optJSONObject("portableGoalCapsule");JSONObject whole=result.optJSONObject("wholeGoalIndependentAssessment");
+            JSONArray receipts=whole==null?null:whole.optJSONArray("originalOutcomeComparisonReceipts");
+            if(receipts!=null&&receipts.length()>=2)assessment=new JSONObject().put("actualOriginalOutcomeComparisons",receipts)
+                .put("actualOriginalGoalExecutionDigest",result.optString("actualSelectedOriginalGoalResultDigest"))
+                .put("sourceDisjointWholeGoalAssessmentPassed",true);
+            kind="native-computation";
         }else if("composite-skill-independent-assessment-passed".equals(state)&&Boolean.TRUE.equals(result.opt("sourceDisjointEvaluationPassed"))){
             artifact=result.optJSONObject("capsule");
             JSONArray receipts=result.optJSONArray("originalOutcomeComparisonReceipts");
@@ -131,7 +139,7 @@ final class ControlProjectCompetence {
     static boolean supportsRetention(JSONObject full){
         JSONObject r=full.optJSONObject("nativeContinuationResult");if(r==null)r=full;
         String state=r.optString("state");JSONObject body=r.optJSONObject("body");
-        return java.util.Set.of("acquired-source-derived-workflow-competence","composite-skill-independent-assessment-passed","whole-workflow-differential-improvement-qualified").contains(state)
+        return java.util.Set.of("acquired-source-derived-workflow-competence","composite-skill-independent-assessment-passed","whole-workflow-differential-improvement-qualified","unified-goal-learning-study-qualified").contains(state)
             ||full.optJSONObject("sourceWorkSkill")!=null&&full.optBoolean("originalObservationsReplayed")
             ||body!=null&&("asterion.control.original-source-research-synthesis/1".equals(body.opt("schema"))&&body.optJSONObject("portableMethodCandidate")!=null&&full.optBoolean("hostSourceSynthesisMethodInputsRevalidated")
             ||"asterion.control.explanatory-research-agenda/1".equals(body.opt("schema"))&&body.optJSONObject("reusableResearchSkill")!=null

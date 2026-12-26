@@ -278,3 +278,49 @@ pub(super) fn observe(s:&mut Interaction){
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{s.discourse[FIELD]["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{if roots(s).is_disjoint(removed){s.discourse[FIELD].clone()}else{Value::Null}}
+
+/// Retrieve actual source event evidence from another participant's
+/// perspective. Shared lexical gloss/source concepts nominate relevance,
+/// not an inverse logical rule. A related source event may help answer an
+/// ordinary question even when its exact requested predicate is unknown.
+pub(super) fn perspective_evidence(s:&Interaction,q:&Atom,grant:&Value,cancel:&AtomicBool)->Result<Option<(String,Value)>,String>{
+ if q.arguments.len()!=2||q.predicate.starts_with("event_")||q.predicate.contains(':'){return Ok(None);}
+ let (entity,fixed)=match(q.arguments[0].as_str(),q.arguments[1].as_str()){
+  (Some(x),None)if !semantic::variables(&q.arguments[1]).is_empty()=>(x,0),
+  (None,Some(x))if !semantic::variables(&q.arguments[0]).is_empty()=>(x,1),_=>return Ok(None)};
+ let ev=events(s);if ev.is_empty(){return Ok(None);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(None);}
+ let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory/3);
+ let query=bank.lookup(&q.predicate,Some("VERB"),&s.text,cancel)?;if query["senses"].as_array().is_none_or(Vec::is_empty){return Ok(None);}
+ let gloss=|r:&Value|r["originalSynset"]["definition"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(|x|x.split(|c:char|!c.is_alphabetic())).filter(|w|w.len()>=6&&!matches!(*w,"someone"|"something"|"person"|"another"|"become"|"having"|"without"|"especially")).map(str::to_lowercase).collect::<BTreeSet<_>>();
+ let mut reports=vec![];let mut labels=vec![];
+ for e in ev.values().filter(|e|e.roles.values().any(|v|v.as_str()==Some(entity))).take(24){
+  if cancel.load(Ordering::Acquire){break;}
+  let actual=bank.lookup(&e.predicate,Some("VERB"),&s.text,cancel)?;let mut lexical=vec![];
+  for a in query["senses"].as_array().into_iter().flatten().take(6){for b in actual["senses"].as_array().into_iter().flatten().take(6){
+   let same=a["lexicalSense"]["synset"]==b["lexicalSense"]["synset"];let aa=gloss(a);let bb=gloss(b);let shared=aa.intersection(&bb).cloned().collect::<Vec<_>>();
+   if same||!shared.is_empty(){lexical.push(json!({"queryOriginalSense":a,"actualEventOriginalSense":b,"sameOriginalSynset":same,"sharedDistinctiveOriginalGlossTerms":shared,"roleEquivalenceOrInverseNotEstablished":true}));}
+  }}
+  if lexical.is_empty(){continue;}
+  let fixed_roles=e.roles.iter().filter(|(_,v)|v.as_str()==Some(entity)).map(|(k,_)|k.clone()).collect::<Vec<_>>();
+  let mut candidates=vec![];if fixed==0&&fixed_roles.iter().any(|r|r=="subject"||r.starts_with("oblique:")||r=="indirect-object"){if let Some(v)=e.roles.get("object").filter(|v|v.as_str()!=Some(entity)){candidates.push(v.clone());}}
+  if fixed==1&&fixed_roles.iter().any(|r|r=="object"||r.starts_with("oblique:")||r=="indirect-object"){if let Some(v)=e.roles.get("subject").filter(|v|v.as_str()!=Some(entity)){candidates.push(v.clone());}}
+  if candidates.is_empty(){continue;}
+  let text=surface_graph::realize_event(s,&e.event,grant,cancel)?.and_then(|r|r["text"].as_str().map(str::to_owned)).or_else(||s.knowledge.bases.iter().find(|f|f.atom.predicate=="event_source_statement"&&f.atom.arguments.first().and_then(Value::as_str)==Some(&e.event)).and_then(|f|f.atom.arguments.get(1)).and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(||format!("{} {} {}",e.roles["subject"].as_str().unwrap_or(""),e.predicate,e.roles.get("object").and_then(Value::as_str).unwrap_or("")));
+  labels.push(text.clone());let mut related=vec![];
+  if let Some(subject)=e.roles.get("subject"){for f in s.knowledge.bases.iter().filter(|f|!f.epistemic.conditional()&&f.valid.contains(s.time)&&f.atom.predicate==e.predicate&&f.atom.arguments.first()==Some(subject)&&f.atom.arguments.len()==2).take(16){
+   if e.roles.get("object")==f.atom.arguments.get(1){continue;}let rendered=realize_scoped_leaf(s,&json!(f.atom),grant,cancel)?.unwrap_or_else(||format!("{} {} {}",subject.as_str().unwrap_or(""),f.atom.predicate,f.atom.arguments[1].as_str().unwrap_or("")));
+   related.push(json!({"separateActualSourceFact":{"id":f.id,"atom":f.atom,"sources":f.sources},"surface":rendered,"eventRecipientNotInferredForSeparateFact":true}));
+  }}
+  if !related.is_empty(){let separate=related.iter().filter_map(|r|r["surface"].as_str()).collect::<Vec<_>>().join(" ");labels.push(format!("Separate statements about the same source subject and relation: {separate} Their recipient role was not explicitly established by this event."));}
+  reports.push(json!({"actualSourceEvent":describe(e),"queryFixedParticipantRoles":fixed_roles,"possibleAnswerParticipantsFromActualEvent":candidates,"originalLexicalRelationEvidence":lexical,"originalEventSurface":text,"relatedSeparateCurrentSourceStatements":related,"perspectiveRelationHypothesisOnly":true,"inverseOrPermissionNotInferred":true}));if reports.len()>=4{break;}
+ }
+ if reports.is_empty(){return Ok(None);}
+ let text=format!("The closest actual source relationships are: {} These describe the recorded events; the exact relationship in your question remains unverified.",labels.join(" "));
+ Ok(Some((text,json!({"originalUnresolvedQuery":q,"relatedActualSourceEvents":reports,"sourceEventPerspectiveProposalOnly":true,"actualOriginalQueryTruthUnchanged":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))))
+}
+pub(super) fn perspective_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
+ if s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true||s.meaning["act"]!="query"{return Ok(false);}
+ let atoms=atoms(&s.meaning)?;let [q]=atoms.as_slice()else{return Ok(false);};let Some((text,proof))=perspective_evidence(s,q,grant,cancel)?else{return Ok(false);};
+ s.answers["sourceEventPerspectiveEvidence"]=proof;s.responses.push(json!({"text":text,"basis":"source-related-event-perspective"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
+}

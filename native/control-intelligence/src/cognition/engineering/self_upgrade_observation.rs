@@ -14,8 +14,9 @@ pub(super) fn assess(q:&Value)->Result<Value,String>{
  if requested_additions!=observed_additions||requested_additions.iter().any(|p|p.as_str().is_none_or(|name|q["actualChangedSourcePins"].get(name).is_none())){return Err("E_INTEGRITY: actual additional source path absence verification changed".into());}
  for k in ["actualWholeIntelligenceBehaviorEstablished","originalRepositoryModified","productionKernelActivated","releaseAuthorized","publicationAuthorized","externalEffectsAuthorized"]{if result[k]!=false{return Err("E_SCOPE: worker source upgrade receipt authority differs".into());}}
  let rows=result["actualSameIndependentProfileComparisons"].as_array().filter(|v|v.len()<=8).ok_or("E_EVIDENCE: actual independently configured baseline/candidate observations required")?;let suite=&result["actualIndependentWholeIntelligenceSuiteAssessment"];if rows.is_empty()&&suite.is_null(){return Err("E_EVIDENCE: no actual original verification profile".into());}
- let mut all=true;let mut improved=0;let mut regressions=0;let mut failed=vec![];
+ let mut all=true;let mut improved=0;let mut regressions=0;let mut failed=vec![];let mut profiles=std::collections::BTreeSet::new();
  for r in rows{
+  if let Some(identity)=r.get("exactIndependentProfileIdentity"){if !pin(identity)||!profiles.insert(identity.as_str().unwrap()){return Err("E_INTEGRITY: exact independent verification profile identity changed".into());}}
   let a=r["baselineExitCode"].as_i64().ok_or("E_EVIDENCE: measured baseline exit code")?;let b=r["candidateExitCode"].as_i64().ok_or("E_EVIDENCE: measured candidate exit code")?;
   if !pin(&r["baselineReceipt"])||!pin(&r["candidateReceipt"])||r["sameProfileFailureNowPasses"]!=json!(a!=0&&b==0)||r["sameProfileRegression"]!=json!(a==0&&b!=0){return Err("E_INTEGRITY: actual same-profile comparison differs".into());}
   all&=b==0;if a!=0&&b==0{improved+=1;}if a==0&&b!=0{regressions+=1;}

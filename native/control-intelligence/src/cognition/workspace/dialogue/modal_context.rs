@@ -60,10 +60,11 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  if unique.len()!=1{return Ok(false);}let reading=unique.into_values().next().unwrap();let atoms=content_atoms(&reading);let ask=reading["originalQuestion"]==true;
  let mut budget=grant["work"].as_u64().unwrap_or(0).min(8192);let before=budget;let actual=actual_assessment(s,&atoms,&mut budget,cancel)?;
  let mut prior=rows(s);let related=prior.iter().filter(|r|comparable(&atoms,&content_atoms(&r["reading"]))).cloned().collect::<Vec<_>>();
- let mut message=String::new();
+ let mut message=String::new();let mut perspective=Value::Null;
  if ask{
   if related.is_empty(){message.push_str("I understand the relationship you're considering, but I don't have a confirmed source for that possibility, obligation, or ability.");}
   else{message.push_str("You previously described this under these modal conditions: ");message.push_str(&related.iter().map(|r|r["originalText"].as_str().unwrap_or("")).collect::<Vec<_>>().join(" / "));message.push_str(". Those are your reported conditions, not independent proof of the outcome.");}
+  if let [q]=atoms.as_slice(){if let Some((description,p))=event_reasoning::perspective_evidence(s,q,grant,cancel)?{message.push_str(&format!(" {description}"));perspective=p;}}
   for a in actual.iter().filter(|a|matches!(a["actualContentProof"]["status"].as_str(),Some("supported"|"refuted"))){if let Some(p)=atom(&a["contentAtom"]){let t=text(s,&p,grant,cancel)?;message.push_str(&format!(" For the underlying occurrence, the recorded evidence is {} ({t}).",a["actualContentProof"]["status"].as_str().unwrap_or("unresolved")));}}
  }else{
   let record=seal(json!({"schema":SCHEMA,"originalSource":s.source,"originalText":s.text,"reading":reading,"actualContentAssessment":actual,"contentAssertedAsFact":false,"externalEffectsAuthorized":false}))?;
@@ -71,7 +72,7 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
   let options=reading["possibleScopes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>();message=format!("I've retained that as {} rather than as an established occurrence.",if options.len()==1{options[0].to_owned()}else{format!("a statement with possible meanings: {}",options.join(", "))});
  }
  s.meaning=json!({"act":"source-modal-conversation","originalSource":s.source,"modalReading":reading,"sourceObligationContract":reading["originalSourceObligationContract"],"modalContentNotAssertedAsFact":true});
- s.answers=json!({"status":"source-modal-scope-understood","modalReading":reading,"actualUnderlyingContentAssessment":actual,"relatedSourceModalStatements":related,"modalTruthIndependentlyEstablished":false,"permissionInferred":false,"externalEffectsAuthorized":false});
+ s.answers=json!({"status":"source-modal-scope-understood","modalReading":reading,"actualUnderlyingContentAssessment":actual,"relatedSourceModalStatements":related,"sourceEventPerspectiveEvidence":perspective,"modalTruthIndependentlyEstablished":false,"permissionInferred":false,"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":message}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;s.language="en".into();experience(s,"language.source-modal-scope",before.saturating_sub(budget).max(1),Some(true),Value::Null);Ok(true)
 }
 pub(super) fn observe(s:&mut Interaction,budget:u64,cancel:&AtomicBool)->Result<(),String>{

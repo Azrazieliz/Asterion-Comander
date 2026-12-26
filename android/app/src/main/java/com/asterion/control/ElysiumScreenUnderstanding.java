@@ -33,8 +33,12 @@ final class ElysiumScreenUnderstanding {
         private JSONObject reviewed,discourse;
         private final LinkedHashMap<String,JSONObject> temporalSources=new LinkedHashMap<>();
         private final LinkedHashMap<String,JSONObject> nativeVisualSources=new LinkedHashMap<>();
-        private int nativeVisualAttempts,semanticPairAttempts;
+        private int nativeVisualAttempts;
+        private long lastSemanticPreviewElapsed=-1;
+        private final LinkedHashMap<String,Set<String>> pairProjectionRoots=new LinkedHashMap<>();
         private final LinkedHashMap<String,JSONObject> semanticPairSources=new LinkedHashMap<>();
+        private final LinkedHashMap<String,JSONObject> trackingSources=new LinkedHashMap<>();
+        private Object trackingScope;
         private final HashSet<String> utteranceSources=new HashSet<>(),acquiredAnalyses=new HashSet<>();
         private Lease(Context app,CaptureService.Frame frame,ControlScreenContext.Session capture,long captureSession){
             this.app=app.getApplicationContext();this.capture=capture;this.captureSession=captureSession;generation=frame.generation;frozenElapsed=frame.capturedElapsedMs;
@@ -47,7 +51,7 @@ final class ElysiumScreenUnderstanding {
             return frame!=null&&frame.generation==generation&&CaptureService.observationSession(frame)==capture&&!closed;
         }
         @Override public synchronized void close(){
-            closed=true;if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}reviewed=null;discourse=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();nativeVisualAttempts=0;semanticPairAttempts=0;semanticPairSources.clear();
+            closed=true;if(encoded!=null){Arrays.fill(encoded,(byte)0);encoded=null;}reviewed=null;discourse=null;temporalSources.clear();nativeVisualSources.clear();utteranceSources.clear();acquiredAnalyses.clear();nativeVisualAttempts=0;lastSemanticPreviewElapsed=-1;semanticPairSources.clear();pairProjectionRoots.clear();trackingSources.clear();trackingScope=null;
         }
         private void check(BooleanSupplier cancelled)throws InterruptedException{
             if(cancelled.getAsBoolean()||!current())throw new InterruptedException("elysium_screen_observation_revoked");
@@ -127,11 +131,21 @@ final class ElysiumScreenUnderstanding {
         }
         private ControlVisualTemporalEvidence.Comparison compareCurrent(String question,BooleanSupplier cancelled)throws Exception{
             check(cancelled);CaptureService.Frame current=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
-            if(current==null||current.capturedElapsedMs<=frozenElapsed||current.generation!=generation||CaptureService.observationSession(current)!=capture||CaptureService.activeSession()!=captureSession||current.width!=expectedWidth||current.height!=expectedHeight||current.jpeg==null||current.jpeg.length==0||current.jpeg.length>4*1024*1024)throw new InterruptedException("elysium_temporal_preview_unavailable");
+            if(current==null||current.capturedElapsedMs<=frozenElapsed||current.generation!=generation||CaptureService.observationSession(current)!=capture||CaptureService.activeSession()!=captureSession||current.width!=expectedWidth||current.height!=expectedHeight||current.nativeWidth!=originalWidth||current.nativeHeight!=originalHeight||current.jpeg==null||current.jpeg.length==0||current.jpeg.length>4*1024*1024)throw new InterruptedException("elysium_temporal_preview_unavailable");
             byte[] first=copyFrame(cancelled),second=current.jpeg.clone();
-            try{check(cancelled);String semantic=null;synchronized(this){check(cancelled);if(semanticPairAttempts<2){semanticPairAttempts++;semantic=question;}}
-                return ControlVisualTemporalEvidence.compare(first,second,expectedWidth,expectedHeight,Math.multiplyExact(current.capturedElapsedMs-frozenElapsed,1000L),semantic,()->cancelled.getAsBoolean()||!current());}
+            try{check(cancelled);synchronized(this){check(cancelled);if(current.capturedElapsedMs==lastSemanticPreviewElapsed&&!temporalSources.isEmpty())return null;}
+                var result=ControlVisualTemporalEvidence.compare(first,second,expectedWidth,expectedHeight,Math.multiplyExact(current.capturedElapsedMs-frozenElapsed,1000L),question,new JSONObject().put("reviewedFrozenOriginalRasterRoot",reviewed.getString("sourceRoot")).put("actualEarlierPreviewElapsedMs",frozenElapsed).put("actualLaterPreviewElapsedMs",current.capturedElapsedMs).put("actualCaptureGeneration",generation).put("actualNativeWidth",originalWidth).put("actualNativeHeight",originalHeight).put("bothPreviewRastersMapEntireSameNativeSourceViewport",true),()->cancelled.getAsBoolean()||!current());synchronized(this){check(cancelled);lastSemanticPreviewElapsed=current.capturedElapsedMs;}return result;}
             finally{Arrays.fill(first,(byte)0);Arrays.fill(second,(byte)0);}
+        }
+        private void retireOldestPair(){if(temporalSources.isEmpty())return;String oldest=temporalSources.keySet().iterator().next();temporalSources.remove(oldest);Set<String> roots=pairProjectionRoots.remove(oldest);if(roots!=null)for(String r:roots)semanticPairSources.remove(r);discourse=null;utteranceSources.clear();}
+        private synchronized void retireTrackingIfRevoked(){if(trackingScope!=null&&!capture.trackingReviewCurrent(trackingScope)){trackingScope=null;trackingSources.clear();discourse=null;utteranceSources.clear();}}
+        private void reviewContinuousTracking(String question,BooleanSupplier cancelled)throws Exception{
+            synchronized(this){check(cancelled);retireTrackingIfRevoked();}if(!trackingObjective(question))return;
+            CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);if(frame==null||CaptureService.observationSession(frame)!=capture||frame.generation!=generation)return;
+            var review=capture.reviewTracking(frame);if(review==null)return;JSONObject source;
+            synchronized(this){check(cancelled);if(!capture.trackingReviewCurrent(review.scope()))return;retireTrackingIfRevoked();if(trackingScope!=null&&trackingScope!=review.scope()){trackingSources.clear();discourse=null;utteranceSources.clear();}trackingScope=review.scope();source=ControlScreenTrackingEvidence.source(review.timeline(),reviewed.getString("sourceRoot"),frozenElapsed);
+                String root=source.getString("sourceRoot");if(!trackingSources.containsKey(root)&&trackingSources.size()>=8){trackingSources.remove(trackingSources.keySet().iterator().next());discourse=null;utteranceSources.clear();}trackingSources.put(root,source);
+            }
         }
         JSONObject ask(String question,BooleanSupplier cancelled,Engine engine)throws Exception{
             if(question==null||question.isBlank()||question.length()>6000)throw new IllegalArgumentException("elysium_screen_question");
@@ -141,25 +155,28 @@ final class ElysiumScreenUnderstanding {
             synchronized(this){source=reviewed;}
             if(source==null){source=inspect(question,cancelled);synchronized(this){check(cancelled);reviewed=source;}}
             enrich(question,cancelled);
-            if(temporalObjective(question)){
-                var comparison=compareCurrent(question,cancelled);JSONObject pair=ControlVisualTemporalEvidence.reviewedSource(comparison.originalMeasurement());
+            reviewContinuousTracking(question,cancelled);
+            if(temporalObjective(question)||currentVisualObjective(question)){
+                var comparison=compareCurrent(question,cancelled);if(comparison!=null){JSONObject pair=ControlVisualTemporalEvidence.reviewedSource(comparison.originalMeasurement());
                 synchronized(this){check(cancelled);String root=pair.getString("sourceRoot");if(!temporalSources.containsKey(root)){
+                    long candidateSize=0;for(JSONObject p:comparison.semanticProjections())candidateSize+=p.toString().length()*2L;
+                    while(!temporalSources.isEmpty()){long retained=0;for(JSONObject p:semanticPairSources.values())retained+=p.toString().length()*2L;if(temporalSources.size()<4&&semanticPairSources.size()+comparison.semanticProjections().size()<=8&&retained+candidateSize<=3L<<20)break;retireOldestPair();}
                     var admitted=new java.util.ArrayList<JSONObject>();long size=0;for(JSONObject p:semanticPairSources.values())size+=p.toString().length()*2L;
                     for(JSONObject p:comparison.semanticProjections()){String id=p.getString("sourceRoot");if(nativeVisualSources.containsKey(id)||semanticPairSources.containsKey(id)||semanticPairSources.size()+admitted.size()>=8||size+p.toString().length()*2L>3L<<20)continue;
                         JSONArray pins=comparison.originalMeasurement().getJSONArray("sourceFrameHashes");var candidate=new ControlSourceVisualObjectiveEvidence.PairBinding(root,pins.getString(0),pins.getString(1),Set.of(id));
                         if(ControlSourceVisualObjectiveEvidence.verifyBoundPreviewProjection(p,candidate)){admitted.add(p);size+=p.toString().length()*2L;}}
                     ControlSourceVisualObjectiveEvidence.bindPreviewPair(pair,comparison.originalMeasurement(),admitted);
-                    for(JSONObject p:admitted)semanticPairSources.put(p.getString("sourceRoot"),p);temporalSources.put(root,pair);
-                }}
+                    java.util.HashSet<String> pairRoots=new java.util.HashSet<>();for(JSONObject p:admitted){String id=p.getString("sourceRoot");semanticPairSources.put(id,p);pairRoots.add(id);}pairProjectionRoots.put(root,Set.copyOf(pairRoots));temporalSources.put(root,pair);
+                }}}
             }
-            JSONObject prior;Set<String> priorTurns;
-            synchronized(this){check(cancelled);sources.put(reviewed);for(JSONObject v:nativeVisualSources.values())sources.put(v);for(JSONObject v:temporalSources.values())sources.put(v);for(JSONObject v:semanticPairSources.values())sources.put(v);
-                prior=discourse;priorTurns=Set.copyOf(utteranceSources);}
+            JSONObject prior;Set<String> priorTurns;Object activeTracking;
+            synchronized(this){check(cancelled);retireTrackingIfRevoked();sources.put(reviewed);for(JSONObject v:nativeVisualSources.values())sources.put(v);for(JSONObject v:temporalSources.values())sources.put(v);for(JSONObject v:semanticPairSources.values())sources.put(v);for(JSONObject v:trackingSources.values())sources.put(v);
+                prior=discourse;priorTurns=Set.copyOf(utteranceSources);activeTracking=trackingSources.isEmpty()?null:trackingScope;}
             String invocation="elysium-screen-"+UUID.randomUUID();
             JSONObject request=new JSONObject().put("operation","cognition.interact").put("objectiveId",invocation).put("requestId",invocation)
                 .put("text",question).put("language","auto").put("project","Control")
                 .put("conversation_id","elysium-screen:"+frameIdentity).put("reviewedSources",sources);
-            JSONObject result=engine.ask(request,prior,priorTurns,()->cancelled.getAsBoolean()||!current());check(cancelled);
+            JSONObject result=engine.ask(request,prior,priorTurns,()->cancelled.getAsBoolean()||!current()||activeTracking!=null&&!capture.trackingReviewCurrent(activeTracking));check(cancelled);if(activeTracking!=null&&!capture.trackingReviewCurrent(activeTracking)){synchronized(this){retireTrackingIfRevoked();}throw new InterruptedException("elysium_continuous_tracking_revoked");}
             // No saved conversation, no action resolver, no imported memory:
             // just the exact native context produced by this still-live lease.
             if(result==null||"awaiting-action".equals(result.opt("phase"))||"awaiting-action".equals(result.opt("state")))return null;
@@ -178,6 +195,8 @@ final class ElysiumScreenUnderstanding {
         boolean direct=q.matches("(?s)^\\s*(what|which|how|where|has|have|did|is|are)\\b.*")&&!q.matches("(?s).*\\b(file|project|code|repository|software|requirements)\\b.*");
         return compare&&time&&(screen||direct);
     }
+    static boolean currentVisualObjective(String question){String q=question==null?"":question.toLowerCase(java.util.Locale.ROOT);return q.matches("(?s).*\\b(now|current|currently|latest|present)\\b.*")&&q.matches("(?s).*\\b(screen|preview|display|image|frame)\\b.*")&&q.matches("(?s)^\\s*(what|which|where|how|describe|show|read|explain|is|are)\\b.*");}
+    static boolean trackingObjective(String question){String q=question==null?"":question.toLowerCase(java.util.Locale.ROOT);return temporalObjective(question)||q.matches("(?s).*\\b(tracking|tracked|continuous|timeline|history|intervals|over time|since tracking|last minute)\\b.*");}
     static Lease capture(Context app){
         CaptureService.Frame frame=CaptureService.currentFrame(ControlScreenContext.FRESH_MS);
         if(frame==null||frame.jpeg==null||frame.jpeg.length==0||frame.jpeg.length>4*1024*1024)return null;

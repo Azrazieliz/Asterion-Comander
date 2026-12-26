@@ -636,6 +636,18 @@ fn structurally_admitted(p:&Value)->bool{
  }else{["subjectSpan","predicateSpan","objectSpan"].iter().all(|k|exact_span(&spans[*k]))};
  p["sourceTokensCovered"].as_array().is_some_and(|v|!v.is_empty())&&p["lexicalEvidence"]["sourceAttestedVerb"]==true&&roles
 }
+/// Recover original whole-word lexical clauses independently of a
+/// failed dependency lattice. The corpus-derived finite grammar supplies
+/// exact source span roles, not a fictional repaired input string.
+fn orthographic_recovery(s:&Interaction,model:&control_language_structure::StructureModel,baseline:&Value,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery,ask:bool)->Result<Vec<Value>,String>{
+ let hypotheses=control_language_structure::orthographic_clause::decode(model,&s.text,baseline,memory,ask,cancel)?;let mut out=vec![];
+ for proof in hypotheses{let graph=&proof["nativeRoleGraph"];let lexical=proof["semanticLemma"].as_str().unwrap_or("");let oblique=proof["obliqueLexicalStructures"].as_array().is_some_and(|a|!a.is_empty());
+  let mut rows=if oblique{event_frame_mode(s,model,graph,20,memory,cancel,lex,ask,false)?}else{derive_with_mode(s,model,graph,20,memory,ask,cancel,lex)?};
+  rows.retain(|r|r["lexicalEvidence"]["lemma"]==lexical);
+  for mut r in rows{r["independentOrthographicSourceGrammar"]=proof.clone();r["sourceReadingNotDependentOnFailedDependencyLattice"]=json!(true);out.push(r);}
+ }
+ Ok(out)
+}
 pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::StructureModel,baseline:&Value,lattice:&Value,memory:u64,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||s.meaning.is_object(){return Ok(false);}
  let mut lex=LexicalRecovery::new(memory);let mut proposals=derive(s,model,baseline,0,memory,cancel,&mut lex)?;proposals.extend(event_frame(s,model,baseline,0,memory,cancel,&mut lex)?);proposals.extend(coordinated(s,model,baseline,0,memory,cancel,&mut lex)?);
@@ -645,6 +657,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
  if proposals.is_empty(){proposals.extend(contextual_event_attachment(s,model,baseline,0,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(recurrent_coordination::read(s,model,baseline,memory,cancel,&mut lex)?);}
  if proposals.is_empty(){proposals.extend(segment_coordination(s,model,baseline,memory,cancel,&mut lex)?);}
+ if proposals.is_empty(){proposals.extend(orthographic_recovery(s,model,baseline,memory,cancel,&mut lex,s.text.trim_end().ends_with('?'))?);}
  if proposals.is_empty(){for g in std::iter::once(baseline).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).take(4){proposals.extend(linear_role_recovery::candidates(s,model,g,memory,cancel,&mut lex,s.text.trim_end().ends_with('?'))?);}}
  if proposals.is_empty(){proposals.extend(lexical_role_search(s,model,baseline,s.text.trim_end().ends_with('?'),memory,cancel,&mut lex)?);}
  if proposals.is_empty()&&s.text.trim_end().ends_with('?')&&reference_suspension::offer(s,model,baseline,lattice,memory,cancel,&mut lex,None)?{return Ok(true);}
@@ -691,7 +704,7 @@ pub(super) fn recover(s:&mut Interaction,model:&control_language_structure::Stru
     s.meaning["openSourceAdmission"]=json!({"originalUtteranceSource":s.source,"completeSourceCoverage":true,
        "independentStructuralWitness":true,"uniqueInterpretableProposition":true,"ownerStatementAttributed":act=="assert","externalEffectsAuthorized":false});
     s.interpretations=json!([{"meaning":s.meaning,"sourceOpenFrame":candidate,"ownerClarificationRequired":false,"externalEffectsAuthorized":false}]);
-    s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;
+    s.pending=None;s.phase="interpret".into();s.blocker=Value::Null;s.language="en".into();
     experience(s,"language.open-source-structural-admission",1,Some(true),Value::Null);return Ok(true);
   }
  }
@@ -810,6 +823,7 @@ pub(super) fn independent_question_arm(s:&mut Interaction,grant:&Value,cancel:&A
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
  let mut lex=LexicalRecovery::new(memory);let mut rows=vec![];
  for (rank,g) in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){rows.extend(derive_with_mode(s,model,g,rank,memory,true,cancel,&mut lex)?);}
+ if rows.is_empty(){rows.extend(orthographic_recovery(s,model,&graph,memory,cancel,&mut lex,true)?);}
  if rows.is_empty(){for g in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).take(4){rows.extend(linear_role_recovery::candidates(s,model,g,memory,cancel,&mut lex,true)?);}}
  let mut seen=BTreeSet::new();rows.retain(|r|structurally_admitted(r)&&r["meaning"]["atoms"].as_array().is_some_and(|v|v.len()==1&&v[0]["arguments"].as_array().is_some_and(|args|args.iter().filter(|a|a["var"]=="answer").count()==1))&&seen.insert(r["meaning"]["atoms"].to_string()));
  if rows.len()>1{let known=rows.iter().filter(|r|r["knownPredicateInConversation"]==true).cloned().collect::<Vec<_>>();if known.len()==1{rows=known;}}
@@ -864,6 +878,7 @@ pub(super) fn repair_reading(s:&Interaction,text:&str,memory:u64,cancel:&AtomicB
  let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let mut temp=s.clone();temp.text=text.into();temp.meaning=Value::Null;temp.language="en".into();temp.pending=None;let g=control_language_structure::analyze(model,text,memory,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,text,6,8,memory/4,cancel)?;
  let mut lex=LexicalRecovery::new(memory);let mut rows=vec![];for(rank,g)in std::iter::once(&g).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){rows.extend(derive_with_mode(&temp,model,g,rank,memory,false,cancel,&mut lex)?);rows.extend(coordinated(&temp,model,g,rank,memory,cancel,&mut lex)?);}
+ if rows.is_empty(){rows.extend(orthographic_recovery(&temp,model,&g,memory,cancel,&mut lex,false)?);}
  if rows.is_empty(){for g in std::iter::once(&g).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).take(4){rows.extend(linear_role_recovery::candidates(&temp,model,g,memory,cancel,&mut lex,false)?);}}
  let mut seen=BTreeSet::new();rows.retain(|r|structurally_admitted(r)&&r["meaning"]["act"]=="assert"&&r["meaning"]["supersedesFact"].is_null()&&seen.insert(r["meaning"]["atoms"].to_string()));
  if let [r]=rows.as_slice(){return Ok(Some(json!({"meaning":r["meaning"],"sourceEvidence":r,"completeCorrectionContentCoverage":true})));}

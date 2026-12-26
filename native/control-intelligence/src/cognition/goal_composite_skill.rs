@@ -40,11 +40,21 @@ fn compatible(v:&Value,s:&Value)->bool{
         _=>false
     }
 }
-fn compose(q:&Value,c:&AtomicBool)->R<(Value,String,BTreeSet<String>)>{
+fn compose(q:&Value,c:&AtomicBool,pure_study:bool)->R<(Value,String,BTreeSet<String>)>{
     let d=&q["goalDraft"];let b=&d["body"];let objective=st(b,"originalObjective")?;
     if d["digest"]!=sha(&b.to_string())||b["status"]!="review-source-derived-workflow"||
         b["externalEffectsAuthorized"]!=false||q["reviewedGoalDraftDigest"]!=d["digest"]||
-        q["originalObjectiveConstraintsReviewed"]!=true{return Err("E_SCOPE: exact source-derived graph and original objective review required".into());}
+        (!pure_study&&q["originalObjectiveConstraintsReviewed"]!=true){return Err("E_SCOPE: exact source-derived graph and original objective review required".into());}
+    if pure_study{
+        // A pure locally evaluated candidate is not an owner-reviewed
+        // operational graph. Unrepresented literal constraints still need
+        // independent review and cannot be bypassed by autonomous discovery.
+        let critical=b["independentOriginalObjectiveCoverageReview"]["candidateUnrepresentedModifierSignals"].as_array().into_iter().flatten()
+            .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true);
+        if critical||b["sharedObjectiveAnalysis"]["constraintClauses"].as_array().is_some_and(|a|!a.is_empty()){
+            return Err("E_SCOPE: original goal constraints require separate review before candidate study".into());
+        }
+    }
     let mut nodes=BTreeMap::new();let mut caps=Vec::new();let mut roots=BTreeSet::new();let mut offset=0usize;
     for n in b["nodes"].as_array().ok_or("E_TYPE: source-derived goal graph")?{
         stop(c)?;let id=st(n,"id")?;let cap=q["skills"].get(st(n,"capabilityId")?).ok_or("E_SCOPE: retained original skill not available")?;
@@ -68,6 +78,9 @@ fn compose(q:&Value,c:&AtomicBool)->R<(Value,String,BTreeSet<String>)>{
     let (stage,remaining)=parts(st(outcome,"outputPath")?)?;
     let i=stage[4..].parse::<usize>().map_err(|_|"E_TYPE: original goal output stage")?;
     let result_path=format!("/step{}{remaining}",offset+i);
+    // A one-node original graph can be independently evaluated as the
+    // whole goal without pretending a new multi-stage composition exists.
+    if pure_study&&caps.len()==1&&links.is_empty(){return Ok((caps.remove(0),st(outcome,"outputPath")?.to_owned(),roots));}
     let digest=st(d,"digest")?;
     let result=native_skill::compose(&json!({"name":format!("goal-composition-{}",&digest[..16]),"objective":objective,
         "sourceRoot":format!("objective-derived-composition:{digest}"),"capsules":caps,"links":links,
@@ -87,8 +100,12 @@ fn fields(rows:&[Value],shape:&Value)->Vec<String>{
         .map(|(k,_)|k.clone()).collect()
 }
 fn seal(v:&Value)->Value{json!({"body":v,"digest":sha(&v.to_string())})}
-pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{
-    stop(c)?;let (cap,target,roots)=compose(q,c)?;
+pub(super) fn acquire(q:&Value,c:&AtomicBool)->R<Value>{acquire_inner(q,c,false)}
+/// Internal pure study qualification path. This is intentionally not an
+/// external operation or an authorization to retain/activate a candidate.
+pub(super) fn acquire_pure_candidate(q:&Value,c:&AtomicBool)->R<Value>{acquire_inner(q,c,true)}
+fn acquire_inner(q:&Value,c:&AtomicBool,pure_study:bool)->R<Value>{
+    stop(c)?;let (cap,target,roots)=compose(q,c,pure_study)?;
     let capability=goal_workflow_discovery::capability("composite",&cap)?;
     let target_port=capability.outputs.iter().find(|p|p.path==target).ok_or("E_INVARIANT: composed objective result port absent")?;
     let mut choices=Vec::new();let mut original_rows=BTreeMap::new();

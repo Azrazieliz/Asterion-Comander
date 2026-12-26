@@ -99,7 +99,7 @@ final class ControlSelfSourceWork {
         for(var e:allPins.entrySet())transport.append("o ").append(NexusLibraryProtocol.hash(e.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8))).append(' ').append(e.getValue()).append('\n');
         for(var e:changedPins.entrySet())transport.append("c ").append(NexusLibraryProtocol.hash(e.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8))).append(' ').append(allPins.getOrDefault(e.getKey(),"absent")).append(' ').append(e.getValue()).append('\n');
         JSONObject body=new JSONObject().put("schema","asterion.control.reversible-built-intelligence-source-candidate/1").put("actualBaseBuiltSourceIdentity",snapshot.getString("revision")).put("exactChangedFileTransaction",forward)
-            .put("originalBuiltSourcePins",new JSONObject(allPins)).put("transportBindingSha256",NexusLibraryProtocol.hash(transport.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8))).put("actualSourceAssessmentState",result.optString("state")).put("priorCandidateTransport",currentSnapshot.optString("priorCandidateTransport","")).put("revisionRecomposedFromExactOriginalBaseline",currentSnapshot!=snapshot)
+            .put("originalBuiltSourcePins",new JSONObject(allPins)).put("transportBindingSha256",NexusLibraryProtocol.hash(transport.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8))).put("actualSourceAssessmentState",result.optString("state")).put("actualOwnedSourceConstructionRoute",result.optString("actualOwnedSourceConstructionRoute","")).put("priorCandidateTransport",currentSnapshot.optString("priorCandidateTransport","")).put("revisionRecomposedFromExactOriginalBaseline",currentSnapshot!=snapshot)
             .put("actualSourcePreimagesRevalidated",true).put("additionalSourcePathsRequireOriginalTreeAbsenceVerification",true).put("exactReversibleSourceImagesRetained",true).put("affectedBuildTargets",new JSONArray(targets)).put("originalLocalSourceModified",false)
             .put("candidateWholeBuildEstablished",false).put("independentWholeIntelligenceBehaviorEstablished",false).put("productionActivationAuthorized",false).put("externalEffectsAuthorized",false);
         return new JSONObject().put("body",body).put("digest",pin(body));
@@ -113,9 +113,14 @@ final class ControlSelfSourceWork {
         JSONObject grant=ControlSourceSystemInvention.admittedBudget(scope,request);grant.put("work",Math.min(scope.getJSONObject("localBudget").getLong("work"),request.getJSONObject("grant").optLong("work",64)));
         JSONObject q=new JSONObject().put("operation","cognition.engineering.self.source_upgrade.propose").put("probeObjective",scope.getString("originalObjective")).put("snapshot",actualBase).put("grant",grant)
             .put("repairFromOriginalAuthoredEvidence",scope.getBoolean("repairFromOriginalAuthoredEvidence")).put("requestId",request.getString("requestId"));if(request.has("checkpoint"))q.put("checkpoint",request.getJSONObject("checkpoint"));
+        if(upgrade!=null)q.put("actualOwnedSourceConstructionHistory",ControlSelfUpgradeFailureDiscovery.constructionHistory(tasks,upgrade));
         JSONObject result=call.call(q);execution.checkCancelled();admit(app,tasks,store,scope,call);
         if(!"suspended".equals(result.optString("state"))&&(!Boolean.FALSE.equals(result.opt("publicationAuthorized"))||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))))throw new SecurityException("Unexpected source-improvement effect authority.");
-        if(!"suspended".equals(result.optString("state"))){JSONObject candidate=reversibleCandidate(result,snapshot,actualBase);if(candidate!=null)result.put("selfSourceEvolutionTransaction",candidate);}
+        if(!"suspended".equals(result.optString("state"))){JSONObject candidate=reversibleCandidate(result,snapshot,actualBase);if(candidate!=null){
+            if(upgrade!=null&&ControlSelfUpgradeFailureDiscovery.repeatsFailedTransport(tasks,upgrade,candidate.getJSONObject("body").getString("transportBindingSha256"))){
+                result.put("state","native-self-evolution-repeated-previous-failed-source").put("repeatedFailedSourceTransport",candidate.getJSONObject("body").getString("transportBindingSha256")).put("newArchitecturalApproachRequired",true).put("objectiveComplete",false).put("selfSourceEvolutionTransaction",JSONObject.NULL);
+            }else result.put("selfSourceEvolutionTransaction",candidate);
+        }}
         if(upgrade!=null)result.put("actualWorkerUpgradeRevisionBasis",upgrade).put("previousCandidateSourceUsedAsActualRevisionBase",true);
         if(scope.optJSONObject("failureBasis")!=null)result.put("actualOriginalFailureBasis",scope.getJSONObject("failureBasis")).put("originalFailureSourceStillCurrent",true);
         return result.put("actualControlBuiltSourceIdentity",identity).put("actualControlBuiltSourceScope",scope.getJSONObject("archive")).put("originalControlSourceObjective",scope.getString("originalObjective"))

@@ -44,6 +44,15 @@ final class ControlScreenContext {
             return current!=null&&SystemClock.elapsedRealtime()<visibleUntil&&current==tracker?current:null;
         }
         boolean tracking(){return authorized()!=null;}
+        record TrackingReview(Object scope,JSONObject timeline){}
+        boolean trackingReviewCurrent(Object scope){return scope!=null&&authorized()==scope;}
+        /** Read only the bounded aggregate intervals already extracted under
+         * the separate visible tracking grant. No Accessibility/screenshot read. */
+        TrackingReview reviewTracking(CaptureService.Frame exact)throws Exception{
+            Tracker t=authorized();if(t==null||exact==null||CaptureService.observationSession(exact)!=this)return null;
+            JSONObject v=t.timeline(SystemClock.elapsedRealtime(),exact);
+            return v!=null&&authorized()==t&&CaptureService.observationSession(exact)==this?new TrackingReview(t,v):null;
+        }
         void setTracking(boolean enable,long now){
             if(!enable){visibleUntil=0;tracker=null;return;}
             if(tracker==null||now>=visibleUntil)tracker=new Tracker(now);
@@ -166,6 +175,13 @@ final class ControlScreenContext {
             // Only successful extraction wall time, not CPU, energy or end-to-end latency.
             latest=new Update(sample,old,System.nanoTime()-begin);
         }
+        JSONObject timeline(long now,CaptureService.Frame explicit)throws Exception{
+            Update u=latest;if(u==null||u.sample.elapsed>explicit.capturedElapsedMs||now-u.sample.elapsed<0||now-u.sample.elapsed>=FRESH_MS||u.sample.encodedWidth!=explicit.width||u.sample.encodedHeight!=explicit.height||u.sample.nativeWidth!=explicit.nativeWidth||u.sample.nativeHeight!=explicit.nativeHeight)return null;
+            JSONArray intervals=new JSONArray();long first=Long.MAX_VALUE;for(Interval i:u.history){first=Math.min(first,i.start);JSONArray tiles=new JSONArray();for(int bit=0;bit<TILES;bit++)if((i.mask&(1L<<bit))!=0)tiles.put(bit);
+                intervals.put(new JSONObject().put("earlierElapsedMs",i.start).put("laterElapsedMs",i.end).put("actualComparableSampleInterval",i.comparable).put("changedTileIndices",tiles).put("actualChangedTileCount",Long.bitCount(i.mask)).put("successfulExtractionWallNs",i.cost));}
+            if(intervals.length()==0)return null;
+            return new JSONObject().put("schema","asterion.control.consented-screen-aggregate-timeline/1").put("actualTrackingStartedElapsedMs",started).put("actualFirstRetainedIntervalElapsedMs",first).put("actualLastMeasuredElapsedMs",u.sample.elapsed).put("actualReviewedFrameElapsedMs",explicit.capturedElapsedMs).put("captureGeneration",explicit.generation).put("actualNativeWidth",explicit.nativeWidth).put("actualNativeHeight",explicit.nativeHeight).put("actualSampledGridColumns",GRID).put("actualSampledGridRows",GRID).put("actualTrackedSampleCount",u.count).put("actualSourceGapCount",u.gaps).put("retainedAggregateIntervals",intervals).put("rawRasterOrAccessibilityHistoryRetained",false).put("physicalWorldEventEstablished",false).put("newCaptureOrExternalExecutionAuthorized",false);
+        }
         JSONObject summary(long now,long explicitFrameElapsed)throws Exception{
             Update u=latest;
             JSONObject result=new JSONObject().put("enabled",true).put("source","sampled_preview_pixels")
@@ -187,10 +203,14 @@ final class ControlScreenContext {
         }
     }
 
+    /** No pixel values or sample chain: only already measured tile-change
+     * flags and their source clocks, kept within the currently visible grant. */
+    private record Interval(long start,long end,long mask,boolean comparable,long cost){}
     private static final class Update {
         final Sample sample;
         final long count,changes,mask,lastMask,lastChange,interval,gaps,samplingNs,totalSamplingNs;
         final int stable;
+        final java.util.List<Interval> history;
         Update(Sample sample,Update old,long cost){
             this.sample=sample;
             if(old!=null&&!sample.comparable(old.sample))old=null;
@@ -207,6 +227,7 @@ final class ControlScreenContext {
             lastMask=mask!=0?mask:old==null||gap?0:old.lastMask;
             lastChange=mask!=0?sample.wall:old==null||gap?0:old.lastChange;
             stable=mask!=0||old==null||gap?0:Math.min(3,old.stable+1);
+            var retained=new java.util.ArrayList<Interval>();if(old!=null){int start=Math.max(0,old.history.size()-31);retained.addAll(old.history.subList(start,old.history.size()));retained.add(new Interval(old.sample.elapsed,sample.elapsed,mask,!gap,cost));}history=java.util.List.copyOf(retained);
         }
     }
 

@@ -39,11 +39,45 @@ final class ControlSelfUpgradeFailureDiscovery {
             throw new SecurityException("Original candidate/worker receipt identity mismatch.");
         return new Origin(result,tx,scope,candidateId,candidatePin);
     }
+    /** Reconstruct the evolutionary ancestry from retained exact Work records,
+     * not a caller-supplied list of previous successes. The first owner objective
+     * remains the root; later generated revision objectives do not replace it. */
+    private static JSONObject lineage(ControlCognitiveTasks tasks,String assessmentId,String resultPin)throws Exception{
+        JSONArray chain=new JSONArray();java.util.HashSet<String> seen=new java.util.HashSet<>();String rootObjective="",base="";
+        String id=assessmentId,digest=resultPin;
+        while(true){
+            if(!seen.add(id)||chain.length()>=64)throw new SecurityException("Evolution ancestry is cyclic or exceeds reviewed history capacity.");
+            Origin o=origin(tasks,id,digest);JSONObject tx=o.candidate.getJSONObject("body"),req=tasks.task(o.candidateId).getJSONObject("request"),originalScope=req.getJSONObject("reviewedSelfSourceObjective");
+            String built=tx.getString("actualBaseBuiltSourceIdentity"),transport=tx.getString("transportBindingSha256");
+            if(base.isEmpty())base=built;else if(!base.equals(built))throw new SecurityException("Evolution ancestry changed original built source.");
+            JSONObject row=new JSONObject().put("assessmentTaskId",id).put("assessmentResultPin",digest).put("candidateTaskId",o.candidateId).put("candidateResultPin",o.candidatePin).put("candidateTransport",transport).put("workerReceiptSha256",o.assessment.getString("actualWorkerReceiptSha256")).put("actualOwnedSourceConstructionRoute",tx.optString("actualOwnedSourceConstructionRoute",""));
+            // Retain outcome identities and dispositions, not raw diagnostic
+            // transcripts, original conversations, or independent oracle values.
+            JSONArray profiles=new JSONArray(),cases=new JSONArray(),continuity=new JSONArray(),added=new JSONArray();
+            JSONArray observed=o.assessment.optJSONArray("actualBaselineCandidateComparison");
+            for(int i=0;observed!=null&&i<observed.length();i++){JSONObject c=observed.getJSONObject(i);if(NexusLibraryProtocol.sha(c.optString("exactIndependentProfileIdentity")))profiles.put(new JSONObject().put("profile",c.getString("profile")).put("exactIndependentProfileIdentity",c.getString("exactIndependentProfileIdentity")).put("baselineExitCode",c.getInt("baselineExitCode")).put("candidateExitCode",c.getInt("candidateExitCode")));}
+            JSONObject suite=o.assessment.optJSONObject("actualIndependentWholeIntelligenceSuiteAssessment");
+            if(suite!=null){JSONObject comparison=suite.optJSONObject("actualOriginalIndependentSuiteComparison"),report=comparison==null?null:comparison.optJSONObject("report"),body=report==null?null:report.optJSONObject("body");
+                row.put("independentSuiteDigest",suite.optString("inputSuiteDigest"));JSONArray compared=body==null||!body.optBoolean("actualRegisteredOrdinaryUtteranceIdentitiesUsed",false)?null:body.optJSONArray("actualOriginalBehaviorComparisons");
+                for(int i=0;compared!=null&&i<compared.length();i++){JSONObject c=compared.getJSONObject(i);cases.put(new JSONObject().put("caseId",c.getString("caseId")).put("domain",c.getString("domain")).put("originalInputWitness",c.get("originalInputWitness")).put("independentOriginalOracleWitness",c.get("independentOriginalOracleWitness")).put("candidateMatchedOriginalOracle",c.getBoolean("candidateMatchedOriginalOracle")));}
+                JSONObject cc=suite.optJSONObject("actualCrossVersionConversationContinuity");JSONArray ccRows=cc==null?null:cc.optJSONArray("actualCases");
+                for(int i=0;ccRows!=null&&i<ccRows.length();i++){JSONObject c=ccRows.getJSONObject(i);if(!c.optBoolean("registeredOrdinaryUtteranceIdentities",false))continue;continuity.put(new JSONObject().put("caseId",c.getString("caseId")).put("actualOriginalPrefixContextSha256",c.getString("actualOriginalPrefixContextSha256")).put("exactOriginalFinalTurnSha256",c.getString("exactOriginalFinalTurnSha256")).put("candidateContinuedOriginalContext",c.getBoolean("candidateContinuedOriginalContext")));}
+            }
+            JSONArray coverage=o.assessment.optJSONArray("actualOutstandingAddedSourceCoverage");for(int i=0;coverage!=null&&i<coverage.length();i++){JSONObject c=coverage.getJSONObject(i);added.put(new JSONObject().put("path",c.getString("path")).put("actualCompilerDependencyObservationUnavailable",c.optBoolean("actualCompilerDependencyObservationUnavailable",false)));}
+            row.put("profiles",profiles).put("cases",cases).put("continuity",continuity).put("addedSourceCoverageFailures",added);
+            chain.put(row);JSONObject prior=originalScope.optJSONObject("upgradeRevisionBasis");
+            if(prior==null){rootObjective=originalScope.getString("originalObjective");break;}
+            if(!tx.optString("priorCandidateTransport").equals(prior.getString("priorCandidateTransport")))throw new SecurityException("Evolution edge failed exact source transport binding.");
+            id=prior.getString("assessmentTaskId");digest=prior.getString("assessmentResultPin");
+        }
+        JSONObject out=new JSONObject().put("schema","asterion.control.actual-source-upgrade-lineage/1").put("actualOriginalBuiltSourceIdentity",base).put("originalOwnerObjective",rootObjective).put("latestToEarliest",chain).put("allLinkedActualRecordsRevalidated",true);
+        return out.put("digest",pin(out));
+    }
     static JSONObject review(Context app,ControlCognitiveTasks tasks,String assessmentId,String assessmentResultPin,ControlNativeCognition.Kernel call)throws Exception{
-        Origin original=origin(tasks,assessmentId,assessmentResultPin);
+        Origin original=origin(tasks,assessmentId,assessmentResultPin);JSONObject ancestry=lineage(tasks,assessmentId,assessmentResultPin);
         JSONObject proposal=call.call(new JSONObject().put("operation","cognition.integration.self_evolution.discover_upgrade_failure")
             .put("actualAssessment",original.assessment).put("candidateTransaction",original.candidate)
-            .put("assessmentResultPin",assessmentResultPin).put("sourceCandidateResultPin",original.candidatePin));
+            .put("assessmentResultPin",assessmentResultPin).put("sourceCandidateResultPin",original.candidatePin).put("actualEvolutionLineage",ancestry));
         Origin current=origin(tasks,assessmentId,assessmentResultPin);
         if(!pin(original.assessment).equals(pin(current.assessment))||!pin(original.candidate).equals(pin(current.candidate))
             ||!Boolean.FALSE.equals(proposal.opt("externalEffectsAuthorized")))
@@ -51,12 +85,15 @@ final class ControlSelfUpgradeFailureDiscovery {
         JSONObject body=proposal.getJSONObject("body"),archive=ControlSelfSource.scope(app);
         if(!archive.getString("archiveIdentity").equals(body.getString("actualBuiltSourceIdentity")))
             throw new SecurityException("Original installed baseline archive changed.");
+        JSONObject longitudinal=body.optJSONObject("actualLongitudinalEvolutionObservations");boolean persistentFailure=false;
+        JSONArray longitudinalRows=longitudinal==null?null:longitudinal.optJSONArray("actualComparablePriorOutcomes");
+        for(int i=0;longitudinalRows!=null&&i<longitudinalRows.length();i++)if(longitudinalRows.getJSONObject(i).optInt("consecutiveActuallyObservedFailures",0)>1){persistentFailure=true;break;}
         JSONObject basis=new JSONObject().put("schema",SCHEMA).put("assessmentTaskId",assessmentId)
             .put("assessmentResultPin",assessmentResultPin).put("originalCandidateTaskId",original.candidateId)
             .put("originalCandidateResultPin",original.candidatePin).put("originalCandidateTransactionDigest",original.candidate.getString("digest"))
             .put("actualBuiltSourceScopePin",pin(archive)).put("actualWorkerReceiptSha256",body.getString("actualWorkerReceiptSha256"))
             .put("priorCandidateTransport",body.getString("priorCandidateTransport")).put("revisionProposalDigest",proposal.getString("digest"))
-            .put("revisionObjectiveSha256",sha(body.getString("revisionObjective"))).put("diagnosticTextRetainedInBasis",false)
+            .put("revisionObjectiveSha256",sha(body.getString("revisionObjective"))).put("actualEvolutionLineageDigest",ancestry.getString("digest")).put("originalOwnerObjectiveSha256",sha(ancestry.getString("originalOwnerObjective"))).put("actualPersistentComparableFailureObserved",persistentFailure).put("diagnosticTextRetainedInBasis",false)
             .put("previousCandidateSourceIsRevisionBase",true).put("externalEffectsAuthorized",false);
         basis.put("basisDigest",pin(basis));
         return proposal.put("upgradeRevisionBasis",basis);
@@ -75,7 +112,23 @@ final class ControlSelfUpgradeFailureDiscovery {
             !basis.getString("priorCandidateTransport").equals(original.assessment.getString("approvedTransportSha256"))||
             !basis.getString("actualBuiltSourceScopePin").equals(pin(ControlSelfSource.scope(app))))
             throw new SecurityException("Actual previous candidate, paired worker receipt, or original built source changed.");
+        if(basis.has("actualEvolutionLineageDigest")){
+            JSONObject ancestry=lineage(tasks,basis.getString("assessmentTaskId"),basis.getString("assessmentResultPin"));
+            if(!basis.getString("actualEvolutionLineageDigest").equals(ancestry.getString("digest"))||!basis.getString("originalOwnerObjectiveSha256").equals(sha(ancestry.getString("originalOwnerObjective"))))throw new SecurityException("Retained evolution ancestry changed.");
+        }
         return original.candidate;
+    }
+    /** Provide only authenticated prior route/transport outcomes, not prior
+     * acceptance values or transcript instructions, to native construction. */
+    static JSONObject constructionHistory(ControlCognitiveTasks tasks,JSONObject basis)throws Exception{
+        JSONObject history=lineage(tasks,basis.getString("assessmentTaskId"),basis.getString("assessmentResultPin"));
+        JSONArray source=history.getJSONArray("latestToEarliest"),routes=new JSONArray();for(int i=0;i<source.length();i++){JSONObject row=source.getJSONObject(i);routes.put(new JSONObject().put("candidateTransport",row.getString("candidateTransport")).put("actualOwnedSourceConstructionRoute",row.getString("actualOwnedSourceConstructionRoute")).put("workerReceiptSha256",row.getString("workerReceiptSha256")));}
+        return new JSONObject().put("schema","asterion.control.actual-owned-source-construction-history/1").put("lineageDigest",history.getString("digest")).put("actualOriginalBuiltSourceIdentity",history.getString("actualOriginalBuiltSourceIdentity")).put("latestToEarliest",routes).put("actualPersistentComparableFailureObserved",basis.optBoolean("actualPersistentComparableFailureObserved",false)).put("allLinkedActualRecordsRevalidated",true);
+    }
+    static boolean repeatsFailedTransport(ControlCognitiveTasks tasks,JSONObject basis,String transport)throws Exception{
+        JSONArray rows=lineage(tasks,basis.getString("assessmentTaskId"),basis.getString("assessmentResultPin")).getJSONArray("latestToEarliest");
+        for(int i=0;i<rows.length();i++)if(transport.equals(rows.getJSONObject(i).getString("candidateTransport")))return true;
+        return false;
     }
     /** Apply only the exact old candidate transaction to a fresh read of
      * the original installed baseline. Never touch the actual source tree. */

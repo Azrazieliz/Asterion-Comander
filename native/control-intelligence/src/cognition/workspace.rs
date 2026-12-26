@@ -23,6 +23,8 @@ mod visual_scene_motion_dialogue;
 mod stereo_depth_dialogue;
 mod source_layering_dialogue;
 mod source_preview_text_dialogue;
+mod source_screen_tracking_dialogue;
+mod source_preview_current_dialogue;
 mod semantic_visual_scene_dialogue;
 mod visual_interface_feedback;
 mod visual_output_dialogue;
@@ -983,6 +985,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         },
         "parse-native"|"parse"=>{
             if s.pending.is_none()&&screen_scene::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&source_screen_tracking_dialogue::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&source_preview_current_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::prepare_question_agenda(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_page_translation::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&operational_self_dialogue::begin(s)?{return Ok(());}
@@ -1051,6 +1055,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::author_adaptation_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pragmatic_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::goal_deliberation_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::source_revision_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::context_resume_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::concept_context_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::owner_lexeme_first(s,grant,cancel)?{return Ok(());}
@@ -1791,6 +1796,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                 if dialogue::owner_defined_lexeme_query(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::existential_context_query(s,&lexical_grant,cancel)?{return Ok(());}
                 if dialogue::lexical_relation_explain(s,&lexical_grant,cancel)?{return Ok(());}
+                if dialogue::source_event_perspective_query(s,&lexical_grant,cancel)?{return Ok(());}
                 if projection==query::Projection::GroundedAlternatives{
                     if let Some(reply)=dialogue::verified_alternative_reply(s){
                         s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
@@ -2194,6 +2200,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let hypothesis_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::general_hypothesis_observe(&mut s,hypothesis_budget,cancel);
     let portfolio_budget=limit.saturating_sub(s.total_work-before).min(32768);dialogue::portfolio_observe(&mut s,&grant,portfolio_budget,cancel);
     dialogue::conversation_graph_observe(&mut s);
+    dialogue::source_revision_observe(&mut s);
     dialogue::source_event_observe(&mut s);
     let modal_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::modal_context_observe(&mut s,modal_budget,cancel);
     let argument_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::argument_discourse_observe(&mut s,&grant,argument_budget,cancel);
