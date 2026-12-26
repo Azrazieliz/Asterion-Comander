@@ -151,13 +151,13 @@ pub fn execute_cancelable(request: &Value, cancel: &AtomicBool) -> Result<Value,
                 let was_loaded=control_language_structure::multilingual_pack::loaded(language);let pack=control_language_structure::multilingual_pack::get(language,memory)?.ok_or("E_LANGUAGE: no acquired native structure pack for requested language")?;
                 let available=if was_loaded{memory}else{memory.saturating_sub(control_language_structure::resident_bytes(&pack.model))};
                 let width=request["grant"]["beamWidth"].as_u64().unwrap_or(8)as usize;let graphs=request["grant"]["maximumGraphs"].as_u64().unwrap_or(16)as usize;
-                return control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text(request,"text")?,width,graphs,available,cancel);
+                return control_language_structure::joint_structure::analyze_hypotheses_with_concepts(&pack.model,text(request,"text")?,width,graphs,available,cancel);
             }
             let newly_loaded=if control_language_structure::embedded::loaded(){0}else{control_language_structure::embedded::RESIDENT_BYTES};
             let model=control_language_structure::embedded::model(memory)?;
             let width=request["grant"]["beamWidth"].as_u64().unwrap_or(8) as usize;
             let graphs=request["grant"]["maximumGraphs"].as_u64().unwrap_or(16) as usize;
-            control_language_structure::joint_structure::analyze_hypotheses(model,text(request,"text")?,width,graphs,memory.saturating_sub(newly_loaded),cancel)
+            control_language_structure::joint_structure::analyze_hypotheses_with_concepts(model,text(request,"text")?,width,graphs,memory.saturating_sub(newly_loaded),cancel)
         },
         "cognition.language.general_structure"|"cognition.language.formulate_objective"=>{
             let memory=request["grant"]["memoryBytes"].as_u64().unwrap_or(256<<20);

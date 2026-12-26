@@ -77,11 +77,18 @@ pub(super) fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Valu
                 .ok_or("E_SCOPE: original observed workflow field no longer selected")?;
             let raw=st(source,"sourceJson")?;
             if sha(raw)!=st(proof,"sourceSha256")?{return Err("E_INTEGRITY: original selected source bytes changed".into());}
-            let ptr=st(proof,"originalPointer")?;
+            let ptr=proof["originalPointer"].as_str().ok_or("E_TYPE: exact original field pointer")?;
             if source.get("selectedPointers").is_some_and(|p|!p.as_array().is_some_and(|p|p.iter().filter_map(Value::as_str).any(|s|ptr==s||ptr.strip_prefix(s).is_some_and(|tail|tail.starts_with('/'))))){
                 return Err("E_SCOPE: selected original field scope narrowed".into());
             }
             let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original observed workflow document")?;
+            if ptr.is_empty(){
+                let role=st(proof,"exactRootArrayRole")?;
+                if !doc.is_array()||source.get("selectedPointers").is_some()||!discovery::named_role(role,path)||
+                    q["sourceScopes"].as_array().into_iter().flatten().filter(|s|s["sourceId"]==proof["sourceId"]&&s["scopeDigest"]==proof["sourceScopeDigest"]&&s["sourceKind"]==proof["sourceKind"]&&s["name"]==role&&s["ownerSelected"]==true&&s["externalEffectsAuthorized"]==false).count()!=1{
+                    return Err("E_SCOPE: exact selected original root-array role changed".into());
+                }
+            }
             if doc.pointer(ptr)!=Some(actual)||sha(&actual.to_string())!=st(proof,"observedValueSha256")?{
                 return Err("E_INTEGRITY: source-bound workflow value changed".into());}
         }else if binding["kind"]=="explicit-owner-input"{

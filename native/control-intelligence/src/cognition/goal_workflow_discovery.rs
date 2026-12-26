@@ -65,7 +65,7 @@ pub(super) fn capability(id:&str,capsule:&Value)->R<Capability>{
     Ok(Capability{id:id.into(),digest:digest.into(),title:body["name"].as_str().unwrap_or(id).to_owned(),purpose,inputs,outputs})
 }
 #[derive(Clone)]
-struct Evidence{source:String,kind:String,scope:String,sha:String,path:String,value:Value}
+struct Evidence{source:String,kind:String,scope:String,sha:String,path:String,root_array_role:Option<String>,value:Value}
 fn flatten(source:&Evidence,v:&Value,path:&str,out:&mut Vec<Evidence>,depth:u8)->R<()>{
     if depth>10||out.len()>1024{return Err("E_RESOURCE: observed source field projection".into());}
     if !path.is_empty(){let mut e=source.clone();e.path=path.into();e.value=v.clone();out.push(e);}
@@ -83,11 +83,11 @@ fn evidence(q:&Value,c:&AtomicBool)->R<Vec<Evidence>>{
             return Err("E_SCOPE: exact separately selected structured original source evidence".into());
         }
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original structured evidence document")?;
-        if !doc.is_object(){return Err("E_TYPE: original structured source object".into());}
+        if !doc.is_object()&&!doc.is_array(){return Err("E_TYPE: original structured source object or array".into());}
         // A selected original interface definition describes possible future
         // observations. It is not itself an observation of its response fields.
         if doc["openapi"].is_string()&&doc["paths"].is_object(){continue;}
-        let source=Evidence{source:id.into(),kind:kind.into(),scope:scope.into(),sha:digest.into(),path:String::new(),value:Value::Null};
+        let source=Evidence{source:id.into(),kind:kind.into(),scope:scope.into(),sha:digest.into(),path:String::new(),root_array_role:None,value:Value::Null};
         if let Some(paths)=x.get("selectedPointers"){
             let paths=paths.as_array().filter(|v|!v.is_empty()&&v.len()<=64).ok_or("E_SCOPE: exact selected source field pointers")?;
             let mut selected=BTreeSet::new();
@@ -97,11 +97,17 @@ fn evidence(q:&Value,c:&AtomicBool)->R<Vec<Evidence>>{
                 let value=doc.pointer(p).ok_or("E_EVIDENCE: selected field absent from original bytes")?;
                 flatten(&source,value,p,&mut out,0)?;
             }
+        }else if doc.is_array(){
+            // The empty pointer is the exact original array, not a synthetic
+            // wrapper. Bind it only through an explicitly selected source's
+            // exact label, never a guessed collection role.
+            let labels=q["sourceScopes"].as_array().into_iter().flatten().filter(|s|s["sourceId"]==id&&s["scopeDigest"]==scope&&s["sourceKind"]==kind&&s["ownerSelected"]==true&&s["externalEffectsAuthorized"]==false).filter_map(|s|s["name"].as_str()).filter(|s|!canon(s).is_empty()).collect::<BTreeSet<_>>();
+            if labels.len()==1{let mut e=source;e.value=doc;e.root_array_role=labels.first().map(|s|(*s).to_owned());out.push(e);}
         }else{flatten(&source,&doc,"",&mut out,0)?;}
     }
     Ok(out)
 }
-fn named_role(a:&str,b:&str)->bool{!canon(&leaf(a)).is_empty()&&canon(&leaf(a))==canon(&leaf(b))}
+pub(super) fn named_role(a:&str,b:&str)->bool{!canon(&leaf(a)).is_empty()&&canon(&leaf(a))==canon(&leaf(b))}
 fn set_path(v:&mut Value,path:&str,x:Value)->R<()>{
     let p=parts(path);if p.is_empty(){return Err("E_TYPE: named original input port required".into());}
     let mut at=v;
@@ -114,7 +120,7 @@ fn set_path(v:&mut Value,path:&str,x:Value)->R<()>{
     Ok(())
 }
 fn ev_ref(e:&Evidence)->Value{json!({"sourceId":e.source,"sourceKind":e.kind,"sourceScopeDigest":e.scope,
-    "sourceSha256":e.sha,"originalPointer":e.path,"observedValueSha256":sha(&e.value.to_string()),"exactSourceBytesVerified":true,"externalTruthEstablished":false})}
+    "sourceSha256":e.sha,"originalPointer":e.path,"exactRootArrayRole":e.root_array_role,"observedValueSha256":sha(&e.value.to_string()),"exactSourceBytesVerified":true,"externalTruthEstablished":false})}
 #[derive(Clone,Default)]
 struct Plan{nodes:BTreeMap<usize,Value>,order:Vec<usize>,links:Vec<Value>,bindings:Vec<Value>,missing:Vec<Value>,decisions:Vec<Value>}
 struct Search<'a>{caps:&'a [Capability],ev:&'a [Evidence],inputs:&'a Value,q:&'a Value,budget:usize,c:&'a AtomicBool,
@@ -169,7 +175,7 @@ impl<'a> Search<'a>{
             // supplied map, never guessed from a capability or source label.
             let supplied:Vec<_>=self.inputs.as_object().into_iter().flatten().filter(|(k,_)|
                 *k==&port.path||canon(k)==canon(&leaf(&port.path))).collect();
-            let observed:Vec<_>=self.ev.iter().filter(|e|named_role(&e.path,&port.path)&&accepts(&e.value,&port.shape,0)).collect();
+            let observed:Vec<_>=self.ev.iter().filter(|e|named_role(e.root_array_role.as_deref().unwrap_or(&e.path),&port.path)&&accepts(&e.value,&port.shape,0)).collect();
             if supplied.iter().any(|(_,v)|!accepts(v,&port.shape,0)){
                 p.missing.push(self.missing(ix,port,"explicit named owner input does not conform to the original typed role",vec![]));continue;
             }

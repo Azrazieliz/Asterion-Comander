@@ -25,11 +25,13 @@ pub(super) fn actual_original_observations(s:&Interaction)->R<(Value,Value)>{
  let mut candidates=Vec::new();let last=&s.discourse["lastIntegrationObservation"];
  if last.is_object(){candidates.push(&last["receipt"]);}
  for row in s.discourse["lastIntegrationSkillRun"]["run"]["observations"].as_array().into_iter().flatten(){candidates.push(&row["observation"]);}
+ for row in s.discourse["projectSourceAcquisitionObservations"].as_array().into_iter().flatten().take(12){candidates.push(&row["receipt"]);}
  for (source,_) in actual{
-  if !seen.insert(source.root.clone()){continue;}
+  if seen.contains(&source.root){continue;}
   let Some(receipt)=candidates.iter().find(|r|r["requestId"]==source.id&&r["payloadSha256"]==source.sha&&r["capability"]==source.capability)else{continue;};
   let raw=receipt["payloadJson"].as_str().ok_or("E_EVIDENCE: exact current observed source payload")?;
   if sha(raw)!=source.sha||serde_json::from_str::<Value>(raw).ok().is_none_or(|v|v!=source.payload){return Err("E_INTEGRITY: current observed source payload changed".into());}
+  seen.insert(source.root.clone());
   let source_scope=sha(&json!([source.root,source.id,source.sha,receipt["revision"]]).to_string());
   original.as_array_mut().unwrap().push(json!({"sourceId":source.root,"sourceKind":"reviewed-connector-observation","sourceSha256":source.sha,"sourceScopeDigest":source_scope,
     "sourceJson":raw,"originalSourceSelected":true,"externalEffectsAuthorized":false,"actualAdmittedReadReceipt":true}));

@@ -22,8 +22,8 @@ fn collections(v:&Value,path:&str,out:&mut Vec<Rows>,depth:usize){if depth>16||o
  for(i,v)in a.iter().take(64).enumerate(){collections(v,&format!("{path}/{i}"),out,depth+1);}},_=>{}
 }}
 fn evidence<'a>(facts:&'a [EvidenceFact],path:&str,value:&Value,count:bool)->Option<&'a EvidenceFact>{
- let predicate=if count{"tool_observed_collection_count"}else{"tool_observed_field"};let office=if count{"office_observed_collection_count"}else{"office_observed_field"};
- facts.iter().find(|f|(f.predicate==predicate||f.predicate==office)&&f.arguments.get(1).and_then(Value::as_str)==Some(path)&&f.arguments.get(2)==Some(value))
+ let predicate=if count{"tool_observed_collection_count"}else{"tool_observed_field"};let office=if count{"office_observed_collection_count"}else{"office_observed_field"};let original=if count{"original_json_observed_collection_count"}else{"original_json_observed_field"};
+ facts.iter().find(|f|(f.predicate==predicate||f.predicate==office||f.predicate==original)&&f.arguments.get(1).and_then(Value::as_str)==Some(path)&&f.arguments.get(2)==Some(value))
 }
 fn witness(f:&EvidenceFact,path:&str)->Value{json!({"factId":f.id,"path":path,"observedValue":f.arguments.get(2),"sourceRoots":f.sources})}
 fn field_score(phrase:&str,path:&str)->usize{let query=query_terms(phrase);let scoped=terms(path);let terminal=terms(path.rsplit('/').next().unwrap_or(""));query.intersection(&scoped).count()+2*query.intersection(&terminal).count()}
@@ -121,4 +121,31 @@ pub(crate) fn analyze_office_projection(objective:&str,root:&str,sha:&str,payloa
  Err(error)if error.starts_with("E_INPUT:")=>return Ok(json!({"state":"unresolved","reason":error,"externalEffectsAuthorized":false})),Err(error)=>return Err(error)};
  let(plan,text,mut rows)=answer;for row in &mut rows{let id=row["factId"].as_str().ok_or("E_EVIDENCE: original Office witness id")?;row["originalCellOrRowEvidence"]=witness_map.get(id).cloned().ok_or("E_EVIDENCE: original Office witness source")?;}
  Ok(json!({"state":"answered","schema":"asterion.control.original-office-relational-answer/1","originalSource":root,"originalSha256":sha,"originalObjective":objective,"answer":text,"derivedQuery":plan,"observationWitnesses":rows,"formulaExecutionEstablished":false,"externalRetrievalPerformed":false,"externalEffectsAuthorized":false}))
+}
+
+/// Exact selected source JSON is an observation of its own bytes, not of
+/// external truth. Produce scoped scalar and collection witnesses using only
+/// original pointers. Same relation operators can now process a source from
+/// a document, engineering result or connector without relabeling its origin.
+pub(crate) fn exact_json_source(row:&Value,memory:u64)->Result<Option<(Source,Vec<EvidenceFact>)>,String>{
+ let kind=row["sourceKind"].as_str().unwrap_or("");
+ if !matches!(kind,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation")||row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false||row.get("selectedPointers").is_some(){return Ok(None);}
+ let (Some(root),Some(pin),Some(raw),Some(scope))=(row["sourceId"].as_str(),row["sourceSha256"].as_str(),row["sourceJson"].as_str(),row["sourceScopeDigest"].as_str())else{return Ok(None)};
+ if raw.len()>512*1024||asterion_store::persistence::hash(raw.as_bytes())!=pin||scope.len()!=64||!scope.bytes().all(|b|b.is_ascii_hexdigit()){return Err("E_INTEGRITY: exact selected structured observation changed".into());}
+ let payload:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: selected structured original source")?;
+ if !payload.is_object()&&!payload.is_array()||payload["openapi"].is_string()&&payload["paths"].is_object(){return Ok(None);}
+ let id=format!("original-json:{scope}");let mut facts=Vec::new();
+ fn visit(v:&Value,path:&str,root:&str,id:&str,pin:&str,scope:&str,selected:Option<&Value>,depth:usize,facts:&mut Vec<EvidenceFact>,memory:u64)->Result<(),String>{
+  if depth>20||facts.len()>=8192||(facts.len() as u64).saturating_mul(1024)>memory/4{return Err("E_RESOURCE: original JSON relational witness extent".into());}
+  let allowed=selected.is_none_or(|ps|ps.as_array().is_some_and(|a|a.iter().filter_map(Value::as_str).any(|p|path==p||path.strip_prefix(p).is_some_and(|s|s.starts_with('/')))));
+  let observed=match v{Value::Array(a) if allowed=>Some(("original_json_observed_collection_count",json!(a.len()))),Value::Object(_)|Value::Array(_)=>None,_ if allowed=>Some(("original_json_observed_field",v.clone())),_=>None};
+  if let Some((predicate,value))=observed{let evidence=json!({"sourceRoot":root,"sourceSha256":pin,"sourceScopeDigest":scope,"originalPointer":path,"observedValue":value,"predicate":predicate});
+   let fact_id=asterion_store::operative::digest("control.exact-original-json-observation",&evidence).map_err(|e|e.to_string())?;
+   facts.push(EvidenceFact{id:fact_id,predicate:predicate.into(),arguments:vec![json!(id),json!(path),value],sources:vec![root.into()]});}
+  match v{Value::Object(m)=>for(k,v)in m{visit(v,&format!("{path}/{}",esc(k)),root,id,pin,scope,selected,depth+1,facts,memory)?;},Value::Array(a)=>for(i,v)in a.iter().enumerate(){visit(v,&format!("{path}/{i}"),root,id,pin,scope,selected,depth+1,facts,memory)?;},_=>{}}
+  Ok(())
+ }
+ visit(&payload,"",root,&id,pin,scope,row.get("selectedPointers"),0,&mut facts,memory)?;
+ if facts.is_empty(){return Ok(None);}
+ Ok(Some((Source{root:root.into(),id,sha:pin.into(),capability:kind.into(),payload},facts)))
 }

@@ -43,6 +43,16 @@ pub(super) fn actual_inputs(s:&Interaction,contextual:bool)->Vec<(Source,Vec<Evi
   (source,facts)
  }).collect()
 }
+/// Shared actual source inputs for the ordinary objective; the source itself
+/// is selected and immutable. No connector authority or original-world truth
+/// follows from this exact-byte projection.
+pub(super) fn analysis_inputs(s:&Interaction,contextual:bool,memory:u64)->Result<Vec<(Source,Vec<EvidenceFact>)>,String>{
+ let mut inputs=actual_inputs(s,contextual);let (rows,_)=s.evidence.goal_workflow_sources()?;
+ for row in rows.as_array().into_iter().flatten(){match super::super::relational_observation::exact_json_source(row,memory){
+  Ok(Some((source,facts))) if !inputs.iter().any(|(r,_)|r.root==source.root||r.sha==source.sha)=>inputs.push((source,facts)),
+  Ok(_)=>{},Err(e)if e.starts_with("E_RESOURCE")=>{},Err(e)=>return Err(e)
+ }}Ok(inputs)
+}
 /// A prior completed source computation is a reusable typed procedure, not
 /// an authorization to query a connector again. Recognize it only when the
 /// current query independently established its actual operation and role paths.
@@ -56,10 +66,10 @@ fn transferred_procedure(s:&Interaction,source:&Source,plan:&Value)->Value{
    // A previous path is never substituted for an ambiguous new field. Path
    // depth and semantic role category are transferable; current query proof
    // independently selected the actual fresh field and witnesses.
-   if old.matches('/').count()!=fresh.matches('/').count(){valid=false;break;}bindings.push(json!({"abstractRoleKind":k,"currentOriginalRolePointer":fresh,"historicalFieldValueReused":false}));}
+   if old.matches('/').count()!=fresh.matches('/').count()&&k!="collectionPath"{valid=false;break;}bindings.push(json!({"abstractRoleKind":k,"currentOriginalRolePointer":fresh,"historicalFieldValueReused":false}));}
   if !valid||b["criterionRoles"].as_array().map(Vec::len)!=Some(filters.len()){continue;}
   let ops=|a:&Value|a.as_array().into_iter().flatten().filter_map(|r|r["operator"].as_str()).map(str::to_owned).collect::<Vec<_>>();if ops(&b["criterionRoles"])!=ops(&json!(filters)){continue;}
-  matching.push(json!({"originalObservedProcedureDigest":p["digest"],"sourceDependencies":b["sourceDependencies"],"currentSourceRoot":source.root,"currentReceiptSha256":source.sha,"currentActualTypedRoleBindings":bindings,"freshActualObservedComputationCompleted":true,"historicalValuesReused":false,"independentSourceTruthEstablished":false,"newConnectorInvocationAuthorized":false,"externalEffectsAuthorized":false}));
+  matching.push(json!({"originalObservedProcedureDigest":p["digest"],"sourceDependencies":b["sourceDependencies"],"currentSourceRoot":source.root,"currentReceiptSha256":source.sha,"priorSourceKind":b["actualSourceObservationKind"],"currentSourceKind":if source.id.starts_with("original-json:"){"exact-selected-original-json"}else{"actual-admitted-connector-receipt"},"currentActualTypedRoleBindings":bindings,"freshActualObservedComputationCompleted":true,"historicalValuesReused":false,"independentSourceTruthEstablished":false,"newConnectorInvocationAuthorized":false,"externalEffectsAuthorized":false}));
  }
  if matching.len()==1{matching.remove(0)}else{json!({"candidatePriorProcedureMatches":matching.len(),"priorProcedureUniquelyMatched":false,"currentActualComputationUnaffected":true,"externalEffectsAuthorized":false})}
 }
@@ -67,12 +77,12 @@ pub(super) fn answer(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
  if !s.meaning.is_null(){return Ok(false);}let q=s.text.trim();
  if !["how many","number of","count ","average","mean ","sum ","highest","lowest","largest","smallest","maximum","minimum","percentage","ratio"].iter().any(|x|q.to_lowercase().contains(x)){return Ok(false);}
  if cancel.load(std::sync::atomic::Ordering::Acquire){return Err("E_CANCELLED: observed relational reasoning".into());}
- let mut candidates=Vec::new();for source in sources(s){let facts=facts_for(s,&source.root,&source.id).into_iter().map(|f|EvidenceFact{id:f.id.clone(),predicate:f.atom.predicate.clone(),arguments:f.atom.arguments.clone(),sources:f.sources.clone()}).collect::<Vec<_>>();let result=ratio_query(q,&source,&facts)?.or(collection_query(q,&source,&facts)?);if let Some((plan,answer,witnesses))=result{
+ let mut candidates=Vec::new();for (source,facts) in analysis_inputs(s,false,grant["memoryBytes"].as_u64().unwrap_or(64<<20))?{let result=match ratio_query(q,&source,&facts).and_then(|r|if r.is_some(){Ok(r)}else{collection_query(q,&source,&facts)}){Ok(r)=>r,Err(e)if e.starts_with("E_INPUT")=>continue,Err(e)=>return Err(e)};if let Some((plan,answer,witnesses))=result{
   if (witnesses.len()as u64).saturating_mul(512)>grant["memoryBytes"].as_u64().unwrap_or(64<<20){continue;}candidates.push((source,plan,answer,witnesses));}}
  if candidates.len()!=1{return Ok(false);}let (source,plan,answer,witnesses)=candidates.remove(0);
  let transferred=transferred_procedure(s,&source,&plan);
- s.meaning=json!({"act":"observed-relational-query","composition":"actual-tool-observation-relational-reasoning/1","utteranceSource":s.source,"operandSources":[source.root]});
- s.answers=json!({"status":"observed-relational-query-result","schema":"asterion.control.observed-relational-query/1","sourceRoot":source.root,"requestId":source.id,"originalReceiptSha256":source.sha,"capability":source.capability,"derivedQuery":plan,"currentActualPriorProcedureTransfer":transferred,"observationWitnesses":witnesses,"sourceTruthIndependentlyEstablished":false,"additionalToolInvocation":false,"externalEffectsAuthorized":false});
+ s.meaning=json!({"act":"observed-relational-query","composition":"actual-original-observation-relational-reasoning/1","utteranceSource":s.source,"operandSources":[source.root]});
+ s.answers=json!({"status":"observed-relational-query-result","schema":"asterion.control.observed-relational-query/1","sourceRoot":source.root,"requestId":source.id,"originalReceiptSha256":source.sha,"capability":source.capability,"actualSourceObservationKind":if source.id.starts_with("original-json:"){"exact-selected-original-json"}else{"actual-admitted-connector-receipt"},"derivedQuery":plan,"currentActualPriorProcedureTransfer":transferred,"observationWitnesses":witnesses,"sourceTruthIndependentlyEstablished":false,"additionalToolInvocation":false,"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":answer}));s.phase="done".into();s.blocker=Value::Null;experience(s,"integration.observed-relational-reasoning",1,Some(true),Value::Null);Ok(true)
 }
 

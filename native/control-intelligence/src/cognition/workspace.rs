@@ -25,6 +25,7 @@ mod source_layering_dialogue;
 mod source_preview_text_dialogue;
 mod source_screen_tracking_dialogue;
 mod source_preview_current_dialogue;
+mod source_preview_continuity_dialogue;
 mod source_tracking_semantic_association;
 mod source_recording_speech_dialogue;
 mod source_multimodal_goal_synthesis;
@@ -999,6 +1000,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
         "parse-native"|"parse"=>{
             if s.pending.is_none()&&screen_scene::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_screen_tracking_dialogue::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&source_preview_continuity_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_preview_current_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_tracking_semantic_association::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::document_spatial_answer(s,grant,cancel)?{return Ok(());}
@@ -2177,6 +2179,7 @@ fn advance_reviewed_planning(s:&mut Interaction,grant:&Value)->Result<(),String>
     Ok(())
 }
 pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
+    let _syntax_scope=control_language_structure::joint_structure::request_scope();
     let mut s=open(q,cancel)?;rebase(&mut s,q)?;retract(&mut s,q)?;resume_reviewed_planning(&mut s,q)?;let mut grant=q.get("grant").cloned().unwrap_or(json!({}));
     if !grant.is_object(){return Err("E_TYPE: cognitive grant object".into());}
     let turns=grant.get("transitions").map(|v|v.as_u64().ok_or("E_TYPE: cognitive transition grant")).transpose()?.unwrap_or(8);

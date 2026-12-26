@@ -304,12 +304,14 @@ fn subtree(root:usize,children:&[Vec<usize>])->Vec<usize>{let mut out=vec![];let
 /// independently learned syntactic hypothesis, not a semantic acceptance or
 /// authority to execute an inferred intent.
 pub fn analyze(model:&StructureModel,text:&str,memory:u64,c:&AtomicBool)->Result<Value>{
+    joint_structure::cached_greedy(model,text,memory,c,||{
     if text.trim().is_empty(){return Err("E_STRUCTURE: original nonempty utterance required".into());}
     let tokens=tokenize(text,model,memory,c)?;if tokens.is_empty(){return Err("E_STRUCTURE: no original token spans".into());}
     let structural=(text.len()as u64).saturating_mul(8).saturating_add((tokens.len()as u64).saturating_mul(2048)).saturating_add((model.parser.classes as u64).saturating_mul(16));
     if structural>memory{return Err(format!("E_RESOURCE: native dependency workspace needs {structural} bytes"));}
     let(tags,state,margins)=parse_tokens(model,&tokens,c)?;
-    render_structure(model,text,&tokens,&tags,&state,&margins,c)
+    Ok((render_structure(model,text,&tokens,&tags,&state,&margins,c)?,structural))
+    })
 }
 fn render_structure(model:&StructureModel,text:&str,tokens:&[Token],tags:&[usize],state:&State,margins:&[i64],c:&AtomicBool)->Result<Value>{
     let mut children=vec![vec![];tokens.len()+1];for id in 1..=tokens.len(){children[state.heads[id]].push(id);}

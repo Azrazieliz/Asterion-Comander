@@ -4,6 +4,21 @@
 //! structural alternatives and evaluates them in the same actual source-
 //! trained transition model. Scores are hypotheses, not accepted meaning.
 use super::*;
+use std::{cell::RefCell,collections::VecDeque,marker::PhantomData,rc::Rc};
+// Cache only within one native request, never across owner conversations.
+// A key includes exact original bytes, native model identity and search grant.
+#[derive(PartialEq,Eq)]struct SyntaxKey{revision:String,model_instance:usize,source_digest:String,width:usize,maximum_graphs:usize,memory:u64}
+struct SyntaxEntry{key:SyntaxKey,value:Value,minimum:u64,bytes:u64}
+#[derive(Default)]struct RequestCache{depth:usize,bytes:u64,entries:VecDeque<SyntaxEntry>}
+thread_local!{static REQUEST_CACHE:RefCell<RequestCache>=RefCell::new(RequestCache::default());}
+/// Keeps transient original source hypotheses available across related native
+/// routes in one request. The non-Send guard clears them on outermost exit.
+pub struct RequestScope(PhantomData<Rc<()>>);
+pub fn request_scope()->RequestScope{REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();if c.depth==0{c.entries.clear();c.bytes=0;}c.depth+=1;});RequestScope(PhantomData)}
+impl Drop for RequestScope{fn drop(&mut self){REQUEST_CACHE.with(|c|{let mut c=c.borrow_mut();c.depth=c.depth.saturating_sub(1);if c.depth==0{c.entries.clear();c.bytes=0;}});}}
+fn cache_trim(c:&mut RequestCache,budget:u64){while c.bytes>budget||c.entries.len()>12{if let Some(row)=c.entries.pop_front(){c.bytes=c.bytes.saturating_sub(row.bytes);}else{break;}}}
+fn cache_budget(memory:u64)->u64{(memory/32).min(8<<20)}
+fn cache_key(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64)->SyntaxKey{SyntaxKey{revision:model.revision.clone(),model_instance:model as *const StructureModel as usize,source_digest:hash(text.as_bytes()),width,maximum_graphs,memory}}
 #[derive(Clone)]struct Tagged{tags:Vec<usize>,score:f64}
 #[derive(Clone)]struct Parse{state:State,margins:Vec<i64>,score:f64,steps:usize}
 fn log_weights(scores:&[i64],indices:&[usize])->Vec<(usize,f64)>{
@@ -62,7 +77,7 @@ fn parse_for(model:&StructureModel,tokens:&[Token],tags:&[usize],width:usize,c:&
  }
  finished.sort_by(|a,b|b.score.total_cmp(&a.score));finished.truncate(width);Ok(finished)
 }
-pub fn analyze_hypotheses(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<Value>{
+fn syntax_uncached(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<(Value,u64)>{
  let tokens=tokenize(text,model,memory,c)?;if tokens.is_empty()||width==0||maximum_graphs==0{return Err("E_STRUCTURE: original tokens and positive search grant required".into());}
  let per_state=(tokens.len()as u64).saturating_mul(192).saturating_add(4096);
  let minimum=per_state.saturating_mul(width as u64).saturating_mul(width as u64).saturating_add((tokens.len()as u64).saturating_mul(width as u64).saturating_mul(maximum_graphs as u64).saturating_mul(1024)).saturating_add(1<<20);
@@ -83,9 +98,45 @@ pub fn analyze_hypotheses(model:&StructureModel,text:&str,width:usize,maximum_gr
  for i in 0..candidates.len(){if selected.len()>=maximum_graphs{break;}if selected_indices.insert(i){selected.push(i);}}
  let mut hypotheses=vec![];for i in selected{let (joint,tag,structure,tags,tree)=&candidates[i];let graph=render_structure(model,text,&tokens,tags,&tree.state,&tree.margins,c)?;hypotheses.push(json!({"graph":graph,"tagLogScore":tag,"transitionLogScore":structure,"jointRelativeLogScore":joint,"transitionSteps":tree.steps,"originalJointRank":i,"coarsePosTopologyRetained":true,"meaningEstablished":false}));}
  let baseline=analyze(model,text,memory,c)?;
- // A bounded source lexical/conceptual projection is attached to each
- // retained alternative. It does not choose a sense or alter the graph.
- let graphs=hypotheses.iter().map(|r|&r["graph"]).collect::<Vec<_>>();let conceptual=match conceptual_roles::alternatives(model,&graphs,text,0,memory.saturating_sub(minimum).min(memory/4),c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>vec![]};for(row,projection)in hypotheses.iter_mut().zip(conceptual){row["conceptualRoleHypotheses"]=projection;}
-
- Ok(json!({"schema":"asterion.control.joint-structure-hypotheses/1","modelRevision":model.revision,"originalSha256":hash(text.as_bytes()),"originalGreedyStructure":baseline,"tagLattice":lattice,"retainedTagAssignments":tagged.len(),"distinctCoarsePosAssignmentsRetained":coarse_paths.len(),"distinctRoleTopologiesRetained":role_paths.len(),"structuralDiversitySelection":true,"completeNativeStructuresScored":completed,"hypotheses":hypotheses,"exactWholeSearch":false,"candidateActivated":false,"externalModel":false,"meaningEstablished":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false}))
+ Ok((json!({"schema":"asterion.control.joint-structure-hypotheses/1","modelRevision":model.revision,"originalSha256":hash(text.as_bytes()),"originalGreedyStructure":baseline,"tagLattice":lattice,"retainedTagAssignments":tagged.len(),"distinctCoarsePosAssignmentsRetained":coarse_paths.len(),"distinctRoleTopologiesRetained":role_paths.len(),"structuralDiversitySelection":true,"completeNativeStructuresScored":completed,"hypotheses":hypotheses,"exactWholeSearch":false,"candidateActivated":false,"externalModel":false,"meaningEstablished":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false}),minimum))
+}
+fn cached_structure<F>(key:SyntaxKey,memory:u64,c:&AtomicBool,compute:F)->Result<(Value,u64)> where F:FnOnce()->Result<(Value,u64)>{
+ if c.load(std::sync::atomic::Ordering::Acquire){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache.entries.clear();cache.bytes=0;});cancelled(c)?;}let budget=cache_budget(memory);
+ let cached=REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();if cache.depth==0{return None;}cache_trim(&mut cache,budget);let at=cache.entries.iter().position(|r|r.key==key)?;let r=cache.entries.remove(at)?;let result=(r.value.clone(),r.minimum);cache.entries.push_back(r);Some(result)});if let Some(result)=cached{cancelled(c)?;return Ok(result);}
+ let computed=compute();if c.load(std::sync::atomic::Ordering::Acquire){REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache.entries.clear();cache.bytes=0;});cancelled(c)?;}let (value,minimum)=computed?;
+ // A conservative decoded-value allocation estimate avoids pinning large
+ // graph receipts. No error/cancellation or partially scored graph is cached.
+ if REQUEST_CACHE.with(|cache|cache.borrow().depth>0){let bytes=serde_json::to_vec(&value).map_err(|e|e.to_string())?.len()as u64*8+1024;if bytes<=budget&&minimum.saturating_add(bytes)<=memory{REQUEST_CACHE.with(|cache|{let mut cache=cache.borrow_mut();cache_trim(&mut cache,budget.saturating_sub(bytes));cache.bytes+=bytes;cache.entries.push_back(SyntaxEntry{key,value:value.clone(),minimum,bytes});cache_trim(&mut cache,budget);});}}
+ Ok((value,minimum))
+}
+fn syntax(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<(Value,u64)>{
+ let key=cache_key(model,text,width,maximum_graphs,memory);cached_structure(key,memory,c,||syntax_uncached(model,text,width,maximum_graphs,memory,c))
+}
+/// Greedy source structure uses the same transient request cache, with a
+/// distinct mode key. Its original tokenization/validation still runs once
+/// under exactly the caller's memory grant.
+pub(crate) fn cached_greedy<F>(model:&StructureModel,text:&str,memory:u64,c:&AtomicBool,compute:F)->Result<Value> where F:FnOnce()->Result<(Value,u64)>{
+ if REQUEST_CACHE.with(|cache|cache.borrow().depth==0){return compute().map(|(value,_)|value);}
+ cached_structure(cache_key(model,text,0,0,memory),memory,c,compute).map(|(value,_)|value)
+}
+/// Exact syntax candidates, with no unused per-graph lexical expansion. In
+/// a native conversation scope the callers independently admit meaning from
+/// these graphs using their own lexical and proof requirements. Public calls
+/// outside that scope retain the complete conceptual diagnostic contract.
+pub fn analyze_hypotheses(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<Value>{
+ if REQUEST_CACHE.with(|cache|cache.borrow().depth>0){let(mut value,_)=syntax(model,text,width,maximum_graphs,memory,c)?;value["conceptualProjectionDeferred"]=json!(true);Ok(value)}else{analyze_hypotheses_with_concepts(model,text,width,maximum_graphs,memory,c)}
+}
+/// Explicit full lexical/conceptual projection for objective meaning and the
+/// public diagnostic. Syntax search and candidate ranking remain identical.
+pub fn analyze_hypotheses_with_concepts(model:&StructureModel,text:&str,width:usize,maximum_graphs:usize,memory:u64,c:&AtomicBool)->Result<Value>{
+ let(mut value,minimum)=syntax(model,text,width,maximum_graphs,memory,c)?;let graphs=value["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"]).collect::<Vec<_>>();let conceptual=match conceptual_roles::alternatives(model,&graphs,text,0,memory.saturating_sub(minimum).min(memory/4),c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>vec![]};if let Some(hypotheses)=value["hypotheses"].as_array_mut(){for(row,projection)in hypotheses.iter_mut().zip(conceptual){row["conceptualRoleHypotheses"]=projection;}}Ok(value)
+}
+#[cfg(test)]mod cache_tests{
+ use super::*;
+ fn key(text:&str,memory:u64)->SyntaxKey{SyntaxKey{revision:"revision".into(),model_instance:1,source_digest:hash(text.as_bytes()),width:6,maximum_graphs:8,memory}}
+ #[test]fn request_cache_is_exact_and_transient(){let c=AtomicBool::new(false);let memory=32<<20;let mut calls=0;{
+  let _scope=request_scope();for _ in 0..2{let (v,_)=cached_structure(key("same source",memory),memory,&c,||{calls+=1;Ok((json!({"value":7}),1024))}).unwrap();assert_eq!(v["value"],7);}assert_eq!(calls,1);
+  let _child=request_scope();cached_structure(key("different source",memory),memory,&c,||{calls+=1;Ok((json!({"value":8}),1024))}).unwrap();cached_structure(key("same source",memory/2),memory/2,&c,||{calls+=1;Ok((json!({"value":9}),1024))}).unwrap();assert_eq!(calls,3);
+ }let _new_scope=request_scope();cached_structure(key("same source",memory),memory,&c,||{calls+=1;Ok((json!({"value":10}),1024))}).unwrap();assert_eq!(calls,4);}
+ #[test]fn cancelled_request_does_not_reuse_source_receipt(){use std::sync::atomic::Ordering;let c=AtomicBool::new(false);let memory=32<<20;let _scope=request_scope();cached_structure(key("source",memory),memory,&c,||Ok((json!(1),1024))).unwrap();c.store(true,Ordering::Release);assert!(cached_structure(key("source",memory),memory,&c,||Ok((json!(2),1024))).is_err());c.store(false,Ordering::Release);assert_eq!(cached_structure(key("source",memory),memory,&c,||Ok((json!(3),1024))).unwrap().0,json!(3));}
 }

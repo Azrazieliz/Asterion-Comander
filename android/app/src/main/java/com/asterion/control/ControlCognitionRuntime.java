@@ -2651,6 +2651,30 @@ public final class ControlCognitionRuntime {
     /** A volatile dialogue grounded in the explicitly frozen visual lease.
      * Only the lease-produced source receipts and prior turn identities can
      * enter the shared cognition engine; no other conversation or action grant. */
+    /** Exact continuity between already reviewed same-lease pair endpoints.
+     * A retired predecessor is not reconstructed: only a retained suffix can
+     * be joined, and a chain beginning after retirement stays explicitly open. */
+    private static void validateElysiumPreviewEndpointContinuity(JSONArray sources,String originalRoot,java.util.List<ControlSourceVisualObjectiveEvidence.PairBinding> bindings)throws Exception{
+        java.util.Map<String,JSONObject> clocks=new java.util.HashMap<>();
+        java.util.Map<String,ControlSourceVisualObjectiveEvidence.PairBinding> pins=new java.util.HashMap<>();for(var p:bindings)pins.put(p.root(),p);
+        Long frozen=null,generation=null;Integer width=null,height=null,sampleW=null,sampleH=null;long earliestLater=Long.MAX_VALUE;
+        for(int i=1;i<sources.length();i++){JSONObject source=sources.getJSONObject(i);String root=source.optString("sourceRoot");if(!root.startsWith("reviewed-preview:"))continue;JSONArray facts=source.getJSONArray("facts");for(int k=0;k<facts.length();k++){JSONObject f=facts.getJSONObject(k),atom=f.getJSONObject("atom");if(!"preview_original_same_lease_clock_receipt".equals(atom.optString("predicate")))continue;JSONObject clock=atom.getJSONArray("arguments").getJSONObject(1);
+            if(!clock.has("actualEarlierEndpointAuthority"))continue; // Earlier frozen-only legacy receipt.
+            long start=clock.getLong("actualEarlierPreviewElapsedMs"),end=clock.getLong("actualLaterPreviewElapsedMs"),anchor=clock.getLong("actualFrozenPreviewElapsedMs"),gen=clock.getLong("actualCaptureGeneration");int w=clock.getInt("actualNativeWidth"),h=clock.getInt("actualNativeHeight"),sw=clock.getInt("actualSampledPreviewWidth"),sh=clock.getInt("actualSampledPreviewHeight");String a=clock.getString("actualEarlierSampledRgbSha256"),b=clock.getString("actualLaterSampledRgbSha256");
+            if(!originalRoot.equals(clock.optString("reviewedFrozenOriginalRasterRoot"))||anchor<0||anchor>start||start>=end||gen<0||w<1||h<1||sw<1||sh<1||sw>320||sh>320||!a.matches("[a-f0-9]{64}")||!b.matches("[a-f0-9]{64}")||!Boolean.TRUE.equals(clock.opt("noUnrequestedNewCaptureOrDurableHistoryAuthorized"))||clocks.put(root,clock)!=null)throw new SecurityException("elysium_reviewed_preview_endpoint_scope");
+            if(frozen!=null&&(frozen!=anchor||generation!=gen||width!=w||height!=h||sampleW!=sw||sampleH!=sh))throw new SecurityException("elysium_reviewed_preview_endpoint_lease_changed");
+            frozen=anchor;generation=gen;width=w;height=h;sampleW=sw;sampleH=sh;earliestLater=Math.min(earliestLater,end);
+            var pair=pins.get(root);if(pair!=null&&pair.first()!=null&&(!a.equals(pair.first())||!b.equals(pair.second())))throw new SecurityException("elysium_reviewed_preview_endpoint_semantic_pin_changed");
+        }}
+        for(var e:clocks.entrySet()){JSONObject clock=e.getValue();String authority=clock.getString("actualEarlierEndpointAuthority");long start=clock.getLong("actualEarlierPreviewElapsedMs");
+            if("frozen-original-reviewed-preview".equals(authority)){if(start!=clock.getLong("actualFrozenPreviewElapsedMs")||!clock.isNull("actualPriorReviewedPreviewPairRoot")||!clock.isNull("actualPriorReviewedEndpointSampledRgbSha256"))throw new SecurityException("elysium_frozen_endpoint_authority_changed");continue;}
+            if(!"previous-explicitly-reviewed-pair-endpoint".equals(authority)||start<=clock.getLong("actualFrozenPreviewElapsedMs"))throw new SecurityException("elysium_previous_endpoint_authority_changed");
+            String predecessor=clock.getString("actualPriorReviewedPreviewPairRoot"),priorPin=clock.getString("actualPriorReviewedEndpointSampledRgbSha256");
+            if(predecessor.equals(e.getKey())||!predecessor.matches("reviewed-preview:[a-f0-9]{64}")||!priorPin.equals(clock.getString("actualEarlierSampledRgbSha256")))throw new SecurityException("elysium_previous_endpoint_identity_changed");
+            JSONObject previous=clocks.get(predecessor);if(previous!=null){if(previous.getLong("actualLaterPreviewElapsedMs")!=start||!priorPin.equals(previous.getString("actualLaterSampledRgbSha256")))throw new SecurityException("elysium_previous_endpoint_continuity_changed");}
+            else if(start>=earliestLater)throw new SecurityException("elysium_missing_retained_endpoint_predecessor");
+        }
+    }
     JSONObject answerElysiumVisualJob(JSONObject original,JSONObject context,java.util.Set<String> priorTurns,java.util.function.BooleanSupplier cancelled)throws Exception{
         return answerElysiumVisualJob(original,context,priorTurns,cancelled,null);
     }
@@ -2674,6 +2698,7 @@ public final class ControlCognitionRuntime {
             if(raster){if(image)throw new SecurityException("elysium_visual_mixed_capture_scope");image=true;}
             if(nativeProjection)matchedProjections.add(root);if(pairProjection)matchedPairProjections.add(root);
         }
+        validateElysiumPreviewEndpointContinuity(sources,originalRoot,pairBindings);
         if(!matchedProjections.equals(binding.projectionRoots())||!matchedPairProjections.equals(expectedPairProjections))throw new SecurityException("elysium_visual_native_review_scope_changed");
         if(!image)throw new SecurityException("elysium_visual_context_changed");
         if(cancelled.getAsBoolean())throw new InterruptedException("elysium_visual_dialogue_retired");
