@@ -4,6 +4,7 @@
 //! application-specific source over a general search plan, with a separate
 //! native finite exhaustive reference for independently authored outcomes.
 use super::{digest,nonempty,transfer_learning::Budget};
+#[path="natural_assignment_acquisition.rs"] mod natural_assignment_acquisition;
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn py(s:&str)->String{serde_json::to_string(s).unwrap()}
@@ -36,7 +37,11 @@ fn sources(q:&Value,objective:&str)->Result<Option<BTreeMap<String,Entity>>,Stri
 }
 pub(super) fn requested(q:&Value,objective:&str)->bool{
  if q["snapshot"]["files"].as_array().is_some_and(|a|!a.is_empty())||q["targetLanguage"].as_str().is_some_and(|s|s!="python"){return false;}
- let w=words(objective);if w.iter().any(|t|matches!(t.as_str(),"android"|"ios"|"network"|"https"|"remote"|"upload")){return false;}
+ let w=words(objective);if w.iter().any(|t|matches!(t.as_str(),"android"|"ios")){return false;}
+ // Platform/effect words in an explicit prohibition are restrictions, not a
+ // request for a network backend. Keep actual positive/ambiguous effect
+ // language excluded, including coordinated text with a preceding prohibition.
+ let mut positive_external=false;for clause in objective.split(|c|matches!(c,'.'|';'|'\n'|'!')){let ts=clause.split(|c:char|!c.is_alphanumeric()&&c!='_').filter(|x|!x.is_empty()).map(str::to_lowercase).collect::<Vec<_>>();for(i,t)in ts.iter().enumerate(){if !matches!(t.as_str(),"network"|"https"|"remote"|"upload"){continue;}let begin=i.saturating_sub(6);let prior=&ts[begin..i];let negative=prior.iter().any(|x|matches!(x.as_str(),"no"|"without"|"never"))||prior.windows(2).any(|pair|matches!(pair[0].as_str(),"do"|"must"|"should")&&pair[1]=="not");if !negative{positive_external=true;}}}if positive_external{return false;}
  w.iter().any(|t|matches!(t.as_str(),"assign"|"allocate"|"match"|"place"))&&w.iter().any(|t|matches!(t.as_str(),"each"|"every"|"all"))&&w.iter().any(|t|matches!(t.as_str(),"application"|"app"|"program"|"tool"|"software"|"system"))
 }
 #[derive(Clone,Debug)]struct Clause{span:(usize,usize),text:String,words:Vec<String>}
@@ -143,7 +148,7 @@ fn native_reference(m:&Model,input:&Value,expected:&Value,b:&mut Budget,c:&Atomi
 }
 pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&AtomicBool)->Result<Option<Value>,String>{
  if !requested(q,objective){return Ok(None);}
- let Some(m)=infer(q,objective)?else{return Ok(None);};
+ let Some(m)=infer(q,objective)?else{return natural_assignment_acquisition::run(q,objective,obligations,b,c);};
  let rule_rows=m.rules.iter().map(|(r,cl)|json!({"originalSpan":cl.span,"exactOriginalClause":cl.text,"derivedConstraintMechanism":rule_value(r)})).collect::<Vec<_>>();
  let model=json!({"assignmentOriginalSpan":m.assignment.span,"exactOriginalAssignment":m.assignment.text,"actualLeftEntity":m.left.name,"actualRightEntity":m.right.name,"actualTypedOriginalInput":input_shape(&m),"actualOriginalConstraintFunctions":rule_rows,"actualDerivedScore":score_value(&m.objective),"originalScoreClause":m.objective_clause.as_ref().map(|x|json!({"span":x.span,"text":x.text})),"unresolvedOriginalConstraints":m.unresolved,"actualLocalBackgroundArchitectureSelected":m.durable,"halfOpenIntervalSemanticsArchitectureProposal":m.rules.iter().any(|(r,_)|matches!(r,Rule::Interval{..})),"actualDerivedAlgorithm":{"mechanism":"finite branch-and-bound assignment","variableOrdering":"minimum original statically eligible domain first","pruning":"incremental original constraints plus exact admissible independent score bound","resourceBound":"max 24x24, 32768 expanded nodes, 1024 per checkpoint","runtimeOptimalityRequiresCompletedSearch":true}});
  let pin=digest("control.original-constraint-architecture",&json!({"objective":objective,"model":model}))?;let mut files=vec![];

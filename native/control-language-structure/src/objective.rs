@@ -134,12 +134,32 @@ pub fn source_contract_from_graph(model:&StructureModel,original:&str,graph:&Val
     Ok(obligation_contract(model,original,graph,semantic,&parsed))
 }
 
+fn shift_alternative_spans(v:&mut Value,offset:u64){fn shift(v:&mut Value,offset:u64){if let Some(row)=v.as_array_mut(){if row.len()==2&&row.iter().all(|n|n.is_u64()){for n in row{*n=json!(n.as_u64().unwrap().saturating_add(offset));}}}}match v{Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"originalSpan"|"originalSourceSpan"|"sourceSpan"|"predicateSpan"|"byteSpan"){shift(v,offset);}else if k=="sourceSpans"{if let Some(rows)=v.as_array_mut(){for span in rows{shift(span,offset);}}}else{shift_alternative_spans(v,offset);}},Value::Array(a)=>for v in a{shift_alternative_spans(v,offset)},_=>{}}}
+/// Keep complete alternative obligations when a competing acquired POS or
+/// role analysis recognizes a predicate that the greedy structure missed.
+/// The canonical original-token ledger stays unchanged; every alternative
+/// maps back by exact byte span and is explicitly unresolved, not a feature
+/// claimed as understood or implemented.
+fn structural_alternatives(model:&StructureModel,original:&str,graph:&Value,contract:&mut Value,memory:u64,c:&AtomicBool)->Result<()>{
+ let segments=graph["sentenceSegments"].as_array().map(|rows|rows.iter().filter(|r|r["tokenCount"].as_u64().unwrap_or(0)>0).filter_map(|r|Some((r["byteSpan"][0].as_u64()?as usize,r["byteSpan"][1].as_u64()?as usize,r["tokenCount"].as_u64()?as usize))).collect::<Vec<_>>()).unwrap_or_else(||vec![(0,original.len(),graph["tokens"].as_array().map(Vec::len).unwrap_or(0))]);
+ let base=contract["candidateObligations"].as_array().cloned().unwrap_or_default();let original_tokens=contract["sourceTokens"].as_array().cloned().unwrap_or_default();let mut alternatives=vec![];let mut potential=BTreeMap::<String,Value>::new();let mut unexamined=vec![];let mut seen_obligations=BTreeSet::<String>::new();let mut examined=0usize;
+ for (start,end,count) in segments{cancelled(c)?;if count<2||count>96||end.saturating_sub(start)>2048||examined>=6{unexamined.push(json!({"sourceSpan":[start,end],"reason":"bounded alternative structure analysis"}));continue;}let Some(text)=original.get(start..end)else{continue;};examined+=1;
+  let lattice=match crate::joint_structure::analyze_hypotheses(model,text,4,6,memory/2,c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>{unexamined.push(json!({"sourceSpan":[start,end],"reason":e}));continue;}};
+  for hypothesis in lattice["hypotheses"].as_array().into_iter().flatten(){cancelled(c)?;let local_graph=&hypothesis["graph"];let Ok(local)=source_contract_from_graph(model,text,local_graph,&Value::Null)else{continue;};let mut concept=hypothesis["conceptualRoleHypotheses"].clone();shift_alternative_spans(&mut concept,start as u64);let mut obligations=vec![];for original_obligation in local["candidateObligations"].as_array().into_iter().flatten(){let mut o=original_obligation.clone();shift_alternative_spans(&mut o,start as u64);let span=o["predicateSpan"].clone();let local_token=local["sourceTokens"].as_array().into_iter().flatten().find(|t|t["tokenId"]==original_obligation["clauseId"]);let pos=local_token.and_then(|t|t["partOfSpeech"].as_str()).unwrap_or("");let source_id=original_tokens.iter().find(|t|t["originalSpan"]==span).map(|t|t["tokenId"].clone()).unwrap_or(Value::Null);let base_obligation=base.iter().find(|b|b["predicateSpan"]==span);let primary_pos=original_tokens.iter().find(|t|t["originalSpan"]==span).and_then(|t|t["partOfSpeech"].as_str()).unwrap_or("");let action_candidate=matches!(pos,"VERB"|"AUX")||o["directiveMorphology"]==true;
+   o["originalPrimaryTokenId"]=source_id;o["alternativePredicatePartOfSpeech"]=json!(pos);o["primaryPredicatePartOfSpeech"]=json!(primary_pos);o["sourceSentenceByteSpan"]=json!([start,end]);o["alternativeSourceStructureOnly"]=json!(true);o["meaningEstablished"]=json!(false);
+   let role_shape=|v:&Value|v["originalArgumentRoles"].as_array().into_iter().flatten().map(|r|json!([r["originalSpan"],r["originalText"],r["role"]])).collect::<Vec<_>>();let signature=json!([span,o["alternativePredicatePartOfSpeech"],role_shape(&o),o["negativeDirectiveSignal"],o["directiveMorphology"],o["parentRelation"]]).to_string();let differs=base_obligation.is_none_or(|b|role_shape(b)!=role_shape(&o)||b["negativeDirectiveSignal"]!=o["negativeDirectiveSignal"]||b["directiveMorphology"]!=o["directiveMorphology"]||b["parentRelation"]!=o["parentRelation"])||pos!=primary_pos;
+   if !differs||!seen_obligations.insert(signature){continue;}if action_candidate&&(base_obligation.is_none()||!matches!(primary_pos,"VERB"|"AUX")&&base_obligation.is_none_or(|b|b["directiveMorphology"]!=true)){let key=span.to_string();let row=potential.entry(key).or_insert_with(||json!({"originalPredicate":o["originalPredicate"],"predicateSpan":span,"primaryPartOfSpeech":primary_pos,"competingActionReadings":[],"originalPrimaryTokenId":o["originalPrimaryTokenId"],"requiredIndependentMeaningResolution":true,"meaningEstablished":false}));row["competingActionReadings"].as_array_mut().unwrap().push(o.clone());}obligations.push(o);
+  }if !obligations.is_empty(){alternatives.push(json!({"sourceSentenceByteSpan":[start,end],"nativeTagLogScore":hypothesis["tagLogScore"],"nativeTransitionLogScore":hypothesis["transitionLogScore"],"alternativeOriginalObligations":obligations,"conceptualRoleHypotheses":concept,"actualCandidateMeaningNotEstablished":true}));}}
+ }
+ contract["alternativeStructuralReadings"]=json!(alternatives);contract["unresolvedPotentialObligations"]=json!(potential.into_values().collect::<Vec<_>>());contract["structuralAlternativeCoverage"]=json!({"examinedSentenceCount":examined,"unexaminedSourceSpans":unexamined,"primaryTokensNotSilentlyRetagged":true,"scopeAmbiguityPreserved":true,"conceptualIdentityRequiresOriginalLexicalEvidence":true});Ok(())
+}
+
 /// Direct reusable obligation extraction for independent objective review.
 pub fn source_contract(model:&StructureModel,semantic:Option<&SemanticGraphModel>,boundary:Option<&BoundaryModel>,original:&str,memory:u64,c:&AtomicBool)->Result<Value>{
     let graph=analyze_text(model,boundary,original,memory,c)?;
     let semantics=annotate(model,semantic,original,&graph,memory,c)?;
-    let parsed=clauses(&graph,&semantics)?;
-    Ok(obligation_contract(model,original,&graph,&semantics,&parsed))
+    let parsed=clauses(&graph,&semantics)?;let mut contract=obligation_contract(model,original,&graph,&semantics,&parsed);structural_alternatives(model,original,&graph,&mut contract,memory,c)?;
+    Ok(contract)
 }
 
 /// Formulate a practical objective graph over an extensible, actual capability
@@ -160,7 +180,7 @@ pub fn formulate_with_semantic(model:&StructureModel,semantic:Option<&SemanticGr
 pub fn formulate_document(model:&StructureModel,semantic:Option<&SemanticGraphModel>,boundary:Option<&BoundaryModel>,original:&str,catalog:&[Value],memory:u64,c:&AtomicBool)->Result<Value>{
     let graph=analyze_text(model,boundary,original,memory,c)?;let semantics=annotate(model,semantic,original,&graph,memory,c)?;let parsed=clauses(&graph,&semantics)?;
     if parsed.is_empty(){return Err("E_OBJECTIVE: no clause structure".into());}
-    let source_contract=obligation_contract(model,original,&graph,&semantics,&parsed);
+    let mut source_contract=obligation_contract(model,original,&graph,&semantics,&parsed);structural_alternatives(model,original,&graph,&mut source_contract,memory,c)?;
     let mut ids=BTreeSet::new();let mut descriptors=vec![];
     for row in catalog{cancelled(c)?;let id=row["id"].as_str().ok_or("E_OBJECTIVE: registered capability identity")?;if !ids.insert(id){return Err("E_OBJECTIVE: duplicate capability identity".into());}descriptors.push(descriptor(model,semantic,boundary,row,memory,c)?);}
     if descriptors.is_empty(){return Ok(json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":semantics,"sourceObligationContract":source_contract,"hypotheses":[],"originalObjective":original,"meaningEstablished":false,"externalEffectsAuthorized":false}));}

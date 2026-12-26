@@ -9,6 +9,19 @@ use std::collections::BTreeSet;
 use std::sync::atomic::AtomicBool;
 
 #[path="document/question.rs"] pub(super) mod question;
+#[path="document/focus.rs"] mod focus;
+/// Exact relevant original passages for ordinary source questions whose
+/// semantic proof is still incomplete. Retrieval never promotes a claim to
+/// current truth or treats unread text as evidence of absence.
+pub(super) fn focused_excerpts(source:&str,question:&str,memory:u64,cancel:&AtomicBool)->Result<Option<Value>,String>{
+    let all=split(source);let Some((_,scope))=focus::choose(source,&all,question,memory,cancel)?else{return Ok(None);};
+    let mut passages=Vec::new();for witness in scope["sourceRetrievalWitnesses"].as_array().into_iter().flatten().take(3){
+        let Some(i)=witness["originalSpanIndex"].as_u64().map(|x|x as usize)else{continue;};let Some(&(a,b))=all.get(i)else{continue;};
+        let raw=&source[a..b];if raw.len()>1200{continue;}passages.push(json!({"exactOriginalByteSpan":[a,b],"exactOriginalText":raw,"originalSpanSha256":asterion_store::persistence::hash(raw.as_bytes()),"retrievalWitness":witness}));
+    }
+    if passages.is_empty(){return Ok(None);}Ok(Some(json!({"focusedScope":scope,"actualOriginalPassages":passages,"underlyingSourceMeaningProofEstablished":false,"externalEffectsAuthorized":false})))
+}
+
 
 const SCHEMA:&str="asterion.control.language.document/1";
 #[derive(Clone,Serialize,Deserialize)]
@@ -18,6 +31,7 @@ struct Document {
     source_text:String, language:Value, model:Value,
     spans:Vec<(usize,usize)>, cursor:usize, pending:Option<Value>, records:Vec<Value>,
     facts:Vec<Fact>, rules:Vec<Rule>, work:u64,
+    #[serde(default,skip_serializing_if="Value::is_null")] focused_original_scope:Value,
 }
 fn encode(s:&Document)->Result<Value,String>{serde_json::to_value(s).map_err(|e|e.to_string())}
 fn seal(s:&Document)->Result<Value,String>{
@@ -53,8 +67,13 @@ fn load(q:&Value,cancel:&AtomicBool)->Result<Document,String>{
             return Err("E_DOCUMENT_CHECKPOINT: invalid content pin".into());
         }
         let s:Document=serde_json::from_value(cp["state"].clone()).map_err(|e|e.to_string())?;
-        if s.schema!=SCHEMA||s.cursor>s.spans.len()||s.records.len()!=s.cursor||
-           s.spans!=split(&s.source_text)||s.source_sha256!=asterion_store::persistence::hash(s.source_text.as_bytes()){
+        let full=split(&s.source_text);
+        let scope_valid=if s.focused_original_scope.is_null(){s.spans==full}else{
+            let f=&s.focused_original_scope;
+            f["schema"]=="asterion.control.focused-original-document-reading/1"&&f["originalDocumentSha256"]==s.source_sha256&&f["originalSourceSpanCount"]==json!(full.len())&&f["originalDocumentCoverageComplete"]==false&&f["unreadSegmentsNotEvidenceOfAbsence"]==true&&f["externalEffectsAuthorized"]==false&&
+            f["selectedSourceSpanIndices"].as_array().and_then(|a|a.iter().map(|i|full.get(i.as_u64()? as usize).copied()).collect::<Option<Vec<_>>>()).is_some_and(|spans|spans==s.spans&&spans.windows(2).all(|p|p[0]<p[1]))&&f["selectedExactOriginalSpans"]==json!(s.spans)
+        };
+        if s.schema!=SCHEMA||s.cursor>s.spans.len()||s.records.len()!=s.cursor||!scope_valid||s.source_sha256!=asterion_store::persistence::hash(s.source_text.as_bytes()){
             return Err("E_DOCUMENT_CHECKPOINT: invalid retained source or cursor".into());
         }
         // Every original input is immutable, even if a direct native caller
@@ -74,11 +93,12 @@ fn load(q:&Value,cancel:&AtomicBool)->Result<Document,String>{
     if q["sourceSha256"]!=source_sha256{return Err("E_DOCUMENT_SOURCE: original SHA-256 mismatch".into());}
     let model=match q.get("model"){Some(v)=>v.clone(),None=>bootstrap_model(cancel)?};
     read_model(&json!({"model":model}))?;
-    let spans=split(&source_text);
-    if spans.is_empty(){return Err("E_DOCUMENT_SOURCE: no nonempty source spans".into());}
+    let all=split(&source_text);if all.is_empty(){return Err("E_DOCUMENT_SOURCE: no nonempty source spans".into());}
+    let selected=if let Some(question)=q["focusQuestion"].as_str(){focus::choose(&source_text,&all,question,q["grant"]["memoryBytes"].as_u64().unwrap_or(64<<20),cancel)?}else{None};
+    let (spans,focused_original_scope)=selected.unwrap_or((all,Value::Null));
     Ok(Document{schema:SCHEMA.into(),source_root,source_revision,source_sha256,source_text,
         language:q["language"].clone(),model,spans,cursor:0,pending:None,
-        records:vec![],facts:vec![],rules:vec![],work:0})
+        records:vec![],facts:vec![],rules:vec![],work:0,focused_original_scope})
 }
 fn typed<T:serde::de::DeserializeOwned>(v:&Value)->Result<T,String>{
     serde_json::from_value(v.clone()).map_err(|e|format!("E_DOCUMENT_MEANING: {e}"))
@@ -130,6 +150,25 @@ pub(super) fn acquire(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
             let (a,b)=s.spans[s.cursor];
             let span_id=digest("control-document-span",&json!({"sourceRoot":s.source_root,"revision":s.source_revision,
                 "sha256":s.source_sha256,"start":a,"end":b}))?;
+            // Interactive source questions use the existing general learned
+            // structural reader first on longer relevant passages. The full
+            // document acquisition route remains exhaustive. Unresolved
+            // focused passages stay original, available for exact retrieval
+            // or a subsequent full reading; they are never treated as false.
+            if s.focused_original_scope.is_object()&&s.pending.is_none()&&s.source_text[a..b].split_whitespace().count()>9&&s.language.as_str().is_none_or(|l|matches!(l,"en"|"auto")){
+                match crate::cognition::workspace::document_open_reading(&s.source_text[a..b],&s.source_root,&s.model,None,false,memory.saturating_sub(retained),cancel){
+                    Ok(reading)=>{
+                        let mut record=json!({"id":span_id,"byteStart":a,"byteEnd":b,"state":"unresolved-focused-original-structure","sourceRoot":s.source_root,"sourceRevision":s.source_revision,"sourceSha256":s.source_sha256,"originalExactSpanRetained":true,"fullInverseChartDeferredForFocusedReading":true});
+                        if let Some(reading)=reading{let(facts,rules)=claims(&reading["meaning"],&[s.source_root.clone()],&span_id)?;
+                            if !facts.is_empty()||!rules.is_empty(){record["state"]=json!("understood");record["sharedStructuralReading"]=reading;record["factIds"]=json!(facts.iter().map(|f|&f.id).collect::<Vec<_>>());record["ruleIds"]=json!(rules.iter().map(|r|&r.id).collect::<Vec<_>>());s.facts.extend(facts);s.rules.extend(rules);}
+                        }
+                        s.records.push(record);s.cursor+=1;s.work=s.work.saturating_add(1);used=used.saturating_add(1);advanced=true;retained=estimate(&s)?;continue;
+                    },
+                    Err(error)if structural_memory_needed(&error).is_some()=>{blocker=json!({"kind":"memory","minimumMemoryBytes":retained.saturating_add(structural_memory_needed(&error).unwrap()),"scope":"focused original document shared structural reader","detail":error,"originalSpanId":span_id});break;},
+                    Err(error)if error.starts_with("E_CANCELLED")=>return Err(error),
+                    Err(_)=>{} // original inverse chart remains fallback if the structural reader errors
+                }
+            }
             let mut input=json!({"model":s.model,"text":&s.source_text[a..b],
                 "grant":{"work":remaining,"memoryBytes":memory-retained}});
             if !s.language.is_null(){input["language"]=s.language.clone();}
@@ -236,7 +275,7 @@ fn finish(s:&Document,advanced:bool,used:u64,blocker:Value,boundary:Value,retain
         "progress":{"segmentsCompleted":s.cursor,"segmentsTotal":s.spans.len(),"unresolvedSegments":unresolved,
             "workThisGrant":used,"workTotal":s.work,"zeroProgress":!advanced&&!complete,"retainedEstimateBytes":retained},
         "assertionAuthority":"source-attributed conditional evidence, not observation or canonical fact",
-        "sourceTruthIndependentlyEstablished":false,"crossSentenceContextQualified":false,
+        "sourceTruthIndependentlyEstablished":false,"crossSentenceContextQualified":false,"focusedOriginalDocumentScope":s.focused_original_scope,"originalDocumentCoverageComplete":s.focused_original_scope.is_null(),"unreadSegmentsNotEvidenceOfAbsence":!s.focused_original_scope.is_null(),
         "externalEffectsAuthorized":false,"independentQualification":false}))
 }
 

@@ -1,0 +1,36 @@
+{
+  "schema": "asterion.control.cross-medium-representation-assessment/1",
+  "actualSharedEvaluatorExecuted": true,
+  "syntheticObservedGeometryOnly": true,
+  "actualBrowserGeometryEstablished": false,
+  "cases": [
+    {
+      "medium": "document",
+      "baselineLoss": 10.455,
+      "candidateLoss": 0,
+      "sourceScopePreserved": true,
+      "wrongEdgeRejected": true
+    },
+    {
+      "medium": "application",
+      "baselineLoss": 10.455,
+      "candidateLoss": 0,
+      "sourceScopePreserved": true,
+      "wrongEdgeRejected": true
+    },
+    {
+      "medium": "artwork",
+      "baselineLoss": 10.7,
+      "candidateLoss": 0,
+      "sourceScopePreserved": true,
+      "wrongEdgeRejected": true
+    },
+    {
+      "medium": "diagram",
+      "baselineLoss": 10.7,
+      "candidateLoss": 0,
+      "sourceScopePreserved": true,
+      "wrongEdgeRejected": true
+    }
+  ]
+}

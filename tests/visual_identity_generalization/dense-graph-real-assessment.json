@@ -1,0 +1,1180 @@
+{
+  "originalObjective": "Create a dense relationship map for museum collections operations",
+  "originalSource": "Acquisition team sends to Registrar. Registrar references Object catalogue. Object catalogue supports Provenance review. Provenance review requires Historical archive. Registrar sends to Conservation lab. Conservation lab monitors Condition record. Condition record supports Storage planning. Storage planning controls Climate monitoring. Climate monitoring sends to Conservation lab. Conservation lab supports Exhibition design. Exhibition design requires Rights review. Rights review references Historical archive. Exhibition design sends to Installation team. Installation team requires Loan agreement. Loan agreement depends on Registrar. Installation team sends to Gallery operations. Gallery operations monitors Visitor feedback. Visitor feedback supports Exhibition design. Digital studio references Object catalogue. Digital studio supplies Public collection portal. Public collection portal references Rights review. Public collection portal never uses Restricted archive. Historical archive shares with Digital studio. Storage planning supports Gallery operations. Conservation lab supports Digital studio. Registrar controls Loan agreement. Rights review controls Public collection portal. Visitor feedback sends to Digital studio.",
+  "actualSvgAndRasterGenerated": true,
+  "actualRasterEngine": "librsvg via sharp",
+  "actualTextMeasurementEngine": "@napi-rs/canvas",
+  "nodes": 18,
+  "edges": 28,
+  "unresolved": [],
+  "dimensions": {
+    "format": "png",
+    "width": 1120,
+    "height": 1194,
+    "channels": 4,
+    "premultiplied": false,
+    "hasAlpha": true,
+    "size": 175991
+  },
+  "actualSerializedEdgeMarkCount": 28,
+  "marks": [
+    {
+      "index": 4,
+      "from": "node-2",
+      "to": "node-6",
+      "code": "1",
+      "text": "Registrar sends to Conservation lab+1",
+      "rect": {
+        "x": "292.55555555555554",
+        "y": "363.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#AB3626",
+        "stroke": "#AB3626",
+        "data-probe": "1",
+        "data-x": "293.55555555555554",
+        "data-y": "365.6699981689453"
+      }
+    },
+    {
+      "index": 25,
+      "from": "node-2",
+      "to": "node-13",
+      "code": "6",
+      "text": "Registrar controls Loan agreement+6",
+      "rect": {
+        "x": "387.6666666666667",
+        "y": "363.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#765869",
+        "stroke": "#765869",
+        "data-probe": "1",
+        "data-x": "388.6666666666667",
+        "data-y": "365.6699981689453"
+      }
+    },
+    {
+      "index": 1,
+      "from": "node-2",
+      "to": "node-3",
+      "code": "2",
+      "text": "Registrar references Object catalogue+2",
+      "rect": {
+        "x": "910.7777777777778",
+        "y": "363.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#12605F",
+        "stroke": "#12605F",
+        "data-probe": "1",
+        "data-x": "911.7777777777778",
+        "data-y": "365.6699981689453"
+      }
+    },
+    {
+      "index": 5,
+      "from": "node-6",
+      "to": "node-7",
+      "code": "5",
+      "text": "Conservation lab monitors Condition record+5",
+      "rect": {
+        "x": "435.22222222222223",
+        "y": "399.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#253D85",
+        "stroke": "#253D85",
+        "data-probe": "1",
+        "data-x": "436.22222222222223",
+        "data-y": "401.6699981689453"
+      }
+    },
+    {
+      "index": 9,
+      "from": "node-6",
+      "to": "node-10",
+      "code": "3",
+      "text": "Conservation lab supports Exhibition design+3",
+      "rect": {
+        "x": "577.8888888888889",
+        "y": "399.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#584184",
+        "stroke": "#584184",
+        "data-probe": "1",
+        "data-x": "578.8888888888889",
+        "data-y": "401.6699981689453"
+      }
+    },
+    {
+      "index": 24,
+      "from": "node-6",
+      "to": "node-16",
+      "code": "3",
+      "text": "Conservation lab supports Digital studio+3",
+      "rect": {
+        "x": "768.1111111111111",
+        "y": "399.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#584184",
+        "stroke": "#584184",
+        "data-probe": "1",
+        "data-x": "769.1111111111111",
+        "data-y": "401.6699981689453"
+      }
+    },
+    {
+      "index": 7,
+      "from": "node-8",
+      "to": "node-9",
+      "code": "6",
+      "text": "Storage planning controls Climate monitoring+6",
+      "rect": {
+        "x": "482.77777777777777",
+        "y": "435.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#765869",
+        "stroke": "#765869",
+        "data-probe": "1",
+        "data-x": "483.77777777777777",
+        "data-y": "437.6699981689453"
+      }
+    },
+    {
+      "index": 23,
+      "from": "node-8",
+      "to": "node-14",
+      "code": "3",
+      "text": "Storage planning supports Gallery operations+3",
+      "rect": {
+        "x": "673",
+        "y": "435.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#584184",
+        "stroke": "#584184",
+        "data-probe": "1",
+        "data-x": "674",
+        "data-y": "437.6699981689453"
+      }
+    },
+    {
+      "index": 14,
+      "from": "node-13",
+      "to": "node-2",
+      "code": "7",
+      "text": "Loan agreement depends on Registrar+7",
+      "rect": {
+        "x": "245",
+        "y": "471.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#AB3626",
+        "stroke": "#AB3626",
+        "data-probe": "1",
+        "data-x": "246",
+        "data-y": "473.6699981689453"
+      }
+    },
+    {
+      "index": 6,
+      "from": "node-7",
+      "to": "node-8",
+      "code": "3",
+      "text": "Condition record supports Storage planning+3",
+      "rect": {
+        "x": "340.1111111111111",
+        "y": "507.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#584184",
+        "stroke": "#584184",
+        "data-probe": "1",
+        "data-x": "341.1111111111111",
+        "data-y": "509.6699981689453"
+      }
+    },
+    {
+      "index": 8,
+      "from": "node-9",
+      "to": "node-6",
+      "code": "1",
+      "text": "Climate monitoring sends to Conservation lab+1",
+      "rect": {
+        "x": "292.55555555555554",
+        "y": "543.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#AB3626",
+        "stroke": "#AB3626",
+        "data-probe": "1",
+        "data-x": "293.55555555555554",
+        "data-y": "545.6699981689453"
+      }
+    },
+    {
+      "index": 0,
+      "from": "node-1",
+      "to": "node-2",
+      "code": "1",
+      "text": "Acquisition team sends to Registrar+1",
+      "rect": {
+        "x": "245",
+        "y": "579.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#AB3626",
+        "stroke": "#AB3626",
+        "data-probe": "1",
+        "data-x": "246",
+        "data-y": "581.6699981689453"
+      }
+    },
+    {
+      "index": 12,
+      "from": "node-10",
+      "to": "node-12",
+      "code": "1",
+      "text": "Exhibition design sends to Installation team+1",
+      "rect": {
+        "x": "625.4444444444445",
+        "y": "615.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#AB3626",
+        "stroke": "#AB3626",
+        "data-probe": "1",
+        "data-x": "626.4444444444445",
+        "data-y": "617.6699981689453"
+      }
+    },
+    {
+      "index": 10,
+      "from": "node-10",
+      "to": "node-11",
+      "code": "4",
+      "text": "Exhibition design requires Rights review+4",
+      "rect": {
+        "x": "815.6666666666667",
+        "y": "615.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#785015",
+        "stroke": "#785015",
+        "data-probe": "1",
+        "data-x": "816.6666666666667",
+        "data-y": "617.6699981689453"
+      }
+    },
+    {
+      "index": 13,
+      "from": "node-12",
+      "to": "node-13",
+      "code": "4",
+      "text": "Installation team requires Loan agreement+4",
+      "rect": {
+        "x": "387.6666666666667",
+        "y": "651.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#785015",
+        "stroke": "#785015",
+        "data-probe": "1",
+        "data-x": "388.6666666666667",
+        "data-y": "653.6699981689453"
+      }
+    },
+    {
+      "index": 15,
+      "from": "node-12",
+      "to": "node-14",
+      "code": "1",
+      "text": "Installation team sends to Gallery operations+1",
+      "rect": {
+        "x": "673",
+        "y": "651.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#AB3626",
+        "stroke": "#AB3626",
+        "data-probe": "1",
+        "data-x": "674",
+        "data-y": "653.6699981689453"
+      }
+    },
+    {
+      "index": 16,
+      "from": "node-14",
+      "to": "node-15",
+      "code": "5",
+      "text": "Gallery operations monitors Visitor feedback+5",
+      "rect": {
+        "x": "720.5555555555555",
+        "y": "687.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#253D85",
+        "stroke": "#253D85",
+        "data-probe": "1",
+        "data-x": "721.5555555555555",
+        "data-y": "689.6699981689453"
+      }
+    },
+    {
+      "index": 17,
+      "from": "node-15",
+      "to": "node-10",
+      "code": "3",
+      "text": "Visitor feedback supports Exhibition design+3",
+      "rect": {
+        "x": "577.8888888888889",
+        "y": "723.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#584184",
+        "stroke": "#584184",
+        "data-probe": "1",
+        "data-x": "578.8888888888889",
+        "data-y": "725.6699981689453"
+      }
+    },
+    {
+      "index": 27,
+      "from": "node-15",
+      "to": "node-16",
+      "code": "1",
+      "text": "Visitor feedback sends to Digital studio+1",
+      "rect": {
+        "x": "768.1111111111111",
+        "y": "723.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#AB3626",
+        "stroke": "#AB3626",
+        "data-probe": "1",
+        "data-x": "769.1111111111111",
+        "data-y": "725.6699981689453"
+      }
+    },
+    {
+      "index": 19,
+      "from": "node-16",
+      "to": "node-17",
+      "code": "8",
+      "text": "Digital studio supplies Public collection portal+8",
+      "rect": {
+        "x": "863.2222222222223",
+        "y": "759.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#12605F",
+        "stroke": "#12605F",
+        "data-probe": "1",
+        "data-x": "864.2222222222223",
+        "data-y": "761.6699981689453"
+      }
+    },
+    {
+      "index": 18,
+      "from": "node-16",
+      "to": "node-3",
+      "code": "2",
+      "text": "Digital studio references Object catalogue+2",
+      "rect": {
+        "x": "910.7777777777778",
+        "y": "759.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#12605F",
+        "stroke": "#12605F",
+        "data-probe": "1",
+        "data-x": "911.7777777777778",
+        "data-y": "761.6699981689453"
+      }
+    },
+    {
+      "index": 26,
+      "from": "node-11",
+      "to": "node-17",
+      "code": "6",
+      "text": "Rights review controls Public collection portal+6",
+      "rect": {
+        "x": "863.2222222222223",
+        "y": "795.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#765869",
+        "stroke": "#765869",
+        "data-probe": "1",
+        "data-x": "864.2222222222223",
+        "data-y": "797.6699981689453"
+      }
+    },
+    {
+      "index": 11,
+      "from": "node-11",
+      "to": "node-5",
+      "code": "2",
+      "text": "Rights review references Historical archive+2",
+      "rect": {
+        "x": "958.3333333333334",
+        "y": "795.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#12605F",
+        "stroke": "#12605F",
+        "data-probe": "1",
+        "data-x": "959.3333333333334",
+        "data-y": "797.6699981689453"
+      }
+    },
+    {
+      "index": 20,
+      "from": "node-17",
+      "to": "node-11",
+      "code": "2",
+      "text": "Public collection portal references Rights review+2",
+      "rect": {
+        "x": "815.6666666666667",
+        "y": "831.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#12605F",
+        "stroke": "#12605F",
+        "data-probe": "1",
+        "data-x": "816.6666666666667",
+        "data-y": "833.6699981689453"
+      }
+    },
+    {
+      "index": 21,
+      "from": "node-17",
+      "to": "node-18",
+      "code": "9",
+      "text": "Public collection portal NOT uses Restricted archive−9",
+      "rect": {
+        "x": "1053.4444444444443",
+        "y": "831.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#F5F5EF",
+        "stroke": "#584184",
+        "data-probe": "1",
+        "data-x": "1054.4444444444443",
+        "data-y": "833.6699981689453"
+      }
+    },
+    {
+      "index": 2,
+      "from": "node-3",
+      "to": "node-4",
+      "code": "3",
+      "text": "Object catalogue supports Provenance review+3",
+      "rect": {
+        "x": "1005.8888888888889",
+        "y": "867.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#584184",
+        "stroke": "#584184",
+        "data-probe": "1",
+        "data-x": "1006.8888888888889",
+        "data-y": "869.6699981689453"
+      }
+    },
+    {
+      "index": 22,
+      "from": "node-5",
+      "to": "node-16",
+      "code": "10",
+      "text": "Historical archive shares with Digital studio+10",
+      "rect": {
+        "x": "768.1111111111111",
+        "y": "903.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#785015",
+        "stroke": "#785015",
+        "data-probe": "1",
+        "data-x": "769.1111111111111",
+        "data-y": "905.6699981689453"
+      }
+    },
+    {
+      "index": 3,
+      "from": "node-4",
+      "to": "node-5",
+      "code": "4",
+      "text": "Provenance review requires Historical archive+4",
+      "rect": {
+        "x": "958.3333333333334",
+        "y": "939.6699981689453",
+        "width": "41.55555555555556",
+        "height": "13",
+        "rx": "2",
+        "fill": "#785015",
+        "stroke": "#785015",
+        "data-probe": "1",
+        "data-x": "959.3333333333334",
+        "data-y": "941.6699981689453"
+      }
+    }
+  ],
+  "actualRelationRasterPaintWitnesses": [
+    {
+      "index": 4,
+      "actualMatchingRelationPigmentPixels": 492,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 25,
+      "actualMatchingRelationPigmentPixels": 485,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 1,
+      "actualMatchingRelationPigmentPixels": 480,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 5,
+      "actualMatchingRelationPigmentPixels": 471,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 9,
+      "actualMatchingRelationPigmentPixels": 497,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 24,
+      "actualMatchingRelationPigmentPixels": 498,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 7,
+      "actualMatchingRelationPigmentPixels": 486,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 23,
+      "actualMatchingRelationPigmentPixels": 500,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 14,
+      "actualMatchingRelationPigmentPixels": 500,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 6,
+      "actualMatchingRelationPigmentPixels": 498,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 8,
+      "actualMatchingRelationPigmentPixels": 492,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 0,
+      "actualMatchingRelationPigmentPixels": 501,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 12,
+      "actualMatchingRelationPigmentPixels": 495,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 10,
+      "actualMatchingRelationPigmentPixels": 477,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 13,
+      "actualMatchingRelationPigmentPixels": 477,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 15,
+      "actualMatchingRelationPigmentPixels": 501,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 16,
+      "actualMatchingRelationPigmentPixels": 489,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 17,
+      "actualMatchingRelationPigmentPixels": 497,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 27,
+      "actualMatchingRelationPigmentPixels": 499,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 19,
+      "actualMatchingRelationPigmentPixels": 469,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 18,
+      "actualMatchingRelationPigmentPixels": 480,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 26,
+      "actualMatchingRelationPigmentPixels": 493,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 11,
+      "actualMatchingRelationPigmentPixels": 482,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 20,
+      "actualMatchingRelationPigmentPixels": 480,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 21,
+      "actualMatchingRelationPigmentPixels": 10,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 2,
+      "actualMatchingRelationPigmentPixels": 497,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 22,
+      "actualMatchingRelationPigmentPixels": 467,
+      "actualPaintWitnessEstablished": true
+    },
+    {
+      "index": 3,
+      "actualMatchingRelationPigmentPixels": 494,
+      "actualPaintWitnessEstablished": true
+    }
+  ],
+  "sourceGraph": {
+    "schema": "asterion.control.dense-source-relation-plan/1",
+    "conditionalTopologyClusters": [
+      {
+        "id": 1,
+        "nodeIds": [
+          "node-2",
+          "node-6",
+          "node-8",
+          "node-13",
+          "node-7",
+          "node-9",
+          "node-1"
+        ],
+        "indices": [
+          1,
+          5,
+          7,
+          12,
+          6,
+          8,
+          0
+        ],
+        "internalPositiveEdgeCount": 8
+      },
+      {
+        "id": 2,
+        "nodeIds": [
+          "node-10",
+          "node-12",
+          "node-14",
+          "node-15"
+        ],
+        "indices": [
+          9,
+          11,
+          13,
+          14
+        ],
+        "internalPositiveEdgeCount": 4
+      },
+      {
+        "id": 3,
+        "nodeIds": [
+          "node-16",
+          "node-11",
+          "node-17",
+          "node-3",
+          "node-5",
+          "node-4"
+        ],
+        "indices": [
+          15,
+          10,
+          16,
+          2,
+          4,
+          3
+        ],
+        "internalPositiveEdgeCount": 8
+      },
+      {
+        "id": 4,
+        "nodeIds": [
+          "node-18"
+        ],
+        "indices": [
+          17
+        ],
+        "internalPositiveEdgeCount": 0
+      }
+    ],
+    "nodeRoles": [
+      {
+        "id": "node-1",
+        "index": 0,
+        "incoming": 0,
+        "outgoing": 1,
+        "role": "origin",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-2",
+        "index": 1,
+        "incoming": 2,
+        "outgoing": 3,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-3",
+        "index": 2,
+        "incoming": 2,
+        "outgoing": 1,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-4",
+        "index": 3,
+        "incoming": 1,
+        "outgoing": 1,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-5",
+        "index": 4,
+        "incoming": 2,
+        "outgoing": 1,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-6",
+        "index": 5,
+        "incoming": 2,
+        "outgoing": 3,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-7",
+        "index": 6,
+        "incoming": 1,
+        "outgoing": 1,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-8",
+        "index": 7,
+        "incoming": 1,
+        "outgoing": 2,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-9",
+        "index": 8,
+        "incoming": 1,
+        "outgoing": 1,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-10",
+        "index": 9,
+        "incoming": 2,
+        "outgoing": 2,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-11",
+        "index": 10,
+        "incoming": 2,
+        "outgoing": 2,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-12",
+        "index": 11,
+        "incoming": 1,
+        "outgoing": 2,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-13",
+        "index": 12,
+        "incoming": 2,
+        "outgoing": 1,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-14",
+        "index": 13,
+        "incoming": 2,
+        "outgoing": 1,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-15",
+        "index": 14,
+        "incoming": 1,
+        "outgoing": 2,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-16",
+        "index": 15,
+        "incoming": 3,
+        "outgoing": 2,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-17",
+        "index": 16,
+        "incoming": 2,
+        "outgoing": 2,
+        "role": "intermediate",
+        "conditionalStructuralRoleOnly": true
+      },
+      {
+        "id": "node-18",
+        "index": 17,
+        "incoming": 1,
+        "outgoing": 0,
+        "role": "destination",
+        "conditionalStructuralRoleOnly": true
+      }
+    ],
+    "order": [
+      1,
+      5,
+      7,
+      12,
+      6,
+      8,
+      0,
+      9,
+      11,
+      13,
+      14,
+      15,
+      10,
+      16,
+      2,
+      4,
+      3,
+      17
+    ],
+    "relationTypes": [
+      {
+        "label": "sends to",
+        "code": 1
+      },
+      {
+        "label": "references",
+        "code": 2
+      },
+      {
+        "label": "supports",
+        "code": 3
+      },
+      {
+        "label": "requires",
+        "code": 4
+      },
+      {
+        "label": "monitors",
+        "code": 5
+      },
+      {
+        "label": "controls",
+        "code": 6
+      },
+      {
+        "label": "depends on",
+        "code": 7
+      },
+      {
+        "label": "supplies",
+        "code": 8
+      },
+      {
+        "label": "uses",
+        "code": 9
+      },
+      {
+        "label": "shares with",
+        "code": 10
+      }
+    ],
+    "edgeDensity": 0.0915032679738562,
+    "sourceNodeCount": 18,
+    "sourceEdgeCount": 28,
+    "sourceEdges": [
+      {
+        "index": 0,
+        "from": "node-1",
+        "to": "node-2",
+        "relationCode": 1,
+        "negative": false
+      },
+      {
+        "index": 1,
+        "from": "node-2",
+        "to": "node-3",
+        "relationCode": 2,
+        "negative": false
+      },
+      {
+        "index": 2,
+        "from": "node-3",
+        "to": "node-4",
+        "relationCode": 3,
+        "negative": false
+      },
+      {
+        "index": 3,
+        "from": "node-4",
+        "to": "node-5",
+        "relationCode": 4,
+        "negative": false
+      },
+      {
+        "index": 4,
+        "from": "node-2",
+        "to": "node-6",
+        "relationCode": 1,
+        "negative": false
+      },
+      {
+        "index": 5,
+        "from": "node-6",
+        "to": "node-7",
+        "relationCode": 5,
+        "negative": false
+      },
+      {
+        "index": 6,
+        "from": "node-7",
+        "to": "node-8",
+        "relationCode": 3,
+        "negative": false
+      },
+      {
+        "index": 7,
+        "from": "node-8",
+        "to": "node-9",
+        "relationCode": 6,
+        "negative": false
+      },
+      {
+        "index": 8,
+        "from": "node-9",
+        "to": "node-6",
+        "relationCode": 1,
+        "negative": false
+      },
+      {
+        "index": 9,
+        "from": "node-6",
+        "to": "node-10",
+        "relationCode": 3,
+        "negative": false
+      },
+      {
+        "index": 10,
+        "from": "node-10",
+        "to": "node-11",
+        "relationCode": 4,
+        "negative": false
+      },
+      {
+        "index": 11,
+        "from": "node-11",
+        "to": "node-5",
+        "relationCode": 2,
+        "negative": false
+      },
+      {
+        "index": 12,
+        "from": "node-10",
+        "to": "node-12",
+        "relationCode": 1,
+        "negative": false
+      },
+      {
+        "index": 13,
+        "from": "node-12",
+        "to": "node-13",
+        "relationCode": 4,
+        "negative": false
+      },
+      {
+        "index": 14,
+        "from": "node-13",
+        "to": "node-2",
+        "relationCode": 7,
+        "negative": false
+      },
+      {
+        "index": 15,
+        "from": "node-12",
+        "to": "node-14",
+        "relationCode": 1,
+        "negative": false
+      },
+      {
+        "index": 16,
+        "from": "node-14",
+        "to": "node-15",
+        "relationCode": 5,
+        "negative": false
+      },
+      {
+        "index": 17,
+        "from": "node-15",
+        "to": "node-10",
+        "relationCode": 3,
+        "negative": false
+      },
+      {
+        "index": 18,
+        "from": "node-16",
+        "to": "node-3",
+        "relationCode": 2,
+        "negative": false
+      },
+      {
+        "index": 19,
+        "from": "node-16",
+        "to": "node-17",
+        "relationCode": 8,
+        "negative": false
+      },
+      {
+        "index": 20,
+        "from": "node-17",
+        "to": "node-11",
+        "relationCode": 2,
+        "negative": false
+      },
+      {
+        "index": 21,
+        "from": "node-17",
+        "to": "node-18",
+        "relationCode": 9,
+        "negative": true
+      },
+      {
+        "index": 22,
+        "from": "node-5",
+        "to": "node-16",
+        "relationCode": 10,
+        "negative": false
+      },
+      {
+        "index": 23,
+        "from": "node-8",
+        "to": "node-14",
+        "relationCode": 3,
+        "negative": false
+      },
+      {
+        "index": 24,
+        "from": "node-6",
+        "to": "node-16",
+        "relationCode": 3,
+        "negative": false
+      },
+      {
+        "index": 25,
+        "from": "node-2",
+        "to": "node-13",
+        "relationCode": 6,
+        "negative": false
+      },
+      {
+        "index": 26,
+        "from": "node-11",
+        "to": "node-17",
+        "relationCode": 6,
+        "negative": false
+      },
+      {
+        "index": 27,
+        "from": "node-15",
+        "to": "node-16",
+        "relationCode": 1,
+        "negative": false
+      }
+    ],
+    "semanticGroupsNotWorldClasses": true
+  },
+  "browserGeometryEstablished": false
+}

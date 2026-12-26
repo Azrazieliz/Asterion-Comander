@@ -86,21 +86,28 @@ fn read_marker(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Va
 // class overlap is not equality between real individuals. Restrict candidates
 // to the actual roles of a prior owner statement, including exact polarity.
 fn nominal_equivalence(language:&str,foreign:&str,canonical:&str,inter:&mut control_language_structure::interlingual_bank::Bank,english:&mut control_language_structure::lexical_knowledge::Bank,cancel:&AtomicBool)->Result<Option<Value>,String>{
- if foreign.eq_ignore_ascii_case(canonical){return Ok(Some(json!({"exactSourceLabel":true,"foreign":foreign,"canonical":canonical})));}
- let mut forms=foreign.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();if forms.len()>1{forms.push(forms.join(" "));}
- let mut names=canonical.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();if names.len()>1{names.push(names.join(" "));}
- let mut evidence=vec![];
- for f in &forms{let mut sf=BTreeSet::from([f.clone()]);if f.ends_with('s')&&f.len()>2{sf.insert(f[..f.len()-1].to_owned());}
-  for form in sf{let original=inter.english_senses(language,&form,Some("NOUN"),cancel)?;
-   for n in &names{let mut nf=BTreeSet::from([n.clone()]);if n.ends_with('s')&&n.len()>2{nf.insert(n[..n.len()-1].to_owned());}
-    for nm in nf{let synsets=english.original_candidates(&nm,"n",cancel)?.into_keys().collect::<BTreeSet<_>>();
-     for row in original.iter().filter(|r|r["englishSourceSynset"].as_str().is_some_and(|v|synsets.contains(v))){evidence.push(json!({"foreignSourceWord":form,"canonicalSourceWord":nm,"originalSharedIli":row,"roleLexicalEquivalenceNotReferentIdentity":true}));}
-    }
-   }
-  }
+ if foreign.eq_ignore_ascii_case(canonical){return Ok(Some(json!({"exactSourceLabel":true,"foreign":foreign,"canonical":canonical,"fullLexicalComponentCoverage":true,"uniqueComponentRoleAlignment":true})));}
+ let foreign_words=foreign.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();let canonical_words=canonical.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();if foreign_words.len()>8||canonical_words.len()>8{return Ok(None);}
+ // Retain original grammatical function-token evidence, rather than choosing
+ // the last whitespace word as the head in every language. Lexical content
+ // words can align in a different order when the original roles do.
+ let foreign_pack=control_language_structure::multilingual_pack::get(language,8<<20).ok().flatten();let english_model=control_language_structure::embedded::model(8<<20).ok();
+ let grammar=|model:Option<&control_language_structure::StructureModel>,phrase:&str|model.and_then(|m|control_language_structure::analyze(m,phrase,8<<20,cancel).ok()).map(|g|g["tokens"].as_array().into_iter().flatten().filter(|n|matches!(n["partOfSpeech"].as_str(),Some("DET"|"ADP"|"PART"|"PUNCT"))).filter_map(|n|n["surface"].as_str().map(str::to_lowercase)).collect::<BTreeSet<_>>()).unwrap_or_default();
+ let fg=grammar(foreign_pack.as_ref().map(|p|&p.model),foreign);let eg=grammar(english_model,canonical);
+ let forms=|word:&str,space:Option<&control_language_structure::semantic::SemanticSpace>|{let mut result=BTreeSet::from([word.to_owned()]);if let Some(sp)=space{result.extend(sp.lemmas(word));}if let Some(stem)=word.strip_suffix('s').filter(|v|v.len()>1){result.insert(stem.into());}result};
+ let mut f_cache=BTreeMap::<String,Vec<Value>>::new();let mut e_cache=BTreeMap::<String,BTreeSet<String>>::new();let mut f_rows=vec![];let mut e_rows=vec![];
+ for word in &foreign_words{let mut row=vec![];for form in forms(word,foreign_pack.as_ref().and_then(|p|p.model.semantic.as_ref())).into_iter().take(6){if !f_cache.contains_key(&form){f_cache.insert(form.clone(),inter.english_senses(language,&form,Some("NOUN"),cancel)?);}for sense in &f_cache[&form]{row.push((form.clone(),sense.clone()));}}f_rows.push(row);}
+ for word in &canonical_words{let mut row=vec![];for form in forms(word,english_model.and_then(|m|m.semantic.as_ref())).into_iter().take(6){if !e_cache.contains_key(&form){e_cache.insert(form.clone(),english.original_candidates(&form,"n",cancel)?.into_keys().collect());}for sense in &e_cache[&form]{row.push((form.clone(),sense.clone()));}}e_rows.push(row);}
+ let mut evidence=vec![];let mut edges=BTreeMap::<usize,BTreeSet<usize>>::new();
+ for (i,fs) in f_rows.iter().enumerate(){for (j,es) in e_rows.iter().enumerate(){for (form,original) in fs{for (canonical_form,id) in es{if original["englishSourceSynset"].as_str()==Some(id.as_str()){edges.entry(i).or_default().insert(j);if evidence.len()<96{evidence.push(json!({"foreignSourceWord":form,"canonicalSourceWord":canonical_form,"foreignOriginalTokenIndex":i,"canonicalOriginalTokenIndex":j,"originalSharedIli":original,"roleLexicalEquivalenceNotReferentIdentity":true}));}}}}}
  }
- if evidence.is_empty(){Ok(None)}else{Ok(Some(json!({"foreign":foreign,"canonical":canonical,"actualOriginalLexicalOverlap":evidence,"ownerConfirmationRequired":true})))}
+ if evidence.is_empty(){return Ok(None);}
+ let foreign_content=foreign_words.iter().enumerate().filter(|(_,w)|!fg.contains(*w)).map(|(i,_)|i).collect::<Vec<_>>();let canonical_content=canonical_words.iter().enumerate().filter(|(_,w)|!eg.contains(*w)).map(|(i,_)|i).collect::<BTreeSet<_>>();
+ fn match_count(i:usize,required:&[usize],target:&BTreeSet<usize>,edges:&BTreeMap<usize,BTreeSet<usize>>,used:&mut BTreeSet<usize>,n:&mut usize){if *n>=2{return;}if i==required.len(){*n+=1;return;}if let Some(options)=edges.get(&required[i]){for &j in options{if target.contains(&j)&&used.insert(j){match_count(i+1,required,target,edges,used,n);used.remove(&j);}}}}
+ let mut count=0;if !foreign_content.is_empty()&&foreign_content.len()==canonical_content.len(){match_count(0,&foreign_content,&canonical_content,&edges,&mut BTreeSet::new(),&mut count);}
+ Ok(Some(json!({"foreign":foreign,"canonical":canonical,"actualOriginalLexicalOverlap":evidence,"foreignOriginalGrammaticalTokens":fg,"canonicalOriginalGrammaticalTokens":eg,"foreignContentTokenIndices":foreign_content,"canonicalContentTokenIndices":canonical_content,"fullLexicalComponentCoverage":count>0,"uniqueComponentRoleAlignment":count==1,"compoundConceptOrderMayDiffer":true,"componentCoverageNotUniversalReferentIdentity":true,"ownerConfirmationRequired":true})))
 }
+
 fn independent_parallel_roles(language:&str,lemma:&str,target:&str,memory:u64)->Result<Option<Value>,String>{
  let source=match control_language_structure::parallel_argument_runtime::lookup(language,lemma,target,memory){Ok(Some(v))=>v,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let mut documents=BTreeSet::new();let mut examples=vec![];
@@ -111,7 +118,7 @@ fn independent_parallel_roles(language:&str,lemma:&str,target:&str,memory:u64)->
  if documents.len()<2{return Ok(None);}Ok(Some(json!({"independentActualParallelExamples":examples,"distinctOriginalDocuments":documents,"sameRoleAlignmentObservedAcrossIndependentSourceDocuments":true,"universalMeaningEquivalenceNotEstablished":true})))
 }
 fn nominal_head_agreement(v:&Value)->bool{
- if v["exactSourceLabel"]==true{return true;}let last=|key:&str|v[key].as_str().unwrap_or("").split_whitespace().last().unwrap_or("").to_lowercase();
+ if v["exactSourceLabel"]==true||v["uniqueComponentRoleAlignment"]==true{return true;}let last=|key:&str|v[key].as_str().unwrap_or("").split_whitespace().last().unwrap_or("").to_lowercase();
  let a=last("foreign");let b=last("canonical");let matches=|word:&str,form:&str|word==form||word.strip_suffix('s')==Some(form);
  let mut ids=BTreeSet::new();for row in v["actualOriginalLexicalOverlap"].as_array().into_iter().flatten(){let x=row["foreignSourceWord"].as_str().unwrap_or("");let y=row["canonicalSourceWord"].as_str().unwrap_or("");if matches(&a,x)&&matches(&b,y){if let Some(id)=row["originalSharedIli"]["englishSourceSynset"].as_str(){ids.insert(id);}}}
  ids.len()==1
@@ -165,7 +172,7 @@ fn candidate_targets(s:&Interaction,original:&Atom,grant:&Value,cancel:&AtomicBo
 // retained answer binding, and (where asserted) additive alternatives.
 // This admits only a local correction, not a learned universal translation.
 fn head_overlap(v:&Value)->bool{
- if v["exactSourceLabel"]==true{return true;}let last=|key:&str|v[key].as_str().unwrap_or("").split_whitespace().last().unwrap_or("").to_lowercase();
+ if v["exactSourceLabel"]==true||v["fullLexicalComponentCoverage"]==true{return true;}let last=|key:&str|v[key].as_str().unwrap_or("").split_whitespace().last().unwrap_or("").to_lowercase();
  let a=last("foreign");let b=last("canonical");let matches=|word:&str,form:&str|word==form||word.strip_suffix('s')==Some(form);
  !a.is_empty()&&!b.is_empty()&&v["actualOriginalLexicalOverlap"].as_array().into_iter().flatten().any(|r|matches(&a,r["foreignSourceWord"].as_str().unwrap_or(""))&&matches(&b,r["canonicalSourceWord"].as_str().unwrap_or(""))&&r["originalSharedIli"]["exactSharedOriginalIli"]==true)
 }
@@ -202,7 +209,7 @@ fn contextual_exact_repair(s:&Interaction,record:&Value,row:&Value,grant:&Value,
  // even when a later unrelated topic has displaced the prior question.
  let prior_roots=row["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let same_original_contrast=additive&&alternatives.iter().any(|a|a["sources"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|prior_roots.contains(r)));
- if purposes.is_empty()&&!same_original_contrast{return Ok(None);}
+ let full_component_alignment=role_rows.iter().all(|r|r["exactSourceLabel"]==true||r["uniqueComponentRoleAlignment"]==true);if purposes.is_empty()&&!same_original_contrast&&!full_component_alignment{return Ok(None);}
  // Search actual current role candidates, including already positive facts.
  // Multiple different referents matching the same foreign nominal remain
  // ambiguous even if only one of them supplies an opposing proposition.
@@ -219,7 +226,7 @@ fn contextual_exact_repair(s:&Interaction,record:&Value,row:&Value,grant:&Value,
  let mut roots=BTreeSet::new();roots.extend(row["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
  for p in &purposes{roots.extend(p["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|r|registered_utterance(r)).map(str::to_owned));}
  for a in &alternatives{roots.extend(a["sources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
- Ok(Some(json!({"localExactPriorProposition":prior,"localReplacement":replacement,"actualOriginalRoleWitnesses":roles,"actualPreviouslyVerifiedPurposeBindings":purposes,"sameOriginalSourceContrast":same_original_contrast,"actualAdditiveAlternativeFacts":alternatives,"originalAdditiveMarkerPresent":additive,"onlyOneRetainedReferentTuple":true,"lexicalSenseAlternativesDoNotChangeLocalTarget":true,"referenceSources":roots,"universalRoleEquivalenceNotLearned":true,"ownerRepairAuthorityFromOriginalUtterance":true})))
+ Ok(Some(json!({"localExactPriorProposition":prior,"localReplacement":replacement,"actualOriginalRoleWitnesses":roles,"actualPreviouslyVerifiedPurposeBindings":purposes,"sameOriginalSourceContrast":same_original_contrast,"allOriginalNominalComponentsUniquelyAligned":full_component_alignment,"actualAdditiveAlternativeFacts":alternatives,"originalAdditiveMarkerPresent":additive,"onlyOneRetainedReferentTuple":true,"lexicalSenseAlternativesDoNotChangeLocalTarget":true,"referenceSources":roots,"universalRoleEquivalenceNotLearned":true,"ownerRepairAuthorityFromOriginalUtterance":true})))
 }
 fn automatic(r:&Value)->bool{r["sourceLexicalMapping"].is_null()||r["sourceDisjointValidated"]==true||r["contextualExactRepair"].is_object()}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{

@@ -61,8 +61,13 @@ pub(super) fn pronoun_resolution(s:&Interaction,word:&str,slot:usize,ask:bool)->
   // Same-role continuity licenses an underspecified grammatical feature.
   // A role-shifting reading requires a positive source agreement witness.
   if !collective&&!same_role&&!exact_number{continue;}
-  let quality=if collective{3}else if exact_number{2}else{1};
-  let row=json!({"entity":name,"sourceRoleReference":r,"referenceExpression":word,"ownerCollectiveScopeProjection":collective,"speakerEntityNotEquatedWithParticipant":collective,"pragmaticReadingNotFactualIdentity":true,"sameEarlierRole":same_role,"sourceNumberAgreement":n,"sourceFeatureWitnesses":feature_rows,"grammaticalQuality":quality});
+  // A live independently grounded answer supplies a stronger local
+  // antecedent than unrelated older role mentions. This is especially
+  // important in multi-arm questions sharing the same object. Multiple
+  // currently focused compatible objects remain ambiguous.
+  let current_focus=if !collective&&same_role&&s.discourse["independentFocus"]==true{s.discourse["focus"].as_array().into_iter().flatten().filter_map(|v|decode::<Atom>(v,"current grounded pronoun focus").ok()).filter(|a|a.arguments.get(slot).and_then(Value::as_str)==Some(name)&&a.validate(true).is_ok()&&s.knowledge.query(a,s.time).ok().is_some_and(|q|q["status"]=="supported")).collect::<Vec<_>>()}else{vec![]};
+  let quality=if collective{3}else if !current_focus.is_empty(){4}else if exact_number{2}else{1};
+  let row=json!({"entity":name,"sourceRoleReference":r,"independentlyGroundedCurrentRoleFocus":current_focus,"referenceExpression":word,"ownerCollectiveScopeProjection":collective,"speakerEntityNotEquatedWithParticipant":collective,"pragmaticReadingNotFactualIdentity":true,"sameEarlierRole":same_role,"sourceNumberAgreement":n,"sourceFeatureWitnesses":feature_rows,"grammaticalQuality":quality});
   if candidates.get(name).is_none_or(|old|old["grammaticalQuality"].as_u64().unwrap_or(0)<quality){candidates.insert(name.into(),row);}
  }
  if candidates.is_empty(){return None;}

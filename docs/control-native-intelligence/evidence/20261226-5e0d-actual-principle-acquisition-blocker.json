@@ -1,0 +1,135 @@
+{
+  "schema": "asterion.control.actual-native-principle-acquisition-diagnostic/1",
+  "actualHostKernelSha256": "f01a4549658c08d87e721f40e7ed3277bb23ebd456c4e0eef8c3040dbc6f9072",
+  "exactRawHostRequestAndResultSha256": "fbf1cb9ab5ecb060d8ab897fbe79cce0912d1c030d14b93e9d9da3a54751e70b",
+  "actualNativeState": "original-goal-study-competence-role-review-required",
+  "actualSourcePins": [
+    {
+      "sourceId": "repository-semantic",
+      "sourceSha256": "db36d397c25074295a4343a70150a0360e54c6a19a72ce9458b1cb152a9a7757",
+      "sourceScopeDigest": "73b3ce4b4b5e28524c969cc4db7686a185209c724f0b202a880d5cc26cd6ee1f",
+      "selectedPointers": [
+        "/independentPublicObservationsAfterFreeze"
+      ]
+    },
+    {
+      "sourceId": "documented-repository",
+      "sourceSha256": "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450",
+      "sourceScopeDigest": "40a5b811d4a1790b7150883c8cd83fec0ea9edc5f7f57c5ae3b780897ae9d389",
+      "selectedPointers": [
+        "/freshDocumentDerivedObservationsAfterFreeze"
+      ]
+    },
+    {
+      "sourceId": "composed-source-system",
+      "sourceSha256": "6bd74179b9eb9d8aa67a7e7ebbf5f61610a7d7aa0f254f528e56a4816dbefea6",
+      "sourceScopeDigest": "ba184d938f48e12524226689fc406e130d5418a36bb8dbae4a6ff96d1e9410e6",
+      "selectedPointers": [
+        "/independentFrozenObjectiveEvaluation"
+      ]
+    },
+    {
+      "sourceId": "energy-dataflow",
+      "sourceSha256": "e339eeaf4f2532f6956e0c886dd87b08f15b72f11bf9b7b5ad94c210cd4548fa",
+      "sourceScopeDigest": "e12413e82c8a4aa6c8ccdc89922de71e358c1051a6c1eef737b79b42ddcae3af",
+      "selectedPointers": [
+        "/actualObservedWorkflow"
+      ]
+    }
+  ],
+  "actualStudyPartitions": {
+    "goalSourceIds": [],
+    "fitSourceIds": [
+      "repository-semantic",
+      "documented-repository"
+    ],
+    "competenceEvaluationSourceIds": [
+      "energy-dataflow"
+    ],
+    "wholeGoalEvaluationSourceIds": [
+      "composed-source-system"
+    ],
+    "operatorSourceIds": []
+  },
+  "actualSourceRelationalPrincipleEvidenceDigest": "ce30a811df4c047fe75baa30aee219346f95d437a8900d54fe3be5d228b33e8f",
+  "actualAcquiredPortableRuleCount": 0,
+  "actualAcquiredNativeCompetenceCount": 0,
+  "actualOriginalGoalExecutionEstablished": false,
+  "actualIndependentTransferEstablished": false,
+  "observedRoleMappingPreview": {
+    "actualMappingPreview": {
+      "activationAuthorized": false,
+      "choices": [
+        {
+          "evaluationOutcomeValuesUsedInMapping": false,
+          "evaluationOutputField": "matched",
+          "evaluationTable": {
+            "collectionPointer": "/actualObservedWorkflow",
+            "partition": "evaluation",
+            "rowCount": 2,
+            "scopeDigest": "e12413e82c8a4aa6c8ccdc89922de71e358c1051a6c1eef737b79b42ddcae3af",
+            "sourceId": "energy-dataflow",
+            "sourceSha256": "e339eeaf4f2532f6956e0c886dd87b08f15b72f11bf9b7b5ad94c210cd4548fa"
+          },
+          "fieldRole": "independentlyAuthoredEvaluation",
+          "fitOutputField": "independentlyAuthoredEvaluation",
+          "fitTable": {
+            "collectionPointer": "/freshDocumentDerivedObservationsAfterFreeze",
+            "partition": "fit",
+            "rowCount": 31,
+            "scopeDigest": "40a5b811d4a1790b7150883c8cd83fec0ea9edc5f7f57c5ae3b780897ae9d389",
+            "sourceId": "documented-repository",
+            "sourceSha256": "f7f7bf176bb5308f84d92cc8914d7e58889f1ba24c2bb993ae099af794990450"
+          },
+          "inputRoles": [
+            {
+              "correspondenceEvidence": "type-compatible-unresolved-role",
+              "evaluationField": "originalObjectiveBehavior",
+              "fitField": "port",
+              "role": "port",
+              "shape": {
+                "kind": "string"
+              },
+              "type": "string"
+            }
+          ],
+          "labelsInvented": false,
+          "mappingDigest": "6def6b65aa59cbcf0b482ba22c5af8e7e21415c8104ef7ae13b8bdb393b9d075",
+          "originalObjective": "Derive and assess a reusable relation between independently expected behavior and actual source-system behavior from the selected original computation receipts. Transfer to the separately observed composed system.",
+          "outputShape": {
+            "kind": "boolean"
+          },
+          "outputType": "boolean",
+          "requiresSeparateMappingReview": true,
+          "separateAcquisitionAndAssessmentSources": true,
+          "structuralAndLexicalRoleCorrespondence": true
+        }
+      ],
+      "externalEffectsAuthorized": false,
+      "heldOutLabelsUsedInConstruction": false,
+      "scopeDigest": "2fc4369785eb86537d2dbaf7eea831733afad5884e74a5c8295caecc6e668422",
+      "sourceOperatorWitnesses": [],
+      "state": "review-original-competence-acquisition"
+    },
+    "selectedGap": null
+  },
+  "fitAnonymousSchemaDiagnostics": [
+    {
+      "sourceId": "repository-semantic",
+      "actualObservationRows": 18,
+      "distinctAnonymousSchemaVariants": 8,
+      "largestUniformSchemaGroup": 3,
+      "strictStableLeafSignatures": 0
+    },
+    {
+      "sourceId": "documented-repository",
+      "actualObservationRows": 31,
+      "distinctAnonymousSchemaVariants": 2,
+      "largestUniformSchemaGroup": 17,
+      "strictStableLeafSignatures": 0
+    }
+  ],
+  "firstGeneralMechanismBlocker": "Current raw table extraction aborts on any whole-row shape difference before source-local role induction; parent structural context also embeds unrelated sibling shape variation. Independently observed native repository receipts are not normalized by the paired-worker-only adapter.",
+  "syntheticCasesOrExpectedValuesAdded": false,
+  "externalEffectsAuthorized": false
+}

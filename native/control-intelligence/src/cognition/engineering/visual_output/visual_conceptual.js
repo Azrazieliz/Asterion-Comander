@@ -149,20 +149,20 @@ const CVConceptual=(()=>{
    ink=hsl(baseHue,expressive&&!expressive.colorLocked?expressive.conditionalSaturation:m.material==='matte'?39:66,(global.ground==='dark'?58:43)+(expressive&&!expressive.colorLocked?expressive.conditionalLightnessShift:0)),attempts=[];let best=null;
   for(let i=0;i<9;i++){
    const profile={size:116+(i%3)*10,lobes:3+(seed+i)%4,amplitude:expressive&&!expressive.geometryLocked?expressive.conditionalContourAmplitude*(.84+i*.04):global.structure==='faceted'?.11+i*.006:.035+i*.009,phase:(seed%360)*Math.PI/180,aperture:.38+(i%3)*.10},
-    scene=document.createElement('canvas');scene.width=scene.height=P;const c=scene.getContext('2d',{willReadFrequently:true}),points=vertices(n,profile);c.fillStyle=ink;trace(c,points);c.fill();
+    scene=document.createElement('canvas');scene.width=scene.height=P;const c=scene.getContext('2d',{willReadFrequently:true}),points=vertices(n,profile),vectorContours=[points];c.fillStyle=ink;trace(c,points);c.fill();
    if(m.hollow){c.globalCompositeOperation='destination-out';
-    if(m.apertureCount===1){const inner=points.map(([x,y])=>[96+(x-96)*profile.aperture,96+(y-96)*profile.aperture]);trace(c,inner);c.fill();}
+    if(m.apertureCount===1){const inner=points.map(([x,y])=>[96+(x-96)*profile.aperture,96+(y-96)*profile.aperture]);vectorContours.push(inner);trace(c,inner);c.fill();}
     else{const rx=profile.size*Math.min(1,m.aspect)*.24,ry=profile.size*Math.min(1,1/m.aspect)*.24,scale=Math.min(.18,.50/m.apertureCount)*(.85+i%3*.15);
-     for(let j=0;j<m.apertureCount;j++){const a=j*TAU/m.apertureCount-Math.PI/2,inner=points.map(([x,y])=>[96+rx*Math.cos(a)+(x-96)*scale,96+ry*Math.sin(a)+(y-96)*scale]);trace(c,inner);c.fill();}}
+     for(let j=0;j<m.apertureCount;j++){const a=j*TAU/m.apertureCount-Math.PI/2,inner=points.map(([x,y])=>[96+rx*Math.cos(a)+(x-96)*scale,96+ry*Math.sin(a)+(y-96)*scale]);vectorContours.push(inner);trace(c,inner);c.fill();}}
     c.globalCompositeOperation='source-over';}
    const measured=maskTopology(c.getImageData(0,0,P,P).data),loss=7*Math.abs(measured.components-1)+6*Math.abs(measured.holes-m.apertureCount)+(m.reflection?measured.reflectionMismatch*.5:0)+Math.abs(.3-measured.areaFraction)*.6,
     pass=measured.components===1&&measured.holes===m.apertureCount&&measured.areaFraction>.04&&(!m.explicitSymmetry||measured.reflectionMismatch<.16);
    attempts.push({profile,measured,loss,pass});
-   if(!best||pass&&!best.pass||pass===best.pass&&loss<best.loss)best={scene,points,profile,measured,loss,pass,index:i,ink,baseHue};
+   if(!best||pass&&!best.pass||pass===best.pass&&loss<best.loss)best={scene,points,vectorContours,profile,measured,loss,pass,index:i,ink,baseHue};
   }
   if(!best.pass)throw Error(n.label+': no raster-qualified symbolic contour was synthesized.');
-  return{asset:{name:n.id,png:best.scene.toDataURL('image/png').split(',')[1]},program:{id:n.id,label:n.label,meaning:n.meaning,selected:best.index,profile:best.profile,actualTopology:best.measured,attempts,ink:best.ink,baseHue:best.baseHue,
-   contourPoints:best.points,learnedContourOperatorsUsed:false,learnedPaletteBasis:learnedPigment||null,learnedModelDigest:learned?.digest||null,generatedOriginalProgram:true,expressiveStyleHypothesis:expressive||null,realWorldLikenessEstablished:false}};
+  const generatedVectorPath=best.vectorContours.map(points=>'M'+points.map(([x,y])=>x.toFixed(3)+' '+y.toFixed(3)).join('L')+'Z').join('');return{asset:{name:n.id,png:best.scene.toDataURL('image/png').split(',')[1],generatedVectorPath},program:{id:n.id,label:n.label,meaning:n.meaning,selected:best.index,profile:best.profile,actualTopology:best.measured,attempts,ink:best.ink,baseHue:best.baseHue,
+   contourPoints:best.points,generatedVectorPath,learnedContourOperatorsUsed:false,learnedPaletteBasis:learnedPigment||null,learnedModelDigest:learned?.digest||null,generatedOriginalProgram:true,expressiveStyleHypothesis:expressive||null,realWorldLikenessEstablished:false}};
  }
  function spatialPlan(m){
   const idx=id=>m.nodes.findIndex(n=>n.id===id),constraints=[],evidence=[],spatial=new Set(['contain','inside','left','right','above','below','behind','front','overlap','larger','smaller']);
@@ -292,6 +292,7 @@ const CVConceptual=(()=>{
     report.independentPaintedComposition=critique.report;if(critique.svg!==scene.svg){scene.svg.replaceWith(critique.svg);scene.svg=critique.svg;}
    }catch(e){report.independentPaintedComposition={state:'raster-critique-unavailable',reason:String(e.message||e),professionalQualityEstablished:false};}
   }
+  const geometryKinds=new Set(['left','right','above','below','aligned-horizontal','aligned-vertical','adjacent','inside','contain']),visualGraph={nodes:m.nodes.map(n=>({id:n.id,role:'original-concept'})),constraints:m.relations.filter(r=>geometryKinds.has(r.kind)).map(r=>({id:r.id,a:r.kind==='contain'?r.b:r.a,b:r.kind==='contain'?r.a:r.b,kind:['inside','contain'].includes(r.kind)?'inside-bounds':r.kind,maximum:r.kind==='adjacent'?.12:undefined,hard:false,source:r.source}))};report.actualUnifiedVisualRepresentation=CVVisualRepresentation.assess(visualGraph,CVVisualRepresentation.observe([{id:'final-artwork',root:scene.svg,nodes:[...scene.svg.querySelectorAll('[data-concept]')].map(n=>({id:n.dataset.concept,element:n}))}]));
   return{svg:scene.svg,model:m,report};
  }
  async function compose(input,stage,options={}){const prepared=await prepare(input,options);return renderPrepared(prepared,stage,options);}

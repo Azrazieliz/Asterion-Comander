@@ -1,0 +1,75 @@
+{
+  "actualPinnedKernelSha256": "f01a4549658c08d87e721f40e7ed3277bb23ebd456c4e0eef8c3040dbc6f9072",
+  "rawActualInteractionSha256": "ef9a8e3878336f3cf8a6b0227bbfd1d402c0c19c14b88d0d2d3d77c6743054df",
+  "originalSourcePathInRepository": "docs/control-native-intelligence/OWNER_REQUIREMENTS.md",
+  "actualSelectedOriginalSourceSha256": "f9a55f35ec3de7c49dea599b7ea14c976ff84c587a4c8344602520012a9dbb22",
+  "actualSelectedOriginalSourceChars": 5121,
+  "actualSourceQuestions": [
+    {
+      "originalQuestion": "What must Control establish before activating a successor intelligence, and why is a successful candidate build not enough?",
+      "sourceId": "ordinary-original-owner-spec-question:f692acf5b5be8fb19617f7374475fd8420d4a7e6f0acd82fc636c8ff1a5fd92d",
+      "state": "answered",
+      "actualAnswer": "I can formulate the competing explanation classes, but the selected original evidence does not yet contain a structured observation set. I identified the evidence to acquire; no observation or intervention has been invented.",
+      "actualMeaning": {
+        "act": "source-grounded-explanatory-research",
+        "causalDirectionEstablished": false,
+        "composition": "competing-hypothesis-agenda/1",
+        "externalEffectsAuthorized": false,
+        "operandSources": [
+          "original-owner-requirements-ci020-026:f9a55f35ec3de7c49dea599b7ea14c976ff84c587a4c8344602520012a9dbb22"
+        ],
+        "utteranceSource": "ordinary-original-owner-spec-question:f692acf5b5be8fb19617f7374475fd8420d4a7e6f0acd82fc636c8ff1a5fd92d"
+      },
+      "sourceReceipts": [
+        {
+          "assertionCount": 1,
+          "basis": "native conditional document interpretation",
+          "kind": "document",
+          "ruleCount": 0,
+          "segmentsTotal": 34,
+          "sourceRevision": "f9a55f35ec3de7c49dea599b7ea14c976ff84c587a4c8344602520012a9dbb22",
+          "sourceRoot": "original-owner-requirements-ci020-026:f9a55f35ec3de7c49dea599b7ea14c976ff84c587a4c8344602520012a9dbb22",
+          "sourceSha256": "f9a55f35ec3de7c49dea599b7ea14c976ff84c587a4c8344602520012a9dbb22",
+          "sourceTruthIndependentlyEstablished": false,
+          "unresolvedSpans": 33
+        }
+      ]
+    },
+    {
+      "originalQuestion": "If a candidate fixes the original problem but makes a previously working capability worse, what should Control do with the candidate?",
+      "sourceId": "ordinary-original-owner-spec-question:9387e1d81111d0f354659d85b9791df8af0a7b6adeee79687cce66cc34a7b220",
+      "state": "awaiting-action",
+      "actualAnswer": null,
+      "actualMeaning": {
+        "act": "invoke",
+        "arguments": {
+          "hostAuthorityGranted": false,
+          "kind": "catalog",
+          "originalOperationalQuestion": "If a candidate fixes the original problem but makes a previously working capability worse, what should Control do with the candidate?",
+          "refreshActualObservationRequired": true,
+          "resource": "capabilities"
+        },
+        "composition": "current-operational-self-evidence/1",
+        "hostAuthorityGranted": false,
+        "utteranceSource": "ordinary-original-owner-spec-question:9387e1d81111d0f354659d85b9791df8af0a7b6adeee79687cce66cc34a7b220"
+      },
+      "sourceReceipts": [
+        {
+          "assertionCount": 1,
+          "basis": "native conditional document interpretation",
+          "kind": "document",
+          "ruleCount": 0,
+          "segmentsTotal": 34,
+          "sourceRevision": "f9a55f35ec3de7c49dea599b7ea14c976ff84c587a4c8344602520012a9dbb22",
+          "sourceRoot": "original-owner-requirements-ci020-026:f9a55f35ec3de7c49dea599b7ea14c976ff84c587a4c8344602520012a9dbb22",
+          "sourceSha256": "f9a55f35ec3de7c49dea599b7ea14c976ff84c587a4c8344602520012a9dbb22",
+          "sourceTruthIndependentlyEstablished": false,
+          "unresolvedSpans": 33
+        }
+      ]
+    }
+  ],
+  "actualUsefulDocumentQuestionCompetenceEstablished": false,
+  "firstObservedRootMechanism": "The whole document acquisition yielded only one conditional assertion out of all selected spans; causal research routing selected a generic empty evidence agenda on a normative source question, and operational capability routing selected an unrequested current observation on a hypothetical policy follow-up.",
+  "practicalFixUnderDevelopment": "Question-focused exact passage retrieval, structural-first focused interpretation, explicit normative source question admission prior to operational query routing."
+}

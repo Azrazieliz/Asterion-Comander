@@ -20,10 +20,13 @@ fn tag_lattice(model:&StructureModel,tokens:&[Token],width:usize,c:&AtomicBool)-
   let mut coarse=BTreeMap::<String,(usize,f64)>::new();
   for &(tag,score) in &ranked{let category=model.tags[tag].split('|').next().unwrap_or("").to_owned();if coarse.get(&category).is_none_or(|&(_,old)|score>old){coarse.insert(category,(tag,score));}}
   let mut alternatives=coarse.into_values().collect::<Vec<_>>();alternatives.sort_by(|a,b|b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+  // Coarse-category diversity must not erase alternatives in finite mood,
+  // voice, interrogative or negation morphology within the same POS.
+  let coarse_count=alternatives.len();let selected=alternatives.iter().map(|x|x.0).collect::<BTreeSet<_>>();let mut morphology=ranked.iter().copied().filter(|(tag,_)|!selected.contains(tag)).collect::<Vec<_>>();morphology.sort_by(|a,b|b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));alternatives.extend(morphology.into_iter().take(width.max(2)));
   // Preserve all coarse POS alternatives in the receipt. An independent
   // lexical tag need not survive the sequence beam to be inspected.
-  lattice.push(json!({"token":i+1,"sourceSpan":[t.start,t.end],"surface":t.form,"coarseAlternatives":alternatives.iter().map(|&(id,score)|json!({"tag":model.tags[id],"relativeLogScore":score})).collect::<Vec<_>>() }));
-  let mut next=vec![];for row in &beam{for &(id,score) in alternatives.iter().take(width){let mut tags=row.tags.clone();tags.push(id);next.push(Tagged{tags,score:row.score+score});}}
+  lattice.push(json!({"token":i+1,"sourceSpan":[t.start,t.end],"surface":t.form,"coarseCategoryCount":coarse_count,"coarseAlternatives":alternatives[..coarse_count].iter().map(|&(id,score)|json!({"tag":model.tags[id],"relativeLogScore":score})).collect::<Vec<_>>(),"tagAlternatives":alternatives.iter().map(|&(id,score)|json!({"tag":model.tags[id],"relativeLogScore":score})).collect::<Vec<_>>() }));
+  let mut beam_alternatives=alternatives[..coarse_count].iter().take(width).copied().collect::<Vec<_>>();beam_alternatives.extend(alternatives[coarse_count..].iter().take(width/2+1).copied());let mut next=vec![];for row in &beam{for &(id,score) in &beam_alternatives{let mut tags=row.tags.clone();tags.push(id);next.push(Tagged{tags,score:row.score+score});}}
   next.sort_by(|a,b|b.score.total_cmp(&a.score).then(a.tags.cmp(&b.tags)));next.truncate(width);beam=next;sites.push(alternatives);
  }
  // An early categorical error may suppress every globally top independent
@@ -68,11 +71,21 @@ pub fn analyze_hypotheses(model:&StructureModel,text:&str,width:usize,maximum_gr
  let mut candidates=vec![];let mut completed=0usize;
  for row in tagged.iter(){cancelled(c)?;for tree in parse_for(model,&tokens,&row.tags,width,c)?{completed+=1;let joint=row.score+tree.score;candidates.push((joint,row.score,tree.score,row.tags.clone(),tree));}}
  candidates.sort_by(|a,b|b.0.total_cmp(&a.0).then(a.3.cmp(&b.3)).then(a.4.state.heads.cmp(&b.4.state.heads)).then(a.4.state.relations.cmp(&b.4.state.relations)));
- let mut seen=BTreeSet::new();let mut hypotheses=vec![];
- for (joint,tag,structure,tags,tree) in candidates{if !seen.insert((tags.clone(),tree.state.heads.clone(),tree.state.relations.clone())){continue;}
-  let graph=render_structure(model,text,&tokens,&tags,&tree.state,&tree.margins,c)?;
-  hypotheses.push(json!({"graph":graph,"tagLogScore":tag,"transitionLogScore":structure,"jointRelativeLogScore":joint,"transitionSteps":tree.steps,"meaningEstablished":false}));if hypotheses.len()>=maximum_graphs{break;}
- }
+ // Preserve competing categorical analyses rather than returning eight
+ // nearly identical dependency trees from the same initially wrong tag path.
+ // One best joint structure remains first; reserve the other slots across
+ // exact POS, morphology and predicate/argument topology alternatives.
+ let mut seen=BTreeSet::new();candidates.retain(|(_,_,_,tags,tree)|seen.insert((tags.clone(),tree.state.heads.clone(),tree.state.relations.clone())));let mut selected=vec![];let mut selected_indices=BTreeSet::new();let mut coarse_paths=BTreeSet::new();let mut role_paths=BTreeSet::new();
+ let coarse=|tags:&[usize]|tags.iter().map(|&i|model.tags[i].split('|').next().unwrap_or("")).collect::<Vec<_>>().join("|");
+ let roles=|tags:&[usize],tree:&Parse|{let mut evidence=vec![];for i in 1..=tokens.len(){let relation=model.relations[tree.state.relations[i]].split(':').next().unwrap_or("");let tag=&model.tags[tags[i-1]];if tree.state.heads[i]==0||matches!(relation,"nsubj"|"csubj"|"obj"|"iobj"|"obl"|"conj"|"ccomp"|"xcomp"|"advcl"|"aux"|"cop"|"mark")||tag.contains("Polarity=Neg")||tag.contains("Mood="){evidence.push(json!([i,tree.state.heads[i],relation,tag]));}}json!(evidence).to_string()};
+ for (i,(_,_,_,tags,tree)) in candidates.iter().enumerate(){if selected.len()>=(maximum_graphs+1)/2{break;}if coarse_paths.insert(coarse(tags))&&selected_indices.insert(i){role_paths.insert(roles(tags,tree));selected.push(i);}}
+ for (i,(_,_,_,tags,tree)) in candidates.iter().enumerate(){if selected.len()>=maximum_graphs{break;}if selected_indices.contains(&i){continue;}if role_paths.insert(roles(tags,tree)){selected_indices.insert(i);selected.push(i);}}
+ for i in 0..candidates.len(){if selected.len()>=maximum_graphs{break;}if selected_indices.insert(i){selected.push(i);}}
+ let mut hypotheses=vec![];for i in selected{let (joint,tag,structure,tags,tree)=&candidates[i];let graph=render_structure(model,text,&tokens,tags,&tree.state,&tree.margins,c)?;hypotheses.push(json!({"graph":graph,"tagLogScore":tag,"transitionLogScore":structure,"jointRelativeLogScore":joint,"transitionSteps":tree.steps,"originalJointRank":i,"coarsePosTopologyRetained":true,"meaningEstablished":false}));}
  let baseline=analyze(model,text,memory,c)?;
- Ok(json!({"schema":"asterion.control.joint-structure-hypotheses/1","modelRevision":model.revision,"originalSha256":hash(text.as_bytes()),"originalGreedyStructure":baseline,"tagLattice":lattice,"retainedTagAssignments":tagged.len(),"completeNativeStructuresScored":completed,"hypotheses":hypotheses,"exactWholeSearch":false,"candidateActivated":false,"externalModel":false,"meaningEstablished":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false}))
+ // A bounded source lexical/conceptual projection is attached to each
+ // retained alternative. It does not choose a sense or alter the graph.
+ let graphs=hypotheses.iter().map(|r|&r["graph"]).collect::<Vec<_>>();let conceptual=match conceptual_roles::alternatives(model,&graphs,text,0,memory.saturating_sub(minimum).min(memory/4),c){Ok(v)=>v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(_)=>vec![]};for(row,projection)in hypotheses.iter_mut().zip(conceptual){row["conceptualRoleHypotheses"]=projection;}
+
+ Ok(json!({"schema":"asterion.control.joint-structure-hypotheses/1","modelRevision":model.revision,"originalSha256":hash(text.as_bytes()),"originalGreedyStructure":baseline,"tagLattice":lattice,"retainedTagAssignments":tagged.len(),"distinctCoarsePosAssignmentsRetained":coarse_paths.len(),"distinctRoleTopologiesRetained":role_paths.len(),"structuralDiversitySelection":true,"completeNativeStructuresScored":completed,"hypotheses":hypotheses,"exactWholeSearch":false,"candidateActivated":false,"externalModel":false,"meaningEstablished":false,"externalEffectsAuthorized":false,"generalLanguageQualified":false}))
 }

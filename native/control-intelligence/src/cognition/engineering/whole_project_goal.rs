@@ -4,6 +4,7 @@
 //! evaluate the frozen candidate. No invented user examples or implicit effects.
 use super::{analysis,digest,mechanism_linker,nonempty,program,source_port_inventory,source_projection,transfer_learning::Budget};
 #[path="requirement_intelligence.rs"] mod requirement_intelligence;
+#[path="requirement_graph_construction.rs"] mod requirement_graph_construction;
 use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 fn hash(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
 fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
@@ -203,6 +204,9 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  }
  if route_results.iter().all(|r|r.get("result").is_none())&&["reviewedSourceRepositories","reviewedInventedAlgorithms","reviewedCompositeAbstractions"].iter().any(|k|q[*k].as_array().is_some_and(|rows|!rows.is_empty())){
   match super::repository_system_invention::run(q,c){Ok(candidate)=>{let actual=candidate["program"].is_object()&&candidate["generatedFiles"].as_array().is_some_and(|files|!files.is_empty());if actual{route_results.push(json!({"route":"ordinary-original-source-goal-architecture-discovery","result":candidate,"independentOriginalWholeObjectiveEvidenceStillRequired":true}));}else{route_results.push(json!({"route":"ordinary-original-source-goal-architecture-discovery","unresolved":candidate}));}},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>route_results.push(json!({"route":"ordinary-original-source-goal-architecture-discovery","unresolved":e}))}
+ }
+ if route_results.iter().all(|r|r["result"]["generatedFiles"].as_array().is_none_or(|f|f.is_empty())&&r["result"]["candidateSnapshot"]["files"].as_array().is_none_or(|f|f.is_empty())){
+  match requirement_graph_construction::run(q,&objective,&root,&requirement_graph,&catalog,&mut budget,c){Ok(Some(candidate))=>{let actual=candidate["generatedFiles"].as_array().is_some_and(|f|!f.is_empty());if actual{route_results.push(json!({"route":"original-requirement-graph-mechanism-construction","result":candidate,"independentOriginalWholeObjectiveEvidenceStillRequired":true}));}else{route_results.push(json!({"route":"original-requirement-graph-mechanism-construction","unresolved":candidate}));}},Ok(None)=>{},Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>route_results.push(json!({"route":"original-requirement-graph-mechanism-construction","unresolved":e}))}
  }
  result["nativeEngineeringRouteResults"]=json!(route_results);result["state"]=json!(if route_results.iter().any(|r|r.get("result").is_some()){"native-original-goal-source-candidate-or-assessment-produced"}else{"native-original-goal-architecture-needs-unresolved-requirement-meaning"});result["receipt"]=budget.receipt();Ok(result)
 }

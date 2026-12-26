@@ -1,0 +1,134 @@
+{
+  "actualPinnedHost": "control-kernel-5e0d-corrected-dec26",
+  "sourceRevision": "5e0d9d7bf",
+  "turns": [
+    {
+      "originalText": "The conservator stores glass fragments.",
+      "elapsedSeconds": 75.6,
+      "state": "answered",
+      "answer": "The conservator stores glass fragments.",
+      "meaning": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "the conservator",
+              "glass fragments"
+            ],
+            "negative": false,
+            "predicate": "store"
+          }
+        ],
+        "composition": "relational-discourse/1"
+      },
+      "status": "supported",
+      "rawResultFile": "0.json"
+    },
+    {
+      "originalText": "The conservator stores bronze fittings.",
+      "elapsedSeconds": 0.2,
+      "state": "answered",
+      "answer": "The conservator stores bronze fittings.",
+      "meaning": {
+        "act": "assert",
+        "atoms": [
+          {
+            "arguments": [
+              "the conservator",
+              "bronze fittings"
+            ],
+            "negative": false,
+            "predicate": "store"
+          }
+        ],
+        "composition": "relational-discourse/1"
+      },
+      "status": "supported",
+      "rawResultFile": "1.json"
+    },
+    {
+      "originalText": "Rectification, le conservateur ne stocke pas les fragments de verre.",
+      "elapsedSeconds": 13.7,
+      "state": "unresolved",
+      "answer": "I can identify the subject matter as Rectification, conservateur, but I haven't reliably established the complete request. The unclear part is how de relates to the outcome you want. Can you clarify the intended outcome or the specific relationship you want me to address?",
+      "meaning": null,
+      "status": "linguistic-acquisition-required",
+      "rawResultFile": "2.json"
+    },
+    {
+      "originalText": "What does the conservator store?",
+      "elapsedSeconds": 2.0,
+      "state": "answered",
+      "answer": "The supported answers are: Bronze fittings, Glass fragments",
+      "meaning": {
+        "act": "query",
+        "atoms": [
+          {
+            "arguments": [
+              "the conservator",
+              {
+                "var": "object"
+              }
+            ],
+            "negative": false,
+            "predicate": "store"
+          }
+        ],
+        "composition": "relational-discourse/1"
+      },
+      "status": "supported",
+      "rawResultFile": "3.json"
+    },
+    {
+      "originalText": "Que stocke le conservateur ?",
+      "elapsedSeconds": 8.1,
+      "state": "unresolved",
+      "answer": "I can identify parts of the sentence structure, but I haven't established its full meaning. The unclear part is how conservateur relates to the outcome you want. Can you clarify the intended outcome or the specific relationship you want me to address?",
+      "meaning": null,
+      "status": "linguistic-acquisition-required",
+      "rawResultFile": "4.json"
+    },
+    {
+      "originalText": "A curator manages the collection. A registrar records the collection.",
+      "elapsedSeconds": 7.7,
+      "state": "answered",
+      "answer": "I've noted that. A curator manages the collection. A registrar records the collection.",
+      "meaning": {
+        "act": "conversation-sequence",
+        "clauseCount": 2,
+        "composition": "asterion.control.conversational-sequence/1",
+        "externalEffectsAuthorized": false,
+        "originalUtteranceSource": "utterance:69f945a7944421286ee789ec947ea212b74bb20f0fb07b5a93ff3d60bfd36642",
+        "sequentialContextRetained": true
+      },
+      "status": "conversation-sequence-complete",
+      "rawResultFile": "5.json"
+    },
+    {
+      "originalText": "Who manages the collection and who records it?",
+      "elapsedSeconds": 8.4,
+      "state": "answered",
+      "answer": "A curator.\n\nI'm not sure I've understood this part: “who records it?”",
+      "meaning": {
+        "act": "conversation-sequence",
+        "clauseCount": 2,
+        "composition": "asterion.control.conversational-sequence/1",
+        "externalEffectsAuthorized": false,
+        "originalUtteranceSource": "utterance:7c3fc79116c771574b416c91bbaf5db5ed86dd8d8affda4cf2e8bf9ec96352b4",
+        "sequentialContextRetained": true
+      },
+      "status": "conversation-sequence-complete",
+      "rawResultFile": "6.json"
+    },
+    {
+      "originalText": "Which person records the collection, and which person manages it?",
+      "elapsedSeconds": 35.5,
+      "state": "unresolved",
+      "answer": "I can identify the subject matter as Which person, the collection, which person, but I haven't reliably established the complete request. The unclear part is how records / manages relates to the outcome you want. Can you clarify the intended outcome or the specific relationship you want me to address?",
+      "meaning": null,
+      "status": "linguistic-acquisition-required",
+      "rawResultFile": "7.json"
+    }
+  ],
+  "noNewSourceCompiled": true
+}

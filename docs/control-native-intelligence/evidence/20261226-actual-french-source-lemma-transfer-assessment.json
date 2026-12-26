@@ -1,0 +1,4611 @@
+{
+  "sourceProfile": "native/control-language-structure/assets/multilingual-fr-surface-full-fit.json.gz",
+  "sourceFitSha256": "867e8f3a47f0ebf06eb6c3f1b5ae3e0672c54cda7da4ee867e2ec44e1461ab78",
+  "rule": {
+    "lemmaTail": "r",
+    "surfaceTail": "",
+    "stemContext": "e",
+    "person": "3",
+    "number": "Sing",
+    "tense": "Pres",
+    "mood": "Ind"
+  },
+  "partition": "deterministic source lemma identity SHA256 first 8 hex % 5 == 0 heldout",
+  "fitLemmas": [
+    {
+      "lemma": "abandonner",
+      "observedForms": [
+        "abandonne"
+      ]
+    },
+    {
+      "lemma": "absorber",
+      "observedForms": [
+        "absorbe"
+      ]
+    },
+    {
+      "lemma": "accepter",
+      "observedForms": [
+        "accepte"
+      ]
+    },
+    {
+      "lemma": "accompagner",
+      "observedForms": [
+        "accompagne"
+      ]
+    },
+    {
+      "lemma": "accorder",
+      "observedForms": [
+        "accorde"
+      ]
+    },
+    {
+      "lemma": "accuser",
+      "observedForms": [
+        "accuse"
+      ]
+    },
+    {
+      "lemma": "acquitter",
+      "observedForms": [
+        "acquitte"
+      ]
+    },
+    {
+      "lemma": "adapter",
+      "observedForms": [
+        "adapte"
+      ]
+    },
+    {
+      "lemma": "adjuger",
+      "observedForms": [
+        "adjuge"
+      ]
+    },
+    {
+      "lemma": "administrer",
+      "observedForms": [
+        "administre"
+      ]
+    },
+    {
+      "lemma": "adonner",
+      "observedForms": [
+        "adonne"
+      ]
+    },
+    {
+      "lemma": "adresser",
+      "observedForms": [
+        "adresse"
+      ]
+    },
+    {
+      "lemma": "afficher",
+      "observedForms": [
+        "affiche"
+      ]
+    },
+    {
+      "lemma": "affirmer",
+      "observedForms": [
+        "affirme"
+      ]
+    },
+    {
+      "lemma": "affoler",
+      "observedForms": [
+        "affole"
+      ]
+    },
+    {
+      "lemma": "affronter",
+      "observedForms": [
+        "affronte"
+      ]
+    },
+    {
+      "lemma": "aggraver",
+      "observedForms": [
+        "aggrave"
+      ]
+    },
+    {
+      "lemma": "agiter",
+      "observedForms": [
+        "agite"
+      ]
+    },
+    {
+      "lemma": "aider",
+      "observedForms": [
+        "aide"
+      ]
+    },
+    {
+      "lemma": "aimer",
+      "observedForms": [
+        "aime"
+      ]
+    },
+    {
+      "lemma": "allaiter",
+      "observedForms": [
+        "allaite"
+      ]
+    },
+    {
+      "lemma": "allier",
+      "observedForms": [
+        "allie"
+      ]
+    },
+    {
+      "lemma": "allonger",
+      "observedForms": [
+        "allonge"
+      ]
+    },
+    {
+      "lemma": "alterner",
+      "observedForms": [
+        "alterne"
+      ]
+    },
+    {
+      "lemma": "amorcer",
+      "observedForms": [
+        "amorce"
+      ]
+    },
+    {
+      "lemma": "amplifier",
+      "observedForms": [
+        "amplifie"
+      ]
+    },
+    {
+      "lemma": "analyser",
+      "observedForms": [
+        "analyse"
+      ]
+    },
+    {
+      "lemma": "animer",
+      "observedForms": [
+        "anime"
+      ]
+    },
+    {
+      "lemma": "annexer",
+      "observedForms": [
+        "annexe"
+      ]
+    },
+    {
+      "lemma": "annoncer",
+      "observedForms": [
+        "annonce"
+      ]
+    },
+    {
+      "lemma": "annuler",
+      "observedForms": [
+        "annule"
+      ]
+    },
+    {
+      "lemma": "apparier",
+      "observedForms": [
+        "apparie"
+      ]
+    },
+    {
+      "lemma": "appliquer",
+      "observedForms": [
+        "applique"
+      ]
+    },
+    {
+      "lemma": "apporter",
+      "observedForms": [
+        "apporte"
+      ]
+    },
+    {
+      "lemma": "apposer",
+      "observedForms": [
+        "appose"
+      ]
+    },
+    {
+      "lemma": "approcher",
+      "observedForms": [
+        "approche"
+      ]
+    },
+    {
+      "lemma": "arborer",
+      "observedForms": [
+        "arbore"
+      ]
+    },
+    {
+      "lemma": "arranger",
+      "observedForms": [
+        "arrange"
+      ]
+    },
+    {
+      "lemma": "arrêter",
+      "observedForms": [
+        "arrête"
+      ]
+    },
+    {
+      "lemma": "articuler",
+      "observedForms": [
+        "articule"
+      ]
+    },
+    {
+      "lemma": "assassiner",
+      "observedForms": [
+        "assassine"
+      ]
+    },
+    {
+      "lemma": "assimiler",
+      "observedForms": [
+        "assimile"
+      ]
+    },
+    {
+      "lemma": "assister",
+      "observedForms": [
+        "assiste"
+      ]
+    },
+    {
+      "lemma": "associer",
+      "observedForms": [
+        "associe"
+      ]
+    },
+    {
+      "lemma": "assumer",
+      "observedForms": [
+        "assume"
+      ]
+    },
+    {
+      "lemma": "attaquer",
+      "observedForms": [
+        "attaque"
+      ]
+    },
+    {
+      "lemma": "attarder",
+      "observedForms": [
+        "attarde"
+      ]
+    },
+    {
+      "lemma": "attester",
+      "observedForms": [
+        "atteste"
+      ]
+    },
+    {
+      "lemma": "attribuer",
+      "observedForms": [
+        "attribue"
+      ]
+    },
+    {
+      "lemma": "augmenter",
+      "observedForms": [
+        "augmente"
+      ]
+    },
+    {
+      "lemma": "auto-ériger",
+      "observedForms": [
+        "auto-érige"
+      ]
+    },
+    {
+      "lemma": "autoriser",
+      "observedForms": [
+        "autorise"
+      ]
+    },
+    {
+      "lemma": "aviser",
+      "observedForms": [
+        "avise"
+      ]
+    },
+    {
+      "lemma": "avouer",
+      "observedForms": [
+        "avoue"
+      ]
+    },
+    {
+      "lemma": "baisser",
+      "observedForms": [
+        "baisse"
+      ]
+    },
+    {
+      "lemma": "barrer",
+      "observedForms": [
+        "barre"
+      ]
+    },
+    {
+      "lemma": "baser",
+      "observedForms": [
+        "base"
+      ]
+    },
+    {
+      "lemma": "blesser",
+      "observedForms": [
+        "blesse"
+      ]
+    },
+    {
+      "lemma": "border",
+      "observedForms": [
+        "borde"
+      ]
+    },
+    {
+      "lemma": "brûler",
+      "observedForms": [
+        "brûle"
+      ]
+    },
+    {
+      "lemma": "bénéficier",
+      "observedForms": [
+        "bénéficie"
+      ]
+    },
+    {
+      "lemma": "cacher",
+      "observedForms": [
+        "cache"
+      ]
+    },
+    {
+      "lemma": "canarder",
+      "observedForms": [
+        "canarde"
+      ]
+    },
+    {
+      "lemma": "capter",
+      "observedForms": [
+        "capte"
+      ]
+    },
+    {
+      "lemma": "caractériser",
+      "observedForms": [
+        "caractérise"
+      ]
+    },
+    {
+      "lemma": "cartographier",
+      "observedForms": [
+        "cartographie"
+      ]
+    },
+    {
+      "lemma": "catalyser",
+      "observedForms": [
+        "catalyse"
+      ]
+    },
+    {
+      "lemma": "causer",
+      "observedForms": [
+        "cause"
+      ]
+    },
+    {
+      "lemma": "cesser",
+      "observedForms": [
+        "cesse"
+      ]
+    },
+    {
+      "lemma": "changer",
+      "observedForms": [
+        "change"
+      ]
+    },
+    {
+      "lemma": "chanter",
+      "observedForms": [
+        "chante"
+      ]
+    },
+    {
+      "lemma": "chasser",
+      "observedForms": [
+        "chasse"
+      ]
+    },
+    {
+      "lemma": "chauffer",
+      "observedForms": [
+        "chauffe"
+      ]
+    },
+    {
+      "lemma": "chevaucher",
+      "observedForms": [
+        "chevauche"
+      ]
+    },
+    {
+      "lemma": "choquer",
+      "observedForms": [
+        "choque"
+      ]
+    },
+    {
+      "lemma": "citer",
+      "observedForms": [
+        "cite"
+      ]
+    },
+    {
+      "lemma": "claquer",
+      "observedForms": [
+        "claque"
+      ]
+    },
+    {
+      "lemma": "classer",
+      "observedForms": [
+        "classe"
+      ]
+    },
+    {
+      "lemma": "co-scénariser",
+      "observedForms": [
+        "co-scénarise"
+      ]
+    },
+    {
+      "lemma": "cogner",
+      "observedForms": [
+        "cogne"
+      ]
+    },
+    {
+      "lemma": "collaborer",
+      "observedForms": [
+        "collabore"
+      ]
+    },
+    {
+      "lemma": "collecter",
+      "observedForms": [
+        "collecte"
+      ]
+    },
+    {
+      "lemma": "collectionner",
+      "observedForms": [
+        "collectionne"
+      ]
+    },
+    {
+      "lemma": "commander",
+      "observedForms": [
+        "commande"
+      ]
+    },
+    {
+      "lemma": "commencer",
+      "observedForms": [
+        "commence"
+      ]
+    },
+    {
+      "lemma": "commenter",
+      "observedForms": [
+        "commente"
+      ]
+    },
+    {
+      "lemma": "commercialiser",
+      "observedForms": [
+        "commercialise"
+      ]
+    },
+    {
+      "lemma": "commémorer",
+      "observedForms": [
+        "commémore"
+      ]
+    },
+    {
+      "lemma": "comparer",
+      "observedForms": [
+        "compare"
+      ]
+    },
+    {
+      "lemma": "compliquer",
+      "observedForms": [
+        "complique"
+      ]
+    },
+    {
+      "lemma": "comporter",
+      "observedForms": [
+        "comporte"
+      ]
+    },
+    {
+      "lemma": "comprimer",
+      "observedForms": [
+        "comprime"
+      ]
+    },
+    {
+      "lemma": "concerner",
+      "observedForms": [
+        "concerne"
+      ]
+    },
+    {
+      "lemma": "concrétiser",
+      "observedForms": [
+        "concretise",
+        "concrétise"
+      ]
+    },
+    {
+      "lemma": "condamner",
+      "observedForms": [
+        "condamne"
+      ]
+    },
+    {
+      "lemma": "confier",
+      "observedForms": [
+        "confie"
+      ]
+    },
+    {
+      "lemma": "confirmer",
+      "observedForms": [
+        "confirme"
+      ]
+    },
+    {
+      "lemma": "conforter",
+      "observedForms": [
+        "conforte"
+      ]
+    },
+    {
+      "lemma": "consacrer",
+      "observedForms": [
+        "consacre"
+      ]
+    },
+    {
+      "lemma": "conseiller",
+      "observedForms": [
+        "conseille"
+      ]
+    },
+    {
+      "lemma": "conserver",
+      "observedForms": [
+        "conserve"
+      ]
+    },
+    {
+      "lemma": "considérer",
+      "observedForms": [
+        "considère",
+        "considére"
+      ]
+    },
+    {
+      "lemma": "consommer",
+      "observedForms": [
+        "consomme"
+      ]
+    },
+    {
+      "lemma": "constater",
+      "observedForms": [
+        "constate"
+      ]
+    },
+    {
+      "lemma": "contester",
+      "observedForms": [
+        "conteste"
+      ]
+    },
+    {
+      "lemma": "contourner",
+      "observedForms": [
+        "contourne"
+      ]
+    },
+    {
+      "lemma": "contracter",
+      "observedForms": [
+        "contracte"
+      ]
+    },
+    {
+      "lemma": "contrarier",
+      "observedForms": [
+        "contrarie"
+      ]
+    },
+    {
+      "lemma": "contraster",
+      "observedForms": [
+        "contraste"
+      ]
+    },
+    {
+      "lemma": "contrecarrer",
+      "observedForms": [
+        "contrecarre"
+      ]
+    },
+    {
+      "lemma": "contrôler",
+      "observedForms": [
+        "contrôle"
+      ]
+    },
+    {
+      "lemma": "converger",
+      "observedForms": [
+        "converge"
+      ]
+    },
+    {
+      "lemma": "convier",
+      "observedForms": [
+        "convie"
+      ]
+    },
+    {
+      "lemma": "coordonner",
+      "observedForms": [
+        "coordonne"
+      ]
+    },
+    {
+      "lemma": "copier",
+      "observedForms": [
+        "copie"
+      ]
+    },
+    {
+      "lemma": "couper",
+      "observedForms": [
+        "coupe"
+      ]
+    },
+    {
+      "lemma": "couronner",
+      "observedForms": [
+        "couronne"
+      ]
+    },
+    {
+      "lemma": "court-circuiter",
+      "observedForms": [
+        "court-circuite"
+      ]
+    },
+    {
+      "lemma": "couver",
+      "observedForms": [
+        "couve"
+      ]
+    },
+    {
+      "lemma": "coïncider",
+      "observedForms": [
+        "coïncide"
+      ]
+    },
+    {
+      "lemma": "coûter",
+      "observedForms": [
+        "coûte"
+      ]
+    },
+    {
+      "lemma": "criminaliser",
+      "observedForms": [
+        "criminalise"
+      ]
+    },
+    {
+      "lemma": "critiquer",
+      "observedForms": [
+        "critique"
+      ]
+    },
+    {
+      "lemma": "croiser",
+      "observedForms": [
+        "croise"
+      ]
+    },
+    {
+      "lemma": "créer",
+      "observedForms": [
+        "crée"
+      ]
+    },
+    {
+      "lemma": "culminer",
+      "observedForms": [
+        "culmine"
+      ]
+    },
+    {
+      "lemma": "cultiver",
+      "observedForms": [
+        "cultive"
+      ]
+    },
+    {
+      "lemma": "cumuler",
+      "observedForms": [
+        "cumule"
+      ]
+    },
+    {
+      "lemma": "dater",
+      "observedForms": [
+        "date"
+      ]
+    },
+    {
+      "lemma": "demander",
+      "observedForms": [
+        "demande"
+      ]
+    },
+    {
+      "lemma": "demeurer",
+      "observedForms": [
+        "demeure"
+      ]
+    },
+    {
+      "lemma": "dessiner",
+      "observedForms": [
+        "dessine"
+      ]
+    },
+    {
+      "lemma": "destiner",
+      "observedForms": [
+        "destine"
+      ]
+    },
+    {
+      "lemma": "devancer",
+      "observedForms": [
+        "devance"
+      ]
+    },
+    {
+      "lemma": "dicter",
+      "observedForms": [
+        "dicte"
+      ]
+    },
+    {
+      "lemma": "diminuer",
+      "observedForms": [
+        "diminue"
+      ]
+    },
+    {
+      "lemma": "discerner",
+      "observedForms": [
+        "discerne"
+      ]
+    },
+    {
+      "lemma": "disposer",
+      "observedForms": [
+        "dispose",
+        "dispos"
+      ]
+    },
+    {
+      "lemma": "disputer",
+      "observedForms": [
+        "dispute"
+      ]
+    },
+    {
+      "lemma": "distinguer",
+      "observedForms": [
+        "distingue"
+      ]
+    },
+    {
+      "lemma": "divorcer",
+      "observedForms": [
+        "divorce"
+      ]
+    },
+    {
+      "lemma": "dominer",
+      "observedForms": [
+        "domine"
+      ]
+    },
+    {
+      "lemma": "donner",
+      "observedForms": [
+        "donne"
+      ]
+    },
+    {
+      "lemma": "doter",
+      "observedForms": [
+        "dote"
+      ]
+    },
+    {
+      "lemma": "doubler",
+      "observedForms": [
+        "double"
+      ]
+    },
+    {
+      "lemma": "dresser",
+      "observedForms": [
+        "dresse"
+      ]
+    },
+    {
+      "lemma": "duper",
+      "observedForms": [
+        "dupe"
+      ]
+    },
+    {
+      "lemma": "durer",
+      "observedForms": [
+        "dure"
+      ]
+    },
+    {
+      "lemma": "dynamiter",
+      "observedForms": [
+        "dynamite"
+      ]
+    },
+    {
+      "lemma": "débarquer",
+      "observedForms": [
+        "débarque"
+      ]
+    },
+    {
+      "lemma": "débuter",
+      "observedForms": [
+        "débute"
+      ]
+    },
+    {
+      "lemma": "décaler",
+      "observedForms": [
+        "décale"
+      ]
+    },
+    {
+      "lemma": "décapiter",
+      "observedForms": [
+        "décapite"
+      ]
+    },
+    {
+      "lemma": "décider",
+      "observedForms": [
+        "décide"
+      ]
+    },
+    {
+      "lemma": "décimer",
+      "observedForms": [
+        "décime"
+      ]
+    },
+    {
+      "lemma": "décomposer",
+      "observedForms": [
+        "décompose"
+      ]
+    },
+    {
+      "lemma": "découler",
+      "observedForms": [
+        "découle"
+      ]
+    },
+    {
+      "lemma": "décrocher",
+      "observedForms": [
+        "décroche"
+      ]
+    },
+    {
+      "lemma": "dédaigner",
+      "observedForms": [
+        "dédaigne"
+      ]
+    },
+    {
+      "lemma": "dédier",
+      "observedForms": [
+        "dédie"
+      ]
+    },
+    {
+      "lemma": "défiler",
+      "observedForms": [
+        "défile"
+      ]
+    },
+    {
+      "lemma": "dégrader",
+      "observedForms": [
+        "dégrade"
+      ]
+    },
+    {
+      "lemma": "déguster",
+      "observedForms": [
+        "déguste"
+      ]
+    },
+    {
+      "lemma": "délimiter",
+      "observedForms": [
+        "délimite"
+      ]
+    },
+    {
+      "lemma": "démissionner",
+      "observedForms": [
+        "démissionne"
+      ]
+    },
+    {
+      "lemma": "démontrer",
+      "observedForms": [
+        "démontre"
+      ]
+    },
+    {
+      "lemma": "démériter",
+      "observedForms": [
+        "démérite"
+      ]
+    },
+    {
+      "lemma": "dénoncer",
+      "observedForms": [
+        "dénonce"
+      ]
+    },
+    {
+      "lemma": "dépasser",
+      "observedForms": [
+        "dépasse"
+      ]
+    },
+    {
+      "lemma": "déplacer",
+      "observedForms": [
+        "déplace"
+      ]
+    },
+    {
+      "lemma": "déplorer",
+      "observedForms": [
+        "déplore"
+      ]
+    },
+    {
+      "lemma": "déposer",
+      "observedForms": [
+        "dépose"
+      ]
+    },
+    {
+      "lemma": "dériver",
+      "observedForms": [
+        "dérive"
+      ]
+    },
+    {
+      "lemma": "dérouler",
+      "observedForms": [
+        "déroule"
+      ]
+    },
+    {
+      "lemma": "désarmer",
+      "observedForms": [
+        "désarme"
+      ]
+    },
+    {
+      "lemma": "désigner",
+      "observedForms": [
+        "désigne"
+      ]
+    },
+    {
+      "lemma": "désirer",
+      "observedForms": [
+        "désire"
+      ]
+    },
+    {
+      "lemma": "déterminer",
+      "observedForms": [
+        "détermine"
+      ]
+    },
+    {
+      "lemma": "détester",
+      "observedForms": [
+        "déteste"
+      ]
+    },
+    {
+      "lemma": "détériorer",
+      "observedForms": [
+        "détériore"
+      ]
+    },
+    {
+      "lemma": "dévier",
+      "observedForms": [
+        "dévie"
+      ]
+    },
+    {
+      "lemma": "effacer",
+      "observedForms": [
+        "efface"
+      ]
+    },
+    {
+      "lemma": "effleurer",
+      "observedForms": [
+        "effleure"
+      ]
+    },
+    {
+      "lemma": "effondrer",
+      "observedForms": [
+        "effondre"
+      ]
+    },
+    {
+      "lemma": "efforcer",
+      "observedForms": [
+        "efforce"
+      ]
+    },
+    {
+      "lemma": "embaucher",
+      "observedForms": [
+        "embauche"
+      ]
+    },
+    {
+      "lemma": "embrasser",
+      "observedForms": [
+        "embrasse"
+      ]
+    },
+    {
+      "lemma": "emménager",
+      "observedForms": [
+        "emménage"
+      ]
+    },
+    {
+      "lemma": "emparer",
+      "observedForms": [
+        "empare"
+      ]
+    },
+    {
+      "lemma": "emporter",
+      "observedForms": [
+        "emporte"
+      ]
+    },
+    {
+      "lemma": "emprunter",
+      "observedForms": [
+        "emprunte"
+      ]
+    },
+    {
+      "lemma": "empêcher",
+      "observedForms": [
+        "empêche"
+      ]
+    },
+    {
+      "lemma": "encadrer",
+      "observedForms": [
+        "encadre"
+      ]
+    },
+    {
+      "lemma": "encaisser",
+      "observedForms": [
+        "encaisse"
+      ]
+    },
+    {
+      "lemma": "encercler",
+      "observedForms": [
+        "encercle"
+      ]
+    },
+    {
+      "lemma": "enchaîner",
+      "observedForms": [
+        "enchaîne"
+      ]
+    },
+    {
+      "lemma": "enfermer",
+      "observedForms": [
+        "enferme"
+      ]
+    },
+    {
+      "lemma": "engager",
+      "observedForms": [
+        "engage"
+      ]
+    },
+    {
+      "lemma": "engendrer",
+      "observedForms": [
+        "engendre"
+      ]
+    },
+    {
+      "lemma": "englober",
+      "observedForms": [
+        "englobe"
+      ]
+    },
+    {
+      "lemma": "engouffrer",
+      "observedForms": [
+        "engouffre"
+      ]
+    },
+    {
+      "lemma": "enjamber",
+      "observedForms": [
+        "enjambe"
+      ]
+    },
+    {
+      "lemma": "enliser",
+      "observedForms": [
+        "enlise"
+      ]
+    },
+    {
+      "lemma": "enquêter",
+      "observedForms": [
+        "enquête"
+      ]
+    },
+    {
+      "lemma": "enraciner",
+      "observedForms": [
+        "enracine"
+      ]
+    },
+    {
+      "lemma": "enregistrer",
+      "observedForms": [
+        "enregistre"
+      ]
+    },
+    {
+      "lemma": "enrouler",
+      "observedForms": [
+        "enroule"
+      ]
+    },
+    {
+      "lemma": "enrôler",
+      "observedForms": [
+        "enrôle"
+      ]
+    },
+    {
+      "lemma": "enseigner",
+      "observedForms": [
+        "enseigne"
+      ]
+    },
+    {
+      "lemma": "entamer",
+      "observedForms": [
+        "entame"
+      ]
+    },
+    {
+      "lemma": "entourer",
+      "observedForms": [
+        "entoure"
+      ]
+    },
+    {
+      "lemma": "entrainer",
+      "observedForms": [
+        "entraine"
+      ]
+    },
+    {
+      "lemma": "entraîner",
+      "observedForms": [
+        "entraîne"
+      ]
+    },
+    {
+      "lemma": "entrer",
+      "observedForms": [
+        "entre"
+      ]
+    },
+    {
+      "lemma": "entêter",
+      "observedForms": [
+        "entête"
+      ]
+    },
+    {
+      "lemma": "envisager",
+      "observedForms": [
+        "envisage"
+      ]
+    },
+    {
+      "lemma": "envoler",
+      "observedForms": [
+        "envole"
+      ]
+    },
+    {
+      "lemma": "escorter",
+      "observedForms": [
+        "escorte"
+      ]
+    },
+    {
+      "lemma": "espionner",
+      "observedForms": [
+        "espionne"
+      ]
+    },
+    {
+      "lemma": "essaimer",
+      "observedForms": [
+        "essaime"
+      ]
+    },
+    {
+      "lemma": "essayer",
+      "observedForms": [
+        "essaie",
+        "essaye"
+      ]
+    },
+    {
+      "lemma": "estimer",
+      "observedForms": [
+        "estime"
+      ]
+    },
+    {
+      "lemma": "examiner",
+      "observedForms": [
+        "examine"
+      ]
+    },
+    {
+      "lemma": "exciter",
+      "observedForms": [
+        "excite"
+      ]
+    },
+    {
+      "lemma": "excuser",
+      "observedForms": [
+        "excuse"
+      ]
+    },
+    {
+      "lemma": "exercer",
+      "observedForms": [
+        "exerce"
+      ]
+    },
+    {
+      "lemma": "exiger",
+      "observedForms": [
+        "exige"
+      ]
+    },
+    {
+      "lemma": "exiler",
+      "observedForms": [
+        "exile"
+      ]
+    },
+    {
+      "lemma": "expirer",
+      "observedForms": [
+        "expire"
+      ]
+    },
+    {
+      "lemma": "expliciter",
+      "observedForms": [
+        "explicite"
+      ]
+    },
+    {
+      "lemma": "expliquer",
+      "observedForms": [
+        "explique"
+      ]
+    },
+    {
+      "lemma": "exporter",
+      "observedForms": [
+        "exporte"
+      ]
+    },
+    {
+      "lemma": "exposer",
+      "observedForms": [
+        "expose"
+      ]
+    },
+    {
+      "lemma": "exprimer",
+      "observedForms": [
+        "exprime"
+      ]
+    },
+    {
+      "lemma": "expérimenter",
+      "observedForms": [
+        "expérimente"
+      ]
+    },
+    {
+      "lemma": "exterminer",
+      "observedForms": [
+        "extermine"
+      ]
+    },
+    {
+      "lemma": "faciliter",
+      "observedForms": [
+        "facilite"
+      ]
+    },
+    {
+      "lemma": "familiariser",
+      "observedForms": [
+        "familiarise"
+      ]
+    },
+    {
+      "lemma": "fasciner",
+      "observedForms": [
+        "fascine"
+      ]
+    },
+    {
+      "lemma": "favoriser",
+      "observedForms": [
+        "favorise"
+      ]
+    },
+    {
+      "lemma": "fermer",
+      "observedForms": [
+        "ferme"
+      ]
+    },
+    {
+      "lemma": "figurer",
+      "observedForms": [
+        "figure"
+      ]
+    },
+    {
+      "lemma": "finaliser",
+      "observedForms": [
+        "finalise"
+      ]
+    },
+    {
+      "lemma": "financer",
+      "observedForms": [
+        "finance"
+      ]
+    },
+    {
+      "lemma": "fixer",
+      "observedForms": [
+        "fixe"
+      ]
+    },
+    {
+      "lemma": "flotter",
+      "observedForms": [
+        "flotte"
+      ]
+    },
+    {
+      "lemma": "fonctionner",
+      "observedForms": [
+        "fonctionne"
+      ]
+    },
+    {
+      "lemma": "fonder",
+      "observedForms": [
+        "fonde"
+      ]
+    },
+    {
+      "lemma": "former",
+      "observedForms": [
+        "forme"
+      ]
+    },
+    {
+      "lemma": "fortifier",
+      "observedForms": [
+        "fortifie"
+      ]
+    },
+    {
+      "lemma": "fossiliser",
+      "observedForms": [
+        "fossilise"
+      ]
+    },
+    {
+      "lemma": "fracasser",
+      "observedForms": [
+        "fracasse"
+      ]
+    },
+    {
+      "lemma": "froisser",
+      "observedForms": [
+        "froisse"
+      ]
+    },
+    {
+      "lemma": "fréquenter",
+      "observedForms": [
+        "fréquente"
+      ]
+    },
+    {
+      "lemma": "fumer",
+      "observedForms": [
+        "fume"
+      ]
+    },
+    {
+      "lemma": "féliciter",
+      "observedForms": [
+        "félicite"
+      ]
+    },
+    {
+      "lemma": "gager",
+      "observedForms": [
+        "gage"
+      ]
+    },
+    {
+      "lemma": "gagner",
+      "observedForms": [
+        "gagne"
+      ]
+    },
+    {
+      "lemma": "galvaniser",
+      "observedForms": [
+        "galvanise"
+      ]
+    },
+    {
+      "lemma": "garder",
+      "observedForms": [
+        "garde"
+      ]
+    },
+    {
+      "lemma": "gifler",
+      "observedForms": [
+        "gifle"
+      ]
+    },
+    {
+      "lemma": "gouverner",
+      "observedForms": [
+        "gouverne"
+      ]
+    },
+    {
+      "lemma": "graduer",
+      "observedForms": [
+        "gradue"
+      ]
+    },
+    {
+      "lemma": "grimper",
+      "observedForms": [
+        "grimpe"
+      ]
+    },
+    {
+      "lemma": "habiter",
+      "observedForms": [
+        "habite"
+      ]
+    },
+    {
+      "lemma": "heurter",
+      "observedForms": [
+        "heurte"
+      ]
+    },
+    {
+      "lemma": "honorer",
+      "observedForms": [
+        "honore"
+      ]
+    },
+    {
+      "lemma": "hurler",
+      "observedForms": [
+        "hurle"
+      ]
+    },
+    {
+      "lemma": "héberger",
+      "observedForms": [
+        "héberge"
+      ]
+    },
+    {
+      "lemma": "hériter",
+      "observedForms": [
+        "hérite"
+      ]
+    },
+    {
+      "lemma": "identifier",
+      "observedForms": [
+        "identifie"
+      ]
+    },
+    {
+      "lemma": "ignorer",
+      "observedForms": [
+        "ignore"
+      ]
+    },
+    {
+      "lemma": "imaginer",
+      "observedForms": [
+        "imagine"
+      ]
+    },
+    {
+      "lemma": "implanter",
+      "observedForms": [
+        "implante"
+      ]
+    },
+    {
+      "lemma": "impliquer",
+      "observedForms": [
+        "implique"
+      ]
+    },
+    {
+      "lemma": "implorer",
+      "observedForms": [
+        "implore"
+      ]
+    },
+    {
+      "lemma": "importer",
+      "observedForms": [
+        "importe"
+      ]
+    },
+    {
+      "lemma": "imposer",
+      "observedForms": [
+        "impose"
+      ]
+    },
+    {
+      "lemma": "imputer",
+      "observedForms": [
+        "impute"
+      ]
+    },
+    {
+      "lemma": "inaugurer",
+      "observedForms": [
+        "inaugure"
+      ]
+    },
+    {
+      "lemma": "incarner",
+      "observedForms": [
+        "incarne"
+      ]
+    },
+    {
+      "lemma": "inciter",
+      "observedForms": [
+        "incite"
+      ]
+    },
+    {
+      "lemma": "incliner",
+      "observedForms": [
+        "incline"
+      ]
+    },
+    {
+      "lemma": "incomber",
+      "observedForms": [
+        "incombe"
+      ]
+    },
+    {
+      "lemma": "incorporer",
+      "observedForms": [
+        "incorpore"
+      ]
+    },
+    {
+      "lemma": "indiquer",
+      "observedForms": [
+        "indique"
+      ]
+    },
+    {
+      "lemma": "influer",
+      "observedForms": [
+        "influe"
+      ]
+    },
+    {
+      "lemma": "initier",
+      "observedForms": [
+        "initie"
+      ]
+    },
+    {
+      "lemma": "installer",
+      "observedForms": [
+        "installe"
+      ]
+    },
+    {
+      "lemma": "instituer",
+      "observedForms": [
+        "institue"
+      ]
+    },
+    {
+      "lemma": "insuffler",
+      "observedForms": [
+        "insuffle"
+      ]
+    },
+    {
+      "lemma": "intituler",
+      "observedForms": [
+        "intitule"
+      ]
+    },
+    {
+      "lemma": "intéresser",
+      "observedForms": [
+        "intéresse"
+      ]
+    },
+    {
+      "lemma": "inverser",
+      "observedForms": [
+        "inverse"
+      ]
+    },
+    {
+      "lemma": "invoquer",
+      "observedForms": [
+        "invoque"
+      ]
+    },
+    {
+      "lemma": "jouer",
+      "observedForms": [
+        "joue"
+      ]
+    },
+    {
+      "lemma": "juger",
+      "observedForms": [
+        "juge"
+      ]
+    },
+    {
+      "lemma": "justifier",
+      "observedForms": [
+        "justifie"
+      ]
+    },
+    {
+      "lemma": "laisser",
+      "observedForms": [
+        "laisse"
+      ]
+    },
+    {
+      "lemma": "lancer",
+      "observedForms": [
+        "lance"
+      ]
+    },
+    {
+      "lemma": "lier",
+      "observedForms": [
+        "lie"
+      ]
+    },
+    {
+      "lemma": "limiter",
+      "observedForms": [
+        "limite"
+      ]
+    },
+    {
+      "lemma": "lister",
+      "observedForms": [
+        "liste"
+      ]
+    },
+    {
+      "lemma": "livrer",
+      "observedForms": [
+        "livre"
+      ]
+    },
+    {
+      "lemma": "longer",
+      "observedForms": [
+        "longe"
+      ]
+    },
+    {
+      "lemma": "louer",
+      "observedForms": [
+        "loue"
+      ]
+    },
+    {
+      "lemma": "lutter",
+      "observedForms": [
+        "lutte"
+      ]
+    },
+    {
+      "lemma": "lâcher",
+      "observedForms": [
+        "lâche"
+      ]
+    },
+    {
+      "lemma": "manager",
+      "observedForms": [
+        "manage"
+      ]
+    },
+    {
+      "lemma": "manger",
+      "observedForms": [
+        "mange"
+      ]
+    },
+    {
+      "lemma": "manifester",
+      "observedForms": [
+        "manifeste"
+      ]
+    },
+    {
+      "lemma": "manipuler",
+      "observedForms": [
+        "manipule"
+      ]
+    },
+    {
+      "lemma": "manquer",
+      "observedForms": [
+        "manque"
+      ]
+    },
+    {
+      "lemma": "marcher",
+      "observedForms": [
+        "marche"
+      ]
+    },
+    {
+      "lemma": "marier",
+      "observedForms": [
+        "marie"
+      ]
+    },
+    {
+      "lemma": "marquer",
+      "observedForms": [
+        "marque"
+      ]
+    },
+    {
+      "lemma": "martyriser",
+      "observedForms": [
+        "martyrise"
+      ]
+    },
+    {
+      "lemma": "maximiser",
+      "observedForms": [
+        "maximise"
+      ]
+    },
+    {
+      "lemma": "maîtriser",
+      "observedForms": [
+        "maîtrise"
+      ]
+    },
+    {
+      "lemma": "mentionner",
+      "observedForms": [
+        "mentionne"
+      ]
+    },
+    {
+      "lemma": "mesurer",
+      "observedForms": [
+        "mesure"
+      ]
+    },
+    {
+      "lemma": "migrer",
+      "observedForms": [
+        "migre"
+      ]
+    },
+    {
+      "lemma": "militer",
+      "observedForms": [
+        "milite"
+      ]
+    },
+    {
+      "lemma": "miser",
+      "observedForms": [
+        "mise"
+      ]
+    },
+    {
+      "lemma": "mobiliser",
+      "observedForms": [
+        "mobilise"
+      ]
+    },
+    {
+      "lemma": "modifier",
+      "observedForms": [
+        "modifie"
+      ]
+    },
+    {
+      "lemma": "monter",
+      "observedForms": [
+        "monte"
+      ]
+    },
+    {
+      "lemma": "montrer",
+      "observedForms": [
+        "montre"
+      ]
+    },
+    {
+      "lemma": "moquer",
+      "observedForms": [
+        "moque"
+      ]
+    },
+    {
+      "lemma": "mélanger",
+      "observedForms": [
+        "mélange"
+      ]
+    },
+    {
+      "lemma": "ménager",
+      "observedForms": [
+        "ménage"
+      ]
+    },
+    {
+      "lemma": "mériter",
+      "observedForms": [
+        "mérite",
+        "merite"
+      ]
+    },
+    {
+      "lemma": "mêler",
+      "observedForms": [
+        "mêle"
+      ]
+    },
+    {
+      "lemma": "naviguer",
+      "observedForms": [
+        "navigue"
+      ]
+    },
+    {
+      "lemma": "neutraliser",
+      "observedForms": [
+        "neutralise"
+      ]
+    },
+    {
+      "lemma": "nommer",
+      "observedForms": [
+        "nomme"
+      ]
+    },
+    {
+      "lemma": "noter",
+      "observedForms": [
+        "note"
+      ]
+    },
+    {
+      "lemma": "nouer",
+      "observedForms": [
+        "noue"
+      ]
+    },
+    {
+      "lemma": "nécessiter",
+      "observedForms": [
+        "nécessite"
+      ]
+    },
+    {
+      "lemma": "obliger",
+      "observedForms": [
+        "oblige"
+      ]
+    },
+    {
+      "lemma": "obliquer",
+      "observedForms": [
+        "oblique"
+      ]
+    },
+    {
+      "lemma": "observer",
+      "observedForms": [
+        "observe"
+      ]
+    },
+    {
+      "lemma": "occuper",
+      "observedForms": [
+        "occupe"
+      ]
+    },
+    {
+      "lemma": "officialiser",
+      "observedForms": [
+        "officialise"
+      ]
+    },
+    {
+      "lemma": "offusquer",
+      "observedForms": [
+        "offusque"
+      ]
+    },
+    {
+      "lemma": "opposer",
+      "observedForms": [
+        "oppose"
+      ]
+    },
+    {
+      "lemma": "organiser",
+      "observedForms": [
+        "organise"
+      ]
+    },
+    {
+      "lemma": "orienter",
+      "observedForms": [
+        "oriente"
+      ]
+    },
+    {
+      "lemma": "orner",
+      "observedForms": [
+        "orne"
+      ]
+    },
+    {
+      "lemma": "oser",
+      "observedForms": [
+        "ose"
+      ]
+    },
+    {
+      "lemma": "parler",
+      "observedForms": [
+        "parle"
+      ]
+    },
+    {
+      "lemma": "participer",
+      "observedForms": [
+        "participe"
+      ]
+    },
+    {
+      "lemma": "passer",
+      "observedForms": [
+        "passe"
+      ]
+    },
+    {
+      "lemma": "payer",
+      "observedForms": [
+        "paie",
+        "paye"
+      ]
+    },
+    {
+      "lemma": "peiner",
+      "observedForms": [
+        "peine"
+      ]
+    },
+    {
+      "lemma": "penser",
+      "observedForms": [
+        "pense"
+      ]
+    },
+    {
+      "lemma": "percuter",
+      "observedForms": [
+        "percute"
+      ]
+    },
+    {
+      "lemma": "permuter",
+      "observedForms": [
+        "permute"
+      ]
+    },
+    {
+      "lemma": "perquisitionner",
+      "observedForms": [
+        "perquisitionne"
+      ]
+    },
+    {
+      "lemma": "persister",
+      "observedForms": [
+        "persiste"
+      ]
+    },
+    {
+      "lemma": "peupler",
+      "observedForms": [
+        "peuple"
+      ]
+    },
+    {
+      "lemma": "photographier",
+      "observedForms": [
+        "photographie"
+      ]
+    },
+    {
+      "lemma": "placer",
+      "observedForms": [
+        "place"
+      ]
+    },
+    {
+      "lemma": "planer",
+      "observedForms": [
+        "plane"
+      ]
+    },
+    {
+      "lemma": "planter",
+      "observedForms": [
+        "plante"
+      ]
+    },
+    {
+      "lemma": "plier",
+      "observedForms": [
+        "plie"
+      ]
+    },
+    {
+      "lemma": "plonger",
+      "observedForms": [
+        "plonge"
+      ]
+    },
+    {
+      "lemma": "pointer",
+      "observedForms": [
+        "pointe"
+      ]
+    },
+    {
+      "lemma": "porter",
+      "observedForms": [
+        "porte"
+      ]
+    },
+    {
+      "lemma": "postuler",
+      "observedForms": [
+        "postule"
+      ]
+    },
+    {
+      "lemma": "pousser",
+      "observedForms": [
+        "pousse"
+      ]
+    },
+    {
+      "lemma": "pratiquer",
+      "observedForms": [
+        "pratique"
+      ]
+    },
+    {
+      "lemma": "presser",
+      "observedForms": [
+        "presse"
+      ]
+    },
+    {
+      "lemma": "primer",
+      "observedForms": [
+        "prime"
+      ]
+    },
+    {
+      "lemma": "priver",
+      "observedForms": [
+        "prive"
+      ]
+    },
+    {
+      "lemma": "profiter",
+      "observedForms": [
+        "profite"
+      ]
+    },
+    {
+      "lemma": "prolonger",
+      "observedForms": [
+        "prolonge"
+      ]
+    },
+    {
+      "lemma": "prononcer",
+      "observedForms": [
+        "prononce"
+      ]
+    },
+    {
+      "lemma": "proposer",
+      "observedForms": [
+        "propose"
+      ]
+    },
+    {
+      "lemma": "protester",
+      "observedForms": [
+        "proteste"
+      ]
+    },
+    {
+      "lemma": "prouver",
+      "observedForms": [
+        "prouve"
+      ]
+    },
+    {
+      "lemma": "provoquer",
+      "observedForms": [
+        "provoque"
+      ]
+    },
+    {
+      "lemma": "précipiter",
+      "observedForms": [
+        "précipite"
+      ]
+    },
+    {
+      "lemma": "préciser",
+      "observedForms": [
+        "précise"
+      ]
+    },
+    {
+      "lemma": "préconiser",
+      "observedForms": [
+        "préconise"
+      ]
+    },
+    {
+      "lemma": "préparer",
+      "observedForms": [
+        "prépare"
+      ]
+    },
+    {
+      "lemma": "préserver",
+      "observedForms": [
+        "préserve"
+      ]
+    },
+    {
+      "lemma": "présumer",
+      "observedForms": [
+        "présume"
+      ]
+    },
+    {
+      "lemma": "prêter",
+      "observedForms": [
+        "prête"
+      ]
+    },
+    {
+      "lemma": "prôner",
+      "observedForms": [
+        "prône"
+      ]
+    },
+    {
+      "lemma": "publier",
+      "observedForms": [
+        "publie"
+      ]
+    },
+    {
+      "lemma": "puiser",
+      "observedForms": [
+        "puise"
+      ]
+    },
+    {
+      "lemma": "purifier",
+      "observedForms": [
+        "purifie"
+      ]
+    },
+    {
+      "lemma": "quémander",
+      "observedForms": [
+        "quémande"
+      ]
+    },
+    {
+      "lemma": "raccorder",
+      "observedForms": [
+        "raccorde"
+      ]
+    },
+    {
+      "lemma": "rapporter",
+      "observedForms": [
+        "rapporte"
+      ]
+    },
+    {
+      "lemma": "rapprocher",
+      "observedForms": [
+        "rapproche"
+      ]
+    },
+    {
+      "lemma": "rassembler",
+      "observedForms": [
+        "rassemble"
+      ]
+    },
+    {
+      "lemma": "rassurer",
+      "observedForms": [
+        "rassure"
+      ]
+    },
+    {
+      "lemma": "rater",
+      "observedForms": [
+        "rate"
+      ]
+    },
+    {
+      "lemma": "rattacher",
+      "observedForms": [
+        "rattache"
+      ]
+    },
+    {
+      "lemma": "rattraper",
+      "observedForms": [
+        "rattrape"
+      ]
+    },
+    {
+      "lemma": "ravager",
+      "observedForms": [
+        "ravage"
+      ]
+    },
+    {
+      "lemma": "recenser",
+      "observedForms": [
+        "recense"
+      ]
+    },
+    {
+      "lemma": "rechercher",
+      "observedForms": [
+        "recherche"
+      ]
+    },
+    {
+      "lemma": "recommander",
+      "observedForms": [
+        "recommande"
+      ]
+    },
+    {
+      "lemma": "recouper",
+      "observedForms": [
+        "recoupe"
+      ]
+    },
+    {
+      "lemma": "recouvrer",
+      "observedForms": [
+        "recouvre"
+      ]
+    },
+    {
+      "lemma": "recruter",
+      "observedForms": [
+        "recrute"
+      ]
+    },
+    {
+      "lemma": "reculer",
+      "observedForms": [
+        "recule"
+      ]
+    },
+    {
+      "lemma": "rediriger",
+      "observedForms": [
+        "redirige"
+      ]
+    },
+    {
+      "lemma": "redonner",
+      "observedForms": [
+        "redonne"
+      ]
+    },
+    {
+      "lemma": "redouter",
+      "observedForms": [
+        "redoute"
+      ]
+    },
+    {
+      "lemma": "reformer",
+      "observedForms": [
+        "reforme"
+      ]
+    },
+    {
+      "lemma": "refouler",
+      "observedForms": [
+        "refoule"
+      ]
+    },
+    {
+      "lemma": "regarder",
+      "observedForms": [
+        "regarde"
+      ]
+    },
+    {
+      "lemma": "regorger",
+      "observedForms": [
+        "regorge"
+      ]
+    },
+    {
+      "lemma": "regretter",
+      "observedForms": [
+        "regrette"
+      ]
+    },
+    {
+      "lemma": "relater",
+      "observedForms": [
+        "relate"
+      ]
+    },
+    {
+      "lemma": "relier",
+      "observedForms": [
+        "relie"
+      ]
+    },
+    {
+      "lemma": "relouer",
+      "observedForms": [
+        "reloue"
+      ]
+    },
+    {
+      "lemma": "remixer",
+      "observedForms": [
+        "remixe"
+      ]
+    },
+    {
+      "lemma": "remonter",
+      "observedForms": [
+        "remonte"
+      ]
+    },
+    {
+      "lemma": "remporter",
+      "observedForms": [
+        "remporte"
+      ]
+    },
+    {
+      "lemma": "rencontrer",
+      "observedForms": [
+        "rencontre"
+      ]
+    },
+    {
+      "lemma": "renfermer",
+      "observedForms": [
+        "renferme"
+      ]
+    },
+    {
+      "lemma": "renforcer",
+      "observedForms": [
+        "renforce"
+      ]
+    },
+    {
+      "lemma": "renouer",
+      "observedForms": [
+        "renoue"
+      ]
+    },
+    {
+      "lemma": "renseigner",
+      "observedForms": [
+        "renseigne"
+      ]
+    },
+    {
+      "lemma": "rentrer",
+      "observedForms": [
+        "rentre"
+      ]
+    },
+    {
+      "lemma": "reposer",
+      "observedForms": [
+        "repose"
+      ]
+    },
+    {
+      "lemma": "repousser",
+      "observedForms": [
+        "repousse"
+      ]
+    },
+    {
+      "lemma": "reprocher",
+      "observedForms": [
+        "reproche"
+      ]
+    },
+    {
+      "lemma": "représenter",
+      "observedForms": [
+        "représente"
+      ]
+    },
+    {
+      "lemma": "respecter",
+      "observedForms": [
+        "respecte"
+      ]
+    },
+    {
+      "lemma": "respirer",
+      "observedForms": [
+        "respire"
+      ]
+    },
+    {
+      "lemma": "resserrer",
+      "observedForms": [
+        "resserre"
+      ]
+    },
+    {
+      "lemma": "ressusciter",
+      "observedForms": [
+        "ressuscite"
+      ]
+    },
+    {
+      "lemma": "rester",
+      "observedForms": [
+        "reste"
+      ]
+    },
+    {
+      "lemma": "retarder",
+      "observedForms": [
+        "retarde"
+      ]
+    },
+    {
+      "lemma": "retirer",
+      "observedForms": [
+        "retire"
+      ]
+    },
+    {
+      "lemma": "retourner",
+      "observedForms": [
+        "retourne"
+      ]
+    },
+    {
+      "lemma": "retracer",
+      "observedForms": [
+        "retrace"
+      ]
+    },
+    {
+      "lemma": "retrouver",
+      "observedForms": [
+        "retrouve"
+      ]
+    },
+    {
+      "lemma": "revendiquer",
+      "observedForms": [
+        "revendique"
+      ]
+    },
+    {
+      "lemma": "risquer",
+      "observedForms": [
+        "risque"
+      ]
+    },
+    {
+      "lemma": "rivaliser",
+      "observedForms": [
+        "rivalise"
+      ]
+    },
+    {
+      "lemma": "romaniser",
+      "observedForms": [
+        "romanise"
+      ]
+    },
+    {
+      "lemma": "ré-enterrer",
+      "observedForms": [
+        "ré-enterre"
+      ]
+    },
+    {
+      "lemma": "réaliser",
+      "observedForms": [
+        "réalise"
+      ]
+    },
+    {
+      "lemma": "récapituler",
+      "observedForms": [
+        "récapitule"
+      ]
+    },
+    {
+      "lemma": "réclamer",
+      "observedForms": [
+        "réclame"
+      ]
+    },
+    {
+      "lemma": "récolter",
+      "observedForms": [
+        "récolte"
+      ]
+    },
+    {
+      "lemma": "rédiger",
+      "observedForms": [
+        "rédige"
+      ]
+    },
+    {
+      "lemma": "réexaminer",
+      "observedForms": [
+        "réexamine"
+      ]
+    },
+    {
+      "lemma": "réglementer",
+      "observedForms": [
+        "réglemente"
+      ]
+    },
+    {
+      "lemma": "réifier",
+      "observedForms": [
+        "réifie"
+      ]
+    },
+    {
+      "lemma": "réoccuper",
+      "observedForms": [
+        "réoccupe"
+      ]
+    },
+    {
+      "lemma": "réorganiser",
+      "observedForms": [
+        "réorganise"
+      ]
+    },
+    {
+      "lemma": "réparer",
+      "observedForms": [
+        "répare"
+      ]
+    },
+    {
+      "lemma": "réprimer",
+      "observedForms": [
+        "réprime"
+      ]
+    },
+    {
+      "lemma": "résister",
+      "observedForms": [
+        "résiste"
+      ]
+    },
+    {
+      "lemma": "résonner",
+      "observedForms": [
+        "résonne"
+      ]
+    },
+    {
+      "lemma": "résulter",
+      "observedForms": [
+        "résulte"
+      ]
+    },
+    {
+      "lemma": "résumer",
+      "observedForms": [
+        "résume"
+      ]
+    },
+    {
+      "lemma": "rétracter",
+      "observedForms": [
+        "rétracte"
+      ]
+    },
+    {
+      "lemma": "réveiller",
+      "observedForms": [
+        "réveille"
+      ]
+    },
+    {
+      "lemma": "révolutionner",
+      "observedForms": [
+        "révolutionne"
+      ]
+    },
+    {
+      "lemma": "rééditer",
+      "observedForms": [
+        "réédite"
+      ]
+    },
+    {
+      "lemma": "rêver",
+      "observedForms": [
+        "rêve"
+      ]
+    },
+    {
+      "lemma": "saccager",
+      "observedForms": [
+        "saccage"
+      ]
+    },
+    {
+      "lemma": "sacrifier",
+      "observedForms": [
+        "sacrifie"
+      ]
+    },
+    {
+      "lemma": "saluer",
+      "observedForms": [
+        "salue"
+      ]
+    },
+    {
+      "lemma": "sauter",
+      "observedForms": [
+        "saute"
+      ]
+    },
+    {
+      "lemma": "sauver",
+      "observedForms": [
+        "sauve"
+      ]
+    },
+    {
+      "lemma": "scandaliser",
+      "observedForms": [
+        "scandalise"
+      ]
+    },
+    {
+      "lemma": "scintiller",
+      "observedForms": [
+        "scintille"
+      ]
+    },
+    {
+      "lemma": "scruter",
+      "observedForms": [
+        "scrute"
+      ]
+    },
+    {
+      "lemma": "sculpter",
+      "observedForms": [
+        "sculpte"
+      ]
+    },
+    {
+      "lemma": "scénariser",
+      "observedForms": [
+        "scénarise"
+      ]
+    },
+    {
+      "lemma": "sembler",
+      "observedForms": [
+        "semble"
+      ]
+    },
+    {
+      "lemma": "signaler",
+      "observedForms": [
+        "signale"
+      ]
+    },
+    {
+      "lemma": "signer",
+      "observedForms": [
+        "signe"
+      ]
+    },
+    {
+      "lemma": "signifier",
+      "observedForms": [
+        "signifie"
+      ]
+    },
+    {
+      "lemma": "simplifier",
+      "observedForms": [
+        "simplifie"
+      ]
+    },
+    {
+      "lemma": "situer",
+      "observedForms": [
+        "situe"
+      ]
+    },
+    {
+      "lemma": "solder",
+      "observedForms": [
+        "solde"
+      ]
+    },
+    {
+      "lemma": "sombrer",
+      "observedForms": [
+        "sombre"
+      ]
+    },
+    {
+      "lemma": "songer",
+      "observedForms": [
+        "songe"
+      ]
+    },
+    {
+      "lemma": "souffler",
+      "observedForms": [
+        "souffle"
+      ]
+    },
+    {
+      "lemma": "souligner",
+      "observedForms": [
+        "souligne"
+      ]
+    },
+    {
+      "lemma": "structurer",
+      "observedForms": [
+        "structure"
+      ]
+    },
+    {
+      "lemma": "styliser",
+      "observedForms": [
+        "stylise"
+      ]
+    },
+    {
+      "lemma": "superposer",
+      "observedForms": [
+        "superpose"
+      ]
+    },
+    {
+      "lemma": "supprimer",
+      "observedForms": [
+        "supprime"
+      ]
+    },
+    {
+      "lemma": "surnommer",
+      "observedForms": [
+        "surnomme"
+      ]
+    },
+    {
+      "lemma": "surpasser",
+      "observedForms": [
+        "surpasse"
+      ]
+    },
+    {
+      "lemma": "surplomber",
+      "observedForms": [
+        "surplombe"
+      ]
+    },
+    {
+      "lemma": "survoler",
+      "observedForms": [
+        "survole"
+      ]
+    },
+    {
+      "lemma": "susciter",
+      "observedForms": [
+        "suscite"
+      ]
+    },
+    {
+      "lemma": "suspecter",
+      "observedForms": [
+        "suspecte"
+      ]
+    },
+    {
+      "lemma": "symboliser",
+      "observedForms": [
+        "symbolise"
+      ]
+    },
+    {
+      "lemma": "systématiser",
+      "observedForms": [
+        "systématise"
+      ]
+    },
+    {
+      "lemma": "sécuriser",
+      "observedForms": [
+        "sécurise"
+      ]
+    },
+    {
+      "lemma": "séjourner",
+      "observedForms": [
+        "séjourne"
+      ]
+    },
+    {
+      "lemma": "sélectionner",
+      "observedForms": [
+        "sélectionne"
+      ]
+    },
+    {
+      "lemma": "séparer",
+      "observedForms": [
+        "sépare"
+      ]
+    },
+    {
+      "lemma": "tailler",
+      "observedForms": [
+        "taille"
+      ]
+    },
+    {
+      "lemma": "tapisser",
+      "observedForms": [
+        "tapisse"
+      ]
+    },
+    {
+      "lemma": "tenter",
+      "observedForms": [
+        "tente"
+      ]
+    },
+    {
+      "lemma": "terminer",
+      "observedForms": [
+        "termine"
+      ]
+    },
+    {
+      "lemma": "terrasser",
+      "observedForms": [
+        "terrasse"
+      ]
+    },
+    {
+      "lemma": "terrifier",
+      "observedForms": [
+        "terrifie"
+      ]
+    },
+    {
+      "lemma": "tester",
+      "observedForms": [
+        "teste"
+      ]
+    },
+    {
+      "lemma": "tirer",
+      "observedForms": [
+        "tire"
+      ]
+    },
+    {
+      "lemma": "tisser",
+      "observedForms": [
+        "tisse"
+      ]
+    },
+    {
+      "lemma": "totaliser",
+      "observedForms": [
+        "totalise"
+      ]
+    },
+    {
+      "lemma": "toucher",
+      "observedForms": [
+        "touche"
+      ]
+    },
+    {
+      "lemma": "tourner",
+      "observedForms": [
+        "tourne"
+      ]
+    },
+    {
+      "lemma": "tousser",
+      "observedForms": [
+        "tousse"
+      ]
+    },
+    {
+      "lemma": "traiter",
+      "observedForms": [
+        "traite"
+      ]
+    },
+    {
+      "lemma": "trancher",
+      "observedForms": [
+        "tranche"
+      ]
+    },
+    {
+      "lemma": "transiter",
+      "observedForms": [
+        "transite"
+      ]
+    },
+    {
+      "lemma": "transporter",
+      "observedForms": [
+        "transporte"
+      ]
+    },
+    {
+      "lemma": "travailler",
+      "observedForms": [
+        "travaille"
+      ]
+    },
+    {
+      "lemma": "traverser",
+      "observedForms": [
+        "traverse"
+      ]
+    },
+    {
+      "lemma": "trouver",
+      "observedForms": [
+        "trouve"
+      ]
+    },
+    {
+      "lemma": "trôner",
+      "observedForms": [
+        "trône"
+      ]
+    },
+    {
+      "lemma": "tuer",
+      "observedForms": [
+        "tue"
+      ]
+    },
+    {
+      "lemma": "témoigner",
+      "observedForms": [
+        "témoigne"
+      ]
+    },
+    {
+      "lemma": "user",
+      "observedForms": [
+        "use"
+      ]
+    },
+    {
+      "lemma": "valider",
+      "observedForms": [
+        "valide"
+      ]
+    },
+    {
+      "lemma": "valoriser",
+      "observedForms": [
+        "valorise"
+      ]
+    },
+    {
+      "lemma": "vaporiser",
+      "observedForms": [
+        "vaporise"
+      ]
+    },
+    {
+      "lemma": "veiller",
+      "observedForms": [
+        "veille"
+      ]
+    },
+    {
+      "lemma": "ventiler",
+      "observedForms": [
+        "ventile"
+      ]
+    },
+    {
+      "lemma": "vider",
+      "observedForms": [
+        "vide"
+      ]
+    },
+    {
+      "lemma": "virer",
+      "observedForms": [
+        "vire"
+      ]
+    },
+    {
+      "lemma": "viser",
+      "observedForms": [
+        "vise"
+      ]
+    },
+    {
+      "lemma": "visiter",
+      "observedForms": [
+        "visite"
+      ]
+    },
+    {
+      "lemma": "voter",
+      "observedForms": [
+        "vote"
+      ]
+    },
+    {
+      "lemma": "vérifier",
+      "observedForms": [
+        "vérifie"
+      ]
+    },
+    {
+      "lemma": "échancrer",
+      "observedForms": [
+        "échancre"
+      ]
+    },
+    {
+      "lemma": "échapper",
+      "observedForms": [
+        "échappe"
+      ]
+    },
+    {
+      "lemma": "échouer",
+      "observedForms": [
+        "échoue"
+      ]
+    },
+    {
+      "lemma": "éclairer",
+      "observedForms": [
+        "éclaire"
+      ]
+    },
+    {
+      "lemma": "éclater",
+      "observedForms": [
+        "éclate"
+      ]
+    },
+    {
+      "lemma": "écouter",
+      "observedForms": [
+        "écoute"
+      ]
+    },
+    {
+      "lemma": "écraser",
+      "observedForms": [
+        "écrase"
+      ]
+    },
+    {
+      "lemma": "écrouler",
+      "observedForms": [
+        "écroule"
+      ]
+    },
+    {
+      "lemma": "édicter",
+      "observedForms": [
+        "édicte"
+      ]
+    },
+    {
+      "lemma": "éditer",
+      "observedForms": [
+        "édite"
+      ]
+    },
+    {
+      "lemma": "égaler",
+      "observedForms": [
+        "égale"
+      ]
+    },
+    {
+      "lemma": "élancer",
+      "observedForms": [
+        "élance"
+      ]
+    },
+    {
+      "lemma": "éloigner",
+      "observedForms": [
+        "éloigne"
+      ]
+    },
+    {
+      "lemma": "ériger",
+      "observedForms": [
+        "érige"
+      ]
+    },
+    {
+      "lemma": "étager",
+      "observedForms": [
+        "étage"
+      ]
+    },
+    {
+      "lemma": "étaler",
+      "observedForms": [
+        "étale"
+      ]
+    },
+    {
+      "lemma": "éterniser",
+      "observedForms": [
+        "éternise"
+      ]
+    },
+    {
+      "lemma": "étirer",
+      "observedForms": [
+        "étire"
+      ]
+    },
+    {
+      "lemma": "étonner",
+      "observedForms": [
+        "étonne"
+      ]
+    },
+    {
+      "lemma": "étudier",
+      "observedForms": [
+        "étudie",
+        "étude"
+      ]
+    },
+    {
+      "lemma": "évaluer",
+      "observedForms": [
+        "évalue"
+      ]
+    },
+    {
+      "lemma": "éveiller",
+      "observedForms": [
+        "éveille"
+      ]
+    },
+    {
+      "lemma": "éviter",
+      "observedForms": [
+        "évite"
+      ]
+    },
+    {
+      "lemma": "évoluer",
+      "observedForms": [
+        "évolue"
+      ]
+    },
+    {
+      "lemma": "œuvrer",
+      "observedForms": [
+        "œuvre",
+        "oeuvre"
+      ]
+    }
+  ],
+  "heldCorrect": [
+    {
+      "lemma": "abaisser",
+      "observedForms": [
+        "abaisse"
+      ],
+      "predicted": "abaisse"
+    },
+    {
+      "lemma": "abdiquer",
+      "observedForms": [
+        "abdique"
+      ],
+      "predicted": "abdique"
+    },
+    {
+      "lemma": "aborder",
+      "observedForms": [
+        "aborde"
+      ],
+      "predicted": "aborde"
+    },
+    {
+      "lemma": "abriter",
+      "observedForms": [
+        "abrite"
+      ],
+      "predicted": "abrite"
+    },
+    {
+      "lemma": "accoster",
+      "observedForms": [
+        "accoste"
+      ],
+      "predicted": "accoste"
+    },
+    {
+      "lemma": "accumuler",
+      "observedForms": [
+        "accumule"
+      ],
+      "predicted": "accumule"
+    },
+    {
+      "lemma": "adopter",
+      "observedForms": [
+        "adopte"
+      ],
+      "predicted": "adopte"
+    },
+    {
+      "lemma": "affecter",
+      "observedForms": [
+        "affecte"
+      ],
+      "predicted": "affecte"
+    },
+    {
+      "lemma": "agresser",
+      "observedForms": [
+        "agresse"
+      ],
+      "predicted": "agresse"
+    },
+    {
+      "lemma": "ajouter",
+      "observedForms": [
+        "ajoute"
+      ],
+      "predicted": "ajoute"
+    },
+    {
+      "lemma": "aligner",
+      "observedForms": [
+        "aligne"
+      ],
+      "predicted": "aligne"
+    },
+    {
+      "lemma": "alimenter",
+      "observedForms": [
+        "alimente"
+      ],
+      "predicted": "alimente"
+    },
+    {
+      "lemma": "améliorer",
+      "observedForms": [
+        "améliore"
+      ],
+      "predicted": "améliore"
+    },
+    {
+      "lemma": "aménager",
+      "observedForms": [
+        "aménage"
+      ],
+      "predicted": "aménage"
+    },
+    {
+      "lemma": "apparenter",
+      "observedForms": [
+        "apparente"
+      ],
+      "predicted": "apparente"
+    },
+    {
+      "lemma": "arriver",
+      "observedForms": [
+        "arrive"
+      ],
+      "predicted": "arrive"
+    },
+    {
+      "lemma": "assurer",
+      "observedForms": [
+        "assure"
+      ],
+      "predicted": "assure"
+    },
+    {
+      "lemma": "attacher",
+      "observedForms": [
+        "attache"
+      ],
+      "predicted": "attache"
+    },
+    {
+      "lemma": "attirer",
+      "observedForms": [
+        "attire"
+      ],
+      "predicted": "attire"
+    },
+    {
+      "lemma": "augurer",
+      "observedForms": [
+        "augure"
+      ],
+      "predicted": "augure"
+    },
+    {
+      "lemma": "avancer",
+      "observedForms": [
+        "avance"
+      ],
+      "predicted": "avance"
+    },
+    {
+      "lemma": "briller",
+      "observedForms": [
+        "brille"
+      ],
+      "predicted": "brille"
+    },
+    {
+      "lemma": "briser",
+      "observedForms": [
+        "brise"
+      ],
+      "predicted": "brise"
+    },
+    {
+      "lemma": "calculer",
+      "observedForms": [
+        "calcule"
+      ],
+      "predicted": "calcule"
+    },
+    {
+      "lemma": "charger",
+      "observedForms": [
+        "charge"
+      ],
+      "predicted": "charge"
+    },
+    {
+      "lemma": "chercher",
+      "observedForms": [
+        "cherche"
+      ],
+      "predicted": "cherche"
+    },
+    {
+      "lemma": "communiquer",
+      "observedForms": [
+        "communique"
+      ],
+      "predicted": "communique"
+    },
+    {
+      "lemma": "compenser",
+      "observedForms": [
+        "compense"
+      ],
+      "predicted": "compense"
+    },
+    {
+      "lemma": "composer",
+      "observedForms": [
+        "compose"
+      ],
+      "predicted": "compose"
+    },
+    {
+      "lemma": "compter",
+      "observedForms": [
+        "compte"
+      ],
+      "predicted": "compte"
+    },
+    {
+      "lemma": "concentrer",
+      "observedForms": [
+        "concentre"
+      ],
+      "predicted": "concentre"
+    },
+    {
+      "lemma": "confesser",
+      "observedForms": [
+        "confesse"
+      ],
+      "predicted": "confesse"
+    },
+    {
+      "lemma": "consister",
+      "observedForms": [
+        "consiste"
+      ],
+      "predicted": "consiste"
+    },
+    {
+      "lemma": "consoler",
+      "observedForms": [
+        "console"
+      ],
+      "predicted": "console"
+    },
+    {
+      "lemma": "constituer",
+      "observedForms": [
+        "constitue"
+      ],
+      "predicted": "constitue"
+    },
+    {
+      "lemma": "contenter",
+      "observedForms": [
+        "contente"
+      ],
+      "predicted": "contente"
+    },
+    {
+      "lemma": "continuer",
+      "observedForms": [
+        "continue",
+        "continu"
+      ],
+      "predicted": "continue"
+    },
+    {
+      "lemma": "contribuer",
+      "observedForms": [
+        "contribue"
+      ],
+      "predicted": "contribue"
+    },
+    {
+      "lemma": "convoquer",
+      "observedForms": [
+        "convoque"
+      ],
+      "predicted": "convoque"
+    },
+    {
+      "lemma": "coulisser",
+      "observedForms": [
+        "coulisse"
+      ],
+      "predicted": "coulisse"
+    },
+    {
+      "lemma": "daigner",
+      "observedForms": [
+        "daigne"
+      ],
+      "predicted": "daigne"
+    },
+    {
+      "lemma": "diffuser",
+      "observedForms": [
+        "diffuse"
+      ],
+      "predicted": "diffuse"
+    },
+    {
+      "lemma": "diriger",
+      "observedForms": [
+        "dirige"
+      ],
+      "predicted": "dirige"
+    },
+    {
+      "lemma": "déboucher",
+      "observedForms": [
+        "débouche"
+      ],
+      "predicted": "débouche"
+    },
+    {
+      "lemma": "décerner",
+      "observedForms": [
+        "décerne"
+      ],
+      "predicted": "décerne"
+    },
+    {
+      "lemma": "déclarer",
+      "observedForms": [
+        "déclare"
+      ],
+      "predicted": "déclare"
+    },
+    {
+      "lemma": "déclencher",
+      "observedForms": [
+        "déclenche"
+      ],
+      "predicted": "déclenche"
+    },
+    {
+      "lemma": "dégager",
+      "observedForms": [
+        "dégage"
+      ],
+      "predicted": "dégage"
+    },
+    {
+      "lemma": "délivrer",
+      "observedForms": [
+        "délivre"
+      ],
+      "predicted": "délivre"
+    },
+    {
+      "lemma": "démarquer",
+      "observedForms": [
+        "démarque"
+      ],
+      "predicted": "démarque"
+    },
+    {
+      "lemma": "démarrer",
+      "observedForms": [
+        "démarre"
+      ],
+      "predicted": "démarre"
+    },
+    {
+      "lemma": "déménager",
+      "observedForms": [
+        "déménage"
+      ],
+      "predicted": "déménage"
+    },
+    {
+      "lemma": "dénombrer",
+      "observedForms": [
+        "dénombre"
+      ],
+      "predicted": "dénombre"
+    },
+    {
+      "lemma": "développer",
+      "observedForms": [
+        "développe"
+      ],
+      "predicted": "développe"
+    },
+    {
+      "lemma": "dévoiler",
+      "observedForms": [
+        "dévoile"
+      ],
+      "predicted": "dévoile"
+    },
+    {
+      "lemma": "effectuer",
+      "observedForms": [
+        "effectue"
+      ],
+      "predicted": "effectue"
+    },
+    {
+      "lemma": "encourager",
+      "observedForms": [
+        "encourage"
+      ],
+      "predicted": "encourage"
+    },
+    {
+      "lemma": "exister",
+      "observedForms": [
+        "existe"
+      ],
+      "predicted": "existe"
+    },
+    {
+      "lemma": "exploiter",
+      "observedForms": [
+        "exploite"
+      ],
+      "predicted": "exploite"
+    },
+    {
+      "lemma": "explorer",
+      "observedForms": [
+        "explore"
+      ],
+      "predicted": "explore"
+    },
+    {
+      "lemma": "exécuter",
+      "observedForms": [
+        "exécute"
+      ],
+      "predicted": "exécute"
+    },
+    {
+      "lemma": "fabriquer",
+      "observedForms": [
+        "fabrique"
+      ],
+      "predicted": "fabrique"
+    },
+    {
+      "lemma": "filer",
+      "observedForms": [
+        "file"
+      ],
+      "predicted": "file"
+    },
+    {
+      "lemma": "flancher",
+      "observedForms": [
+        "flanche"
+      ],
+      "predicted": "flanche"
+    },
+    {
+      "lemma": "forcer",
+      "observedForms": [
+        "force"
+      ],
+      "predicted": "force"
+    },
+    {
+      "lemma": "frapper",
+      "observedForms": [
+        "frappe"
+      ],
+      "predicted": "frappe"
+    },
+    {
+      "lemma": "fêter",
+      "observedForms": [
+        "fête"
+      ],
+      "predicted": "fête"
+    },
+    {
+      "lemma": "grouper",
+      "observedForms": [
+        "groupe"
+      ],
+      "predicted": "groupe"
+    },
+    {
+      "lemma": "hydrolyser",
+      "observedForms": [
+        "hydrolyse"
+      ],
+      "predicted": "hydrolyse"
+    },
+    {
+      "lemma": "illustrer",
+      "observedForms": [
+        "illustre"
+      ],
+      "predicted": "illustre"
+    },
+    {
+      "lemma": "infliger",
+      "observedForms": [
+        "inflige"
+      ],
+      "predicted": "inflige"
+    },
+    {
+      "lemma": "insister",
+      "observedForms": [
+        "insiste"
+      ],
+      "predicted": "insiste"
+    },
+    {
+      "lemma": "inspirer",
+      "observedForms": [
+        "inspire"
+      ],
+      "predicted": "inspire"
+    },
+    {
+      "lemma": "interroger",
+      "observedForms": [
+        "interroge"
+      ],
+      "predicted": "interroge"
+    },
+    {
+      "lemma": "inventer",
+      "observedForms": [
+        "invente"
+      ],
+      "predicted": "invente"
+    },
+    {
+      "lemma": "inviter",
+      "observedForms": [
+        "invite"
+      ],
+      "predicted": "invite"
+    },
+    {
+      "lemma": "jurer",
+      "observedForms": [
+        "jure"
+      ],
+      "predicted": "jure"
+    },
+    {
+      "lemma": "loger",
+      "observedForms": [
+        "loge"
+      ],
+      "predicted": "loge"
+    },
+    {
+      "lemma": "menacer",
+      "observedForms": [
+        "menace"
+      ],
+      "predicted": "menace"
+    },
+    {
+      "lemma": "moderniser",
+      "observedForms": [
+        "modernise"
+      ],
+      "predicted": "modernise"
+    },
+    {
+      "lemma": "monopoliser",
+      "observedForms": [
+        "monopolise"
+      ],
+      "predicted": "monopolise"
+    },
+    {
+      "lemma": "multiplier",
+      "observedForms": [
+        "multiplie"
+      ],
+      "predicted": "multiplie"
+    },
+    {
+      "lemma": "nier",
+      "observedForms": [
+        "nie"
+      ],
+      "predicted": "nie"
+    },
+    {
+      "lemma": "négocier",
+      "observedForms": [
+        "négocie"
+      ],
+      "predicted": "négocie"
+    },
+    {
+      "lemma": "ordonner",
+      "observedForms": [
+        "ordonne"
+      ],
+      "predicted": "ordonne"
+    },
+    {
+      "lemma": "oublier",
+      "observedForms": [
+        "oublie"
+      ],
+      "predicted": "oublie"
+    },
+    {
+      "lemma": "parodier",
+      "observedForms": [
+        "parodie"
+      ],
+      "predicted": "parodie"
+    },
+    {
+      "lemma": "partager",
+      "observedForms": [
+        "partage"
+      ],
+      "predicted": "partage"
+    },
+    {
+      "lemma": "patrouiller",
+      "observedForms": [
+        "patrouille"
+      ],
+      "predicted": "patrouille"
+    },
+    {
+      "lemma": "peaufiner",
+      "observedForms": [
+        "peaufine"
+      ],
+      "predicted": "peaufine"
+    },
+    {
+      "lemma": "perdurer",
+      "observedForms": [
+        "perdure"
+      ],
+      "predicted": "perdure"
+    },
+    {
+      "lemma": "perpétuer",
+      "observedForms": [
+        "perpétue"
+      ],
+      "predicted": "perpétue"
+    },
+    {
+      "lemma": "perturber",
+      "observedForms": [
+        "perturbe"
+      ],
+      "predicted": "perturbe"
+    },
+    {
+      "lemma": "piétiner",
+      "observedForms": [
+        "piétine"
+      ],
+      "predicted": "piétine"
+    },
+    {
+      "lemma": "plaquer",
+      "observedForms": [
+        "plaque"
+      ],
+      "predicted": "plaque"
+    },
+    {
+      "lemma": "poser",
+      "observedForms": [
+        "pose"
+      ],
+      "predicted": "pose"
+    },
+    {
+      "lemma": "proclamer",
+      "observedForms": [
+        "proclame"
+      ],
+      "predicted": "proclame"
+    },
+    {
+      "lemma": "procurer",
+      "observedForms": [
+        "procure"
+      ],
+      "predicted": "procure"
+    },
+    {
+      "lemma": "présenter",
+      "observedForms": [
+        "présente"
+      ],
+      "predicted": "présente"
+    },
+    {
+      "lemma": "présider",
+      "observedForms": [
+        "préside"
+      ],
+      "predicted": "préside"
+    },
+    {
+      "lemma": "qualifier",
+      "observedForms": [
+        "qualifie"
+      ],
+      "predicted": "qualifie"
+    },
+    {
+      "lemma": "quitter",
+      "observedForms": [
+        "quitte"
+      ],
+      "predicted": "quitte"
+    },
+    {
+      "lemma": "raconter",
+      "observedForms": [
+        "raconte"
+      ],
+      "predicted": "raconte"
+    },
+    {
+      "lemma": "rallier",
+      "observedForms": [
+        "rallie"
+      ],
+      "predicted": "rallie"
+    },
+    {
+      "lemma": "rationaliser",
+      "observedForms": [
+        "rationalise"
+      ],
+      "predicted": "rationalise"
+    },
+    {
+      "lemma": "refermer",
+      "observedForms": [
+        "referme"
+      ],
+      "predicted": "referme"
+    },
+    {
+      "lemma": "refuser",
+      "observedForms": [
+        "refuse"
+      ],
+      "predicted": "refuse"
+    },
+    {
+      "lemma": "regrouper",
+      "observedForms": [
+        "regroupe"
+      ],
+      "predicted": "regroupe"
+    },
+    {
+      "lemma": "remarquer",
+      "observedForms": [
+        "remarque"
+      ],
+      "predicted": "remarque"
+    },
+    {
+      "lemma": "remercier",
+      "observedForms": [
+        "remercie"
+      ],
+      "predicted": "remercie"
+    },
+    {
+      "lemma": "remplacer",
+      "observedForms": [
+        "remplace"
+      ],
+      "predicted": "remplace"
+    },
+    {
+      "lemma": "renier",
+      "observedForms": [
+        "renie"
+      ],
+      "predicted": "renie"
+    },
+    {
+      "lemma": "renoncer",
+      "observedForms": [
+        "renonce"
+      ],
+      "predicted": "renonce"
+    },
+    {
+      "lemma": "ressembler",
+      "observedForms": [
+        "ressemble"
+      ],
+      "predicted": "ressemble"
+    },
+    {
+      "lemma": "restituer",
+      "observedForms": [
+        "restitue"
+      ],
+      "predicted": "restitue"
+    },
+    {
+      "lemma": "restructurer",
+      "observedForms": [
+        "restructure"
+      ],
+      "predicted": "restructure"
+    },
+    {
+      "lemma": "retravailler",
+      "observedForms": [
+        "retravaille"
+      ],
+      "predicted": "retravaille"
+    },
+    {
+      "lemma": "ronger",
+      "observedForms": [
+        "ronge"
+      ],
+      "predicted": "ronge"
+    },
+    {
+      "lemma": "réserver",
+      "observedForms": [
+        "réserve"
+      ],
+      "predicted": "réserve"
+    },
+    {
+      "lemma": "résider",
+      "observedForms": [
+        "réside"
+      ],
+      "predicted": "réside"
+    },
+    {
+      "lemma": "résilier",
+      "observedForms": [
+        "résilie"
+      ],
+      "predicted": "résilie"
+    },
+    {
+      "lemma": "réviser",
+      "observedForms": [
+        "révise"
+      ],
+      "predicted": "révise"
+    },
+    {
+      "lemma": "révolter",
+      "observedForms": [
+        "révolte"
+      ],
+      "predicted": "révolte"
+    },
+    {
+      "lemma": "sonner",
+      "observedForms": [
+        "sonne"
+      ],
+      "predicted": "sonne"
+    },
+    {
+      "lemma": "souhaiter",
+      "observedForms": [
+        "souhaite",
+        "souhaitent"
+      ],
+      "predicted": "souhaite"
+    },
+    {
+      "lemma": "stipuler",
+      "observedForms": [
+        "stipule"
+      ],
+      "predicted": "stipule"
+    },
+    {
+      "lemma": "subsister",
+      "observedForms": [
+        "subsiste"
+      ],
+      "predicted": "subsiste"
+    },
+    {
+      "lemma": "supporter",
+      "observedForms": [
+        "supporte"
+      ],
+      "predicted": "supporte"
+    },
+    {
+      "lemma": "supposer",
+      "observedForms": [
+        "suppose"
+      ],
+      "predicted": "suppose"
+    },
+    {
+      "lemma": "tarder",
+      "observedForms": [
+        "tarde"
+      ],
+      "predicted": "tarde"
+    },
+    {
+      "lemma": "tomber",
+      "observedForms": [
+        "tombe"
+      ],
+      "predicted": "tombe"
+    },
+    {
+      "lemma": "transformer",
+      "observedForms": [
+        "transforme"
+      ],
+      "predicted": "transforme"
+    },
+    {
+      "lemma": "tremper",
+      "observedForms": [
+        "trempe"
+      ],
+      "predicted": "trempe"
+    },
+    {
+      "lemma": "utiliser",
+      "observedForms": [
+        "utilise"
+      ],
+      "predicted": "utilise"
+    },
+    {
+      "lemma": "varier",
+      "observedForms": [
+        "varie"
+      ],
+      "predicted": "varie"
+    },
+    {
+      "lemma": "voler",
+      "observedForms": [
+        "vole"
+      ],
+      "predicted": "vole"
+    },
+    {
+      "lemma": "voyager",
+      "observedForms": [
+        "voyage"
+      ],
+      "predicted": "voyage"
+    },
+    {
+      "lemma": "écarter",
+      "observedForms": [
+        "écarte"
+      ],
+      "predicted": "écarte"
+    },
+    {
+      "lemma": "échanger",
+      "observedForms": [
+        "échange"
+      ],
+      "predicted": "échange"
+    },
+    {
+      "lemma": "égaliser",
+      "observedForms": [
+        "égalise"
+      ],
+      "predicted": "égalise"
+    },
+    {
+      "lemma": "émerger",
+      "observedForms": [
+        "émerge"
+      ],
+      "predicted": "émerge"
+    },
+    {
+      "lemma": "émigrer",
+      "observedForms": [
+        "émigre"
+      ],
+      "predicted": "émigre"
+    },
+    {
+      "lemma": "épargner",
+      "observedForms": [
+        "épargne"
+      ],
+      "predicted": "épargne"
+    },
+    {
+      "lemma": "épouser",
+      "observedForms": [
+        "épouse"
+      ],
+      "predicted": "épouse"
+    },
+    {
+      "lemma": "éprouver",
+      "observedForms": [
+        "éprouve"
+      ],
+      "predicted": "éprouve"
+    },
+    {
+      "lemma": "évader",
+      "observedForms": [
+        "évade"
+      ],
+      "predicted": "évade"
+    },
+    {
+      "lemma": "évoquer",
+      "observedForms": [
+        "évoque"
+      ],
+      "predicted": "évoque"
+    }
+  ],
+  "heldIncorrect": [
+    {
+      "lemma": "accéder",
+      "observedForms": [
+        "accède"
+      ],
+      "predicted": "accéde"
+    },
+    {
+      "lemma": "appeler",
+      "observedForms": [
+        "appelle"
+      ],
+      "predicted": "appele"
+    },
+    {
+      "lemma": "apprécier",
+      "observedForms": [
+        "apprecie"
+      ],
+      "predicted": "apprécie"
+    },
+    {
+      "lemma": "appuyer",
+      "observedForms": [
+        "appuie"
+      ],
+      "predicted": "appuye"
+    },
+    {
+      "lemma": "compléter",
+      "observedForms": [
+        "complète"
+      ],
+      "predicted": "compléte"
+    },
+    {
+      "lemma": "envoyer",
+      "observedForms": [
+        "envoie"
+      ],
+      "predicted": "envoye"
+    },
+    {
+      "lemma": "lever",
+      "observedForms": [
+        "lève"
+      ],
+      "predicted": "leve"
+    },
+    {
+      "lemma": "libérer",
+      "observedForms": [
+        "libère"
+      ],
+      "predicted": "libére"
+    },
+    {
+      "lemma": "mener",
+      "observedForms": [
+        "mène"
+      ],
+      "predicted": "mene"
+    },
+    {
+      "lemma": "peser",
+      "observedForms": [
+        "pèse"
+      ],
+      "predicted": "pese"
+    },
+    {
+      "lemma": "privilégier",
+      "observedForms": [
+        "privilège"
+      ],
+      "predicted": "privilégie"
+    },
+    {
+      "lemma": "projeter",
+      "observedForms": [
+        "projette"
+      ],
+      "predicted": "projete"
+    },
+    {
+      "lemma": "précéder",
+      "observedForms": [
+        "précède"
+      ],
+      "predicted": "précéde"
+    },
+    {
+      "lemma": "racheter",
+      "observedForms": [
+        "rachète"
+      ],
+      "predicted": "rachete"
+    },
+    {
+      "lemma": "receler",
+      "observedForms": [
+        "recèle"
+      ],
+      "predicted": "recele"
+    },
+    {
+      "lemma": "relever",
+      "observedForms": [
+        "relève"
+      ],
+      "predicted": "releve"
+    },
+    {
+      "lemma": "répéter",
+      "observedForms": [
+        "répète"
+      ],
+      "predicted": "répéte"
+    },
+    {
+      "lemma": "siéger",
+      "observedForms": [
+        "siège"
+      ],
+      "predicted": "siége"
+    },
+    {
+      "lemma": "soulever",
+      "observedForms": [
+        "soulève"
+      ],
+      "predicted": "souleve"
+    }
+  ],
+  "fitCount": 567,
+  "heldCorrectCount": 147,
+  "heldTotalCount": 166,
+  "heldAccuracy": 0.8855421686746988,
+  "targetLemma": "stocker",
+  "targetDirectObservedForms": [
+    {
+      "mood": "Ind",
+      "number": "Plur",
+      "observations": 1,
+      "person": "3",
+      "surface": "stockent",
+      "tense": "Pres"
+    }
+  ],
+  "targetExcludedFromFitAndHeldWitnesses": true,
+  "interpretation": "provisional independently source-held morphological transfer evidence, not proof of unseen surface or conversational correctness"
+}

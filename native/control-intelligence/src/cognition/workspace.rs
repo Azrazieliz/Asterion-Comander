@@ -58,6 +58,7 @@ mod autonomous_goal_dialogue;
 mod goal_learning_profile;
 mod hybrid_workflow_dialogue;
 mod research_explanatory_dialogue;
+mod document_question_dialogue;
 mod research_source_dialogue;
 pub(super) fn source_synthesis_work(q:&Value,c:&AtomicBool)->Result<Value,String>{research_source_dialogue::work(q,c)}
 mod project_research_transfer;
@@ -75,6 +76,7 @@ mod visual_relation_reasoning;
 mod visual_practical_context;
 mod visual_artistic_understanding;
 mod visual_long_context_synthesis;
+mod source_role_scene_semantics;
 mod research_compare;
 mod original_construction;
 mod paraphrase_feedback;
@@ -1006,6 +1008,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&visual_context_graph::source_region_count_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::prepare_question_agenda(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_page_translation::begin(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&document_question_dialogue::answer(s,grant,cancel,true)?{return Ok(());}
             if s.pending.is_none()&&operational_self_dialogue::begin(s)?{return Ok(());}
             if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_interface_feedback::answer(s,grant,cancel)?{return Ok(());}

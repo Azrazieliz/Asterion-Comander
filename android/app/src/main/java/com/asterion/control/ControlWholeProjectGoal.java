@@ -82,6 +82,31 @@ final class ControlWholeProjectGoal {
             if(r.optJSONObject("checkpoint")==null)throw new SecurityException("Original project continuation missing.");
             return r.put("exactReviewedOriginalSourcesStillLive",true).put("complete",false).put("objectiveComplete",false);
         }
+        // Preserve the actual original semantic acquisition agenda even
+        // when no implementation family yet fits. Validate exact source
+        // identity and predicate spans before projecting suggestions to Elysium.
+        JSONObject graph=r.optJSONObject("originalRequirementIntelligenceGraph"),graphBody=graph==null?null:graph.optJSONObject("body");
+        if(graphBody!=null){
+            byte[] original=objective.getBytes(StandardCharsets.UTF_8);
+            if(!"asterion.control.original-requirement-intelligence-graph/1".equals(graphBody.opt("schema"))||
+                !NexusLibraryProtocol.hash(original).equals(graphBody.opt("originalObjectiveSha256"))||
+                !ControlCognitiveTasks.requestSha256(graphBody).equals(graph.opt("digest"))||
+                !Boolean.FALSE.equals(graphBody.opt("externalEffectsAuthorized"))||
+                !Boolean.FALSE.equals(graphBody.opt("actualIndependentBehaviorFulfillmentEstablished")))throw new SecurityException("Original source requirement intelligence graph changed.");
+            java.util.Map<Long,JSONObject> byId=new java.util.HashMap<>();JSONArray nodes=graphBody.getJSONArray("originalRequirementNodes");
+            for(int i=0;i<nodes.length();i++){JSONObject node=nodes.getJSONObject(i);long id=node.getLong("sourceClauseId");JSONArray span=node.getJSONArray("predicateSpan");int a=span.getInt(0),z=span.getInt(1);
+                if(a<0||z<=a||z>original.length||!new String(java.util.Arrays.copyOfRange(original,a,z),StandardCharsets.UTF_8).equals(node.optString("originalPredicate"))||byId.put(id,node)!=null)throw new SecurityException("Exact original requirement predicate changed.");}
+            java.util.List<JSONObject> agendas=new java.util.ArrayList<>();JSONArray groups=graphBody.getJSONArray("missingOrAvailableMechanismAcquisitionGroups");
+            for(int i=0;i<groups.length();i++){
+                JSONObject group=groups.getJSONObject(i);JSONArray requirements=group.getJSONArray("actualOriginalRequirementClauses"),predicates=new JSONArray();java.util.Set<Long> distinct=new java.util.HashSet<>();
+                for(int j=0;j<requirements.length();j++){JSONObject requirement=requirements.getJSONObject(j);long id=requirement.getLong("sourceClauseId");JSONObject node=byId.get(id);
+                    if(node==null||!distinct.add(id)||!requirement.optString("originalPredicate").equals(node.optString("originalPredicate")))throw new SecurityException("Original acquisition requirement scope changed.");
+                    predicates.put(new JSONObject().put("sourceClauseId",id).put("originalPredicate",node.getString("originalPredicate")).put("predicateSpan",node.getJSONArray("predicateSpan")).put("originalNegativeDirectiveSignal",node.optBoolean("negativeDirectiveSignal"))); }
+                if(predicates.length()>0)agendas.add(new JSONObject().put("componentHypothesisId",group.getString("componentHypothesisId")).put("originalPredicates",predicates).put("candidateSharedEntityRoles",group.getJSONArray("candidateSharedEntityRoles")).put("sourceRequirementsOnly",true).put("missingMechanismOutcomeEstablished",false).put("externalEffectsAuthorized",false));
+            }
+            agendas.sort(java.util.Comparator.<JSONObject>comparingInt(a->a.optJSONArray("originalPredicates").length()).reversed());
+            r.put("hostOriginalRequirementGraphRevalidated",true).put("originalRequirementGraphDigest",graph.getString("digest")).put("nextOriginalMechanismAcquisitionProposals",new JSONArray(agendas));
+        }
         JSONArray routes=r.optJSONArray("nativeEngineeringRouteResults");JSONObject chosen=null;int packages=0;if(routes!=null)for(int i=0;i<routes.length();i++){JSONObject row=routes.getJSONObject(i),nested=row.optJSONObject("result");if(nested!=null){validateSourceFiles(nested);JSONArray files=nested.optJSONArray("generatedFiles");if(files!=null&&files.length()>0){packages++;chosen=new JSONObject().put("route",row.getString("route")).put("generatedFiles",files).put("actualTargetCompilationEstablished",false);}}}
         if(packages==1)r.put("selectedGeneratedPackage",chosen);
         return r.put("exactReviewedOriginalSourcesStillLive",true).put("complete",true).put("objectiveComplete",false);

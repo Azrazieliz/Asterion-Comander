@@ -1,0 +1,1152 @@
+{
+  "schema": "asterion.control.real-publication-deliverable-assessment/1",
+  "originalObjective": "Create a printable illustrated multi-page field guide with spacious layout, clear hierarchy, large text and a relationship map",
+  "originalSource": "# Community Seed Library | Spring Operations Guide\nA practical field guide for the fictional Willowbank community seed library. The aim is to make the spring borrowing season welcoming, traceable and resilient, with a clear handover between volunteers.\n## 1. Opening checklist\nBefore the first public session, review the shelf plan and count the stock of labelled packets. Set aside incomplete labels rather than guessing variety or harvest year. Place the sign-in sheet and borrowing instructions beside the entrance.\nOpening rota: Saturday, 10:00–13:00; two volunteers per shift.\n- Check the packet tray, pencils, blank labels and donation envelopes.\n- Confirm that the storage cupboard is dry and securely closed after inventory.\n## 2. Accepting donations\nAsk donors to include species or crop name, variety if known, harvest date and any relevant isolation notes. Treat unknown provenance as a distinct status and do not mix it with identified stock. Assign an accession reference before a packet is placed on the public shelf.\nDonation volunteer sends to Accession register. Accession register supports Packet labelling. Packet labelling supplies Public shelf.\n## 3. Borrowing and orientation\nWelcome visitors, explain that the library lends seeds rather than expecting immediate returns, and offer the plain-language growing notes. Visitors select the crop varieties suited to their own growing space. Record only the information needed for managing stock; keep contact details optional.\nPublic shelf supports Borrowing log. Borrowing log supports Inventory review.\n- Explain the maximum packet allowance shown on the current sign.\n- Include one growing note sheet for unfamiliar varieties.\n## 4. Storage and stock rotation\nKeep packet trays divided by crop type, with older labelled seed lots at the front. Inspect for dampness, damaged packaging and incomplete labels during each stock review. Do not mix lots where the harvest year or provenance differs.\nInventory review sends to Storage cupboard. Storage cupboard supports Packet labelling. Inventory review supports Replenishment list.\n## 5. Volunteer handover\nAt the close of each session, enter confirmed stock adjustments in the inventory sheet. Record unresolved donations separately so the next shift can follow up. Leave the keys and opening checklist at the agreed internal handover point.\nShift handover supports Inventory review. Shift handover sends to Volunteer coordinator. Volunteer coordinator supports Opening rota.\n## 6. Problem handling\nIf a packet is found damp or damaged, separate it from public stock and leave a brief issue note. If a visitor has a complaint, record the operational issue without entering unnecessary personal details. Ask the coordinator to review any unresolved discrepancy before the next borrowing session.\nProblem log sends to Volunteer coordinator. Volunteer coordinator supports Replenishment list.\n## 7. Seasonal review\nAt the end of spring, compare packet movement by crop group and identify which varieties were difficult to replenish. Use counts as a planning signal rather than a measure of visitor satisfaction. Invite volunteers to identify improvements in signs, storage and handover instructions.\nInventory review supports Seasonal review. Seasonal review sends to Volunteer coordinator. Seasonal review supports Replenishment list.\n## 8. Closeout checklist\n- Reconcile the borrowing log with the confirmed stock count.\n- Retain the accession references for all remaining labelled packets.\n- Put unknown or disputed entries in the review tray.\n- Confirm the next opening rota and leave the work surface tidy.\nThe guide is an operating example, not a record of an actual organisation. Local decisions and crop-specific advice should be reviewed by the real coordinators before adoption.",
+  "actualIntegratedComposerExecuted": true,
+  "actualNativeTextMeasurement": "@napi-rs/canvas, numeric font weights normalized to installed native font family variants",
+  "actualSvgRasterEngine": "librsvg via sharp",
+  "actualVectorPdfExportEngine": "Inkscape PDF export plus Poppler pdfunite; actual selectable text extracted with pdftotext",
+  "actualPageCountBefore": 21,
+  "actualPageCountAfter": 8,
+  "actualSourceCopyCoverageEstablished": true,
+  "actualSourceBlockCount": 33,
+  "actualPdfExtractedSourceCopyChecks": [
+    {
+      "sourceId": "source-1",
+      "sourceText": "# Community Seed Library | Spring Operations Guide",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-2",
+      "sourceText": "A practical field guide for the fictional Willowbank community seed library. The aim is to make the spring borrowing season welcoming, traceable and resilient, with a clear handover between volunteers.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-3",
+      "sourceText": "## 1. Opening checklist",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-4",
+      "sourceText": "Before the first public session, review the shelf plan and count the stock of labelled packets. Set aside incomplete labels rather than guessing variety or harvest year. Place the sign-in sheet and borrowing instructions beside the entrance.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-5",
+      "sourceText": "Opening rota: Saturday, 10:00–13:00; two volunteers per shift.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-6",
+      "sourceText": "- Check the packet tray, pencils, blank labels and donation envelopes.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-7",
+      "sourceText": "- Confirm that the storage cupboard is dry and securely closed after inventory.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-8",
+      "sourceText": "## 2. Accepting donations",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-9",
+      "sourceText": "Ask donors to include species or crop name, variety if known, harvest date and any relevant isolation notes. Treat unknown provenance as a distinct status and do not mix it with identified stock. Assign an accession reference before a packet is placed on the public shelf.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-10",
+      "sourceText": "Donation volunteer sends to Accession register. Accession register supports Packet labelling. Packet labelling supplies Public shelf.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-11",
+      "sourceText": "## 3. Borrowing and orientation",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-12",
+      "sourceText": "Welcome visitors, explain that the library lends seeds rather than expecting immediate returns, and offer the plain-language growing notes. Visitors select the crop varieties suited to their own growing space. Record only the information needed for managing stock; keep contact details optional.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-13",
+      "sourceText": "Public shelf supports Borrowing log. Borrowing log supports Inventory review.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-14",
+      "sourceText": "- Explain the maximum packet allowance shown on the current sign.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-15",
+      "sourceText": "- Include one growing note sheet for unfamiliar varieties.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-16",
+      "sourceText": "## 4. Storage and stock rotation",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-17",
+      "sourceText": "Keep packet trays divided by crop type, with older labelled seed lots at the front. Inspect for dampness, damaged packaging and incomplete labels during each stock review. Do not mix lots where the harvest year or provenance differs.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-18",
+      "sourceText": "Inventory review sends to Storage cupboard. Storage cupboard supports Packet labelling. Inventory review supports Replenishment list.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-19",
+      "sourceText": "## 5. Volunteer handover",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-20",
+      "sourceText": "At the close of each session, enter confirmed stock adjustments in the inventory sheet. Record unresolved donations separately so the next shift can follow up. Leave the keys and opening checklist at the agreed internal handover point.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-21",
+      "sourceText": "Shift handover supports Inventory review. Shift handover sends to Volunteer coordinator. Volunteer coordinator supports Opening rota.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-22",
+      "sourceText": "## 6. Problem handling",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-23",
+      "sourceText": "If a packet is found damp or damaged, separate it from public stock and leave a brief issue note. If a visitor has a complaint, record the operational issue without entering unnecessary personal details. Ask the coordinator to review any unresolved discrepancy before the next borrowing session.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-24",
+      "sourceText": "Problem log sends to Volunteer coordinator. Volunteer coordinator supports Replenishment list.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-25",
+      "sourceText": "## 7. Seasonal review",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-26",
+      "sourceText": "At the end of spring, compare packet movement by crop group and identify which varieties were difficult to replenish. Use counts as a planning signal rather than a measure of visitor satisfaction. Invite volunteers to identify improvements in signs, storage and handover instructions.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-27",
+      "sourceText": "Inventory review supports Seasonal review. Seasonal review sends to Volunteer coordinator. Seasonal review supports Replenishment list.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-28",
+      "sourceText": "## 8. Closeout checklist",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-29",
+      "sourceText": "- Reconcile the borrowing log with the confirmed stock count.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-30",
+      "sourceText": "- Retain the accession references for all remaining labelled packets.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-31",
+      "sourceText": "- Put unknown or disputed entries in the review tray.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-32",
+      "sourceText": "- Confirm the next opening rota and leave the work surface tidy.",
+      "actualExtractedPdfCopyPresent": true
+    },
+    {
+      "sourceId": "source-33",
+      "sourceText": "The guide is an operating example, not a record of an actual organisation. Local decisions and crop-specific advice should be reviewed by the real coordinators before adoption.",
+      "actualExtractedPdfCopyPresent": true
+    }
+  ],
+  "actualAtlas": {
+    "schema": "asterion.control.actual-publication-relation-atlas/1",
+    "actualParticipantCount": 13,
+    "actualPredicateCount": 16,
+    "actualMatrixEdgeCount": 14,
+    "originalSourceGraph": {
+      "schema": "asterion.control.original-publication-relation-atlas/1",
+      "originalObjective": "Create a printable illustrated multi-page field guide with spacious layout, clear hierarchy, large text and a relationship map",
+      "nodes": [
+        {
+          "id": "atlas-node-1",
+          "label": "Donation volunteer",
+          "originalSourceBlockIds": [
+            "source-10"
+          ],
+          "originalNarrativeSections": [
+            "narrative-3"
+          ]
+        },
+        {
+          "id": "atlas-node-2",
+          "label": "Accession register",
+          "originalSourceBlockIds": [
+            "source-10"
+          ],
+          "originalNarrativeSections": [
+            "narrative-3"
+          ]
+        },
+        {
+          "id": "atlas-node-3",
+          "label": "Packet labelling",
+          "originalSourceBlockIds": [
+            "source-10",
+            "source-18"
+          ],
+          "originalNarrativeSections": [
+            "narrative-3",
+            "narrative-5"
+          ]
+        },
+        {
+          "id": "atlas-node-4",
+          "label": "Public shelf",
+          "originalSourceBlockIds": [
+            "source-10",
+            "source-13"
+          ],
+          "originalNarrativeSections": [
+            "narrative-3",
+            "narrative-4"
+          ]
+        },
+        {
+          "id": "atlas-node-5",
+          "label": "Borrowing log",
+          "originalSourceBlockIds": [
+            "source-13"
+          ],
+          "originalNarrativeSections": [
+            "narrative-4"
+          ]
+        },
+        {
+          "id": "atlas-node-6",
+          "label": "Inventory review",
+          "originalSourceBlockIds": [
+            "source-13",
+            "source-18",
+            "source-21",
+            "source-27"
+          ],
+          "originalNarrativeSections": [
+            "narrative-4",
+            "narrative-5",
+            "narrative-6",
+            "narrative-8"
+          ]
+        },
+        {
+          "id": "atlas-node-7",
+          "label": "Storage cupboard",
+          "originalSourceBlockIds": [
+            "source-18"
+          ],
+          "originalNarrativeSections": [
+            "narrative-5"
+          ]
+        },
+        {
+          "id": "atlas-node-8",
+          "label": "Replenishment list",
+          "originalSourceBlockIds": [
+            "source-18",
+            "source-24",
+            "source-27"
+          ],
+          "originalNarrativeSections": [
+            "narrative-5",
+            "narrative-7",
+            "narrative-8"
+          ]
+        },
+        {
+          "id": "atlas-node-9",
+          "label": "Shift handover",
+          "originalSourceBlockIds": [
+            "source-21"
+          ],
+          "originalNarrativeSections": [
+            "narrative-6"
+          ]
+        },
+        {
+          "id": "atlas-node-10",
+          "label": "Volunteer coordinator",
+          "originalSourceBlockIds": [
+            "source-21",
+            "source-24",
+            "source-27"
+          ],
+          "originalNarrativeSections": [
+            "narrative-6",
+            "narrative-7",
+            "narrative-8"
+          ]
+        },
+        {
+          "id": "atlas-node-11",
+          "label": "Opening rota",
+          "originalSourceBlockIds": [
+            "source-21"
+          ],
+          "originalNarrativeSections": [
+            "narrative-6"
+          ]
+        },
+        {
+          "id": "atlas-node-12",
+          "label": "Problem log",
+          "originalSourceBlockIds": [
+            "source-24"
+          ],
+          "originalNarrativeSections": [
+            "narrative-7"
+          ]
+        },
+        {
+          "id": "atlas-node-13",
+          "label": "Seasonal review",
+          "originalSourceBlockIds": [
+            "source-27"
+          ],
+          "originalNarrativeSections": [
+            "narrative-8"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "id": "atlas-edge-1",
+          "index": 0,
+          "a": 0,
+          "b": 1,
+          "from": "atlas-node-1",
+          "to": "atlas-node-2",
+          "label": "sends to",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-10",
+            "originalNarrativeSection": "narrative-3",
+            "sourceSpan": [
+              1032,
+              1078
+            ],
+            "text": "Donation volunteer sends to Accession register"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-2",
+          "index": 1,
+          "a": 1,
+          "b": 2,
+          "from": "atlas-node-2",
+          "to": "atlas-node-3",
+          "label": "supports",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-10",
+            "originalNarrativeSection": "narrative-3",
+            "sourceSpan": [
+              1080,
+              1124
+            ],
+            "text": "Accession register supports Packet labelling"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-3",
+          "index": 2,
+          "a": 2,
+          "b": 3,
+          "from": "atlas-node-3",
+          "to": "atlas-node-4",
+          "label": "supplies",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-10",
+            "originalNarrativeSection": "narrative-3",
+            "sourceSpan": [
+              1126,
+              1164
+            ],
+            "text": "Packet labelling supplies Public shelf"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-4",
+          "index": 3,
+          "a": 3,
+          "b": 4,
+          "from": "atlas-node-4",
+          "to": "atlas-node-5",
+          "label": "supports",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-13",
+            "originalNarrativeSection": "narrative-4",
+            "sourceSpan": [
+              1494,
+              1529
+            ],
+            "text": "Public shelf supports Borrowing log"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-5",
+          "index": 4,
+          "a": 4,
+          "b": 5,
+          "from": "atlas-node-5",
+          "to": "atlas-node-6",
+          "label": "supports",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-13",
+            "originalNarrativeSection": "narrative-4",
+            "sourceSpan": [
+              1531,
+              1570
+            ],
+            "text": "Borrowing log supports Inventory review"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-6",
+          "index": 5,
+          "a": 5,
+          "b": 6,
+          "from": "atlas-node-6",
+          "to": "atlas-node-7",
+          "label": "sends to",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-18",
+            "originalNarrativeSection": "narrative-5",
+            "sourceSpan": [
+              1964,
+              2006
+            ],
+            "text": "Inventory review sends to Storage cupboard"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-7",
+          "index": 6,
+          "a": 6,
+          "b": 2,
+          "from": "atlas-node-7",
+          "to": "atlas-node-3",
+          "label": "supports",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-18",
+            "originalNarrativeSection": "narrative-5",
+            "sourceSpan": [
+              2008,
+              2050
+            ],
+            "text": "Storage cupboard supports Packet labelling"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-8",
+          "index": 7,
+          "a": 5,
+          "b": 7,
+          "from": "atlas-node-6",
+          "to": "atlas-node-8",
+          "label": "supports",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-18",
+            "originalNarrativeSection": "narrative-5",
+            "sourceSpan": [
+              2052,
+              2096
+            ],
+            "text": "Inventory review supports Replenishment list"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-9",
+          "index": 8,
+          "a": 8,
+          "b": 5,
+          "from": "atlas-node-9",
+          "to": "atlas-node-6",
+          "label": "supports",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-21",
+            "originalNarrativeSection": "narrative-6",
+            "sourceSpan": [
+              2359,
+              2399
+            ],
+            "text": "Shift handover supports Inventory review"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-10",
+          "index": 9,
+          "a": 8,
+          "b": 9,
+          "from": "atlas-node-9",
+          "to": "atlas-node-10",
+          "label": "sends to",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-21",
+            "originalNarrativeSection": "narrative-6",
+            "sourceSpan": [
+              2401,
+              2446
+            ],
+            "text": "Shift handover sends to Volunteer coordinator"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-11",
+          "index": 10,
+          "a": 9,
+          "b": 10,
+          "from": "atlas-node-10",
+          "to": "atlas-node-11",
+          "label": "supports",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-21",
+            "originalNarrativeSection": "narrative-6",
+            "sourceSpan": [
+              2448,
+              2491
+            ],
+            "text": "Volunteer coordinator supports Opening rota"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-12",
+          "index": 11,
+          "a": 11,
+          "b": 9,
+          "from": "atlas-node-12",
+          "to": "atlas-node-10",
+          "label": "sends to",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-24",
+            "originalNarrativeSection": "narrative-7",
+            "sourceSpan": [
+              2812,
+              2854
+            ],
+            "text": "Problem log sends to Volunteer coordinator"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-13",
+          "index": 12,
+          "a": 9,
+          "b": 7,
+          "from": "atlas-node-10",
+          "to": "atlas-node-8",
+          "label": "supports",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-24",
+            "originalNarrativeSection": "narrative-7",
+            "sourceSpan": [
+              2856,
+              2905
+            ],
+            "text": "Volunteer coordinator supports Replenishment list"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-14",
+          "index": 13,
+          "a": 5,
+          "b": 12,
+          "from": "atlas-node-6",
+          "to": "atlas-node-13",
+          "label": "supports",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-27",
+            "originalNarrativeSection": "narrative-8",
+            "sourceSpan": [
+              3214,
+              3255
+            ],
+            "text": "Inventory review supports Seasonal review"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-15",
+          "index": 14,
+          "a": 12,
+          "b": 9,
+          "from": "atlas-node-13",
+          "to": "atlas-node-10",
+          "label": "sends to",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-27",
+            "originalNarrativeSection": "narrative-8",
+            "sourceSpan": [
+              3257,
+              3303
+            ],
+            "text": "Seasonal review sends to Volunteer coordinator"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-16",
+          "index": 15,
+          "a": 12,
+          "b": 7,
+          "from": "atlas-node-13",
+          "to": "atlas-node-8",
+          "label": "supports",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-27",
+            "originalNarrativeSection": "narrative-8",
+            "sourceSpan": [
+              3305,
+              3348
+            ],
+            "text": "Seasonal review supports Replenishment list"
+          },
+          "predicateOrderNotCausalDirection": true
+        }
+      ],
+      "groups": [
+        {
+          "id": 1,
+          "nodeIds": [
+            "atlas-node-3",
+            "atlas-node-2",
+            "atlas-node-4",
+            "atlas-node-5",
+            "atlas-node-7",
+            "atlas-node-1"
+          ],
+          "indices": [
+            2,
+            1,
+            3,
+            4,
+            6,
+            0
+          ],
+          "internalPositiveEdgeCount": 5,
+          "localEdgeIds": [
+            "atlas-edge-1",
+            "atlas-edge-2",
+            "atlas-edge-3",
+            "atlas-edge-4",
+            "atlas-edge-7"
+          ]
+        },
+        {
+          "id": 2,
+          "nodeIds": [
+            "atlas-node-6",
+            "atlas-node-10",
+            "atlas-node-8",
+            "atlas-node-13",
+            "atlas-node-9",
+            "atlas-node-11",
+            "atlas-node-12"
+          ],
+          "indices": [
+            5,
+            9,
+            7,
+            12,
+            8,
+            10,
+            11
+          ],
+          "internalPositiveEdgeCount": 9,
+          "localEdgeIds": [
+            "atlas-edge-8",
+            "atlas-edge-9",
+            "atlas-edge-10",
+            "atlas-edge-11",
+            "atlas-edge-12",
+            "atlas-edge-13",
+            "atlas-edge-14",
+            "atlas-edge-15",
+            "atlas-edge-16"
+          ]
+        }
+      ],
+      "bridges": [
+        {
+          "id": "atlas-edge-5",
+          "index": 4,
+          "a": 4,
+          "b": 5,
+          "from": "atlas-node-5",
+          "to": "atlas-node-6",
+          "label": "supports",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-13",
+            "originalNarrativeSection": "narrative-4",
+            "sourceSpan": [
+              1531,
+              1570
+            ],
+            "text": "Borrowing log supports Inventory review"
+          },
+          "predicateOrderNotCausalDirection": true
+        },
+        {
+          "id": "atlas-edge-6",
+          "index": 5,
+          "a": 5,
+          "b": 6,
+          "from": "atlas-node-6",
+          "to": "atlas-node-7",
+          "label": "sends to",
+          "negative": false,
+          "source": {
+            "originalSourceBlockId": "source-18",
+            "originalNarrativeSection": "narrative-5",
+            "sourceSpan": [
+              1964,
+              2006
+            ],
+            "text": "Inventory review sends to Storage cupboard"
+          },
+          "predicateOrderNotCausalDirection": true
+        }
+      ],
+      "graph": {
+        "schema": "asterion.control.dense-source-relation-plan/1",
+        "conditionalTopologyClusters": [
+          {
+            "id": 1,
+            "nodeIds": [
+              "atlas-node-3",
+              "atlas-node-2",
+              "atlas-node-4",
+              "atlas-node-5",
+              "atlas-node-7",
+              "atlas-node-1"
+            ],
+            "indices": [
+              2,
+              1,
+              3,
+              4,
+              6,
+              0
+            ],
+            "internalPositiveEdgeCount": 5
+          },
+          {
+            "id": 2,
+            "nodeIds": [
+              "atlas-node-6",
+              "atlas-node-10",
+              "atlas-node-8",
+              "atlas-node-13",
+              "atlas-node-9",
+              "atlas-node-11",
+              "atlas-node-12"
+            ],
+            "indices": [
+              5,
+              9,
+              7,
+              12,
+              8,
+              10,
+              11
+            ],
+            "internalPositiveEdgeCount": 9
+          }
+        ],
+        "nodeRoles": [
+          {
+            "id": "atlas-node-1",
+            "index": 0,
+            "incoming": 0,
+            "outgoing": 1,
+            "role": "origin",
+            "conditionalStructuralRoleOnly": true
+          },
+          {
+            "id": "atlas-node-2",
+            "index": 1,
+            "incoming": 1,
+            "outgoing": 1,
+            "role": "intermediate",
+            "conditionalStructuralRoleOnly": true
+          },
+          {
+            "id": "atlas-node-3",
+            "index": 2,
+            "incoming": 2,
+            "outgoing": 1,
+            "role": "intermediate",
+            "conditionalStructuralRoleOnly": true
+          },
+          {
+            "id": "atlas-node-4",
+            "index": 3,
+            "incoming": 1,
+            "outgoing": 1,
+            "role": "intermediate",
+            "conditionalStructuralRoleOnly": true
+          },
+          {
+            "id": "atlas-node-5",
+            "index": 4,
+            "incoming": 1,
+            "outgoing": 1,
+            "role": "intermediate",
+            "conditionalStructuralRoleOnly": true
+          },
+          {
+            "id": "atlas-node-6",
+            "index": 5,
+            "incoming": 2,
+            "outgoing": 3,
+            "role": "intermediate",
+            "conditionalStructuralRoleOnly": true
+          },
+          {
+            "id": "atlas-node-7",
+            "index": 6,
+            "incoming": 1,
+            "outgoing": 1,
+            "role": "intermediate",
+            "conditionalStructuralRoleOnly": true
+          },
+          {
+            "id": "atlas-node-8",
+            "index": 7,
+            "incoming": 3,
+            "outgoing": 0,
+            "role": "destination",
+            "conditionalStructuralRoleOnly": true
+          },
+          {
+            "id": "atlas-node-9",
+            "index": 8,
+            "incoming": 0,
+            "outgoing": 2,
+            "role": "origin",
+            "conditionalStructuralRoleOnly": true
+          },
+          {
+            "id": "atlas-node-10",
+            "index": 9,
+            "incoming": 3,
+            "outgoing": 2,
+            "role": "intermediate",
+            "conditionalStructuralRoleOnly": true
+          },
+          {
+            "id": "atlas-node-11",
+            "index": 10,
+            "incoming": 1,
+            "outgoing": 0,
+            "role": "destination",
+            "conditionalStructuralRoleOnly": true
+          },
+          {
+            "id": "atlas-node-12",
+            "index": 11,
+            "incoming": 0,
+            "outgoing": 1,
+            "role": "origin",
+            "conditionalStructuralRoleOnly": true
+          },
+          {
+            "id": "atlas-node-13",
+            "index": 12,
+            "incoming": 1,
+            "outgoing": 2,
+            "role": "intermediate",
+            "conditionalStructuralRoleOnly": true
+          }
+        ],
+        "order": [
+          2,
+          1,
+          3,
+          4,
+          6,
+          0,
+          5,
+          9,
+          7,
+          12,
+          8,
+          10,
+          11
+        ],
+        "relationTypes": [
+          {
+            "label": "sends to",
+            "code": 1
+          },
+          {
+            "label": "supports",
+            "code": 2
+          },
+          {
+            "label": "supplies",
+            "code": 3
+          }
+        ],
+        "edgeDensity": 0.10256410256410256,
+        "sourceNodeCount": 13,
+        "sourceEdgeCount": 16,
+        "sourceEdges": [
+          {
+            "index": 0,
+            "from": "atlas-node-1",
+            "to": "atlas-node-2",
+            "relationCode": 1,
+            "negative": false
+          },
+          {
+            "index": 1,
+            "from": "atlas-node-2",
+            "to": "atlas-node-3",
+            "relationCode": 2,
+            "negative": false
+          },
+          {
+            "index": 2,
+            "from": "atlas-node-3",
+            "to": "atlas-node-4",
+            "relationCode": 3,
+            "negative": false
+          },
+          {
+            "index": 3,
+            "from": "atlas-node-4",
+            "to": "atlas-node-5",
+            "relationCode": 2,
+            "negative": false
+          },
+          {
+            "index": 4,
+            "from": "atlas-node-5",
+            "to": "atlas-node-6",
+            "relationCode": 2,
+            "negative": false
+          },
+          {
+            "index": 5,
+            "from": "atlas-node-6",
+            "to": "atlas-node-7",
+            "relationCode": 1,
+            "negative": false
+          },
+          {
+            "index": 6,
+            "from": "atlas-node-7",
+            "to": "atlas-node-3",
+            "relationCode": 2,
+            "negative": false
+          },
+          {
+            "index": 7,
+            "from": "atlas-node-6",
+            "to": "atlas-node-8",
+            "relationCode": 2,
+            "negative": false
+          },
+          {
+            "index": 8,
+            "from": "atlas-node-9",
+            "to": "atlas-node-6",
+            "relationCode": 2,
+            "negative": false
+          },
+          {
+            "index": 9,
+            "from": "atlas-node-9",
+            "to": "atlas-node-10",
+            "relationCode": 1,
+            "negative": false
+          },
+          {
+            "index": 10,
+            "from": "atlas-node-10",
+            "to": "atlas-node-11",
+            "relationCode": 2,
+            "negative": false
+          },
+          {
+            "index": 11,
+            "from": "atlas-node-12",
+            "to": "atlas-node-10",
+            "relationCode": 1,
+            "negative": false
+          },
+          {
+            "index": 12,
+            "from": "atlas-node-10",
+            "to": "atlas-node-8",
+            "relationCode": 2,
+            "negative": false
+          },
+          {
+            "index": 13,
+            "from": "atlas-node-6",
+            "to": "atlas-node-13",
+            "relationCode": 2,
+            "negative": false
+          },
+          {
+            "index": 14,
+            "from": "atlas-node-13",
+            "to": "atlas-node-10",
+            "relationCode": 1,
+            "negative": false
+          },
+          {
+            "index": 15,
+            "from": "atlas-node-13",
+            "to": "atlas-node-8",
+            "relationCode": 2,
+            "negative": false
+          }
+        ],
+        "semanticGroupsNotWorldClasses": true
+      },
+      "unresolvedSourceClauses": [],
+      "originalTextPagesRemainAuthoritative": true,
+      "externalEffectsAuthorized": false,
+      "worldTruthEstablished": false
+    },
+    "issues": [],
+    "actualAllVisualSourceClaimsRetained": true,
+    "professionalQualityEstablished": false
+  },
+  "actualWholePublicationPaintEvidence": {
+    "pagesReviewed": 8,
+    "totalPages": 8,
+    "sourceLinesMeasured": 126,
+    "missingPaintLines": 0,
+    "actualPaintProxyLoss": 0,
+    "wholePublicationRasterReviewed": true,
+    "pages": [
+      {
+        "page": 1,
+        "actualSourceLines": 0,
+        "actualPaintPixels": 10620,
+        "missing": 0,
+        "lowContrast": 0,
+        "smallRasterText": 0
+      },
+      {
+        "page": 2,
+        "actualSourceLines": 21,
+        "actualPaintPixels": 47042,
+        "missing": 0,
+        "lowContrast": 0,
+        "smallRasterText": 0
+      },
+      {
+        "page": 3,
+        "actualSourceLines": 24,
+        "actualPaintPixels": 50936,
+        "missing": 0,
+        "lowContrast": 0,
+        "smallRasterText": 0
+      },
+      {
+        "page": 4,
+        "actualSourceLines": 22,
+        "actualPaintPixels": 48550,
+        "missing": 0,
+        "lowContrast": 0,
+        "smallRasterText": 0
+      },
+      {
+        "page": 5,
+        "actualSourceLines": 22,
+        "actualPaintPixels": 23536,
+        "missing": 0,
+        "lowContrast": 0,
+        "smallRasterText": 0
+      },
+      {
+        "page": 6,
+        "actualSourceLines": 34,
+        "actualPaintPixels": 32139,
+        "missing": 0,
+        "lowContrast": 0,
+        "smallRasterText": 0
+      },
+      {
+        "page": 7,
+        "actualSourceLines": 1,
+        "actualPaintPixels": 5500,
+        "missing": 0,
+        "lowContrast": 0,
+        "smallRasterText": 0
+      },
+      {
+        "page": 8,
+        "actualSourceLines": 2,
+        "actualPaintPixels": 7397,
+        "missing": 0,
+        "lowContrast": 0,
+        "smallRasterText": 0
+      }
+    ]
+  },
+  "actualPassMeasuredConstraints": true,
+  "actualUnresolvedIssues": [],
+  "browserLayoutEstablished": false,
+  "professionalQualityEstablished": false,
+  "actualRasterContactSheetAndRepresentativePagesVisuallyInspected": true
+}

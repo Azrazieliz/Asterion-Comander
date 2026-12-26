@@ -8,11 +8,11 @@ fn phrase(nodes:&[Value],root:u64,text:&str,excluded:&BTreeSet<u64>)->Option<(St
  fn visit(nodes:&[Value],id:u64,excluded:&BTreeSet<u64>,seen:&mut BTreeSet<u64>)->Option<()>{
   if !seen.insert(id){return None;}for n in nodes.iter().filter(|n|n["head"].as_u64()==Some(id)){
    let child=n["id"].as_u64()?;if excluded.contains(&child){continue;}
-   if !matches!(n["relation"].as_str()?.split(':').next()?,"det"|"amod"|"compound"|"flat"|"fixed"|"nummod"|"punct"){return None;}visit(nodes,child,excluded,seen)?;
+   let role=n["relation"].as_str()?.split(':').next()?;if role=="nmod"{if !nodes.iter().any(|r|r["head"].as_u64()==Some(child)&&r["relation"]=="case"&&r["partOfSpeech"]=="ADP"){return None;}}else if !matches!(role,"det"|"amod"|"compound"|"flat"|"fixed"|"nummod"|"punct"|"case"){return None;}visit(nodes,child,excluded,seen)?;
   }Some(())
  }
  let mut seen=BTreeSet::new();visit(nodes,root,excluded,&mut seen)?;
- let selected=nodes.iter().filter(|n|n["id"].as_u64().is_some_and(|id|seen.contains(&id))&&n["partOfSpeech"]!="PUNCT").collect::<Vec<_>>();
+ let mut selected=nodes.iter().filter(|n|n["id"].as_u64().is_some_and(|id|seen.contains(&id))&&n["partOfSpeech"]!="PUNCT").collect::<Vec<_>>();selected.sort_by_key(|n|n["byteSpan"][0].as_u64());for pair in selected.windows(2){let a=pair[0]["byteSpan"][1].as_u64()?as usize;let b=pair[1]["byteSpan"][0].as_u64()?as usize;if a>b||!text.get(a..b)?.chars().all(char::is_whitespace){return None;}}
  let first=selected.first()?;let last=selected.last()?;let a=first["byteSpan"][0].as_u64()?as usize;let mut b=last["byteSpan"][1].as_u64()?as usize;
  if text.get(b..)?.trim().is_empty(){let raw=text.get(a..b)?;b=a+raw.trim_end_matches(['.','?','!']).len();}
  if a>=b{return None;}Some((text.get(a..b)?.into(),json!([a,b]),seen))
@@ -30,7 +30,7 @@ fn derive(s:&Interaction,text:&str,language:&str,pack:&control_language_structur
 fn derive_force(s:&Interaction,text:&str,language:&str,pack:&control_language_structure::multilingual_pack::Pack,graph:&Value,rank:usize,ask:bool)->Vec<Value>{
  let Some(nodes)=graph["tokens"].as_array()else{return vec![];};let Some(root)=nodes.iter().find(|n|n["head"]==0&&n["partOfSpeech"]=="VERB")else{return vec![];};
  let Some(rid)=root["id"].as_u64()else{return vec![];};
- let tag=root["tag"].as_str().unwrap_or("");if tag.contains("Mood=Imp")||tag.contains("VerbForm=Ger")||tag.contains("VerbForm=Part"){return vec![];}
+ let tag=root["tag"].as_str().unwrap_or("");let competing_morphology=tag.contains("Mood=Imp")||tag.contains("VerbForm=Ger")||tag.contains("VerbForm=Part");
  let mut covered=BTreeSet::from([rid]);let mut left=None;let mut right=None;let mut oblique=None;let mut neg_markers=vec![];
  for n in nodes.iter().filter(|n|n["head"].as_u64()==Some(rid)){
   let Some(id)=n["id"].as_u64()else{return vec![];};let word=n["surface"].as_str().unwrap_or("").to_lowercase();
@@ -56,13 +56,12 @@ fn derive_force(s:&Interaction,text:&str,language:&str,pack:&control_language_st
  covered.extend(aa);covered.extend(bb);
  if nodes.iter().any(|n|n["id"].as_u64().is_none_or(|id|!covered.contains(&id)))||a.is_object()&&b.is_object(){return vec![];}
  let surface=root["surface"].as_str().unwrap_or("").to_lowercase();let mut out=vec![];
- for lemma in pack.finite_source_lemmas.get(&surface).into_iter().flatten().cloned(){
-  let profiles=pack.surface["finiteVerbForms"][&lemma].as_array().into_iter().flatten().filter(|v|v["surface"]==surface&&v["tense"]=="Pres"&&v["mood"]=="Ind").cloned().collect::<Vec<_>>();
-  if profiles.is_empty(){continue;}
+ let finite=finite_profiles(pack,&surface);
+ for (lemma,profiles) in finite{if profiles.is_empty(){continue;}
   let count=profiles.iter().map(|r|r["observations"].as_u64().unwrap_or(0)).sum::<u64>();
   let pred=if let Some(case)=&case{format!("{language}:preposition:{lemma}:{case}")}else{format!("{language}:{lemma}")};
   let atom=Atom{predicate:pred,arguments:vec![a.clone(),b.clone()],negative};if atom.validate(!ask).is_err(){continue;}
-  let evidence=json!({"language":language,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"surfaceInventoryRevision":pack.surface["revision"],"sourceObservedForm":surface,"sourceLemma":lemma,"formProfiles":profiles,"sourceAttestedCount":count,"sourceRoleOrder":pack.surface["dominantRoleOrder"],"sourcePredicateSpan":root["byteSpan"],"case":case,"negativeMarkers":neg_markers,"sourceSubjectSpan":ap,"sourceObjectSpan":bp,"sourceTokensCovered":covered,"structureRank":rank,"completeSourceCoverage":true,"generalLanguageQualified":false,"externalModel":false});
+  let evidence=json!({"language":language,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"surfaceInventoryRevision":pack.surface["revision"],"sourceObservedForm":surface,"sourceLemma":lemma,"formProfiles":profiles,"sourceAttestedCount":count,"sourceFiniteMorphologyTransfer":profiles.iter().filter_map(|r|r.get("sourceMorphologicalTransfer")).cloned().collect::<Vec<_>>(),"competingPredictedMorphology":competing_morphology,"sourceRoleOrder":pack.surface["dominantRoleOrder"],"sourcePredicateSpan":root["byteSpan"],"case":case,"negativeMarkers":neg_markers,"sourceSubjectSpan":ap,"sourceObjectSpan":bp,"sourceTokensCovered":covered,"structureRank":rank,"completeSourceCoverage":true,"generalLanguageQualified":false,"externalModel":false});
   out.push(json!({"meaning":{"act":if ask{"query"}else{"assert"},"atoms":[atom],"composition":SCHEMA,"foreignRoleShape":evidence,"multilingualDiscourseReferences":([ar.clone(),br.clone()].into_iter().filter(|v|!v.is_null()).collect::<Vec<_>>())},"sourceEvidence":evidence}));
  }
  out
@@ -71,33 +70,20 @@ fn derive_force(s:&Interaction,text:&str,language:&str,pack:&control_language_st
 /// whose case/role is uniquely attested but whose dependency lattice mislabels
 /// the remaining nominal. It is query-only, with exact finite lexical and
 /// root transitivity evidence; no ambiguous source fact is asserted.
+fn finite_profiles(pack:&control_language_structure::multilingual_pack::Pack,surface:&str)->BTreeMap<String,Vec<Value>>{let mut result=BTreeMap::<String,Vec<Value>>::new();for row in control_language_structure::multilingual_surface::finite_present_candidates(&pack.surface,surface,pack.finite_source_lemmas.get(surface)){if let Some(lemma)=row["lemma"].as_str(){result.entry(lemma.into()).or_default().push(row["profile"].clone());}}result}
+pub(super) fn verified_finite_shape(shape:&Value,memory:u64)->Result<bool,String>{let (Some(language),Some(surface),Some(lemma))=(shape["language"].as_str(),shape["sourceObservedForm"].as_str(),shape["sourceLemma"].as_str())else{return Ok(false);};let pack=match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(v))=>v,Ok(None)=>return Ok(false),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};if shape["surfaceInventoryRevision"]!=pack.surface["revision"]||shape["sourceFitSha256"]!=pack.surface["fitSha256"]{return Ok(false);}let candidates=finite_profiles(pack,surface);let Some(rows)=candidates.get(lemma)else{return Ok(false);};let stated=shape["formProfiles"].as_array().cloned().unwrap_or_default();Ok(!stated.is_empty()&&stated.iter().all(|row|rows.contains(row)))}
+fn nominal_surface(nodes:&[&Value],text:&str,pack:&control_language_structure::multilingual_pack::Pack)->Option<(String,Value)>{let mut nodes=nodes.to_vec();nodes.sort_by_key(|n|n["byteSpan"][0].as_u64());let mut nominal=false;for n in &nodes{let pos=n["partOfSpeech"].as_str()?;let word=n["surface"].as_str()?.to_lowercase();if matches!(pos,"NOUN"|"PROPN"|"PRON"){nominal=true;}else if !matches!(pos,"DET"|"ADJ"|"NUM"|"ADP")&&!pack.surface["caseForms"].get(&word).is_some(){return None;}}if !nominal{return None;}for pair in nodes.windows(2){let a=pair[0]["byteSpan"][1].as_u64()?as usize;let b=pair[1]["byteSpan"][0].as_u64()?as usize;if a>b||!text.get(a..b)?.chars().all(char::is_whitespace){return None;}}let a=nodes.first()?["byteSpan"][0].as_u64()?as usize;let b=nodes.last()?["byteSpan"][1].as_u64()?as usize;Some((text.get(a..b)?.into(),json!([a,b])))}
 fn interrogative_role_projection(s:&Interaction,text:&str,language:&str,pack:&control_language_structure::multilingual_pack::Pack,graphs:&[&Value])->Vec<Value>{
  if !text.trim_end().ends_with('?'){return vec![];}let mut out=vec![];
- for (rank,graph) in graphs.iter().enumerate(){let Some(nodes)=graph["tokens"].as_array()else{continue;};let semantic=nodes.iter().filter(|n|n["partOfSpeech"]!="PUNCT").collect::<Vec<_>>();let [first,verb,last]=semantic.as_slice()else{continue;};
-  if verb["head"]!=0||verb["partOfSpeech"]!="VERB"||!matches!(first["partOfSpeech"].as_str(),Some("PRON"|"DET"|"ADV"|"NOUN"|"PROPN"))||!matches!(last["partOfSpeech"].as_str(),Some("PRON"|"DET"|"ADV"|"NOUN"|"PROPN")){continue;}
-  let first_form=first["surface"].as_str().unwrap_or("").to_lowercase();let last_form=last["surface"].as_str().unwrap_or("").to_lowercase();
-  let profile=|form:&str|pack.surface["interrogativeRoleProfiles"][form].as_array().cloned().unwrap_or_default();let left=profile(&first_form);let right=profile(&last_form);
-  let (wh,other,profiles,wh_first)=match(left.is_empty(),right.is_empty()){(false,true)=>(*first,*last,left,true),(true,false)=>(*last,*first,right,false),_=>continue};
-  let roles=profiles.iter().filter_map(|r|r["role"].as_str()).collect::<BTreeSet<_>>();if roles.len()!=1{continue;}let role=*roles.first().unwrap_or(&"");if !matches!(role,"nsubj"|"obj"){continue;}
-  if profiles.iter().map(|r|r["observations"].as_u64().unwrap_or(0)).sum::<u64>()<2||profiles.iter().any(|r|r["case"]=="_"){continue;}
-  // The actual original trained order also corroborates the proposed roles;
-  // do not infer a subject/object reversal from word order alone.
-  let dominant=pack.surface["dominantRoleOrder"]["roles"].as_array().map(|v|v.iter().filter_map(Value::as_str).collect::<Vec<_>>()).unwrap_or_default();
-  let source_order=if wh_first&&role=="nsubj"||!wh_first&&role=="obj"{vec!["subject","predicate","object"]}else{vec!["object","predicate","subject"]};if source_order!=dominant{continue;}
-  let Some(oid)=other["id"].as_u64()else{continue;};let excluded=BTreeSet::new();let Some((term,span,_,reference))=term(s,nodes,oid,text,&excluded,false,if role=="nsubj"{1}else{0},&pack.surface)else{continue;};if !term.is_string(){continue;}
-  let surface=verb["surface"].as_str().unwrap_or("").to_lowercase();
-  for lemma in pack.finite_source_lemmas.get(&surface).into_iter().flatten().cloned(){let transitive=pack.surface["rootTransitivePredicates"][&lemma].as_u64().unwrap_or(0);if transitive==0{continue;}
-   let finite=pack.surface["finiteVerbForms"][&lemma].as_array().into_iter().flatten().filter(|r|r["surface"]==surface&&r["tense"]=="Pres"&&r["mood"]=="Ind").cloned().collect::<Vec<_>>();if finite.is_empty(){continue;}
-   let variable=json!({"var":"answer"});let (a,b,ap,bp)=if role=="nsubj"{(variable,term.clone(),wh["byteSpan"].clone(),span.clone())}else{(term.clone(),variable,span.clone(),wh["byteSpan"].clone())};let atom=Atom{predicate:format!("{language}:{lemma}"),arguments:vec![a,b],negative:false};if atom.validate(false).is_err(){continue;}
-   // Downstream source-conditioned lexical transfer requires the same finite-form
-   // witness as the direct dependency path. This is measured in the independent
-   // source inventory, not inferred from the current target fact.
-   let finite_count=finite.iter().filter_map(|row|row["observations"].as_u64()).sum::<u64>();if finite_count==0{continue;}
-   let evidence=json!({"language":language,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"surfaceInventoryRevision":pack.surface["revision"],"sourceObservedForm":surface,"sourceLemma":lemma,"sourceAttestedCount":finite_count,"sourceTransitiveRootObservations":transitive,"sourceInterrogativeRoleCaseProfiles":profiles,"formProfiles":finite,"sourceRoleOrder":pack.surface["dominantRoleOrder"],"sourcePredicateSpan":verb["byteSpan"],"sourceSubjectSpan":ap,"sourceObjectSpan":bp,"structureRank":rank,"sourceCaseRoleProjection":true,"completeSourceCoverage":true,"queryOnly":true,"generalLanguageQualified":false,"externalModel":false});out.push(json!({"meaning":{"act":"query","atoms":[atom],"composition":SCHEMA,"foreignRoleShape":evidence,"multilingualDiscourseReferences":([reference.clone()].into_iter().filter(|v|!v.is_null()).collect::<Vec<_>>())},"sourceEvidence":evidence}));
-  }
+ for (rank,graph) in graphs.iter().enumerate(){let Some(nodes)=graph["tokens"].as_array()else{continue;};let semantic=nodes.iter().filter(|n|n["partOfSpeech"]!="PUNCT"&&!n["surface"].as_str().is_some_and(|x|x.chars().all(|c|matches!(c,'?'|'!'|'.'|','|'？')))).collect::<Vec<_>>();if semantic.len()<3||semantic.len()>16{continue;}
+  let whs=semantic.iter().filter_map(|n|{let form=n["surface"].as_str()?.to_lowercase();let rows=pack.surface["interrogativeRoleProfiles"][&form].as_array()?.clone();(!rows.is_empty()).then_some((*n,rows))}).collect::<Vec<_>>();let [(wh,profiles)]=whs.as_slice()else{continue;};let Some(wh_id)=wh["id"].as_u64()else{continue;};let roles=profiles.iter().filter_map(|r|r["role"].as_str()).collect::<BTreeSet<_>>();if roles.len()!=1{continue;}let role=*roles.first().unwrap_or(&"");if !matches!(role,"nsubj"|"obj")||profiles.iter().map(|r|r["observations"].as_u64().unwrap_or(0)).sum::<u64>()<2{continue;}
+  let finite=semantic.iter().filter(|n|n["id"].as_u64()!=Some(wh_id)).filter_map(|n|{let surface=n["surface"].as_str()?.to_lowercase();let rows=finite_profiles(pack,&surface);(!rows.is_empty()).then_some((*n,surface,rows))}).collect::<Vec<_>>();let [(verb,surface,finite)]=finite.as_slice()else{continue;};let Some(verb_id)=verb["id"].as_u64()else{continue;};let remaining=semantic.iter().filter(|n|!matches!(n["id"].as_u64(),Some(i)if i==wh_id||i==verb_id)).copied().collect::<Vec<_>>();let Some((raw,span))=nominal_surface(&remaining,text,pack)else{continue;};let slot=if role=="nsubj"{1}else{0};let (term,reference)=if remaining.len()==1{if let Some(r)=multilingual_references::resolve(s,remaining[0],&pack.surface,slot){let Ok((v,r))=r else{continue;};(v,r)}else{let Ok(v)=open_frame_term(s,&raw,slot,false)else{continue;};(v,Value::Null)}}else{let Ok(v)=open_frame_term(s,&raw,slot,false)else{continue;};(v,Value::Null)};if !term.is_string(){continue;}
+  let mut order=[(wh["byteSpan"][0].as_u64().unwrap_or(0),if role=="nsubj"{"subject"}else{"object"}),(verb["byteSpan"][0].as_u64().unwrap_or(0),"predicate"),(span[0].as_u64().unwrap_or(0),if role=="nsubj"{"object"}else{"subject"})];order.sort_by_key(|x|x.0);let ordering=order.iter().map(|x|x.1).collect::<Vec<_>>().join(" ");let order_count=pack.surface["roleOrderCounts"][&ordering].as_u64().unwrap_or(0);if order_count<2{continue;}
+  for (lemma,forms) in finite{let transitive=pack.surface["rootTransitivePredicates"][lemma].as_u64().unwrap_or(0);let variable=json!({"var":"answer"});let (a,b,ap,bp)=if role=="nsubj"{(variable,term.clone(),wh["byteSpan"].clone(),span.clone())}else{(term.clone(),variable,span.clone(),wh["byteSpan"].clone())};let atom=Atom{predicate:format!("{language}:{lemma}"),arguments:vec![a,b],negative:false};if atom.validate(false).is_err(){continue;}let count=forms.iter().map(|r|r["observations"].as_u64().unwrap_or(0)).sum::<u64>();let evidence=json!({"language":language,"nativeModelRevision":pack.model.revision,"sourceFitSha256":pack.surface["fitSha256"],"surfaceInventoryRevision":pack.surface["revision"],"sourceObservedForm":surface,"sourceLemma":lemma,"sourceAttestedCount":count,"sourceFiniteMorphologyTransfer":forms.iter().filter_map(|r|r.get("sourceMorphologicalTransfer")).cloned().collect::<Vec<_>>(),"sourceTransitiveRootObservations":transitive,"sourceInterrogativeRoleCaseProfiles":profiles,"formProfiles":forms,"sourceRoleOrder":pack.surface["dominantRoleOrder"],"actualSourceOrder":ordering,"sourceObservedOrderCount":order_count,"sourcePredicateSpan":verb["byteSpan"],"sourceSubjectSpan":ap,"sourceObjectSpan":bp,"structureRank":rank,"sourceCaseRoleProjection":true,"completeSourceCoverage":true,"queryOnly":true,"verbSpecificTransitiveShapeNotAssumed":transitive==0,"generalLanguageQualified":false,"externalModel":false});out.push(json!({"meaning":{"act":"query","atoms":[atom],"composition":SCHEMA,"foreignRoleShape":evidence,"multilingualDiscourseReferences":([reference.clone()].into_iter().filter(|v|!v.is_null()).collect::<Vec<_>>())},"sourceEvidence":evidence}));}
  }
  out
 }
+
 fn source_additive_readings(s:&Interaction,text:&str,language:&str,pack:&control_language_structure::multilingual_pack::Pack,graphs:&[&Value],memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
  if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(vec![]);}
  let mut lex=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut inter=control_language_structure::interlingual_bank::Bank::new(memory/2);
@@ -119,8 +105,15 @@ pub(super) fn read(s:&Interaction,text:&str,language:&str,grant:&Value,cancel:&A
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let newly_loaded=!control_language_structure::multilingual_pack::loaded(language);let pack=match control_language_structure::multilingual_pack::get(language,memory){Ok(Some(p))=>p,Ok(None)=>return Ok(None),Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
  let available=if newly_loaded{memory.saturating_sub(pack.manifest["residentBytes"].as_u64().unwrap_or(0))}else{memory};
  let graph=control_language_structure::analyze(&pack.model,text,available,cancel)?;
- let lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,available/4,cancel)?;
  let mut rows=derive(s,text,language,pack,&graph,0);
+ // A complete directly attested ordinary affirmative statement with a
+ // decisive source transition margin need not pay for all alternate trees.
+ // Questions, corrections, inferred inflections and low-margin roles still
+ // use the full ambiguity search.
+ if rows.len()==1&&!text.trim_end().ends_with('?')&&rows[0]["sourceEvidence"]["sourceAttestedCount"].as_u64().unwrap_or(0)>0&&rows[0]["sourceEvidence"]["negativeMarkers"].as_array().is_some_and(Vec::is_empty)&&rows[0]["sourceEvidence"]["competingPredictedMorphology"]!=true&&graph["tokens"].as_array().is_some_and(|tokens|tokens.iter().filter(|n|matches!(n["relation"].as_str(),Some("root"|"nsubj"|"obj"|"obl"|"obl:arg"))).all(|n|n["decisionMargin"].as_i64().unwrap_or(0)>256)){
+  let mut row=rows.pop().unwrap();row["sourceEvidence"]["decisiveDirectSourceStructureFastPath"]=json!(true);row["meaning"]["foreignRoleShape"]=row["sourceEvidence"].clone();return Ok(Some(row));
+ }
+ let lattice=control_language_structure::joint_structure::analyze_hypotheses(&pack.model,text,6,8,available/4,cancel)?;
  for (i,p) in lattice["hypotheses"].as_array().into_iter().flatten().enumerate(){rows.extend(derive(s,text,language,pack,&p["graph"],i+1));}
  if rows.is_empty(){let graphs=std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).collect::<Vec<_>>();rows=interrogative_role_projection(s,text,language,pack,&graphs);if rows.is_empty(){rows=source_additive_readings(s,text,language,pack,&graphs,available,cancel)?;}}
  // An explicitly delimited clause (e.g. a teaching pair's source span) may

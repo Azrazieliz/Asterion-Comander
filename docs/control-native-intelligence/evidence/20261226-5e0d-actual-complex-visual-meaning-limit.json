@@ -1,0 +1,110 @@
+{
+  "actualPinnedKernelSha256": "f01a4549658c08d87e721f40e7ed3277bb23ebd456c4e0eef8c3040dbc6f9072",
+  "exactSourceProvenanceSha256": "1c587a433a6b71c2373c40fc38c687ac05108c6cb5b05e9d75083a9f7148a51d",
+  "actualNativeSourceObjectiveResponseSha256": "fa72922c0c197e7e20da1d2a65bf48f8053182c875738b847c0881c80b66b02e",
+  "actualNativeChatFinalSha256": "24a7c82071d9b75a4de3e06118668a8af2a1ed45e12f0e323c75c709340fd4ba",
+  "actualRetainedSourceProjectionSha256": "86037a98c84c4a3c73c9b2d63bfea85e7c76c129ec06c1e1ca5b65ba2bd3d13b",
+  "sourceProvenance": {
+    "actualPinnedHostSha256": "f01a4549658c08d87e721f40e7ed3277bb23ebd456c4e0eef8c3040dbc6f9072",
+    "originalSourceSampleIdentity": "assessment-original-source-sample-order:01ca5ee7144ef0b64e5b01ddd8065fcec3d51e92c5a766310fe8ff5244c1eb57",
+    "originalSourceSamples": [
+      {
+        "originalFilename": "00000.jpg",
+        "originalEncodedSha256": "601dffda0158d9cc39a9a8c9530f4ac966bfe0d40a6d15f9fb3a4f6f4d33f190",
+        "actualSelectedDecodedRgbSha256": "e972007f30e853f26e0ede13c7c42641de8f456c0d5def509e094a68674b43a4",
+        "originalSampleOrdinal": 0,
+        "actualSelectedRasterExtent": [
+          352,
+          198
+        ]
+      },
+      {
+        "originalFilename": "00002.jpg",
+        "originalEncodedSha256": "9057380e48172aab98885198ca30b5eded86ef40d8e64db7761b297ebbfb0a45",
+        "actualSelectedDecodedRgbSha256": "6ddf6f8bfc09e2aac75281c00f66bfc71b8365a51308464be9a8e6643a8d37f6",
+        "originalSampleOrdinal": 2,
+        "actualSelectedRasterExtent": [
+          352,
+          198
+        ]
+      },
+      {
+        "originalFilename": "00004.jpg",
+        "originalEncodedSha256": "b2eb6c2bf95ada54873767829972fbeccc43ff9551d69d1bbc5acccb69b9e373",
+        "actualSelectedDecodedRgbSha256": "bcd938ccf1a02bac5a7ca6c57c3b156a6e5e5b717cfe26d4d724550323e57d8c",
+        "originalSampleOrdinal": 4,
+        "actualSelectedRasterExtent": [
+          352,
+          198
+        ]
+      },
+      {
+        "originalFilename": "00006.jpg",
+        "originalEncodedSha256": "7b11dafa6d4cc7be944e4971cf61d017c10dfaca0dab333eac1670d092b1bdb3",
+        "actualSelectedDecodedRgbSha256": "1b3af85fa717ecbcc0a1ed0908a9673735606217c865a212066f0839f532998d",
+        "originalSampleOrdinal": 6,
+        "actualSelectedRasterExtent": [
+          352,
+          198
+        ]
+      },
+      {
+        "originalFilename": "00008.jpg",
+        "originalEncodedSha256": "266d15060d35be19ebd812b01808ff7b925ec7dea4bbd2fc641a5ecbd237c60a",
+        "actualSelectedDecodedRgbSha256": "53bc561a60df79565a841fed48780858c3d92785999e9526d26f4153643a770a",
+        "originalSampleOrdinal": 8,
+        "actualSelectedRasterExtent": [
+          352,
+          198
+        ]
+      },
+      {
+        "originalFilename": "00010.jpg",
+        "originalEncodedSha256": "84e9fabb454ff19d94a25ebe4782e7c19c57d13080af474f7d4ca8529ef4271a",
+        "actualSelectedDecodedRgbSha256": "fcdd3f680f8a7e0f4230dae94c063c58ade6b8414c217d48b258925e1b05179e",
+        "originalSampleOrdinal": 10,
+        "actualSelectedRasterExtent": [
+          352,
+          198
+        ]
+      },
+      {
+        "originalFilename": "00012.jpg",
+        "originalEncodedSha256": "f5d700bd2ec42587218e805cd6ff228483a666078f111a49880fda3814b19bd0",
+        "actualSelectedDecodedRgbSha256": "10d9952c26315334b69c6813b9e33cbd18ee6607c102030981eee11634988897",
+        "originalSampleOrdinal": 12,
+        "actualSelectedRasterExtent": [
+          352,
+          198
+        ]
+      },
+      {
+        "originalFilename": "00014.jpg",
+        "originalEncodedSha256": "d86496e0572181c0a04c12c30dfa620f5c7708c34682a0601155a3a3d0c28b95",
+        "actualSelectedDecodedRgbSha256": "64294f2c3fcceffbe823c84406a85940a778efe7bc61b8b1bd585a312775d04f",
+        "originalSampleOrdinal": 14,
+        "actualSelectedRasterExtent": [
+          352,
+          198
+        ]
+      },
+      {
+        "originalFilename": "00016.jpg",
+        "originalEncodedSha256": "c4ecc25ad19b0b42db796435b6fbc4b530d46883b1399b11f4dafabdbd1fd304",
+        "actualSelectedDecodedRgbSha256": "2de4ae133a97a685d0b4d2e082ed008af00b22ced8af7afcf2ac0c8ef8c439de",
+        "originalSampleOrdinal": 16,
+        "actualSelectedRasterExtent": [
+          352,
+          198
+        ]
+      }
+    ],
+    "objective": "What is happening in these ordered original video samples? Identify the main subjects and nearby equipment, describe what changes and what stays in place, explain their relationships and whether the visible sequence actually establishes the apparent purpose.",
+    "noAnnotationOrIndependentReferenceSupplied": true,
+    "sourceOrdinalOnlyNoOriginalPresentationClockAsserted": true,
+    "previousSourceUsedForLocalizationNotThisMeaningObjective": true
+  },
+  "actualNativeSceneMeaningResult": "Incorrect leading object labels and projected trajectory description; actual foreground puppy being lifted, second puppy and scale omitted. Stronger Dog and Table candidate evidence was not retained correctly in ordinary narrative.",
+  "actualSourceLatencySecondsDebugHost": 112.8,
+  "actualUsefulComplexSceneUnderstandingEstablished": false
+}

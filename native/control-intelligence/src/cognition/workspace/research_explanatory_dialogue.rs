@@ -37,6 +37,9 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
         }else{preview}
     }else{preview};
     result};
+    // Actual source text takes precedence over an empty statistical
+    // investigation when the original relevant passages can be recovered.
+    if result["state"]=="research-evidence-acquisition-needed"&&observations.as_array().is_none_or(Vec::is_empty)&&document_question_dialogue::answer(s,grant,cancel,false)?{return Ok(true);}
     let relation=project_relational_knowledge_dialogue::evaluate(s,original,&observations,&scopes,grant,cancel)?;
     let mut support=project_binding["sourceDependencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<BTreeSet<_>>();
     support.extend(project_relational_knowledge_dialogue::dependencies(&relation));

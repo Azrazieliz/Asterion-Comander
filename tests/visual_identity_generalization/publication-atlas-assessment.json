@@ -9,7 +9,7 @@
       "originalParticipantCount": 12,
       "sourcePredicateCount": 24,
       "sourceGroupCount": 3,
-      "actualPlannedPages": 10,
+      "actualPlannedPages": 4,
       "allSourceSpansRetained": true,
       "allOriginalPredicatesAndParticipantsPlanned": true
     },
@@ -18,7 +18,7 @@
       "originalParticipantCount": 20,
       "sourcePredicateCount": 40,
       "sourceGroupCount": 5,
-      "actualPlannedPages": 17,
+      "actualPlannedPages": 7,
       "allSourceSpansRetained": true,
       "allOriginalPredicatesAndParticipantsPlanned": true
     },
@@ -27,7 +27,7 @@
       "originalParticipantCount": 28,
       "sourcePredicateCount": 56,
       "sourceGroupCount": 7,
-      "actualPlannedPages": 23,
+      "actualPlannedPages": 9,
       "allSourceSpansRetained": true,
       "allOriginalPredicatesAndParticipantsPlanned": true
     }

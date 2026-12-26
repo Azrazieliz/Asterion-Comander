@@ -38,6 +38,7 @@ pub mod neural_channel_alignment;
 pub mod expert_arbitration;
 pub mod phrase_boundary;
 pub mod joint_structure;
+pub mod conceptual_roles;
 mod phrase_sense;
 pub type Result<T>=std::result::Result<T,String>;
 const SCHEMA:&str="asterion.control.general-structure/1";

@@ -9,20 +9,29 @@ struct Table { source:String,pin:String,scope:Value,path:String,rows:Vec<BTreeMa
 fn kind(v:&Value)->String{match v{Value::Null=>"null".into(),Value::Bool(_)=>"bool".into(),Value::Number(_)=>"number".into(),Value::String(_)=>"string".into(),Value::Array(a)=>{
  let kinds=a.iter().map(kind).collect::<BTreeSet<_>>();format!("array:{kinds:?}")},Value::Object(o)=>{let mut children=o.values().map(kind).collect::<Vec<_>>();children.sort();format!("object:{children:?}")}}}
 fn leaves(v:&Value,path:&str,context:&str,fields:&mut BTreeMap<String,(String,Value)>,depth:usize){if depth>8{return;}
- if let Value::Object(o)=v{for(k,x)in o{let parent=kind(v);let path=format!("{path}/{}",k.replace('~',"~0").replace('/',"~1"));leaves(x,&path,&format!("{context}/{parent}"),fields,depth+1);}}
- else if !v.is_null(){fields.insert(path.into(),(format!("{context}/{}",kind(v)),v.clone()));}}
+ // The complete sibling object schema is not the identity of a source role.
+ // Preserve exact pointer and local observed type. Composite values are also
+ // legitimate role operands (e.g. actual/expected structured native results).
+ let local=match v{Value::Object(_)=>"object".to_owned(),Value::Array(_)=>"array".to_owned(),_=>kind(v)};
+ if !path.is_empty()&&!v.is_null(){fields.insert(path.into(),(format!("{context}/{local}"),v.clone()));}
+ if let Value::Object(o)=v{for(k,x)in o{let path=format!("{path}/{}",k.replace('~',"~0").replace('/',"~1"));leaves(x,&path,&format!("{context}/object"),fields,depth+1);}}
+}
 fn find(v:&Value,path:&str,source:&Value,out:&mut Vec<Table>,depth:usize){if depth>8||out.len()>=32{return;}
  if let Some(rows)=v.as_array(){
  // A nested member collection remains an original observation at its exact
  // pointer; do not combine separate parent records into an invented table.
  for (i,row) in rows.iter().enumerate().take(128){if out.len()>=32{break;}if row.is_object()||row.is_array(){find(row,&format!("{path}/{i}"),source,out,depth+1);}}
  if out.len()>=32{return;}if (3..=128).contains(&rows.len())&&rows.iter().all(Value::is_object){
-  let mut records=Vec::new();let mut roles=BTreeMap::new();
+  let mut raw_records=Vec::new();let mut common:Option<BTreeSet<String>>=None;
   for row in rows{let mut fields=BTreeMap::new();leaves(row,"","",&mut fields,0);
-   if fields.len()>32||fields.is_empty(){return;}
-   let shape=fields.iter().map(|(p,(r,_))|(p.clone(),r.clone())).collect::<BTreeMap<_,_>>();
-   if records.is_empty(){roles=shape;}else if shape!=roles{return;}
-   records.push(fields.into_iter().map(|(p,(_,v))|(p,v)).collect());}
+   if fields.is_empty()||fields.len()>256{return;}
+   let keys=fields.keys().cloned().collect::<BTreeSet<_>>();common=Some(common.map_or(keys.clone(),|prior|prior.intersection(&keys).cloned().collect()));raw_records.push(fields);}
+  // Heterogeneous records still witness their common actual roles. Never
+  // invent missing values, pad schema variants or discard all observations
+  // solely because an unrelated sibling changes its type or shape.
+  let mut paths=common.unwrap_or_default().into_iter().collect::<Vec<_>>();paths.sort_by_key(|p|(p.matches('/').count(),p.clone()));paths.truncate(32);if paths.len()<2{return;}
+  let mut roles=BTreeMap::new();for path in &paths{let variants=raw_records.iter().map(|r|r[path].0.clone()).collect::<BTreeSet<_>>();let sig=if variants.len()==1{variants.first().unwrap().clone()}else{format!("observed-variant-role:{variants:?}")};roles.insert(path.clone(),sig);}
+  let records=raw_records.into_iter().map(|r|paths.iter().map(|p|(p.clone(),r[p].1.clone())).collect::<BTreeMap<_,_>>()).collect::<Vec<_>>();
   let mut table=Table{source:source["sourceId"].as_str().unwrap_or("").into(),pin:source["sourceSha256"].as_str().unwrap_or("").into(),scope:source["sourceScopeDigest"].clone(),path:path.into(),rows:records,roles,mappings:BTreeMap::new()};
   let topology=role_topology(&table);let profiles=table.roles.keys().map(|p|(p.clone(),profile(&table,p))).collect::<BTreeMap<_,_>>();
   for a in table.roles.keys(){for b in table.roles.keys(){if a!=b{let key=(signature(&table,&profiles,&topology,a,b),signature(&table,&profiles,&topology,b,a));table.mappings.entry(key).or_default().push((a.clone(),b.clone()));}}}
@@ -39,7 +48,7 @@ fn tables(q:&Value,ids:&BTreeSet<String>,c:&AtomicBool)->R<Vec<Table>>{let mut o
 struct Rule {a:String,b:String,op:&'static str}
 const OPS:[&str;9]=["identity","strict-order","implication","membership","same-cardinality","functional-determination","varying-within-group","ordered-change-cooccurrence","next-observed-change-correspondence"];
 fn relation(op:&str,a:&Value,b:&Value)->Option<bool>{match op{
- "identity" if kind(a)==kind(b)=>Some(a==b),
+ "identity"=>Some(a==b),
  "strict-order"=>Some(a.as_f64()?<b.as_f64()?),
  "implication"=>Some(!a.as_bool()?||b.as_bool()?),
  "membership"=>Some(b.as_array()?.contains(a)),
@@ -186,7 +195,7 @@ fn graph_reports(fit:&[Table],fresh:&[Table],c:&AtomicBool)->R<Vec<Value>>{
 fn capsule(report:&Value)->Value{
  let mut rules=Vec::new();let mut dependencies=BTreeMap::<String,Value>::new();
  for (family,key,fields) in [("binary","principles",vec!["firstStructuralRole","secondStructuralRole"]),("conditional","conditionedPrinciples",vec!["contextStructuralRole","contrastStructuralRole","outcomeStructuralRole"]),("graph","graphCorrespondencePrinciples",vec!["referenceStructuralRole","referentStructuralRole"]),("projected-graph","crossDomainProjectedRelationPrinciples",vec!["firstStructuralRole","secondStructuralRole"]) ]{
-  for p in report[key].as_array().into_iter().flatten().filter(|p|p["freshActualEvaluationPassed"]==true){
+  for p in report[key].as_array().into_iter().flatten().filter(|p|p["freshActualEvaluationPassed"]==true).take(64){
    let mut pins=BTreeSet::new();for row in p["fitEvidence"].as_array().into_iter().flatten().chain(p["freshActualEvidence"].as_array().into_iter().flatten()){
     if let(Some(id),Some(pin))=(row["sourceId"].as_str(),row["sourceSha256"].as_str()){pins.insert(pin.to_owned());dependencies.insert(pin.to_owned(),json!({"sourceId":id,"sourceSha256":pin,"sourceScopeDigest":row["sourceScopeDigest"],"originalIndependentWitnessSha256s":row["originalIndependentWitnessSha256s"]}));}}
    if pins.len()<3{continue;}
@@ -231,10 +240,11 @@ pub(in crate::cognition) fn apply_principle_capsule(cap:&Value,q:&Value,current:
  for p in rules{stop(c)?;let r=&p["body"];if p["digest"].as_str()!=Some(sha(&r.to_string()).as_str())||r["qualifiedOnObservedSourceDisjointCases"]!=true||r["sourcePins"].as_array().is_none_or(|a|a.len()<3||a.iter().any(|id|!id.as_str().is_some_and(|id|history.contains(id)))){return Err("E_INTEGRITY: portable principle rule provenance changed".into());}
   let relation=st(r,"relation")?;let family=st(r,"family")?;let roles=r["roles"].as_array().ok_or("E_SCOPE: abstract roles")?;let role=|i:usize|roles.get(i).and_then(Value::as_str).map(str::to_owned).ok_or("E_TYPE: abstract role".to_owned());
   if family=="projected-graph"{if !source_relations::RELATIONS.contains(&relation){return Err("E_TYPE: abstract projected graph principle".into());}
-   let counts=projected.iter().fold(BTreeMap::<String,usize>::new(),|mut m,p|{*m.entry(p.pin.clone()).or_default()+=1;m});let mut assessments=Vec::new();let mut mappings=Vec::new();let mut seen=BTreeSet::<String>::new();for projection in &projected{if historical_ids.contains(projection.source.as_str())||projection.witness_pins.iter().any(|w|historical_witnesses.contains(w.as_str())||seen.contains(w)){continue;}seen.extend(projection.witness_pins.clone());if counts[&projection.pin]!=1{mappings.push(json!({"sourceId":projection.source,"sourceSha256":projection.pin,"sourceScopeDigest":projection.scope,"competingProjectionCount":counts[&projection.pin],"mappingAmbiguous":true}));continue;}let evidence=source_relations::assess(projection,relation);
+   let counts=projected.iter().fold(BTreeMap::<String,usize>::new(),|mut m,p|{*m.entry(p.pin.clone()).or_default()+=1;m});let mut assessments=Vec::new();let mut mappings=Vec::new();let mut ambiguous=Vec::new();let mut seen=BTreeSet::<String>::new();for projection in &projected{if historical_ids.contains(projection.source.as_str())||projection.witness_pins.iter().any(|w|historical_witnesses.contains(w.as_str())||seen.contains(w)){continue;}seen.extend(projection.witness_pins.clone());if counts[&projection.pin]!=1{ambiguous.push(json!({"sourceId":projection.source,"sourceSha256":projection.pin,"sourceScopeDigest":projection.scope,"competingProjectionCount":counts[&projection.pin],"mappingAmbiguous":true}));continue;}let evidence=source_relations::assess(projection,relation);
     let state=match evidence["state"].as_str(){Some("supported-on-observed-pairs")=>"supported-on-current-observations",Some("contradicted-on-observed-pairs")=>"contradicted-on-current-observations",_=>"insufficient-current-observation-variation"};
-    mappings.push(json!({"sourceId":projection.source,"sourceSha256":projection.pin,"sourceScopeDigest":projection.scope,"originalObservationCollection":projection.path,"abstractRelationRoleOrigin":"actual observed source endpoint","abstractRelationRoleCounterpart":"actual observed counterpart endpoint"}));assessments.push(json!({"state":state,"actualCurrentObservationRelationAssessment":evidence,"freshSourceRelationEstablishedOnlyForObservedCases":state=="supported-on-current-observations","generalizationBeyondObservedCasesEstablished":false,"historicalValuesReused":false}));}
-   let supported=assessments.iter().filter(|a|a["state"]=="supported-on-current-observations").count();let contradicted=assessments.iter().filter(|a|a["state"]=="contradicted-on-current-observations").count();let counterexamples=informative_observations::counterexample_proposals(&assessments,relation);checks.push(json!({"ruleDigest":p["digest"],"relation":relation,"currentRoleMappings":mappings,"counterfactualRevisionProposals":counterexamples,"state":if assessments.is_empty()&&!mappings.is_empty(){"current-role-disambiguation-needed"}else if assessments.is_empty(){"current-structural-observation-needed"}else{"current-relation-check-proposed"},"freshRelationEstablished":false,"currentRelationAssessments":assessments,"supportedIndependentCurrentSources":supported,"contradictingIndependentCurrentSources":contradicted,"historicalValuesReused":false}));continue;
+    let role_node=|path:&str|json!({"sourceId":projection.source,"sourceSha256":projection.pin,"sourceScopeDigest":projection.scope,"collectionPointer":projection.path,"currentRolePointer":path,"exactObservedProjectionRole":true});
+    mappings.push(json!([role_node(&projection.first_role),role_node(&projection.second_role)]));assessments.push(json!({"state":state,"actualCurrentObservationRelationAssessment":evidence,"freshSourceRelationEstablishedOnlyForObservedCases":state=="supported-on-current-observations","generalizationBeyondObservedCasesEstablished":false,"historicalValuesReused":false}));}
+   let supported=assessments.iter().filter(|a|a["state"]=="supported-on-current-observations").count();let contradicted=assessments.iter().filter(|a|a["state"]=="contradicted-on-current-observations").count();let counterexamples=informative_observations::counterexample_proposals(&assessments,relation);checks.push(json!({"ruleDigest":p["digest"],"relation":relation,"currentRoleMappings":mappings,"competingProjectionMappings":ambiguous,"counterfactualRevisionProposals":counterexamples,"state":if assessments.is_empty()&&!ambiguous.is_empty(){"current-role-disambiguation-needed"}else if assessments.is_empty(){"current-structural-observation-needed"}else{"current-relation-check-proposed"},"freshRelationEstablished":false,"currentRelationAssessments":assessments,"supportedIndependentCurrentSources":supported,"contradictingIndependentCurrentSources":contradicted,"historicalValuesReused":false}));continue;
   }
   let mut matches=Vec::<Vec<Value>>::new();let node=|t:&Table,path:&str|json!({"sourceId":t.source,"sourceSha256":t.pin,"sourceScopeDigest":t.scope,"collectionPointer":t.path,"currentRolePointer":path});
   match family{
@@ -262,7 +272,7 @@ pub(in crate::cognition) fn apply_principle_capsule(cap:&Value,q:&Value,current:
 pub(in crate::cognition) fn study(q:&Value,fit:&BTreeSet<String>,heldout:&BTreeSet<String>,c:&AtomicBool)->R<Value>{
  if fit.len()<2||heldout.is_empty()||!fit.is_disjoint(heldout){return Ok(json!({"state":"independent-principle-examples-needed"}));}
  let fit_tables=tables(q,fit,c)?;let evaluation=tables(q,heldout,c)?;
- let mut candidates=BTreeSet::new();for t in &fit_tables{stop(c)?;candidates.extend(hypotheses(t));if candidates.len()>1024{return Err("E_RESOURCE: relational principle candidate extent".into());}}
+ let mut candidates=BTreeSet::new();let mut raw_candidate_extent_truncated=false;for t in &fit_tables{stop(c)?;for candidate in hypotheses(t){if candidates.contains(&candidate){continue;}if candidates.len()>=1024{raw_candidate_extent_truncated=true;continue;}candidates.insert(candidate);}}
  let mut reports=Vec::new();for rule in candidates{stop(c)?;
   let train=fit_tables.iter().filter_map(|t|evaluate(t,&rule)).collect::<Vec<_>>();
   let roots=train.iter().filter_map(|r|r["sourceSha256"].as_str()).collect::<BTreeSet<_>>();
@@ -275,7 +285,7 @@ pub(in crate::cognition) fn study(q:&Value,fit:&BTreeSet<String>,heldout:&BTreeS
  let conditioned=conditional_reports(&fit_tables,&evaluation,c)?;
  let graph=graph_reports(&fit_tables,&evaluation,c)?;
  let projected=source_relations::study(&source_relations::project(q,fit,c)?,&source_relations::project(q,heldout,c)?);
- let body=json!({"schema":"asterion.control.source-relational-principle-evidence/1","principles":reports,"conditionedPrinciples":conditioned,"graphCorrespondencePrinciples":graph,"crossDomainProjectedRelationPrinciples":projected,"fitSourceIds":fit,"independentEvaluationSourceIds":heldout,"externalEffectsAuthorized":false,"activationAuthorized":false,"generalizationBeyondObservedCasesEstablished":false});
+ let body=json!({"schema":"asterion.control.source-relational-principle-evidence/1","principles":reports,"conditionedPrinciples":conditioned,"graphCorrespondencePrinciples":graph,"crossDomainProjectedRelationPrinciples":projected,"rawRelationalCandidateExtentTruncated":raw_candidate_extent_truncated,"fitSourceIds":fit,"independentEvaluationSourceIds":heldout,"externalEffectsAuthorized":false,"activationAuthorized":false,"generalizationBeyondObservedCasesEstablished":false});
  let portable=capsule(&body);
  Ok(json!({"body":body,"digest":sha(&body.to_string()),"portablePrincipleCapsule":portable}))
 }

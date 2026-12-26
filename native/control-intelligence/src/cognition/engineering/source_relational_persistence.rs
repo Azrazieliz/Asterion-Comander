@@ -2,7 +2,7 @@
 //! output and actual authored data semantics. No domain tables are preselected;
 //! identifiers and foreign keys come from typed source roles and original prose.
 use super::*;
-fn words(s:&str)->BTreeSet<String>{super::super::repository_autodiscovery::words(s)}
+fn words(s:&str)->BTreeSet<String>{crate::cognition::engineering::repository_autodiscovery::words(s)}
 fn escape(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
 fn collect(shape:&Value,path:&str,out:&mut Vec<(String,Value)>){match shape["kind"].as_str(){Some("record")=>{if let Some(fs)=shape["fields"].as_object(){for(n,s)in fs{collect(s,&format!("{path}/{}",escape(n)),out);}}},Some("array")if shape["items"]["kind"]=="record"=>out.push((path.into(),shape["items"].clone())),_=>{}}}
 fn normalized(s:&str)->String{let mut out=String::new();for c in s.chars(){if c.is_ascii_uppercase(){if !out.is_empty()&&!out.ends_with('_'){out.push('_');}out.push(c.to_ascii_lowercase());}else if c.is_ascii_alphanumeric()||c=='_'{out.push(c.to_ascii_lowercase());}else if !out.ends_with('_'){out.push('_');}}out.trim_matches('_').into()}
