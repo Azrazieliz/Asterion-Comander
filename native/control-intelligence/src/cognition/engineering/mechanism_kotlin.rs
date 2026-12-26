@@ -61,11 +61,12 @@ impl Emit{
   })
  }
 }
-pub(super) fn compile(program:&Value,class:&str)->Result<String,String>{
+pub(super) fn compile(program:&Value,class:&str)->Result<String,String>{compile_ports(program,class,&BTreeMap::new())}
+pub(super) fn compile_ports(program:&Value,class:&str,ports:&BTreeMap<String,String>)->Result<String,String>{
  analysis::pure_closed(program)?;
  let functions=required(program,"functions")?.as_object().ok_or("E_TYPE: Kotlin native functions")?;
  let mut em=Emit{names:functions.keys().enumerate().map(|(i,k)|(k.clone(),format!("mechanism{i}"))).collect(),serial:0};
  let mut code=format!("object {class} {{\n{RUNTIME}\n");
- for(name,f)in functions{let id=em.names[name].clone();let mut env=BTreeMap::new();let mut args=vec!["input:Any?".into()];for p in f["parameters"].as_array().ok_or("E_TYPE: Kotlin parameters")?{let alias=em.fresh();env.insert(p.as_str().ok_or("E_TYPE: Kotlin parameter")?.into(),alias.clone());args.push(format!("{alias}:Any?"));}let body=em.expr(&f["body"],&env,0)?;code.push_str(&format!("private fun {id}({}):Any? = {body}\n",args.join(",")));}
+ for(name,f)in functions{let id=em.names[name].clone();let mut env=BTreeMap::new();let mut args=vec!["input:Any?".into()];for p in f["parameters"].as_array().ok_or("E_TYPE: Kotlin parameters")?{let alias=em.fresh();env.insert(p.as_str().ok_or("E_TYPE: Kotlin parameter")?.into(),alias.clone());args.push(format!("{alias}:Any?"));}let body=if let Some(target)=ports.get(name){if args.len()!=2||!target.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_TYPE: exact one-record Kotlin source port".into());}let arg=args[1].strip_suffix(":Any?").ok_or("E_INTEGRITY: Kotlin port argument")?;format!("{target}.solve({arg})")}else{em.expr(&f["body"],&env,0)?};code.push_str(&format!("private fun {id}({}):Any? = {body}\n",args.join(",")));}
  let body=em.expr(&program["body"],&BTreeMap::new(),0)?;code.push_str(&format!("@JvmStatic fun solve(input:Any?):Any? = {body}\n}}\n"));Ok(code)
 }

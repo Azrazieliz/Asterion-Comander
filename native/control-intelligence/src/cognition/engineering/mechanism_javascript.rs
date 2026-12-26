@@ -175,25 +175,29 @@ impl Emitter{
   };Ok(result)
  }
 }
-fn compile_mode(program:&Value,exact_i64:bool,module:bool,typed:bool)->Result<String,String>{
+fn compile_mode(program:&Value,exact_i64:bool,module:bool,typed:bool,ports:&BTreeMap<String,String>)->Result<String,String>{
  analysis::pure_closed(program)?;
  let functions=required(program,"functions")?.as_object().ok_or("E_TYPE: JS mechanism functions")?;
  let mut emitter=Emitter{names:functions.keys().enumerate().map(|(i,k)|(k.clone(),format!("mechanism{i}"))).collect(),serial:0,exact_i64};
- let mut code=if typed{RUNTIME_TS}else if exact_i64{RUNTIME_I64}else{RUNTIME}.to_owned();
+ let mut code=String::new();
+ for target in ports.values(){if !module||!target.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_TYPE: exact JS source port module identity".into());}code.push_str(&format!("import {{solve as dep_{target}}} from \"./{target}.js\";\n"));}
+ code.push_str(if typed{RUNTIME_TS}else if exact_i64{RUNTIME_I64}else{RUNTIME});
  for(name,function)in functions{
   let id=emitter.names[name].clone();let mut env=BTreeMap::new();let mut params=vec!["input".to_owned()];
   for p in function["parameters"].as_array().ok_or("E_TYPE: JS function parameters")?{let symbol=emitter.fresh();env.insert(p.as_str().ok_or("E_TYPE: JS parameter name")?.into(),symbol.clone());params.push(symbol);}
-  let body=emitter.expression(&function["body"],&env,0)?;let params=if typed{params.iter().map(|p|format!("{p}:V")).collect::<Vec<_>>().join(",")}else{params.join(",")};code.push_str(&format!("function {id}({params}){}{{return {body};}}\n",if typed{":V"}else{""}));
+  let body=if let Some(target)=ports.get(name){if params.len()!=2{return Err("E_TYPE: exact one-record JS source port".into());}format!("dep_{target}({})",params[1])}else{emitter.expression(&function["body"],&env,0)?};let params=if typed{params.iter().map(|p|format!("{p}:V")).collect::<Vec<_>>().join(",")}else{params.join(",")};code.push_str(&format!("function {id}({params}){}{{return {body};}}\n",if typed{":V"}else{""}));
  }
  let body=emitter.expression(&program["body"],&BTreeMap::new(),0)?;
  code.push_str(&format!("{}function solve(input{}){}{{return {body};}}\n",if module{"export "}else{""},if typed{":V"}else{""},if typed{":V"}else{""}));
  Ok(code)
 }
 
-pub(super) fn compile(program:&Value)->Result<String,String>{compile_mode(program,false,true,false)}
-pub(super) fn compile_exact_i64_script(program:&Value)->Result<String,String>{compile_mode(program,true,false,false)}
+pub(super) fn compile(program:&Value)->Result<String,String>{compile_mode(program,false,true,false,&BTreeMap::new())}
+pub(super) fn compile_exact_i64_script(program:&Value)->Result<String,String>{compile_mode(program,true,false,false,&BTreeMap::new())}
 
-pub(super) fn compile_typescript(program:&Value)->Result<String,String>{compile_mode(program,true,true,true)}
+pub(super) fn compile_typescript(program:&Value)->Result<String,String>{compile_mode(program,true,true,true,&BTreeMap::new())}
+
+pub(super) fn compile_ports(program:&Value,typed:bool,ports:&BTreeMap<String,String>)->Result<String,String>{compile_mode(program,true,true,typed,ports)}
 
 #[path="revision_views_lowering.rs"]mod revision_views_lowering;
 pub(super) fn lower_revision_program(q:&serde_json::Value,cancel:&std::sync::atomic::AtomicBool)->Result<serde_json::Value,String>{revision_views_lowering::lower(q,cancel)}

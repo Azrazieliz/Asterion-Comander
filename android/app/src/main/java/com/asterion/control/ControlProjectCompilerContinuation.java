@@ -210,7 +210,7 @@ final class ControlProjectCompilerContinuation {
         for(int i=0;i<claims.length();i++){JSONObject a=claims.getJSONObject(i);if(byClaim.put(a.getString("probeId"),a)!=null)throw new SecurityException("Ambiguous prior compiler comparison.");}
         for(int i=0;i<probes.length();i++){JSONObject probe=probes.getJSONObject(i),p=probe.getJSONObject("body");String id=probe.getString("id");JSONObject a=byProbe.remove(id),claim=byClaim.remove(id);
             Object result=a==null?JSONObject.NULL:a.get("actual");boolean matched=false;
-            if(a!=null)try{matched=probeMatches(p.getJSONObject("entry"),p.get("expected"),result);}catch(SecurityException missingOrWrongObservable){matched=false;}
+            if(a!=null)try{matched=probeMatches(p.getJSONObject("entry"),p.get("expected"),result);}catch(Exception missingOrWrongObservable){matched=false;}
             if(claim==null||!same(p.get("expected"),claim.get("originalExpected"))||!same(result,claim.get("actualReportedWorkerOutcome"))||!Boolean.valueOf(matched).equals(claim.opt("matched")))throw new SecurityException("Original prior compiler behavior comparison changed.");
         }
         if(!byProbe.isEmpty()||!byClaim.isEmpty())throw new SecurityException("Unexpected original prior compiler outcomes.");

@@ -1,0 +1,27 @@
+{
+  "scope": "Original repository fragmented-stream assembly and source admission preservation, not an isolated operation. Seven distinct actual original Python reference execution fit traces, four independently authored original regression trace shapes executed on original reference before candidate generation. No selected donor, mechanism, target architecture or source implementation was supplied; the whole target remained unresolved. Existing regression scenarios share the reference implementation and are not a claim of source-disjoint project generalisation.",
+  "sourcePins": {
+    "asterion_remote/frame_admission.py": "8e90b3f6a0368083bd527c8d52b05c52186f328a6c607d1a839b7dd73bcaec4e",
+    "asterion_remote/live_stream.py": "b40eb49760d86fbd013cd852032c85120ae6aa32dc3cc130b2ff5340b6de6eec",
+    "tests/test_eh02_frame_admission.py": "2e291e8272ee7bba43a3ce18c27fffccffea019673b8895fe3ade1bce2d22b57"
+  },
+  "inputArtifacts": {
+    "fit-observations.json": "793fc0932b80dd45a2eec1ebad0dc17970cb28f1ae087f4a6de2b1954d44c0e5",
+    "independent-observations.json": "9cdd952d8a2cad1a0cfa534323bd6d9ca0968f7772bd2b1a73bd7fb4bf7baddf",
+    "request.json": "dc8e4c0abf76fd53713e39347dcb36d67b0c0b942cc6ad9134728d73b4396bc3",
+    "actual.json": "3717264485725d824cdac918b9946244ea1ddc8a04c062bcf6613f2d362446de"
+  },
+  "hostSourceCommit": "a1c82f24f30e022007749cc8bc2aae350b1a9412",
+  "hostBinarySha256": "f43b9a3ae81127b6bd49208100d24307215aad175c0e4b690e8b9acf7714de38",
+  "elapsedSeconds": 51.545,
+  "fitReferenceExecutions": 7,
+  "separatelyAuthoredOriginalRegressionTraceExecutions": 4,
+  "state": "native-source-system-objective-unresolved",
+  "actualSourceOperandAssignments": 4000,
+  "completedCompositionDepth": 3,
+  "nativeSourceProgramGenerated": false,
+  "targetCompilationEstablished": false,
+  "independentEvaluationReached": false,
+  "objectiveComplete": false,
+  "repeatedAfterOracleExposure": false
+}

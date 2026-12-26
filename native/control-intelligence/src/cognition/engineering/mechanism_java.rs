@@ -117,7 +117,8 @@ impl Emitter{
   };Ok(result)
  }
 }
-pub(super) fn compile(program:&Value,class:&str)->Result<String,String>{
+pub(super) fn compile(program:&Value,class:&str)->Result<String,String>{compile_ports(program,class,&BTreeMap::new())}
+pub(super) fn compile_ports(program:&Value,class:&str,ports:&BTreeMap<String,String>)->Result<String,String>{
  analysis::pure_closed(program)?;
  if class.is_empty()||!class.chars().enumerate().all(|(i,c)|if i==0{c.is_ascii_alphabetic()}else{c.is_ascii_alphanumeric()||c=='_'}){return Err("E_SOURCE: generated Java mechanism class".into());}
  let functions=required(program,"functions")?.as_object().ok_or("E_TYPE: Java mechanism functions")?;
@@ -126,7 +127,7 @@ pub(super) fn compile(program:&Value,class:&str)->Result<String,String>{
  for(name,function)in functions{
   let id=emitter.names[name].clone();let mut env=BTreeMap::new();let mut params=vec!["Object input".to_owned()];
   for p in function["parameters"].as_array().ok_or("E_TYPE: Java function parameters")?{let symbol=emitter.fresh();env.insert(p.as_str().ok_or("E_TYPE: Java parameter name")?.into(),symbol.clone());params.push(format!("Object {symbol}"));}
-  let body=emitter.expression(&function["body"],&env,0)?;code.push_str(&format!(" static Object {id}({}){{active();return {body};}}\n",params.join(",")));
+  let body=if let Some(target)=ports.get(name){if params.len()!=2||!target.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_TYPE: exact one-record Java source port".into());}let arg=params[1].strip_prefix("Object ").ok_or("E_INTEGRITY: Java port argument")?;format!("{target}.solve({arg})")}else{emitter.expression(&function["body"],&env,0)?};code.push_str(&format!(" static Object {id}({}){{active();return {body};}}\n",params.join(",")));
  }
  let body=emitter.expression(&program["body"],&BTreeMap::new(),0)?;
  code.push_str(&format!(" public static Object solve(Object input){{return {body};}}\n}}\n"));

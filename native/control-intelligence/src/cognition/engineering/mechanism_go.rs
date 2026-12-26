@@ -50,9 +50,11 @@ impl Emit{
  })
  }
 }
-pub(super) fn compile(program:&Value)->Result<String,String>{
+pub(super) fn compile(program:&Value)->Result<String,String>{compile_partition(program,None,&BTreeMap::new())}
+pub(super) fn compile_partition(program:&Value,stage:Option<&str>,ports:&BTreeMap<String,String>)->Result<String,String>{
  analysis::pure_closed(program)?;let functions=required(program,"functions")?.as_object().ok_or("E_TYPE: Go native functions")?;
- let mut em=Emit{names:functions.keys().enumerate().map(|(i,k)|(k.clone(),format!("mechanism{i}"))).collect(),serial:0};let mut code=String::from(RUNTIME);
- for (name,f) in functions{let id=em.names[name].clone();let mut env=BTreeMap::new();let mut args=vec!["input V".into()];for p in f["parameters"].as_array().ok_or("E_TYPE: Go parameters")?{let alias=em.fresh();env.insert(p.as_str().ok_or("E_TYPE: Go parameter")?.into(),alias.clone());args.push(format!("{alias} V"));}let body=em.expr(&f["body"],&env,0)?;code.push_str(&format!("func {id}({}) V {{return {body}}}\n",args.join(",")));}
- let body=em.expr(&program["body"],&BTreeMap::new(),0)?;code.push_str(&format!("func Solve(input V)(out V,err error){{defer func(){{if r:=recover();r!=nil{{err=fmt.Errorf(\"native computation: %v\",r)}}}}();return {body},nil}}\n"));Ok(code)
+ let namespace=stage.unwrap_or("root");if !namespace.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_SCOPE: Go module identity".into());}
+ let mut em=Emit{names:functions.keys().enumerate().map(|(i,k)|(k.clone(),if stage.is_none()&&ports.is_empty(){format!("mechanism{i}")}else{format!("{namespace}_mechanism{i}")})).collect(),serial:0};let mut code=if stage.is_some(){"package main\n".to_owned()}else{String::from(RUNTIME)};
+ for (name,f) in functions{let id=em.names[name].clone();let mut env=BTreeMap::new();let mut args=vec!["input V".into()];for p in f["parameters"].as_array().ok_or("E_TYPE: Go parameters")?{let alias=em.fresh();env.insert(p.as_str().ok_or("E_TYPE: Go parameter")?.into(),alias.clone());args.push(format!("{alias} V"));}let body=if let Some(target)=ports.get(name){if args.len()!=2||!target.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_TYPE: exact one-record Go source port".into());}let arg=args[1].strip_suffix(" V").ok_or("E_INTEGRITY: Go port argument")?;format!("{target}_solve({arg})")}else{em.expr(&f["body"],&env,0)?};code.push_str(&format!("func {id}({}) V {{return {body}}}\n",args.join(",")));}
+ let body=em.expr(&program["body"],&BTreeMap::new(),0)?;if let Some(stage)=stage{code.push_str(&format!("func {stage}_solve(input V)V{{return {body}}}\n"));}else{code.push_str(&format!("func Solve(input V)(out V,err error){{defer func(){{if r:=recover();r!=nil{{err=fmt.Errorf(\"native computation: %v\",r)}}}}();return {body},nil}}\n"));}Ok(code)
 }

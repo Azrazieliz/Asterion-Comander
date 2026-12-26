@@ -46,6 +46,72 @@ fn source_module(body:&Value,defs:&BTreeMap<String,Value>,dependencies:&BTreeSet
  let entries=dependencies.iter().map(|n|format!("{n:?}: _dep_{n}")).collect::<Vec<_>>().join(", ");
  Ok(format!("{imports}\n_module_dependencies = {{{entries}}}\ndef _asterion_local_port(name, value):\n    return _module_dependencies[name](value)\n\n{prelude}\ndef solve(argument):\n    return {expr}\n"))
 }
+fn target_source(target:&str,module:&str,body:&Value,defs:&BTreeMap<String,Value>,dependencies:&BTreeSet<String>,root_modules:&[String],entry:bool)->Result<Value,String>{
+ let p=program(body.clone(),defs);let ports=dependencies.iter().map(|n|(n.clone(),n.clone())).collect::<BTreeMap<_,_>>();
+ let (extension,text)=match target{
+  "python"=>("py",source_module(body,defs,dependencies)?),
+  "java"=>("java",super::super::mechanism_java::compile_ports(&p,module,&ports)?),
+  "kotlin"=>("kt",super::super::mechanism_kotlin::compile_ports(&p,module,&ports)?),
+  "javascript"=>("js",super::super::mechanism_javascript::compile_ports(&p,false,&ports)?),
+  "typescript"=>("ts",super::super::mechanism_javascript::compile_ports(&p,true,&ports)?),
+  "rust"=>("rs",super::super::mechanism_rust::compile_partition(&p,&ports,!entry,root_modules)?),
+  "go"=>("go",super::super::mechanism_go::compile_partition(&p,(!entry).then_some(module),&ports)?),
+  "c"=>("c",super::super::mechanism_c::compile_partition(&p,(!entry).then_some(module),&ports,true)?),
+  "cpp"=>("cpp",super::super::mechanism_cpp::compile_partition(&p,(!entry).then_some(module),&ports,true)?),
+  _=>return Err("E_UNSUPPORTED: direct synthesized module graph target".into())
+ };
+ Ok(file(&format!("{module}.{extension}"),text))
+}
+fn toolchain(target:&str,files:&mut Vec<Value>)->Result<Value,String>{
+ let paths=files.iter().filter_map(|f|f["path"].as_str().map(str::to_owned)).collect::<Vec<_>>();
+ let mut commands=vec![];
+ let command=|executable:&str,args:Vec<String>|json!({"executable":executable,"argv":args,"workingDirectory":".","networkRequired":false,"actualExecutionAuthorized":false});
+ let mut artifact=Value::Null;
+ match target{
+  "python"=>{let mut args=vec!["-m".into(),"py_compile".into()];args.extend(paths);commands.push(command("python3",args));files.push(file("pyproject.toml",r#"[project]
+name = "synthesized-source-modules"
+version = "0.1.0"
+requires-python = ">=3.10"
+"#.into()));},
+  "javascript"=>{for p in paths{commands.push(command("node",vec!["--check".into(),p]));}files.push(file("package.json",json!({"private":true,"type":"module"}).to_string()));artifact=json!("source_program.js");},
+  "typescript"=>{
+   files.push(file("package.json",json!({"private":true,"type":"module"}).to_string()));
+   files.push(file("tsconfig.json",json!({"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"outDir":"dist"},"include":["*.ts"]}).to_string()));
+   commands.push(command("tsc",vec!["--project".into(),"tsconfig.json".into()]));artifact=json!("dist/source_program.js");
+  },
+  "java"=>{let mut args=vec!["-d".into(),".".into()];args.extend(paths);commands.push(command("javac",args));artifact=json!("source_program.class");},
+  "kotlin"=>{let mut args=paths;args.extend(["-d".into(),"source_modules.jar".into()]);commands.push(command("kotlinc",args));artifact=json!("source_modules.jar");},
+  "rust"=>{commands.push(command("rustc",vec!["--edition=2021".into(),"--crate-type=lib".into(),"source_program.rs".into(),"-o".into(),"libsource_program.rlib".into()]));artifact=json!("libsource_program.rlib");files.push(file("Cargo.toml",r#"[package]
+name = "synthesized-source-modules"
+version = "0.1.0"
+edition = "2021"
+[lib]
+path = "source_program.rs"
+"#.into()));},
+  "go"=>{files.push(file("go.mod","module control.local/synthesized\n\ngo 1.18\n".into()));commands.push(command("go",vec!["test".into(),"./...".into()]));},
+  "c"|"cpp"=>{
+   let (compiler,standard,header,runtime)=if target=="c"{("cc","-std=c11","source_runtime.h",super::super::mechanism_c::partition_runtime())}else{("c++","-std=c++17","source_runtime.hpp",super::super::mechanism_cpp::partition_runtime())};
+   let mut public=runtime;public.push_str(if target=="c"{"\nV solve(Ctx*,V);\n"}else{"\nV solve(const V&);\n"});files.push(file(header,public));
+   let cmake=format!("cmake_minimum_required(VERSION 3.16)\nproject(synthesized_source_modules {})\nset(CMAKE_{}_STANDARD {})\nadd_library(source_modules STATIC {})\n",if target=="c"{"C"}else{"CXX"},if target=="c"{"C"}else{"CXX"},if target=="c"{11}else{17},paths.join(" "));
+   files.push(file("CMakeLists.txt",cmake));
+   let mut objects=vec![];for p in paths{let stem=p.rsplit_once('.').ok_or("E_INTEGRITY: generated C family source extension")?.0;let object=format!("{stem}.o");commands.push(command(compiler,vec![standard.into(),"-c".into(),p,"-o".into(),object.clone()]));objects.push(object);}
+   let mut args=vec!["rcs".into(),"libsource_modules.a".into()];args.extend(objects);commands.push(command("ar",args));artifact=json!("libsource_modules.a");
+  },
+  _=>return Err("E_UNSUPPORTED: native module graph compiler descriptor".into())
+ }
+ Ok(json!({"schema":"asterion.control.synthesized-module-toolchain-descriptor/1","targetLanguage":target,"actualCompilerOrInterpreterSteps":commands,"expectedEntryArtifact":artifact,"actualCompilerAvailabilityEstablished":false,"actualCompilationEstablished":false,"actualIndependentSourceExecutionEstablished":false,"publicationAuthorized":false,"externalEffectsAuthorized":false}))
+}
+fn target_abi(target:&str)->&'static str{match target{
+ "python"=>"Python complete native JSON value, static in-process imports",
+ "java"=>"JVM Object value algebra with exact Long, List and Map; static class calls",
+ "kotlin"=>"JVM Any? value algebra with exact Long, List and Map; static object calls",
+ "javascript"|"typescript"=>"ES module structural value algebra with exact BigInt signed integer",
+ "rust"=>"one shared Rust V enum, borrowed input and Result<V,String>",
+ "go"=>"one package shared V value algebra and root error boundary",
+ "c"=>"one shared C V/Ctx header, same arena and error context across translation units",
+ "cpp"=>"one shared C++ V value variant, const input reference and exception boundary",
+ _=>"unresolved"
+}}
 fn local(body:&Value,defs:&BTreeMap<String,Value>,all:&BTreeSet<String>)->Result<(BTreeMap<String,Value>,BTreeSet<String>),String>{
  let mut available=defs.clone();for n in all{available.insert(n.clone(),json!({"parameters":["argument"],"body":{"op":"var","name":"argument"}}));}
  let f=closure(body,&available)?;let d=f.keys().filter(|n|all.contains(*n)).cloned().collect();Ok((f,d))
@@ -53,7 +119,7 @@ fn local(body:&Value,defs:&BTreeMap<String,Value>,all:&BTreeSet<String>)->Result
 /// Source partition is derived before any independent acceptance is opened.
 /// Only pure public record synthesis with at least two nontrivial role bodies
 /// or one genuinely shared closed calculation is admitted.
-pub(super) fn derive(p:&Value,fit:&[Example],objective:&str,b:&mut Budget,c:&AtomicBool)->Result<Option<(Vec<Value>,Value)>,String>{
+pub(super) fn derive(p:&Value,fit:&[Example],objective:&str,target:&str,b:&mut Budget,c:&AtomicBool)->Result<Option<(Vec<Value>,Value)>,String>{
  let Some(fields)=p["body"]["fields"].as_object().filter(|_|p["body"]["op"]=="record")else{return Ok(None);};
  if !(1..=12).contains(&fields.len()){return Ok(None);}
  let defs=p["functions"].as_object().ok_or("E_INTEGRITY: source function inventory")?.iter().map(|(k,v)|(k.clone(),v.clone())).collect::<BTreeMap<_,_>>();
@@ -95,8 +161,7 @@ pub(super) fn derive(p:&Value,fit:&[Example],objective:&str,b:&mut Budget,c:&Ato
  let mut files=vec![]; let mut interfaces=vec![];
  for s in &stages{
   let (f,dependencies)=local(&s.body,&defs,&names)?;
-  let text=source_module(&s.body,&f,&dependencies)?;
-  files.push(file(&format!("{}.py",s.name),text));
+  files.push(target_source(target,&s.name,&s.body,&f,&dependencies,&[],false)?);
   // Infer exact observed return type from the real dependency-connected
   // native procedure, not from its role label or independent holdout.
   let actual=program(s.body.clone(),&closure(&s.body,&global)?);
@@ -104,8 +169,10 @@ pub(super) fn derive(p:&Value,fit:&[Example],objective:&str,b:&mut Budget,c:&Ato
   interfaces.push(json!({"module":s.name,"roleEvidence":s.role,"typedObservedInput":shape(&fit.iter().map(|e|e.input.clone()).collect::<Vec<_>>()),"actualNativeInputAndForwardingPaths":projected_paths(&actual)?,"typedObservedOutput":shape(&returns),"calls":dependencies,"frozenNativeProcedureDigest":digest("control.source-module-procedure",&actual)?,"independentComponentEvaluationEstablished":false}));
  }
  let (f,deps)=local(&coord,&defs,&names)?;
- files.push(file("source_program.py",source_module(&coord,&f,&deps)?));
- let report=json!({"schema":"asterion.control.synthesized-source-module-graph/1","originalObjectiveSha256":asterion_store::persistence::hash(objective.as_bytes()),"originalSynthesizedProgramDigest":digest("control.target-source-program",p)?,"moduleReassembledNativeProgramDigest":digest("control.target-source-program",&rewritten)?,"moduleReassembledNativeProgram":rewritten,"modules":interfaces,"entryModule":"source_program","entryDependencies":deps,"actualExtractedClosedProducerCount":shared_count,"actualIndependentOutputRoleProcedureCount":role_count,"fullNativeFitReplays":full_replays,"independentEvidenceUsedForPartition":false,"actualGeneratedModuleExecutionEstablished":false,"sourceBodyEmittedDirectlyFromSynthesizedIR":true,"applicationTemplateUsed":false,"boundaryAbi":"same original typed public input record, with exact transitive projection inventory; in-process function call, no process or external effects"});
+ let root_modules=names.iter().cloned().collect::<Vec<_>>();
+ files.push(target_source(target,"source_program",&coord,&f,&deps,&root_modules,true)?);
+ let toolchain=toolchain(target,&mut files)?;
+ let report=json!({"schema":"asterion.control.synthesized-source-module-graph/1","originalObjectiveSha256":asterion_store::persistence::hash(objective.as_bytes()),"originalSynthesizedProgramDigest":digest("control.target-source-program",p)?,"moduleReassembledNativeProgramDigest":digest("control.target-source-program",&rewritten)?,"moduleReassembledNativeProgram":rewritten,"modules":interfaces,"targetLanguage":target,"entryModule":"source_program","entryDependencies":deps,"actualTargetToolchainDescriptor":toolchain,"boundaryRuntimeAbi":target_abi(target),"actualExtractedClosedProducerCount":shared_count,"actualIndependentOutputRoleProcedureCount":role_count,"fullNativeFitReplays":full_replays,"independentEvidenceUsedForPartition":false,"actualGeneratedModuleExecutionEstablished":false,"sourceBodyEmittedDirectlyFromSynthesizedIR":true,"applicationTemplateUsed":false,"boundaryAbi":"same originally inferred typed public input record, with exact transitive projection inventory; in-process call, no ambient execution","staticLanguageSpecificInputRecordTypesEstablished":false});
  files.push(file("source_module_graph.json",report.to_string()));
  Ok(Some((files,report)))
 }

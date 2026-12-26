@@ -62,7 +62,7 @@ final class ControlProjectCompetence {
                 if(!"acquired-source-derived-workflow-competence".equals(a.opt("state"))||!Boolean.TRUE.equals(a.opt("sourceDisjointEvaluationPassed"))||
                     !Boolean.TRUE.equals(a.opt("requiresHostOriginalSourceAuthenticationBeforeRetention"))||!Boolean.FALSE.equals(a.opt("historicalEvaluationLabelsFedIntoConstruction"))||
                     !Boolean.FALSE.equals(a.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(a.opt("activationAuthorized"))||!Boolean.FALSE.equals(row.opt("activationAuthorized"))||
-                    !Boolean.FALSE.equals(a.opt("publicationAuthorized"))||!sha(digest)||!("transient-study:"+digest).equals(row.opt("transientSkillId"))||
+                    !Boolean.FALSE.equals(a.opt("publicationAuthorized"))||!"asterion.control.native-computation-skill/1".equals(body.opt("schema"))||!sha(digest)||!("transient-study:"+digest).equals(row.opt("transientSkillId"))||
                     !sha(row.optString("originalPreAcquisitionGoalDigest"))||!sha(assessment.optString("evidenceDigest"))||!sha(assessment.optString("resultDigest"))||
                     !"evaluated".equals(assessment.opt("state"))||!Boolean.TRUE.equals(assessment.opt("passed"))||
                     !construction.getString("programDigest").equals(assessment.opt("programDigest"))||!seen.add(digest))return new JSONArray();

@@ -77,15 +77,17 @@ impl Emitter{
   })
  }
 }
-pub(super) fn compile(program:&Value)->Result<String,String>{
+pub(super) fn compile(program:&Value)->Result<String,String>{compile_partition(program,&BTreeMap::new(),false,&[])}
+pub(super) fn compile_partition(program:&Value,ports:&BTreeMap<String,String>,child:bool,root_modules:&[String])->Result<String,String>{
  analysis::pure_closed(program)?;
  let functions=required(program,"functions")?.as_object().ok_or("E_TYPE: Rust native functions")?;
  let mut emitter=Emitter{names:functions.keys().enumerate().map(|(i,k)|(k.clone(),format!("mechanism{i}"))).collect(),serial:0};
- let mut code=String::from(RUNTIME);
+ let mut code=if child{"use super::*;\n".to_owned()}else{String::from(RUNTIME)};
+ if !child{for module in root_modules{if !module.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_SCOPE: Rust partition module identity".into());}code.push_str(&format!("mod {module};\n"));}}
  for (name,function) in functions{
   let id=emitter.names[name].clone();let mut args=vec!["input:&V".to_owned()];let mut env=BTreeMap::new();
   for p in function["parameters"].as_array().ok_or("E_TYPE: Rust native parameters")?{let alias=emitter.fresh();env.insert(p.as_str().ok_or("E_TYPE: Rust parameter")?.into(),alias.clone());args.push(format!("{alias}:V"));}
-  let body=emitter.expression(&function["body"],&env,0)?;code.push_str(&format!("fn {id}({})->R{{Ok({body})}}\n",args.join(",")));
+  let body=if let Some(target)=ports.get(name){if args.len()!=2||!target.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_TYPE: exact one-record Rust source port".into());}let arg=args[1].strip_suffix(":V").ok_or("E_INTEGRITY: Rust port argument")?;format!("{}::{target}::solve(&{arg})?",if child{"super"}else{"self"})}else{emitter.expression(&function["body"],&env,0)?};code.push_str(&format!("fn {id}({})->R{{Ok({body})}}\n",args.join(",")));
  }
  let body=emitter.expression(&program["body"],&BTreeMap::new(),0)?;
  code.push_str(&format!("pub fn solve(input:&V)->R{{Ok({body})}}\n"));

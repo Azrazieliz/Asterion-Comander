@@ -104,9 +104,13 @@ impl Emitter{
   };Ok(self.temp(out,value))
  }
 }
-pub(super) fn compile(program:&Value)->Result<String,String>{
+pub(super) fn compile(program:&Value)->Result<String,String>{compile_partition(program,None,&BTreeMap::new(),false)}
+pub(super) fn partition_runtime()->String{format!("#ifndef CONTROL_SYNTHESIZED_RUNTIME_H\n#define CONTROL_SYNTHESIZED_RUNTIME_H\n{RUNTIME}\n#endif\n")}
+pub(super) fn compile_partition(program:&Value,stage:Option<&str>,ports:&BTreeMap<String,String>,partitioned:bool)->Result<String,String>{
  analysis::pure_closed(program)?;let functions=required(program,"functions")?.as_object().ok_or("E_TYPE: C functions")?;let mut em=Emitter{serial:0,names:functions.keys().enumerate().map(|(i,k)|(k.clone(),format!("mechanism{i}"))).collect()};
- let mut code=String::from(RUNTIME);for(name,f)in functions{let n=f["parameters"].as_array().ok_or("E_TYPE: C parameters")?.len();code.push_str(&format!("static V {}(Ctx*,V{});\n",em.names[name],",V".repeat(n)));}
- for(name,f)in functions{let id=em.names[name].clone();let mut env=BTreeMap::new();let mut args=vec!["Ctx*c".into(),"V input".into()];for p in f["parameters"].as_array().unwrap(){let a=em.fresh();env.insert(p.as_str().ok_or("E_TYPE: C name")?.into(),a.clone());args.push(format!("V {a}"));}code.push_str(&format!("static V {id}({}){{\n",args.join(",")));let ret=em.expr(&f["body"],&env,&mut code,0)?;code.push_str(&format!("return c->error?nil():{ret};\n}}\n"));}
- code.push_str("V solve(Ctx*c,V input){\n");let ret=em.expr(&program["body"],&BTreeMap::new(),&mut code,0)?;code.push_str(&format!("return c->error?nil():{ret};\n}}\n"));Ok(code)
+ let mut code=if partitioned{"#include \"source_runtime.h\"\n".to_owned()}else{String::from(RUNTIME)};
+ for target in ports.values(){if !target.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_TYPE: C source port identity".into());}code.push_str(&format!("V {target}_solve(Ctx*,V);\n"));}
+ for(name,f)in functions{let n=f["parameters"].as_array().ok_or("E_TYPE: C parameters")?.len();code.push_str(&format!("static V {}(Ctx*,V{});\n",em.names[name],",V".repeat(n)));}
+ for(name,f)in functions{let id=em.names[name].clone();let mut env=BTreeMap::new();let mut args=vec!["Ctx*c".into(),"V input".into()];for p in f["parameters"].as_array().unwrap(){let a=em.fresh();env.insert(p.as_str().ok_or("E_TYPE: C name")?.into(),a.clone());args.push(format!("V {a}"));}code.push_str(&format!("static V {id}({}){{\n",args.join(",")));let ret=if let Some(target)=ports.get(name){if args.len()!=3{return Err("E_TYPE: exact one-record C source port".into());}let arg=args[2].strip_prefix("V ").ok_or("E_INTEGRITY: C port argument")?;format!("{target}_solve(c,{arg})")}else{em.expr(&f["body"],&env,&mut code,0)?};code.push_str(&format!("return c->error?nil():{ret};\n}}\n"));}
+ let entry=stage.map(|s|format!("{s}_solve")).unwrap_or("solve".into());if !entry.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_SCOPE: C module identity".into());}code.push_str(&format!("V {entry}(Ctx*c,V input){{\n"));let ret=em.expr(&program["body"],&BTreeMap::new(),&mut code,0)?;code.push_str(&format!("return c->error?nil():{ret};\n}}\n"));Ok(code)
 }

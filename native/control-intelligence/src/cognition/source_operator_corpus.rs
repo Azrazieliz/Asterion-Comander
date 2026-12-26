@@ -46,6 +46,10 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
             eval_hashes.contains(source_sha)||upstream(row)?.iter().any(|p|eval_hashes.contains(p))||raw.len()>512*1024{
             return Err("E_SCOPE: exact separately selected original operator source required".into());
         }
+        let compiler_revision=row["sourceKind"]=="reviewed-actual-compiler-revision-experience";
+        if compiler_revision&&(row["originalSourceOperatorOnly"]!=true||row["actualPairedCompilerRevisionEvidenceRevalidated"]!=true||upstream(row)?.is_empty()){
+            return Err("E_SCOPE: exact authenticated original paired compiler revision operator source required".into());
+        }
         let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: structured original operator source")?;
         let mut programs=Vec::new();
         if let Some(p)=row.get("selectedPointers"){
@@ -56,6 +60,7 @@ pub(super) fn discover(q:&Value,c:&AtomicBool)->R<Vec<Value>>{
         }else{paths(&doc,"",&mut programs,0,&q["grant"],c)?;}
         let mut seen=BTreeSet::new();
         for(pointer,program,projection) in programs{
+            if compiler_revision&&projection["requiresExactPriorAndCurrentHostWorkerReceiptAuthentication"]!=true{continue;}
             if projection["requiresExactPriorAndCurrentHostWorkerReceiptAuthentication"]==true&&
                 (row["sourceKind"]!="reviewed-actual-compiler-revision-experience"||row["originalSourceOperatorOnly"]!=true||row["actualPairedCompilerRevisionEvidenceRevalidated"]!=true||upstream(row)?.is_empty()){
                 return Err("E_SCOPE: exact authenticated original paired compiler revision operator source required".into());

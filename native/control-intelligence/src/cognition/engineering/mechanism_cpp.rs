@@ -75,10 +75,13 @@ impl Emit{
  })
  }
 }
-pub(super) fn compile(program:&Value)->Result<String,String>{
+pub(super) fn compile(program:&Value)->Result<String,String>{compile_partition(program,None,&BTreeMap::new(),false)}
+pub(super) fn partition_runtime()->String{format!("#ifndef CONTROL_SYNTHESIZED_RUNTIME_HPP\n#define CONTROL_SYNTHESIZED_RUNTIME_HPP\n{RUNTIME}\n#endif\n")}
+pub(super) fn compile_partition(program:&Value,stage:Option<&str>,ports:&BTreeMap<String,String>,partitioned:bool)->Result<String,String>{
  analysis::pure_closed(program)?;let functions=required(program,"functions")?.as_object().ok_or("E_TYPE: C++ native functions")?;
- let mut em=Emit{names:functions.keys().enumerate().map(|(i,k)|(k.clone(),format!("mechanism{i}"))).collect(),serial:0};let mut code=String::from(RUNTIME);
+ let mut em=Emit{names:functions.keys().enumerate().map(|(i,k)|(k.clone(),format!("mechanism{i}"))).collect(),serial:0};let mut code=if partitioned{"#include \"source_runtime.hpp\"\n".to_owned()}else{String::from(RUNTIME)};
+ for target in ports.values(){if !target.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_TYPE: C++ source port identity".into());}code.push_str(&format!("V {target}_solve(const V&);\n"));}
  for (name,f) in functions{let count=f["parameters"].as_array().ok_or("E_TYPE: C++ parameters")?.len();code.push_str(&format!("static V {}(const V&{});\n",em.names[name],",V".repeat(count)));}
- for (name,f) in functions{let id=em.names[name].clone();let mut env=BTreeMap::new();let mut args=vec!["const V& input".into()];for p in f["parameters"].as_array().unwrap(){let alias=em.fresh();env.insert(p.as_str().ok_or("E_TYPE: C++ parameter")?.into(),alias.clone());args.push(format!("V {alias}"));}let body=em.expr(&f["body"],&env,0)?;code.push_str(&format!("static V {id}({}){{return {body};}}\n",args.join(",")));}
- let body=em.expr(&program["body"],&BTreeMap::new(),0)?;code.push_str(&format!("V solve(const V& input){{return {body};}}\n"));Ok(code)
+ for (name,f) in functions{let id=em.names[name].clone();let mut env=BTreeMap::new();let mut args=vec!["const V& input".into()];for p in f["parameters"].as_array().unwrap(){let alias=em.fresh();env.insert(p.as_str().ok_or("E_TYPE: C++ parameter")?.into(),alias.clone());args.push(format!("V {alias}"));}let body=if let Some(target)=ports.get(name){if args.len()!=2{return Err("E_TYPE: exact one-record C++ source port".into());}let arg=args[1].strip_prefix("V ").ok_or("E_INTEGRITY: C++ port argument")?;format!("{target}_solve({arg})")}else{em.expr(&f["body"],&env,0)?};code.push_str(&format!("static V {id}({}){{return {body};}}\n",args.join(",")));}
+ let body=em.expr(&program["body"],&BTreeMap::new(),0)?;let entry=stage.map(|s|format!("{s}_solve")).unwrap_or("solve".into());if !entry.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'){return Err("E_SCOPE: C++ module identity".into());}code.push_str(&format!("V {entry}(const V& input){{return {body};}}\n"));Ok(code)
 }

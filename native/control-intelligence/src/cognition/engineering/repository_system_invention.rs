@@ -367,7 +367,7 @@ pub(super) fn run_with_fit(q:&Value,fit:Vec<Example>,derived:Option<&Value>,c:&A
    let pin=digest("control.target-source-program",&p)?;
    let emitted=super::source_backends::emit(&json!({"program":p,"language":target}));
    let mut module_candidate=None;
-   if target=="python"{match synthesized_module_graph::derive(&p,&fit,&objective,&mut b,c){Ok(v)=>module_candidate=v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>result["sourceModuleDecompositionBlocker"]=json!(e)}}
+   {match synthesized_module_graph::derive(&p,&fit,&objective,target,&mut b,c){Ok(v)=>module_candidate=v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>result["sourceModuleDecompositionBlocker"]=json!(e)}}
    if let Some((_,manifest))=&module_candidate{result["synthesizedSourceModuleGraph"]=manifest.clone();}
    result["frozenProgramDigest"]=json!(pin);result["program"]=p;result["inferredArchitecture"]=t.description.clone();result["actualNativeWholeFitReplay"]=json!(fit_executions);
    result["targetLanguageSelection"]=json!({"selectedLanguage":target,"directNativeProgramEmission":true});result["targetLanguage"]=json!(target);
@@ -380,8 +380,8 @@ pub(super) fn run_with_fit(q:&Value,fit:Vec<Example>,derived:Option<&Value>,c:&A
  let pin=digest("control.target-source-program",&p)?;result["frozenProgramDigest"]=json!(pin);result["qualifiedRecoveredSourcePorts"]=q["qualifiedRecoveredSourcePorts"].clone();result["reviewedInventedAlgorithms"]=q["reviewedInventedAlgorithms"].clone();result["reviewedCompositeAbstractions"]=q["reviewedCompositeAbstractions"].clone();result["inferredArchitecture"]=t.description.clone();result["independentlyWiredSourcePortCount"]=json!(t.sources.len());let lower=objective.to_ascii_lowercase();let durable=lower.split(|c:char|!c.is_alphabetic()).any(|w|matches!(w,"durable"|"persist"|"persistent"|"resume"|"restart"));let mut eligible_state=vec![];if durable{for(k,v)in input_shape["fields"].as_object().unwrap(){if output_shape["fields"].get(k)==Some(v)&&fit.iter().any(|e|e.input[k]!=e.output[k]){eligible_state.push(k.clone());}}}
  let state=if eligible_state.len()==1{eligible_state.first().map(String::as_str)}else{None};result["derivedStateRoundtripPort"]=json!(state);result["durabilityRequested"]=json!(durable);result["durableRepresentationUnresolved"]=json!(durable&&state.is_none());
  let mut partitioned=None;
- let requested_python=q["targetLanguage"].as_str().and_then(super::source_backends::canonical)==Some("python")||operation_goal.split(|c:char|!c.is_alphabetic()).any(|x|x=="python");
- if requested_python&&!durable{match synthesized_module_graph::derive(&p,&fit,&objective,&mut b,c){Ok(v)=>partitioned=v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>result["sourceModuleDecompositionBlocker"]=json!(e)}}
+ let explicit_target=q["targetLanguage"].as_str().and_then(super::source_backends::canonical).or_else(||{let terms=super::repository_autodiscovery::words(&operation_goal);let names=["python","rust","go","kotlin","java","typescript","javascript","cpp"];let matched=names.into_iter().filter(|n|terms.contains(*n)).collect::<Vec<_>>();(matched.len()==1).then(||matched[0])});
+ if let Some(target)=explicit_target.filter(|_|!durable){match synthesized_module_graph::derive(&p,&fit,&objective,target,&mut b,c){Ok(v)=>partitioned=v,Err(e)if e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>result["sourceModuleDecompositionBlocker"]=json!(e)}}
  if let Some((_,m))=&partitioned{result["synthesizedSourceModuleGraph"]=m.clone();}
  let mut independent=vec![];let mut all=true;if let Some(doc)=q.get("independentEvaluationDocument"){let text=nonempty(doc,"text")?;let hash=asterion_store::persistence::hash(text.as_bytes());if doc["sha256"]!=hash||doc["sourceRoot"]==root||donors.iter().any(|d|doc["sourceRoot"]==d.root||doc["sourceRoot"]==d.source_binding["originalObjectiveSourceRoot"]||doc["sourceRoot"]==d.source_binding["objectiveSourceRoot"]||doc["sourceRoot"]==d.source_binding["independentSourceRoot"]||doc["sha256"]==d.source_binding["objectiveSha256"]||doc["sha256"]==d.source_binding["independentSha256"])||hash==asterion_store::persistence::hash(objective.as_bytes()){return Err("E_PROVENANCE: independently sourced original acceptance document required".into());}let held=examples(&text)?;let seen=inputs.iter().map(Value::to_string).collect::<BTreeSet<_>>();for e in &held{if seen.contains(&e.input.to_string()){return Err("E_PROVENANCE: acceptance observation reused fitting input".into());}let answer=b.run(&p,&e.input,c)?;let matched=answer["output"]==e.output;all&=matched;let architecture_replay=if let Some((_,m))=&partitioned{let r=b.run(&m["moduleReassembledNativeProgram"],&e.input,c)?;let equal=r["output"]==e.output;all&=equal;json!({"actual":r["output"],"matched":equal,"receipt":r["receipt"]})}else{Value::Null};independent.push(json!({"input":e.input,"expected":e.output,"actual":answer["output"],"matched":matched,"sourceSpan":[e.span.0,e.span.1],"sourceSha256":hash,"executionReceipt":answer["receipt"],"independentReassembledNativeModuleReplay":architecture_replay}));}}
  result["independentFrozenObjectiveEvaluation"]=json!(independent);result["receipt"]=b.receipt();if !all{result["state"]=json!("native-frozen-source-system-failed-independent-objective-evaluation");return Ok(result);}
@@ -390,17 +390,37 @@ pub(super) fn run_with_fit(q:&Value,fit:Vec<Example>,derived:Option<&Value>,c:&A
  let workflow_qualified=!workflow_required||workflows.is_some();result["independentStateWorkflowEvaluation"]=json!(workflows);result["independentStateWorkflowRequired"]=json!(workflow_required);result["independentStateWorkflowDocument"]=q["independentStateWorkflowDocument"].clone();
  let abstractions=composite_abstractions(&p,&donors,&fit,&independent,&mut b,c)?;result["derivedCompositeSourceAbstractions"]=json!(abstractions);
  let effects=super::source_effect_architecture::qualify(q,&objective,&input_shape,state,&p,&mut b,c)?;result["effectArchitecture"]=json!(effects);let (mut files,language,complete_package)=packages::select(&p,state,&input_shape,&output_shape,&objective,&donors,&t.sources,&independent,effects.as_ref())?;
- if effects.is_none()&&!durable&&language["selectedLanguage"]=="python"{if let Some((modules,_))=partitioned{
+ if effects.is_none()&&!durable{if let Some((modules,manifest))=partitioned{
+  if language["selectedLanguage"]==manifest["targetLanguage"]&&language["selectedLanguage"]!="python"&&!complete_package&&language["targetPlatform"].is_null()&&!files.is_empty(){
+   files=modules.clone();result["actualPackageUsesSynthesizedModuleGraph"]=json!(true);
+  }
+  if language["selectedLanguage"]=="rust"&&manifest["targetLanguage"]=="rust"&&complete_package{
+   if let (Some(root),Some(engine))=(modules.iter().find(|f|f["path"]=="source_program.rs"),files.iter_mut().find(|f|f["path"]=="src/engine.rs")){
+    *engine=file("src/engine.rs",nonempty(root,"source")?);
+    for f in modules.iter().filter(|f|f["path"].as_str().is_some_and(|p|p.ends_with(".rs")&&p!="source_program.rs")){
+     files.push(file(&format!("src/engine/{}",nonempty(f,"path")?),nonempty(f,"source")?));
+    }
+    let mut m=manifest.clone();m["actualPackageEntrySourcePath"]=json!("src/engine.rs");m["actualPackageSourceModuleDirectory"]=json!("src/engine");
+    m["actualPackageCompilerDescriptor"]=json!({"executable":"cargo","argv":["check","--offline"],"workingDirectory":".","actualExecutionAuthorized":false,"actualCompilationEstablished":false});
+    files.push(file("source_module_graph.json",m.to_string()));result["synthesizedSourceModuleGraph"]=m;result["actualPackageUsesSynthesizedModuleGraph"]=json!(true);
+   }
+  }
+  if language["selectedLanguage"]=="javascript"&&manifest["targetLanguage"]=="javascript"&&complete_package{
+   // Preserve the established CommonJS executable package: the direct
+   // alternate graph is ES modules and must not silently change its ABI.
+   result["isolatedDirectSynthesizedModuleSourceAlternative"]=json!(modules);
+  }
+  if language["selectedLanguage"]=="python"&&manifest["targetLanguage"]=="python"{
   // Existing generic CLI/ABI remains; only replace the computation engine
   // with the exact independently partitioned emitted program. Historical
   // /problem ABI has a special facade and must remain unchanged.
   let abi=super::source_backends::emit(&json!({"program":p,"language":"python"}))?;
   if abi["pythonInputAbi"]=="exact complete native input value"{
    if modules.iter().any(|f|f["path"]=="source_program.py"){
-    if let Some(old)=files.iter_mut().find(|f|f["path"]=="engine.py"){*old=file("engine.py","from source_program import solve\n".into());files.extend(modules);result["actualPackageUsesSynthesizedModuleGraph"]=json!(true);}
+    if let Some(old)=files.iter_mut().find(|f|f["path"]=="engine.py"){*old=file("engine.py","from source_program import solve\n".into());files.extend(modules.into_iter().filter(|f|f["path"]!="pyproject.toml"));result["actualPackageUsesSynthesizedModuleGraph"]=json!(true);}
    }
   }
- }}result["receipt"]=b.receipt();result["program"]=p;result["generatedFiles"]=json!(files);result["targetLanguageSelection"]=language;result["completeTargetSourcePackage"]=json!(complete_package);result["state"]=json!(if !complete_package{"native-source-system-target-platform-package-unresolved"}else if independent.len()>=2&&(!durable||state.is_some())&&workflow_qualified{"native-independent-source-system-package-proposed"}else{"native-source-system-package-needs-independent-objective-evidence"});
+ }}}result["receipt"]=b.receipt();result["program"]=p;result["generatedFiles"]=json!(files);result["targetLanguageSelection"]=language;result["completeTargetSourcePackage"]=json!(complete_package);result["state"]=json!(if !complete_package{"native-source-system-target-platform-package-unresolved"}else if independent.len()>=2&&(!durable||state.is_some())&&workflow_qualified{"native-independent-source-system-package-proposed"}else{"native-source-system-package-needs-independent-objective-evidence"});
  // Export the independently qualified *native interpreted* pure program as
  // an ordinary composable skill. No generated package execution is inferred.
  // The host supplies exact reviewed source scope pins, and independently
