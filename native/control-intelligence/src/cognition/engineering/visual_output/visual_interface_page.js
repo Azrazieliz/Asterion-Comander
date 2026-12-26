@@ -1,5 +1,5 @@
 (()=>{
- const q=JSON.parse(document.getElementById('original').textContent),host=document.getElementById('art'),stateNode=document.getElementById('state');if(q.source.nativeStateInterfaceProjection)return;
+ const q=JSON.parse(document.getElementById('original').textContent),host=document.getElementById('art'),stateNode=document.getElementById('state');if(q.source.nativeStateInterfaceProjection||q.source.nativeDataflowInterfaceProjection)return;
  const h=(tag,text='',classes='')=>{const e=document.createElement(tag);if(text)e.textContent=text;if(classes)e.className=classes;return e;};
  const add=(parent,tag,text='',classes='')=>{const n=h(tag,text,classes);parent.append(n);return n;};
  const btn=(text,action,classes='')=>{const b=h('button',text,classes);b.type='button';b.onclick=action;return b;};

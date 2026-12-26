@@ -115,7 +115,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
   "historicalValuesRetained":false,"externalEffectsAuthorized":false});
  let previous=&s.discourse[KEY]["body"];
  let same=previous["originalObjective"]==objective&&previous["currentGoalDraftDigest"]==goal["digest"]&&previous["priorActionProposalDigest"]==proposal["actionDigest"]&&
-   previous["selectedOriginalSourcePins"]==source_pins;
+   previous["selectedOriginalSourcePins"]==json!(source_pins);
  if !s.discourse.is_object(){s.discourse=json!({});}
  s.discourse[KEY]=json!({"body":b,"digest":sha(&b.to_string())});
  let title=proposal["title"].as_str().unwrap_or("original source evidence review");
@@ -127,7 +127,8 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,gran
  Ok(true)
 }
 pub(super) fn consider(s:&mut Interaction,analysis:&Value,grant:&Value,c:&AtomicBool)->R<bool>{
- let objective=s.text.trim().to_owned();let root=s.source.clone();
+ if !analysis["sourceObligationContract"].is_object(){return Ok(false);}
+ let objective=s.text.clone();let root=s.source.clone();
  plan(s,&objective,&root,Some(analysis),grant,c)
 }
 pub(super) fn resume(s:&mut Interaction,grant:&Value,c:&AtomicBool)->R<bool>{

@@ -2974,6 +2974,10 @@ public final class ControlCognitionActivity extends Activity {
             addAction(row,"Retain reusable project competence…",()->retainOriginalProjectCompetence(learned,sheet));
         if(sheet!=null&&value instanceof JSONObject retained&&ControlProjectCompetence.SCHEMA.equals(retained.opt("schema"))&&!retained.optString("predecessorRecord","").isEmpty())
             addAction(row,"Restore previously qualified competence…",()->restoreOriginalProjectCompetence(retained,sheet));
+        if(sheet!=null&&value instanceof JSONObject portable&&ControlProjectCompetence.SCHEMA.equals(portable.opt("schema"))&&
+            "project-competence-retained".equals(portable.opt("state"))&&portable.optJSONObject("descriptor")!=null&&
+            java.util.Set.of("native-computation","source-work-method","conditional-research-method","conditional-source-synthesis-method","conditional-relation-abstraction").contains(portable.optJSONObject("descriptor").optString("artifactKind")))
+            addAction(row,"Requalify in another project…",()->crossProjectCompetenceDestination(portable,sheet));
         if(sheet!=null&&value instanceof JSONObject software&&java.util.Set.of("asterion.control.whole-project-original-goal/1","asterion.control.natural-source-project/1","asterion.control.invented-source-system/1","asterion.control.repository-algorithm-extension/1").contains(software.optString("schema")))
             addAction(row,"Prepare independent compiler verification…",()->prepareOriginalProjectCompiler(software,sheet));
         if(sheet!=null&&value instanceof JSONObject compiler&&(compiler.optJSONObject("plan")!=null&&"asterion.control.project-compiler-review-plan/1".equals(compiler.opt("schema"))||compiler.optJSONObject("nextReviewedWorkerPlan")!=null&&"asterion.control.project-compiler-repair-continuation/1".equals(compiler.opt("schema")))){
@@ -3333,6 +3337,103 @@ StringBuilder digest=new StringBuilder(64);
                     });
                 }).create(),sheet);
         }catch(Exception changed){showNotice("Reopen the original assessed competence.");}
+    }
+    /** Contextual transfer starts from an actual retained origin Work
+     * receipt, obtains a separately selected destination scope and fresh
+     * original case documents, and queues existing durable Work. */
+    private void crossProjectCompetenceDestination(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;
+            WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))return;
+            String origin=result.getString("project"),alias=result.getString("alias"),record=result.getString("recordId");
+            java.util.TreeSet<String> projects=new java.util.TreeSet<>(MemoryPage.projects(state));projects.remove("*");projects.remove(origin);
+            JSONObject sources=state.optJSONObject("sources");if(sources!=null)for(var it=sources.keys();it.hasNext();){JSONObject x=sources.optJSONObject(it.next());
+                if(x!=null&&"project".equals(x.opt("kind"))){String p=x.optString("project");if(!p.isBlank()&&!p.equals(origin)&&!"*".equals(p))projects.add(p);}}
+            if(projects.isEmpty()){showNotice("Import original destination evidence into another project first.");return;}
+            String[] destinations=projects.toArray(new String[0]);
+            track(new AlertDialog.Builder(this).setTitle("Requalify "+alias+" in which project?")
+                .setItems(destinations,(d,i)->{if(owner.current(state)&&evidenceDialogs.containsValue(sheet))crossProjectCompetenceObjective(origin,alias,record,destinations[i],owner,sheet);})
+                .setNegativeButton("Cancel",null).create(),sheet);
+        }catch(Exception changed){showNotice("Reopen the exact current retained project competence.");}
+    }
+    private void crossProjectCompetenceObjective(String origin,String alias,String record,String destination,WorkOwner owner,WorkEvidence sheet){
+        if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+        EditText objective=editor("What should the transferred intelligence accomplish in "+destination+"?",true);
+        track(new AlertDialog.Builder(this).setTitle("New original objective").setView(objective)
+            .setMessage("Use a genuinely new destination objective and original evidence. Control will requalify the retained computation or research method locally; old project examples or permissions will not be copied.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Choose original sources",(d,k)->{
+                if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                String goal=objective.getText().toString().strip();if(goal.isEmpty()){showNotice("Enter the new original destination objective.");return;}
+                // A private Work scope only, not a new conversation or
+                // automatic transfer of the source project's chat history.
+                String workScope=java.util.UUID.randomUUID().toString();
+                perform(()->new JSONObject().put("documents",runtime.reviewedParallelDocumentChoices(destination)),v->{
+                    if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                    JSONArray docs=v.optJSONArray("documents");if(docs==null||docs.length()<2){showNotice("Select at least two fresh original destination documents, with separate construction evidence and independent outcome or research evidence.");return;}
+                    String[] labels=new String[docs.length()];boolean[] checked=new boolean[docs.length()];
+                    for(int i=0;i<docs.length();i++){JSONObject row=docs.optJSONObject(i);labels[i]=row==null?"Unavailable original":row.optString("name",row.optString("alias","Original source"));}
+                    track(new AlertDialog.Builder(this).setTitle("Select original destination case sources")
+                        .setMultiChoiceItems(labels,checked,(dd,i,on)->checked[i]=on)
+                        .setNegativeButton("Cancel",null).setPositiveButton("Review roles",(dd,w)->{
+                            if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                            try{JSONArray refs=new JSONArray();for(int i=0;i<checked.length;i++)if(checked[i])refs.put(new JSONObject().put("kind","document").put("source",docs.getJSONObject(i)));
+                                if(refs.length()<2||refs.length()>16){showNotice("Select 2–16 separate original documents.");return;}
+                                perform(()->runtime.crossProjectLearningSourceChoices(origin,alias,record,destination,workScope,goal,refs),basis->{
+                                    if(owner.current(state)&&evidenceDialogs.containsValue(sheet))crossProjectCompetenceRoles(origin,alias,record,destination,workScope,goal,refs,basis,owner,sheet);
+                                });
+                            }catch(Exception changed){showNotice("Selected destination originals changed.");}
+                        }).create(),sheet);
+                });
+            }).create(),sheet);
+    }
+    private void crossProjectCompetenceRoles(String origin,String alias,String record,String destination,String conversation,String goal,JSONArray refs,
+            JSONObject basis,WorkOwner owner,WorkEvidence sheet){
+        try{
+            JSONArray choices=basis.getJSONArray("actualDestinationOriginalSourceChoices");
+            java.util.HashSet<String> proposedAssessment=new java.util.HashSet<>();
+            JSONArray suggestion=basis.getJSONObject("suggestedDestinationPartitions").getJSONArray("evaluationSourceIds");
+            for(int i=0;i<suggestion.length();i++)proposedAssessment.add(suggestion.getString(i));
+            LinearLayout content=form();android.widget.Spinner[] picks=new android.widget.Spinner[choices.length()];
+            boolean[] replay=new boolean[choices.length()],assessment=new boolean[choices.length()];
+            for(int i=0;i<choices.length();i++){
+                JSONObject x=choices.getJSONObject(i);replay[i]=x.optBoolean("freshFitReplayAllowed");assessment[i]=x.optBoolean("freshIndependentAssessmentAllowed");
+                if(!replay[i]&&!assessment[i]){showNotice("One selected original is not an eligible destination case observation.");return;}
+                String sha=x.getString("sourceSha256");content.addView(text(x.optString("label","Original source")+" · "+sha.substring(0,12),13,DesignSystem.MUTED,true));
+                android.widget.Spinner picker=new android.widget.Spinner(this);picks[i]=picker;
+                String[] roles=replay[i]&&assessment[i]?new String[]{"Fresh construction evidence","Separate independent evidence"}:
+                    replay[i]?new String[]{"Fresh construction evidence"}:new String[]{"Separate independent evidence"};
+                android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,roles);picker.setAdapter(adapter);
+                if(roles.length==2&&(proposedAssessment.contains(x.getString("sourceId"))||(proposedAssessment.isEmpty()&&i==choices.length()-1)))picker.setSelection(1);
+                content.addView(picker,new LinearLayout.LayoutParams(-1,-2));
+            }
+            ScrollView scroll=new ScrollView(this);scroll.addView(content);
+            track(new AlertDialog.Builder(this).setTitle("Separate construction from independent evidence").setView(scroll)
+                .setMessage("Confirm which original records supply fresh construction inputs and which supply separate independent outcomes or research evidence. Suggestions use source labels only, not outcome values.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Review study",(d,k)->{
+                    if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                    try{
+                        JSONArray fit=new JSONArray(),eval=new JSONArray();for(int i=0;i<choices.length();i++){String id=choices.getJSONObject(i).getString("sourceId");
+                            boolean independent=!replay[i]||assessment[i]&&picks[i].getSelectedItemPosition()==1;
+                            if(independent)eval.put(id);else fit.put(id);
+                        }
+                        if(fit.length()==0||eval.length()==0){showNotice("Select separate replay and independent outcome sources.");return;}
+                        perform(()->runtime.reviewCrossProjectLearningStudy(origin,alias,record,destination,conversation,goal,refs,fit,eval),scope->{
+                            if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                            track(new AlertDialog.Builder(this).setTitle("Run the destination competence study?")
+                                .setMessage("Origin: "+origin+" / "+alias+"
+Destination: "+destination+"
+
+"+goal+"
+
+Control will requalify the actual retained computation or source method using fresh destination originals and separately selected evidence. No origin edits, historical examples, external effects or automatic activation. A successfully requalified skill can be retained separately in destination Work.")
+                                .setNegativeButton("Cancel",null).setPositiveButton("Run locally",(dd,j)->{
+                                    if(owner.current(state)&&evidenceDialogs.containsValue(sheet))perform(()->new JSONObject().put("id",runtime.submitCrossProjectLearningStudy(scope)),r->toast("Destination requalification queued in Work."));
+                                }).create(),sheet);
+                        });
+                    }catch(Exception changed){showNotice("The selected destination source roles changed.");}
+                }).create(),sheet);
+        }catch(Exception changed){showNotice("Original destination source identities changed.");}
     }
     private void restoreOriginalProjectCompetence(JSONObject result,WorkEvidence sheet){
         if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;

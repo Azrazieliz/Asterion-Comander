@@ -36,9 +36,9 @@ fn choose(s:&mut Interaction,record:&Value,row:&Value,confirmed:bool)->Result<bo
  if !still_valid(s,row){reject(s,"correction-target-changed",json!({"earlierFactPreserved":true}));return Ok(true);}
  let original=record["originalSource"].as_str().ok_or("E_CORRECTION: missing source")?;
  if !registered_utterance(original){return Err("E_CORRECTION: not an attributed repair".into());}
- let mut roots=mapping_roots(&row["mappingPath"]);roots.insert(original.to_owned());
+ let mut roots=mapping_roots(&row["mappingPath"]);roots.insert(original.to_owned());roots.extend(row["contextualExactRepair"]["referenceSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
  let mut meaning=record["foreignMeaning"].clone();
- if let Some(batch)=row["batchTargets"].as_array(){meaning["atoms"]=json!(batch.iter().map(|r|r["replacementAtom"].clone()).collect::<Vec<_>>());meaning["supersedesFacts"]=json!(batch);for r in batch{roots.extend(mapping_roots(&r["mappingPath"]));}}
+ if let Some(batch)=row["batchTargets"].as_array(){meaning["atoms"]=json!(batch.iter().map(|r|r["replacementAtom"].clone()).collect::<Vec<_>>());meaning["supersedesFacts"]=json!(batch);for r in batch{roots.extend(mapping_roots(&r["mappingPath"]));roots.extend(r["contextualExactRepair"]["referenceSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}}
  else{meaning["atoms"]=json!([row["replacementAtom"]]);meaning["supersedesFact"]=row["priorFactId"].clone();}
  meaning["crossContextCorrection"]=json!({"schema":SCHEMA,"originalText":record["originalText"],"originalSource":original,"language":record["language"],"originalMeaning":record["foreignMeaning"],"originalMarkerEvidence":record["markerEvidence"],"originalClauseSpan":record["clauseSpan"],"target":row,"ownerConfirmedReading":confirmed,"targetRevalidated":true,"referenceSources":roots,"priorWorldFactReplacedOnly":true,"externalEffectsAuthorized":false});
  meaning["clarifiedBy"]=json!({"kind":"cross-context-owner-repair","source":original,"referenceSources":roots});
@@ -158,7 +158,69 @@ fn candidate_targets(s:&Interaction,original:&Atom,grant:&Value,cancel:&AtomicBo
  if !rows.is_empty(){return Ok(rows);}
  let mut proposals=lexical_proposals(s,original,grant,cancel)?;proposals.extend(cross_nominal_proposals(s,original,grant,cancel)?);let mut seen=BTreeSet::new();proposals.retain(|v|seen.insert(json!([v["priorFactId"],v["replacementAtom"]]).to_string()));Ok(proposals)
 }
-fn automatic(r:&Value)->bool{r["sourceLexicalMapping"].is_null()||r["sourceDisjointValidated"]==true}
+// Lexical sense ambiguity need not imply referent ambiguity. A delimited
+// owner repair can resolve one exact earlier conversational proposition by
+// triangulating independent original role evidence, the actual currently
+// retained answer binding, and (where asserted) additive alternatives.
+// This admits only a local correction, not a learned universal translation.
+fn head_overlap(v:&Value)->bool{
+ if v["exactSourceLabel"]==true{return true;}let last=|key:&str|v[key].as_str().unwrap_or("").split_whitespace().last().unwrap_or("").to_lowercase();
+ let a=last("foreign");let b=last("canonical");let matches=|word:&str,form:&str|word==form||word.strip_suffix('s')==Some(form);
+ !a.is_empty()&&!b.is_empty()&&v["actualOriginalLexicalOverlap"].as_array().into_iter().flatten().any(|r|matches(&a,r["foreignSourceWord"].as_str().unwrap_or(""))&&matches(&b,r["canonicalSourceWord"].as_str().unwrap_or(""))&&r["originalSharedIli"]["exactSharedOriginalIli"]==true)
+}
+fn contextual_exact_repair(s:&Interaction,record:&Value,row:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let mapping=&row["sourceLexicalMapping"];if !mapping.is_object()||record["markerEvidence"]["delimitedRepairMarker"]!=true||record["foreignMeaning"]["foreignRoleShape"]["completeSourceCoverage"]!=true{return Ok(None);}
+ let prior=decode::<Atom>(&row["priorAtom"],"actual local repair target")?;let replacement=decode::<Atom>(&row["replacementAtom"],"actual local repair replacement")?;
+ if replacement!=prior.opposite()||prior.arguments.len()!=2||!still_valid(s,row)||s.knowledge.query(&prior,s.time)?["status"]!="supported"{return Ok(None);}
+ let foreign=decode::<Atom>(&mapping["originalForeignAtom"],"original independently understood repair")?;
+ if foreign.arguments.len()!=2||foreign.negative!=replacement.negative{return Ok(None);}
+ let role_rows=mapping["nominalRoleWitnesses"].as_array().cloned().unwrap_or_default();
+ if role_rows.len()!=2||!role_rows.iter().all(head_overlap)||mapping["predicateWitnesses"].as_array().is_none_or(Vec::is_empty){return Ok(None);}
+ // Both exact prior role positions must have independently admitted source
+ // witnesses; a prior atom alone and a dictionary overlap do not suffice.
+ let mut roles=vec![];
+ for (index,role) in ["subject","object"].iter().enumerate(){
+  let match_row=s.discourse["sourceRoleDiscourse"].as_array().into_iter().flatten().find(|r|r["participant"]["role"].as_str()==Some(*role)&&r["participant"]["entity"]==prior.arguments[index]&&r["actualSourceRoleWitnesses"].as_array().into_iter().flatten().any(|w|w["factId"]==row["priorFactId"]&&w["atom"]==row["priorAtom"]&&w["sources"]==row["priorSources"]));
+  let Some(w)=match_row else{return Ok(None);};roles.push(w.clone());
+ }
+ let mut purposes=vec![];
+ for p in s.discourse["sourceDialoguePurposes"].as_array().into_iter().flatten(){
+  if p["lastOutcome"]["status"]!="supported"||p["lastEvaluatedRevision"].as_str()!=Some(s.knowledge.revision.as_str()){continue;}
+  let q=atoms(&p["query"]).unwrap_or_default();let [q]=q.as_slice()else{continue;};
+  let Some(bindings)=p["lastOutcome"]["supportedBindings"].as_array()else{continue;};
+  if bindings.iter().any(|b|decode::<Bindings>(b,"previous verified scoped query binding").ok().and_then(|b|semantic::substitute_atom(q,&b).ok()).as_ref()==Some(&prior)){
+   let roots=p["proofRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+   if row["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).all(|r|roots.contains(r)){purposes.push(p.clone());}
+  }
+ }
+ let additive=record["foreignMeaning"]["sourceAdditiveScope"]["actualSourceMarkers"].as_array().is_some_and(|r|!r.is_empty());
+ let alternatives=s.knowledge.bases.iter().filter(|f|owner_target(f,s)&&f.atom.predicate==prior.predicate&&f.atom.negative==replacement.negative&&f.atom.arguments.len()==2&&f.atom.arguments[0]==prior.arguments[0]&&f.atom.arguments[1]!=prior.arguments[1]).filter(|f|s.knowledge.query(&f.atom,s.time).ok().is_some_and(|q|q["status"]=="supported")).take(12).map(|f|json!({"fact":f.id,"atom":f.atom,"sources":f.sources})).collect::<Vec<_>>();
+ if additive&&alternatives.is_empty(){return Ok(None);}
+ // Explicit additive repair can also be anchored by an independently
+ // established positive sibling in the same original source statement,
+ // even when a later unrelated topic has displaced the prior question.
+ let prior_roots=row["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<BTreeSet<_>>();
+ let same_original_contrast=additive&&alternatives.iter().any(|a|a["sources"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|r|prior_roots.contains(r)));
+ if purposes.is_empty()&&!same_original_contrast{return Ok(None);}
+ // Search actual current role candidates, including already positive facts.
+ // Multiple different referents matching the same foreign nominal remain
+ // ambiguous even if only one of them supplies an opposing proposition.
+ let Some((language,_))=foreign.predicate.split_once(':')else{return Ok(None);};
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let mut inter=control_language_structure::interlingual_bank::Bank::new(memory/2);let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);
+ let relevant=s.knowledge.bases.iter().filter(|f|owner_target(f,s)&&f.atom.predicate==prior.predicate&&f.atom.arguments.len()==2).collect::<Vec<_>>();
+ if relevant.len()>128{return Ok(None);}
+ let mut alignments=BTreeSet::new();
+ for f in relevant{if cancel.load(Ordering::Acquire){return Ok(None);}
+  let mut matches=true;for i in 0..2{let(Some(a),Some(b))=(foreign.arguments[i].as_str(),f.atom.arguments[i].as_str())else{matches=false;break;};if !nominal_equivalence(language,a,b,&mut inter,&mut english,cancel)?.as_ref().is_some_and(head_overlap){matches=false;break;}}
+  if matches{alignments.insert(json!(f.atom.arguments).to_string());}
+ }
+ if alignments.len()!=1||!alignments.contains(&json!(prior.arguments).to_string()){return Ok(None);}
+ let mut roots=BTreeSet::new();roots.extend(row["priorSources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+ for p in &purposes{roots.extend(p["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|r|registered_utterance(r)).map(str::to_owned));}
+ for a in &alternatives{roots.extend(a["sources"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}
+ Ok(Some(json!({"localExactPriorProposition":prior,"localReplacement":replacement,"actualOriginalRoleWitnesses":roles,"actualPreviouslyVerifiedPurposeBindings":purposes,"sameOriginalSourceContrast":same_original_contrast,"actualAdditiveAlternativeFacts":alternatives,"originalAdditiveMarkerPresent":additive,"onlyOneRetainedReferentTuple":true,"lexicalSenseAlternativesDoNotChangeLocalTarget":true,"referenceSources":roots,"universalRoleEquivalenceNotLearned":true,"ownerRepairAuthorityFromOriginalUtterance":true})))
+}
+fn automatic(r:&Value)->bool{r["sourceLexicalMapping"].is_null()||r["sourceDisjointValidated"]==true||r["contextualExactRepair"].is_object()}
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  if !registered_utterance(&s.source)||!s.meaning.is_null(){return Ok(false);}
  if let Some(record)=s.discourse.get(FIELD).filter(|v|v["schema"]==SCHEMA).cloned(){
@@ -174,7 +236,10 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
   let mut next=vec![];for prior in &combinations{for r in &candidates{if prior.iter().any(|p:&Value|p["priorFactId"]==r["priorFactId"]){continue;}let mut rows=prior.clone();rows.push(r.clone());next.push(rows);if next.len()>24{break;}}if next.len()>24{break;}}
   if next.len()>24{combinations.clear();break;}combinations=next;
  }
- if let [batch]=combinations.as_slice(){if batch.iter().all(automatic){let target=if batch.len()==1{batch[0].clone()}else{json!({"batchTargets":batch,"allOriginalCorrectionClausesCovered":true,"atomicRevisionRequired":true})};return choose(s,&record,&target,false);}}
+ if let [batch]=combinations.as_mut_slice(){
+  for row in batch.iter_mut(){if !automatic(row){if let Some(local)=contextual_exact_repair(s,&record,row,grant,cancel)?{row["contextualExactRepair"]=local;row["sourceLexicalMapping"]["requiresOwnerConfirmation"]=json!(false);row["sourceLexicalMapping"]["contextualOnly"]=json!(true);}}}
+  if batch.iter().all(automatic){let target=if batch.len()==1{batch[0].clone()}else{json!({"batchTargets":batch,"allOriginalCorrectionClausesCovered":true,"atomicRevisionRequired":true})};return choose(s,&record,&target,false);}
+ }
  if !combinations.is_empty(){let proposals=combinations.into_iter().map(|batch|if batch.len()==1{batch[0].clone()}else{json!({"batchTargets":batch,"allOriginalCorrectionClausesCovered":true,"atomicRevisionRequired":true})}).collect();return offer(s,record,proposals);}
  // Do not let a recognized explicit repair become an unrelated new fact.
  s.responses.push(json!({"text":"I understood that you intended a correction, but could not uniquely connect it to an earlier attributed statement. I have kept the earlier information unchanged."}));

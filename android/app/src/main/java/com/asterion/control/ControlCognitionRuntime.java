@@ -181,6 +181,7 @@ public final class ControlCognitionRuntime {
                 operation.equals(ControlCompetenceAcquisitionWork.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlCompetenceAcquisitionWork.quantum(app,tasks,cognition,nativeCognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlSourceSynthesisWork.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSourceSynthesisWork.quantum(app,tasks,cognition,nativeCognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlGoalLearningCycleWork.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlGoalLearningCycleWork.quantum(app,tasks,cognition,nativeCognition,quantum,this::cognitiveQuantum)):
+                operation.equals(ControlCrossProjectLearningWork.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlCrossProjectLearningWork.quantum(app,tasks,cognition,nativeCognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlProjectCompetence.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlProjectCompetence.quantum(tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlIndependentSuiteWork.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlIndependentSuiteWork.quantum(app,tasks,cognition,quantum,this::cognitiveQuantum)):
                 operation.equals(ControlSelfUpgradeAssessment.OP)?ControlNativeCognition.runComputation(request,execution,quantum->ControlSelfUpgradeAssessment.quantum(app,tasks,quantum,this::cognitiveQuantum)):
@@ -1249,6 +1250,17 @@ public final class ControlCognitionRuntime {
         return submit(new JSONObject().put("objective",scope.getJSONObject("originalGoalDraft").getJSONObject("body").getString("originalObjective")).put("request",req),
             false,false,false,false,false,false,false,false,ReviewedToolAuthority.PROJECT_COMPETENCE_ACQUISITION);
     }
+    JSONObject crossProjectLearningSourceChoices(String originProject,String alias,String recordId,String destinationProject,String conversation,String objective,JSONArray selectedSources)throws Exception{
+        return ControlCrossProjectLearningWork.choices(app,tasks,cognition,nativeCognition,originProject,alias,recordId,destinationProject,conversation,objective,selectedSources,this::cognitiveQuantum);
+    }
+    JSONObject reviewCrossProjectLearningStudy(String originProject,String alias,String recordId,String destinationProject,String conversation,String objective,
+            JSONArray selectedSources,JSONArray fitSourceIds,JSONArray evaluationSourceIds)throws Exception{
+        return ControlCrossProjectLearningWork.review(app,tasks,cognition,nativeCognition,originProject,alias,recordId,destinationProject,conversation,objective,selectedSources,fitSourceIds,evaluationSourceIds,this::cognitiveQuantum);
+    }
+    String submitCrossProjectLearningStudy(JSONObject scope)throws Exception{
+        JSONObject req=ControlCrossProjectLearningWork.admit(app,tasks,cognition,nativeCognition,scope,this::cognitiveQuantum);
+        return submit(new JSONObject().put("objective",scope.getString("originalDestinationObjective")).put("request",req),false,false,false,false,false,false,false,false,ReviewedToolAuthority.CROSS_PROJECT_LEARNING_STUDY);
+    }
     JSONObject originalGoalLearningStudySourceChoices(String project,String conversation,String objective,JSONArray selectedSources)throws Exception{
         return ControlGoalLearningCycleWork.choices(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,this::cognitiveQuantum);
     }
@@ -1448,7 +1460,7 @@ public final class ControlCognitionRuntime {
     String submitObservedProjectStudy(JSONObject scope,JSONObject selected)throws Exception{JSONObject o=scope.getJSONObject("projectOrigin"),p=prepareObservedProjectStudy(o.getString("taskId"),o.getString("ownerResultDigest"),scope.getJSONObject("originalDocument"));ControlObservedProjectStudy.checkSelection(p,selected);JSONObject r=ControlObservedProjectStudy.admit(tasks,nativeCognition,cognition,scope,selected);return submit(new JSONObject().put("objective","Compare the exact original project with an independent dataset").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.OBSERVED_PROJECT_STUDY);}
     JSONArray observedBuildChoices(String id,String pin)throws Exception{return ControlObservedProjectBuild.choices(app,tasks,cognition,id,pin);}
     String observeExistingBuild(JSONObject s)throws Exception{JSONObject r=ControlObservedProjectBuild.admit(app,tasks,cognition,s);return submit(new JSONObject().put("objective","Inspect a previously authorized build for this exact product draft").put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.PRIOR_PROJECT_BUILD);}
-    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION,REPOSITORY_ALGORITHM_EXTENSION,NATURAL_SOURCE_PROJECT,WHOLE_PROJECT_GOAL,PROJECT_COMPILER_CONTINUATION,INDEXED_SYSTEM_INVENTION,SELF_EVOLUTION_BUNDLE,SELF_EVOLUTION_RUNTIME,SELF_SOURCE_OBJECTIVE,SELF_UPGRADE_ASSESSMENT,INDEPENDENT_INTELLIGENCE_SUITE,PROJECT_COMPETENCE_ACQUISITION,PROJECT_COMPETENCE_RETENTION,ORIGINAL_SOURCE_SYNTHESIS,ORIGINAL_GOAL_LEARNING_STUDY}
+    private enum ReviewedToolAuthority{NONE,ONE_PUBLIC_CONTRACT_GET,ORIGINAL_SERVICE_REPORT,MODEL_EXPERIMENT,ACTIVE_PROJECT_STUDY,ARCHIVED_RESEARCH_PAIR,APPROVED_SKILL,LOCAL_EVIDENCE,MEASUREMENT_LAB,MEASURED_SKILL,PRIOR_PROJECT_BUILD,OBSERVED_PROJECT_STUDY,DIFFERENTIAL_REPOSITORY_STUDY,SOURCE_SYSTEM_INVENTION,REPOSITORY_ALGORITHM_EXTENSION,NATURAL_SOURCE_PROJECT,WHOLE_PROJECT_GOAL,PROJECT_COMPILER_CONTINUATION,INDEXED_SYSTEM_INVENTION,SELF_EVOLUTION_BUNDLE,SELF_EVOLUTION_RUNTIME,SELF_SOURCE_OBJECTIVE,SELF_UPGRADE_ASSESSMENT,INDEPENDENT_INTELLIGENCE_SUITE,PROJECT_COMPETENCE_ACQUISITION,PROJECT_COMPETENCE_RETENTION,ORIGINAL_SOURCE_SYNTHESIS,ORIGINAL_GOAL_LEARNING_STUDY,CROSS_PROJECT_LEARNING_STUDY}
     JSONArray privateMeasuredSkills(String project)throws Exception{return ControlPrivateLabSkill.choices(tasks,cognition,project);}
     String runPrivateMeasuredSkill(String project,JSONObject selected,JSONObject inputs)throws Exception{JSONObject s=ControlPrivateLabSkill.prepare(tasks,cognition,project,selected,inputs),request=ControlPrivateLabSkill.admit(tasks,cognition,s);return submit(new JSONObject().put("objective","Use my locally learned skill: "+selected.getString("title")).put("request",request),false,false,false,false,false,false,false,false,ReviewedToolAuthority.MEASURED_SKILL);}
     JSONObject prepareMeasurementLab(String project,JSONObject construction,JSONObject blind,String objective,boolean independent)throws Exception{return ControlMeasurementLabWork.prepare(cognition,project,construction,blind,objective,independent);}
@@ -1489,6 +1501,10 @@ public final class ControlCognitionRuntime {
         }
         boolean archived=reviewedToolAuthority==ReviewedToolAuthority.ARCHIVED_RESEARCH_PAIR;if(ControlArchivedResearchStudy.OP.equals(operation)!=archived||(!archived&&request.has("hostArchivedResearchAuthority"))||(archived&&!ControlArchivedResearchStudy.AUTH.equals(request.opt("hostArchivedResearchAuthority"))))throw new SecurityException("separate archived history selection required");
         if(archived){JSONObject a=ControlArchivedResearchStudy.admit(tasks,request.getJSONObject("reviewedHistory"));if(!a.getString("project").equals(request.opt("project"))||!a.getJSONArray("hostEvidenceTaskDependencies").toString().equals(request.getJSONArray("hostEvidenceTaskDependencies").toString()))throw new SecurityException("original research tasks changed");}
+        boolean crossProjectLearning=reviewedToolAuthority==ReviewedToolAuthority.CROSS_PROJECT_LEARNING_STUDY;
+        if(ControlCrossProjectLearningWork.NATIVE.equals(operation)||ControlCrossProjectLearningWork.OP.equals(operation)!=crossProjectLearning||(!crossProjectLearning&&request.has("hostCrossProjectLearningAuthority")))
+            throw new SecurityException("exact_original_cross_project_learning_review_required");
+        if(crossProjectLearning)ControlCrossProjectLearningWork.requireAdmitted(request);
         boolean goalLearning=reviewedToolAuthority==ReviewedToolAuthority.ORIGINAL_GOAL_LEARNING_STUDY;
         if(ControlGoalLearningCycleWork.NATIVE.equals(operation)||ControlGoalLearningCycleWork.OP.equals(operation)!=goalLearning||(!goalLearning&&request.has("hostGoalLearningCycleAuthority")))
             throw new SecurityException("exact_original_goal_learning_study_review_required");
@@ -1828,6 +1844,7 @@ public final class ControlCognitionRuntime {
         if(ControlContractWork.OP.equals(operation)||request.has("hostContractGetAuthority"))throw new SecurityException("select and approve the concrete public GET");
         if(ControlContractEvidenceWork.OP.equals(operation)||ControlContractEvidenceWork.NATIVE.equals(operation)||request.has("hostContractEvidenceAuthority"))throw new SecurityException("select exact settled service evidence for a local report");
         if(ControlArchivedResearchStudy.OP.equals(operation)||request.has("hostArchivedResearchAuthority"))throw new SecurityException("select both original research tasks");
+        if(ControlCrossProjectLearningWork.OP.equals(operation)||ControlCrossProjectLearningWork.NATIVE.equals(operation)||request.has("hostCrossProjectLearningAuthority"))throw new SecurityException("exact_original_cross_project_learning_review_required");
         if(ControlGoalLearningCycleWork.OP.equals(operation)||ControlGoalLearningCycleWork.NATIVE.equals(operation)||request.has("hostGoalLearningCycleAuthority"))throw new SecurityException("exact_original_goal_learning_study_review_required");
         if(ControlSourceSynthesisWork.OP.equals(operation)||ControlSourceSynthesisWork.NATIVE.equals(operation)||request.has("hostSourceSynthesisAuthority"))throw new SecurityException("exact_original_source_synthesis_review_required");
         if(ControlCompetenceAcquisitionWork.OP.equals(operation)||ControlProjectCompetence.OP.equals(operation)||request.has("hostCompetenceAcquisitionAuthority")||

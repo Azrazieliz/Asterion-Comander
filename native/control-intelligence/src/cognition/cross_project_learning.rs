@@ -81,6 +81,7 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
   stop(c)?;let id=st(row,"sourceId")?;let assessment=eval.contains(id);if !assessment&&!fit.contains(id){continue;}
   let raw=st(row,"sourceJson")?;let pin=st(row,"sourceSha256")?;let scope=st(row,"sourceScopeDigest")?;
   if !seen.insert(id.to_owned())||historical.contains(pin)||sha(raw)!=pin||row["originalSourceSelected"]!=true||row["externalEffectsAuthorized"]!=false||
+    !q["sourceScopes"].as_array().into_iter().flatten().any(|r|r["sourceId"]==id&&r["scopeDigest"]==scope&&r["ownerSelected"]==true&&r["externalEffectsAuthorized"]==false)||
     (assessment&&row["providerReportedOnly"]==true)||body_pins.insert(pin.to_owned(),assessment).is_some_and(|p|p!=assessment){
    return Err("E_SCOPE: destination original source identity, independence or extent changed".into());
   }
@@ -122,7 +123,11 @@ fn source_cases(q:&Value,cap:&Value,target:&str,target_shape:&Value,c:&AtomicBoo
 fn original_target(q:&Value,cap:&Value,c:&AtomicBool)->R<(String,Value,Value)>{
  let discovery=goal_workflow_adapter::discover(&json!({"objective":q["objective"],"skills":{"origin-portable-candidate":cap},
   "sourceObservations":[],"sourceScopes":[],"grant":q["grant"]}),c,false)?;
- let goal=&discovery["draft"]["body"]["selectedGoal"];
+ let body=&discovery["draft"]["body"];let goal=&body["selectedGoal"];
+ if body["independentOriginalObjectiveCoverageReview"]["candidateUnrepresentedModifierSignals"].as_array().into_iter().flatten()
+    .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true)||body["sharedObjectiveAnalysis"]["constraintClauses"].as_array().is_some_and(|a|!a.is_empty()){
+  return Err("E_SCOPE: original destination constraints need independent review before qualification".into());
+ }
  if !goal.is_object()||goal["selectionWitness"]["literalOutputRoleEstablished"]!=true{return Err("E_SCOPE: unique exact new original objective output role required for transfer".into());}
  let path=st(goal,"outputPath")?.to_owned();
  Ok((path,goal["shape"].clone(),discovery["draft"]["body"]["sourceObligationContract"].clone()))
@@ -147,7 +152,9 @@ fn suspended(v:&Value)->Value{json!({"state":"suspended","checkpoint":seal(v),"s
 pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
  stop(c)?;let objective=st(q,"objective")?;
  if q["externalEffectsAuthorized"]!=false||q["pureDestinationStudyOnly"]!=true||st(q,"originLeaseDigest")?.len()!=64{return Err("E_SCOPE: exact reviewed origin competence and destination local study required".into());}
- let cap=&q["originArtifact"];native_skill::validate_capsule(cap)?;
+ let cap=&q["originArtifact"];
+ if cap["body"]["schema"]!="asterion.control.native-computation-skill/1"{return super::cross_project_method::study(q,c);}
+ native_skill::validate_capsule(cap)?;
  let mut v=if q["checkpoint"].is_null(){
   let(target,shape,contract)=original_target(q,cap,c)?;
   json!({"schema":"asterion.control.cross-project-native-transfer-cursor/1","revision":revision(q),"phase":"fit-replay","targetOutputPath":target,

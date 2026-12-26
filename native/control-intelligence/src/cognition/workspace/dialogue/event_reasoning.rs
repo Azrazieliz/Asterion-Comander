@@ -5,6 +5,7 @@
 use super::*;
 use std::collections::VecDeque;
 mod event_graph;
+mod causal_counterfactual;
 const SCHEMA:&str="asterion.control.source-event-reasoning/1";
 const FIELD:&str="sourceEventConversationFocus";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
@@ -324,3 +325,5 @@ pub(super) fn perspective_query(s:&mut Interaction,grant:&Value,cancel:&AtomicBo
  let atoms=atoms(&s.meaning)?;let [q]=atoms.as_slice()else{return Ok(false);};let Some((text,proof))=perspective_evidence(s,q,grant,cancel)?else{return Ok(false);};
  s.answers["sourceEventPerspectiveEvidence"]=proof;s.responses.push(json!({"text":text,"basis":"source-related-event-perspective"}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
 }
+
+pub(super) fn contextual_counterfactual(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{causal_counterfactual::compare(s,grant,cancel)}

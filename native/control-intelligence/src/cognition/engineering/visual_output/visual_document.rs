@@ -14,8 +14,8 @@ const ARTIFACT:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_st
 const ARTIFACT_HASH:&str="KNV/KTzTV0RNhhV3ukR7vHMARv+SG8cMwuHPsQzZkF8=";
 const CONCEPTUAL:&str=concat!(include_str!("visual_vocabulary.js"),"\n",include_str!("visual_assembly.js"),"\n",include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_selected.js"),"\n",include_str!("visual_learned_geometry.js"),"\n",include_str!("visual_composition_critique.js"),"\n",include_str!("visual_conceptual.js"),"\n",include_str!("visual_conceptual_page.js"));
 const CONCEPTUAL_HASH:&str="lMCrL0V5GiCKi6NgNEtqm2JWzUhjb6n9TTpzCMZFRf0=";
-const INTERFACE:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_design_identity.js"),"\n",include_str!("visual_adaptive_layout.js"),"\n",include_str!("visual_interface_goal.js"),"\n",include_str!("visual_interface_runtime.js"),"\n",include_str!("visual_render_review_package.js"),"\n",include_str!("visual_state_interface.js"),"\n",include_str!("visual_state_interface_page.js"),"\n",include_str!("visual_interface_page.js"));
-const INTERFACE_HASH:&str="BHebRgY+6jqQ7uKmT7pdW6AHXUScL19r3Rjoq8I2MJk=";
+const INTERFACE:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_design_identity.js"),"\n",include_str!("visual_adaptive_layout.js"),"\n",include_str!("visual_interface_goal.js"),"\n",include_str!("visual_interface_runtime.js"),"\n",include_str!("visual_render_review_package.js"),"\n",include_str!("visual_state_interface.js"),"\n",include_str!("visual_state_interface_page.js"),"\n",include_str!("visual_dataflow_interface.js"),"\n",include_str!("visual_dataflow_interface_page.js"),"\n",include_str!("visual_interface_page.js"));
+const INTERFACE_HASH:&str="uEynS7LDnBJJ/oowkCEFq3UVXRXFhjQNrseiCt9FPDw=";
 const REVIEWED_DESIGN:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_reviewed_design.js"),"\n",include_str!("visual_reviewed_design_page.js"));
 const REVIEWED_DESIGN_HASH:&str="NBO2l/+JzaNYV/w8bQDamjP//8Koa7GBWOJ1mqd9VMY=";
 const PUBLICATION:&str=concat!(include_str!("visual_objective_constraints.js"),"\n",include_str!("visual_design_identity.js"),"\n",include_str!("visual_argument_atlas.js"),"\n",include_str!("visual_publication_paint.js"),"\n",include_str!("visual_publication.js"),"\n",include_str!("visual_render_review_package.js"),"\n",include_str!("visual_publication_page.js"));
@@ -155,7 +155,7 @@ pub(crate) fn compose_author(q:&Value,cancel:&AtomicBool,reviewed:bool,author:&V
 /// Only the authenticated native dialogue route supplies the independent
 /// original-objective obligation inventory; public direct input cannot forge it.
 pub(crate) fn compose_pixel_edit(q:&Value,cancel:&AtomicBool,reviewed:bool,contract:Option<&Value>)->Result<Value,String>{package(q,cancel,reviewed,None,contract,None)}
-pub(crate) fn compose_state_interface(q:&Value,cancel:&AtomicBool,reviewed:bool,projection:&Value,author:&Value)->Result<Value,String>{package(q,cancel,reviewed,Some(author),None,Some(projection))}
+pub(crate) fn compose_native_workflow_interface(q:&Value,cancel:&AtomicBool,reviewed:bool,projection:&Value,author:&Value)->Result<Value,String>{package(q,cancel,reviewed,Some(author),None,Some(projection))}
 pub(crate) fn compose_semantic_scene(q:&Value,cancel:&AtomicBool,plan:&Value,author:&Value)->Result<Value,String>{package(q,cancel,false,Some(author),None,Some(plan))}
 pub(crate) fn compose_semantic_publication(q:&Value,cancel:&AtomicBool,lineage:&Value,author:&Value)->Result<Value,String>{package(q,cancel,false,Some(author),None,Some(lineage))}
 fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>,contract:Option<&Value>,lineage:Option<&Value>)->Result<Value,String>{
@@ -212,9 +212,13 @@ fn package(q:&Value,cancel:&AtomicBool,reviewed:bool,author:Option<&Value>,contr
   projected_source["sourceObligationContract"]=contract.clone();
  }
  if let Some(plan)=lineage.filter(|_|matches!(kind,"interaction-design"|"reviewed-interaction-design")){
-  if plan["schema"]!="asterion.control.original-state-interaction-projection/1"||plan["originalObjective"]!=q["originalRequest"]||plan["actualOriginalSemanticComprehensionEstablished"]!=false||plan["actualGeneratedApplicationExecuted"]!=false||plan["externalEffectsAuthorized"]!=false||plan["publicationAuthorized"]!=false||plan["inferredTransitionSourceContract"].as_array().is_none_or(|v|v.len()<2||v.len()>64){return Err("E_EVIDENCE: original state interaction projection changed".into());}
+  let is_state=plan["schema"]=="asterion.control.original-state-interaction-projection/1";
+  let is_dataflow=plan["schema"]=="asterion.control.original-dataflow-interaction-projection/1";
+  let state_valid=is_state&&plan["actualOriginalSemanticComprehensionEstablished"]==false&&plan["inferredTransitionSourceContract"].as_array().is_some_and(|v|v.len()>=2&&v.len()<=64);
+  let dataflow_valid=is_dataflow&&plan["actualOriginalSourceFilesRead"]==false&&plan["actualOriginalOutputFilesWritten"]==false&&plan["inferredTypedMultiModuleArchitecture"]["stages"].as_array().is_some_and(|v|v.len()>=2&&v.len()<=64);
+  if (!state_valid&&!dataflow_valid)||plan["originalObjective"]!=q["originalRequest"]||plan["actualGeneratedApplicationExecuted"]!=false||plan["externalEffectsAuthorized"]!=false||plan["publicationAuthorized"]!=false{return Err("E_EVIDENCE: original workflow interaction projection changed".into());}
   if resident_bytes(plan)?>192<<10{return Err("E_RESOURCE: native original interaction projection exceeds visual document bound".into());}
-  projected_source["nativeStateInterfaceProjection"]=plan.clone();
+  projected_source[if is_state{"nativeStateInterfaceProjection"}else{"nativeDataflowInterfaceProjection"}]=plan.clone();
  }
  if let Some(plan)=lineage.filter(|_|kind=="semantic-scene"){
   if plan["schema"]!="asterion.control.original-semantic-scene-objective/1"||plan["originalObjective"]!=source["prose"]||plan["originalSource"]!=root||plan["originalObjectiveFulfillmentEstablished"]!=false||plan["externalEffectsAuthorized"]!=false||plan["actors"].as_array().is_none_or(|v|v.is_empty()||v.len()>6){return Err("E_EVIDENCE: original semantic scene plan changed".into());}

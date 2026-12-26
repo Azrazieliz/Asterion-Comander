@@ -53,8 +53,18 @@ final class ControlProjectCompetence {
             throw new SecurityException("Original competence result changed.");
         JSONObject result=full.optJSONObject("nativeContinuationResult");if(result==null)result=full;
         String state=result.optString("state"),kind="",baseline="";JSONObject artifact=null,assessment=null;
+        if(full.optJSONObject("crossProjectOriginLease")!=null){
+            if(!Boolean.TRUE.equals(full.opt("hostCrossProjectOriginRevalidated")))throw new SecurityException("Original cross-project method lease was not revalidated.");
+            ControlCrossProjectLearningWork.currentOrigin(tasks,store,full.getJSONObject("crossProjectOriginLease"),call);
+        }
         if("acquired-source-derived-workflow-competence".equals(state)&&Boolean.TRUE.equals(result.opt("sourceDisjointEvaluationPassed"))){
             artifact=result.optJSONObject("capsule");assessment=result.optJSONObject("independentAssessment");kind="native-computation";
+        }else if("cross-project-native-competence-independently-requalified".equals(state)&&Boolean.TRUE.equals(result.opt("sourceDisjointEvaluationPassed"))&&
+            Boolean.TRUE.equals(full.opt("hostCrossProjectOriginRevalidated"))){
+            artifact=result.optJSONObject("destinationCapsule");JSONArray receipts=result.optJSONArray("actualIndependentOriginalOutcomeComparisons");
+            if(receipts!=null&&receipts.length()>=2&&Boolean.FALSE.equals(result.opt("historicalSourceExampleValuesRetained")))
+                assessment=new JSONObject().put("actualDestinationIndependentOutcomes",receipts).put("originLeaseDigest",result.getString("originLeaseDigest"));
+            kind="native-computation";
         }else if("unified-goal-learning-study-qualified".equals(state)&&Boolean.TRUE.equals(result.opt("wholeGoalSourceDisjointAssessmentPassed"))&&
             Boolean.TRUE.equals(result.opt("actualOriginalGoalExecutionEstablished"))&&Boolean.TRUE.equals(full.opt("hostWholeGoalLearningStudySourcePartitionsRevalidated"))){
             artifact=result.optJSONObject("portableGoalCapsule");JSONObject whole=result.optJSONObject("wholeGoalIndependentAssessment");
@@ -81,7 +91,12 @@ final class ControlProjectCompetence {
             kind="source-work-method";
         }else{
             JSONObject body=result.optJSONObject("body");
-            if(body!=null&&"asterion.control.original-source-research-synthesis/1".equals(body.optString("schema"))&&
+            if(body!=null&&"asterion.control.cross-project-original-source-method-requalification/1".equals(body.optString("schema"))&&
+                "cross-project-source-method-freshly-supported".equals(state)&&Boolean.TRUE.equals(full.opt("hostCrossProjectOriginRevalidated"))&&Boolean.TRUE.equals(result.opt("freshSourceRoleSupportEstablished"))){
+                artifact=body.optJSONObject("portableMethodCandidate");kind="conditional-source-synthesis-method";
+                if(artifact!=null)assessment=new JSONObject().put("actualDestinationSourceRoleSupport",body.getJSONObject("freshRoleSchemaSupport"))
+                    .put("originLeaseDigest",result.getString("originLeaseDigest")).put("methodNotOutcomeQualification",true);
+            }else if(body!=null&&"asterion.control.original-source-research-synthesis/1".equals(body.optString("schema"))&&
                 "source-synthesis-original-evidence-reviewed".equals(state)&&Boolean.TRUE.equals(full.opt("hostSourceSynthesisMethodInputsRevalidated"))){
                 artifact=body.optJSONObject("portableMethodCandidate");kind="conditional-source-synthesis-method";
                 if(artifact!=null&&artifact.getJSONObject("body").getJSONArray("actualObservedRoleSchemas").length()>0)
@@ -139,7 +154,7 @@ final class ControlProjectCompetence {
     static boolean supportsRetention(JSONObject full){
         JSONObject r=full.optJSONObject("nativeContinuationResult");if(r==null)r=full;
         String state=r.optString("state");JSONObject body=r.optJSONObject("body");
-        return java.util.Set.of("acquired-source-derived-workflow-competence","composite-skill-independent-assessment-passed","whole-workflow-differential-improvement-qualified","unified-goal-learning-study-qualified").contains(state)
+        return java.util.Set.of("acquired-source-derived-workflow-competence","composite-skill-independent-assessment-passed","whole-workflow-differential-improvement-qualified","unified-goal-learning-study-qualified","cross-project-native-competence-independently-requalified","cross-project-source-method-freshly-supported","cross-project-relational-abstraction-fresh-source-supported").contains(state)
             ||full.optJSONObject("sourceWorkSkill")!=null&&full.optBoolean("originalObservationsReplayed")
             ||body!=null&&("asterion.control.original-source-research-synthesis/1".equals(body.opt("schema"))&&body.optJSONObject("portableMethodCandidate")!=null&&full.optBoolean("hostSourceSynthesisMethodInputsRevalidated")
             ||"asterion.control.explanatory-research-agenda/1".equals(body.opt("schema"))&&body.optJSONObject("reusableResearchSkill")!=null
@@ -365,6 +380,29 @@ final class ControlProjectCompetence {
         for(int i=0;i<originalRoots.length();i++)declared.add(originalRoots.getString(i));
         if(!roots.equals(declared))
             throw new SecurityException("Original project competence source support changed.");
+    }
+    /** Exact active origin computation or inert method export for a
+     * separately reviewed destination Work. The public lease has metadata
+     * and source digests, never archived source example bodies. */
+    static JSONObject portableOrigin(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String name,String recordId,ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject r=active(store,project,name);
+        if(r==null||!recordId.equals(r.getString("id")))throw new SecurityException("Select the exact current retained origin project competence.");
+        Origin o=live(tasks,store,project,r,call);
+        LinkedHashSet<String> roots=new LinkedHashSet<>(),content=new LinkedHashSet<>();
+        for(int i=0;i<o.sources.length();i++)roots.add(o.sources.getString(i));
+        JSONObject body=o.artifact.getJSONObject("body");JSONArray stages=body.optJSONArray("stages");
+        if(stages!=null)for(int i=0;i<stages.length();i++){JSONObject stage=stages.getJSONObject(i);
+            String root=stage.optString("sourceRoot");if(!root.isBlank())roots.add(root);
+            JSONArray evidence=stage.optJSONArray("originalEvidenceSources");if(evidence!=null)for(int j=0;j<evidence.length();j++){
+                JSONObject e=evidence.getJSONObject(j);roots.add(e.getString("sourceId"));if(sha(e.optString("sourceSha256")))content.add(e.getString("sourceSha256"));}
+        }
+        JSONArray known=body.optJSONArray("originalSourceContentPins");if(known!=null)for(int i=0;i<known.length();i++){String p=known.getString(i);if(sha(p))content.add(p);}
+        for(String root:roots)try{JSONObject snapshot=store.sourceSnapshot(root);String p=snapshot.optString("sha256");if(sha(p))content.add(p);
+            else if(snapshot.has("text"))content.add(NexusLibraryProtocol.hash(snapshot.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8)));}catch(Exception virtualSource){}
+        JSONObject lease=new JSONObject().put("originProject",project).put("originAlias",name).put("originRecordId",recordId).put("originRecordPin",pin(r))
+            .put("originTaskId",o.task).put("originResultPin",o.resultPin).put("artifactKind",o.kind).put("artifactDigest",o.artifact.getString("digest"))
+            .put("originSourceIds",new JSONArray(roots)).put("originOriginalContentPins",new JSONArray(content)).put("externalEffectsAuthorized",false);
+        return new JSONObject().put("lease",lease).put("description",o.descriptor).put("artifact",o.artifact);
     }
     static JSONObject recipe(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String name,String recordId,ControlNativeCognition.Kernel call)throws Exception{
         JSONObject r=active(store,project,name);

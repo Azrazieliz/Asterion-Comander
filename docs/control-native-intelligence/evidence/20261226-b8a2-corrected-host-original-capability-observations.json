@@ -1,0 +1,371 @@
+{
+  "schema": "asterion.control.actual-host-original-capability-observations/1",
+  "sourceCommit": "b8a2eb819eb34309f4efca860c09808fb986b58a",
+  "sourceTree": "d7d7b7be202493da6dcde6f416d9f1270c77ffb2",
+  "frozenSourceCorrections": [
+    "One missing closing delimiter in plain_goal_dataflow_source.rs",
+    "Exact one-field logical variable form in structural_analogy.rs, replacing nonexported semantic::variable calls"
+  ],
+  "frozenSourceCorrectionsDiffSha256": "4ad1a9dea65c8153130903f4b296fa4514cc1497cf83d82f0e52ee12fe25da92",
+  "hostOnlyManifestAdjustment": "crate-type rlib only; no source logic change",
+  "failedInitialBuildLogs": [
+    {
+      "sha256": "464a81d0ba876556e533788571656da1fd92f07a72cf1383371bd8dfb9b1f6bc",
+      "exitCode": 101,
+      "reason": "one mismatched closing delimiter"
+    },
+    {
+      "sha256": "2d2fe22b81166b63448922f094a14e9c01dee0b5ef830d0499a2ba0b2b2735eb",
+      "exitCode": 101,
+      "reason": "two references to nonexported native variable function"
+    }
+  ],
+  "actualCorrectedBuild": {
+    "command": "cargo build --locked --offline --bin control-kernel -j 2",
+    "exitCode": 0,
+    "elapsed": "6m 54s",
+    "logSha256": "50c8b893de450d4bf5658465d6da9b403dd047b8ba3a000f2dbcef71f1866873",
+    "binarySha256": "a68bda7b65adcc71736da5101a068e7918012d5e06b4eb33eb25d29191419cbd"
+  },
+  "actualRegisteredOrdinaryConversation": {
+    "rawResponseSha256": "b20f8f2f1740d1a3758efd98099032484e27241e9a813fb4bc1649fc69b7ebd2",
+    "priorNativeContextCarried": true,
+    "turns": [
+      {
+        "input": "Our community library lends tablets to visitors. It does not lend headphones.",
+        "sourceId": "utterance:e6147ab111eb7d40fddfe7ebbe2a83626cd0fb685cae4d556c8d437b397d6eb4",
+        "state": "answered",
+        "answer": "Understood. Our community library lends tablets to visitors.\nUnderstood. It does not lend headphones.",
+        "blocker": null
+      },
+      {
+        "input": "What do we lend and what do we not lend?",
+        "sourceId": "utterance:be744272d9a9eef5d71c37f4a26b603e2e32789f86a69f8b327ac168da6add30",
+        "state": "answered",
+        "answer": "Tablets.\nHeadphones.",
+        "blocker": null
+      },
+      {
+        "input": "En fait, la bibliothèque prête aussi des écouteurs.",
+        "sourceId": "utterance:0c639806820169265fbf24025e7c903d46d9f8e64920a7eb382ec7f936802f21",
+        "state": "unresolved",
+        "answer": "Which earlier statement are you correcting?\n1. not lend(our community library, headphones) → lend(our community library, headphones)",
+        "blocker": {
+          "detail": {
+            "earlierFactsPreserved": true,
+            "options": [
+              "not lend(our community library, headphones) → lend(our community library, headphones)"
+            ]
+          },
+          "kind": "cross-context-correction-selection"
+        }
+      },
+      {
+        "input": "What changed about our lending policy, and what can visitors borrow now?",
+        "sourceId": "utterance:591a169591dfda5855a47555e51521fa0bb9a6606e2b630e5150ce62fdef5340",
+        "state": "answered",
+        "answer": "I couldn't establish a complete reading of: What changed about our lending policy,\nI could not establish that relationship from the information available.",
+        "blocker": null
+      }
+    ],
+    "initialEnglishPropositionsEstablished": true,
+    "coordinatedQuestionAnsweredApplicableOriginalFacts": true,
+    "foreignCorrectionExactCandidateRecognized": true,
+    "foreignCorrectionAppliedWithoutManualChoice": false,
+    "finalConversationExplanationEstablished": false,
+    "fullConversationQualified": false
+  },
+  "actualOriginalWholeProject": {
+    "rawResponseSha256": "59641443aa45f9530bec35de6b539a79ec03209b5774b178510821f73920d53c",
+    "nativeRoute": "plain-original-goal-direct-lifecycle-source-project",
+    "actualGeneratedFileCount": 9,
+    "actualGeneratedProjectArtifactFile": "20261226-b8a2-actual-native-generated-library-project.json",
+    "actualGeneratedProjectArtifactSha256": "7af233f005e9dd6788638168657508e069e9ccf0164a940d222d7447c26c3fb7",
+    "architectureFamilyAlreadyManuallyImplemented": true,
+    "domainSpecificLibraryGeneratorUsed": false,
+    "actualOriginalNativeSourceGenerated": true,
+    "allOriginalClausesResolved": false,
+    "actualExecutionRawSha256": "b64a10a792696160d55a566e9e8ee1d4bae0357fed81ddcae10c3e1878da3760",
+    "actualScenario": {
+      "schema": "asterion.control.independently-authored-single-original-goal-host-execution/1",
+      "originalObjective": "Create a community library lending application in Python. Let volunteers register visitors and equipment, check out an available item, reject duplicate loans, record returns, and persist the lending history so it remains when the program restarts. Provide a usable command-line interface, clear errors and an overview of overdue items. Derive the architecture and implementation yourself.",
+      "candidateDigest": "0c6178f5d75672d7977543c12f08f4e7ce82da0fb1bf2e5ce40e2ab195b8d3a7",
+      "actualGeneratedFilePins": {
+        "control_app/__init__.py": "09d7ea5782fc97ed257403e268d082cb186c24e16a42cff43335905a1619d270",
+        "control_app/database.py": "908d7f814e410fc8449d58fab9bc04739bfe5672d8d7b890535a0619d56d37a6",
+        "control_app/registration.py": "67db625984c236e98921d11f3176f41e854814d6dbfe2912f265c6034bf2f276",
+        "control_app/workflows.py": "f3edaf5586b5c27ca00d225447f827feaa6ee837d18315a9086a7b2a08b243b4",
+        "control_app/queries.py": "7fd85df554f1963c84b630353457080ff03fe54772d0c79a8e3c6b25527d0b78",
+        "control_app/operations.py": "df1d21145eb6c8f9c108af54e6bf17be0ad461a73e43abe8794226bb53a4cf05",
+        "control_app/__main__.py": "0999944d59e478801092debe01ffdef4782bb2da3f9bd9aceff5ddab180b598a",
+        "pyproject.toml": "e29ac9a4ecffc7532eab07c0bc916c5b0c6b37491177489d8fee194f94122069",
+        "README.md": "65e9b57c1d5483a95bcc11ea33b96637dd204bc73ac9b74ab030fe87aa300385"
+      },
+      "actualCandidateSourceBytesModified": false,
+      "actualPythonSourceCompiled": true,
+      "actualSeparateApplicationProcessPerStep": true,
+      "actualObservedWorkflow": [
+        {
+          "command": "register-visitor",
+          "input": {
+            "id": "v1",
+            "label": "Nora"
+          },
+          "actualExit": 0,
+          "actualOutput": {
+            "ok": true,
+            "result": {
+              "id": "v1",
+              "label": "Nora"
+            }
+          },
+          "matchedOriginalRequirement": true
+        },
+        {
+          "command": "register-visitor",
+          "input": {
+            "id": "v2",
+            "label": "Imran"
+          },
+          "actualExit": 0,
+          "actualOutput": {
+            "ok": true,
+            "result": {
+              "id": "v2",
+              "label": "Imran"
+            }
+          },
+          "matchedOriginalRequirement": true
+        },
+        {
+          "command": "register-equipment",
+          "input": {
+            "id": "eq1",
+            "label": "Portable recorder"
+          },
+          "actualExit": 0,
+          "actualOutput": {
+            "ok": true,
+            "result": {
+              "id": "eq1",
+              "label": "Portable recorder"
+            }
+          },
+          "matchedOriginalRequirement": true
+        },
+        {
+          "command": "check-out-equipment",
+          "input": {
+            "equipment_id": "eq1",
+            "visitor_id": "v1",
+            "opened_at": "2030-01-01T10:00:00+00:00",
+            "due_at": "2030-01-03T10:00:00+00:00"
+          },
+          "actualExit": 0,
+          "actualOutput": {
+            "ok": true,
+            "result": {
+              "event_id": 1,
+              "equipment_id": "eq1",
+              "visitor_id": "v1",
+              "opened_at": "2030-01-01T10:00:00.000000+00:00",
+              "closed_at": null,
+              "due_at": "2030-01-03T10:00:00.000000+00:00"
+            }
+          },
+          "matchedOriginalRequirement": true
+        },
+        {
+          "command": "check-out-equipment",
+          "input": {
+            "equipment_id": "eq1",
+            "visitor_id": "v2",
+            "opened_at": "2030-01-02T10:00:00+00:00",
+            "due_at": "2030-01-04T10:00:00+00:00"
+          },
+          "actualExit": 1,
+          "actualOutput": {
+            "ok": false,
+            "error": "equipment already has an active relation"
+          },
+          "matchedOriginalRequirement": true
+        },
+        {
+          "command": "overdue-equipment",
+          "input": {
+            "as_of": "2030-01-02T11:00:00+00:00"
+          },
+          "actualExit": 0,
+          "actualOutput": {
+            "ok": true,
+            "result": []
+          },
+          "matchedOriginalRequirement": true
+        },
+        {
+          "command": "overdue-equipment",
+          "input": {
+            "as_of": "2030-01-04T11:00:00+00:00"
+          },
+          "actualExit": 0,
+          "actualOutput": {
+            "ok": true,
+            "result": [
+              {
+                "event_id": 1,
+                "equipment_id": "eq1",
+                "visitor_id": "v1",
+                "opened_at": "2030-01-01T10:00:00.000000+00:00",
+                "closed_at": null,
+                "due_at": "2030-01-03T10:00:00.000000+00:00",
+                "equipment_label": "Portable recorder",
+                "visitor_label": "Nora"
+              }
+            ]
+          },
+          "matchedOriginalRequirement": true
+        },
+        {
+          "command": "return-equipment",
+          "input": {
+            "equipment_id": "eq1",
+            "closed_at": "2030-01-04T12:00:00+00:00"
+          },
+          "actualExit": 0,
+          "actualOutput": {
+            "ok": true,
+            "result": {
+              "event_id": 1,
+              "equipment_id": "eq1",
+              "visitor_id": "v1",
+              "opened_at": "2030-01-01T10:00:00.000000+00:00",
+              "closed_at": "2030-01-04T12:00:00.000000+00:00",
+              "due_at": "2030-01-03T10:00:00.000000+00:00"
+            }
+          },
+          "matchedOriginalRequirement": true
+        },
+        {
+          "command": "overdue-equipment",
+          "input": {
+            "as_of": "2030-01-05T11:00:00+00:00"
+          },
+          "actualExit": 0,
+          "actualOutput": {
+            "ok": true,
+            "result": []
+          },
+          "matchedOriginalRequirement": true
+        },
+        {
+          "command": "check-out-equipment",
+          "input": {
+            "equipment_id": "eq1",
+            "visitor_id": "v2",
+            "opened_at": "2030-01-05T10:00:00+00:00",
+            "due_at": "2030-01-08T10:00:00+00:00"
+          },
+          "actualExit": 0,
+          "actualOutput": {
+            "ok": true,
+            "result": {
+              "event_id": 2,
+              "equipment_id": "eq1",
+              "visitor_id": "v2",
+              "opened_at": "2030-01-05T10:00:00.000000+00:00",
+              "closed_at": null,
+              "due_at": "2030-01-08T10:00:00.000000+00:00"
+            }
+          },
+          "matchedOriginalRequirement": true
+        },
+        {
+          "command": "history-check-out-equipment-visitor",
+          "input": {},
+          "actualExit": 0,
+          "actualOutput": {
+            "ok": true,
+            "result": [
+              {
+                "event_id": 1,
+                "equipment_id": "eq1",
+                "visitor_id": "v1",
+                "opened_at": "2030-01-01T10:00:00.000000+00:00",
+                "closed_at": "2030-01-04T12:00:00.000000+00:00",
+                "due_at": "2030-01-03T10:00:00.000000+00:00",
+                "equipment_label": "Portable recorder",
+                "visitor_label": "Nora"
+              },
+              {
+                "event_id": 2,
+                "equipment_id": "eq1",
+                "visitor_id": "v2",
+                "opened_at": "2030-01-05T10:00:00.000000+00:00",
+                "closed_at": null,
+                "due_at": "2030-01-08T10:00:00.000000+00:00",
+                "equipment_label": "Portable recorder",
+                "visitor_label": "Imran"
+              }
+            ]
+          },
+          "matchedOriginalRequirement": true
+        },
+        {
+          "command": "check-out-equipment",
+          "input": {
+            "equipment_id": "not-registered",
+            "visitor_id": "v2",
+            "opened_at": "2030-01-05T10:00:00+00:00",
+            "due_at": "2030-01-08T10:00:00+00:00"
+          },
+          "actualExit": 1,
+          "actualOutput": {
+            "ok": false,
+            "error": "unknown equipment identifier"
+          },
+          "matchedOriginalRequirement": true
+        },
+        {
+          "command": "history-check-out-equipment-visitor",
+          "input": {},
+          "actualExit": 0,
+          "actualOutput": {
+            "ok": true,
+            "result": [
+              {
+                "event_id": 1,
+                "equipment_id": "eq1",
+                "visitor_id": "v1",
+                "opened_at": "2030-01-01T10:00:00.000000+00:00",
+                "closed_at": "2030-01-04T12:00:00.000000+00:00",
+                "due_at": "2030-01-03T10:00:00.000000+00:00",
+                "equipment_label": "Portable recorder",
+                "visitor_label": "Nora"
+              },
+              {
+                "event_id": 2,
+                "equipment_id": "eq1",
+                "visitor_id": "v2",
+                "opened_at": "2030-01-05T10:00:00.000000+00:00",
+                "closed_at": null,
+                "due_at": "2030-01-08T10:00:00.000000+00:00",
+                "equipment_label": "Portable recorder",
+                "visitor_label": "Imran"
+              }
+            ]
+          },
+          "matchedOriginalRequirement": true
+        }
+      ],
+      "allOriginalScenarioOutcomesMatched": true,
+      "generatedCandidateSelfReportedPassUsed": false,
+      "broadGeneralSoftwareDevelopmentQualified": false,
+      "androidDeviceQualified": false,
+      "publicationAuthorized": false
+    },
+    "actualOriginalScenarioPassed": true,
+    "universalSoftwareDevelopmentQualified": false
+  },
+  "androidDeviceQualified": false,
+  "actualFullControlReleaseQualified": false
+}

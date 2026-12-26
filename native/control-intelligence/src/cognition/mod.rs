@@ -72,6 +72,7 @@ mod source_operator_corpus;
 mod goal_composite_skill;
 mod goal_learning_cycle;
 mod cross_project_learning;
+mod cross_project_method;
 mod goal_source_discovery;
 mod research_explanatory_agenda;
 mod research_evidence_graph;

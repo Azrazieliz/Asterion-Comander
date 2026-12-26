@@ -140,7 +140,15 @@ class WholeProjectVerificationGate:
         self.memory=int(self.profile.get("memoryMiB",2048))
         if not 128<=self.memory<=8192:
             raise ValueError("trusted_offline_worker_memory")
-        self.profile_sha=sha(canonical({"kind":self.kind,"image":self.image,"compiler":self.compiler,"compileArgv":self.compile_argv,"acceptanceArgv":self.acceptance_argv,"independentAcceptanceSourcePins":self.profile.get("independentAcceptanceSourcePins"),"timeoutSeconds":self.timeout,"memoryMiB":self.memory}))
+        identity={"kind":self.kind,"image":self.image,"compiler":self.compiler,"compileArgv":self.compile_argv,"acceptanceArgv":self.acceptance_argv,"independentAcceptanceSourcePins":self.profile.get("independentAcceptanceSourcePins"),"timeoutSeconds":self.timeout,"memoryMiB":self.memory}
+        derived=self.profile.get("candidateDerivedAssessmentArgv")
+        self.derived_assessment_argv=None
+        if derived is not None:
+            # This optional command is chosen by the trusted host profile,
+            # never by candidate text or the native project artifact.
+            if kind!="offline-python" or derived not in (["python","-m","control_app.self_assessment"],["python3","-m","control_app.self_assessment"]):raise ValueError("exact_owner_reviewed_candidate_derived_assessment_command_required")
+            self.derived_assessment_argv=trusted_argv(kind,derived);identity["candidateDerivedAssessmentArgv"]=self.derived_assessment_argv
+        self.profile_sha=sha(canonical(identity))
     def _run(self,workspace,argv,acceptance_root=None):
         name="asterion-test-"+uuid.uuid4().hex;env=_isolated_git_env()
         cmd=["docker","--context","default","run","--rm","--name",name,"--pull","never","--network","none","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges","--pids-limit","256","--memory",f"{self.memory}m","--cpus","2","--user","1000:1000","--tmpfs","/tmp:rw,noexec,nosuid,size=256m","--workdir","/workspace","--mount",f"type=bind,src={workspace},dst=/workspace"]
@@ -163,6 +171,10 @@ class WholeProjectVerificationGate:
         body,rows=immutable_plan(plan,approved_plan_sha256,approved_source_manifest)
         if body["requiredWorkerProfileKind"]!=self.kind:
             raise ValueError("trusted_project_worker_profile_changed")
+        if self.derived_assessment_argv is not None:
+            derived=body.get("candidateDerivedSelfAssessment")
+            if (not isinstance(derived,dict) or derived.get("publicModule")!="control_app.self_assessment" or derived.get("scenarioPath")!="control_app/derived_scenarios.json" or derived.get("runnerPath")!="control_app/self_assessment.py" or derived.get("independentOriginalAcceptanceEvidence") is not False or derived.get("candidateCannotChooseVerificationCommand") is not True or any(path not in rows or sha(rows[path])!=derived.get(name) for path,name in (("control_app/derived_scenarios.json","scenarioSha256"),("control_app/self_assessment.py","runnerSha256")))):
+                raise ValueError("exact_original_goal_candidate_self_assessment_source_required")
         if original_acceptance_files is not None:
             expected=self.profile.get("independentAcceptanceSourcePins")
             if not isinstance(expected,dict) or not expected or set(expected)!=set(original_acceptance_files):
@@ -204,6 +216,11 @@ class WholeProjectVerificationGate:
             exit_code,raw=self._run(workspace,self.compile_argv)
             compiler_output=receipt_output(raw)
             self._unchanged(workspace,rows)
+            derived_observation=None
+            if exit_code==0 and self.derived_assessment_argv is not None:
+                derived_exit,derived_raw=self._run(workspace,self.derived_assessment_argv)
+                derived_output=receipt_output(derived_raw);self._unchanged(workspace,rows)
+                derived_observation={"actualExitCode":derived_exit,"originalScenarioSha256":derived["scenarioSha256"],"originalRunnerSha256":derived["runnerSha256"],"candidateOutputTail":derived_output["stdout"]["retainedText"][-16000:],"actualOutputMetadata":{k:{n:v for n,v in row.items() if n!="retainedText"} for k,row in derived_output.items()},"candidateOutputIsIndependentOracle":False,"independentOriginalAcceptanceEstablished":False}
             independent_exit=None;acceptance_output=None;probes=[]
             if exit_code==0 and self.acceptance_argv is not None and acceptance_root is not None:
                 independent_exit,accepted=self._run(workspace,self.acceptance_argv,acceptance_root)
@@ -214,7 +231,7 @@ class WholeProjectVerificationGate:
             diagnostic_complete=len(diagnostic_text)==len(combined) and all(x["complete"] for x in compiler_output.values())
             compiler_metadata={k:{n:v for n,v in row.items() if n!="retainedText"} for k,row in compiler_output.items()}
             acceptance_metadata=None if acceptance_output is None else {k:{n:v for n,v in row.items() if n!="retainedText"} for k,row in acceptance_output.items()}
-            receipt={"schema":"asterion.control.isolated-project-verification-observation/1","approvedPlanSha256":approved_plan_sha256,"sourceManifest":approved_source_manifest,"workerProfileKind":self.kind,"workerImageDigest":self.image,"workerProfileSha256":self.profile_sha,"compiler":self.compiler,"runnerKind":"isolated_container","exitCode":exit_code,"diagnosticText":diagnostic_text,"diagnosticSha256":sha(diagnostic_text.encode("utf-8")),"diagnosticTranscriptComplete":diagnostic_complete,"compilerOutput":compiler_metadata,"independentAcceptanceExitCode":independent_exit,"independentAcceptanceOutput":acceptance_metadata,"probeOutcomes":probes,"ownerReviewedIndependentAcceptanceSourcePins":self.profile.get("independentAcceptanceSourcePins") if acceptance_root else None,"originalRepositoryModified":False,"newBuildAuthorized":False,"externalEffectsAuthorized":False,"publicationAuthorized":False}
+            receipt={"schema":"asterion.control.isolated-project-verification-observation/1","approvedPlanSha256":approved_plan_sha256,"sourceManifest":approved_source_manifest,"workerProfileKind":self.kind,"workerImageDigest":self.image,"workerProfileSha256":self.profile_sha,"compiler":self.compiler,"runnerKind":"isolated_container","exitCode":exit_code,"diagnosticText":diagnostic_text,"diagnosticSha256":sha(diagnostic_text.encode("utf-8")),"diagnosticTranscriptComplete":diagnostic_complete,"compilerOutput":compiler_metadata,"candidateDerivedAssessmentObservation":derived_observation,"independentAcceptanceExitCode":independent_exit,"independentAcceptanceOutput":acceptance_metadata,"probeOutcomes":probes,"ownerReviewedIndependentAcceptanceSourcePins":self.profile.get("independentAcceptanceSourcePins") if acceptance_root else None,"originalRepositoryModified":False,"newBuildAuthorized":False,"externalEffectsAuthorized":False,"publicationAuthorized":False}
             raw=canonical(receipt)
             envelope={"body":receipt,"receiptJson":raw.decode("utf-8"),"receiptSha256":sha(raw)}
             from .whole_project_verification_observations import record_if_enabled

@@ -217,7 +217,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     let mut result=if !descriptors.is_empty(){control_language_structure::objective::formulate_document(model,Some(semantic),Some(boundary),&s.text,&descriptors,analyzer_memory,cancel)?}
         else{let graph=discourse::analyze_document(model,boundary,&s.text,analyzer_memory,cancel)?;
             let annotation=discourse::annotate_document(semantic,model,&s.text,&graph,analyzer_memory,cancel)?;
-            let contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,&graph,&annotation)?;
+            let contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,&graph,&annotation).unwrap_or(Value::Null);
             json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":annotation,"hypotheses":[],"sourceObligationContract":contract,"originalObjective":s.text,"meaningEstablished":false,"externalEffectsAuthorized":false})};
     // Retain original source-token sense hypotheses from the independently
     // assessed native contextual learner alongside the existing structural

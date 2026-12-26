@@ -126,6 +126,13 @@ fn model_discourse(s:&Interaction)->Option<Value>{
 }
 pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
  if !matches!(s.phase.as_str(),"done"|"blocked")||budget<64||s.answers["argumentDiscourse"].is_object()||cancel.load(Ordering::Acquire){return Ok(());}
+ if s.meaning["act"]=="counterfactual-query"&&s.answers["reportedCausalNetworkCounterfactual"].is_null(){
+  let mut bounded=grant.clone();bounded["work"]=json!(budget);
+  if let Some(report)=event_reasoning::contextual_counterfactual(s,&bounded,cancel)?{
+   if let Some(text)=report["text"].as_str().filter(|v|!v.is_empty()){s.responses.push(json!({"text":text,"basis":"native-reported-causal-network-counterfactual"}));}
+   s.answers["reportedCausalNetworkCounterfactual"]=report;
+  }
+ }
  if let Some(report)=model_discourse(s){s.answers["argumentDiscourse"]=report;return Ok(());}
  let explicit=s.meaning["explain"]==true||s.meaning["purposeExplanation"].is_object()||s.meaning["conversationIntent"]["explanatoryPurpose"]==true;
  if !explicit{return Ok(());}

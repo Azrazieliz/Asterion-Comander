@@ -7,6 +7,7 @@ use super::{digest,nonempty,transfer_learning::Budget};
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
 use super::natural_requirement_frames::{self as frames,Word,Clause,singular,tokens};
+#[path="plain_lifecycle_scenarios.rs"] mod scenario_derivation;
 #[derive(Clone)]struct Entity{name:String,source:(usize,usize),create:String,concepts:BTreeSet<String>}
 #[derive(Clone)]struct Edge{action:String,subject:String,participant:String,source:(usize,usize),end:Option<(String,(usize,usize))>,unique:Option<(usize,usize)>,due:Option<(usize,usize)>}
 fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
@@ -113,7 +114,10 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&At
  if q["targetLanguage"].as_str().is_some_and(|l|l!="python"){return Ok(None);}
  let ws=tokens(objective);if ws.iter().any(|w|matches!(w.word.as_str(),"android"|"ios"|"java"|"kotlin"|"rust"|"typescript"|"javascript"|"web")){return Ok(None);}
  let Some((entities,edges,requirements,unresolved))=analyze(objective,obligations)?else{return Ok(None);};
- let(files,architecture,ports)=generate(&entities,&edges)?;
+ let(mut files,architecture,ports)=generate(&entities,&edges)?;
+ let scenarios=scenario_derivation::derive(objective,&entities,&edges);
+ add_file(&mut files,"control_app/derived_scenarios.json",serde_json::to_string_pretty(&scenarios).map_err(|e|e.to_string())?);
+ add_file(&mut files,"control_app/self_assessment.py",include_str!("plain_lifecycle_scenario_runner.py").into());
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
  for f in &files{if f["path"].as_str().is_some_and(|p|p.ends_with(".py"))&&!f["source"].as_str().unwrap_or("").is_empty(){super::python_syntax::module(f["source"].as_str().unwrap(),memory/8)?;}}
  let pin=digest("control.plain-goal.lifecycle-source",&json!({"objective":sha(objective),"architecture":architecture,"files":files}))?;
@@ -121,5 +125,5 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&At
  for row in &ports{assessment.push(json!({"publicSourceEntry":{"module":format!("control_app.{}",row["module"].as_str().unwrap()),"symbol":row["symbol"]},"requiredOriginalInputFields":row["required"],"optionalInputFields":row["optional"],"expectedOutcomeMustBeSuppliedIndependently":true}));}
  for e in &edges{assessment.push(json!({"originalAction":e.action,"resource":e.subject,"participant":e.participant,"independentWorkflowQualificationNeeded":["new registration identities","unknown foreign-key identities","complete valid relation opening","restart persistence","actual original requested termination semantics"],"originalGuardEvidence":e.unique,"originalTemporalEvidence":e.due,"exactExpectedBehaviorNotInferredFromGeneratedCode":true}));}
  let mut result=json!({"schema":"asterion.control.plain-original-lifecycle-source-project/1","sourceRoot":nonempty(q,"sourceRoot")?,"originalObjective":objective,"originalObligationContract":obligations,"originalSourceClausesAndDerivedRequirements":requirements,"unresolvedOriginalClauses":unresolved,"independentlyDerivedCandidateArchitecture":architecture,"sourcePublicInterfaces":ports,"generatedFiles":files,"targetLanguage":"python","frozenCandidateDigest":pin,"actualSourceSyntaxParsed":true,"domainSpecificGeneratorUsed":false,"generalRelationalLifecycleArchitectureFamilyUsed":true,"actualOriginalSemanticComprehensionEstablished":false,"actualHostCompilationEstablished":false,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"state":"native-plain-original-goal-ordinary-source-candidate-unverified"});
- result["nativeDerivedIndependentAssessmentRequests"]=json!(assessment);result["receipt"]=b.receipt();Ok(Some(result))
+ result["nativeDerivedIndependentAssessmentRequests"]=json!(assessment);result["sourceDerivedExecutableSelfAssessment"]=scenarios;result["candidateSelfAssessmentPublicModule"]=json!("control_app.self_assessment");result["receipt"]=b.receipt();Ok(Some(result))
 }

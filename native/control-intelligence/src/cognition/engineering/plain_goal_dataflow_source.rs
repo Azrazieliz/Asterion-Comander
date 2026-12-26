@@ -161,3 +161,15 @@ pub(super) fn run(q:&Value,objective:&str,obligations:&Value,b:&mut Budget,c:&At
  let frozen=digest("control.original-typed-dataflow-source",&json!({"objective":sha(objective),"architecture":architecture,"files":files}))?;let assessment=independent(q,objective,&sources,&initial,&stages,c)?;
  Ok(Some(json!({"schema":"asterion.control.plain-original-dataflow-source-project/1","state":"native-original-dataflow-ordinary-source-generated-runtime-unverified","sourceRoot":nonempty(q,"sourceRoot")?,"originalObjective":objective,"originalObligationContract":obligations,"originalRequirementEvidence":requirements,"unresolvedOriginalRequirements":unresolved,"inferredTypedMultiModuleArchitecture":architecture,"generatedFiles":files,"targetLanguage":"python","frozenCandidateDigest":frozen,"nativeIndependentOriginalDataflowAssessment":assessment,"actualSourceSyntaxParsed":true,"actualOriginalSourceFilesRead":false,"actualOriginalOutputFilesWritten":false,"actualHostCompilationEstablished":false,"actualWholeOriginalObjectiveFulfillmentEstablished":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false,"receipt":b.receipt()})))
 }
+
+/// Shared plain-original dataflow interaction architecture. Native visual
+/// planning can use the typed stages and source requirements without creating
+/// files, reading any input dataset or running the generated application.
+pub(crate) fn interface_projection(objective:&str,obligations:&Value,c:&AtomicBool)->Result<Option<Value>,String>{
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: original dataflow interaction projection".into());}
+ let q=json!({"sourceRoot":"original-visual-dataflow-purpose"});let Some((sources,initial,output,stages,requirements,unresolved))=plan(&q,objective,obligations)?else{return Ok(None)};
+ if c.load(Ordering::Acquire){return Err("E_CANCELLED: original dataflow interaction projection".into());}
+ Ok(Some(json!({"schema":"asterion.control.original-dataflow-interaction-projection/1","originalObjective":objective,"originalObligationContract":obligations,"originalRequirementEvidence":requirements,"unresolvedOriginalRequirements":unresolved,
+ "inferredTypedMultiModuleArchitecture":{"initialSource":initial,"originalNamedSources":sources.iter().map(|(n,s)|(n.clone(),json!({"format":s.format,"fields":schema_json(&s.fields),"reviewedOriginalContract":s.reviewed,"ordinarySourceDeclaration":s.fields.iter().map(|(k,t)|json!({"field":k,"type":annotation(*t)})).collect::<Vec<_>>() }))).collect::<BTreeMap<_,_>>(),"originalOutputFormat":output,"stages":stages.iter().map(stage_json).collect::<Vec<_>>()},
+ "actualOriginalSourceFilesRead":false,"actualOriginalOutputFilesWritten":false,"actualGeneratedApplicationExecuted":false,"publicationAuthorized":false,"externalEffectsAuthorized":false})))
+}

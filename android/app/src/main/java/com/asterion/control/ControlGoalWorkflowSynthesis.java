@@ -368,6 +368,65 @@ final class ControlGoalWorkflowSynthesis {
         }
         return new ResearchOrigins(studies,pins,deps);
     }
+    static JSONObject crossProjectLearningBasis(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,String project,String conversation,
+            JSONArray selectedSources,JSONObject originLease,ControlNativeCognition.Kernel call,boolean replayContracts)throws Exception{
+        Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,replayContracts);
+        boolean computation="native-computation".equals(originLease.optString("artifactKind"));
+        if(computation&&(evidence.observations.length()==0||evidence.explanatoryDocuments.length()!=0)||
+            !computation&&evidence.observations.length()+evidence.explanatoryDocuments.length()==0)
+            throw new SecurityException("Select fresh original destination evidence appropriate to the exact retained capability.");
+        java.util.HashSet<String> oldRoots=new java.util.HashSet<>(),oldHashes=new java.util.HashSet<>();
+        for(int i=0;i<originLease.getJSONArray("originSourceIds").length();i++)oldRoots.add(originLease.getJSONArray("originSourceIds").getString(i));
+        for(int i=0;i<originLease.getJSONArray("originOriginalContentPins").length();i++)oldHashes.add(originLease.getJSONArray("originOriginalContentPins").getString(i));
+        java.util.HashMap<String,String> labels=new java.util.HashMap<>();for(int i=0;i<evidence.scopes.length();i++){JSONObject r=evidence.scopes.getJSONObject(i);labels.put(r.getString("sourceId"),r.optString("name"));}
+        JSONArray choices=new JSONArray(),suggestedFit=new JSONArray(),suggestedEval=new JSONArray();
+        JSONArray selected=new JSONArray();for(JSONArray part:new JSONArray[]{evidence.observations,evidence.explanatoryDocuments})for(int i=0;i<part.length();i++)selected.put(part.getJSONObject(i));
+        for(int i=0;i<selected.length();i++){
+            JSONObject row=selected.getJSONObject(i);String id=row.getString("sourceId"),sha=row.getString("sourceSha256"),kind=row.optString("sourceKind","reviewed-original-document");
+            if(oldRoots.contains(id)||oldHashes.contains(sha))throw new SecurityException("Selected destination source repeats an original origin competence source.");
+            boolean evaluation=!row.optBoolean("providerReportedOnly")&&java.util.Set.of("reviewed-original-document","reviewed-connector-observation").contains(kind);
+            String label=labels.getOrDefault(id,id),lower=label.toLowerCase(java.util.Locale.ROOT);
+            if(evaluation&&lower.matches("(?s).*(hold[- ]?out|validation|assessment|test[- ]?cases).*"))suggestedEval.put(id);else suggestedFit.put(id);
+            choices.put(new JSONObject().put("sourceId",id).put("sourceSha256",sha).put("sourceScopeDigest",row.getString("sourceScopeDigest")).put("label",label).put("sourceKind",kind)
+                .put("freshFitReplayAllowed",!row.optBoolean("providerReportedOnly")).put("freshIndependentAssessmentAllowed",evaluation));
+        }
+        return new JSONObject().put("destinationSourceBasisDigest",sourceSynthesisPin(evidence)).put("actualDestinationOriginalSourceChoices",choices)
+            .put("suggestedDestinationPartitions",new JSONObject().put("fitSourceIds",suggestedFit).put("evaluationSourceIds",suggestedEval))
+            .put("sourceDependencies",evidence.sourceDependencies).put("hostEvidenceTaskDependencies",evidence.evidenceDependencies)
+            .put("sourceTruthIndependentlyEstablished",false).put("externalEffectsAuthorized",false);
+    }
+    static JSONObject crossProjectLearningPartitions(JSONObject basis,JSONArray fit,JSONArray evaluation)throws Exception{
+        java.util.HashMap<String,JSONObject> choices=new java.util.HashMap<>();JSONArray listed=basis.getJSONArray("actualDestinationOriginalSourceChoices");
+        for(int i=0;i<listed.length();i++){JSONObject r=listed.getJSONObject(i);choices.put(r.getString("sourceId"),r);}
+        java.util.TreeSet<String> f=new java.util.TreeSet<>(),e=new java.util.TreeSet<>();java.util.HashSet<String> all=new java.util.HashSet<>(),fitHashes=new java.util.HashSet<>();
+        for(int i=0;i<fit.length();i++){String id=fit.getString(i);JSONObject x=choices.get(id);if(x==null||!x.optBoolean("freshFitReplayAllowed")||!all.add(id))throw new SecurityException("Select distinct eligible original destination fresh replay sources.");f.add(id);fitHashes.add(x.getString("sourceSha256"));}
+        for(int i=0;i<evaluation.length();i++){String id=evaluation.getString(i);JSONObject x=choices.get(id);if(x==null||!x.optBoolean("freshIndependentAssessmentAllowed")||!all.add(id)||fitHashes.contains(x.getString("sourceSha256")))throw new SecurityException("Select separate original destination independent outcome sources.");e.add(id);}
+        if(f.isEmpty()||e.isEmpty()||!all.equals(choices.keySet()))throw new SecurityException("All selected destination sources require one exact role, including independent outcomes.");
+        return new JSONObject().put("fitSourceIds",new JSONArray(f)).put("evaluationSourceIds",new JSONArray(e));
+    }
+    static JSONObject crossProjectLearningQuantum(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,JSONObject scope,JSONObject origin,
+            JSONObject checkpoint,JSONObject grant,ControlNativeCognition.Kernel call)throws Exception{
+        String project=scope.getString("project"),conversation=scope.getString("conversation");JSONArray refs=scope.getJSONArray("reviewedDestinationSourceRefs");
+        JSONObject lease=origin.getJSONObject("lease"),partition=scope.getJSONObject("destinationPartitions");
+        JSONObject basis=crossProjectLearningBasis(app,ts,store,project,conversation,refs,lease,call,checkpoint==null);
+        if(!scope.getString("destinationSourceBasisDigest").equals(basis.getString("destinationSourceBasisDigest"))||
+            !crossProjectLearningPartitions(basis,partition.getJSONArray("fitSourceIds"),partition.getJSONArray("evaluationSourceIds")).toString().equals(partition.toString()))
+            throw new SecurityException("Original selected destination partition scope changed.");
+        Selected actual=select(app,ts,store,project,conversation,refs,call,false);
+        if(!sourceSynthesisPin(actual).equals(basis.getString("destinationSourceBasisDigest")))throw new SecurityException("Original destination source values changed.");
+        JSONObject q=new JSONObject().put("operation",ControlCrossProjectLearningWork.NATIVE).put("objective",scope.getString("originalDestinationObjective"))
+            .put("originArtifact",origin.getJSONObject("artifact")).put("originLeaseDigest",pin(lease)).put("originOriginalContentPins",lease.getJSONArray("originOriginalContentPins"))
+            .put("sourceObservations",actual.observations).put("sourceScopes",actual.scopes).put("originalExplanatoryDocuments",actual.explanatoryDocuments).put("fitSourceIds",partition.getJSONArray("fitSourceIds")).put("evaluationSourceIds",partition.getJSONArray("evaluationSourceIds"))
+            .put("pureDestinationStudyOnly",true).put("externalEffectsAuthorized",false)
+            .put("grant",new JSONObject().put("memoryBytes",Math.min(128L<<20,grant==null?128L<<20:grant.optLong("memoryBytes",128L<<20))).put("steps",100_000L).put("work",100_000L));
+        if(checkpoint!=null)q.put("checkpoint",checkpoint);
+        JSONObject result=call.call(q),current=crossProjectLearningBasis(app,ts,store,project,conversation,refs,lease,call,false);
+        if(!basis.getString("destinationSourceBasisDigest").equals(current.getString("destinationSourceBasisDigest"))||
+            !Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(result.opt("activationAuthorized")))throw new SecurityException("Exact original destination learning evidence changed.");
+        return result.put("destinationSourceBasisDigest",basis.getString("destinationSourceBasisDigest")).put("sourceDependencies",basis.getJSONArray("sourceDependencies"))
+            .put("hostEvidenceTaskDependencies",basis.getJSONArray("hostEvidenceTaskDependencies"));
+    }
+
     private record GoalLearningInputs(Selected originals,JSONObject skills,JSONObject projectCatalog,JSONObject basis){}
     private static GoalLearningInputs goalLearningInputs(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
             String project,String conversation,String objective,JSONArray selectedSources,ControlNativeCognition.Kernel call,boolean replayContracts)throws Exception{
