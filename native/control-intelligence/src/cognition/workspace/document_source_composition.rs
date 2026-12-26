@@ -48,6 +48,66 @@ fn temporal_paths(nodes:&[Node],current:&BTreeSet<String>,c:&AtomicBool)->Result
  }
  Ok(result)
 }
+// A process description may establish conditional transitions without
+// supplying any observed occurrence. Compose universally scoped rules through
+// a most-general unifier; every remaining side premise stays in the result.
+// This is forward entailment under assumptions, never a converse or a claim
+// that the resulting requirements are necessary or sufficient in the world.
+#[derive(Clone)]
+struct ConditionalChain { premises:Vec<Atom>, conclusion:Atom, steps:Vec<usize>, witnesses:Vec<Value> }
+fn vars(atoms:&[Atom])->BTreeSet<String>{atoms.iter().flat_map(|a|a.arguments.iter().flat_map(semantic::variables)).collect()}
+fn renamed(r:&RuleRow,step:usize)->Result<(Vec<Atom>,Atom),String>{
+ let mut all=r.premises.clone();all.push(r.conclusion.clone());
+ let names=vars(&all);let mut prefix=format!("source_rule_scope_{step}_");while names.iter().any(|name|name.starts_with(&prefix)){prefix.push('_');}let map=names.into_iter().enumerate().map(|(i,name)|(name,json!({"var":format!("{prefix}{i}")}))).collect::<Bindings>();
+ Ok((r.premises.iter().map(|a|semantic::substitute_atom(a,&map)).collect::<Result<_,_>>()?,semantic::substitute_atom(&r.conclusion,&map)?))
+}
+fn range_restricted(premises:&[Atom],conclusion:&Atom)->bool {
+ !premises.is_empty()&&premises.len()<=12&&vars(std::slice::from_ref(conclusion)).is_subset(&vars(premises))
+}
+fn conditional_chains(rules:&[RuleRow],nodes:&[Node],current:&BTreeSet<String>,c:&AtomicBool)->Result<(Vec<Value>,bool),String>{
+ let mut frontier=vec![];let mut result=vec![];let mut seen=BTreeSet::new();let mut bounded=false;let mut work=0usize;
+ for (i,r) in rules.iter().enumerate(){if !range_restricted(&r.premises,&r.conclusion){continue;}let (premises,conclusion)=renamed(r,0)?;frontier.push(ConditionalChain{premises,conclusion,steps:vec![i],witnesses:vec![]});}
+ let mut cursor=0;
+ 'search:while cursor<frontier.len(){stop(c)?;let chain=frontier[cursor].clone();cursor+=1;
+  if chain.steps.len()>=MAX_DEPTH{bounded=true;continue;}
+  for (ri,rule) in rules.iter().enumerate(){if chain.steps.contains(&ri)||!range_restricted(&rule.premises,&rule.conclusion){continue;}
+   let (next_pre,next_conclusion)=renamed(rule,chain.steps.len())?;
+   for (pi,premise) in next_pre.iter().enumerate(){if work>=MAX_JOIN||frontier.len()>=MAX_NODES||result.len()>=24{bounded=true;break 'search;}work+=1;
+    let mut binding=Bindings::new();if !semantic::unify_atom(&chain.conclusion,premise,&mut binding)?{continue;}
+    let mut premises=chain.premises.iter().chain(next_pre.iter().enumerate().filter(|(i,_)|*i!=pi).map(|(_,a)|a)).map(|a|semantic::substitute_atom(a,&binding)).collect::<Result<Vec<_>,_>>()?;
+    premises.sort_by_key(Atom::key);premises.dedup();let conclusion=semantic::substitute_atom(&next_conclusion,&binding)?;
+    if !range_restricted(&premises,&conclusion)||premises.contains(&conclusion)||premises.iter().any(|a|premises.contains(&a.opposite())){continue;}
+    let mut steps=chain.steps.clone();steps.push(ri);let mut witnesses=chain.witnesses.clone();witnesses.push(json!({"consumedIntermediateSourceConclusion":semantic::substitute_atom(&chain.conclusion,&binding)?,"matchedNextPremise":semantic::substitute_atom(premise,&binding)?,"upstreamRuleIndexes":chain.steps,"downstreamRuleIndex":ri,"downstreamPremiseIndex":pi,"actualJointUnifier":binding}));
+    let key=json!([premises,conclusion,steps]).to_string();if !seen.insert(key){continue;}
+    if steps.iter().any(|i|current.contains(&receipt_key(&rules[*i].receipt))){
+     let ground=premises.iter().chain(std::iter::once(&conclusion)).all(|a|a.validate(true).is_ok());
+     let contrary=if ground{premises.iter().chain(std::iter::once(&conclusion)).any(|a|nodes.iter().any(|n|n.atom==a.opposite()))}else{false};
+     let roots=steps.iter().filter_map(|i|rules[*i].receipt["actualOriginalSourceRoot"].as_str().map(str::to_owned)).collect::<BTreeSet<_>>();
+     result.push(json!({"conditionalPremises":premises,"conditionalConclusion":conclusion,"actualSourceRuleSequence":steps.iter().map(|i|original_pin(&rules[*i].receipt)).collect::<Vec<_>>(),"actualIntermediateUnificationWitnesses":witnesses,"sourceRoots":roots,"actualChainDepth":steps.len(),"allRemainingSidePremisesRetained":true,"rangeRestricted":true,"groundExpression":ground,"exactGroundContraryEvidence":contrary,"premiseObservationNotEstablishedByRuleComposition":true,"worldFactsAsserted":false,"necessityOrCausalIdentificationEstablished":false}));
+    }
+    frontier.push(ConditionalChain{premises,conclusion,steps,witnesses});
+   }
+  }
+ }
+ result.sort_by_key(|r|(std::cmp::Reverse(r["actualChainDepth"].as_u64().unwrap_or(0)),r["conditionalConclusion"].to_string()));Ok((result,bounded))
+}
+/// Natural realization follows exact native atom replay, not arbitrary
+/// excerpt paraphrase. A variable-bearing relation or unrenderable argument
+/// remains in the structured proof rather than inventing a readable entity.
+#[path="document_attributed_scope.rs"]mod attributed_scope;
+pub(super) fn acquire_attributed_scope(raw:&str,root:&str,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{attributed_scope::acquire(raw,root,memory,c)}
+pub(super) fn realize_source_conditionals(s:&Interaction,composition:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<String>,String>{
+ let mut output=attributed_scope::realize(composition,&s.language);let mut seen=BTreeSet::new();let lang=s.language.as_str();
+ for chain in composition["actualUnobservedSourceConditionalChains"].as_array().into_iter().flatten().filter(|r|r["groundExpression"]==true).take(4){
+  stop(c)?;let Some(pre)=chain["conditionalPremises"].as_array()else{continue;};if pre.is_empty()||pre.len()>5||chain["exactGroundContraryEvidence"]==true{continue;}
+  let key=json!([pre,chain["conditionalConclusion"]]).to_string();if !seen.insert(key){continue;}
+  let mut parts=vec![];for atom in pre{let Some(text)=dialogue::realize_document_conclusion(s,atom,grant,c)?else{break;};parts.push(text.trim().trim_end_matches(['.','。']).to_owned());}
+  if parts.len()!=pre.len(){continue;}let Some(end)=dialogue::realize_document_conclusion(s,&chain["conditionalConclusion"],grant,c)?else{continue;};let end=end.trim().trim_end_matches(['.','。']);
+  let conjunction=match lang{"fr"=>" et ","de"=>" und ","ja"=>"、かつ ",_=>" and "};let antecedent=parts.join(conjunction);
+  output.push(match lang{"fr"=>format!("En combinant les règles des sources : si {antecedent}, alors {end} (conditions non vérifiées ici)."),"de"=>format!("Aus den Quellenregeln folgt: Wenn {antecedent}, dann {end} (Voraussetzungen hier nicht überprüft)."),"ja"=>format!("資料の規則を組み合わせると、{antecedent}なら、{end}となります（前提は未確認です）。"),_=>format!("Combining the source rules: if {antecedent}, then {end}. The prerequisites have not been independently verified here.")});if output.len()>=2{break;}
+ }
+ Ok(output)
+}
 pub(super) fn compose(s:&Interaction,receipts:&BTreeMap<String,Value>,c:&AtomicBool)->Result<Value,String>{
  let docs=s.evidence.explanatory_documents()?;let mut selected=BTreeMap::new();
  for receipt in receipts.values(){if receipt_valid(receipt,&docs){selected.insert(receipt_key(receipt),receipt.clone());}}
@@ -57,8 +117,8 @@ pub(super) fn compose(s:&Interaction,receipts:&BTreeMap<String,Value>,c:&AtomicB
  if previous["schema"]=="asterion.control.source-document-conditional-discourse/1"&&previous["languageModelRevision"]==s.model["revision"]{
   for receipt in previous["receipts"].as_array().into_iter().flatten().take(12){if selected.len()>=16{break;}if receipt_valid(receipt,&docs){selected.entry(receipt_key(receipt)).or_insert_with(||receipt.clone());}}
  }
- let mut nodes=Vec::<Node>::new();let mut rules=Vec::<RuleRow>::new();let mut persisted=vec![];let mut receipt_bytes=0usize;
- for receipt in selected.into_values(){stop(c)?;let cost=serde_json::to_vec(&receipt).map_err(|e|e.to_string())?.len();if cost>64<<10||receipt_bytes.saturating_add(cost)>192<<10{continue;}receipt_bytes+=cost;persisted.push(receipt.clone());let Some(root)=receipt["actualOriginalSourceRoot"].as_str()else{continue;};let m=&receipt["actualIndependentNativeSemanticReading"]["meaning"];
+ let mut nodes=Vec::<Node>::new();let mut rules=Vec::<RuleRow>::new();let mut persisted=vec![];let mut attributed=vec![];let mut receipt_bytes=0usize;
+ for receipt in selected.into_values(){stop(c)?;let cost=serde_json::to_vec(&receipt).map_err(|e|e.to_string())?.len();if cost>64<<10||receipt_bytes.saturating_add(cost)>192<<10{continue;}receipt_bytes+=cost;persisted.push(receipt.clone());let Some(root)=receipt["actualOriginalSourceRoot"].as_str()else{continue;};let m=&receipt["actualIndependentNativeSemanticReading"]["meaning"];if m["act"]=="source-attributed-operator-scope"{attributed.push(json!({"originalSourceReceipt":original_pin(&receipt),"exactSourceOperatorScope":m}));continue;}
   if m["act"]=="assert"{for atom in m["atoms"].as_array().into_iter().flatten().filter_map(|v|decode::<Atom>(v,"original source assertion").ok()).filter(|a|a.validate(true).is_ok()).take(16){if nodes.len()>=MAX_NODES/2{break;}nodes.push(Node{atom,roots:BTreeSet::from([root.into()]),parents:vec![],rule:None,leaf:receipt.clone(),depth:0});}}
   if m["act"]=="rule"{if let(Ok(premises),Ok(conclusion))=(decode::<Vec<Atom>>(&m["premises"],"original conditional premises"),decode::<Atom>(&m["conclusion"],"original conditional conclusion")){if !premises.is_empty()&&premises.len()<=8&&premises.iter().all(|a|a.validate(false).is_ok())&&conclusion.validate(false).is_ok()&&rules.len()<24{rules.push(RuleRow{premises,conclusion,receipt});}}}
  }
@@ -95,5 +155,5 @@ pub(super) fn compose(s:&Interaction,receipts:&BTreeMap<String,Value>,c:&AtomicB
   implications.push(json!({"conditionalConclusion":n.atom,"actualGroundedSourcePremises":n.parents.iter().map(|p|json!({"atom":nodes[*p].atom,"proofNode":p})).collect::<Vec<_>>(),"originalSourceRuleReceipt":original_pin(&r.receipt),"actualJointSourceBinding":binding,"actualSourcePrerequisiteProofGraph":proof,"actualChainDepth":n.depth,"sourceRoots":n.roots,"crossSourceConditionalImplication":n.roots.len()>1,"contrarySourcePremiseEvidence":contrary,"sourceTruthIndependentlyEstablished":false,"worldFactsAsserted":false,"causalIdentificationEstablished":false}));
  }
  for (ri,r) in rules.iter().enumerate(){if !current_keys.contains(&receipt_key(&r.receipt))||nodes.iter().any(|n|n.rule==Some(ri)){continue;}let missing=r.premises.iter().filter(|p|!nodes.iter().any(|n|{let mut b=Bindings::new();semantic::unify_atom(p,&n.atom,&mut b).unwrap_or(false)})).collect::<Vec<_>>();unresolved.push(json!({"originalRuleReceipt":original_pin(&r.receipt),"unestablishedPremises":missing,"jointBindingUnestablished":missing.is_empty(),"absenceIsFalse":false}));}
- let temporal=temporal_paths(&nodes,&current_keys,c)?;Ok(json!({"schema":"asterion.control.exact-source-prerequisite-composition/1","revalidatedOriginalClauseReceipts":persisted,"implications":implications,"actualStrictTemporalSourceChains":temporal,"unresolvedOriginalRulePremises":unresolved,"actualJoinAttempts":attempts,"boundedSearchIncomplete":bounded,"sourcePermissionsRevalidated":true,"currentOwnerRevisionsNotOverwritten":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))
+ let temporal=temporal_paths(&nodes,&current_keys,c)?;let (conditional,conditional_bounded)=conditional_chains(&rules,&nodes,&current_keys,c)?;Ok(json!({"schema":"asterion.control.exact-source-prerequisite-composition/1","revalidatedOriginalClauseReceipts":persisted,"implications":implications,"actualStrictTemporalSourceChains":temporal,"actualUnobservedSourceConditionalChains":conditional,"actualAttributedOperatorScopes":attributed,"conditionalChainBoundedSearchIncomplete":conditional_bounded,"unresolvedOriginalRulePremises":unresolved,"actualJoinAttempts":attempts,"boundedSearchIncomplete":bounded,"sourcePermissionsRevalidated":true,"currentOwnerRevisionsNotOverwritten":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))
 }

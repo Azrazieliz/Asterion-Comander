@@ -57,7 +57,7 @@ impl Projections {
         a
     }
 
-    pub(super) fn accumulate(&mut self,m:&Checkpoint,a:&Query,top:&[f32],t:usize,dy:&[f32],grad:&mut[f32],direct:&mut[f32]){
+    pub(super) fn accumulate<G:super::gradient_storage::Sink+?Sized>(&mut self,m:&Checkpoint,a:&Query,top:&[f32],t:usize,dy:&[f32],grad:&mut G,direct:&mut[f32]){
         let d=m.config.width;let heads=m.config.attention_heads;
         for(j,v)in dy.iter().enumerate(){direct[j]+=v;}
         if heads==0{return;}
@@ -84,7 +84,7 @@ impl Projections {
 
     // Reverse iteration guarantees that every query which can reference this
     // position has contributed, including when that position is prefix-only.
-    pub(super) fn finish_position(&self,m:&Checkpoint,top:&[f32],t:usize,grad:&mut[f32],direct:&mut[f32]){
+    pub(super) fn finish_position<G:super::gradient_storage::Sink+?Sized>(&self,m:&Checkpoint,top:&[f32],t:usize,grad:&mut G,direct:&mut[f32]){
         if m.config.attention_heads==0{return;}
         let d=m.config.width;let o=m.attention_offset();
         if self.key_grad[t].iter().any(|v|*v!=0.){
@@ -105,7 +105,7 @@ mod tests{
     fn accumulated_gradient_matches_uncached_attention(){
         let c=AtomicBool::new(false);
         for heads in [0,2,4] {
-            let config=Config{width:8,depth:2,context:8,vocabulary:BASE,attention_heads:heads,gated_memory:false};
+            let config=Config{width:8,depth:2,context:8,vocabulary:BASE,attention_heads:heads,gated_memory:false,factored_output:false};
             let n=config.parameters(BASE).unwrap();
             let m=Checkpoint{config,pieces:(0..256).map(|i|vec![i as u8]).chain([vec![],vec![]]).collect(),merges:vec![],weights:(0..n).map(|i|((i*37%101)as f32-50.)/257.).collect(),quantized:None,updates:0,tokens:0,source_digest:"0".repeat(64),training_loss:0.,source_ids:BTreeSet::new(),source_text_digests:BTreeSet::new(),source_inventory_complete:true,fit_cursor:None};
             let tops=(0..7).map(|t|(0..8).map(|i|((t*13+i*7)%29)as f32/17.-0.7).collect::<Vec<_>>()).collect::<Vec<_>>();

@@ -23,10 +23,17 @@ final class ControlSequenceWork {
         }catch(RuntimeException unavailable){}
         return Runtime.getRuntime().maxMemory();
     }
+    private static long outputGroupWidth(long vocab){return Math.max(1L,(long)Math.ceil(Math.sqrt(vocab)));}
+    private static long outputGroupCount(long vocab){long width=outputGroupWidth(vocab);return (vocab+width-1)/width;}
+    private static long gradientExtent(JSONObject cfg,long params,long vocab,long width,long steps)throws Exception{
+        long dense=params*4L;if(!cfg.optBoolean("factored_output",false))return dense;
+        long body=params-vocab*width-vocab,touched=Math.min(vocab,steps*(outputGroupWidth(vocab)+1));
+        return Math.min(dense,body*4+touched*(width*4+192));
+    }
     static long parameterCount(JSONObject cfg)throws Exception{
         long d=cfg.getLong("width"),depth=cfg.getLong("depth"),vocab=cfg.getLong("vocabulary"),heads=cfg.getLong("attention_heads"),ctx=cfg.getLong("context");
         if(d<8||d>2048||depth<1||depth>24||vocab<258||vocab>65536||heads<0||heads>64||heads>0&&d%heads!=0||ctx<2||ctx>4096)throw new IllegalArgumentException("Invalid native sequence dimensions.");
-        return vocab*d+depth*(2*d*d+d+(cfg.optBoolean("gated_memory",false)?3*d:0))+vocab+(heads>0?4*d*d:0);
+        return vocab*d+depth*(2*d*d+d+(cfg.optBoolean("gated_memory",false)?3*d:0))+vocab+(heads>0?4*d*d:0)+(cfg.optBoolean("factored_output",false)?outputGroupCount(vocab)*(d+1):0);
     }
     // Current native engine trains with f32 weights and gradients, a bounded
     // linear projection/gradient cache and one packed f32 checkpoint. Account
@@ -42,7 +49,7 @@ final class ControlSequenceWork {
         // actual payload rather than silently overrun its grant.
         long metadata=Math.addExact(vocab*160L,Math.multiplyExact(sourceBytes,16L));
         long transport=Math.addExact((params*16L+2)/3,Math.addExact(metadata*2L,2*MIB));
-        long resume=Math.addExact(params*12L,Math.addExact(cache+vocab*24L,transport));
+        long resume=Math.addExact(params*8L+gradientExtent(cfg,params,vocab,d,ctx),Math.addExact(cache+vocab*24L,transport));
         long output=Math.addExact(params*4L,Math.multiplyExact(transport,2));
         return Math.max(32*MIB,Math.addExact(Math.max(resume,output),Math.addExact(metadata,8*MIB)));
     }
@@ -58,18 +65,21 @@ final class ControlSequenceWork {
         long available=physicalModelBudget(app,true);JSONObject best=null;double score=-1;
         for(int d:new int[]{32,64,96,128,192,256,384,512,768,1024,1536,2048})for(int depth:new int[]{2,4,6,8,12,16,24})for(int context:new int[]{64,128,256,512,1024,2048,4096})for(int vocab:new int[]{1024,2048,4096,8192,16384,32768,65536}){
             int heads=Math.max(1,d/32);if(d%heads!=0)heads=4;if(d%heads!=0||heads>64)continue;
-            JSONObject c=new JSONObject().put("width",d).put("depth",depth).put("attention_heads",heads).put("context",context).put("vocabulary",vocab).put("gated_memory",true);
+            JSONObject c=new JSONObject().put("width",d).put("depth",depth).put("attention_heads",heads).put("context",context).put("vocabulary",vocab).put("gated_memory",true).put("factored_output",true);
             long required=reservation(c,512L<<10);if(required>available)continue;
             // Do not rank huge output lexicons above actual contextual capacity.
             double merit=Math.log1p(d)*Math.log1p(depth)*Math.log1p(context)*Math.log1p(vocab);
             if(merit>score){best=c;score=merit;}
         }
-        if(best==null)best=new JSONObject().put("width",64).put("depth",2).put("attention_heads",4).put("context",64).put("vocabulary",1024).put("gated_memory",true);
-        return new JSONObject().put("configuration",best).put("parameterCountAtVocabularyLimit",parameterCount(best)).put("estimatedReservationBytes",reservation(best,512L<<10)).put("currentlyAvailablePlanningBudgetBytes",available).put("fitsCurrentlyEstimatedBudget",reservation(best,512L<<10)<=available).put("runtimeThroughputQualified",false).put("inputAndStateConditionedGatedMemory",best.optBoolean("gated_memory",false)).put("newArchitectureCapabilityQualified",false);
+        if(best==null)best=new JSONObject().put("width",64).put("depth",2).put("attention_heads",4).put("context",64).put("vocabulary",1024).put("gated_memory",true).put("factored_output",true);
+        return new JSONObject().put("configuration",best).put("parameterCountAtVocabularyLimit",parameterCount(best)).put("estimatedReservationBytes",reservation(best,512L<<10)).put("currentlyAvailablePlanningBudgetBytes",available).put("fitsCurrentlyEstimatedBudget",reservation(best,512L<<10)<=available).put("runtimeThroughputQualified",false).put("inputAndStateConditionedGatedMemory",best.optBoolean("gated_memory",false)).put("exactFactorizedVocabularyDistribution",best.optBoolean("factored_output",false)).put("newArchitectureCapabilityQualified",false);
     }
     private static long adaptiveQuantum(JSONObject cfg,boolean fit)throws Exception{
         long d=cfg.getLong("width"),depth=cfg.getLong("depth"),vocab=cfg.getLong("vocabulary"),heads=cfg.getLong("attention_heads");
-        long perToken=(vocab*d+2*depth*d*d+(cfg.optBoolean("gated_memory",false)?12*depth*d:0)+(heads>0?8*d*d+2*d:0))*(fit?4:1);
+        long output=vocab;
+        if(cfg.optBoolean("factored_output",false))output=fit?outputGroupCount(vocab)+outputGroupWidth(vocab):vocab+outputGroupCount(vocab);
+        long perToken=(output*d+2*depth*d*d+(cfg.optBoolean("gated_memory",false)?12*depth*d:0)+(heads>0?8*d*d+2*d:0))*(fit?4:1);
+        if(fit&&cfg.optBoolean("factored_output",false))perToken+=gradientExtent(cfg,parameterCount(cfg),vocab,d,1);
         // Work quanta scale with one actual token update. The native cursor
         // determines how many whole tokens can be processed and retained.
         return Math.max(120_000_000L,Math.min(2_000_000_000L,Math.multiplyExact(perToken,4)));
@@ -122,7 +132,7 @@ final class ControlSequenceWork {
     static JSONObject request(Context app,ControlCognitiveStore store,String project,String language,List<String> fit,List<String> selection,List<String> heldout,JSONObject configuration)throws Exception{
         if(project.isBlank()||language.isBlank()||fit.isEmpty()||selection.isEmpty()||heldout.isEmpty())throw new IllegalArgumentException("Select separate fitting, selection and held-out sources.");
         int width=configuration.getInt("width"),depth=configuration.getInt("depth"),heads=configuration.getInt("attention_heads"),context=configuration.getInt("context"),vocabulary=configuration.getInt("vocabulary");if(width<8||width>2048||depth<1||depth>24||heads<0||heads>64||(heads>0&&width%heads!=0)||context<2||context>4096||vocabulary<258||vocabulary>65536)throw new IllegalArgumentException("Sequence dimensions or attention-head division are outside the supported native range.");
-        if(configuration.has("gated_memory")&&!(configuration.opt("gated_memory") instanceof Boolean))throw new IllegalArgumentException("Invalid gated memory architecture flag.");
+        if(configuration.has("gated_memory")&&!(configuration.opt("gated_memory") instanceof Boolean)||configuration.has("factored_output")&&!(configuration.opt("factored_output") instanceof Boolean))throw new IllegalArgumentException("Invalid gated memory architecture flag.");
         long budget=physicalModelBudget(app,false);
         long sourceLimit=0,upper=Math.max(0,(budget-reservation(configuration,0))/16L);
         while(sourceLimit<upper){long mid=sourceLimit+(upper-sourceLimit+1)/2;if(reservation(configuration,mid)<=budget)sourceLimit=mid;else upper=mid-1;}
@@ -386,6 +396,6 @@ final class ControlSequenceWork {
             verifySources(app,store,request);currentPredecessor(tasks,scope,false);return new JSONObject().put("objectiveComplete",true).put("state","native-architecture-study-predecessor-retained").put("architectureDecision",checkpoint.getJSONObject("architectureDecision")).put("sourceDependencies",request.getJSONArray("sourceDependencies")).put("candidateRetainedInPrivateWorkCheckpoint",false).put("candidateActivated",false).put("generalLanguageQualified",false);
         }
         JSONObject precision=precisionTrial(app,store,request,execution,kernel,scope,corpus,envelope,checkpoint,memory);if(precision!=null)return precision;
-        verifySources(app,store,request);return new JSONObject().put("architectureDecision",checkpoint.optJSONObject("architectureDecision")).put("precisionDecision",checkpoint.getJSONObject("precisionDecision")).put("objectiveComplete",true).put("state","native-candidate-study-complete").put("checkpointSha256",checkpoint.getString("checkpointSha256")).put("candidateRetainedInPrivateWorkCheckpoint",true).put("inputAndStateConditionedGatedMemory",scope.getJSONObject("configuration").optBoolean("gated_memory",false)).put("parameterCount",checkpoint.getLong("parameterCount")).put("trainedTokens",checkpoint.getLong("trainedTokens")).put("evaluatedTargetTokens",checkpoint.optLong("evaluatedTargetTokens",checkpoint.getLong("trainedTokens"))).put("confidentTargetsWithoutGradient",checkpoint.optLong("confidentTargetsWithoutGradient")).put("zeroGradientReverseStepsSkipped",checkpoint.optLong("zeroGradientReverseStepsSkipped")).put("numericalTokenSelectionNotGeneralCapabilityQualification",true).put("selectionAssessment",checkpoint.getJSONObject("selectionAssessment")).put("heldoutAssessment",checkpoint.getJSONObject("heldoutAssessment")).put("sourceDependencies",request.getJSONArray("sourceDependencies")).put("candidateActivated",false).put("generalLanguageQualified",false);
+        verifySources(app,store,request);return new JSONObject().put("architectureDecision",checkpoint.optJSONObject("architectureDecision")).put("precisionDecision",checkpoint.getJSONObject("precisionDecision")).put("objectiveComplete",true).put("state","native-candidate-study-complete").put("checkpointSha256",checkpoint.getString("checkpointSha256")).put("candidateRetainedInPrivateWorkCheckpoint",true).put("inputAndStateConditionedGatedMemory",scope.getJSONObject("configuration").optBoolean("gated_memory",false)).put("exactFactorizedVocabularyDistribution",scope.getJSONObject("configuration").optBoolean("factored_output",false)).put("parameterCount",checkpoint.getLong("parameterCount")).put("trainedTokens",checkpoint.getLong("trainedTokens")).put("evaluatedTargetTokens",checkpoint.optLong("evaluatedTargetTokens",checkpoint.getLong("trainedTokens"))).put("confidentTargetsWithoutGradient",checkpoint.optLong("confidentTargetsWithoutGradient")).put("zeroGradientReverseStepsSkipped",checkpoint.optLong("zeroGradientReverseStepsSkipped")).put("numericalTokenSelectionNotGeneralCapabilityQualification",true).put("selectionAssessment",checkpoint.getJSONObject("selectionAssessment")).put("heldoutAssessment",checkpoint.getJSONObject("heldoutAssessment")).put("sourceDependencies",request.getJSONArray("sourceDependencies")).put("candidateActivated",false).put("generalLanguageQualified",false);
     }
 }

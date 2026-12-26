@@ -4,6 +4,7 @@
 //! native IR. Reviewed previous Work receipts may contribute exact source
 //! closures only after native re-link and actual prior observation replay.
 use super::*;
+#[path="repository_interaction_invention.rs"] mod repository_interaction_invention;
 use super::super::repository_system_invention::{Example,examples};
 #[derive(Clone)]struct Source{root:String,port:source_port_inventory::Port,prior_files:Vec<Value>,prior_evidence:Value}
 #[derive(Clone)]struct Stub{path:String,module:String,name:String,start:usize,end:usize,indent:String,parameters:Vec<String>,signature:Value}
@@ -121,8 +122,9 @@ fn discover_callers(snapshot:&Value,feature:&str,target:Option<&Stub>,memory:u64
  }out
 }
 pub(super) fn run(q:&Value,objective:&str,obligations:&Value,root:&str,catalog:&[Owned],b:&mut Budget,cancel:&AtomicBool)->Result<Option<Value>,String>{
- if !requested(q,objective){return Ok(None);}let fit=examples(objective)?;let snapshot=&q["snapshot"];let original_manifest=source_port_inventory::manifest(snapshot)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
+ if !requested(q,objective){return Ok(None);}let interaction_unresolved=match repository_interaction_invention::run(q,objective,root,catalog,b,cancel)?{Some(candidate) if candidate["candidateSnapshot"].is_object()||candidate["state"]=="native-frozen-repository-feature-failed-original-independent-assessment"=>return Ok(Some(candidate)),other=>other};let fit=examples(objective)?;let snapshot=&q["snapshot"];let original_manifest=source_port_inventory::manifest(snapshot)?;let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);
  let mut result=json!({"schema":"asterion.control.original-repository-synthesized-feature/1","originalObjective":objective,"originalObligationContract":obligations,"sourceRoot":root,"state":"native-original-repository-feature-invention-unresolved","actualWholeOriginalObjectiveFulfillmentEstablished":false,"actualHostCompilationEstablished":false,"actualOriginalRepositoryWritten":false,"productionActivationAuthorized":false,"externalEffectsAuthorized":false,"publicationAuthorized":false});
+ result["actualInteractingComponentDiscoveryUnresolved"]=json!(interaction_unresolved);
  let stub=match target_stub(snapshot,objective,&fit,memory){Ok(v)=>v,Err(e)=>{result["actualTargetSourceArchitectureUnresolved"]=json!(e);return Ok(Some(result));}};
  let mut current=catalog.iter().filter(|o|o.root==root&&o.port.declaration.language=="python").map(|o|(scope_score(o.port.declaration.entry["symbol"].as_str().unwrap_or(""),o.port.declaration.entry["path"].as_str().unwrap_or(""),objective)+fit_shape(&o.port,&fit),o)).filter(|(score,_)|*score>0).collect::<Vec<_>>();current.sort_by_key(|(score,o)|(std::cmp::Reverse(*score),o.port.declaration.name.clone()));current.truncate(6);
  let mut sources=current.iter().map(|(_,o)|Source{root:root.into(),port:o.port.clone(),prior_files:vec![],prior_evidence:Value::Null}).collect::<Vec<_>>();

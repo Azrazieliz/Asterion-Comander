@@ -142,7 +142,16 @@ fn ev_ref(e:&Evidence)->Value{json!({"sourceId":e.source,"sourceKind":e.kind,"so
     "sourceSha256":e.sha,"originalIndependentWitnessSha256s":e.upstream,"originalPointer":e.path,"exactRootArrayRole":e.root_array_role,"observedValueSha256":sha(&e.value.to_string()),"exactSourceBytesVerified":true,"externalTruthEstablished":false})}
 #[derive(Clone,Default)]
 struct Plan{nodes:BTreeMap<usize,Value>,order:Vec<usize>,links:Vec<Value>,bindings:Vec<Value>,missing:Vec<Value>,decisions:Vec<Value>}
-struct Search<'a>{caps:&'a [Capability],ev:&'a [Evidence],inputs:&'a Value,q:&'a Value,budget:usize,c:&'a AtomicBool,
+fn plan_identity(p:&Plan,additional_inputs:&Value)->String{
+ let ordered=|rows:&[Value]|{let mut pins=rows.iter().map(Value::to_string).collect::<Vec<_>>();pins.sort();pins};
+ sha(&json!({"nodes":p.nodes,"links":ordered(&p.links),"bindings":ordered(&p.bindings),"missing":ordered(&p.missing),"currentInputs":additional_inputs}).to_string())
+}
+fn trim_joint_states(states:&mut Vec<(Plan,Value)>)->bool{
+ let mut seen=BTreeSet::new();states.retain(|(plan,input)|seen.insert(plan_identity(plan,input)));
+ states.sort_by_cached_key(|(plan,input)|(plan.missing.len(),plan.nodes.len(),plan_identity(plan,input)));
+ let incomplete=states.len()>24;states.truncate(24);incomplete
+}
+struct Search<'a>{caps:&'a [Capability],ev:&'a [Evidence],inputs:&'a Value,q:&'a Value,budget:usize,c:&'a AtomicBool,search_incomplete:bool,
     prior_links:BTreeSet<(String,String,String,String)>,strategy_priority:BTreeMap<String,i64>}
 impl<'a> Search<'a>{
     fn node_id(&self,ix:usize)->String{format!("discovered-{}",ix+1)}
@@ -183,11 +192,11 @@ impl<'a> Search<'a>{
             "evaluationObligation":{"requireOriginalSourceWitness":true,"requiredShape":port.shape,"doNotInventExpectedValue":true},
             "newEffectsAuthorized":false})
     }
-    fn resolve(&mut self,ix:usize,mut p:Plan,active:&mut BTreeSet<usize>)->R<Option<Plan>>{
-        stop(self.c)?;if self.budget==0{return Err("E_RESOURCE: narrow the goal capability search".into());}self.budget-=1;
-        if p.nodes.contains_key(&ix){return Ok(Some(p));}
-        if p.nodes.len()+active.len()>=16||!active.insert(ix){return Ok(None);}
-        let cap=self.caps[ix].clone();let mut inputs=json!({});
+    fn resolve(&mut self,ix:usize,mut p:Plan,active:&mut BTreeSet<usize>)->R<Vec<Plan>>{
+        stop(self.c)?;if self.budget==0{self.search_incomplete=true;return Ok(vec![]);}self.budget-=1;
+        if p.nodes.contains_key(&ix){return Ok(vec![p]);}
+        if active.contains(&ix){return Ok(vec![]);}if p.nodes.len()+active.len()>=16{self.search_incomplete=true;return Ok(vec![]);}active.insert(ix);
+        let cap=self.caps[ix].clone();
         // Preserve the actual named record as a single typed interface
         // whenever an original evidence field or producer explicitly has
         // that role. Do not mix same-named children from distinct records.
@@ -206,64 +215,60 @@ impl<'a> Search<'a>{
             if whole_supplied||(!child_supplied&&(observed||producer)){grouped.push(r.clone());}
         }
         let ports=grouped.iter().filter(|r|!p.missing.iter().any(|m|m["node"]==self.node_id(ix)&&m["inputPath"]==r.path)).chain(cap.inputs.iter().filter(|p|!grouped.iter().any(|r|parent_of(&r.path,&p.path)))).cloned().collect::<Vec<_>>();
+        // A state is an entire current dependency closure, not a local
+        // choice for one input. Producer branches remain distinct until all
+        // downstream roles can reuse their actual qualified outputs.
+        let mut states=vec![(p,json!({}))];
         for port in &ports{
-            stop(self.c)?;
-            // Explicit named inputs are admitted only from the owner's actual
-            // supplied map, never guessed from a capability or source label.
+            stop(self.c)?;let mut next_states=Vec::<(Plan,Value)>::new();
+            // Source evidence and owner inputs remain first-class exact
+            // bindings. Competing original values still require review.
             let supplied:Vec<_>=self.inputs.as_object().into_iter().flatten().filter(|(k,_)|
-                *k==&port.path||canon(k)==canon(&leaf(&port.path))).collect();
-            let observed:Vec<_>=self.ev.iter().filter(|e|named_role(e.root_array_role.as_deref().unwrap_or(&e.path),&port.path)&&accepts(&e.value,&port.shape,0)).collect();
-            if supplied.iter().any(|(_,v)|!accepts(v,&port.shape,0)){
-                p.missing.push(self.missing(ix,port,"explicit named owner input does not conform to the original typed role",vec![]));continue;
-            }
-            if supplied.len()>1||observed.len()>1||(!supplied.is_empty()&&!observed.is_empty()&&supplied[0].1!=&observed[0].value){
-                p.missing.push(self.missing(ix,port,"ambiguous or conflicting exact named inputs",observed.iter().map(|e|ev_ref(e)).collect()));continue;
-            }
-            if let Some(e)=observed.first(){
-                set_path(&mut inputs,&port.path,e.value.clone())?;
-                let mut binding=json!({"node":self.node_id(ix),"inputPath":port.path,"kind":"exact-observed-source-field","source":ev_ref(e)});
-                if let Some((key,_))=supplied.first(){binding["corroboratingExplicitInput"]=json!(key);}
-                p.bindings.push(binding);continue;
-            }
-            if let Some((key,value))=supplied.first(){
-                set_path(&mut inputs,&port.path,(*value).clone())?;
-                p.bindings.push(json!({"node":self.node_id(ix),"inputPath":port.path,"kind":"explicit-owner-input","inputKey":key,"valueSha256":sha(&value.to_string())}));continue;
-            }
+                *k==&port.path||canon(k)==canon(&leaf(&port.path))).map(|(k,v)|(k.clone(),v.clone())).collect();
+            let observed:Vec<_>=self.ev.iter().filter(|e|named_role(e.root_array_role.as_deref().unwrap_or(&e.path),&port.path)&&accepts(&e.value,&port.shape,0)).cloned().collect();
+            let bad=supplied.iter().any(|(_,v)|!accepts(v,&port.shape,0));
+            let conflict=supplied.len()>1||observed.len()>1||(!supplied.is_empty()&&!observed.is_empty()&&supplied[0].1!=observed[0].value);
             let mut candidates=Vec::new();
-            for(j,producer)in self.caps.iter().enumerate(){if active.contains(&j){continue;}
+            if !bad&&!conflict&&supplied.is_empty()&&observed.is_empty(){for(j,producer)in self.caps.iter().enumerate(){if active.contains(&j){continue;}
                 for output in &producer.outputs{if named_role(&output.path,&port.path)&&compatible(&output.shape,&port.shape,0){candidates.push((j,output.clone()));}}
-            }
+            }}
             let prior=&self.prior_links;
             candidates.sort_by_key(|(j,o)|(std::cmp::Reverse(prior.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[*j].digest).unwrap_or(&0))));
-            let mut options=Vec::new();
-            for(j,output)in candidates{
-                if let Some(next)=self.resolve(j,p.clone(),&mut active.clone())?{
-                    let cost=(next.missing.len().saturating_sub(p.missing.len()),next.nodes.len().saturating_sub(p.nodes.len()));
-                    options.push((cost,j,output,next));
+            for(mut plan,mut inputs)in states{
+                if bad||conflict{
+                    let reason=if bad{"explicit named owner input does not conform to the original typed role"}else{"ambiguous or conflicting exact named inputs"};
+                    plan.missing.push(self.missing(ix,port,reason,observed.iter().map(|e|ev_ref(e)).collect()));next_states.push((plan,inputs));continue;
+                }
+                if let Some(e)=observed.first(){
+                    set_path(&mut inputs,&port.path,e.value.clone())?;let mut binding=json!({"node":self.node_id(ix),"inputPath":port.path,"kind":"exact-observed-source-field","source":ev_ref(e)});
+                    if let Some((key,_))=supplied.first(){binding["corroboratingExplicitInput"]=json!(key);}plan.bindings.push(binding);next_states.push((plan,inputs));continue;
+                }
+                if let Some((key,value))=supplied.first(){set_path(&mut inputs,&port.path,(*value).clone())?;
+                    plan.bindings.push(json!({"node":self.node_id(ix),"inputPath":port.path,"kind":"explicit-owner-input","inputKey":key,"valueSha256":sha(&value.to_string())}));next_states.push((plan,inputs));continue;
+                }
+                let mut options=Vec::new();
+                for(j,output)in &candidates{
+                    for resolved in self.resolve(*j,plan.clone(),&mut active.clone())?{
+                        let cost=(resolved.missing.len().saturating_sub(plan.missing.len()),resolved.nodes.len().saturating_sub(plan.nodes.len()));options.push((cost,*j,output.clone(),resolved));
+                        if options.len()>96{self.search_incomplete=true;break;}
+                    }if options.len()>96{break;}
+                }
+                if options.is_empty(){plan.missing.push(self.missing(ix,port,"no established producer or original observation",vec![]));next_states.push((plan,inputs));continue;}
+                let alternatives=options.iter().map(|(cost,j,o,_)|json!({"capabilityId":self.caps[*j].id,"outputPath":o.path,"remainingEvidenceGaps":cost.0,"additionalNodes":cost.1,"priorActualExecutionRoleSeen":self.prior_links.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))})).collect::<Vec<_>>();
+                for(_,j,output,mut resolved)in options{
+                    resolved.links.push(json!({"fromNode":self.node_id(j),"fromPath":output.path,"toNode":self.node_id(ix),"toPath":port.path}));
+                    resolved.decisions.push(json!({"targetNode":self.node_id(ix),"inputPath":port.path,"selectedProducer":self.caps[j].id,"sourcePath":output.path,
+                        "basis":"same exact named logical role and conforming guaranteed output shape; candidate whole dependency closure", "alternatives":alternatives}));
+                    next_states.push((resolved,inputs.clone()));
+                    if next_states.len()>48{self.search_incomplete|=trim_joint_states(&mut next_states);}
                 }
             }
-            options.sort_by_key(|x|(x.0,std::cmp::Reverse(self.prior_links.contains(&(self.caps[x.1].digest.clone(),x.2.path.clone(),cap.digest.clone(),port.path.clone()))),std::cmp::Reverse(*self.strategy_priority.get(&self.caps[x.1].digest).unwrap_or(&0))));
-            // A prior actually executed graph orders candidate search only;
-            // it cannot turn equally feasible current producers into a
-            // uniquely established semantic or authorization decision.
-            let established=options.first().is_some_and(|best|options.get(1).is_none_or(|other|other.0!=best.0));
-            if established{
-                let alternatives=options.iter().map(|(cost,j,o,_)|json!({"capabilityId":self.caps[*j].id,"outputPath":o.path,"remainingEvidenceGaps":cost.0,"additionalNodes":cost.1,"priorActualExecutionRoleSeen":self.prior_links.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))})).collect::<Vec<_>>();
-                let(_,j,output,mut next)=options.remove(0);
-                next.links.push(json!({"fromNode":self.node_id(j),"fromPath":output.path,"toNode":self.node_id(ix),"toPath":port.path}));
-                next.decisions.push(json!({"targetNode":self.node_id(ix),"inputPath":port.path,"selectedProducer":self.caps[j].id,
-                    "sourcePath":output.path,"basis":"same exact named logical role and conforming guaranteed output shape; uniquely feasible dependency closure",
-                    "alternatives":alternatives}));
-                p=next;
-            }else{
-                let alternatives=options.iter().map(|(cost,j,o,_)|json!({"capabilityId":self.caps[*j].id,"outputPath":o.path,"remainingEvidenceGaps":cost.0,"additionalNodes":cost.1,"priorActualExecutionRoleSeen":self.prior_links.contains(&(self.caps[*j].digest.clone(),o.path.clone(),cap.digest.clone(),port.path.clone()))})).collect();
-                p.missing.push(self.missing(ix,port,if options.is_empty(){"no established producer or original observation"}else{"multiple equally supported typed producer closures"},alternatives));
-            }
+            // Preserve a bounded frontier of distinct *whole* graphs;
+            // truncation is surfaced instead of declaring uniqueness.
+            self.search_incomplete|=trim_joint_states(&mut next_states);states=next_states;
         }
         active.remove(&ix);
-        p.nodes.insert(ix,json!({"id":self.node_id(ix),"capabilityId":cap.id,"capabilityDigest":cap.digest,"kind":"native","inputs":inputs}));
-        p.order.push(ix);
-        Ok(Some(p))
+        let mut result=Vec::new();for(mut plan,inputs)in states{plan.nodes.insert(ix,json!({"id":self.node_id(ix),"capabilityId":cap.id,"capabilityDigest":cap.digest,"kind":"native","inputs":inputs}));plan.order.push(ix);result.push(plan);}Ok(result)
     }
 }
 fn target_scores(objective:&str,caps:&[Capability],analysis:&Value)->Vec<(usize,usize,Port,Value)>{
@@ -377,20 +382,24 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         strategy_digests.push(p["digest"].clone());
     }
     targets.sort_by_key(|(score,i,p,_)|(std::cmp::Reverse(*score),std::cmp::Reverse(prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))),std::cmp::Reverse(*strategy_priority.get(&caps[*i].digest).unwrap_or(&0))));
-    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:4096,c,prior_links,strategy_priority:strategy_priority.clone()};
+    let mut search=Search{caps,ev:&observed,inputs:&inputs,q,budget:4096,c,search_incomplete:false,prior_links,strategy_priority:strategy_priority.clone()};
     let mut alternatives=Vec::new();
-    for(score,ix,port,witness)in targets.iter().take(16){
-        if let Some(plan)=search.resolve(*ix,Plan::default(),&mut BTreeSet::new())?{
-            alternatives.push((*score,*ix,port.clone(),witness.clone(),plan));
-        }
+    let top_score=targets.first().map(|t|t.0);
+    let top_targets=targets.iter().take_while(|t|Some(t.0)==top_score).count();
+    // Lower semantic targets cannot outrank the intended output merely
+    // because they are cheaper. Avoid consuming whole-graph search on them.
+    for(score,ix,port,witness)in targets.iter().take(top_targets.min(16)){
+        for plan in search.resolve(*ix,Plan::default(),&mut BTreeSet::new())?{alternatives.push((*score,*ix,port.clone(),witness.clone(),plan));}
     }
+    if top_targets>16{search.search_incomplete=true;}
+    let mut seen=BTreeSet::new();alternatives.retain(|(_,ix,port,_,p)|seen.insert((*ix,port.path.clone(),plan_identity(p,&Value::Null))));
     // A lower semantic score must not silently win because it is easier to
     // execute. Resolve the intended output first, then compare real closure.
     alternatives.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.4.missing.len().cmp(&b.4.missing.len())).then_with(||a.4.nodes.len().cmp(&b.4.nodes.len()))
         .then_with(||prior_targets.contains(&(caps[b.1].digest.clone(),b.2.path.clone())).cmp(&prior_targets.contains(&(caps[a.1].digest.clone(),a.2.path.clone())))));
     let choices:Vec<_>=alternatives.iter().map(|(s,i,p,w,plan)|json!({"capabilityId":caps[*i].id,"outputPath":p.path,"intentScore":s,
-        "selectionWitness":w,"missingEvidenceCount":plan.missing.len(),"nodeCount":plan.nodes.len(),"priorActualExecutionRoleSeen":prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))})).collect();
-    let unique=alternatives.first().is_some_and(|a|alternatives.get(1).is_none_or(|b|(a.0,a.4.missing.len(),a.4.nodes.len())!=(b.0,b.4.missing.len(),b.4.nodes.len())));
+        "selectionWitness":w,"missingEvidenceCount":plan.missing.len(),"nodeCount":plan.nodes.len(),"exactCandidateClosureDigest":plan_identity(plan,&Value::Null),"candidateDependencyLinks":plan.links,"candidateNodeIdentities":plan.nodes.values().map(|n|json!({"id":n["id"],"capabilityId":n["capabilityId"],"capabilityDigest":n["capabilityDigest"]})).collect::<Vec<_>>(),"priorActualExecutionRoleSeen":prior_targets.contains(&(caps[*i].digest.clone(),p.path.clone()))})).collect();
+    let unique=!search.search_incomplete&&alternatives.first().is_some_and(|a|alternatives.get(1).is_none_or(|b|(a.0,a.4.missing.len(),a.4.nodes.len())!=(b.0,b.4.missing.len(),b.4.nodes.len())));
     let mut target=Value::Null;let mut nodes=Vec::new();let mut links=Vec::new();let mut missing=Vec::new();let mut bindings=Vec::new();let mut decisions=Vec::new();let mut evaluation=Vec::new();
     let status=if unique{
         let(_,ix,port,witness,p)=alternatives.remove(0);
@@ -403,7 +412,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         for b in &bindings{evaluation.push(json!({"obligation":"revalidate-exact-input-origin","binding":b,"passEstablished":false}));}
         for e in &links{evaluation.push(json!({"obligation":"execute-and-check-typed-dependency","link":e,"passEstablished":false}));}
         if missing.is_empty(){"review-source-derived-workflow"}else{"workflow-evidence-unresolved"}
-    }else if choices.is_empty(){"workflow-competence-unresolved"}else{"workflow-target-ambiguous"};
+    }else if search.search_incomplete{"workflow-architecture-search-incomplete"}else if choices.is_empty(){"workflow-competence-unresolved"}else{"workflow-target-ambiguous"};
     let missing_roles=missing.iter().map(|v|json!([v["node"],v["inputPath"]])).collect::<Vec<_>>();
     let revision=if let Some(old)=prior{
         let previous=old["body"]["missingEvidence"].as_array().into_iter().flatten().map(|v|json!([v["node"],v["inputPath"]])).collect::<Vec<_>>();
@@ -417,7 +426,7 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
             "candidateOriginalObjective":objective,"candidateTrace":trace,"producerClaimsObjectiveComplete":false}),contract,c)?
     }else{json!({"state":"source-obligation-inventory-unavailable","actualObjectiveFulfillmentEstablished":false,"independentOutcomeEvidenceRequired":true})};
     let body=json!({"schema":"asterion.control.goal-backward-workflow-draft/1","originalObjective":objective,"status":status,
-        "selectedGoal":target,"alternativeGoals":choices,"nodes":nodes,"links":links,
+        "selectedGoal":target,"alternativeGoals":choices,"nodes":nodes,"links":links,"actualJointDependencyClosureSearchComplete":!search.search_incomplete,"actualJointDependencyClosureAlternativeCount":alternatives.len()+usize::from(unique),"lowerSemanticTargetCandidatesNotExecuted":targets.iter().skip(top_targets).take(16).map(|(score,ix,port,_)|json!({"capabilityId":caps[*ix].id,"outputPath":port.path,"intentScore":score})).collect::<Vec<_>>(),
         "inputBindings":bindings,"dependencySelectionWitnesses":decisions,"missingEvidence":missing,
         "missingCompetence":if status=="workflow-competence-unresolved"{json!({"desiredOutcome":objective,"reason":"no actual available skill establishes requested output role","requiresNewSourceDerivedCapability":true})}else{Value::Null},
         "evaluationPlan":evaluation,"revision":revision,"actualPriorExecutionStructureTransfer":{"profileDigests":prior_digests,

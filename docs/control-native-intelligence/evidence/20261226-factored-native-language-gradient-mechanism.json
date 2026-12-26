@@ -1,0 +1,22 @@
+{
+  "scope": "Standalone mathematical source module verification with deterministic untrained numerical coefficients; no language corpus fit, capability qualification, or end-to-end speed claim.",
+  "sourceModulePins": {
+    "native/control-language-structure/src/causal_sequence/factored_output.rs": "d08add5521135079ae41e9ecc80e27704a34471f6f938c2d1df3771b32fb3019",
+    "native/control-language-structure/src/causal_sequence/gradient_storage.rs": "978c6ec6cb6dbb3e581fd4db64ecb56ca001333f65346f3be73dfdedde255b9f"
+  },
+  "numericalFixtureVocabulary": 8192,
+  "groupCount": 91,
+  "actualMaximumTargetOutputRows": 182,
+  "actualExactGreedyAndTargetProbabilityMatches": 8,
+  "actualComparedCases": 8,
+  "probabilityNormalizationMaximumAbsoluteDeviation": 2.722695970902578e-07,
+  "exactDenseSparseBackpropOutputDifference": 0,
+  "denseSparseGradientNormAndWeightUpdateBitExact": true,
+  "actualFixtureGreedyOutputRowsScored": 14473,
+  "denseGradientBytes": 2186604,
+  "conservativeBoundedSparseGradientBytes": 386412,
+  "maximumTargetRowsAt65536Vocabulary": 512,
+  "actualTrainingPerformed": false,
+  "nativeIntegratedHostQualified": false,
+  "generalLanguageQualified": false
+}
