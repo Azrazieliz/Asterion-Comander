@@ -20,5 +20,15 @@
   "newIndexWorkCharged": 3047328,
   "sourceImplementationSha256": "3e960e701497158d4e22396c74fb9ba4bb1ad9aa041c868f9f2ac8441d7b37a6",
   "actualTrainingPerformed": false,
-  "integratedBuildQualified": false
+  "integratedBuildQualified": false,
+  "indexedTokenizerMeasurement": {
+    "sourceRows": 131,
+    "sourceBytes": 63116,
+    "learnedMergeCount": 1790,
+    "encodedTokens": 14719,
+    "baselineSeconds": 0.101359373,
+    "indexedSeconds": 0.02501535,
+    "allRowsTokenExact": true,
+    "integratedHostQualification": false
+  }
 }

@@ -191,8 +191,8 @@ impl<'a> Search<'a>{
         let mut grouped=Vec::<Port>::new();
         for r in &cap.input_records{
             if grouped.iter().any(|g|parent_of(&g.path,&r.path)){continue;}
-            let whole_supplied=self.inputs.as_object().into_iter().flatten().any(|(k,_)|*k==&r.path||canon(k)==canon(&leaf(&r.path)));
-            let child_supplied=cap.inputs.iter().filter(|p|parent_of(&r.path,&p.path)).any(|p|self.inputs.as_object().into_iter().flatten().any(|(k,_)|*k==&p.path||canon(k)==canon(&leaf(&p.path))));
+            let whole_supplied=self.inputs.as_object().into_iter().flatten().any(|(k,_)|k.as_str()==r.path.as_str()||canon(k)==canon(&leaf(&r.path)));
+            let child_supplied=cap.inputs.iter().filter(|p|parent_of(&r.path,&p.path)).any(|p|self.inputs.as_object().into_iter().flatten().any(|(k,_)|k.as_str()==p.path.as_str()||canon(k)==canon(&leaf(&p.path))));
             let observed=self.ev.iter().any(|e|named_role(e.root_array_role.as_deref().unwrap_or(&e.path),&r.path)&&accepts(&e.value,&r.shape,0));
             let producer=self.caps.iter().enumerate().any(|(j,cap)|!active.contains(&j)&&cap.outputs.iter().any(|o|named_role(&o.path,&r.path)&&compatible(&o.shape,&r.shape,0)));
             if whole_supplied&&child_supplied{

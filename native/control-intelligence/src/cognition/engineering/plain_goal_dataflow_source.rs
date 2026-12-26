@@ -241,7 +241,9 @@ pub(super) fn synthesize_original_constraints(q:&Value,objective:&str,obligation
          if development.contains(&key)||!distinct.insert(key){return Err("E_PROVENANCE: independent original case duplicates development input".into());}
          if expected["rejected"]==true{held.push(json!({"input":input,"expected":expected,"state":"original rejection semantics not synthesized","matched":false}));all=false;continue;}
          let actual=validation.run(&result["program"],input,c);let expected_output=json!({"rows":expected["rows"]});
-         match actual{Ok(v)=>{let matched=v["output"]==expected_output;all&=matched;held.push(json!({"input":input,"expected":expected_output,"actual":v["output"],"matched":matched}));},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>{all=false;held.push(json!({"input":input,"expected":expected_output,"actualNativeFailure":e,"matched":false}));},Err(e)=>return Err(e)}
+         match actual{Ok(v)=>{let matched=v["output"]==expected_output;all&=matched;
+           let architecture=if result["synthesizedSourceModuleGraph"]["moduleReassembledNativeProgram"].is_object(){let r=validation.run(&result["synthesizedSourceModuleGraph"]["moduleReassembledNativeProgram"],input,c)?;let equal=r["output"]==expected_output;all&=equal;json!({"actual":r["output"],"matched":equal,"receipt":r["receipt"]})}else{Value::Null};
+           held.push(json!({"input":input,"expected":expected_output,"actual":v["output"],"matched":matched,"independentReassembledNativeModuleReplay":architecture}));},Err(e)if e.starts_with("E_TYPE")||e.starts_with("E_EXECUTION")=>{all=false;held.push(json!({"input":input,"expected":expected_output,"actualNativeFailure":e,"matched":false}));},Err(e)=>return Err(e)}
         }
         result["actualIndependentOriginalConstraintProgramEvaluation"]=json!({"originalAssessmentSourceRoot":root,"originalAssessmentSourceSha256":pin,"actualHeldOutCases":held,"allIndependentCasesMatched":all,"receipt":validation.receipt()});
         result["actualIndependentNativeProgramBehaviorEstablished"]=json!(all&&held.len()>=2);

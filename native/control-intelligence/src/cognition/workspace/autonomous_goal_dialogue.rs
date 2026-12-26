@@ -127,7 +127,7 @@ fn plan(s:&mut Interaction,objective:&str,root:&str,analysis:Option<&Value>,conf
   if def["body"]["nodes"].as_array().is_some_and(|ns|!ns.is_empty()&&ns.iter().all(|n|n["kind"]=="native")){
    let request=format!("source-goal-{}",&sha(&json!([root,s.source,def["digest"]]).to_string())[..32]);
    let start=hybrid_workflow::start(&json!({"definition":def,"requestId":request,"grant":grant}),c)?;
-   let mut binding=project_binding(s,goal);binding["originalFreshInputWitnesses"]=literal_witnesses.clone();let selected=&goal["body"]["selectedGoal"];
+   let mut binding=project_binding(s,goal);binding["originalFreshInputWitnesses"]=Value::Array(literal_witnesses.clone());let selected=&goal["body"]["selectedGoal"];
    let mut operands=scopes.as_array().into_iter().flatten().filter_map(|r|r["sourceId"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
    operands.insert(root.to_owned());
    s.meaning=json!({"act":"source-grounded-native-goal","composition":"ordinary-original-source-pure-goal/1","utteranceSource":s.source,"operandSources":operands});
