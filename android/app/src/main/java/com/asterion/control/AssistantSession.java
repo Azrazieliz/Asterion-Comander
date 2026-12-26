@@ -587,6 +587,7 @@ final class AssistantSession {
                     catch(InterruptedException stopped){throw stopped;}
                     catch(Exception unavailable){/* Explicit selection remains usable. */}
                 }
+                String historicalRetrievalHint=mixedHint==null?"":mixedHint;
                 if(automaticLookup||mixedHint!=null){
                     try{
                         retrieved=ControlAssistantMemory.projectSourceEvidence(app,project,admittedPrompt,request);
@@ -598,6 +599,7 @@ final class AssistantSession {
                             String hint=mixedHint!=null?mixedHint:ControlCognitionRuntime.get(app).projectRetrievalQuery(project,target.id,admittedPrompt,
                                 responseLocale.isEmpty()?"auto":responseLocale.split("[-_]")[0],retrievalContext,retrievalUsesSavedContext,request::isCancelled);
                             if(!hint.isBlank()){
+                                historicalRetrievalHint=hint;
                                 ControlAssistantMemory.ProjectSearch interpreted=ControlAssistantMemory.projectSourceEvidence(app,project,hint,request);
                                 if(!interpreted.passages().isEmpty()){retrieved=interpreted;semanticHints=true;}
                                 else if(!"all project passages".equals(interpreted.coverage()))retrieved=interpreted;
@@ -605,6 +607,11 @@ final class AssistantSession {
                         }
                     }catch(InterruptedException stopped){throw stopped;}
                     catch(Exception unavailable){if(retrieved==null||retrieved.passages().isEmpty())retrieved=new ControlAssistantMemory.ProjectSearch("","unavailable",java.util.List.of());}
+                }
+                ControlAssistantMemory.HistoricalOwnerSearch historicalOwner=null;
+                if(automaticLookup){
+                    try{historicalOwner=ControlAssistantMemory.historicalOwnerEvidence(app,project,target.id,admittedPrompt+(historicalRetrievalHint.isBlank()?"":" "+historicalRetrievalHint),request);}
+                    catch(InterruptedException stopped){throw stopped;}catch(Exception unavailable){historicalOwner=new ControlAssistantMemory.HistoricalOwnerSearch(java.util.List.of(),true);}
                 }
                 ControlCognitionRuntime.AutomaticWorkRecall workRecall=null;
                 if(automaticLookup){
@@ -631,9 +638,11 @@ final class AssistantSession {
                 final boolean usedSemanticHints=semanticHints;
                 final ControlAssistantMemory.ProjectSearch automaticSources=retrieved;
                 final boolean hasAutomaticSources=automaticSources!=null&&!automaticSources.passages().isEmpty();
+                final ControlAssistantMemory.HistoricalOwnerSearch historicalOriginalOwner=historicalOwner;
+                final boolean hasHistoricalOwner=historicalOriginalOwner!=null&&!historicalOriginalOwner.passages().isEmpty();
                 final String searchCoverage=automaticSources==null?"":automaticSources.coverage();
-                final boolean incompleteRetrieval=java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(searchCoverage);
-                reviewedPath=reviewedTurn||hasAutomaticSources||hasAutomaticWork||connection!=null;
+                final boolean incompleteRetrieval=java.util.Set.of("bounded/partial","incomplete/damaged","unavailable").contains(searchCoverage)||(historicalOriginalOwner!=null&&historicalOriginalOwner.partial());
+                reviewedPath=reviewedTurn||hasAutomaticSources||hasAutomaticWork||hasHistoricalOwner||connection!=null;
                 if(reviewedPath){
                     ControlReviewedEvidence evidence=new ControlReviewedEvidence(app);
                     ControlCognitionRuntime runtime=ControlCognitionRuntime.get(app);
@@ -649,7 +658,8 @@ final class AssistantSession {
                     evidence.documents(project,target.id,reviewedSources,request::isCancelled);
                     final java.util.List<ControlAssistantMemory.ProjectPassage> initialPassages=hasAutomaticSources?
                         evidence.projectPassages(project,automaticSources,request::isCancelled):java.util.List.of();
-                    final boolean initialSpecialistImageOnly=imageOnly&&initialPassages.isEmpty();
+                    if(hasHistoricalOwner)evidence.historicalOwnerPassages(project,historicalOriginalOwner,request::isCancelled);
+                    final boolean initialSpecialistImageOnly=imageOnly&&initialPassages.isEmpty()&&!hasHistoricalOwner;
                     if(hasAutomaticWork)evidence.automaticWork(project,target.id,automaticWork,request::isCancelled);
                     if(connection!=null)evidence.automaticConnection(project,target.id,connection);
                     if(reviewedFollowup&&priorCurrent)evidence.reopenConditionalWitnesses(admittedPrior,request::isCancelled);

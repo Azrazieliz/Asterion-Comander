@@ -170,7 +170,7 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
  if at==cases.len(){
   if fitting{
    let destination=native_skill::rebase_from_fresh_executions(cap,objective,&format!("destination-native-transfer:{}",revision(q)),
-      &v["fitReceipts"],&source_witnesses,c)?;
+      v["fitReceipts"].as_array().ok_or("E_INTEGRITY: fresh destination replay receipts")?.as_slice(),&source_witnesses,c)?;
    v["destinationCapsule"]=destination;v["phase"]=json!("independent-assessment");v["at"]=json!(0);v["child"]=Value::Null;
    return Ok(suspended(&v));
   }

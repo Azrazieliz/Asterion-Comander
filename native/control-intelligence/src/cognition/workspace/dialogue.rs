@@ -5,6 +5,8 @@ use super::*;
 mod open_realization;
 mod surface_graph;
 mod source_revision_discourse;
+mod historical_owner_recall;
+pub(super) fn historical_owner_recall_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{historical_owner_recall::begin(s,grant,cancel)}
 pub(super) fn source_revision_first(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{source_revision_discourse::begin(s,grant,cancel,false)}
 pub(super) fn source_revision_observe(s:&mut Interaction){if let Err(e)=source_revision_discourse::observe(s){if s.answers.is_object(){s.answers["sourceRevisionDiscourseError"]=json!(e);}}}
 mod structural_analogy;
@@ -1024,7 +1026,28 @@ pub(super) fn interpret(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Res
 // Retract exactly the selected base. Recompute the closure so no inference
 // retains its proof via the replaced premise or loses a sibling premise.
 pub(super) fn revise(s:&mut Interaction,add:Vec<Fact>)->Result<(),String>{
-    if let Some(targets)=s.meaning["supersedesFacts"].as_array(){
+    if let Some(targets)=s.meaning["historicalOwnerCorrection"]["historicalCorrectionTargets"].as_array(){
+        let passages=s.evidence.historical_owner_passages()?;
+        if targets.is_empty()||targets.len()!=add.len(){return Err("E_REVISION: historical correction scope differs".into());}
+        let mut priors=vec![];
+        for target in targets{
+            let replacement=decode::<Atom>(&target["replacementAtom"],"historical current owner replacement")?;
+            let prior=decode::<Atom>(&target["priorAtom"],"historical prior owner proposition")?;
+            if replacement!=prior.opposite()||!add.iter().any(|f|f.atom==replacement){return Err("E_REVISION: historical current owner assertion differs".into());}
+            let mut ids=vec![];let mut roots=BTreeSet::new();
+            for candidate in target["historicalCandidateWitnesses"].as_array().into_iter().flatten(){
+                let witness=&candidate["historicalWitness"];let Some(root)=witness["actualHistoricalPassage"]["sourceRoot"].as_str()else{return Err("E_REVISION: historical passage identity absent".into());};
+                if !passages.iter().any(|p|p==&witness["actualHistoricalPassage"])||!s.knowledge.bases.iter().any(|f|f.epistemic==Epistemic::Hypothesis&&f.valid.contains(s.time)&&f.id==witness["historicalFactId"].as_str().unwrap_or("")&&f.atom==prior&&json!(f.sources)==witness["priorSources"]&&f.sources.iter().any(|r|r==root)){return Err("E_REVISION: exact currently reviewed historical claim changed".into());}
+                ids.push(witness["historicalFactId"].clone());roots.insert(root.to_owned());
+            }
+            if ids.is_empty(){return Err("E_REVISION: historical prior proposition lacks source".into());}
+            priors.push(json!({"factId":ids[0],"historicalFactIds":ids,"priorAtom":prior,"priorSources":roots,"replacementAtom":replacement,"historicalStatementRetainedAsConditional":true}));
+        }
+        let replacement_atoms=add.iter().map(|f|f.atom.clone()).collect::<Vec<_>>();
+        s.knowledge.revise(&BTreeSet::new(),&BTreeSet::new(),add,vec![])?;
+        s.revision_receipt=json!({"historicalOwnerCorrection":true,"historicalCorrectionTargets":priors,"atomicCorrectionTargets":priors,"priorAtoms":priors.iter().map(|r|r["priorAtom"].clone()).collect::<Vec<_>>(),"replacementAtoms":replacement_atoms,"replacementSource":s.source,"allOriginalTargetsRevalidated":true,"historicalConditionalFactsNotRetracted":true,"currentAssertionAuthorityOnlyFromCurrentOwner":true});
+        if let [row]=priors.as_slice(){s.revision_receipt["priorAtom"]=row["priorAtom"].clone();s.revision_receipt["priorSources"]=row["priorSources"].clone();s.revision_receipt["historicalFactId"]=row["factId"].clone();}
+    }else if let Some(targets)=s.meaning["supersedesFacts"].as_array(){
         let ids=targets.iter().filter_map(|r|r["priorFactId"].as_str()).collect::<BTreeSet<_>>();
         if ids.is_empty()||ids.len()!=targets.len()||add.len()!=targets.len(){return Err("E_REVISION: invalid atomic correction scope".into());}
         let mut priors=vec![];

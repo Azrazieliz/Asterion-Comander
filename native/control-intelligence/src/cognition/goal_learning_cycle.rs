@@ -117,14 +117,14 @@ fn missing_gap(d:&Value)->Option<Value>{
   for e in b["links"].as_array().into_iter().flatten().filter(|e|e["fromNode"]==n){if let Some(to)=e["toNode"].as_str(){todo.push_back(to.into());}}
  }seen.len()};
  b["missingEvidence"].as_array().into_iter().flatten().filter(|m|m["reason"]=="no established producer or original observation"&&
-  matches!(m["requiredShape"]["kind"].as_str().or_else(||m["requiredShape"]["type"].as_str()),Some("integer"|"number"|"boolean"|"string")))
+  matches!(m["requiredShape"]["kind"].as_str().or_else(||m["requiredShape"]["type"].as_str()),Some("integer"|"number"|"boolean"|"string"|"record"|"object"|"array")))
   .max_by_key(|m|impact(m["node"].as_str().unwrap_or(""))).map(|m|json!({"node":m["node"],"inputPath":m["inputPath"]}))
 }
 fn acquisition_query(q:&Value,p:&Partitions,v:&Value,gap:&Value)->R<Value>{
  let used=v["usedComponentEvaluationSources"].as_array().ok_or("E_INTEGRITY: consumed independent assessment roots")?.iter().filter_map(Value::as_str).collect::<BTreeSet<_>>();
  let evaluation=p.component.iter().filter(|x|!used.contains(x.as_str())).cloned().collect::<BTreeSet<_>>();
  let all=p.fit.union(&evaluation).cloned().chain(p.operators.iter().cloned()).collect::<BTreeSet<_>>();
- let mut a=scoped(q,&all);a["goalDraft"]=v["goalDraft"].clone();if !gap.is_null(){a["selectedGap"]=gap.clone();}
+ let mut a=scoped(q,&all);a["goalDraft"]=v["goalDraft"].clone();a["skills"]=v["skills"].clone();if !gap.is_null(){a["selectedGap"]=gap.clone();}
  a["fitSourceIds"]=json!(p.fit);a["evaluationSourceIds"]=json!(evaluation);a["operatorSourceIds"]=json!(p.operators);
  Ok(a)
 }

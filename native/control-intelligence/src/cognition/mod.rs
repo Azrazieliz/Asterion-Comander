@@ -68,6 +68,7 @@ mod hybrid_workflow;
 mod goal_workflow_discovery;
 mod goal_workflow_adapter;
 mod goal_competence_acquisition;
+mod intrinsic_grammar;
 mod source_operator_corpus;
 mod goal_composite_skill;
 mod goal_learning_cycle;

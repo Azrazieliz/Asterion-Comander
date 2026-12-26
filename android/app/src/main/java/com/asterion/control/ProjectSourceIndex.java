@@ -35,6 +35,13 @@ final class ProjectSourceIndex {
         long h=hash(term);
         for(int i=0;i<4;i++){int p=position(h,i);bits[p>>>3]|=(byte)(1<<(p&7));}
     }
+    /** Conservative RAM-only union for same-project encrypted history rows.
+     * Exact source terms are never retained in the prefilter; the original
+     * message is reopened and ranked whenever any indexed term could match. */
+    static void unionHistoryTerms(byte[] bits,String content){
+        if(bits.length!=FILTER_BYTES)throw new IllegalArgumentException("source_index_filter_length");
+        AssistantMemorySearch.indexedTerms(content,term->insert(bits,term));
+    }
     static boolean contains(byte[] bits,String term){
         if(bits.length!=FILTER_BYTES)throw new IllegalArgumentException("source_index_filter_length");
         long h=hash(term);

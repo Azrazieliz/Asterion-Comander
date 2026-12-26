@@ -4,6 +4,7 @@
 //! requiring it to be the immediate conversation topic. Lexical-only
 //! correspondences are proposals, never silent fact replacements.
 use super::*;
+mod historical;
 const FIELD:&str="pendingCrossContextCorrection";
 const SCHEMA:&str="asterion.control.cross-context-source-correction/1";
 fn marker_members(sense:&Value)->Vec<String>{sense["englishOriginalConcept"]["originalSynset"]["members"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|w|w.to_lowercase().replace('_'," ")).collect()}
@@ -232,10 +233,14 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let atoms=decode::<Vec<Atom>>(&record["foreignMeaning"]["atoms"],"multilingual correction source")?;
  if atoms.is_empty()||atoms.len()>8{return Ok(false);}
  let mut combinations=vec![vec![]];
- for original in &atoms{let candidates=candidate_targets(s,original,grant,cancel)?;if candidates.is_empty(){combinations.clear();break;}
+ for original in &atoms{let mut candidates=candidate_targets(s,original,grant,cancel)?;if record["foreignMeaning"]["sourceAdditiveScope"]["actualSourceMarkers"].as_array().is_some_and(|v|!v.is_empty()){candidates.retain(|r|decode::<Atom>(&r["priorAtom"],"actual additive prior").ok().zip(decode::<Atom>(&r["replacementAtom"],"actual additive replacement").ok()).is_some_and(|(a,b)|a.opposite()==b));}if candidates.is_empty(){combinations.clear();break;}
   let mut next=vec![];for prior in &combinations{for r in &candidates{if prior.iter().any(|p:&Value|p["priorFactId"]==r["priorFactId"]){continue;}let mut rows=prior.clone();rows.push(r.clone());next.push(rows);if next.len()>24{break;}}if next.len()>24{break;}}
   if next.len()>24{combinations.clear();break;}combinations=next;
  }
+ let exact_current=combinations.iter().any(|batch|batch.iter().all(|r|decode::<Atom>(&r["priorAtom"],"actual current prior").ok().zip(decode::<Atom>(&r["replacementAtom"],"actual current revised meaning").ok()).is_some_and(|(a,b)|a.opposite()==b)));
+ // An exact contradiction in reviewed historical owner context outranks
+ // an implicit different-object replacement in the current conversation.
+ if !exact_current&&historical::begin(s,&record,&atoms,grant,cancel)?{return Ok(true);}
  if let [batch]=combinations.as_mut_slice(){
   for row in batch.iter_mut(){if !automatic(row){if let Some(local)=contextual_exact_repair(s,&record,row,grant,cancel)?{row["contextualExactRepair"]=local;row["sourceLexicalMapping"]["requiresOwnerConfirmation"]=json!(false);row["sourceLexicalMapping"]["contextualOnly"]=json!(true);}}}
   if batch.iter().all(automatic){let target=if batch.len()==1{batch[0].clone()}else{json!({"batchTargets":batch,"allOriginalCorrectionClausesCovered":true,"atomicRevisionRequired":true})};return choose(s,&record,&target,false);}

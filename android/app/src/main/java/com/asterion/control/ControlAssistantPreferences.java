@@ -50,6 +50,7 @@ final class ControlAssistantPreferences {
                 .putString(GUIDANCE,guidance)
                 .putBoolean(SAVE_HISTORY,keepHistory).putBoolean(REUSE_HISTORY,reuseHistory).commit())
             throw new IllegalStateException("local_ai_preferences_not_saved");
+        if(!keepHistory||!reuseHistory)ControlAssistantMemory.clearHistoricalOwnerIndex();
     }
     // An acceleration choice is scoped to the signed base digest. It cannot
     // grant permissions, change weights, or survive a different model identity.

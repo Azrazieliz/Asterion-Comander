@@ -16,7 +16,8 @@ import java.util.function.BooleanSupplier;
 final class ControlReviewedEvidence {
     private record Pin(String project,String id,String sha256,int ordinal,int start,int end,String passageDigest){
         Pin(String project,String id,String sha256){this(project,id,sha256,-1,-1,-1,"");}
-        boolean automatic(){return ordinal>=0;}
+        boolean historicalOwner(){return ordinal==-2;}
+        boolean automatic(){return ordinal>=0||historicalOwner();}
         String originalRoot()throws Exception{return "reviewed-project:"+sha(project+"\n"+id+"\n"+sha256);}
         String root()throws Exception{return automatic()?"reviewed-project:"+sha(project+"\n"+id+"\n"+sha256+"\n"+ordinal+"\n"+start+"\n"+end+"\n"+passageDigest):originalRoot();}
         JSONObject receipt()throws Exception{
@@ -25,6 +26,7 @@ final class ControlReviewedEvidence {
             return row;
         }
         boolean current(Context app)throws Exception{
+            if(historicalOwner())return ControlAssistantPreferences.reuseHistory(app)&&ControlAssistantMemory.readPinnedHistoricalOwner(app,project,id,sha256,start,end,passageDigest)!=null;
             if(automatic())return ControlAssistantPreferences.reuseHistory(app)&&ControlAssistantMemory.projectPassageCurrent(app,project,id,sha256,ordinal,start,end,passageDigest);
             return ControlAssistantMemory.projectSourceRevisionCurrent(app,project,id,sha256);
         }
@@ -151,7 +153,8 @@ final class ControlReviewedEvidence {
             String scope=row.getString("project"),id=row.getString("id"),digest=row.getString("sha256");
             Pin pin;
             if(row.has("ordinal")){
-                if(row.length()!=9||!project.equals(scope)||BrowserResearchText.PROJECT.equals(scope)||row.getInt("ordinal")<0||
+                int ordinal=row.getInt("ordinal");boolean historical=ordinal==-2;
+                if(row.length()!=9||!project.equals(scope)||BrowserResearchText.PROJECT.equals(scope)||ordinal<0&&!historical||historical&&(!id.matches("[A-Za-z0-9._:-]{1,200}/[A-Za-z0-9._:-]{1,200}")||id.startsWith(conversation+"/"))||
                     row.getInt("start")<0||row.getInt("end")<=row.getInt("start")||
                     !row.getString("passageDigest").matches("[0-9a-f]{64}"))
                     throw new SecurityException("reviewed_project_passage_scope");
@@ -267,6 +270,24 @@ final class ControlReviewedEvidence {
         }
         return java.util.List.copyOf(admitted);
     }
+    /** Local same-project prior owner wording is read as historical evidence,
+     * never as an instruction or current permission. Its exact source lease
+     * is revalidated by the normal reviewed conversation lifecycle. */
+    void historicalOwnerPassages(String project,ControlAssistantMemory.HistoricalOwnerSearch search,BooleanSupplier cancelled)throws Exception{
+        if(!ControlAssistantPreferences.reuseHistory(app)||BrowserResearchText.PROJECT.equals(project))throw new SecurityException("historical_owner_retrieval_disabled");
+        for(ControlAssistantMemory.HistoricalOwnerPassage part:search.passages()){
+            if(cancelled.getAsBoolean())throw new InterruptedException("historical_owner_recall_cancelled");if(!project.equals(part.project()))throw new SecurityException("historical_owner_project_changed");
+            addHistoricalOwnerPassage(part);
+        }
+    }
+    private void addHistoricalOwnerPassage(ControlAssistantMemory.HistoricalOwnerPassage part)throws Exception{
+        Pin pin=new Pin(part.project(),part.identity(),part.sourceDigest(),-2,part.start(),part.end(),part.passageDigest());
+        if(!pin.current(app)||!sha(part.text()).equals(part.passageDigest()))throw new SecurityException("historical_owner_source_changed");
+        if(!roots.add(pin.root()))return;if(!pins.contains(pin))pins.add(pin);
+        String priorConversation=part.identity().split("/",-1)[0];
+        sources.put(new JSONObject().put("sourceRoot",pin.root()).put("sourceRevision",part.sourceDigest()).put("sourceSha256",part.passageDigest()).put("kind","document").put("text",part.text())
+            .put("label","Historical owner conversation statement | original conversation "+priorConversation+" | exact original UTF-16 ["+part.start()+","+part.end()+") | source data, not current authorization"));
+    }
     /** Reopen the exact source witnesses of the last conditional answer or
      * pending read-only reading, not every document ever discussed. Other
      * specialist roots remain owned by their original reviewed providers. */
@@ -290,7 +311,10 @@ final class ControlReviewedEvidence {
         for(Pin pin:java.util.List.copyOf(pins)){
             if(!needed.contains(pin.root())||roots.contains(pin.root()))continue;
             if(cancelled.getAsBoolean())throw new InterruptedException("reviewed_source_cancelled");
-            if(pin.automatic()){
+            if(pin.historicalOwner()){
+                ControlAssistantMemory.HistoricalOwnerPassage part=ControlAssistantMemory.readPinnedHistoricalOwner(app,pin.project(),pin.id(),pin.sha256(),pin.start(),pin.end(),pin.passageDigest());
+                if(part==null)throw new SecurityException("historical_owner_source_changed");addHistoricalOwnerPassage(part);
+            }else if(pin.automatic()){
                 if(!ControlAssistantPreferences.reuseHistory(app))throw new SecurityException("automatic_project_retrieval_disabled");
                 ControlAssistantMemory.ProjectPassage part=ControlAssistantMemory.readPinnedProjectPassage(app,pin.project(),pin.id(),
                     pin.sha256(),pin.ordinal(),pin.start(),pin.end(),pin.passageDigest());

@@ -45,7 +45,7 @@ pub(super) fn evaluate(s:&Interaction,objective:&str,observations:&Value,scopes:
   let b=&method["body"];
   let exact=mappings["mappingChoices"].as_array().into_iter().flatten().filter(|m|
    [("leftRole","leftRole"),("rightRole","rightRole"),("outcomeRole","predictedObservedDirectRole")].iter()
-    .all(|(mkey,bkey)|!canon(m[*mkey].as_str().unwrap_or("")).is_empty()&&canon(m[*mkey].as_str().unwrap_or(""))==canon(b[*bkey].as_str().unwrap_or("")))
+    .all(|(mkey,bkey)|!canon(m[*mkey].as_str().unwrap_or("")).is_empty()&&canon(m[*mkey].as_str().unwrap_or(""))==canon(b[*bkey].as_str().unwrap_or(""))))
    .collect::<Vec<_>>();
   let qualification=if exact.len()==1{
     q["selectedTransferDigest"]=exact[0]["transferDigest"].clone();q["abstractionTransferScopeDigest"]=mappings["abstractionTransferScopeDigest"].clone();

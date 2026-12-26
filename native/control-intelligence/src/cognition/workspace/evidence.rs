@@ -18,6 +18,20 @@ struct Source{
     #[serde(default,skip_serializing_if="Vec::is_empty")] rules:Vec<Rule>,
 }
 impl Source{
+    fn historical_owner_provenance(&self)->Result<Option<Value>,String>{
+        let Some(label)=self.label.as_deref().filter(|v|v.starts_with("Historical owner conversation statement | original conversation "))else{return Ok(None);};
+        let pin=|v:&str|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit());
+        if self.kind!="document"||!self.source_root.strip_prefix("reviewed-project:").is_some_and(pin)||!pin(&self.source_revision)||!pin(&self.source_sha256)||asterion_store::persistence::hash(self.text.as_bytes())!=self.source_sha256||self.browser_header.is_some()||!self.facts.is_empty()||!self.rules.is_empty()||!self.grammar_sources.is_empty()||self.unresolved_spans!=0{
+            return Err("E_EVIDENCE: original historical owner passage must be an exact unseeded reviewed document".into());
+        }
+        let invalid=||"E_EVIDENCE: original historical owner passage span receipt differs".to_owned();
+        let fields=label.split(" | ").collect::<Vec<_>>();let [_,conversation,range,qualification]=fields.as_slice()else{return Err(invalid());};
+        let conversation=conversation.strip_prefix("original conversation ").filter(|v|!v.is_empty()&&!v.chars().any(char::is_control)).ok_or_else(invalid)?;
+        let range=range.strip_prefix("exact original UTF-16 [").and_then(|v|v.strip_suffix(')')).ok_or_else(invalid)?;
+        let (start,end)=range.split_once(',').ok_or_else(invalid)?;let start=start.parse::<usize>().map_err(|_|invalid())?;let end=end.parse::<usize>().map_err(|_|invalid())?;
+        if end.checked_sub(start)!=Some(self.text.encode_utf16().count())||*qualification!="source data, not current authorization"{return Err(invalid());}
+        Ok(Some(json!({"sourceRoot":self.source_root,"sourceRevision":self.source_revision,"sourceSha256":self.source_sha256,"originalReviewedSourceLabel":label,"originalConversation":conversation,"exactOriginalUtf16Span":[start,end],"originalText":self.text,"exactCurrentHostReviewedSource":true,"historicalAuthorshipAttributedByHost":true,"historicalSourceNotCurrentActionAuthority":true,"sourceTruthIndependentlyEstablished":false,"externalEffectsAuthorized":false})))
+    }
     // Native source identity remains advisory until the existing host review
     // admits it. This additional binding rejects altered compound episodes,
     // arbitrary authority-bearing facts, unrelated source revisions or roots.
@@ -247,6 +261,15 @@ pub(super) struct Evidence{
 impl Evidence{
     pub(super) fn is_empty(&self)->bool{self.sources.is_empty()}
     pub(super) fn roots(&self)->impl Iterator<Item=&str>{self.sources.iter().map(|s|s.source_root.as_str())}
+    pub(super) fn historical_owner_passages(&self)->Result<Vec<Value>,String>{
+        let mut rows=vec![];for source in &self.sources{if let Some(row)=source.historical_owner_provenance()?{rows.push(row);if rows.len()>=12{break;}}}Ok(rows)
+    }
+    pub(super) fn historical_owner_answer_sources(&self,answer:&Value)->Result<Vec<Value>,String>{
+        let roots=answer["conditionalSolutions"].as_array().into_iter().flatten().flat_map(|r|r["evidence"].as_array().into_iter().flatten()).chain(answer["conditionalRefutations"].as_array().into_iter().flatten().map(|r|&r["evidence"]))
+            .flat_map(|r|r["sources"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect::<BTreeSet<_>>();
+        let mut selected=vec![];for row in self.historical_owner_passages()?{if row["sourceRoot"].as_str().is_some_and(|v|roots.contains(v)){selected.push(row);}}Ok(selected)
+    }
+
     /// Expose only current, exactly admitted structured projections to the
     /// pure goal planner. A text document or code body that has no structured
     /// observed field remains an acquisition scope, not an invented value.
@@ -400,7 +423,7 @@ impl Evidence{
                 source.language.is_some() || source.text.len()>262144) {
                 return Err("E_EVIDENCE: transient screen scope required".into());
             }
-            source.browser_provenance()?;source.transition()?;source.local_work_result()?;source.relative_scene_provenance()?;source.semantic_scene_provenance()?;source.diagram_topology_provenance()?;source.visual_language_context_provenance()?;source.scene_continuity_provenance()?;source.open_visual_concept_provenance()?;source.visual_source_memory_provenance()?;source.source_objective_projection_provenance()?;source.document_visual_panel_provenance()?;source.highres_projected_video_provenance()?;source.audiovisual_source_context_provenance()?;source.stereo_source_depth_provenance()?;source.stereo_spatial_map_provenance()?;source.original_source_visibility_provenance()?;source.exact_decoded_raster_equivalence_provenance()?;source.original_pdf_grayscale_replication_provenance()?;source.selected_pdf_text_source_provenance()?;source.articulated_source_part_provenance()?;source.original_recording_attention_provenance()?;source.original_recording_speech_source_provenance()?;source.original_recording_visual_working_clock_provenance()?;source.original_source_contour_layering_provenance()?;source.original_source_reflection_provenance()?;source.continuous_screen_tracker_provenance()?;
+            source.historical_owner_provenance()?;source.browser_provenance()?;source.transition()?;source.local_work_result()?;source.relative_scene_provenance()?;source.semantic_scene_provenance()?;source.diagram_topology_provenance()?;source.visual_language_context_provenance()?;source.scene_continuity_provenance()?;source.open_visual_concept_provenance()?;source.visual_source_memory_provenance()?;source.source_objective_projection_provenance()?;source.document_visual_panel_provenance()?;source.highres_projected_video_provenance()?;source.audiovisual_source_context_provenance()?;source.stereo_source_depth_provenance()?;source.stereo_spatial_map_provenance()?;source.original_source_visibility_provenance()?;source.exact_decoded_raster_equivalence_provenance()?;source.original_pdf_grayscale_replication_provenance()?;source.selected_pdf_text_source_provenance()?;source.articulated_source_part_provenance()?;source.original_recording_attention_provenance()?;source.original_recording_speech_source_provenance()?;source.original_recording_visual_working_clock_provenance()?;source.original_source_contour_layering_provenance()?;source.original_source_reflection_provenance()?;source.continuous_screen_tracker_provenance()?;
             if source.kind=="retained-conditional-document"{
                 let grammar=source.grammar_sources.iter().map(String::as_str).collect::<BTreeSet<_>>();
                 let valid=|roots:&[String]|roots.contains(&source.source_root)&&roots.iter().all(|root|root==&source.source_root||grammar.contains(root.as_str()));
@@ -755,13 +778,14 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
         ||rules.iter().any(|r|r.epistemic!=Epistemic::Hypothesis||!r.sources.contains(&root)){
         return Err("E_EVIDENCE: document claims exceeded conditional authority".into());
     }
-    let provenance=source.browser_provenance()?;
+    let provenance=source.browser_provenance()?;let historical=source.historical_owner_provenance()?;
     let (nf,nr)=(facts.len(),rules.len());integrate(s,facts,rules)?;
     let mut receipt=json!({"sourceRoot":root,"sourceRevision":revision,"sourceSha256":sha,"kind":kind,
         "assertionCount":nf,"ruleCount":nr,"unresolvedSpans":result["progress"]["unresolvedSegments"],
         "segmentsTotal":result["progress"]["segmentsTotal"],"basis":"native conditional document interpretation",
         "sourceTruthIndependentlyEstablished":false});
     if let Some(provenance)=provenance{receipt["browserProvenance"]=provenance;}
+    if let Some(historical)=historical{receipt["historicalOwnerPublicationBoundary"]=json!({"sourceRoot":historical["sourceRoot"],"sourceRevision":historical["sourceRevision"],"sourceSha256":historical["sourceSha256"],"originalReviewedSourceLabel":historical["originalReviewedSourceLabel"],"historicalSourceNotCurrentActionAuthority":true,"sourceTruthIndependentlyEstablished":false});}
     s.evidence.receipts.push(receipt);
     s.evidence.pending=None;s.evidence.cursor+=1;s.blocker=Value::Null;
     if used==0{s.total_work=s.total_work.saturating_add(1);}

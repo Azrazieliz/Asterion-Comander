@@ -31,7 +31,7 @@ fn pointer(path:&str)->Result<Vec<String>,String>{
 }
 fn join(prefix:&str,name:&str)->String{format!("{prefix}/{}",esc(name))}
 fn overlap(a:&str,b:&str)->bool{a.is_empty()||b.is_empty()||a==b||a.starts_with(&(b.to_owned()+"/"))||b.starts_with(&(a.to_owned()+"/"))}
-fn shape(values:&[&Value])->Result<Value,String>{
+pub(super) fn shape(values:&[&Value])->Result<Value,String>{
     if values.is_empty(){return Ok(json!({"kind":"unobserved"}));}
     let kinds=values.iter().map(|v|match v{Value::Null=>"null",Value::Bool(_)=>"boolean",Value::String(_)=>"string",Value::Number(n)if n.as_i64().is_some()=>"integer",Value::Number(_)=>"number",Value::Array(_)=>"array",Value::Object(_)=>"record"}).collect::<BTreeSet<_>>();
     if kinds.contains("null")&&kinds.len()>1{let vals=values.iter().copied().filter(|v|!v.is_null()).collect::<Vec<_>>();let mut s=shape(&vals)?;s["nullable"]=json!(true);return Ok(s);}
@@ -46,7 +46,7 @@ fn projected<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>{let mu
 fn total_path<'a>(s:&'a Value,path:&str)->Result<Option<&'a Value>,String>{let mut s=s;if s["optional"]==true||s["nullable"]==true{return Ok(None);}for part in pointer(path)?{if s["kind"]!="record"{return Ok(None);}let Some(next)=s["fields"].get(&part)else{return Ok(None)};if next["optional"]==true||next["nullable"]==true{return Ok(None);}s=next;}Ok(Some(s))}
 /// A link must prove that every value in the observed producer port shape
 /// is admitted by the consumer port, not merely overlap on one sample.
-fn compatible(source:&Value,target:&Value)->bool{
+pub(super) fn compatible(source:&Value,target:&Value)->bool{
     if source["kind"]=="unobserved"||target["kind"]=="unobserved"||source["optional"]==true{return false;}
     if source["nullable"]==true&&target["nullable"]!=true{return false;}
     if source["kind"]=="integer"&&target["kind"]=="number"{return true;}

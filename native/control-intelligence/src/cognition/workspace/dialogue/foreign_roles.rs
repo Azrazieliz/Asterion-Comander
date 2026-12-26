@@ -304,7 +304,7 @@ pub(super) fn reply(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  if !matches!(s.language.as_str(),"fr"|"de")||s.meaning["composition"]!=SCHEMA||s.answers["closureComplete"]!=true{return Ok(None);}
  let status=s.answers["status"].as_str().unwrap_or("");let german=s.language=="de";
  if s.meaning["act"]=="assert"&&status=="supported"{
-  if let Some(original)=s.meaning["crossContextCorrection"]["originalText"].as_str(){
+  if let Some(original)=s.meaning["crossContextCorrection"]["originalText"].as_str().or_else(||s.meaning["historicalOwnerCorrection"]["originalCurrentCorrectionText"].as_str()){
    return Ok(Some(if german{format!("Ich habe die frühere Aussage entsprechend Ihrer Korrektur berichtigt: {original}")}else{format!("J’ai corrigé la déclaration précédente conformément à votre précision : {original}")}));
   }
   return Ok(Some(if german{format!("Ich habe Ihre Aussage festgehalten: {}",s.text)}else{format!("J’ai retenu votre déclaration : {}",s.text)}));

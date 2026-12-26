@@ -27,6 +27,8 @@ mod source_screen_tracking_dialogue;
 mod source_preview_current_dialogue;
 mod source_tracking_semantic_association;
 mod source_recording_speech_dialogue;
+mod source_multimodal_goal_synthesis;
+mod source_visual_joint_constraint_binding;
 mod semantic_visual_scene_dialogue;
 mod visual_interface_feedback;
 mod visual_output_dialogue;
@@ -81,7 +83,7 @@ mod objective_understanding;
 const SCHEMA:&str="asterion.control.interaction/1";
 const LEARNED_CONTEXT:&str="native-context-model/1";
 const SOURCE_REFERENCE:&str="exact-source-reference/1";
-fn read_only_context(meaning:&Value)->bool{matches!(meaning["composition"].as_str(),Some(LEARNED_CONTEXT|SOURCE_REFERENCE|"assessed-paraphrase-candidate/1"|"independently-learned-semantic-frame/1"|"acquired-compound-goal/1"|"owner-selected-acquired-meaning/1"))}
+fn read_only_context(meaning:&Value)->bool{matches!(meaning["composition"].as_str(),Some(LEARNED_CONTEXT|SOURCE_REFERENCE|"assessed-paraphrase-candidate/1"|"independently-learned-semantic-frame/1"|"acquired-compound-goal/1"|"owner-selected-acquired-meaning/1"|"asterion.control.reviewed-historical-owner-recall/1"))}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]
 struct CapabilityExperience{invocations:u64,work:u64,resolved:u64,unresolved:u64,last_gap:Value,#[serde(default)] dependencies:BTreeSet<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -583,7 +585,6 @@ pub(crate) fn document_open_reading(text:&str,source:&str,model:&Value,knowledge
   return Ok(Some(json!({"meaning":{"act":"rule","premises":premises,"conclusion":conclusion},"sourceRoleEvidence":temporary.interpretations,"actualSource":source,"sharedStructuralInterpreter":true,"externalEffectsAuthorized":false,"sourceTruthIndependentlyEstablished":false})));
  }
  if !want_query{if let Some(mut reading)=dialogue::document_grounded_statement(&temporary,text,cancel)?{reading["actualSource"]=json!(source);return Ok(Some(reading));}}
- if graph["tokens"].as_array().is_none_or(|tokens|!tokens.iter().any(|t|t["head"]==0&&t["partOfSpeech"]=="VERB")){return Ok(None);}
  let lattice=control_language_structure::joint_structure::analyze_hypotheses(structure,text,6,8,memory/4,cancel)?;
  let recovered=open_dialogue::recover(&mut temporary,structure,&graph,&lattice,memory,cancel)?;
  if !recovered||temporary.phase!="interpret"||temporary.meaning["openSourceAdmission"]["uniqueInterpretableProposition"]!=true||temporary.meaning["act"]!=if want_query{"query"}else{"assert"}{return Ok(None);}
@@ -998,6 +999,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&source_tracking_semantic_association::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::document_spatial_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&source_recording_speech_dialogue::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_context_graph::joint_source_answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_context_graph::source_region_count_answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::prepare_question_agenda(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_page_translation::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&operational_self_dialogue::begin(s)?{return Ok(());}
@@ -1054,6 +1057,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::interlingual_class_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::contrastive_pending(s)&&dialogue::interpret(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::japanese_case_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::historical_owner_recall_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::project_intent_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::cross_context_correction_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::conversation_graph_foreign_first(s,grant,cancel)?{return Ok(());}
@@ -1873,6 +1877,8 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     s.answers["conditionalRefutations"]=json!(opposites);
                     s.answers["reviewedSourceQuery"]=json!({"schema":"asterion.control.reviewed-source-query/1",
                         "sourceTruthIndependentlyEstablished":false,"independentFactualSearch":"unknown"});
+                    let historical=s.evidence.historical_owner_answer_sources(&s.answers)?;
+                    if !historical.is_empty(){s.answers["reviewedSourceQuery"]["actualHistoricalOwnerSourcePins"]=json!(historical);s.answers["reviewedSourceQuery"]["historicalInstructionsNotCurrentAuthority"]=json!(true);}
                 }
                 if owner_established_context(s){
                     // The newly selected source contributes independently
