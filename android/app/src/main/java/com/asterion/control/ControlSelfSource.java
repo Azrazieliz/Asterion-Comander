@@ -26,6 +26,33 @@ final class ControlSelfSource {
         return new JSONObject().put("identity",index.getString("identity")).put("sources",selected).put("next",next)
             .put("total_sources",files.length()).put("source_authority",index.getString("sourceAuthority"));
     }
+    /** One actual source archive pass for objective-driven self engineering.
+     * Immutable verified snapshot may be reused across native computation
+     * quanta, without rereading every file or pretending it is live Git. */
+    private static java.lang.ref.SoftReference<JSONObject> sourceSnapshot=new java.lang.ref.SoftReference<>(null);
+    private static boolean primary(String p){return p.startsWith("native/control-")||p.startsWith("android/app/src/")||p.startsWith("docs/control-native-intelligence/")||p.startsWith("android/")&&(p.endsWith(".gradle")||p.endsWith(".kts"));}
+    static JSONObject scope(Context app)throws Exception{
+        JSONObject index=index(app);JSONArray files=index.getJSONArray("sources");long bytes=0;int selected=0;for(int i=0;i<files.length();i++){JSONObject row=files.getJSONObject(i);if(primary(row.getString("path"))){bytes=Math.addExact(bytes,row.getLong("bytes"));selected++;}}
+        if(selected==0||!NexusLibraryProtocol.sha(index.optString("identity")))throw new SecurityException("Exact built intelligence source manifest unavailable.");
+        return new JSONObject().put("archiveIdentity",index.getString("identity")).put("selectedPrimarySourceCount",selected).put("selectedPrimarySourceBytes",bytes).put("actualArchiveSourceCount",files.length()).put("scope","Control native and Android owned source + original assessment source; shared dependency implementation outside this snapshot");
+    }
+    private static File archive(Context app,String identity)throws Exception{
+        File cached=new File(app.getCodeCacheDir(),"control-self-source-"+identity+".zip");if(cached.isFile())return cached;
+        File pending=File.createTempFile("self-source-",".pending",app.getCodeCacheDir());try{try(InputStream input=app.getAssets().open("control/self-source.zip");FileOutputStream output=new FileOutputStream(pending)){input.transferTo(output);output.getFD().sync();}java.nio.file.Files.move(pending.toPath(),cached.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}finally{if(pending.exists())pending.delete();}return cached;
+    }
+    static synchronized JSONObject snapshot(Context app,String expectedIdentity,java.util.function.BooleanSupplier cancelled)throws Exception{
+        JSONObject index=index(app);if(!expectedIdentity.equals(index.optString("identity")))throw new SecurityException("Built self source revision changed.");JSONObject prior=sourceSnapshot.get();if(prior!=null&&expectedIdentity.equals(prior.optString("revision")))return prior;
+        JSONArray source=index.getJSONArray("sources"),files=new JSONArray();long bytes=0;java.util.HashSet<String> seen=new java.util.HashSet<>();
+        try(ZipFile zip=new ZipFile(archive(app,expectedIdentity))){for(int i=0;i<source.length();i++){
+            if(cancelled.getAsBoolean())throw new InterruptedException("self_source_snapshot_retired");JSONObject row=source.getJSONObject(i);String path=row.getString("path");if(!primary(path))continue;
+            if(path.startsWith("/")||path.contains("\\")||path.contains("../")||!seen.add(path))throw new SecurityException("Invalid original own source path.");
+            java.util.zip.ZipEntry entry=zip.getEntry(path);long size=row.getLong("bytes");if(entry==null||entry.getSize()!=size||size<0||size>Integer.MAX_VALUE-1)throw new SecurityException("Original own source extent changed.");byte[] content;try(InputStream in=zip.getInputStream(entry)){content=in.readNBytes((int)size+1);}
+            String text=new String(content,StandardCharsets.UTF_8);if(content.length!=size||!row.getString("sha256").equals(NexusLibraryProtocol.hash(content))||!java.util.Arrays.equals(content,text.getBytes(StandardCharsets.UTF_8)))throw new SecurityException("Original own source bytes changed.");
+            files.put(new JSONObject().put("path",path).put("source",text).put("sha256",row.getString("sha256")).put("language",row.getString("language")));bytes=Math.addExact(bytes,size);
+        }}
+        JSONObject scope=scope(app);if(!expectedIdentity.equals(scope.opt("archiveIdentity"))||files.length()!=scope.getInt("selectedPrimarySourceCount")||bytes!=scope.getLong("selectedPrimarySourceBytes"))throw new SecurityException("Self source snapshot manifest changed.");
+        JSONObject result=new JSONObject().put("repositoryId","Control/actual-built-intelligence").put("revision",expectedIdentity).put("files",files);sourceSnapshot=new java.lang.ref.SoftReference<>(result);return result;
+    }
     static synchronized JSONObject source(Context app,String path)throws Exception{
         JSONObject index=index(app),selected=null;JSONArray files=index.getJSONArray("sources");
         for(int i=0;i<files.length();i++){JSONObject row=files.getJSONObject(i);if(path.equals(row.getString("path"))){selected=row;break;}}

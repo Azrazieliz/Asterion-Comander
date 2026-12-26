@@ -271,6 +271,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
     }
     if let Some(prior)=reconsideration{restore_reconsideration(s,&prior)?;return Ok(());}
     if old["acquiredCompoundReceipt"].is_object(){compound::retain_partial(s,old["acquiredCompoundReceipt"].clone())?;return Ok(());}
+    if dialogue::conceptual_turn(s,grant,cancel)?{return Ok(());}
     // Analysis is useful evidence even without a reviewed capability scope;
     // preserve any exact prior gap rather than advertising semantic mastery.
     if old["reviewedFirst"]==true{

@@ -75,6 +75,8 @@ mod research_explanatory_agenda;
 mod research_evidence_graph;
 mod knowledge_revision;
 mod knowledge_improvement;
+mod native_workflow_reconfiguration;
+mod cognition_failure_discovery;
 mod next_discovery_supervisor;
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;
@@ -199,6 +201,10 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if op.starts_with("cognition.integration.hybrid_workflow."){return hybrid_workflow::execute(request,cancel);}
     if op=="cognition.integration.native_skill.bind_observations"{return native_skill_observation::bind(request,cancel);}
     if op=="cognition.integration.native_skill.start_observed"{return native_skill_observation::start(request,cancel);}
+    if op=="cognition.integration.self_evolution.capture_failure"{return cognition_failure_discovery::capture(request,cancel);}
+    if op=="cognition.integration.self_evolution.discover_failure"{return cognition_failure_discovery::discover(request,cancel);}
+    if op=="cognition.integration.self_evolution.replay_failure"{return cognition_failure_discovery::replay(request,cancel);}
+    if op=="cognition.integration.self_evolution.qualify_workflow"{return native_workflow_reconfiguration::qualify(request,cancel);}
     if op.starts_with("cognition.integration.native_skill."){return native_skill::execute(request,cancel);}
     if op=="cognition.interact"{return workspace::execute_cancelable(request,cancel);}
     Err(format!("E_UNSUPPORTED: native cognitive operation {op}"))

@@ -131,6 +131,82 @@ final class ControlGoalWorkflowSynthesis {
         }
         return new Selected(observations,scopes,new JSONArray(roots),new JSONArray(work));
     }
+    /** Whole graph assessment uses actual current retained baseline plus
+     * exact settled source-derived candidate Work. No arbitrary caller capsule,
+     * no current task values embedded as defaults, no automatic activation. */
+    static JSONObject qualifyWholeWorkflow(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            String project,String conversation,String baselineName,String baselineDigest,JSONArray replacementRefs,JSONArray selectedSources,
+            JSONArray assessmentSourceIds,String scopeDigest,String mappingDigest,JSONObject checkpoint,ControlNativeCognition.Kernel call)throws Exception{
+        if(project.isBlank()||conversation.isBlank()||replacementRefs.length()==0||replacementRefs.length()>16)
+            throw new SecurityException("Exact original whole workflow baseline and source-derived replacements required.");
+        JSONObject ctx=cognition.reviewedContext(project,conversation);
+        JSONObject discourse=ctx==null?null:ctx.optJSONObject("discourse");
+        JSONObject skills=discourse==null?null:discourse.optJSONObject("nativeComputationSkillCatalog");
+        JSONObject baseline=skills==null?null:skills.optJSONObject(baselineName);
+        if(baseline==null||!baselineDigest.equals(baseline.optString("digest")))
+            throw new SecurityException("Original retained native workflow changed.");
+        JSONArray replacements=new JSONArray(),baselineStages=baseline.getJSONObject("body").getJSONArray("stages");
+        LinkedHashSet<String> work=new LinkedHashSet<>(),stageIds=new LinkedHashSet<>();
+        for(int i=0;i<replacementRefs.length();i++){
+            JSONObject ref=replacementRefs.getJSONObject(i);
+            String stage=ref.getString("baselineStageId"),taskId=ref.getString("candidateTaskId"),resultPin=ref.getString("candidateResultPin");
+            if(!stageIds.add(stage)||!ts.reviewedResultCurrent(taskId,resultPin,project,conversation))
+                throw new SecurityException("Exact selected original source candidate changed.");
+            JSONObject outcome=ts.task(taskId).getJSONObject("result");
+            if(!pin(outcome).equals(resultPin)||!Boolean.FALSE.equals(outcome.opt("externalEffectsAuthorized")))
+                throw new SecurityException("Original source candidate Work receipt changed.");
+            JSONObject nested=outcome.optJSONObject("nativeContinuationResult");if(nested!=null)outcome=nested;
+            JSONObject cap=null;
+            if("acquired-source-derived-workflow-competence".equals(outcome.optString("state"))&&Boolean.TRUE.equals(outcome.opt("sourceDisjointEvaluationPassed")))
+                cap=outcome.optJSONObject("capsule");
+            else if("revised-native-mechanism-differential-improvement-established".equals(outcome.optString("state"))
+                &&Boolean.TRUE.equals(outcome.opt("actualDifferentialImprovementEstablished"))){
+                JSONObject revised=outcome.optJSONObject("revisedCandidate");if(revised!=null)cap=revised.optJSONObject("capsule");
+            }
+            if(cap==null)throw new SecurityException("Select actual independently evaluated source-derived candidate Work.");
+            JSONObject oldStage=null,newStage=null;JSONArray candidateStages=cap.getJSONObject("body").getJSONArray("stages");
+            String candidateStage=ref.getString("candidateStageId");
+            for(int j=0;j<baselineStages.length();j++)if(stage.equals(baselineStages.getJSONObject(j).optString("id")))oldStage=baselineStages.getJSONObject(j);
+            for(int j=0;j<candidateStages.length();j++)if(candidateStage.equals(candidateStages.getJSONObject(j).optString("id")))newStage=candidateStages.getJSONObject(j);
+            if(oldStage==null||newStage==null)throw new SecurityException("Exact original or revised native source stage missing.");
+            replacements.put(new JSONObject().put("baselineStageId",stage).put("baselineCapsuleDigest",baselineDigest)
+                .put("baselineProgramDigest",oldStage.getString("programDigest")).put("candidateCapsule",cap)
+                .put("candidateCapsuleDigest",cap.getString("digest")).put("candidateStageId",candidateStage)
+                .put("candidateProgramDigest",newStage.getString("programDigest")));
+            work.add(taskId);
+        }
+        for(int i=0;i<selectedSources.length();i++){
+            JSONObject ref=selectedSources.getJSONObject(i);
+            if(work.contains(ref.optString("taskId")))throw new SecurityException("A candidate Work result cannot independently assess its own whole workflow quality.");
+        }
+        Selected sources=select(app,ts,store,project,conversation,selectedSources,call,true);
+        JSONObject q=new JSONObject().put("operation","cognition.integration.self_evolution.qualify_workflow")
+            .put("baselineCapsule",baseline).put("reviewedReplacements",replacements)
+            .put("sourceObservations",sources.observations).put("wholeWorkflowAssessmentSourceIds",assessmentSourceIds)
+            .put("grant",new JSONObject().put("memoryBytes",192L<<20).put("steps",12000L).put("work",12000L));
+        if(scopeDigest!=null&&!scopeDigest.isBlank()){
+            if(mappingDigest==null||!scopeDigest.matches("[0-9a-f]{64}")||!mappingDigest.matches("[0-9a-f]{64}"))
+                throw new SecurityException("Exact original full-workflow assessment mapping review required.");
+            q.put("wholeWorkflowScopeDigest",scopeDigest).put("selectedWholeWorkflowMappingDigest",mappingDigest);
+        }
+        if(checkpoint!=null)q.put("wholeWorkflowCheckpoint",checkpoint);
+        JSONObject result=call.call(q);
+        Selected now=select(app,ts,store,project,conversation,selectedSources,call,false);
+        JSONObject current=cognition.reviewedContext(project,conversation),d=current==null?null:current.optJSONObject("discourse");
+        JSONObject catalog=d==null?null:d.optJSONObject("nativeComputationSkillCatalog");
+        JSONObject currentBaseline=catalog==null?null:catalog.optJSONObject(baselineName);
+        if(currentBaseline==null||!pin(currentBaseline).equals(pin(baseline))||
+            !sources.observations.toString().equals(now.observations.toString())||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
+            throw new SecurityException("Original baseline or independent workflow assessment sources changed.");
+        for(int i=0;i<replacementRefs.length();i++){
+            JSONObject ref=replacementRefs.getJSONObject(i);
+            if(!ts.reviewedResultCurrent(ref.getString("candidateTaskId"),ref.getString("candidateResultPin"),project,conversation))
+                throw new SecurityException("Original selected source candidate was withdrawn.");
+        }
+        for(int i=0;i<sources.evidenceDependencies.length();i++)work.add(sources.evidenceDependencies.getString(i));
+        return result.put("sourceDependencies",sources.sourceDependencies).put("hostEvidenceTaskDependencies",new JSONArray(work))
+            .put("hostOriginalBaselineAndIndependentWorkflowSourcesRevalidated",true).put("activationAuthorized",false);
+    }
     static JSONObject discover(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
                                String project,String conversation,String objective,JSONArray selectedSources,JSONObject priorDraft,
                                String reviewedDraftDigest,boolean originalConstraintsReviewed,ControlNativeCognition.Kernel call)throws Exception{

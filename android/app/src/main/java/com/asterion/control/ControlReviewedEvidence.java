@@ -431,7 +431,10 @@ final class ControlReviewedEvidence {
                 recordingFact(facts,root,id+":time","recording_trajectory_presentation_interval",new JSONArray().put(root).put(id).put(timestamps.getLong((int)first)).put(timestamps.getLong((int)last)),true);
         }
         sources.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",original).put("sourceSha256",sha(description)).put("kind","local-video-measurement").put("text",description).put("facts",facts));
-        imageSummary=description;imageEvidence="Original video SHA-256 "+original+"; decoded frame count "+result.getLong("actualDecodedOriginalFrameCount")+".";
+        imageSummary=description;imageEvidence="Original video SHA-256 "+original+"; decoded frame count "+result.getLong("actualDecodedOriginalFrameCount")+".";JSONArray advanced=result.optJSONArray("nativeVisualObjectiveSourceProjections");if(advanced!=null){ArrayList<JSONObject> verified=new ArrayList<>();for(int i=0;i<advanced.length();i++)verified.add(advanced.getJSONObject(i));
+            visualSourceObjective(new ControlSourceVisualObjectiveEvidence.Result(java.util.List.copyOf(verified),result.optString("nativeVisualObjectiveProvisionalSummary","")));
+            imageEvidence+=" Additional native semantic evidence is based on selected actual decoded source windows, not every full-resolution frame.";
+        }
     }
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured)throws Exception{image(frame,measured,null);}
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured,ControlVisualTextLines.Result recognition)throws Exception{image(frame,measured,recognition,null);}
@@ -482,6 +485,12 @@ final class ControlReviewedEvidence {
         JSONObject reviewed=sources.getJSONObject(sources.length()-1);
         if(!("reviewed-image:"+frame.sha256).equals(reviewed.opt("sourceRoot")))throw new SecurityException("visual_interface_requires_exact_reviewed_image");
         ControlVisualInterfaceEvidence.append(reviewed,frame.width,frame.height,frame.rgb,measurements,cancelled);
+    }
+    boolean visualSourceObjective(ControlSourceVisualObjectiveEvidence.Result result)throws Exception{
+        if(result==null||result.sources().isEmpty())return false;
+        boolean added=false;for(JSONObject projection:result.sources())if(roots.add(projection.getString("sourceRoot"))){sources.put(projection);added=true;}
+        if(added&&!result.provisionalSummary().isBlank())imageSummary+="\n\nConditional native interpretation of the selected visual source:\n"+result.provisionalSummary();
+        return added;
     }
     void visualSceneGraph(JSONObject scene)throws Exception{
         JSONObject reviewed=sources.getJSONObject(sources.length()-1);imageSummary+=ControlVisualSceneEvidence.appendToReviewedSource(reviewed,scene);

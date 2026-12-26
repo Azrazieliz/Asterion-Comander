@@ -51,6 +51,8 @@ mod visual_page_translation;
 mod visual_augmentation;
 mod semantic_publication;
 mod visual_artifact_dialogue;
+mod visual_semantic_discourse;
+mod visual_relation_reasoning;
 mod research_compare;
 mod original_construction;
 mod paraphrase_feedback;
@@ -942,6 +944,8 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&visual_interface_feedback::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_output_dialogue::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_artifact_dialogue::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_relation_reasoning::answer(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&visual_semantic_discourse::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&stereo_depth_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&semantic_visual_scene_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_scene_motion_dialogue::answer(s,grant,cancel)?{return Ok(());}
@@ -984,6 +988,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&dialogue::foreign_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&open_dialogue::scoped_query_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::scenario_first(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::source_event_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::general_hypothesis_first(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&dialogue::pattern_first(s)?{return Ok(());}
             if s.pending.is_none()&&dialogue::narrative_first(s,grant,cancel)?{return Ok(());}
@@ -1096,6 +1101,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                         // Assessed local candidate does not change canonical language or action authority.
                     }else if (!composed||s.blocker["kind"]=="missing-predicate")&&integration_dialogue::offer(s,grant,cancel)?{
                         return Ok(());
+                    }else if !composed&&dialogue::conceptual_turn(s,grant,cancel)?{return Ok(());
                     }else if !composed&&objective_understanding::begin(s,true){
                         // The reviewed catalog permits only source-bound hypotheses.
                     }else if !composed{
@@ -1481,7 +1487,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 },
                 "goal"=>{let requested=atoms(&s.meaning)?;if evidence::project_image_relations(s,&requested,grant,cancel)?&&selection::ground_goal(s,grant,time,cancel)?{s.meaning["utteranceSource"]=json!(s.source);s.phase="reason".into();}},
                 "query"|"count-query"|"alternative-query"=>{let requested=atoms(&s.meaning)?;if evidence::project_image_relations(s,&requested,grant,cancel)?{s.phase="reason".into();}},
-                "topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"|"goal-deliberation"|"scoped-quantified-query"|"semantic-long-form-synthesis"|"general-hypothesis-formation"=>s.phase="reason".into(),
+                "topic-summary"|"pattern-discovery"|"concept-induction"|"judgment-comparison"|"goal-deliberation"|"scoped-quantified-query"|"semantic-long-form-synthesis"|"general-hypothesis-formation"|"source-event-relation-query"=>s.phase="reason".into(),
                 "concept-catalog"=>s.phase="concept-catalog".into(),
                 "apply-concept"=>{match concept_input::prepare(s,grant,cancel){
                     Ok(true)=>match concept_reference(&s.model,&s.meaning,false){Ok(_)=>s.phase="grounded-concept".into(),Err(e)=>reject(s,"operational-concept-evidence",json!({"detail":e}))},
@@ -1700,6 +1706,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             if s.meaning["act"]=="concept-induction"{return dialogue::concept_induction_finish(s,grant,cancel);}
             if s.meaning["act"]=="pattern-discovery"{return dialogue::pattern_finish(s,grant,cancel);}
             if s.meaning["act"]=="general-hypothesis-formation"{return dialogue::general_hypothesis_finish(s,grant,cancel);}
+            if s.meaning["act"]=="source-event-relation-query"{return dialogue::source_event_finish(s,grant,cancel);}
             if s.meaning["act"]=="topic-summary"{return dialogue::topic_finish(s,grant,cancel);}
             if s.meaning["act"]=="semantic-long-form-synthesis"{return dialogue::long_form_finish(s,grant,cancel);}
             if s.meaning["act"]=="rule"{s.answers=json!({"status":"attributed-rule-retained","source":s.source});s.phase="done".into();experience(s,"semantic.rule-retention",1,Some(true),Value::Null);return Ok(());}
@@ -1748,6 +1755,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
                     // observation for separate review, never authorize fetching.
                     finish_unanswered_context(s)?;
                 }else if dialogue::evidence_inquiry_needed(s){s.phase="investigate".into();s.blocker=Value::Null;
+                }else if let Some(reply)=dialogue::source_event_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::interlingual_class_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::japanese_case_reply(s){s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
                 }else if let Some(reply)=dialogue::foreign_reply(s,grant,cancel)?{s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
@@ -2115,9 +2123,11 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let hypothesis_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::general_hypothesis_observe(&mut s,hypothesis_budget,cancel);
     let portfolio_budget=limit.saturating_sub(s.total_work-before).min(32768);dialogue::portfolio_observe(&mut s,&grant,portfolio_budget,cancel);
     dialogue::conversation_graph_observe(&mut s);
+    dialogue::source_event_observe(&mut s);
     let argument_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::argument_discourse_observe(&mut s,&grant,argument_budget,cancel);
     let intent_budget=limit.saturating_sub(s.total_work-before).min(16384);dialogue::intent_context_observe(&mut s,&grant,intent_budget,cancel);
     dialogue::conversational_gap(&mut s);
+    let turn_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::turn_synthesis_observe(&mut s,&grant,turn_budget,cancel);
     let visual_budget=limit.saturating_sub(s.total_work-before).min(4096);visual_augmentation::observe(&mut s,visual_budget,cancel);
     let publication_budget=limit.saturating_sub(s.total_work-before).min(32768);semantic_publication::observe(&mut s,&grant,publication_budget,cancel);
     visual_artifact_dialogue::observe(&mut s);

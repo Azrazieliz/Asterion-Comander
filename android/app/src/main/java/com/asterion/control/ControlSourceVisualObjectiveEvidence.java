@@ -1,0 +1,100 @@
+package com.asterion.control;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+
+/** Actual owner-selected decoded visual source -> shared native interpretation.
+ * The native answer is provisional. The Android host admits only exact source
+ * projections tied to the selected source raster and passes them through the
+ * established reviewed native conversation boundary, not a second chat mode.
+ */
+final class ControlSourceVisualObjectiveEvidence {
+    record Frame(long ordinal,long presentationUs,int width,int height,byte[] rgb,String sha){}
+    record Result(List<JSONObject> sources,String provisionalSummary){}
+    private ControlSourceVisualObjectiveEvidence(){}
+    private static void check(BooleanSupplier stop)throws InterruptedException{if(stop.getAsBoolean())throw new InterruptedException("visual_objective_cancelled");}
+    private static String hex(byte[] b){final char[] alphabet="0123456789abcdef".toCharArray(),out=new char[b.length*2];for(int i=0;i<b.length;i++){int v=b[i]&255;out[i*2]=alphabet[v>>>4];out[i*2+1]=alphabet[v&15];}String value=new String(out);Arrays.fill(out,'\0');return value;}
+    private static String digest(byte[] b)throws Exception{return hex(MessageDigest.getInstance("SHA-256").digest(b));}
+    private static boolean pin(String x){return x!=null&&x.matches("[0-9a-f]{64}");}
+    private static void require(boolean ok,String message){if(!ok)throw new SecurityException(message);}
+    private static boolean raster(JSONObject row,String ordinal,String key,Map<Long,String> actual){
+        if(row==null||!row.has(ordinal)||!row.has(key))return false;
+        String expected=actual.get(row.optLong(ordinal,Long.MIN_VALUE));
+        return expected!=null&&expected.equals(row.optString(key));
+    }
+    private static boolean rasters(JSONArray rows,String ordinal,String key,Map<Long,String> actual){
+        if(rows==null||rows.length()==0)return false;for(int i=0;i<rows.length();i++)if(!raster(rows.optJSONObject(i),ordinal,key,actual))return false;return true;
+    }
+    private static boolean bodyMatches(JSONObject b,String root,String revision,Map<Long,String> actual,String sourceId){
+        String schema=b.optString("schema"),expectedPrefix;boolean confirmed;
+        switch(schema){
+            case "asterion.control.open-source-visual-language-context/1":
+                expectedPrefix="reviewed-visual-language:";confirmed=rasters(b.optJSONArray("sourceViewReceipts"),"sourceOrdinal","originalSourceRasterSha256",actual);break;
+            case "asterion.control.automatic-original-scene-hypotheses/1":
+            case "asterion.control.native-objective-visual-relevance/1":
+                expectedPrefix="reviewed-image:";confirmed=actual.containsValue(b.optString("originalRasterSha256"));break;
+            case "asterion.control.original-source-scene-continuity/1":
+                expectedPrefix="reviewed-scene-continuity:";confirmed=sourceId.equals(b.optString("originalSourceId"))&&rasters(b.optJSONArray("actualSourceFramePins"),"ordinal","rasterSha256",actual);break;
+            case "asterion.control.original-highres-projected-video-semantics/1":
+                expectedPrefix="reviewed-highres-projected-video:";confirmed=sourceId.equals(b.optString("originalSourceId"))&&rasters(b.optJSONArray("actualOriginalToDerivedSourceFrameProjections"),"sourceOrdinal","actualOriginalHighResolutionRasterSha256",actual);break;
+            case "asterion.control.reviewed-source-semantic-scene/2":
+                expectedPrefix="reviewed-recording:";JSONObject narrative=b.optJSONObject("temporalNarrative");confirmed=sourceId.equals(b.optString("originalSourceId"))&&actual.containsValue(b.optString("actualInitialOriginalFrameSha256"))&&narrative!=null&&rasters(narrative.optJSONArray("actualSourceFramePins"),"ordinal","rasterSha256",actual)&&revision.equals(b.optString("semanticSourceRevision"));break;
+            case "asterion.control.original-source-visibility-photometric-context/1":
+                expectedPrefix="reviewed-source-visibility:";confirmed=raster(b,"earlierOrdinal","originalEarlierRasterSha256",actual)&&raster(b,"laterOrdinal","originalLaterRasterSha256",actual);break;
+            default:return false;
+        }
+        return confirmed&&root.equals(expectedPrefix+revision);
+    }
+    static Result inspectStill(OnDeviceVisionImage source,String objective,BooleanSupplier stop)throws Exception{
+        MessageDigest shaped=MessageDigest.getInstance("SHA-256");shaped.update(java.nio.ByteBuffer.allocate(8).putInt(source.width).putInt(source.height).array());
+        require(source.sha256.equals(hex(shaped.digest(source.rgb))),"native_visual_original_working_raster_changed");
+        return inspect(List.of(new Frame(0,0,source.width,source.height,source.rgb,digest(source.rgb))),"reviewed-image:"+source.sha256,objective,stop);
+    }
+    static Result inspect(List<Frame> selected,String sourceId,String objective,BooleanSupplier stop)throws Exception{
+        check(stop);if(selected.isEmpty()||selected.size()>16||objective==null||objective.isBlank())return new Result(List.of(),"");
+        Frame first=selected.get(0);if(first.width<64||first.height<64)return new Result(List.of(),"");
+        long inputBytes=0,last=-1;Map<Long,String> actual=new LinkedHashMap<>();
+        for(Frame f:selected){check(stop);if(f.ordinal<=last||f.width!=first.width||f.height!=first.height||f.rgb.length!=(long)f.width*f.height*3||!pin(f.sha)||!f.sha.equals(digest(f.rgb)))throw new SecurityException("native_visual_exact_decoded_source_changed");last=f.ordinal;inputBytes+=f.rgb.length;actual.put(f.ordinal,f.sha);}
+        Runtime runtime=Runtime.getRuntime();long free=Math.max(0,runtime.maxMemory()-(runtime.totalMemory()-runtime.freeMemory()));
+        if(inputBytes>24L<<20||free<inputBytes*7+(40L<<20))return new Result(List.of(),"");
+        long grant=free>(180L<<20)?512L<<20:free>(100L<<20)?384L<<20:256L<<20;
+        if(inputBytes*4>grant/2)return new Result(List.of(),"");
+        JSONArray frames=new JSONArray();for(Frame f:selected){check(stop);frames.put(new JSONObject().put("ordinal",f.ordinal).put("presentationTimeUs",f.presentationUs).put("rgb",hex(f.rgb)).put("rgbSha256",f.sha));}
+        String prompt=objective.length()>4096?objective.substring(0,4096):objective;
+        JSONObject request=new JSONObject().put("operation","cognition.vision.resolve_source_objective").put("objective",prompt)
+            .put("source",new JSONObject().put("sourceId",sourceId).put("width",first.width).put("height",first.height).put("frames",frames))
+            .put("grant",new JSONObject().put("memoryBytes",grant).put("sourceAnalysisLimit",selected.size()==1?3:4)
+                .put("sourceFrameSampleLimit",selected.size()==1?1:4).put("sourceLocalRegionLimit",2).put("work",10000));
+        JSONObject result=NativeControlKernel.call(request);check(stop);
+        require("asterion.control.native-source-visual-objective-resolution/1".equals(result.optString("schema"))&&prompt.equals(result.optString("originalObjective"))
+                &&Boolean.TRUE.equals(result.opt("existingHostSourceReviewRequiredBeforeSharedGoalDialogueAdmission"))
+                &&Boolean.FALSE.equals(result.opt("newCaptureRetentionOrExternalExecutionAuthorized"))&&Boolean.FALSE.equals(result.opt("externalModel")),"native_visual_source_objective_scope");
+        JSONArray candidates=result.getJSONArray("candidateReviewedSourceProjections");if(candidates.length()>8)throw new SecurityException("native_visual_projection_scope");
+        ArrayList<JSONObject> admitted=new ArrayList<>();java.util.HashSet<String> roots=new java.util.HashSet<>();
+        for(int i=0;i<candidates.length();i++){
+            check(stop);JSONObject projection=candidates.getJSONObject(i);String root=projection.getString("sourceRoot"),revision=projection.getString("sourceRevision"),hash=projection.getString("sourceSha256"),content=projection.getString("text");
+            if(content.getBytes(StandardCharsets.UTF_8).length>3L<<20)continue;
+            require(pin(revision)&&pin(hash)&&hash.equals(digest(content.getBytes(StandardCharsets.UTF_8)))&&roots.add(root),"native_visual_projection_revision");
+            JSONObject body=new JSONObject(content);if(!bodyMatches(body,root,revision,actual,sourceId))continue;
+            String kind=projection.getString("kind");require(kind.equals("local-image-measurement")||kind.equals("local-video-measurement"),"native_visual_projection_kind");
+            JSONArray facts=projection.getJSONArray("facts");require(facts.length()>0&&facts.length()<=256,"native_visual_projection_fact_scope");
+            for(int j=0;j<facts.length();j++){JSONObject f=facts.getJSONObject(j),atom=f.getJSONObject("atom");JSONArray sources=f.getJSONArray("sources"),args=atom.getJSONArray("arguments");require("hypothesis".equals(f.optString("epistemic"))&&Boolean.FALSE.equals(atom.opt("negative"))&&sources.length()==1&&root.equals(sources.optString(0))&&root.equals(args.optString(0))&&f.optString("id").startsWith(root+":"),"native_visual_projection_fact_authority");}
+            if(projection.has("rules")&&projection.getJSONArray("rules").length()!=0)throw new SecurityException("native_visual_projection_rule_authority");
+            admitted.add(projection);
+        }
+        // The provisional native summary is for local degraded-display context
+        // only; ordinary reasoning receives the exact admitted source facts.
+        JSONObject interpretation=result.optJSONObject("provisionalSharedNativeSourceInterpretation");
+        String summary=interpretation!=null&&Boolean.TRUE.equals(interpretation.opt("existingHostSourceReviewRequiredBeforeSharedGoalDialogueAdmission"))?interpretation.optString("answerText",""):"";
+        if(admitted.size()!=candidates.length())summary="";
+        return new Result(List.copyOf(admitted),summary.length()>4000?summary.substring(0,4000):summary);
+    }
+}

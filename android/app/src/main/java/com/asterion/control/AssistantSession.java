@@ -592,7 +592,7 @@ final class AssistantSession {
                     if(reviewedFollowup&&priorCurrent)evidence.reopenConditionalWitnesses(admittedPrior,request::isCancelled);
                     ControlImageMeasurements.Result measurement=null;
                     if(image!=null&&recording){
-                        JSONObject temporal=ControlVideoRecordingEvidence.analyze(app,image,request::isCancelled);
+                        JSONObject temporal=ControlVideoRecordingEvidence.analyze(app,image,admittedPrompt,request::isCancelled);
                         evidence.recording(temporal);
                     }else if(image!=null){
                         ControlCameraCaptureProvider.freezeIfCaptured(app,image,request::isCancelled);
@@ -623,11 +623,14 @@ final class AssistantSession {
                             evidence.image(frame,measurement,recognition,icons,layout);
                             try{evidence.visualInterfaceFeedback(frame,measurement,admittedPrompt,request::isCancelled);}
                             catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve other exact image evidence. */}
-                            try{evidence.visualNarrativeAnalogues(ControlVisualNarrativeEvidence.inspect(frame.width,frame.height,frame.rgb,admittedPrompt,request::isCancelled));}
+                            boolean integratedVisual=false;
+                            try{integratedVisual=evidence.visualSourceObjective(ControlSourceVisualObjectiveEvidence.inspectStill(frame,admittedPrompt,request::isCancelled));}
+                            catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve exact measurements and existing narrow visual observers. */}
+                            if(!integratedVisual)try{evidence.visualNarrativeAnalogues(ControlVisualNarrativeEvidence.inspect(frame.width,frame.height,frame.rgb,admittedPrompt,request::isCancelled));}
                             catch(InterruptedException stopped){throw stopped;}
                             catch(OutOfMemoryError unavailable){/* Preserve measured evidence without learned analogue retrieval. */}
                             catch(Exception unavailable){/* Unsupported or unavailable native model does not erase existing image evidence. */}
-                            if(ControlVisualSceneEvidence.applicable(layout,admittedPrompt))try{evidence.visualSceneGraph(ControlVisualSceneEvidence.inspect(frame.width,frame.height,frame.rgb,request::isCancelled));}
+                            if(!integratedVisual&&ControlVisualSceneEvidence.applicable(layout,admittedPrompt))try{evidence.visualSceneGraph(ControlVisualSceneEvidence.inspect(frame.width,frame.height,frame.rgb,request::isCancelled));}
                             catch(InterruptedException stopped){throw stopped;}
                             catch(OutOfMemoryError unavailable){/* Keep verified measurements and narrower source hypotheses. */}
                             catch(Exception unavailable){/* Preserve other original image evidence. */}

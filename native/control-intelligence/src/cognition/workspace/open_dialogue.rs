@@ -165,9 +165,9 @@ fn prior_event_revision(s:&Interaction,lemma:&str,roles:&[Value])->Option<Value>
 /// Preserve an event's independently stated roles instead of flattening
 /// multi-argument language into unrelated binary facts. Each event identity
 /// comes from the original utterance and predicate span, not a domain schema.
-fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{
- let ask=s.text.trim_end().ends_with('?');
- let correction=correction_requested(s);if correction&&ask{return Ok(vec![]);}
+fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery)->Result<Vec<Value>,String>{event_frame_mode(s,model,graph,rank,memory,cancel,lex,s.text.trim_end().ends_with('?'),false)}
+fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool,lex:&mut LexicalRecovery,ask:bool,force_description:bool)->Result<Vec<Value>,String>{
+ let correction=!force_description&&correction_requested(s);if correction&&ask{return Ok(vec![]);}
  let mut correction_marker=false;
  let Some(nodes)=graph["tokens"].as_array()else{return Ok(vec![]);};
  let Some(root)=graph["root"].as_u64().or_else(||nodes.iter().find(|n|n["head"]==0).and_then(|n|n["id"].as_u64()))else{return Ok(vec![]);};
@@ -236,7 +236,7 @@ fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,
   // than the literal lexical predicate 'happen' or generic action 'do'.
   let abstract_role=if ask&&lemma=="happen"{Some("subject")}else if ask&&lemma=="do"{Some("object")}else{None};
   let narrative=abstract_role.is_some_and(|role|roles.iter().any(|r|r["role"]==role&&r["value"]["var"]=="answer"))&&roles.iter().any(|r|r["value"].is_string());
-  if !narrative&&(!has("object")||roles.len()<3){continue;}
+  if !narrative&&!force_description&&(!has("object")||roles.len()<3){continue;}
   let known=s.knowledge.bases.iter().any(|f|f.atom.predicate=="event_relation"&&(narrative||f.atom.arguments.get(1).and_then(Value::as_str)==Some(lemma))&&f.valid.contains(s.time));
   let event=if ask{json!({"var":"event"})}else{json!(format!("event:{}",digest("control.source-described-event",&json!({"source":s.source,"predicateSpan":verb["byteSpan"],"lemma":lemma}))?))};
   let mut atoms=vec![Atom{predicate:"event_relation".into(),arguments:vec![event.clone(),if narrative{json!({"var":"reportedPredicate"})}else{json!(lemma)}],negative:false}];
@@ -254,8 +254,8 @@ fn event_frame(s:&Interaction,model:&control_language_structure::StructureModel,
    // Preserve the actual attributed utterance, not reconstructed external
    // knowledge. A later question can retrieve a complete reported event.
    atoms.push(Atom{predicate:"event_source_statement".into(),arguments:vec![event.clone(),json!(s.text)],negative:false});
-   let subject=roles.iter().find(|r|r["role"]=="subject").unwrap();let object=roles.iter().find(|r|r["role"]=="object").unwrap();
-   atoms.push(Atom{predicate:lemma.into(),arguments:vec![subject["value"].clone(),object["value"].clone()],negative:false});
+   if !force_description{let subject=roles.iter().find(|r|r["role"]=="subject").unwrap();let object=roles.iter().find(|r|r["role"]=="object").unwrap();
+   atoms.push(Atom{predicate:lemma.into(),arguments:vec![subject["value"].clone(),object["value"].clone()],negative:false});}
   }
   if atoms.iter().any(|a|a.validate(!ask).is_err()){continue;}
   let spans=|role:&str|roles.iter().find(|r|r["role"]==role).map(|r|r["sourceSpan"].clone()).unwrap_or(Value::Null);
@@ -829,4 +829,14 @@ pub(super) fn embedded_question_candidates(s:&Interaction,model:&control_languag
  let mut rows=derive_with_mode(s,model,graph,rank,memory,true,cancel,&mut lexical)?;
  rows.retain(|p|structurally_admitted(p)&&p["meaning"]["act"]=="query"&&p["meaning"]["supersedesFact"].is_null());
  let mut seen=BTreeSet::new();rows.retain(|p|seen.insert(p["meaning"].to_string()));Ok(rows)
+}
+
+/// Read an exact projected event-description clause without asserting its
+/// occurrence or flattening its temporal role. The caller supplies source
+/// relation scope; ordinary event syntax and original lexical evidence are
+/// shared with the existing open native role decoder.
+pub(super) fn event_description_candidates(s:&Interaction,model:&control_language_structure::StructureModel,graph:&Value,rank:usize,memory:u64,cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let mut lexical=LexicalRecovery::new(memory);let mut rows=event_frame_mode(s,model,graph,rank,memory,cancel,&mut lexical,false,true)?;
+ rows.retain(|r|r["completeSourceCoverage"]==true&&r["lexicalEvidence"]["sourceAttestedVerb"]==true&&r["meaning"]["openEventFrame"]["roles"].as_array().is_some_and(|v|!v.is_empty()));
+ Ok(rows)
 }

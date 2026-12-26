@@ -1,0 +1,194 @@
+package com.asterion.control;
+
+import android.content.Context;
+import org.json.*;
+import java.util.LinkedHashSet;
+import java.nio.charset.StandardCharsets;
+
+/** Review an actual retained ordinary failure and its original correction.
+ * Never infer a user correction from unrelated conversation, fabricate a
+ * failure, re-run an external action, or persist the selected message bodies. */
+final class ControlCognitionFailureDiscovery {
+    private static final String CAPTURE="cognition.integration.self_evolution.capture_failure";
+    private static final String DISCOVER="cognition.integration.self_evolution.discover_failure";
+    private ControlCognitionFailureDiscovery(){}
+    private static String sha(String s)throws Exception{return NexusLibraryProtocol.hash(s.getBytes(StandardCharsets.UTF_8));}
+    private static String pin(JSONObject x)throws Exception{return ControlCognitiveTasks.requestSha256(x);}
+    private static AssistantConversation.Message at(AssistantConversation c,String id,String role)throws Exception{
+        for(AssistantConversation.Message m:c.messages)if(id.equals(m.id)&&role.equals(m.role))return m;
+        throw new SecurityException("Select the exact retained original conversation message.");
+    }
+    static JSONObject capture(Context app,ControlCognitiveTasks tasks,String project,String conversation,JSONObject selection,
+                              ControlNativeCognition.Kernel call)throws Exception{
+        if(project.isBlank()||conversation.isBlank())throw new SecurityException("Exact original failure project and conversation required.");
+        AssistantConversation chat=ControlAssistantMemory.loadConversation(app,conversation);
+        if(!project.equals(chat.project))throw new SecurityException("Original conversation project changed.");
+        AssistantConversation.Message request=at(chat,selection.getString("originalRequestId"),"user");
+        AssistantConversation.Message reply=at(chat,selection.getString("actualReplyId"),"assistant");
+        int a=chat.messages.indexOf(request),b=chat.messages.indexOf(reply);
+        if(a<0||b!=a+1||java.util.Set.of("running","cancelled","interrupted").contains(reply.state))
+            throw new SecurityException("Select the actual settled reply to the original request, not an interrupted operation.");
+        String correctionId=selection.optString("selectedCorrectionId",""),correction="";
+        if(!correctionId.isEmpty()){
+            AssistantConversation.Message m=at(chat,correctionId,"user");
+            if(chat.messages.indexOf(m)<=b)throw new SecurityException("The selected correction must be after the actual reply.");
+            correction=m.text;
+        }
+        JSONArray prefix=new JSONArray();
+        String prefixId=selection.optString("selectedReplayPrefixStartId","");
+        if(!prefixId.isEmpty()){
+            AssistantConversation.Message first=at(chat,prefixId,"user");int start=chat.messages.indexOf(first);
+            if(start<0||start>a||a-start>16||(a-start)%2!=0)throw new SecurityException("Select a bounded exact prior conversation prefix.");
+            for(int i=start;i<a;i+=2){
+                AssistantConversation.Message u=chat.messages.get(i),r=chat.messages.get(i+1);
+                if(!"user".equals(u.role)||!"assistant".equals(r.role)||!"completed".equals(r.state))
+                    throw new SecurityException("Original replay prefix includes an unavailable or unsettled turn.");
+                prefix.put(new JSONObject().put("originalRequestId",u.id).put("actualReplyId",r.id)
+                    .put("text",u.text).put("textSha256",sha(u.text)).put("originalReplySha256",sha(r.text)));
+            }
+        }
+        JSONObject body=new JSONObject().put("schema","asterion.control.retained-cognition-failure-observation/1")
+            .put("project",project).put("conversation",conversation).put("originalRequestId",request.id).put("actualReplyId",reply.id)
+            .put("originalObjective",request.text).put("actualDeliveredText",reply.text==null?"":reply.text)
+            .put("actualReplyState",reply.state).put("selectedReplayPrefixStartId",prefixId).put("selectedReplayPrefix",prefix)
+            .put("selectedCorrectionId",correctionId).put("selectedOriginalCorrection",correction)
+            .put("originalObjectiveSha256",sha(request.text)).put("actualDeliveredTextSha256",sha(reply.text==null?"":reply.text))
+            .put("correctionSha256",sha(correction)).put("hostOriginalConversationRevalidated",true)
+            .put("externalEffectsAuthorized",false).put("newRetentionAuthorityGranted",false);
+        String workId=selection.optString("selectedWorkId",""),workPin=selection.optString("selectedWorkResultPin","");
+        if(!workId.isEmpty()){
+            if(!workPin.matches("[0-9a-f]{64}")||!tasks.reviewedResultCurrent(workId,workPin,project,conversation))
+                throw new SecurityException("The selected actual Work result changed or is unavailable.");
+            JSONObject task=tasks.task(workId),workResult=task.getJSONObject("result"),workRequest=task.getJSONObject("request");
+            if(!pin(workResult).equals(workPin))throw new SecurityException("Original selected Work receipt changed.");
+            // A selected Work result may relate to this original request
+            // without having been invoked by this chat reply. Distinguish both.
+            body.put("actualWorkTaskId",workId).put("actualWorkResultPin",workPin)
+                .put("actualWorkOperation",workRequest.optString("operation"))
+                .put("actualWorkRequestSha256",pin(workRequest))
+                .put("actualWorkState",workResult.optString("state"))
+                .put("actualWorkObjectiveComplete",workResult.optBoolean("objectiveComplete"))
+                .put("workLinkedFromOriginalReply",workId.equals(reply.nativeTaskId));
+        }else if(!"failed".equals(reply.state)&&correction.isBlank()){
+            throw new SecurityException("Select the original user correction or an exact settled Work failure; a completed reply alone is not proof of failure.");
+        }
+        return call.call(new JSONObject().put("operation",CAPTURE).put("failureBody",body));
+    }
+    private record Repositories(JSONArray rows,JSONArray scopes,JSONArray roots){}
+    private static Repositories repositories(ControlCognitiveStore store,String project,JSONArray selected)throws Exception{
+        if(selected.length()>8)throw new SecurityException("Select a bounded exact original cognition source set.");
+        JSONArray rows=new JSONArray(),scopes=new JSONArray(),roots=new JSONArray();LinkedHashSet<String> seen=new LinkedHashSet<>();
+        long bytes=0;
+        for(int i=0;i<selected.length();i++){
+            JSONObject scope=ControlDocumentObjectiveWork.scope(store,selected.getJSONObject(i),project);
+            String root=scope.getString("sourceRoot");if(!seen.add(root))throw new SecurityException("Duplicate original cognition source.");
+            JSONObject doc=store.sourceSnapshot(root);String text=doc.getString("text");
+            if(!scope.getString("sourceSha256").equals(sha(text))||!scope.getString("sourceRevision").equals(doc.optString("revision")))
+                throw new SecurityException("Original cognition source bytes changed.");
+            bytes+=text.getBytes(StandardCharsets.UTF_8).length;
+            if(bytes>24L*1024*1024)throw new SecurityException("Select a narrower original cognition source scope.");
+            JSONObject parsed=new JSONObject(text),snapshot=parsed.optJSONObject("snapshot");
+            if(snapshot==null)snapshot=parsed;
+            if(snapshot.optJSONArray("files")==null)throw new SecurityException("Select an exact retained native repository source snapshot.");
+            rows.put(new JSONObject().put("sourceRoot",root).put("snapshot",snapshot));scopes.put(scope);roots.put(root);
+        }
+        return new Repositories(rows,scopes,roots);
+    }
+    static JSONObject diagnose(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,
+                               JSONObject selection,String reviewedFailureDigest,JSONArray selectedSources,
+                               ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject failure=capture(app,tasks,project,conversation,selection,call);
+        if(!reviewedFailureDigest.equals(failure.getString("digest")))throw new SecurityException("Original selected cognition failure changed.");
+        Repositories original=repositories(store,project,selectedSources);
+        JSONObject built=null;long memory=192L<<20;
+        if(selection.optBoolean("reviewActualControlBuiltSource")){
+            built=ControlSelfSource.scope(app);
+            String identity=built.getString("archiveIdentity");
+            original.rows.put(new JSONObject().put("sourceRoot","actual-control-built:"+identity)
+                .put("snapshot",ControlSelfSource.snapshot(app,identity,()->false)));
+            memory=Math.max(memory,Math.multiplyExact(built.getLong("selectedPrimarySourceBytes"),12L));
+        }
+        JSONObject result=call.call(new JSONObject().put("operation",DISCOVER).put("failureObservation",failure)
+            .put("reviewedSourceRepositories",original.rows).put("grant",new JSONObject().put("memoryBytes",memory).put("steps",12000000)));
+        JSONObject current=capture(app,tasks,project,conversation,selection,call);
+        Repositories now=repositories(store,project,selectedSources);
+        if(!reviewedFailureDigest.equals(current.getString("digest"))||!original.scopes.toString().equals(now.scopes.toString())
+            ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
+            throw new SecurityException("Exact original failure or affected source review changed.");
+        if(built!=null){
+            if(!pin(built).equals(pin(ControlSelfSource.scope(app))))throw new SecurityException("Actual Control built source changed.");
+            result.put("actualControlBuiltSourceScope",built);
+        }
+        JSONArray work=new JSONArray();if(!selection.optString("selectedWorkId","").isEmpty())work.put(selection.getString("selectedWorkId"));
+        return result.put("sourceDependencies",original.roots).put("hostEvidenceTaskDependencies",work)
+            .put("hostOriginalFailureAndSourceRevalidated",true).put("productionKernelActivationAuthorized",false);
+    }
+    static JSONObject reviewBuiltRepair(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,
+                                       JSONObject selection,String reviewedFailureDigest,JSONArray selectedSources,String agendaDigest,
+                                       String selectedRepairDigest,boolean authoredEvidence,ControlNativeCognition.Kernel call)throws Exception{
+        if(!selection.optBoolean("reviewActualControlBuiltSource"))throw new SecurityException("Select actual installed Control source before preparing its repair.");
+        JSONObject agenda=diagnose(app,tasks,store,project,conversation,selection,reviewedFailureDigest,selectedSources,call);
+        if(!agendaDigest.equals(agenda.getString("digest")))throw new SecurityException("Original source diagnosis changed.");
+        String root="actual-control-built:"+agenda.getJSONObject("actualControlBuiltSourceScope").getString("archiveIdentity");
+        JSONArray candidates=agenda.getJSONObject("body").getJSONArray("candidateCrossComponentRepairObjectives");
+        for(int i=0;i<candidates.length();i++){
+            JSONObject row=candidates.getJSONObject(i);
+            if(root.equals(row.optString("sourceRoot"))&&selectedRepairDigest.equals(row.optString("repairProposalDigest"))){
+                // Prepare the existing exact built-source Work review only.
+                // Its independent native source engine locates original
+                // declarations and authored behavior; no source is changed here.
+                JSONObject normalizedSelection=new JSONObject().put("originalRequestId",selection.getString("originalRequestId"))
+                    .put("actualReplyId",selection.getString("actualReplyId"))
+                    .put("selectedCorrectionId",selection.optString("selectedCorrectionId",""))
+                    .put("selectedReplayPrefixStartId",selection.optString("selectedReplayPrefixStartId",""))
+                    .put("selectedWorkId",selection.optString("selectedWorkId",""))
+                    .put("selectedWorkResultPin",selection.optString("selectedWorkResultPin",""))
+                    .put("reviewActualControlBuiltSource",true);
+                Repositories selected=repositories(store,project,selectedSources);
+                JSONObject basis=new JSONObject().put("schema","asterion.control.exact-retained-cognition-failure-repair-basis/1")
+                    .put("project",project).put("conversation",conversation).put("selection",normalizedSelection)
+                    .put("reviewedFailureDigest",reviewedFailureDigest).put("agendaDigest",agendaDigest)
+                    .put("selectedRepairDigest",selectedRepairDigest).put("reviewedSourceScopes",selected.scopes)
+                    .put("actualBuiltSourceScopePin",pin(agenda.getJSONObject("actualControlBuiltSourceScope")))
+                    .put("repairObjectiveSha256",sha(row.getString("repairObjective")))
+                    .put("repairFromOriginalAuthoredEvidence",authoredEvidence)
+                    .put("originalMessageBodiesRetainedInBasis",false).put("externalEffectsAuthorized",false);
+                basis.put("basisDigest",pin(basis));
+                JSONObject scope=ControlSelfSourceWork.review(app,row.getString("repairObjective"),authoredEvidence);
+                scope.remove("reviewDigest");scope.put("failureBasis",basis);return scope.put("reviewDigest",pin(scope));
+            }
+        }
+        throw new SecurityException("Select the exact current actual built-source repair proposal.");
+    }
+    /** Cheap per-quantum revocation and exact input identity revalidation.
+     * Full original native source diagnosis is rerun only for initial review
+     * and admission, not for each construction quantum. */
+    static void revalidateFailureBasis(Context app,ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject basis,String repairObjective,
+                                       ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject unsigned=new JSONObject(basis.toString());String expected=unsigned.getString("basisDigest");unsigned.remove("basisDigest");
+        if(!"asterion.control.exact-retained-cognition-failure-repair-basis/1".equals(basis.optString("schema"))
+            ||!pin(unsigned).equals(expected)||!sha(repairObjective).equals(basis.getString("repairObjectiveSha256")))
+            throw new SecurityException("Original source repair failure basis changed.");
+        JSONObject failure=capture(app,tasks,basis.getString("project"),basis.getString("conversation"),basis.getJSONObject("selection"),call);
+        if(!basis.getString("reviewedFailureDigest").equals(failure.getString("digest")))
+            throw new SecurityException("Original retained failure or owner correction changed.");
+        JSONArray scopes=basis.getJSONArray("reviewedSourceScopes");
+        for(int i=0;i<scopes.length();i++)if(!ControlDocumentObjectiveWork.current(store,scopes.getJSONObject(i)))
+            throw new SecurityException("Original selected source evidence was withdrawn.");
+        if(!basis.getString("actualBuiltSourceScopePin").equals(pin(ControlSelfSource.scope(app))))
+            throw new SecurityException("Original built Control source archive changed.");
+    }
+    static JSONObject replay(Context app,ControlCognitiveTasks tasks,String project,String conversation,
+                             JSONObject selection,String reviewedFailureDigest,JSONObject checkpoint,ControlNativeCognition.Kernel call)throws Exception{
+        JSONObject failure=capture(app,tasks,project,conversation,selection,call);
+        if(!reviewedFailureDigest.equals(failure.getString("digest")))throw new SecurityException("Exact original failure replay scope changed.");
+        JSONObject q=new JSONObject().put("operation","cognition.integration.self_evolution.replay_failure").put("failureObservation",failure)
+            .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("work",20000L).put("transitions",8));
+        if(checkpoint!=null)q.put("replayCheckpoint",checkpoint);
+        JSONObject result=call.call(q);
+        if(!reviewedFailureDigest.equals(capture(app,tasks,project,conversation,selection,call).getString("digest"))
+            ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
+            throw new SecurityException("Original failure replay changed before delivery.");
+        return result.put("hostOriginalConversationRevalidated",true).put("newRetentionAuthorityGranted",false);
+    }
+}

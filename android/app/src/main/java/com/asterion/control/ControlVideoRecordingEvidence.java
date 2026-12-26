@@ -49,11 +49,14 @@ final class ControlVideoRecordingEvidence {
         return b.get(index)&255;
     }
     private static Sample sample(Image image,long pts,MediaFormat format,int rotation,BooleanSupplier cancelled)throws Exception{
+        return sample(image,pts,format,rotation,112,cancelled);
+    }
+    private static Sample sample(Image image,long pts,MediaFormat format,int rotation,int maxSide,BooleanSupplier cancelled)throws Exception{
         if(image.getFormat()!=android.graphics.ImageFormat.YUV_420_888||image.getPlanes().length!=3)
             throw new IllegalArgumentException("decoder_did_not_return_yuv420_raster");
         Rect crop=image.getCropRect();int width=crop.width(),height=crop.height();
         if(width<1||height<1)throw new IllegalArgumentException("empty_original_video_frame");
-        double factor=Math.min(1.0,112.0/Math.max(width,height));int w=Math.max(1,(int)Math.round(width*factor)),h=Math.max(1,(int)Math.round(height*factor));
+        double factor=Math.min(1.0,(double)maxSide/Math.max(width,height));int w=Math.max(1,(int)Math.round(width*factor)),h=Math.max(1,(int)Math.round(height*factor));
         int ow=rotation==90||rotation==270?h:w,oh=rotation==90||rotation==270?w:h;
         if(Math.min(ow,oh)<24)throw new IllegalArgumentException("recording_frame_aspect_not_supported");
         byte[] rgb=new byte[ow*oh*3];Image.Plane[] planes=image.getPlanes();
@@ -111,16 +114,38 @@ final class ControlVideoRecordingEvidence {
             if(available>16L*1024*1024)tracks.add(row);
         }
     }
-    static JSONObject analyze(Context app,Uri uri,BooleanSupplier cancelled)throws Exception{
+    /** Keep a few actual decoded high-detail source windows without retaining
+     * the whole recording or re-decoding it. The original all-frame temporal
+     * path remains independent and covers the entire decoder stream. */
+    private static final class SemanticSamples implements AutoCloseable{
+        final ArrayList<ControlSourceVisualObjectiveEvidence.Frame> frames=new ArrayList<>();
+        final boolean enabled;
+        long firstPts=Long.MIN_VALUE,duration=-1,nextUnknownWindow=16;
+        int remaining=0,knownWindow=0;
+        SemanticSamples(boolean enabled){this.enabled=enabled;}
+        void duration(long duration){this.duration=duration;}
+        boolean select(long ordinal,long pts){if(!enabled)return false;if(firstPts==Long.MIN_VALUE)firstPts=pts;
+            if(ordinal<4)return true;if(remaining>0){remaining--;return true;}
+            if(duration>0){double[] targets={.33,.75};if(knownWindow>=targets.length||pts-firstPts<(long)(duration*targets[knownWindow]))return false;knownWindow++;remaining=3;return true;}
+            if(ordinal<nextUnknownWindow)return false;nextUnknownWindow=Math.max(ordinal+8,nextUnknownWindow>Long.MAX_VALUE/2?Long.MAX_VALUE:nextUnknownWindow*2);remaining=3;return true;
+        }
+        void add(long ordinal,Sample sample){if(frames.size()>=12){ControlSourceVisualObjectiveEvidence.Frame removed=frames.remove(4);Arrays.fill(removed.rgb(),(byte)0);}
+            frames.add(new ControlSourceVisualObjectiveEvidence.Frame(ordinal,sample.timestampUs,sample.width,sample.height,sample.rgb,sample.sha));
+        }
+        JSONArray receipt()throws Exception{JSONArray rows=new JSONArray();for(var f:frames)rows.put(new JSONObject().put("originalDecodedFrameOrdinal",f.ordinal()).put("originalPresentationTimeUs",f.presentationUs()).put("actualSelectedDecodedRasterWidth",f.width()).put("actualSelectedDecodedRasterHeight",f.height()).put("actualSelectedDecodedRasterSha256",f.sha()));return rows;}
+        @Override public void close(){for(var f:frames)Arrays.fill(f.rgb(),(byte)0);frames.clear();}
+    }
+    static JSONObject analyze(Context app,Uri uri,BooleanSupplier cancelled)throws Exception{return analyze(app,uri,"",cancelled);}
+    static JSONObject analyze(Context app,Uri uri,String objective,BooleanSupplier cancelled)throws Exception{
         permit(app,uri,cancelled);MediaExtractor extractor=new MediaExtractor();MediaCodec codec=null;
-        ArrayList<Sample> batch=new ArrayList<>();ArrayList<Long> timestamps=new ArrayList<>();ArrayList<JSONObject> tracks=new ArrayList<>();JSONArray receipts=new JSONArray();boolean started=false;
+        ArrayList<Sample> batch=new ArrayList<>();ArrayList<Long> timestamps=new ArrayList<>();ArrayList<JSONObject> tracks=new ArrayList<>();JSONArray receipts=new JSONArray();boolean started=false;SemanticSamples semantic=new SemanticSamples(objective!=null&&!objective.isBlank());
         try(ParcelFileDescriptor file=app.getContentResolver().openFileDescriptor(uri,"r")){
             if(file==null)throw new IllegalArgumentException("video_source_unavailable");
             String original=fileDigest(app,uri,file,cancelled);String root="reviewed-recording:"+original;
             extractor.setDataSource(file.getFileDescriptor());int track=-1;
             for(int i=0;i<extractor.getTrackCount();i++){String mime=extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME);if(mime!=null&&mime.startsWith("video/")){if(track!=-1)throw new IllegalArgumentException("select_a_recording_with_one_video_track");track=i;}}
             if(track<0)throw new IllegalArgumentException("selected_source_has_no_video_track");
-            extractor.selectTrack(track);MediaFormat source=extractor.getTrackFormat(track);String mime=source.getString(MediaFormat.KEY_MIME);
+            extractor.selectTrack(track);MediaFormat source=extractor.getTrackFormat(track);String mime=source.getString(MediaFormat.KEY_MIME);if(source.containsKey(MediaFormat.KEY_DURATION))semantic.duration(source.getLong(MediaFormat.KEY_DURATION));
             int rotation=source.containsKey(MediaFormat.KEY_ROTATION)?source.getInteger(MediaFormat.KEY_ROTATION):0;
             if(rotation!=0&&rotation!=90&&rotation!=180&&rotation!=270)throw new IllegalArgumentException("unknown_video_orientation");
             source.setInteger(MediaFormat.KEY_ROTATION,0);source.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
@@ -146,7 +171,10 @@ final class ControlVideoRecordingEvidence {
                             // Keep the boundary frame until a later decoded frame
                             // proves this is not the final segment.
                             if(batch.size()==4){result=submit(root,first,batch,checkpoint,false,decoded,cancelled);collect(result,tracks,receipts);checkpoint=result.getJSONObject("checkpoint");Sample carry=batch.get(batch.size()-1);for(int i=0;i<batch.size()-1;i++)Arrays.fill(batch.get(i).rgb,(byte)0);first+=batch.size()-1;batch.clear();batch.add(carry);}
-                            Sample next=sample(image,info.presentationTimeUs,outputFormat,rotation,cancelled);batch.add(next);timestamps.add(info.presentationTimeUs);decoded++;
+                            Sample next=sample(image,info.presentationTimeUs,outputFormat,rotation,cancelled);batch.add(next);timestamps.add(info.presentationTimeUs);
+                            if(semantic.select(decoded,info.presentationTimeUs))try{semantic.add(decoded,sample(image,info.presentationTimeUs,outputFormat,rotation,576,cancelled));}
+                            catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Independent lower-resolution all-frame source trajectory remains intact. */}
+                            decoded++;
                         }else if(info.size>0&&(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)throw new IllegalStateException("nonempty_decoded_frame_has_no_readable_raster");
                     }finally{codec.releaseOutputBuffer(out,false);}
                     outputDone=(info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0;
@@ -164,10 +192,18 @@ final class ControlVideoRecordingEvidence {
                 .put("tracks",materialized).put("materializedTrackCount",materialized.length()).put("allTrackDetailMaterialized",materialized.length()==summary.getLong("trackCount"))
                 .put("physicalIdentityEstablished",false).put("semanticWorldEventEstablished",false)).put("sourceSegmentReceipts",receipts);
             result.remove("checkpoint");result.remove("segmentReceipt");
+            if(semantic.frames.size()>=2)try{
+                ControlSourceVisualObjectiveEvidence.Result detailed=ControlSourceVisualObjectiveEvidence.inspect(semantic.frames,root,objective,cancelled);
+                JSONArray validated=new JSONArray();for(JSONObject p:detailed.sources())validated.put(p);
+                result.put("nativeVisualObjectiveSourceProjections",validated).put("nativeVisualObjectiveProvisionalSummary",detailed.provisionalSummary())
+                    .put("nativeVisualObjectiveActualWorkingRasterReceipts",semantic.receipt()).put("nativeVisualObjectiveCoverage","selected actual decoded visual windows only; all-frame lower-detail trajectory remains separate")
+                    .put("allFrameSemanticInterpretationEstablished",false);
+            }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve independent all-frame native temporal observations. */}
+            permit(app,uri,cancelled);
             return result.put("originalEncodedFileSha256",original).put("originalVideoTrack",track).put("declaredRotation",rotation)
                 .put("actualDecoderEndOfStream",true).put("actualDecodedOriginalFrameCount",decoded).put("originalPresentationTimeUs",time)
                 .put("rasterMethod","center-sampled-upright-yuv420-rgb; native temporal inference").put("audioAnalyzed",false).put("externalEffectsAuthorized",false);
-        }finally{for(Sample frame:batch)Arrays.fill(frame.rgb,(byte)0);if(codec!=null){if(started)try{codec.stop();}catch(Exception ignored){}codec.release();}extractor.release();}
+        }finally{semantic.close();for(Sample frame:batch)Arrays.fill(frame.rgb,(byte)0);if(codec!=null){if(started)try{codec.stop();}catch(Exception ignored){}codec.release();}extractor.release();}
     }
     static String describe(JSONObject result)throws Exception{
         if(!Boolean.TRUE.equals(result.opt("actualDecoderEndOfStream"))||!Boolean.TRUE.equals(result.opt("allDeclaredFramesCompared"))||

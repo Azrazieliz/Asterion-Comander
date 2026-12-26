@@ -45,6 +45,7 @@ mod inferred_algorithm_component;
 mod inferred_state_workflow;
 mod repository_algorithm_extension;
 mod natural_source_project;
+mod ordinary_language_ir;
 mod repository_missing_callable;
 mod repository_autodiscovery;
 mod repository_investigation;

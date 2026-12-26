@@ -1,0 +1,19 @@
+{
+  "schema": "asterion.control.source-tranche/1",
+  "route": "cognition.engineering.project.construct_ordinary_source",
+  "source": {
+    "native/control-intelligence/src/cognition/engineering/natural_source_project.rs": "6d52690d3816eafd2a76f637a2f8f70253641afe89883228a277d3689cccd79f",
+    "native/control-intelligence/src/cognition/engineering/ordinary_language_ir.rs": "441a45877917156cb331132b346ab65d33bf1e92c1f20d67fbb8ac55bd7a2c04"
+  },
+  "qualification": "source-only; no integrated native relink, foreign host compiler, or target execution during tranche",
+  "newMechanism": "shared typed ordinary source intent, based on actual parsed original structured-language declarations and statements; direct target source emission to Rust, Java/Kotlin, C/C++, TypeScript/JavaScript with actual named functions, module dependencies, typed declarations, records/arrays, lexical bindings, control flow, checked signed integers, target-specific collection mutation and error constructs; project manifests/headers and real source file inventories, no native program dispatch wrappers or domain engine",
+  "verification": "existing independent source-project acceptance loads actual selected generated target through existing native source frontend where supported; errors and unsupported frontends explicitly unresolved, no substitution or original-objective completion claim",
+  "limits": [
+    "structured natural-language clauses with explicit declarations still required",
+    "foreign target existing repository edits not implemented in this tranche; Python existing-source path remains",
+    "foreign target-language semantics and source frontend coverage are bounded; host compilation and actual execution not established",
+    "JavaScript direct emission has no admitted actual source reimport frontend; TypeScript BigInt and other advanced type/runtime constructs may not reimport",
+    "source errors and cross-language numeric/exception semantics require independent host qualification",
+    "only source candidates/project scaffolding, no complete arbitrary software system or activation claim"
+  ]
+}
