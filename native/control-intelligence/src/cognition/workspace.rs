@@ -28,6 +28,7 @@ mod source_preview_current_dialogue;
 mod source_preview_continuity_dialogue;
 mod source_preview_region_delta;
 mod source_elysium_av_context;
+mod source_elysium_event_timeline;
 mod source_tracking_semantic_association;
 mod source_recording_speech_dialogue;
 mod source_multimodal_goal_synthesis;

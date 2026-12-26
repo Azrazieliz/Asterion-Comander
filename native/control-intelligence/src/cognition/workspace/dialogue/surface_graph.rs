@@ -152,3 +152,17 @@ pub(super) fn compose_joined(s:&Interaction,claims:&[Value],grant:&Value,cancel:
  if proof.is_empty(){return Ok(None);}for (i,c) in claims.iter().enumerate(){if !consumed.contains(&i){let Some(text)=c["text"].as_str()else{return Ok(None);};sections.push((i,text.to_owned()));}}
  sections.sort_by_key(|r|r.0);Ok(Some((sections.into_iter().map(|(_,v)|v).collect::<Vec<_>>().join(" "),json!({"actualGeneralFrameCompositions":proof,"originalClaimsCoveredByComposition":consumed,"originalClaimsRetained":true,"sourceScopePreserved":true}))))
 }
+
+/// Compose independent answer clauses at the surface only, using the
+/// two complete original proofs and native grammar replay. They remain
+/// independent queries; no binding join or causal implication is added.
+pub(super) fn coordinate_independent(s:&Interaction,left:&Value,right:&Value,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ let(Ok(a),Ok(b))=(decode::<Atom>(&left["claim"]["atom"],"independent left claim"),decode::<Atom>(&right["claim"]["atom"],"independent right claim"))else{return Ok(None);};
+ if a.opposite()==b||a.arguments.first()!=b.arguments.first()||a.arguments.is_empty()||left["claim"]["exactNativeWitnesses"].as_array().is_none_or(Vec::is_empty)||right["claim"]["exactNativeWitnesses"].as_array().is_none_or(Vec::is_empty){return Ok(None);}
+ let l=&left["nativeRealization"];let r=&right["nativeRealization"];if l["originalSemanticFrame"].is_null()||r["originalSemanticFrame"].is_null(){return Ok(None);}
+ let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)};
+ let relation=json!({"relation":"source_coordinated_conjunction","actualSourceWitness":{"left":left["claim"],"right":right["claim"],"surfaceCoordinationOnly":true,"independentAnswerVariableScopesPreserved":true},"causalRelationImplied":false});
+ let Some(surface)=control_language_structure::compositional_surface::compose_pair(model,l,r,&relation,memory/2,cancel)?else{return Ok(None);};
+ let Some(text)=surface["text"].as_str()else{return Ok(None);};let Some(before)=l["text"].as_str()else{return Ok(None);};
+ if !text.starts_with(before.trim_end_matches('.')){return Ok(None);}Ok(Some(surface))
+}

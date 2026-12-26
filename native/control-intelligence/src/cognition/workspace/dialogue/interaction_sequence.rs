@@ -172,7 +172,7 @@ fn merge_context(s:&mut Interaction,result:&Value)->Result<(),String>{
 }
 fn finish(s:&mut Interaction,cursor:Cursor,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
  let all=cursor.results.iter().all(|r|r["answered"]==true);
- let(text,plan)=response_plan::compose(s,&cursor.results,grant,cancel)?;
+ let(text,plan)=response_plan::compose(s,&cursor.results,grant,cancel)?;if let Some(language)=plan["speechPresentation"]["homogeneousLanguage"].as_str(){s.language=language.into();}
  s.responses.push(json!({"text":text,"basis":"native-independent-dialogue-turn-realization"}));
  s.answers=json!({"status":"conversation-sequence-complete","clauses":cursor.results,"allAnswered":all,"clauseCount":cursor.spans.len(),"sequentialContextRetained":true,"coherentTurnRealization":plan,"externalEffectsAuthorized":false});
  s.meaning["sequentialContextRetained"]=json!(true);s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
@@ -209,7 +209,7 @@ pub(super) fn advance(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Resul
  let factual_admitted=matches!(result["meaning"]["act"].as_str(),Some("assert"|"rule"))&&(result["answers"]["closureComplete"]==true||result["answers"]["status"]=="attributed-rule-retained");
  let clarification_only=accepted&&result["state"]=="blocked"&&result["meaning"]["act"]=="source-conversation-clarification"&&result["context"]["knowledge"]["revision"]==s.knowledge.revision;
  if accepted&&(result["state"]=="answered"||factual_admitted||clarification_only){merge_context(s,&result)?;}
- cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"meaning":result["meaning"],"answer":result["answer"],"answerReceipt":result["answers"],"answerLanguage":child_state.language,"answered":accepted&&result["state"]=="answered"&&result["meaning"]["act"]!="source-deferred-computational-objective","state":result["state"],"externalEffectsAuthorized":false}));
+ cursor.results.push(json!({"originalText":span.text,"sourceSpan":[span.start,span.end],"meaning":result["meaning"],"answer":result["answer"],"answerReceipt":result["answers"],"answerLanguage":result["responseLanguage"].as_str().unwrap_or(&child_state.language),"answered":accepted&&result["state"]=="answered"&&result["meaning"]["act"]!="source-deferred-computational-objective","state":result["state"],"externalEffectsAuthorized":false}));
  cursor.position+=1;cursor.child=None;s.pending=Some(encode(&cursor)?);s.blocker=Value::Null;
  if cursor.position==cursor.spans.len(){finish(s,cursor,grant,cancel)?;}Ok(())
 }

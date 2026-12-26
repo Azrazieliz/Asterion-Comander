@@ -16,6 +16,7 @@ final class AssistantConversation {
         String reviewedLocalWorkRoot="";
         AssistantProjectSelection reviewedSources;
         String nativeTaskId="";
+        String nativeResponseLanguage=""; // live exact canonical native answer only
         int omittedContextMessages=0,omittedReferenceBlocks=0;
         AssistantActionRecord actionRecord;
         AssistantInterfaceState interfaceState;

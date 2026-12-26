@@ -1762,9 +1762,10 @@ public final class VoiceDialogueService extends Service {
           nativeResponseStatus="pending";lastVoiceDispatch="native_submitted";
           refreshVoiceNotification();
         }
-        public void completed(String text,boolean review){
+        public void completed(String text,boolean review){completed(text,review,"");}
+        public void completed(String text,boolean review,String nativeLanguage){
           if(!settleNativeResponse(dispatchClaim,"completed",review))return;
-          presentNativeReply(text,review,responseLocale);
+          presentNativeReply(text,review,AssistantNativeSpeech.responseLocale(nativeLanguage,responseLocale));
           refreshVoiceNotification();
         }
         public void failed(String reason){

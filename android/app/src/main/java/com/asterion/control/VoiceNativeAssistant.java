@@ -8,6 +8,7 @@ final class VoiceNativeAssistant {
     interface Listener {
         void accepted();
         void completed(String text,boolean actionReviewRequired);
+        default void completed(String text,boolean actionReviewRequired,String nativeResponseLanguage){completed(text,actionReviewRequired);}
         void failed(String state);
     }
     private final AssistantSession session=AssistantSession.INSTANCE;
@@ -54,7 +55,7 @@ final class VoiceNativeAssistant {
         // workspace already provides explicit owner review of tool proposals.
         int marker=last.text.indexOf("```asterion_action");
         String speech=marker<0?last.text:last.text.substring(0,marker).trim();
-        done.completed(speech,marker>=0);
+        done.completed(speech,marker>=0,last.nativeResponseLanguage);
     }
     void interrupt(){
         if(callback!=null&&session.conversation==target&&target.revision==revision&&target.running())
