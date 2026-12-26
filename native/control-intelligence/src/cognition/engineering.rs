@@ -40,6 +40,7 @@ mod source_failure_evolution;
 mod source_port_inventory;
 mod android_inferred_system;
 mod source_effect_architecture;
+mod multi_resource_source_architecture;
 mod project_debugging;
 mod sequence_algorithm_invention;
 mod relational_inductive_invention;

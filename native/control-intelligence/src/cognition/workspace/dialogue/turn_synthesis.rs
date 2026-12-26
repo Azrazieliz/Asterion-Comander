@@ -139,8 +139,8 @@ pub(super) fn conceptual(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Re
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/2<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(false);}
  let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let mut bank=control_language_structure::lexical_knowledge::Bank::new(memory/2);
- let Some(first)=query_intent(s,model,&graph,&mut bank,cancel)?else{return Ok(false);};let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
- let mut readings=BTreeMap::new();let key=|v:&Value|json!([v["kind"],v["terms"].as_array().into_iter().flatten().map(|r|&r["sourceSpan"]).collect::<Vec<_>>()]).to_string();readings.insert(key(&first),first);
+ let first=query_intent(s,model,&graph,&mut bank,cancel)?;let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;
+ let mut readings=BTreeMap::new();let key=|v:&Value|json!([v["kind"],v["terms"].as_array().into_iter().flatten().map(|r|&r["sourceSpan"]).collect::<Vec<_>>()]).to_string();if let Some(first)=first{readings.insert(key(&first),first);}
  for r in lattice["hypotheses"].as_array().into_iter().flatten(){if let Some(intent)=query_intent(s,model,&r["graph"],&mut bank,cancel)?{readings.entry(key(&intent)).or_insert(intent);}}
  if readings.len()!=1{return Ok(false);}lexical_answer(s,readings.into_values().next().unwrap(),&mut bank,grant,cancel)
 }

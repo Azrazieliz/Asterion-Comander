@@ -430,10 +430,23 @@ final class ControlReviewedEvidence {
             if(first>=0&&last>=first&&last<timestamps.length())
                 recordingFact(facts,root,id+":time","recording_trajectory_presentation_interval",new JSONArray().put(root).put(id).put(timestamps.getLong((int)first)).put(timestamps.getLong((int)last)),true);
         }
+        JSONArray attention=result.optJSONArray("nativeVisualObjectiveSourceAttentionReceipts");if(attention!=null){
+            if(attention.length()>3)throw new SecurityException("recording_source_attention_scope");
+            for(int i=0;i<attention.length();i++){JSONObject window=attention.getJSONObject(i);long n=window.getLong("actualOriginalDecodedTriggerOrdinal");JSONArray actual=window.getJSONArray("actualSelectedHigherDetailWindowFrameReceipts");
+                if("actual-source-appearance-change-attention-candidate".equals(window.optString("sourceAttentionSelectionReason"))&&(window.isNull("actualPreviousLowDetailSourceOrdinal")||window.getLong("actualPreviousLowDetailSourceOrdinal")>=n||!window.optString("actualPreviousLowDetailSourceRasterSha256").matches("[0-9a-f]{64}")))throw new SecurityException("recording_source_attention_comparison_source");
+                if(n<0||n>=timestamps.length()||timestamps.getLong((int)n)!=window.getLong("actualOriginalDecodedTriggerPresentationTimeUs")||
+                    !window.getString("actualOriginalLowDetailTriggerRasterSha256").matches("[0-9a-f]{64}")||actual.length()<1||actual.length()>4||
+                    !Boolean.TRUE.equals(window.opt("sourceSalienceNotSemanticRelevanceOrPhysicalEventEstablished")))throw new SecurityException("recording_source_attention_receipt");
+                for(int j=0;j<actual.length();j++){JSONObject frame=actual.getJSONObject(j);long ordinal=frame.getLong("originalDecodedFrameOrdinal");
+                    if(ordinal<n||ordinal>=timestamps.length()||timestamps.getLong((int)ordinal)!=frame.getLong("originalPresentationTimeUs")||
+                        !frame.getString("actualSelectedDecodedRasterSha256").matches("[0-9a-f]{64}"))throw new SecurityException("recording_source_attention_original_window_changed");}
+                recordingFact(facts,root,"native-source-attention:"+i,"recording_original_source_attention_window",new JSONArray().put(root).put(window),false);
+            }
+        }
         sources.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",original).put("sourceSha256",sha(description)).put("kind","local-video-measurement").put("text",description).put("facts",facts));
         imageSummary=description;imageEvidence="Original video SHA-256 "+original+"; decoded frame count "+result.getLong("actualDecodedOriginalFrameCount")+".";JSONArray advanced=result.optJSONArray("nativeVisualObjectiveSourceProjections");if(advanced!=null){ArrayList<JSONObject> verified=new ArrayList<>();for(int i=0;i<advanced.length();i++)verified.add(advanced.getJSONObject(i));
             visualSourceObjective(new ControlSourceVisualObjectiveEvidence.Result(java.util.List.copyOf(verified),result.optString("nativeVisualObjectiveProvisionalSummary","")));
-            imageEvidence+=" Additional native semantic evidence is based on selected actual decoded source windows, not every full-resolution frame.";if(result.optBoolean("audioAnalyzed",false))imageEvidence+=" Bounded actual original decoded audio supports conditional coarse acoustic change and source-clock relationships, not spoken words or verified cause.";
+            imageEvidence+=" Additional native semantic evidence is based on selected actual decoded source windows, not every full-resolution frame.";if(attention!=null&&attention.length()>0)imageEvidence+=" Higher-detail source attention selected "+attention.length()+" bounded actual decoded windows using source appearance change, explicit time focus or chronological coverage; salience alone is not event meaning.";if(result.optBoolean("audioAnalyzed",false))imageEvidence+=" Bounded actual original decoded audio supports conditional coarse acoustic change and source-clock relationships, not spoken words or verified cause.";
         }
     }
     boolean hasExactImage(String shapedRasterPin){return roots.contains("reviewed-image:"+shapedRasterPin);}

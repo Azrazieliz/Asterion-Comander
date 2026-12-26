@@ -31,7 +31,10 @@ pub struct Bank{memory:u64,used:u64,age:u64,cache:BTreeMap<String,Cached>}
 impl Bank{
     pub fn new(memory:u64)->Self{Self{memory,used:0,age:0,cache:BTreeMap::new()}}
     fn shard(&mut self,kind:&str,key:&str,cancel:&AtomicBool)->Result<&Value>{
-        cancelled(cancel)?;let id=format!("{kind}:{}",bucket(key));self.age=self.age.saturating_add(1);
+        self.shard_id(kind,bucket(key),cancel)
+    }
+    fn shard_id(&mut self,kind:&str,bucket_id:usize,cancel:&AtomicBool)->Result<&Value>{
+        cancelled(cancel)?;let id=format!("{kind}:{bucket_id}");self.age=self.age.saturating_add(1);
         if !self.cache.contains_key(&id){
             let index=manifest()?;let row=&index["buckets"][&id];
             let number=|field:&str|row[field].as_u64().ok_or("E_INTEGRITY: lexical bucket extent".to_owned()).and_then(|n|usize::try_from(n).map_err(|_|"E_RESOURCE: lexical bucket representation".into()));
@@ -178,3 +181,5 @@ mod tests{
 }
 
 mod taxonomy;
+
+mod concept_graph;

@@ -4,6 +4,7 @@
 //! composes transitively; reported causation is never causal identification.
 use super::*;
 use std::collections::VecDeque;
+mod event_graph;
 const SCHEMA:&str="asterion.control.source-event-reasoning/1";
 const FIELD:&str="sourceEventConversationFocus";
 fn id(n:&Value)->Option<u64>{n["id"].as_u64()}
@@ -153,11 +154,14 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
  let words=s.text.split(|c:char|!c.is_alphabetic()).map(str::to_ascii_lowercase).collect::<BTreeSet<_>>();if !["before","after","while","when","because","although","though","why","first","earlier","precede"].iter().any(|w|words.contains(*w)){return Ok(false);}
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);let model=match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(false),Err(e)=>return Err(e)};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;
- let ask=s.text.trim_end().ends_with('?');let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;let mut candidates=BTreeMap::new();let mut inquiries=BTreeMap::new();
+ let ask=s.text.trim_end().ends_with('?');let lattice=control_language_structure::joint_structure::analyze_hypotheses(model,&s.text,6,8,memory/4,cancel)?;let mut candidates=BTreeMap::new();let mut inquiries=BTreeMap::new();let mut graphs=BTreeMap::new();
  for(rank,g)in std::iter::once(&graph).chain(lattice["hypotheses"].as_array().into_iter().flatten().map(|r|&r["graph"])).enumerate(){
+  for row in event_graph::candidates(s,model,g,rank,memory,cancel)?{graphs.entry(event_graph::key(&row)).or_insert(row);}
   for row in lexical_clauses(s,model,g,rank,memory,cancel)?{let key=json!([row["relation"],row["left"]["signature"],row["right"]["signature"]]).to_string();candidates.entry(key).or_insert(row);}
   if ask{for r in describe_inquiry(s,model,g,rank,memory,cancel)?{let key=json!([r["eventInquiry"],r["description"]["signature"],r["originalQuestionOperator"]["generalizationRequested"]]).to_string();inquiries.entry(key).or_insert(r);}}
  }
+ if graphs.len()==1&&inquiries.is_empty(){return event_graph::setup(s,graphs.into_values().next().unwrap(),ask);}
+ if !graphs.is_empty(){return Ok(false);}
  if candidates.len()==1&&inquiries.is_empty(){return setup(s,candidates.into_values().next().unwrap(),ask);}
  if candidates.is_empty()&&inquiries.len()==1{return setup_inquiry(s,inquiries.into_values().next().unwrap());}
  if candidates.is_empty()&&inquiries.is_empty()&&ask{return previous_order_inquiry(s,model,&graph,cancel,memory);}
@@ -227,11 +231,13 @@ fn finish_inquiry(s:&mut Interaction,kind:&str,grant:&Value,cancel:&AtomicBool)-
  let describe_text=|v:&Value|{let role=&v["roles"];let subject=role["subject"].as_str().unwrap_or("");let predicate=v["predicate"].as_str().unwrap_or("");let object=role["object"].as_str().unwrap_or("");format!("{subject} {predicate} {object}").trim().to_owned()};
  let mut text:String=if rows.is_empty(){"The retained source record does not establish a matching event relationship.".into()}else if kind=="reported-explanation"{"The source record reports these explanations for the occurrence:".into()}else{"The retained event record supports these related occurrences or temporal details:".into()};
  for row in &rows{if let Some(v)=row.get("relatedOccurrence"){let body=if let Some(event)=v["event"].as_str(){surface_graph::realize_event(s,event,grant,cancel)?.and_then(|r|r["text"].as_str().map(str::to_owned)).unwrap_or_else(||describe_text(v))}else{describe_text(v)};text.push_str(&format!("\n• {body}"));}else if let Some(v)=row.get("value"){text.push_str(&format!("\n• Reported time: {v}"));}}
- if kind=="reported-explanation"{text.push_str("\nThese are attributed explanations, not independently established causal effects.");}
+ let ancestry=if kind=="reported-explanation"{event_graph::causal_ancestry(s,&ev,&targets,grant,cancel)?}else{None};
+ if let Some((prose,_))=&ancestry{text=prose.clone();}else if kind=="reported-explanation"{text.push_str("\nThese are attributed explanations, not independently established causal effects.");}
  if !patterns.is_empty(){text.push_str(&format!("\nI found {} recurrent event-role pattern(s) with two independent fit sources and separate held-out source evidence. This supports a provisional generalization, not a universal rule or population frequency.",patterns.len()));}
- s.answers=json!({"status":if rows.is_empty(){"unknown"}else{"supported"},"sourceEventReasoning":{"schema":SCHEMA,"inquiryKind":kind,"targetEvents":targets,"actualRelatedOccurrences":rows,"sourceDisjointEventPatternHypotheses":patterns,"causalIdentificationEstablished":false,"unknownIsNotFalse":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
+ s.answers=json!({"status":if rows.is_empty()&&ancestry.is_none(){"unknown"}else{"supported"},"sourceEventReasoning":{"schema":SCHEMA,"reportedExplanationNetwork":ancestry.map(|(_,v)|v),"inquiryKind":kind,"targetEvents":targets,"actualRelatedOccurrences":rows,"sourceDisjointEventPatternHypotheses":patterns,"causalIdentificationEstablished":false,"unknownIsNotFalse":true},"closureComplete":s.knowledge.complete(),"externalEffectsAuthorized":false});s.responses.push(json!({"text":text}));s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(())
 }
 pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
+ if s.meaning["eventGraphQuery"]==true{return event_graph::finish(s,grant,cancel);}
  if let Some(kind)=s.meaning["eventInquiry"].as_str().map(str::to_owned){return finish_inquiry(s,&kind,grant,cancel);}
  let q=atoms(&s.meaning)?;let [q]=q.as_slice()else{return Err("E_EVENT: event relation query not singular".into());};let [left,right]=q.arguments.as_slice()else{return Err("E_EVENT: event pair missing".into());};let(Some(left),Some(right))=(left.as_str(),right.as_str())else{return Err("E_EVENT: event identity missing".into());};
  let ev=events(s);let(Some(a),Some(b))=(ev.get(left),ev.get(right))else{reject(s,"source-event-revoked",json!({"originalReferencePreserved":true}));return Ok(());};
@@ -256,13 +262,19 @@ pub(super) fn finish(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result
 }
 pub(super) fn reply(s:&Interaction)->Option<String>{
  if s.meaning["composition"]!=SCHEMA||s.meaning["act"]!="assert"||s.answers["status"]!="supported"||s.answers["closureComplete"]!=true{return None;}
- let relation=s.meaning["sourceEventReading"]["relation"].as_str()?;Some(match relation{"event_before"=>"I retained the two reported occurrences and their explicitly stated order.","event_reported_cause"=>"I retained the reported events and the explanation you attributed to them; that is not an independently established causal effect.",_=>"I retained the two reported occurrences and their stated relationship."}.into())
+ let relation=s.meaning["sourceEventReading"]["relation"].as_str()?;Some(match relation{"multi-event-source-graph"=>"I retained the connected source events and their distinct temporal and reported causal relationships. Joint explanations remain grouped.","event_before"=>"I retained the two reported occurrences and their explicitly stated order.","event_reported_cause"=>"I retained the reported events and the explanation you attributed to them; that is not an independently established causal effect.",_=>"I retained the two reported occurrences and their stated relationship."}.into())
 }
 pub(super) fn observe(s:&mut Interaction){
- if s.phase!="done"||s.meaning["composition"]!=SCHEMA{return;}let mut roots=BTreeSet::from([s.source.clone()]);
+ if s.phase!="done"||s.meaning["composition"]!=SCHEMA&&!s.meaning["openEventFrame"].is_object(){return;}let mut roots=BTreeSet::from([s.source.clone()]);
  if let Some(rows)=s.answers["sourceEventReasoning"]["supportPath"]["sourceRoots"].as_array(){roots.extend(rows.iter().filter_map(Value::as_str).map(str::to_owned));}
  let ev=events(s);for key in ["leftEvent","rightEvent"]{if let Some(r)=s.meaning[key].as_str().and_then(|id|ev.get(id)){roots.extend(r.sources.iter().cloned());}}for id in s.meaning["targetEvents"].as_array().into_iter().flatten().filter_map(Value::as_str){if let Some(r)=ev.get(id){roots.extend(r.sources.iter().cloned());}}
- let left=s.meaning["leftEvent"].as_str().or_else(||s.meaning["targetEvents"][0].as_str());let right=s.meaning["rightEvent"].as_str().or_else(||s.meaning["targetEvents"][1].as_str());s.discourse[FIELD]=json!({"schema":SCHEMA,"source":s.source,"leftEvent":left,"rightEvent":right,"sourceRoots":roots,"originalSourceEventReading":s.meaning["sourceEventReading"],"worldFactsAssertedByFocus":false});
+ let mut topical=s.meaning["targetEvents"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|ev.contains_key(*id)).map(str::to_owned).collect::<Vec<_>>();
+ for key in ["leftEvent","rightEvent"]{if let Some(id)=s.meaning[key].as_str().filter(|id|ev.contains_key(*id)){if !topical.iter().any(|r|r==id){topical.push(id.into());}}}
+ if let Some(id)=s.meaning["openEventFrame"]["event"].as_str().filter(|id|ev.contains_key(*id)){if !topical.iter().any(|r|r==id){topical.push(id.into());}}
+ let mut history=s.discourse[FIELD]["occurrenceHistory"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|id|ev.contains_key(*id)).map(str::to_owned).collect::<Vec<_>>();
+ for id in &topical{history.retain(|v|v!=id);history.insert(0,id.clone());}history.truncate(24);
+ for id in &history{if let Some(e)=ev.get(id){roots.extend(e.sources.iter().cloned());}}
+ let left=topical.first().or_else(||history.get(1));let right=topical.get(1).or_else(||history.iter().find(|id|Some(*id)!=left));s.discourse[FIELD]=json!({"schema":SCHEMA,"source":s.source,"leftEvent":left,"rightEvent":right,"currentEventScope":topical,"occurrenceHistory":history,"sourceRoots":roots,"originalSourceEventReading":s.meaning["sourceEventReading"],"mentionOrderNotChronology":true,"worldFactsAssertedByFocus":false});
 }
 pub(super) fn roots(s:&Interaction)->BTreeSet<String>{s.discourse[FIELD]["sourceRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()}
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>)->Value{if roots(s).is_disjoint(removed){s.discourse[FIELD].clone()}else{Value::Null}}

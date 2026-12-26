@@ -2970,6 +2970,10 @@ public final class ControlCognitionActivity extends Activity {
         if(sheet!=null&&value instanceof JSONObject captured&&ControlArchivedResearchStudy.supported(captured))addAction(row,"Compare earlier capture…",()->earlierResearchSources(captured,sheet));
         if(sheet!=null&&value instanceof JSONObject built&&ControlObservedProjectBuild.supported(built))addAction(row,"Check prior builds…",()->previousBuildForDraft(built,sheet));
         if(sheet!=null&&value instanceof JSONObject local&&ControlPrivateEvidenceWorkbook.supported(local))addAction(row,"Create private workbook…",()->privateWorkbookChoices(local,sheet));
+        if(sheet!=null&&value instanceof JSONObject learned&&ControlProjectCompetence.supportsRetention(learned))
+            addAction(row,"Retain reusable project competence…",()->retainOriginalProjectCompetence(learned,sheet));
+        if(sheet!=null&&value instanceof JSONObject retained&&ControlProjectCompetence.SCHEMA.equals(retained.opt("schema"))&&!retained.optString("predecessorRecord","").isEmpty())
+            addAction(row,"Restore previously qualified competence…",()->restoreOriginalProjectCompetence(retained,sheet));
         if(sheet!=null&&value instanceof JSONObject software&&java.util.Set.of("asterion.control.whole-project-original-goal/1","asterion.control.natural-source-project/1","asterion.control.invented-source-system/1","asterion.control.repository-algorithm-extension/1").contains(software.optString("schema")))
             addAction(row,"Prepare independent compiler verification…",()->prepareOriginalProjectCompiler(software,sheet));
         if(sheet!=null&&value instanceof JSONObject compiler&&(compiler.optJSONObject("plan")!=null&&"asterion.control.project-compiler-review-plan/1".equals(compiler.opt("schema"))||compiler.optJSONObject("nextReviewedWorkerPlan")!=null&&"asterion.control.project-compiler-repair-continuation/1".equals(compiler.opt("schema")))){
@@ -3308,6 +3312,39 @@ StringBuilder digest=new StringBuilder(64);
         Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE)
             .putExtra(Intent.EXTRA_TITLE,suggestedJsonName(title,pendingExport.bytes()));
         try{startActivityForResult(create,EXPORT_RESULT);}catch(RuntimeException unavailable){pendingExport=null;showNotice("No export destination is available.");}
+    }
+    private void retainOriginalProjectCompetence(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))return;
+            EditText name=editor("Reusable name, e.g. source-analysis",false);
+            track(new AlertDialog.Builder(this).setTitle("Retain this genuinely assessed capability?")
+                .setMessage("The same project intelligence can reuse its qualified computation or source-backed research method in later objectives. No historical input values or permission to access new sources is copied.")
+                .setView(name).setNegativeButton("Cancel",null).setPositiveButton("Review",(d,k)->{
+                    if(!owner.current(state))return;String alias=name.getText().toString().strip().toLowerCase(java.util.Locale.ROOT);
+                    if(!alias.matches("[a-z0-9][a-z0-9_-]{0,62}")){showNotice("Use a short name with letters, digits, hyphens or underscores.");return;}
+                    perform(()->runtime.reviewProjectCompetenceFromWork(owner.id(),owner.exactResultDigest(),alias),scope->{
+                        if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                        JSONObject descriptor=scope.optJSONObject("descriptor");String details=descriptor==null?"":descriptor.optString("originalObjective","");
+                        track(new AlertDialog.Builder(this).setTitle("Retain "+alias+"?").setMessage(details+"\n\n"+("replace".equals(scope.optString("retentionAction"))?"A qualified differential improvement will replace the exact prior revision; it remains available for rollback.":"The independently assessed source and original Work will remain live dependencies."))
+                            .setNegativeButton("Cancel",null).setPositiveButton("Retain",(d2,k2)->{
+                                if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitProjectCompetenceRetention(scope)),r->toast("Original project competence retention queued."));
+                            }).create(),sheet);
+                    });
+                }).create(),sheet);
+        }catch(Exception changed){showNotice("Reopen the original assessed competence.");}
+    }
+    private void restoreOriginalProjectCompetence(JSONObject result,WorkEvidence sheet){
+        if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;
+        try{
+            WorkOwner selected=sheet.exportOwner(state);if(selected==null)return;WorkOwner owner=selected.exactResult(ControlCognitiveTasks.requestSha256(result));if(!owner.current(state))return;
+            perform(()->runtime.reviewProjectCompetenceRollbackFromWork(owner.id(),owner.exactResultDigest()),scope->{
+                if(!owner.current(state)||!evidenceDialogs.containsValue(sheet))return;
+                track(new AlertDialog.Builder(this).setTitle("Restore the exact earlier qualified project competence?")
+                    .setMessage("The earlier original Work, source dependencies and assessment must still be valid. This changes only the active project competence pointer, not the underlying source or any external system.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,k)->{if(owner.current(state))perform(()->new JSONObject().put("id",runtime.submitProjectCompetenceRetention(scope)),r->toast("Exact project competence rollback queued."));}).create(),sheet);
+            });
+        }catch(Exception changed){showNotice("The original retained competence changed.");}
     }
     private void prepareOriginalProjectCompiler(JSONObject result,WorkEvidence sheet){
         if(!alive||!started||!evidenceDialogs.containsValue(sheet))return;

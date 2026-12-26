@@ -244,7 +244,7 @@ fn event_frame_mode(s:&Interaction,model:&control_language_structure::StructureM
   let narrative=abstract_role.is_some_and(|role|roles.iter().any(|r|r["role"]==role&&r["value"]["var"]=="answer"))&&roles.iter().any(|r|r["value"].is_string());
   if !narrative&&!force_description&&(!has("object")||roles.len()<3){continue;}
   let known=s.knowledge.bases.iter().any(|f|f.atom.predicate=="event_relation"&&(narrative||f.atom.arguments.get(1).and_then(Value::as_str)==Some(lemma))&&f.valid.contains(s.time));
-  let event=if ask{json!({"var":"event"})}else{json!(format!("event:{}",digest("control.source-described-event",&json!({"source":s.source,"predicateSpan":verb["byteSpan"],"lemma":lemma}))?))};
+  let event=if ask{json!({"var":"event"})}else{json!(format!("event:{}",digest("control.source-described-event",&json!({"source":s.source,"predicateSpan":[s.source_text_origin_offset.saturating_add(verb["byteSpan"][0].as_u64().unwrap_or(0)),s.source_text_origin_offset.saturating_add(verb["byteSpan"][1].as_u64().unwrap_or(0))],"lemma":lemma}))?))};
   let mut atoms=vec![Atom{predicate:"event_relation".into(),arguments:vec![event.clone(),if narrative{json!({"var":"reportedPredicate"})}else{json!(lemma)}],negative:false}];
   if narrative{atoms.push(Atom{predicate:"event_source_statement".into(),arguments:vec![event.clone(),json!({"var":"answer"})],negative:false});}
   if let Some(tense)=tense{atoms.push(Atom{predicate:"event_grammatical_tense".into(),arguments:vec![event.clone(),json!(tense)],negative:false});}

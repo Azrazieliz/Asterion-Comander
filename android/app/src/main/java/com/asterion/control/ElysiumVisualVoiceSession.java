@@ -1,0 +1,153 @@
+package com.asterion.control;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import org.json.JSONObject;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
+
+/** One explicitly opened visual conversation, with the same live source
+ * lease and native dialogue that the Elysium screen text UI uses. Native
+ * microphone and speech runtime are the existing accepted routes. No
+ * automatic screen capture, background microphone, separate intelligence,
+ * durable conversation or connector/action dispatch. */
+final class ElysiumVisualVoiceSession implements AutoCloseable {
+    interface View {void state(String text);void heard(String text);void reply(String text);}
+    private final Context app;
+    private final Handler ui=new Handler(Looper.getMainLooper());
+    private final ElysiumScreenUnderstanding.Lease lease;
+    private final ElysiumScreenUnderstanding.Engine engine;
+    private final BooleanSupplier ownerVisible;
+    private final View view;
+    private final NativeVoiceMicrophone microphone;
+    private final NativeVoiceContinuity continuity=new NativeVoiceContinuity();
+    private final ExecutorService work=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"Elysium visual conversation");t.setDaemon(true);return t;});
+    private final AtomicLong dialogueGeneration=new AtomicLong();
+    private volatile boolean closed;
+    private NativeVoiceRuntime runtime;
+    private NativeVoiceMicrophone.TurnCapture capture;
+    private NativeVoiceKernelEngine.ActiveBinding binding;
+    private Future<?> pending;
+    private long epoch;
+    private Runnable unlink;
+    private final Runnable monitor=this::monitor;
+    ElysiumVisualVoiceSession(Context owner,ElysiumScreenUnderstanding.Lease lease,ElysiumScreenUnderstanding.Engine engine,BooleanSupplier ownerVisible,View view){
+        app=owner.getApplicationContext();this.lease=lease;this.engine=engine;this.ownerVisible=ownerVisible;this.view=view;microphone=new NativeVoiceMicrophone(app);
+    }
+    private boolean visible(){
+        if(closed||!lease.current()||!ownerVisible.getAsBoolean())return false;
+        try{
+            android.os.PowerManager power=app.getSystemService(android.os.PowerManager.class);
+            android.app.KeyguardManager keys=app.getSystemService(android.app.KeyguardManager.class);
+            return power!=null&&power.isInteractive()&&keys!=null&&!keys.isDeviceLocked()&&!keys.isKeyguardLocked()&&NativeVoiceMicrophone.available(app);
+        }catch(RuntimeException unavailable){return false;}
+    }
+    private void post(Runnable action){ui.post(()->{if(!closed)action.run();});}
+    void start(){
+        if(closed||runtime!=null||pending!=null)return;
+        if(!visible()||!microphone.canBegin()){view.state("Native microphone permission, foreground access, or the selected screen is unavailable.");return;}
+        view.state("Checking the exact accepted local speech model…");
+        long startToken=dialogueGeneration.incrementAndGet();
+        pending=work.submit(()->{
+            NativeVoiceKernelEngine.ActiveBinding current=null;
+            try{current=NativeVoiceKernelEngine.activeBinding();if(!current.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(app))))current=null;}catch(Exception|LinkageError unavailable){}
+            NativeVoiceKernelEngine.ActiveBinding selected=current;
+            post(()->{
+                if(dialogueGeneration.get()!=startToken)return;
+                pending=null;if(!visible()||!microphone.canBegin())return;
+                if(selected==null){view.state("No accepted local speech model is available for this language. Continue with text.");return;}
+                try{
+                    binding=selected;capture=microphone.turnCapture();continuity.arm(lease,binding);
+                    runtime=NativeVoiceControl.accepted(app,binding,capture,new NativeVoiceRuntime.Listener(){
+                        public void changed(NativeVoiceRuntime.Status status){onStatus(status);}
+                        public void recognized(long turn,NativeVoiceRuntime.Recognition result){
+                            if(closed||runtime==null||turn!=epoch)return;
+                            view.heard(result.acquired()&&result.finalSegment()&&result.transcript()!=null?result.transcript():"No accepted complete transcript.");
+                        }
+                    },new NativeVoiceRuntime.Dialogue(){
+                        @Override public boolean submit(long turn,String text,String language,Reply reply){
+                            if(!visible()||turn!=epoch)return false;
+                            long token=dialogueGeneration.incrementAndGet();
+                            try{pending=work.submit(()->{
+                                String answer=null;
+                                try{
+                                    JSONObject result=lease.ask(text,()->closed||dialogueGeneration.get()!=token||!lease.current(),engine);
+                                    if(result!=null)answer=NativeReadbackText.prose(ControlCognitivePresentation.interaction(result).text());
+                                }catch(InterruptedException stopped){Thread.currentThread().interrupt();return;}catch(Exception unavailable){}
+                                String exact=answer;
+                                post(()->{
+                                    if(dialogueGeneration.get()!=token||runtime==null||turn!=epoch||!visible())return;
+                                    pending=null;
+                                    if(!VoiceReplyPolicy.hasSpeechText(exact)){reply.failed("visual_meaning_unresolved");return;}
+                                    view.reply(exact);reply.complete(exact);
+                                });
+                            });return true;}catch(RuntimeException rejected){return false;}
+                        }
+                        @Override public void cancel(long turn){if(turn==epoch)cancelPending();}
+                    });
+                    runtime.selectVoice("asterion.experimental.formant",true);begin();
+                }catch(RuntimeException denied){stop();view.state("The exact local microphone or playback session could not open.");}
+            });
+        });
+    }
+    private void begin(){
+        if(runtime==null||!visible()||!microphone.canBegin())throw new IllegalStateException("Local visual voice route not available");
+        epoch=runtime.beginInput(binding.rate(),binding.channels(),binding.language(),NativeVoiceRuntime.Input.OWNER_MICROPHONE);
+        view.heard("");view.state("Opening the local microphone for the selected screen…");
+        microphone.begin(capture,runtime,epoch,binding,this::visible,true);
+        ui.removeCallbacks(monitor);ui.post(monitor);
+    }
+    private void onStatus(NativeVoiceRuntime.Status status){
+        if(closed||runtime==null||status.epoch()!=epoch)return;
+        switch(status.state()){
+            case LISTENING -> view.state(status.microphoneActive()?"Listening locally. Speak and pause.":"Opening the exact accepted microphone route.");
+            case PROCESSING -> view.state("Microphone closing; understanding this screen and the utterance together.");
+            case SPEAKING -> {
+                if(unlink==null)unlink=ElysiumOverlayService.linkSpeechArticulation(runtime,epoch);
+                view.state("Speaking the source-grounded visual answer. Voice quality remains unqualified.");
+            }
+            case FAILED,INTERRUPTED,STOPPED -> {
+                retireArticulation();
+                if(continuity.waiting())return;
+                long ticket=continuity.settled(status.state()==NativeVoiceRuntime.State.STOPPED&&"completed".equals(status.reason()),
+                    !status.microphoneActive()&&!status.microphoneStateUncertain()&&microphone.canBegin(),visible());
+                if(ticket==0){String why=status.reason();stop();view.state(status.microphoneStateUncertain()?"Microphone closure unconfirmed. Review Android microphone access.":"Visual voice session ended: "+why);return;}
+                NativeVoiceRuntime exact=runtime;view.state("Playback drained. Checking the same source and accepted speech model…");
+                pending=work.submit(()->{
+                    NativeVoiceKernelEngine.ActiveBinding current=null;
+                    try{current=NativeVoiceKernelEngine.activeBinding();}catch(Exception|LinkageError unavailable){}
+                    NativeVoiceKernelEngine.ActiveBinding next=current;
+                    post(()->{
+                        pending=null;if(runtime!=exact)return;
+                        if(!continuity.claim(ticket,lease,next,visible()&&microphone.canBegin())){stop();view.state("The selected source or accepted speech binding changed. Microphone closed.");return;}
+                        try{begin();}catch(RuntimeException changed){stop();view.state("The next local utterance could not open.");}
+                    });
+                });
+            }
+        }
+    }
+    private void monitor(){
+        if(closed||runtime==null)return;
+        boolean current=false;try{current=visible()&&binding.language().equals(VoiceReplyPolicy.language(VoiceLanguageSettings.locale(app)));}catch(RuntimeException revoked){}
+        if(!current){stop();view.state("Visual voice session retired with the foreground or source.");return;}
+        ui.postDelayed(monitor,150);
+    }
+    private void cancelPending(){
+        dialogueGeneration.incrementAndGet();Future<?> old=pending;pending=null;if(old!=null)old.cancel(true);
+    }
+    private void retireArticulation(){Runnable old=unlink;unlink=null;if(old!=null)old.run();}
+    void finish(){if(!closed&&runtime!=null)microphone.finish(epoch);}
+    void stop(){
+        ui.removeCallbacks(monitor);continuity.stop();cancelPending();retireArticulation();
+        NativeVoiceRuntime old=runtime;runtime=null;capture=null;epoch=0;
+        if(old!=null)old.close();
+    }
+    @Override public void close(){
+        if(closed)return;closed=true;stop();ui.removeCallbacksAndMessages(null);work.shutdownNow();
+        try{microphone.close();}catch(RuntimeException uncertain){android.widget.Toast.makeText(app,"Microphone closure could not be confirmed. Review Android microphone access.",android.widget.Toast.LENGTH_LONG).show();}
+    }
+}

@@ -10,13 +10,21 @@ import java.util.Set;
  * source construction path; caller cannot inject programs or wiring. */
 final class ControlWholeProjectGoal {
     static final String OP="cognition.integration.whole_project_original_goal.work",NATIVE="cognition.engineering.project.solve_original_goal",AUTH="asterion.control.owner-reviewed-whole-project-goal/1";
-    private static final String[] OPTIONAL={"originalRepository","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","independentStateWorkflowDocument"};
+    private static final String[] OPTIONAL={"originalRepository","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","independentStateWorkflowDocument","independentMultiResourceWorkflowDocument"};
     private static JSONObject budget()throws Exception{return new JSONObject().put("memoryBytes",224L<<20).put("steps",12000000).put("primitiveWork",450000000).put("maxSourceIndexWork",4096).put("maxRelevantSourceRoles",24).put("maxAssignments",18000).put("maxObservationClasses",3000).put("maxCompositionDepth",3);}
     static JSONObject review(ControlCognitiveStore store,String project,String objective,JSONArray sources,JSONObject selected)throws Exception{
         if(project==null||project.isBlank()||objective==null||objective.isBlank()||objective.length()>65536||sources==null||sources.length()>8)throw new SecurityException("Exact original whole-project objective and bounded reviewed source scope required.");
         JSONObject docs=new JSONObject();JSONArray repos=new JSONArray();Set<String> roots=new HashSet<>(),hashes=new HashSet<>();
         for(int i=0;i<sources.length();i++){JSONObject pin=ControlDocumentObjectiveWork.scope(store,sources.getJSONObject(i),project);if(!roots.add(pin.getString("sourceRoot"))||!hashes.add(pin.getString("sourceSha256")))throw new SecurityException("Distinct reviewed original source repositories required.");repos.put(pin);}
-        for(String key:OPTIONAL){JSONObject item=selected==null?null:selected.optJSONObject(key);JSONObject pin=item==null?null:ControlDocumentObjectiveWork.scope(store,item,project);if(pin!=null&&(!roots.add(pin.getString("sourceRoot"))||!hashes.add(pin.getString("sourceSha256"))||NexusLibraryProtocol.hash(objective.getBytes(StandardCharsets.UTF_8)).equals(pin.getString("sourceSha256"))))throw new SecurityException("Original construction sources and independently authored assessment documents must be distinct.");docs.put(key,pin==null?JSONObject.NULL:pin);}
+        for(String key:OPTIONAL){JSONObject item=selected==null?null:selected.optJSONObject(key);JSONObject pin=item==null?null:ControlDocumentObjectiveWork.scope(store,item,project);if(pin!=null&&(!roots.add(pin.getString("sourceRoot"))||!hashes.add(pin.getString("sourceSha256"))||NexusLibraryProtocol.hash(objective.getBytes(StandardCharsets.UTF_8)).equals(pin.getString("sourceSha256"))))throw new SecurityException("Original construction sources and independently authored assessment documents must be distinct.");if(pin!=null||!key.equals("independentMultiResourceWorkflowDocument"))docs.put(key,pin==null?JSONObject.NULL:pin);}
+        JSONArray selectedServices=selected==null?null:selected.optJSONArray("reviewedServiceContractDocuments"),services=new JSONArray();
+        if(selectedServices!=null){if(selectedServices.length()<2||selectedServices.length()>8)throw new SecurityException("Two to eight distinct original resource contracts required.");
+            for(int i=0;i<selectedServices.length();i++){JSONObject pin=ControlDocumentObjectiveWork.scope(store,selectedServices.getJSONObject(i),project);
+                if(!roots.add(pin.getString("sourceRoot"))||!hashes.add(pin.getString("sourceSha256"))||NexusLibraryProtocol.hash(objective.getBytes(StandardCharsets.UTF_8)).equals(pin.getString("sourceSha256")))throw new SecurityException("Distinct reviewed original resource sources required.");
+                services.put(pin);}}
+        if(services.length()>0&&(docs.optJSONObject("reviewedServiceContractDocument")!=null||docs.optJSONObject("independentEffectWorkflowDocument")!=null))throw new SecurityException("Select either original single-resource or multi-resource source evidence.");
+        if(services.length()==0&&docs.optJSONObject("independentMultiResourceWorkflowDocument")!=null)throw new SecurityException("Original independently authored multi-resource assessment requires reviewed resource contracts.");
+        if(services.length()>0)docs.put("reviewedServiceContractDocuments",services);
         if((docs.optJSONObject("reviewedServiceContractDocument")==null)!=(docs.optJSONObject("independentEffectWorkflowDocument")==null))throw new SecurityException("Exact original service contract and original independent source-effect workflow evidence must be separately reviewed.");
         JSONObject r=new JSONObject().put("schema",AUTH).put("project",project).put("objective",objective).put("reviewedSourceRepositoryDocuments",repos).put("reviewedDocuments",docs).put("localBudget",budget())
             .put("productionActivationAuthorized",false).put("externalEffectsAuthorized",false).put("publicationAuthorized",false);
@@ -27,6 +35,7 @@ final class ControlWholeProjectGoal {
         if(!ControlCognitiveTasks.requestSha256(fresh).equals(ControlCognitiveTasks.requestSha256(granted)))throw new SecurityException("Original whole-project objective review changed.");
         JSONArray deps=new JSONArray(),repos=fresh.getJSONArray("reviewedSourceRepositoryDocuments");for(int i=0;i<repos.length();i++)deps.put(repos.getJSONObject(i).getString("sourceRoot"));
         for(String key:OPTIONAL){JSONObject pin=fresh.getJSONObject("reviewedDocuments").optJSONObject(key);if(pin!=null)deps.put(pin.getString("sourceRoot"));}
+        JSONArray services=fresh.getJSONObject("reviewedDocuments").optJSONArray("reviewedServiceContractDocuments");if(services!=null)for(int i=0;i<services.length();i++)deps.put(services.getJSONObject(i).getString("sourceRoot"));
         return new JSONObject().put("operation",OP).put("hostWholeProjectGoalAuthority",AUTH).put("reviewedWholeProjectGoal",fresh).put("project",fresh.getString("project")).put("sourceDependencies",deps).put("memory_bytes",Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L));
     }
     private static String load(ControlCognitiveStore store,JSONObject pin)throws Exception{
@@ -49,11 +58,12 @@ final class ControlWholeProjectGoal {
         // A service definition is original input, but no independently
         // authored output/effect/workflow acceptance is disclosed.
         JSONObject contract=docs.optJSONObject("reviewedServiceContractDocument");if(contract!=null)q.put("reviewedServiceContractDocument",document(store,contract));
+        JSONArray services=docs.optJSONArray("reviewedServiceContractDocuments");if(services!=null){JSONArray originalContracts=new JSONArray();for(int i=0;i<services.length();i++)originalContracts.put(document(store,services.getJSONObject(i)));q.put("reviewedServiceContractDocuments",originalContracts);}
         return q;
     }
     static JSONObject quantum(ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostWholeProjectGoalAuthority")))throw new SecurityException("Reviewed original whole-project source construction required.");
-        for(String key:new String[]{"snapshot","reviewedSourceRepositories","program","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","independentStateWorkflowDocument","sourceWiring"})if(request.has(key))throw new SecurityException("Caller-directed source machinery not admitted.");
+        for(String key:new String[]{"snapshot","reviewedSourceRepositories","program","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","independentStateWorkflowDocument","independentMultiResourceWorkflowDocument","reviewedServiceContractDocuments","sourceWiring"})if(request.has(key))throw new SecurityException("Caller-directed source machinery not admitted.");
         JSONObject scope=request.getJSONObject("reviewedWholeProjectGoal"),check=admit(store,scope);if(!check.getString("project").equals(request.opt("project")))throw new SecurityException("Original project scope changed.");
         JSONObject docs=scope.getJSONObject("reviewedDocuments"),repo=docs.optJSONObject("originalRepository");
         String root=repo==null?"owner-original-whole-project-goal:"+scope.getString("reviewDigest"):repo.getString("sourceRoot");
@@ -61,6 +71,7 @@ final class ControlWholeProjectGoal {
         JSONObject q=new JSONObject().put("operation",NATIVE).put("sourceRoot",root).put("objective",scope.getString("objective")).put("reviewedSourceRepositories",sources).put("grant",ControlSourceSystemInvention.admittedBudget(scope,request));
         if(repo!=null)q.put("snapshot",new JSONObject(load(store,repo)));
         for(String key:OPTIONAL)if(!key.equals("originalRepository")){JSONObject doc=docs.optJSONObject(key);if(doc!=null)q.put(key,document(store,doc));}
+        JSONArray services=docs.optJSONArray("reviewedServiceContractDocuments");if(services!=null){JSONArray originalContracts=new JSONArray();for(int i=0;i<services.length();i++)originalContracts.put(document(store,services.getJSONObject(i)));q.put("reviewedServiceContractDocuments",originalContracts);}
         JSONObject r=call.call(q);admit(store,scope);
         return finalizeResult(r,root,scope.getString("objective"));
     }

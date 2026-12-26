@@ -124,7 +124,8 @@ pub(super) fn run(q:&Value,c:&AtomicBool)->Result<Value,String>{
  // actual source and requirements establish the input to that mechanism.
  let direct=super::natural_source_project::admitted_original_declarations(&objective);
  let mut route_results=vec![];
- if direct{let mut task=q.clone();task["operation"]=json!("cognition.engineering.project.construct_ordinary_source");match super::natural_source_project::run(&task,c){Ok(r)=>route_results.push(json!({"route":"direct-ordinary-source","result":r})),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>route_results.push(json!({"route":"direct-ordinary-source","unresolved":e}))}}
+ if let Some(project)=super::multi_resource_source_architecture::run(q,&objective,&contract,&mut budget,c)?{route_results.push(json!({"route":"plain-original-goal-direct-multi-resource-source-project","result":project}));}
+ else if direct{let mut task=q.clone();task["operation"]=json!("cognition.engineering.project.construct_ordinary_source");match super::natural_source_project::run(&task,c){Ok(r)=>route_results.push(json!({"route":"direct-ordinary-source","result":r})),Err(e)if e.starts_with("E_RESOURCE")||e.starts_with("E_CANCELLED")=>return Err(e),Err(e)=>route_results.push(json!({"route":"direct-ordinary-source","unresolved":e}))}}
  else if q["snapshot"]["files"].as_array().is_some_and(|x|!x.is_empty())&&super::repository_semantic_search::documented::eligible(q){let mut task=q.clone();task["probeObjective"]=json!(objective);task["operation"]=json!("cognition.engineering.repository.objective_repair");
  if let Some(r)=super::repository_semantic_search::documented::try_run(&task,c)?{route_results.push(json!({"route":"actual-original-documentary-repository-source-repair","result":r}));}}
  else if super::repository_system_invention::examples(&objective).is_ok_and(|r|r.len()>=3)&&(!q["reviewedSourceRepositories"].is_null()||!q["reviewedInventedAlgorithms"].is_null()){

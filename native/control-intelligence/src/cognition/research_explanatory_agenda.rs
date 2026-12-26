@@ -754,8 +754,10 @@ pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
     if let Some(roles)=&logical_roles{
         for choice in &mut choices{
             let fields=choice["fields"].as_object().ok_or("E_TYPE: fresh explanatory fields")?;
+            let view=views.iter().find(|v|v.descriptor["viewDigest"]==choice["viewDigest"]).ok_or("E_INTEGRITY: current original explanatory view missing")?;
             choice["freshResearchRoleChoices"]=json!(roles.iter().map(|(role,t)|json!({"logicalRole":role,"requiredType":t,
                 "compatibleFreshFields":fields.iter().filter(|(_,v)|v.as_str()==Some(t.as_str())).map(|(k,_)|k).collect::<Vec<_>>(),
+                "compatibleFreshFieldEvidence":fields.iter().filter(|(_,v)|v.as_str()==Some(t.as_str())).map(|(k,_)|json!({"field":k,"observedDistinctValues":distinct(&view.rows,k)})).collect::<Vec<_>>(),
                 "ownerBindingRequired":true})).collect::<Vec<_>>());
         }
     }

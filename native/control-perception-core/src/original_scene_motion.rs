@@ -112,3 +112,7 @@ pub fn analyze_source_visibility(q:&Value,c:&AtomicBool)->R<Value>{source_visibi
 
 #[path="articulated_source_motion.rs"]mod articulated_source_motion;
 pub fn analyze_source_articulated_parts(q:&Value,c:&AtomicBool)->R<Value>{articulated_source_motion::run(q,c)}
+
+#[path="source_occlusion_context.rs"]mod source_occlusion_context;
+pub fn analyze_source_occlusion_with_boundary_cache(q:&Value,c:&AtomicBool,cache:&mut SourceBoundaryCache)->R<Value>{source_occlusion_context::run(q,c,cache)}
+pub fn analyze_source_occlusion(q:&Value,c:&AtomicBool)->R<Value>{let mut cache=SourceBoundaryCache::new(0);source_occlusion_context::run(q,c,&mut cache)}

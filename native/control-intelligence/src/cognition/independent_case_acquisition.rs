@@ -135,8 +135,7 @@ fn oracle_inventory(q:&Value,c:&AtomicBool)->R<Vec<Oracle>>{
         }else{
             let before=out.len();text_values(raw,&source,&mut out,c)?;
             if out.len()==before&&row["sourceKind"]=="original-authored-reference-document"&&
-                row["boundOriginalCaseId"].as_str().is_some_and(|s|!s.is_empty())&&raw.trim().len()<=256&&!raw.trim().contains('
-'){
+                row["boundOriginalCaseId"].as_str().is_some_and(|s|!s.is_empty())&&raw.trim().len()<=256&&!raw.trim().contains('\n'){
                 let text=raw.trim();let a=raw.len()-raw.trim_start().len();
                 out.push(Oracle{source,role:"answer".into(),value:json!(text),witness:json!({"originalByteSpan":{"start":a,"end":a+text.len()},
                     "originalLiteralText":text,"originalLiteralSha256":sha(text),"originalValueDerivedBy":"exact selected short original authored answer"}),
@@ -152,8 +151,7 @@ fn document_objective_spans(raw:&str)->Vec<(usize,usize)>{
     // authored wording and byte spans rather than synthesizing a new test
     // objective from a document's topic. Retain ambiguity for review.
     let mut spans=Vec::new();let mut offset=0usize;
-    for block in raw.split_inclusive('
-'){
+    for block in raw.split_inclusive('\n'){
         let trim=block.trim();let at=offset+(block.len()-block.trim_start().len());
         if !trim.is_empty()&&trim.len()<=8192{
             let words=words(trim);

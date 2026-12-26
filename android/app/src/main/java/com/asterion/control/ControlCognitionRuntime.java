@@ -1247,6 +1247,12 @@ public final class ControlCognitionRuntime {
         return submit(new JSONObject().put("objective",scope.getJSONObject("originalGoalDraft").getJSONObject("body").getString("originalObjective")).put("request",req),
             false,false,false,false,false,false,false,false,ReviewedToolAuthority.PROJECT_COMPETENCE_ACQUISITION);
     }
+    JSONObject reviewProjectCompetenceFromWork(String taskId,String resultPin,String alias)throws Exception{
+        return ControlProjectCompetence.reviewFromWork(tasks,cognition,taskId,resultPin,alias,this::cognitiveQuantum);
+    }
+    JSONObject reviewProjectCompetenceRollbackFromWork(String taskId,String resultPin)throws Exception{
+        return ControlProjectCompetence.reviewRollbackFromWork(tasks,cognition,taskId,resultPin,this::cognitiveQuantum);
+    }
     JSONObject reviewProjectCompetenceRetention(String project,String conversation,String alias,String taskId,String resultPin,String expectedPriorRecord)throws Exception{
         return ControlProjectCompetence.review(tasks,cognition,project,conversation,alias,taskId,resultPin,expectedPriorRecord,this::cognitiveQuantum);
     }
@@ -1978,7 +1984,7 @@ public final class ControlCognitionRuntime {
             if(catalog!=null)admitted.put("integrationCatalog",catalog);
             JSONObject physical=request.optJSONObject("grant");long grantMemory=physical==null?(8L<<20):physical.optLong("memoryBytes",8L<<20);
             JSONObject projectCatalog=ControlProjectCompetence.catalog(tasks,cognition,project,request.getString("text"),8,Math.min(2L<<20,grantMemory/8),this::cognitiveQuantum);
-            if(projectCatalog.getJSONObject("capsules").length()>0){
+            if(projectCatalog.getJSONObject("capsules").length()>0||projectCatalog.getJSONObject("methods").length()>0){
                 retainedProjectCatalog=projectCatalog;admitted.put("projectCompetenceCatalog",projectCatalog);
             }
         }else if("cognition.interact".equals(request.opt("operation"))){

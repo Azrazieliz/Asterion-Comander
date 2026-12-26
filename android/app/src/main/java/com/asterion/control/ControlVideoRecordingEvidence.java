@@ -118,22 +118,52 @@ final class ControlVideoRecordingEvidence {
      * the whole recording or re-decoding it. The original all-frame temporal
      * path remains independent and covers the entire decoder stream. */
     private static final class SemanticSamples implements AutoCloseable{
-        final ArrayList<ControlSourceVisualObjectiveEvidence.Frame> frames=new ArrayList<>();
+        private static final class Window{
+            final long triggerOrdinal,triggerPts;
+            final String lowerRasterPin,priorLowerRasterPin,reason;final long priorLowerOrdinal;
+            final ControlVideoSourceAttention.Signal signal;
+            final double priority;final boolean anchor;int attempts;
+            final ArrayList<ControlSourceVisualObjectiveEvidence.Frame> frames=new ArrayList<>();
+            Window(long ordinal,long pts,String rasterPin,String priorPin,long priorOrdinal,String reason,ControlVideoSourceAttention.Signal signal,double priority,boolean anchor){triggerOrdinal=ordinal;triggerPts=pts;lowerRasterPin=rasterPin;priorLowerRasterPin=priorPin;priorLowerOrdinal=priorOrdinal;this.reason=reason;this.signal=signal;this.priority=priority;this.anchor=anchor;}
+            void clear(){for(var f:frames)Arrays.fill(f.rgb(),(byte)0);frames.clear();}
+        }
+        final ArrayList<Window> windows=new ArrayList<>();
+        private final ControlVideoSourceAttention attention=new ControlVideoSourceAttention();
         final boolean enabled;
+        final Long objectiveTimeUs,objectiveFrame;
         long firstPts=Long.MIN_VALUE,duration=-1,nextUnknownWindow=16;
-        int remaining=0,knownWindow=0;
-        SemanticSamples(boolean enabled){this.enabled=enabled;}
+        int knownWindow=0;boolean timeRequestedWindow=false;String lastLowerPin=null;long lastLowerOrdinal=-1;
+        Window active;
+        SemanticSamples(String objective){enabled=objective!=null&&!objective.isBlank();String q=enabled?objective.toLowerCase(java.util.Locale.ROOT):"";
+            Long time=null,frame=null;try{java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:at|around|near)\\s+(\\d{1,5})(?::(\\d{2})|(\\s*(?:s|sec|seconds)\\b))").matcher(q);if(m.find())time=(m.group(2)==null?Long.parseLong(m.group(1)):Long.parseLong(m.group(1))*60+Long.parseLong(m.group(2)))*1000000L;
+                m=java.util.regex.Pattern.compile("\\bframe\\s+(\\d{1,9})\\b").matcher(q);if(m.find())frame=Long.parseLong(m.group(1));}catch(NumberFormatException ignored){}
+            objectiveTimeUs=time;objectiveFrame=frame;
+        }
         void duration(long duration){this.duration=duration;}
-        boolean select(long ordinal,long pts){if(!enabled)return false;if(firstPts==Long.MIN_VALUE)firstPts=pts;
-            if(ordinal<4)return true;if(remaining>0){remaining--;return true;}
-            if(duration>0){double[] targets={.33,.75};if(knownWindow>=targets.length||pts-firstPts<(long)(duration*targets[knownWindow]))return false;knownWindow++;remaining=3;return true;}
-            if(ordinal<nextUnknownWindow)return false;nextUnknownWindow=Math.max(ordinal+8,nextUnknownWindow>Long.MAX_VALUE/2?Long.MAX_VALUE:nextUnknownWindow*2);remaining=3;return true;
+        boolean select(long ordinal,long pts,Sample lower){if(!enabled)return false;if(firstPts==Long.MIN_VALUE)firstPts=pts;
+            String priorPin=lastLowerPin;long priorOrdinal=lastLowerOrdinal;ControlVideoSourceAttention.Signal signal=attention.observe(lower.rgb,lower.width,lower.height);lastLowerPin=lower.sha;lastLowerOrdinal=ordinal;
+            if(active!=null&&active.attempts<4){active.attempts++;if(objectiveTimeUs!=null&&pts-firstPts>=objectiveTimeUs||objectiveFrame!=null&&ordinal>=objectiveFrame)timeRequestedWindow=true;return true;}if(active!=null&&active.frames.isEmpty())windows.remove(active);active=null;
+            boolean first=windows.isEmpty()&&ordinal<4;
+            boolean explicit=!timeRequestedWindow&&(objectiveTimeUs!=null&&pts-firstPts>=objectiveTimeUs||objectiveFrame!=null&&ordinal>=objectiveFrame);if(first&&explicit)timeRequestedWindow=true;
+            String reason="";double priority=0;
+            if(first){reason="initial-original-source-context";priority=3.;}
+            else if(explicit){reason="explicit-original-objective-source-time-focus";priority=2.;timeRequestedWindow=true;}
+            else if(signal.salient()){reason="actual-source-appearance-change-attention-candidate";priority=0.75+signal.composite();}
+            else if(duration>0){double[] targets={.33,.75};if(knownWindow<targets.length&&pts-firstPts>=duration*targets[knownWindow]){knownWindow++;reason="bounded-chronological-source-coverage";priority=0.25+0.03*knownWindow;}}
+            else if(ordinal>=nextUnknownWindow){nextUnknownWindow=Math.max(ordinal+8,nextUnknownWindow>Long.MAX_VALUE/2?Long.MAX_VALUE:nextUnknownWindow*2);reason="bounded-adaptive-chronological-source-coverage";priority=0.25;}
+            if(reason.isEmpty())return false;
+            if(windows.size()>=3){Window weakest=null;for(Window w:windows)if(!w.anchor&&(weakest==null||w.priority<weakest.priority))weakest=w;if(weakest==null||priority<=weakest.priority)return false;windows.remove(weakest);weakest.clear();}
+            Window next=new Window(ordinal,pts,lower.sha,priorPin,priorOrdinal,reason,signal,priority,first);next.attempts=1;windows.add(next);active=next;return true;
         }
-        void add(long ordinal,Sample sample){if(frames.size()>=12){ControlSourceVisualObjectiveEvidence.Frame removed=frames.remove(4);Arrays.fill(removed.rgb(),(byte)0);}
-            frames.add(new ControlSourceVisualObjectiveEvidence.Frame(ordinal,sample.timestampUs,sample.width,sample.height,sample.rgb,sample.sha));
-        }
-        JSONArray receipt()throws Exception{JSONArray rows=new JSONArray();for(var f:frames)rows.put(new JSONObject().put("originalDecodedFrameOrdinal",f.ordinal()).put("originalPresentationTimeUs",f.presentationUs()).put("actualSelectedDecodedRasterWidth",f.width()).put("actualSelectedDecodedRasterHeight",f.height()).put("actualSelectedDecodedRasterSha256",f.sha()));return rows;}
-        @Override public void close(){for(var f:frames)Arrays.fill(f.rgb(),(byte)0);frames.clear();}
+        void add(long ordinal,Sample sample){if(active==null){Arrays.fill(sample.rgb,(byte)0);return;}active.frames.add(new ControlSourceVisualObjectiveEvidence.Frame(ordinal,sample.timestampUs,sample.width,sample.height,sample.rgb,sample.sha));}
+        ArrayList<ControlSourceVisualObjectiveEvidence.Frame> frames(){ArrayList<ControlSourceVisualObjectiveEvidence.Frame> out=new ArrayList<>();for(Window w:windows)out.addAll(w.frames);out.sort(java.util.Comparator.comparingLong(ControlSourceVisualObjectiveEvidence.Frame::ordinal));return out;}
+        long preferredAudioStart(long fallback,String objective){String q=objective.toLowerCase(java.util.Locale.ROOT);if(objectiveTimeUs!=null||objectiveFrame!=null||q.matches("(?s).*\\b(end|ending|last|later|final)\\b.*"))return fallback;Window best=null;for(Window w:windows)if(w.signal.salient()&&!w.frames.isEmpty()&&(best==null||w.priority>best.priority))best=w;return best==null?fallback:Math.max(firstPts,best.triggerPts-8000000L);}
+        boolean focusRetained(){if(objectiveTimeUs==null&&objectiveFrame==null)return false;for(Window w:windows)for(var f:w.frames){if(objectiveFrame!=null&&f.ordinal()==objectiveFrame||objectiveTimeUs!=null&&Math.abs(f.presentationUs()-firstPts-objectiveTimeUs)<=500000L)return true;}return false;}
+        JSONArray attentionReceipts()throws Exception{JSONArray rows=new JSONArray();ArrayList<Window> ordered=new ArrayList<>(windows);ordered.sort(java.util.Comparator.comparingLong(w->w.triggerOrdinal));for(Window w:ordered)if(!w.frames.isEmpty()){JSONArray high=workingReceipts(w.frames);rows.put(new JSONObject().put("actualOriginalDecodedTriggerOrdinal",w.triggerOrdinal).put("actualOriginalDecodedTriggerPresentationTimeUs",w.triggerPts)
+                .put("actualOriginalLowDetailTriggerRasterSha256",w.lowerRasterPin).put("actualPreviousLowDetailSourceRasterSha256",w.priorLowerRasterPin==null?JSONObject.NULL:w.priorLowerRasterPin).put("actualPreviousLowDetailSourceOrdinal",w.priorLowerOrdinal<0?JSONObject.NULL:w.priorLowerOrdinal).put("actualSourceAppearanceChangeEvidence",w.signal.evidence()).put("sourceAttentionSelectionReason",w.reason)
+                .put("uncalibratedSourceAttentionPriority",w.priority).put("actualSelectedHigherDetailWindowFrameReceipts",high)
+                .put("sourceSalienceNotSemanticRelevanceOrPhysicalEventEstablished",true));}return rows;}
+        @Override public void close(){for(Window w:windows)w.clear();windows.clear();active=null;}
     }
     private static JSONArray workingReceipts(java.util.List<ControlSourceVisualObjectiveEvidence.Frame> frames)throws Exception{JSONArray rows=new JSONArray();for(var f:frames)rows.put(new JSONObject().put("originalDecodedFrameOrdinal",f.ordinal()).put("originalPresentationTimeUs",f.presentationUs()).put("actualSelectedDecodedRasterWidth",f.width()).put("actualSelectedDecodedRasterHeight",f.height()).put("actualSelectedDecodedRasterSha256",f.sha()));return rows;}
     private static boolean audioObjective(String objective){if(objective==null)return false;String q=objective.toLowerCase(java.util.Locale.ROOT);return q.matches("(?s).*\\b(audio|sound|sounds|voice|voices|speech|speak|speaking|heard|hear|noise|music|listen|listening|describe|summarize|happens|happened|meaning|context)\\b.*");}
@@ -143,7 +173,7 @@ final class ControlVideoRecordingEvidence {
     static JSONObject analyze(Context app,Uri uri,BooleanSupplier cancelled)throws Exception{return analyze(app,uri,"",cancelled);}
     static JSONObject analyze(Context app,Uri uri,String objective,BooleanSupplier cancelled)throws Exception{
         permit(app,uri,cancelled);MediaExtractor extractor=new MediaExtractor();MediaCodec codec=null;
-        ArrayList<Sample> batch=new ArrayList<>();ArrayList<Long> timestamps=new ArrayList<>();ArrayList<JSONObject> tracks=new ArrayList<>();JSONArray receipts=new JSONArray();boolean started=false;SemanticSamples semantic=new SemanticSamples(objective!=null&&!objective.isBlank());
+        ArrayList<Sample> batch=new ArrayList<>();ArrayList<Long> timestamps=new ArrayList<>();ArrayList<JSONObject> tracks=new ArrayList<>();JSONArray receipts=new JSONArray();boolean started=false;SemanticSamples semantic=new SemanticSamples(objective);
         try(ParcelFileDescriptor file=app.getContentResolver().openFileDescriptor(uri,"r")){
             if(file==null)throw new IllegalArgumentException("video_source_unavailable");
             String original=fileDigest(app,uri,file,cancelled);String root="reviewed-recording:"+original;
@@ -177,7 +207,7 @@ final class ControlVideoRecordingEvidence {
                             // proves this is not the final segment.
                             if(batch.size()==4){result=submit(root,first,batch,checkpoint,false,decoded,cancelled);collect(result,tracks,receipts);checkpoint=result.getJSONObject("checkpoint");Sample carry=batch.get(batch.size()-1);for(int i=0;i<batch.size()-1;i++)Arrays.fill(batch.get(i).rgb,(byte)0);first+=batch.size()-1;batch.clear();batch.add(carry);}
                             Sample next=sample(image,info.presentationTimeUs,outputFormat,rotation,cancelled);batch.add(next);timestamps.add(info.presentationTimeUs);
-                            if(semantic.select(decoded,info.presentationTimeUs))try{semantic.add(decoded,sample(image,info.presentationTimeUs,outputFormat,rotation,576,cancelled));}
+                            if(semantic.select(decoded,info.presentationTimeUs,next))try{semantic.add(decoded,sample(image,info.presentationTimeUs,outputFormat,rotation,576,cancelled));}
                             catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Independent lower-resolution all-frame source trajectory remains intact. */}
                             decoded++;
                         }else if(info.size>0&&(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)throw new IllegalStateException("nonempty_decoded_frame_has_no_readable_raster");
@@ -196,21 +226,21 @@ final class ControlVideoRecordingEvidence {
                 .put("tracks",materialized).put("materializedTrackCount",materialized.length()).put("allTrackDetailMaterialized",materialized.length()==summary.getLong("trackCount"))
                 .put("physicalIdentityEstablished",false).put("semanticWorldEventEstablished",false)).put("sourceSegmentReceipts",receipts);
             result.remove("checkpoint");result.remove("segmentReceipt");
-            boolean audioAnalyzed=false;
-            if(semantic.frames.size()>=2||audioObjective(objective)&&batch.size()>=2)try{
-                ArrayList<ControlSourceVisualObjectiveEvidence.Frame> chosen=new ArrayList<>(semantic.frames);
+            boolean audioAnalyzed=false;ArrayList<ControlSourceVisualObjectiveEvidence.Frame> selectedHighDetail=semantic.frames();
+            if(selectedHighDetail.size()>=2||audioObjective(objective)&&batch.size()>=2)try{
+                ArrayList<ControlSourceVisualObjectiveEvidence.Frame> chosen=new ArrayList<>(selectedHighDetail);
                 if(chosen.size()<2){chosen.clear();for(int i=0;i<batch.size();i++){Sample f=batch.get(i);chosen.add(new ControlSourceVisualObjectiveEvidence.Frame(first+i,f.timestampUs,f.width,f.height,f.rgb,f.sha));}}
                 // Release the already-completed video decoder before any
                 // optional same-recording PCM decoding.
                 if(codec!=null){if(started)codec.stop();codec.release();codec=null;started=false;}
-                ControlRecordingAudioSource.Evidence selectedAudio=null;if(audioObjective(objective))try{selectedAudio=ControlRecordingAudioSource.decode(app,uri,file,audioStart(objective,timestamps.get(0),timestamps.get(timestamps.size()-1)),cancelled);}
+                ControlRecordingAudioSource.Evidence selectedAudio=null;if(audioObjective(objective))try{selectedAudio=ControlRecordingAudioSource.decode(app,uri,file,semantic.preferredAudioStart(audioStart(objective,timestamps.get(0),timestamps.get(timestamps.size()-1)),objective),cancelled);}
                 catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve actual original visual source evidence. */}
                 try(ControlRecordingAudioSource.Evidence audio=selectedAudio){
                     ControlSourceVisualObjectiveEvidence.Result detailed=ControlSourceVisualObjectiveEvidence.inspect(chosen,root,objective,audio,cancelled);
                     JSONArray validated=new JSONArray();for(JSONObject p:detailed.sources()){validated.put(p);if(p.optString("sourceRoot").startsWith("reviewed-audiovisual-source-context:"))audioAnalyzed=true;}
                     result.put("nativeVisualObjectiveSourceProjections",validated).put("nativeVisualObjectiveProvisionalSummary",detailed.provisionalSummary())
                         .put("nativeVisualObjectiveActualWorkingRasterReceipts",workingReceipts(chosen)).put("nativeVisualObjectiveCoverage","selected actual decoded visual windows only; all-frame lower-detail trajectory remains separate")
-                        .put("allFrameSemanticInterpretationEstablished",false);
+                        .put("allFrameSemanticInterpretationEstablished",false);if(selectedHighDetail.size()>=2)result.put("nativeVisualObjectiveSourceAttentionReceipts",semantic.attentionReceipts()).put("explicitSourceTimeFocusWindowRetained",semantic.focusRetained());
                     if(audioAnalyzed&&audio!=null)result.put("nativeActualRecordingAudioReceipt",audio.receipt()).put("nativeRecordingAudioCoverage","bounded contiguous actual decoded source PCM16; coarse changes only, no speech, music, identity or causation established");
                 }
             }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve independent all-frame native temporal observations. */}
