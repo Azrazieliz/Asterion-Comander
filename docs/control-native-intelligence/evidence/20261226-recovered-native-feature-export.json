@@ -1,0 +1,14 @@
+{
+  "schema": "asterion.control.actual-recovered-original-native-feature-export/1",
+  "actualSourceRows": 1438,
+  "featureBytes": 89740728,
+  "featureSha256": "c420f5a1a8ab4678bdc5f9794d245f4d634281543cc21b4e61326a391567f368",
+  "featureManifestSha256": "f87335d521afe19761e5ecece4752cf8835d09dda7804bf087d75caa2f2a9c82",
+  "fitPlanSha256": "89a20c0f3cb201de89eef516ee1ad0355092325c4affaf93e2c266c6ea906b32",
+  "nativeInputsSha256": "b6fd69cc4dee7d1234f4be14ba460092443d73d730512f57c64144875fa50b94",
+  "exactHistoricalNativeFeatureBytesRecovered": true,
+  "heldEvaluationOpened": false,
+  "heldCalibrationOpened": false,
+  "actualTrainingCompleted": false,
+  "recognitionAcquired": false
+}

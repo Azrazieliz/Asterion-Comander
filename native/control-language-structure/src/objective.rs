@@ -86,6 +86,62 @@ fn descriptor(model:&StructureModel,semantic:Option<&SemanticGraphModel>,boundar
     let mut frames=vec![];for original in [title,body]{let graph=analyze_text(model,boundary,original,memory,c)?;let annotation=annotate(model,semantic,original,&graph,memory,c)?;frames.extend(clauses(&graph,&annotation)?);}
     if frames.is_empty(){return Err(format!("E_OBJECTIVE: no structure in registered capability {id}"));}Ok(Descriptor{raw:row.clone(),frames})
 }
+/// Independent literal-source obligation inventory. This uses the already
+/// acquired language dependency/semantic representation, not the generated
+/// artifact or capability producer's own proposed requirements. Every token
+/// remains addressable, including modifiers and coordination hypotheses that
+/// capability selection alone might otherwise discard.
+fn obligation_contract(model:&StructureModel,original:&str,graph:&Value,semantic:&Value,parsed:&[Clause])->Value{
+    let span_text=|span:&Value|->Option<&str>{
+        let start=usize::try_from(span.get(0)?.as_u64()?).ok()?;
+        let end=usize::try_from(span.get(1)?.as_u64()?).ok()?;
+        if end<start{return None;}original.get(start..end)
+    };
+    let mut tokens=Vec::new();let mut modifiers=Vec::new();
+    if let Some(nodes)=graph["tokens"].as_array(){
+        for n in nodes{
+            let span=&n["byteSpan"];let Some(text)=span_text(span)else{continue;};
+            let id=n["id"].as_u64().unwrap_or(0);let head=n["head"].as_u64().unwrap_or(0);let tag=n["tag"].as_str().unwrap_or("");
+            let relation=n["relation"].as_str().unwrap_or("");let pos=n["partOfSpeech"].as_str().unwrap_or("");
+            let semantic_id=semantic["semanticNodes"].as_array().and_then(|v|id.checked_sub(1).and_then(|i|v.get(i as usize))).filter(|n|n["id"]==json!(id)).map(|_|id);
+            let token=json!({"tokenId":id,"originalSpan":span,"originalText":text,"partOfSpeech":pos,"observedStructuralTag":tag,
+                "dependentRole":relation,"predictedParent":head,"sourceSemanticNodeId":semantic_id,"roleInterpretationEstablished":false});
+            let polarity=tag.contains("Polarity=Neg");let quantity=pos=="NUM"||tag.contains("NumType=")||tag.contains("PronType=Tot")||tag.contains("PronType=Neg")||relation.starts_with("nummod");
+            let scope=matches!(relation.split(':').next().unwrap_or(""),"det"|"advmod"|"mark"|"cc"|"conj"|"acl"|"advcl");
+            if polarity||quantity||scope{
+                modifiers.push(json!({"token":token,"negativePolaritySignal":polarity,"quantitySignal":quantity,
+                    "scopeOrAttachmentSignal":scope,"literalInteger":text.parse::<i64>().ok(),"exactQuantifierMeaningEstablished":false}));
+            }
+            tokens.push(token);
+        }
+    }
+    let obligations=parsed.iter().map(|cl|{
+        let exact=span_text(&cl.head.span).unwrap_or("");
+        let roles=cl.terms.iter().map(|t|json!({"originalSpan":t.span,"originalText":span_text(&t.span),"role":t.role,"lexicalHypothesis":t.semantic})).collect::<Vec<_>>();
+        let attached=modifiers.iter().filter(|m|m["token"]["predictedParent"]==json!(cl.head_id)||roles.iter().any(|r|r["originalSpan"]==m["token"]["originalSpan"])).collect::<Vec<_>>();
+        json!({"clauseId":cl.head_id,"sentence":cl.sentence,"predicateSpan":cl.head.span,"originalPredicate":exact,
+               "sourceSpans":cl.spans,"originalArgumentRoles":roles,"predictedParent":cl.parent,"parentRelation":cl.relation,
+               "directiveMorphology":cl.directive,"negativeDirectiveSignal":cl.constraint,"attachedModifierHypotheses":attached,
+               "semanticScopeAlternatives":cl.scope,"independentOutcomeEvidenceRequired":true,"meaningEstablished":false})
+    }).collect::<Vec<_>>();
+    json!({"schema":"asterion.control.original-objective-obligation-graph/1","originalObjective":original,"originalSha256":hash(original.as_bytes()),
+       "sourceStructureRevision":model.revision,"sourceTokens":tokens,"sourceModifierSignals":modifiers,"candidateObligations":obligations,
+       "generatedCandidateConsulted":false,"actualObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false})
+}
+/// Reuse an already acquired original graph; no second structural decode.
+pub fn source_contract_from_graph(model:&StructureModel,original:&str,graph:&Value,semantic:&Value)->Result<Value>{
+    let parsed=clauses(graph,semantic)?;
+    Ok(obligation_contract(model,original,graph,semantic,&parsed))
+}
+
+/// Direct reusable obligation extraction for independent objective review.
+pub fn source_contract(model:&StructureModel,semantic:Option<&SemanticGraphModel>,boundary:Option<&BoundaryModel>,original:&str,memory:u64,c:&AtomicBool)->Result<Value>{
+    let graph=analyze_text(model,boundary,original,memory,c)?;
+    let semantics=annotate(model,semantic,original,&graph,memory,c)?;
+    let parsed=clauses(&graph,&semantics)?;
+    Ok(obligation_contract(model,original,&graph,&semantics,&parsed))
+}
+
 /// Formulate a practical objective graph over an extensible, actual capability
 /// catalog. Candidate arguments are original source text, never invented
 /// repository revisions, paths, or effect permissions.
@@ -104,9 +160,10 @@ pub fn formulate_with_semantic(model:&StructureModel,semantic:Option<&SemanticGr
 pub fn formulate_document(model:&StructureModel,semantic:Option<&SemanticGraphModel>,boundary:Option<&BoundaryModel>,original:&str,catalog:&[Value],memory:u64,c:&AtomicBool)->Result<Value>{
     let graph=analyze_text(model,boundary,original,memory,c)?;let semantics=annotate(model,semantic,original,&graph,memory,c)?;let parsed=clauses(&graph,&semantics)?;
     if parsed.is_empty(){return Err("E_OBJECTIVE: no clause structure".into());}
+    let source_contract=obligation_contract(model,original,&graph,&semantics,&parsed);
     let mut ids=BTreeSet::new();let mut descriptors=vec![];
     for row in catalog{cancelled(c)?;let id=row["id"].as_str().ok_or("E_OBJECTIVE: registered capability identity")?;if !ids.insert(id){return Err("E_OBJECTIVE: duplicate capability identity".into());}descriptors.push(descriptor(model,semantic,boundary,row,memory,c)?);}
-    if descriptors.is_empty(){return Ok(json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":semantics,"hypotheses":[],"originalObjective":original,"meaningEstablished":false,"externalEffectsAuthorized":false}));}
+    if descriptors.is_empty(){return Ok(json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"structure":graph,"semanticGraph":semantics,"sourceObligationContract":source_contract,"hypotheses":[],"originalObjective":original,"meaningEstablished":false,"externalEffectsAuthorized":false}));}
     // Main objective and conjoined directive clauses are selected using the
     // model's observed dependency graph, not by recognizing English commands.
     // Embedded causal, condition and temporal clauses remain exact evidence
@@ -155,5 +212,5 @@ pub fn formulate_document(model:&StructureModel,semantic:Option<&SemanticGraphMo
     // Candidate retrieval is not evidence that the owner intended the highest
     // scoring operation. The host can request clarification or confirmation.
     Ok(json!({"schema":"asterion.control.objective-understanding/1","modelRevision":model.revision,"semanticRevision":model.semantic.as_ref().map(|space|&space.revision),"originalObjective":original,"originalSha256":hash(original.as_bytes()),
-        "structure":graph,"semanticGraph":semantics,"primaryClauses":primary,"constraintClauses":parsed.iter().filter(|cl|cl.constraint).map(|cl|cl.head_id).collect::<Vec<_>>(),"coordinationScopeAlternatives":scope_candidates,"hypotheses":hypotheses,"workflowHypothesis":workflow,"unresolvedSemanticContentPreserved":true,"meaningEstablished":false,"candidateSelectionRequired":true,"externalEffectsAuthorized":false,"generalIntelligenceQualified":false}))
+        "structure":graph,"semanticGraph":semantics,"sourceObligationContract":source_contract,"primaryClauses":primary,"constraintClauses":parsed.iter().filter(|cl|cl.constraint).map(|cl|cl.head_id).collect::<Vec<_>>(),"coordinationScopeAlternatives":scope_candidates,"hypotheses":hypotheses,"workflowHypothesis":workflow,"unresolvedSemanticContentPreserved":true,"meaningEstablished":false,"candidateSelectionRequired":true,"externalEffectsAuthorized":false,"generalIntelligenceQualified":false}))
 }

@@ -1,0 +1,96 @@
+//! Portable source-package lowerings for the same inferred system. Selection
+//! considers the original target environment and actual backend admission;
+//! explicitly requested languages are never silently substituted.
+use super::*;
+use super::super::source_backends;
+fn explicit_language(objective:&str)->Option<&'static str>{let prose=objective.split('{').next().unwrap_or(objective).to_ascii_lowercase();for(lang,aliases)in [("rust",&["rust"][..]),("python",&["python"]),("javascript",&["javascript","node.js","nodejs"]),("typescript",&["typescript"]),("kotlin",&["kotlin"]),("java",&["java"]),("go",&["go","golang"]),("cpp",&["c++","cpp"]),("c",&[" c "])]{for alias in aliases{if ["in ","using ","with ","written in "].iter().any(|prefix|prose.contains(&format!("{prefix}{alias}"))){return Some(lang);}}}if prose.contains("browser application")||prose.contains("web app"){return Some("javascript");}None}
+const PY_INTERFACE:&str=r#"import json
+def shape(s,x):
+    k=s['kind']
+    if k=='any': return True
+    if k=='null': return x is None
+    if k=='boolean': return isinstance(x,bool)
+    if k=='string': return isinstance(x,str)
+    if k=='integer': return type(x) is int and -(2**63)<=x<2**63
+    if k=='number': return type(x) in (int,float)
+    if k=='array': return isinstance(x,list) and all(shape(s['items'],v) for v in x)
+    if k=='record': return isinstance(x,dict) and set(x)==set(s['fields']) and all(shape(t,x[n]) for n,t in s['fields'].items())
+    return False
+"#;
+const PY_STORE:&str=r#"import json,os,tempfile
+def step(path,data,run,state_field):
+    if state_field is None: raise ValueError("no uniquely inferred durable state port")
+    lock=path+'.asterion.lock'
+    fd=os.open(lock,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+    os.close(fd)
+    temp=None
+    try:
+        try:
+            with open(path,'r',encoding='utf-8') as f: state=json.load(f)
+            data=dict(data);data[state_field]=state
+        except FileNotFoundError:
+            if state_field not in data: raise ValueError("explicit initial state required")
+        result=run(data)
+        parent=os.path.dirname(os.path.abspath(path))
+        with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=parent,delete=False) as f:
+            temp=f.name;json.dump(result[state_field],f,ensure_ascii=False,allow_nan=False);f.flush();os.fsync(f.fileno())
+        os.replace(temp,path);temp=None
+        return result
+    finally:
+        if temp is not None:
+            try: os.unlink(temp)
+            except FileNotFoundError: pass
+        os.unlink(lock)
+"#;
+fn py_package(p:&Value,state:Option<&str>,input:&Value,output:&Value,objective:&str)->Result<Vec<Value>,String>{
+ let emitted=source_backends::emit(&json!({"program":p,"language":"python"}))?;let engine=nonempty(&emitted["generatedFiles"][0],"source")?;
+ let abi=emitted["pythonInputAbi"].as_str().ok_or("E_SCOPE: original Python source backend ABI required")?;let argument=if abi=="historical logical problem payload"{"data['problem']"}else if abi=="exact complete native input value"{"data"}else{return Err("E_SCOPE: unqualified Python package ABI".into());};
+ let input_literal=json!(input.to_string());let output_literal=json!(output.to_string());
+ let system=format!("import json\nfrom engine import solve\nfrom interfaces import shape\nINPUT=json.loads({input_literal})\nOUTPUT=json.loads({output_literal})\nSTATE_FIELD={state}\ndef run(data):\n    if not shape(INPUT,data): raise ValueError('input does not satisfy inferred interface')\n    result=solve({argument})\n    if not shape(OUTPUT,result): raise ValueError('result does not satisfy inferred interface')\n    return result\n",state=state.map(|s|json!(s).to_string()).unwrap_or("None".into()));
+ let cli="import argparse,json,sys\nfrom system import run,STATE_FIELD\nfrom state_store import step\np=argparse.ArgumentParser();p.add_argument('--state');a=p.parse_args()\ntry:\n    data=json.load(sys.stdin);result=step(a.state,data,run,STATE_FIELD) if a.state else run(data);print(json.dumps(result,ensure_ascii=False,allow_nan=False))\nexcept Exception as error:\n    print(str(error),file=sys.stderr);sys.exit(1)\n";
+ Ok(vec![file("engine.py",engine),file("interfaces.py",PY_INTERFACE.into()),file("system.py",system),file("state_store.py",PY_STORE.into()),file("cli.py",cli.into()),file("pyproject.toml","[project]\nname = \"invented-source-system\"\nversion = \"0.1.0\"\nrequires-python = \">=3.10\"\n".into()),file("README.md",format!("# Original objective\n{objective}\n\nRun python cli.py with a JSON input; --state PATH explicitly authorizes state persistence."))])
+}
+const JS_INTERFACE:&str=r#"'use strict';
+function parse(text) {
+  let i=0; const space=()=>{while(/\s/.test(text[i]||'') && i<text.length)i++};
+  function value(depth=0){if(depth>128)throw Error('JSON depth');space();const c=text[i];
+    if(c==='"'){const a=i++;let esc=false;while(i<text.length){const t=text[i++];if(esc){esc=false;continue}if(t==='\\'){esc=true;continue}if(t==='"')return JSON.parse(text.slice(a,i));}throw Error('JSON string')}
+    if(c==='['){i++;const a=[];space();if(text[i]===']'){i++;return a}for(;;){a.push(value(depth+1));space();if(text[i]===']'){i++;return a}if(text[i++]!==',')throw Error('JSON array')}}
+    if(c==='{'){i++;const o=Object.create(null);space();if(text[i]==='}'){i++;return o}for(;;){const k=value(depth+1);if(typeof k!=='string'||Object.hasOwn(o,k))throw Error('JSON key');space();if(text[i++]!==':')throw Error('JSON object');o[k]=value(depth+1);space();if(text[i]==='}'){i++;return o}if(text[i++]!==',')throw Error('JSON object')}}
+    for(const [w,v] of [['true',true],['false',false],['null',null]])if(text.startsWith(w,i)){i+=w.length;return v;}
+    const match=/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text.slice(i));if(!match)throw Error('JSON value');
+    const t=match[0];i+=t.length;if(!/[.eE]/.test(t))return BigInt(t);const n=Number(t);if(!Number.isFinite(n))throw Error('finite number required');return n;
+  }
+  const v=value();space();if(i!==text.length)throw Error('trailing JSON');return v;
+}
+function stringify(v){if(typeof v==='bigint')return v.toString();if(v===null||typeof v==='string'||typeof v==='boolean')return JSON.stringify(v);if(typeof v==='number'){if(!Number.isFinite(v))throw Error('finite number required');return JSON.stringify(v)}if(Array.isArray(v))return '['+v.map(stringify).join(',')+']';if(typeof v==='object')return '{'+Object.keys(v).map(k=>JSON.stringify(k)+':'+stringify(v[k])).join(',')+'}';throw Error('JSON value required')}
+function shape(s,x){switch(s.kind){case'any':return true;case'null':return x===null;case'boolean':return typeof x==='boolean';case'string':return typeof x==='string';case'integer':return typeof x==='bigint'&&x>=-(1n<<63n)&&x<(1n<<63n);case'number':return typeof x==='number'&&Number.isFinite(x);case'array':return Array.isArray(x)&&x.every(v=>shape(s.items,v));case'record':return x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===Object.keys(s.fields).length&&Object.entries(s.fields).every(([k,v])=>Object.hasOwn(x,k)&&shape(v,x[k]));default:return false}}
+module.exports={parse,stringify,shape};
+"#;
+const JS_STORE:&str=r#"'use strict';
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{parse,stringify}=require('./interfaces');
+function step(file,input,run,stateField){if(stateField===null)throw Error('no uniquely inferred durable state port');const lock=file+'.asterion.lock';const fd=fs.openSync(lock,'wx',0o600);fs.closeSync(fd);let temp=null;
+ try {let data={...input};try{data[stateField]=parse(fs.readFileSync(file,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;if(!Object.hasOwn(data,stateField))throw Error('explicit initial state required');}
+ const result=run(data);temp=path.join(path.dirname(path.resolve(file)),'.asterion-state-'+crypto.randomBytes(12).toString('hex'));const out=fs.openSync(temp,'wx',0o600);
+ try{fs.writeFileSync(out,stringify(result[stateField]));fs.fsyncSync(out);}finally{fs.closeSync(out)}fs.renameSync(temp,file);temp=null;return result;
+ } finally {if(temp!==null){try{fs.unlinkSync(temp)}catch(e){if(e.code!=='ENOENT')throw e}}fs.unlinkSync(lock);}
+}module.exports={step};
+"#;
+fn js_package(p:&Value,state:Option<&str>,input:&Value,output:&Value,objective:&str)->Result<Vec<Value>,String>{
+ let emitted=source_backends::emit(&json!({"program":p,"language":"javascript"}))?;let mut engine=nonempty(&emitted["generatedFiles"][0],"source")?;engine.push_str("\nmodule.exports={solve};\n");
+ let system=format!("const {{solve}}=require('./engine'),{{shape}}=require('./interfaces');\nconst input=JSON.parse({}),output=JSON.parse({}),stateField={};\nfunction run(x){{if(!shape(input,x))throw Error('input does not satisfy inferred interface');const y=solve(x);if(!shape(output,y))throw Error('result does not satisfy inferred interface');return y;}}module.exports={{run,stateField}};\n",json!(input.to_string()),json!(output.to_string()),json!(state));
+ let cli="const fs=require('node:fs'),{parse,stringify}=require('./interfaces'),{run,stateField}=require('./system'),{step}=require('./state_store');\ntry{const x=parse(fs.readFileSync(0,'utf8')),a=process.argv.slice(2);let y;if(a.length===0)y=run(x);else if(a.length===2&&a[0]==='--state')y=step(a[1],x,run,stateField);else throw Error('usage: node cli.js [--state PATH] < input.json');console.log(stringify(y));}catch(e){console.error(String(e));process.exitCode=1;}\n";
+ Ok(vec![file("engine.js",engine),file("interfaces.js",JS_INTERFACE.into()),file("system.js",system),file("state_store.js",JS_STORE.into()),file("cli.js",cli.into()),file("package.json","{\"name\":\"invented-source-system\",\"version\":\"0.1.0\",\"private\":true,\"type\":\"commonjs\"}".into()),file("README.md",format!("# Original objective\n{objective}\n\nRun node cli.js with exact JSON input; --state PATH explicitly authorizes state persistence."))])
+}
+pub(super) fn select(p:&Value,state:Option<&str>,input:&Value,output:&Value,objective:&str,donors:&[Donor],used:&BTreeSet<usize>,independent:&[Value])->Result<(Vec<Value>,Value,bool),String>{
+ let explicit=explicit_language(objective);let prose=objective.split('{').next().unwrap_or(objective).to_ascii_lowercase();
+ if prose.contains("android app")||prose.contains("android application")||prose.contains("android apk")||prose.contains("for android"){
+  if explicit.is_none()||matches!(explicit,Some("java"|"kotlin")){return super::super::android_inferred_system::construct(p,state,input,output,objective,independent,explicit);}
+  return Ok((vec![],json!({"selectedLanguage":explicit,"targetPlatform":"android","completeTargetSourcePackage":false,"actualCompilationEstablished":false,"actualBackendBlocker":"Requested Android source language lacks a complete compatible Android application backend; no substitute language selected"}),false));
+ }
+ let mut counts=BTreeMap::<String,usize>::new();for i in used{*counts.entry(donors[*i].language.clone()).or_default()+=1;}
+ let mut order=if let Some(language)=explicit{vec![language]}else{let mut choices=vec![("rust",counts.get("rust").copied().unwrap_or(0)),("python",counts.get("python").copied().unwrap_or(0)),("javascript",counts.get("typescript").copied().unwrap_or(0)+counts.get("javascript").copied().unwrap_or(0))];choices.sort_by(|a,b|b.1.cmp(&a.1));choices.into_iter().map(|(x,_)|x).collect()};order.dedup();
+ let mut attempts=vec![];for language in order{let result=match language{"rust"=>rust_package(p,state,input,output,objective),"python"=>py_package(p,state,input,output,objective),"javascript"=>js_package(p,state,input,output,objective),_=>{match source_backends::emit(&json!({"program":p,"language":language})){Ok(source)=>{attempts.push(json!({"language":language,"nativeMechanismSourceLowered":true,"completePlatformPackageAvailable":false}));let files=source["generatedFiles"].as_array().cloned().unwrap_or_default();return Ok((files,json!({"selectedLanguage":language,"explicitOriginalTarget":explicit,"attempts":attempts,"originalSourceLanguageCounts":counts,"completeTargetSourcePackage":false,"actualCompilationEstablished":false}),false));},Err(e)=>Err(e)}}};
+ match result{Ok(files)=>{attempts.push(json!({"language":language,"nativeSourcePackageLowered":true}));return Ok((files,json!({"selectedLanguage":language,"explicitOriginalTarget":explicit,"attempts":attempts,"originalSourceLanguageCounts":counts,"selectionBasis":"original target environment, actual compatible semantic lowering and acquired source language mix","actualCompilationEstablished":false}),true));},Err(e)=>attempts.push(json!({"language":language,"nativeSourcePackageLowered":false,"actualBackendBlocker":e}))}}
+ Ok((vec![],json!({"selectedLanguage":Value::Null,"explicitOriginalTarget":explicit,"attempts":attempts,"originalSourceLanguageCounts":counts,"actualCompilationEstablished":false}),false))
+}

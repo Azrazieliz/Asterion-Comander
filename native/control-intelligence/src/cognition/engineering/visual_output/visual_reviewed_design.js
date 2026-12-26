@@ -75,7 +75,7 @@ const CVReviewedDesign=(()=>{
  function card(c,width,profile){
   const pad=profile.pad,body=profile.body,lines=[];let y=pad;
   const place=(str,size,weight,role,sourceNodeId=null)=>{const rows=wrap(str,width-2*pad,size,weight);for(const text of rows){lines.push({text,size,weight,role,sourceNodeId,x:pad,y:y+size*.87});y+=size*1.35;}};
-  if(c.kind==='conditional-scene-region'||c.kind==='conditional-learned-concept-region')place('Candidate region · not identified',Math.max(11,body*.76),650,'qualifier');
+  if(c.kind==='conditional-scene-region'||c.kind==='conditional-learned-concept-region'||c.kind==='conditional-source-memory-region')place('Candidate region · not identified',Math.max(11,body*.76),650,'qualifier');
   else if(c.kind==='framed-source-region')place('Original framed region',Math.max(11,body*.76),650,'qualifier');
   if(!c.labels.length)place('Unlabelled source region',body,500,'generated-descriptor');
   for(const l of c.labels){const conditional=l.epistemic==='conditional-class-hypothesis',size=c.kind==='source-heading'?body*1.36:body*(.95+.19*c.priority);

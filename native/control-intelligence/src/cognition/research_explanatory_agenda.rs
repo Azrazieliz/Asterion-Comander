@@ -1,0 +1,861 @@
+//! Source-grounded, reusable explanatory investigation. Competing predictions,
+//! observationally equivalent causal orientations, discriminating observation
+//! requests and source-disjoint assessment share one exact provenance graph.
+//! No external experiment, source truth or causal direction is presumed.
+use serde_json::{json,Value};
+use std::collections::{BTreeMap,BTreeSet};
+use std::sync::atomic::{AtomicBool,Ordering};
+use super::{goal_source_discovery,goal_workflow_discovery,native_skill};
+type R<T>=Result<T,String>;
+fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: explanatory research {k}"))}
+fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
+fn stop(c:&AtomicBool)->R<()> {if c.load(Ordering::Acquire){Err("E_CANCELLED: explanatory investigation".into())}else{Ok(())}}
+fn esc(s:&str)->String{s.replace('~',"~0").replace('/',"~1")}
+fn canon(s:&str)->String{s.chars().filter(|c|c.is_alphanumeric()).flat_map(char::to_lowercase).collect()}
+fn words(s:&str)->BTreeSet<String>{let mut a=String::new();let mut lower=false;for c in s.chars(){if lower&&c.is_uppercase(){a.push(' ');}a.push(if c.is_alphanumeric(){c.to_lowercase().next().unwrap_or(c)}else{' '});lower=c.is_lowercase();}a.split_whitespace().filter(|w|w.len()>1&&!matches!(*w,"the"|"and"|"why"|"what"|"which"|"how"|"from"|"observed"|"explain"|"cause"|"causes"|"research"|"investigate"|"with"|"does"|"did"|"is"|"was")).map(str::to_owned).collect()}
+fn kind(v:&Value)->Option<&'static str>{
+    if v.is_number()&&v.as_f64().is_some_and(|x|x.is_finite()&&x.abs()<1e100){Some("number")}
+    else if v.is_boolean(){Some("boolean")}
+    else if v.as_str().is_some_and(|s|!s.is_empty()&&s.len()<=256){Some("string")}else{None}
+}
+fn key(v:&Value)->String{v.to_string()}
+#[derive(Clone)]
+struct Table{source:String,kind:String,scope:String,sha:String,path:String,rows:Vec<Value>,fields:BTreeMap<String,String>,digest:String}
+fn find_tables(v:&Value,path:&str,origin:&Table,out:&mut Vec<Table>,depth:u8,c:&AtomicBool)->R<()>{
+    stop(c)?;if depth>8||out.len()>48{return Err("E_RESOURCE: original explanatory table extent".into());}
+    if let Some(rows)=v.as_array(){
+        if (4..=256).contains(&rows.len())&&rows.iter().all(Value::is_object){
+            let mut fields=BTreeMap::new();
+            for(k,v)in rows[0].as_object().unwrap(){
+                let Some(t)=kind(v)else{continue};
+                if k.len()<=96&&rows.iter().all(|r|r.get(k).and_then(kind)==Some(t)){fields.insert(k.clone(),t.to_owned());}
+            }
+            if (2..=32).contains(&fields.len()){
+                let mut t=origin.clone();t.path=path.into();t.rows=rows.clone();t.fields=fields;
+                t.digest=sha(&json!([t.source,t.scope,t.sha,t.path,t.fields]).to_string());out.push(t);
+            }
+        }
+        // Array elements can contain actual independently structured tables.
+        for(i,x)in rows.iter().enumerate().take(32){if x.is_object(){for(k,v)in x.as_object().unwrap(){if v.is_array(){find_tables(v,&format!("{path}/{i}/{}",esc(k)),origin,out,depth+1,c)?;}}}}
+    }else if let Some(m)=v.as_object(){for(k,v)in m{find_tables(v,&format!("{path}/{}",esc(k)),origin,out,depth+1,c)?;}}
+    Ok(())
+}
+fn tables(q:&Value,c:&AtomicBool)->R<Vec<Table>>{
+    let mut out=Vec::new();let mut ids=BTreeSet::new();
+    for r in q["sourceObservations"].as_array().into_iter().flatten(){
+        stop(c)?;let id=st(r,"sourceId")?;let k=st(r,"sourceKind")?;let scope=st(r,"sourceScopeDigest")?;
+        let raw=st(r,"sourceJson")?;let digest=st(r,"sourceSha256")?;
+        if !ids.insert(id)||!hex(scope)||!hex(digest)||sha(raw)!=digest||raw.len()>512*1024||
+            !matches!(k,"reviewed-original-document"|"reviewed-original-visual-observation"|"reviewed-repository-observation"|"reviewed-connector-observation")||
+            r["originalSourceSelected"]!=true||r["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: exact separately selected original observation bodies required".into());}
+        let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: structured original research observation")?;
+        if doc["openapi"].is_string()&&doc["paths"].is_object(){continue;} // possible source mechanism, not observation
+        let t=Table{source:id.into(),kind:k.into(),scope:scope.into(),sha:digest.into(),path:String::new(),rows:vec![],fields:BTreeMap::new(),digest:String::new()};
+        if let Some(paths)=r.get("selectedPointers"){
+            for path in paths.as_array().ok_or("E_SCOPE: exact selected source field pointers")?{
+                let p=path.as_str().ok_or("E_TYPE: selected original source path")?;
+                find_tables(doc.pointer(p).ok_or("E_EVIDENCE: selected collection missing")?,p,&t,&mut out,0,c)?;
+            }
+        }else{find_tables(&doc,"",&t,&mut out,0,c)?;}
+    }
+    Ok(out)
+}
+#[derive(Clone)]
+struct Reading{values:BTreeMap<String,Value>,witness:BTreeMap<String,Vec<Value>>,episode:Option<String>,digest:String}
+#[derive(Clone)]
+struct View{descriptor:Value,rows:Vec<Reading>,fields:BTreeMap<String,String>,sources:BTreeSet<String>,join_key:Option<String>}
+fn table_ref(t:&Table)->Value{json!({"sourceId":t.source,"sourceKind":t.kind,"scopeDigest":t.scope,"sourceSha256":t.sha,"collectionPointer":t.path,"rowCount":t.rows.len(),"tableDigest":t.digest})}
+fn witness(t:&Table,row:usize,field:&str,v:&Value)->Value{json!({"sourceId":t.source,"sourceKind":t.kind,"sourceScopeDigest":t.scope,
+    "sourceSha256":t.sha,"originalPointer":format!("{}/{row}/{}",t.path,esc(field)),"observedValueSha256":sha(&v.to_string())})}
+fn finish_reading(values:BTreeMap<String,Value>,witness:BTreeMap<String,Vec<Value>>,episode:Option<String>)->Reading{
+    let digest=sha(&json!([values,witness,episode]).to_string());Reading{values,witness,episode,digest}
+}
+fn standalone(t:&Table)->View{
+    let rows=t.rows.iter().enumerate().map(|(i,r)|{
+        let values=t.fields.keys().map(|k|(k.clone(),r[k].clone())).collect();
+        let proofs=t.fields.keys().map(|k|(k.clone(),vec![witness(t,i,k,&r[k])])).collect();
+        finish_reading(values,proofs,None)
+    }).collect::<Vec<_>>();
+    make_view(vec![table_ref(t)],rows,t.fields.clone(),BTreeSet::from([t.scope.clone()]),None)
+}
+fn make_view(tables:Vec<Value>,rows:Vec<Reading>,fields:BTreeMap<String,String>,sources:BTreeSet<String>,join_key:Option<String>)->View{
+    let mut descriptor=json!({"sourceTables":tables,"fields":fields,"observedEpisodes":rows.len(),"joinKey":join_key,
+        "rowDigests":rows.iter().map(|r|&r.digest).collect::<Vec<_>>(),
+        "sameEpisodeIdentityRequiresOwnerReview":join_key.is_some(),"causalIdentityIndependentlyEstablished":false});
+    descriptor["viewDigest"]=json!(sha(&descriptor.to_string()));
+    View{descriptor,rows,fields,sources,join_key}
+}
+fn unique_key(t:&Table,k:&str)->Option<BTreeMap<String,usize>>{
+    let mut ids=BTreeMap::new();
+    for(i,row)in t.rows.iter().enumerate(){if ids.insert(key(row.get(k)?),i).is_some(){return None;}}
+    Some(ids)
+}
+/// Source joins are proposals over an exact shared field identity and a
+/// one-to-one common observed key. A conflicting overlapping field remains
+/// separate source-qualified evidence rather than silently overwritten.
+fn joined(group:&[&Table],k:&str,c:&AtomicBool)->R<Option<View>>{
+    if group.len()<2||group.len()>4{return Ok(None);}
+    let mut maps=Vec::new();let mut sources=BTreeSet::new();
+    for t in group{
+        if !sources.insert(t.scope.clone()){return Ok(None);}
+        let Some(m)=unique_key(t,k)else{return Ok(None)};maps.push(m);
+    }
+    let ids:Vec<_>=maps[0].keys().filter(|id|maps.iter().all(|m|m.contains_key(*id))).cloned().collect();
+    if ids.len()<4{return Ok(None);}
+    let mut occurrences=BTreeMap::<String,Vec<usize>>::new();
+    for(i,t)in group.iter().enumerate(){for f in t.fields.keys(){if f!=k{occurrences.entry(f.clone()).or_default().push(i);}}}
+    let mut descriptors=Vec::new();let mut fields=BTreeMap::new();
+    for(name,where_)in occurrences{
+        // Equal spelling across sources does not prove equal semantics.
+        for i in &where_{
+            let role=if where_.len()==1{name.clone()}else{format!("source{}.{}",i+1,name)};
+            fields.insert(role.clone(),group[*i].fields[&name].clone());
+            descriptors.push((role,*i,name.clone()));
+        }
+    }
+    let mut rows=Vec::new();
+    for id in ids{
+        stop(c)?;let mut values=BTreeMap::new();let mut evidence=BTreeMap::new();
+        for(role,i,field)in &descriptors{
+            let row=maps[*i][&id];let v=&group[*i].rows[row][field];
+            values.insert(role.clone(),v.clone());evidence.insert(role.clone(),vec![witness(group[*i],row,field,v)]);
+        }
+        rows.push(finish_reading(values,evidence,Some(sha(&json!([k,id]).to_string()))));
+    }
+    if fields.len()<2||fields.len()>32{return Ok(None);}
+    Ok(Some(make_view(group.iter().map(|t|table_ref(t)).collect(),rows,fields,sources,Some(k.into()))))
+}
+fn views(tables:&[Table],c:&AtomicBool)->R<Vec<View>>{
+    let mut out=tables.iter().map(standalone).collect::<Vec<_>>();
+    let mut seen=BTreeSet::new();
+    for i in 0..tables.len(){
+        for(k,typ)in &tables[i].fields{
+            stop(c)?;
+            if unique_key(&tables[i],k).is_none(){continue;}
+            let mut group=vec![&tables[i]];
+            for x in tables.iter().skip(i+1){
+                if group.len()>=4{break;}
+                if x.source!=tables[i].source&&x.fields.get(k)==Some(typ)&&unique_key(x,k).is_some(){group.push(x);}
+            }
+            // Exact pair alternatives and a bounded multi-source join.
+            for j in 1..group.len(){
+                let pair=[group[0],group[j]];
+                if let Some(view)=joined(&pair,k,c)?{
+                    if seen.insert(view.descriptor["viewDigest"].to_string()){out.push(view);}
+                }
+            }
+            if group.len()>2{if let Some(view)=joined(&group,k,c)?{if seen.insert(view.descriptor["viewDigest"].to_string()){out.push(view);}}}
+            if out.len()>96{return Err("E_RESOURCE: narrow the source episode joins".into());}
+        }
+    }
+    Ok(out)
+}
+fn distinct(rows:&[Reading],field:&str)->usize{rows.iter().filter_map(|r|r.values.get(field)).map(key).collect::<BTreeSet<_>>().len()}
+fn target_choices(objective:&str,v:&View)->Vec<Value>{
+    let goal=words(objective);let mut out=Vec::new();
+    for(field,typ)in &v.fields{
+        let tokens=words(field);let score=goal.intersection(&tokens).count();
+        if score==0||distinct(&v.rows,field)<2{continue;}
+        out.push((score,json!({"fieldRole":field,"valueType":typ,"literalObjectiveTerms":goal.intersection(&tokens).collect::<Vec<_>>(),
+            "observedDistinctValues":distinct(&v.rows,field),"semanticEquivalenceEstablished":false})));
+    }
+    out.sort_by(|a,b|b.0.cmp(&a.0));out.into_iter().map(|(_,x)|x).collect()
+}
+fn view_choices(objective:&str,views:&[View])->Vec<Value>{
+    views.iter().map(|v|{
+        let mut x=v.descriptor.clone();
+        x["targetChoices"]=json!(target_choices(objective,v));
+        let mut temporal=Vec::new();
+        for role in v.fields.keys(){
+            let role_words=words(role);
+            for f in v.fields.keys(){
+                if f==role{continue;}
+                let time_words=words(f);
+                let is_time=time_words.iter().any(|w|matches!(w.as_str(),"time"|"timestamp"|"date"|"observedat"|"recordedat"))||
+                    canon(f).ends_with("observedat")||canon(f).ends_with("timestamp");
+                if is_time&&role_words.intersection(&time_words).next().is_some(){
+                    temporal.push(json!({"variableRole":role,"candidateMeasurementTimeField":f,"semanticTemporalIdentityEstablished":false}));
+                }
+            }
+        }
+        x["temporalFieldCandidates"]=json!(temporal);
+        x
+    }).collect()
+}
+#[derive(Clone)]
+struct Model{roles:Vec<String>,id:String,loss:f64,criterion:f64}
+#[derive(Clone)]
+enum Prediction{Numeric(f64),Categorical(BTreeMap<String,f64>)}
+fn ranges(rows:&[Reading],roles:&[String])->BTreeMap<String,f64>{
+    roles.iter().filter_map(|r|{let numbers:Vec<_>=rows.iter().filter_map(|x|x.values[r].as_f64()).collect();
+        if numbers.len()!=rows.len(){return None;}
+        let lo=numbers.iter().copied().fold(f64::INFINITY,f64::min);let hi=numbers.iter().copied().fold(f64::NEG_INFINITY,f64::max);
+        Some((r.clone(),(hi-lo).max(1e-12)))
+    }).collect()
+}
+fn distance(a:&Reading,b:&Reading,roles:&[String],ranges:&BTreeMap<String,f64>)->f64{
+    if roles.is_empty(){return 0.;}
+    roles.iter().map(|r|if let Some(width)=ranges.get(r){match(a.values[r].as_f64(),b.values[r].as_f64()){(Some(x),Some(y))=>(x-y).abs()/width,_=>1.}}
+        else if a.values[r]==b.values[r]{0.}else{1.}).sum::<f64>()/roles.len() as f64
+}
+fn predict(rows:&[Reading],input:&Reading,roles:&[String],target:&str,numeric:bool,excluded:Option<usize>,ranges:&BTreeMap<String,f64>)->Option<Prediction>{
+    let mut candidates:Vec<_>=rows.iter().enumerate().filter(|(i,_)|Some(*i)!=excluded)
+        .map(|(_,r)|(distance(r,input,roles,ranges),r)).collect();
+    if candidates.is_empty(){return None;}
+    // Keep ties at the observed neighborhood boundary rather than choosing an
+    // arbitrary sample or hiding contradictory source observations. Select
+    // only the necessary order statistic; no full sorting each observation.
+    let neighbors=((candidates.len() as f64).sqrt().ceil() as usize).clamp(2,5).min(candidates.len()).max(1);
+    let cutoff=if roles.is_empty(){f64::INFINITY}else{
+        candidates.select_nth_unstable_by(neighbors-1,|a,b|a.0.total_cmp(&b.0)).1.0
+    };
+    let picked:Vec<_>=candidates.iter().filter(|(d,_)|*d<=cutoff+1e-12).map(|(_,r)|*r).collect();
+    if numeric{
+        let vals=picked.iter().map(|r|r.values[target].as_f64()).collect::<Option<Vec<_>>>()?;
+        let mean=vals.iter().sum::<f64>()/vals.len() as f64;mean.is_finite().then_some(Prediction::Numeric(mean))
+    }else{
+        let categories=rows.iter().map(|r|key(&r.values[target])).collect::<BTreeSet<_>>();
+        let mut counts:BTreeMap<String,f64>=categories.into_iter().map(|k|(k,1.0)).collect();
+        for r in &picked{*counts.entry(key(&r.values[target])).or_default()+=1.0;}
+        let total=counts.values().sum::<f64>();for x in counts.values_mut(){*x/=total;}
+        Some(Prediction::Categorical(counts))
+    }
+}
+fn loss(pred:&Prediction,actual:&Value,scale:f64)->Option<f64>{
+    match pred{Prediction::Numeric(x)=>{let error=(actual.as_f64()? - *x).abs()/scale;error.is_finite().then_some(error)},
+        Prediction::Categorical(p)=>Some(-p.get(&key(actual)).copied().unwrap_or(1e-9).max(1e-9).ln())}
+}
+fn prediction_value(p:&Prediction)->Value{match p{Prediction::Numeric(x)=>json!(x),Prediction::Categorical(x)=>json!(x)}}
+fn subset_roles(fields:&[String],max:usize)->Vec<Vec<String>>{
+    fn rec(i:usize,fields:&[String],max:usize,at:&mut Vec<String>,out:&mut Vec<Vec<String>>){
+        out.push(at.clone());if at.len()==max{return;}
+        for j in i..fields.len(){at.push(fields[j].clone());rec(j+1,fields,max,at,out);at.pop();}
+    }
+    let mut out=Vec::new();rec(0,fields,max,&mut vec![],&mut out);out
+}
+fn model_fit(rows:&[Reading],target:&str,roles:&[String],numeric:bool,scale:f64,c:&AtomicBool)->R<Vec<Model>>{
+    let mut out=Vec::new();
+    for predictors in subset_roles(roles,3){
+        stop(c)?;let rs=ranges(rows,&predictors);let mut errors=Vec::new();
+        for(i,r)in rows.iter().enumerate(){
+            let p=predict(rows,r,&predictors,target,numeric,Some(i),&rs).ok_or("E_EVIDENCE: explanatory prediction unavailable")?;
+            errors.push(loss(&p,&r.values[target],scale).ok_or("E_TYPE: observed response value")?);
+        }
+        let mean=errors.iter().sum::<f64>()/errors.len() as f64;
+        let criterion=mean+0.01*predictors.len() as f64;
+        let id=sha(&json!([target,predictors,"observed-neighborhood-conditional-v1"]).to_string());
+        out.push(Model{roles:predictors,id,loss:mean,criterion});
+    }
+    out.sort_by(|a,b|a.criterion.total_cmp(&b.criterion).then_with(||a.id.cmp(&b.id)));Ok(out)
+}
+fn independent_view(fit:&View,assessment:&View,bindings:&Value,target:&str,roles:&[String])->R<Vec<Reading>>{
+    if !fit.sources.is_disjoint(&assessment.sources){return Err("E_SCOPE: assessment sources overlap construction sources".into());}
+    let old_bodies:BTreeSet<_>=fit.descriptor["sourceTables"].as_array().into_iter().flatten().filter_map(|t|t["sourceSha256"].as_str()).collect();
+    if assessment.descriptor["sourceTables"].as_array().into_iter().flatten().filter_map(|t|t["sourceSha256"].as_str()).any(|x|old_bodies.contains(x)){
+        return Err("E_SCOPE: a differently named assessment source contains the same original body".into());
+    }
+    let map=bindings.as_object().ok_or("E_SCOPE: explicit assessment role mappings required")?;
+    let needed:BTreeSet<_>=roles.iter().map(String::as_str).chain(std::iter::once(target)).collect();
+    if map.keys().map(String::as_str).collect::<BTreeSet<_>>()!=needed{return Err("E_SCOPE: each original research role must bind a fresh field".into());}
+    let mut selected=BTreeSet::new();
+    for role in &needed{
+        let actual=map[*role].as_str().ok_or("E_TYPE: selected assessment role")?;
+        if !selected.insert(actual)||fit.fields.get(*role)!=assessment.fields.get(actual){return Err("E_SCOPE: assessment field shape or mapping is ambiguous".into());}
+    }
+    let known_episodes:BTreeSet<_>=fit.rows.iter().filter_map(|r|r.episode.as_deref()).collect();
+    if fit.join_key==assessment.join_key&&assessment.rows.iter().filter_map(|r|r.episode.as_deref()).any(|x|known_episodes.contains(x)){
+        return Err("E_EVIDENCE: independent assessment reuses an observed construction episode".into());
+    }
+    let construction:BTreeSet<_>=fit.rows.iter().map(|r|sha(&json!(needed.iter().map(|k|&r.values[*k]).collect::<Vec<_>>()).to_string())).collect();
+    let mut fresh=Vec::new();
+    for row in &assessment.rows{
+        let mut values=BTreeMap::new();let mut proof=BTreeMap::new();
+        for role in &needed{
+            let actual=map[*role].as_str().unwrap();
+            values.insert((*role).to_owned(),row.values[actual].clone());proof.insert((*role).to_owned(),row.witness[actual].clone());
+        }
+        let fingerprint=sha(&json!(needed.iter().map(|k|&values[*k]).collect::<Vec<_>>()).to_string());
+        if construction.contains(&fingerprint){continue;}
+        fresh.push(finish_reading(values,proof,row.episode.clone()));
+    }
+    if fresh.len()<2{return Err("E_EVIDENCE: insufficient distinct source-disjoint assessment observations".into());}
+    Ok(fresh)
+}
+fn acyclic(nodes:&BTreeSet<String>,edges:&[(String,String)])->bool{
+    let mut pending=nodes.clone();let mut done=BTreeSet::new();
+    loop{let ready:Vec<_>=pending.iter().filter(|n|!edges.iter().any(|(a,b)|b==*n&&!done.contains(a))).cloned().collect();
+        if ready.is_empty(){break;}for n in ready{pending.remove(&n);done.insert(n);}}
+    pending.is_empty()
+}
+/// Enumerate possible acyclic directions over the observed predictive
+/// skeleton. Prediction fit does not distinguish an arrow direction; hidden
+/// causes and measurement effects remain unmodeled rivals.
+fn pair_gain(rows:&[Reading],response:&str,predictor:&str,fields:&BTreeMap<String,String>,c:&AtomicBool)->R<f64>{
+    let numeric=fields[response]=="number";
+    let scale=if numeric{ranges(rows,&[response.into()]).get(response).copied().unwrap_or(1.)}else{1.};
+    let mut loss_by_model=Vec::new();
+    for roles in [vec![],vec![predictor.to_owned()]]{
+        let rs=ranges(rows,&roles);let mut total=0.;
+        for(i,r)in rows.iter().enumerate(){stop(c)?;let p=predict(rows,r,&roles,response,numeric,Some(i),&rs).ok_or("E_EVIDENCE: pairwise association prediction")?;
+            total+=loss(&p,&r.values[response],scale).ok_or("E_TYPE: original pair response")?;}
+        loss_by_model.push(total/rows.len() as f64);
+    }
+    Ok((loss_by_model[0]-loss_by_model[1]).max(0.))
+}
+fn measurement_order(rows:&[Reading],a:&str,b:&str,times:&BTreeMap<String,String>)->Option<Value>{
+    let ta=times.get(a)?;let tb=times.get(b)?;
+    let mut earlier=0usize;let mut later=0usize;let mut same=0usize;let mut witnesses=Vec::new();
+    for row in rows{
+        let x=&row.values[ta];let y=&row.values[tb];
+        let ordering=if let (Some(x),Some(y))=(x.as_f64(),y.as_f64()){x.partial_cmp(&y)?}
+        else if let (Some(x),Some(y))=(x.as_str(),y.as_str()){
+            // Compare only a consistent explicit ISO-like clock representation;
+            // arbitrary string order is not temporal order.
+            let common=|s:&str|(s.len()==10||s.ends_with('Z'))&&s.len()>=10&&s.as_bytes().get(4)==Some(&b'-')&&s.as_bytes().get(7)==Some(&b'-');
+            if !common(x)||!common(y)||x.len()!=y.len(){return None;}x.cmp(y)
+        }else{return None;};
+        match ordering{std::cmp::Ordering::Less=>earlier+=1,std::cmp::Ordering::Greater=>later+=1,std::cmp::Ordering::Equal=>same+=1}
+        witnesses.push(json!({"rowDigest":row.digest,"firstTimeWitnesses":row.witness[ta],"secondTimeWitnesses":row.witness[tb]}));
+    }
+    let digest=sha(&json!(witnesses).to_string());
+    Some(json!({"firstRole":a,"secondRole":b,"ownerBoundMeasurementTimeFields":[ta,tb],
+        "firstMeasuredEarlier":earlier,"firstMeasuredLater":later,"sameRecordedTime":same,
+        "sourceWitnessCount":witnesses.len(),"allSourceWitnessesDigest":digest,"sourceWitnessPreview":witnesses.into_iter().take(8).collect::<Vec<_>>(),
+        "eventCausalityFromMeasurementOrderEstablished":false}))
+}
+fn orientations(models:&[Model],target:&str,baseline:f64,rows:&[Reading],fields:&BTreeMap<String,String>,times:&BTreeMap<String,String>,c:&AtomicBool)->R<Vec<Value>>{
+    let mut out=Vec::new();let mut seen=BTreeSet::new();let mut pair_cache=BTreeMap::new();let mut chronology_cache=BTreeMap::new();
+    for m in models.iter().filter(|m|!m.roles.is_empty()&&m.loss+0.02<baseline).take(6){
+        stop(c)?;
+        let nodes:BTreeSet<_>=m.roles.iter().cloned().chain(std::iter::once(target.to_owned())).collect();
+        let mut skeleton:Vec<_>=m.roles.iter().map(|r|(r.clone(),target.to_owned())).collect();
+        let mut associations=Vec::new();
+        // Discover the predictive skeleton among explanatory variables as
+        // well as response links. This admits mediator/common-driver
+        // alternatives that an unconditional target-star would omit.
+        for i in 0..m.roles.len(){for j in i+1..m.roles.len(){
+            let a=&m.roles[i];let b=&m.roles[j];let k=(a.clone(),b.clone());
+            let gain=if let Some(g)=pair_cache.get(&k){*g}else{let g=pair_gain(rows,a,b,fields,c)?.max(pair_gain(rows,b,a,fields,c)?);pair_cache.insert(k,g);g};
+            if gain>0.02{skeleton.push((a.clone(),b.clone()));associations.push(json!({"roles":[a,b],"internalPairPredictionGain":gain,"causeEstablished":false}));}
+        }}
+        for mask in 0..1usize<<skeleton.len(){
+            let edges=skeleton.iter().enumerate().map(|(i,(a,b))|if mask&(1<<i)==0{(a.clone(),b.clone())}else{(b.clone(),a.clone())}).collect::<Vec<_>>();
+            if !acyclic(&nodes,&edges){continue;}
+            let id=sha(&json!(edges).to_string());if !seen.insert(id.clone()){continue;}
+            let chronology=edges.iter().filter_map(|(a,b)|{
+                let pair=(a.clone(),b.clone());
+                chronology_cache.entry(pair).or_insert_with(||measurement_order(rows,a,b,times)).clone()
+            }).collect::<Vec<_>>();
+            out.push(json!({"hypothesisId":id,"kind":"possible-causal-orientation","proposedEdges":edges,
+                "observedPredictiveModel":m.id,"predictorPairAssociations":associations,
+                "observedMeasurementChronology":chronology,"sameObservationalFitDoesNotDistinguishDirection":true,
+                "unmeasuredCommonCausesExcluded":false,"causalDirectionEstablished":false}));
+            if out.len()>=192{break;}
+        }
+        if out.len()>=192{break;}
+    }
+    out.push(json!({"hypothesisId":sha(&json!([target,"unmeasured-common-drivers-or-measurement-effects"]).to_string()),
+        "kind":"unmeasured-common-drivers-or-measurement-effects","causalDirectionEstablished":false,
+        "observationalEvidenceAloneCanExclude":false}));
+    Ok(out)
+}
+fn disagreement(preds:&[Prediction],numeric:bool,scale:f64)->f64{
+    if preds.len()<2{return 0.;}
+    if numeric{
+        let values:Vec<_>=preds.iter().filter_map(|p|if let Prediction::Numeric(x)=p{Some(*x)}else{None}).collect();
+        if values.len()!=preds.len(){return 0.;}
+        let mean=values.iter().sum::<f64>()/values.len() as f64;
+        values.iter().map(|x|(x-mean).powi(2)).sum::<f64>()/values.len() as f64/(scale*scale)
+    }else{
+        let mut mixture=BTreeMap::<String,f64>::new();let mut entropy=0.;
+        for p in preds{if let Prediction::Categorical(m)=p{for(k,v)in m{*mixture.entry(k.clone()).or_default()+=v/preds.len() as f64;entropy-=v*v.max(1e-12).ln()/preds.len() as f64;}}else{return 0.;}}
+        -mixture.values().map(|x|x*x.max(1e-12).ln()).sum::<f64>()-entropy
+    }
+}
+fn observation_plan(rows:&[Reading],models:&[Model],target:&str,numeric:bool,scale:f64,c:&AtomicBool)->R<Vec<Value>>{
+    let contenders:Vec<_>=models.iter().take(6).collect();
+    let union:BTreeSet<_>=contenders.iter().flat_map(|m|m.roles.iter().cloned()).collect();
+    let mut candidates=Vec::new();let mut seen=BTreeSet::new();
+    for row in rows{
+        stop(c)?;
+        let conditions=union.iter().map(|r|(r.clone(),row.values[r].clone())).collect::<BTreeMap<_,_>>();
+        if !seen.insert(sha(&json!(conditions).to_string())){continue;}
+        let mut predictions=Vec::new();let mut descriptors=Vec::new();
+        for m in &contenders{
+            let rs=ranges(rows,&m.roles);let Some(p)=predict(rows,row,&m.roles,target,numeric,None,&rs)else{continue};
+            descriptors.push(json!({"hypothesisId":m.id,"conditionalPrediction":prediction_value(&p)}));predictions.push(p);
+        }
+        let score=disagreement(&predictions,numeric,scale);
+        if !score.is_finite()||score<=1e-12{continue;}
+        candidates.push((score,json!({"kind":"fresh-discriminating-observation","acquisitionObjective":format!("Obtain a fresh original observation of {target} with the nominated measured explanatory conditions; preserve exact episode identity and source witness."),
+            "targetRole":target,"candidateObservedConditions":conditions,
+            "conditionWitnesses":union.iter().map(|r|(&r,row.witness[r].clone())).collect::<BTreeMap<_,_>>(),
+            "predictionsFromCompetingModels":descriptors,"predictiveDisagreement":score,
+            "futureTargetValueObserved":false,"conditionsAreObservedNotPrescribedInterventions":true,
+            "newEffectsAuthorized":false,"publicDisclosureOfConditionsAuthorized":false})));
+    }
+    candidates.sort_by(|a,b|b.0.total_cmp(&a.0));Ok(candidates.into_iter().take(4).map(|(_,x)|x).collect())
+}
+fn pointer_set(v:&mut Value,path:&str,x:Value)->R<()>{
+    let parts=path.split('/').filter(|p|!p.is_empty()).map(|p|p.replace("~1","/").replace("~0","~")).collect::<Vec<_>>();
+    if parts.is_empty(){return Err("E_TYPE: learned hypothesis input port".into());}
+    let mut at=v;
+    for k in &parts[..parts.len()-1]{at=at.as_object_mut().ok_or("E_TYPE: learned hypothesis input parent")?.entry(k.clone()).or_insert_with(||json!({}));}
+    if at.as_object_mut().ok_or("E_TYPE: learned hypothesis input shape")?.insert(parts.last().unwrap().clone(),x).is_some(){return Err("E_SCOPE: learned hypothesis duplicate input role".into());}Ok(())
+}
+fn leaf(p:&str)->String{p.rsplit('/').next().unwrap_or("").replace("~1","/").replace("~0","~")}
+fn skill_hypotheses(q:&Value,fields:&BTreeMap<String,String>,target:&str,c:&AtomicBool)->R<Vec<Value>>{
+    let mut out=Vec::new();
+    for(name,cap)in q["skills"].as_object().into_iter().flatten().take(48){
+        stop(c)?;native_skill::validate_capsule(cap)?;
+        let actual=goal_workflow_discovery::capability(name,cap)?;
+        let Some(output)=actual.outputs.iter().find(|p|canon(&leaf(&p.path))==canon(target))else{continue};
+        let shape=output.shape["kind"].as_str().unwrap_or("");
+        if !(shape==fields[target]||fields[target]=="number"&&shape=="integer"){continue;}
+        let mut binding=Vec::new();let mut valid=true;
+        for p in &actual.inputs{
+            let wanted=p.shape["kind"].as_str().unwrap_or("");
+            let candidates=fields.iter().filter(|(r,t)|r.as_str()!=target&&canon(r)==canon(&leaf(&p.path))&&(t.as_str()==wanted||wanted=="integer"&&t.as_str()=="number")).collect::<Vec<_>>();
+            if candidates.len()!=1{valid=false;break;}
+            binding.push(json!({"inputPath":p.path,"observedRole":candidates[0].0,"requiredType":wanted}));
+        }
+        if valid{out.push(json!({"hypothesisId":actual.digest,"kind":"retained-executable-learned-skill-hypothesis",
+            "capabilityId":name,"capsuleDigest":actual.digest,"targetOutputPath":output.path,"inputBindings":binding,
+            "actualPredictionEstablished":false,"causalDirectionEstablished":false,"requiresIndependentSourceEvaluation":true}));}
+    }
+    Ok(out)
+}
+/// Independently evaluate explicitly selected already learned pure skill
+/// hypotheses on fresh source-separated measurements; no output label is
+/// provided to the model. Bound each evaluation and disclose incomplete runs.
+fn assess_skills(q:&Value,choices:&[Value],assessment:&[Reading],target:&str,numeric:bool,scale:f64,c:&AtomicBool)->R<(Vec<Value>,Option<Value>)>{
+    let Some(selected)=q["selectedHypothesisSkills"].as_array()else{return Ok((vec![],None))};
+    if selected.len()>4||assessment.is_empty()||assessment.len()>128{return Err("E_SCOPE: learned hypothesis assessment requires bounded fresh independent source observations".into());}
+    let mut ids=BTreeSet::new();let mut nominated=Vec::new();
+    for name in selected{
+        let name=name.as_str().ok_or("E_TYPE: selected learned hypothesis")?;
+        if !ids.insert(name){return Err("E_SCOPE: duplicate selected learned hypothesis".into());}
+        nominated.push(choices.iter().find(|x|x["capabilityId"]==name).ok_or("E_SCOPE: unreviewed typed learned hypothesis")?);
+    }
+    let scope=sha(&json!([target,numeric,scale,nominated,assessment.iter().map(|r|&r.digest).collect::<Vec<_>>()]).to_string());
+    let mut v=if let Some(cursor)=q.get("skillAssessmentCheckpoint"){
+        if cursor["digest"]!=sha(&cursor["body"].to_string())||cursor["body"]["scopeDigest"]!=scope{
+            return Err("E_SCOPE: exact source-disjoint hypothesis assessment continuation changed".into());
+        }
+        cursor["body"].clone()
+    }else{json!({"schema":"asterion.control.explanatory-skill-assessment-cursor/1","scopeDigest":scope,"skillIndex":0,"rowIndex":0,"child":null,"trials":[],"completed":[]})};
+    if v["schema"]!="asterion.control.explanatory-skill-assessment-cursor/1"{return Err("E_INTEGRITY: learned hypothesis assessment cursor version".into());}
+    let steps=q["grant"]["steps"].as_u64().unwrap_or(10000).clamp(1,100_000);
+    let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+    let mut remaining=steps;
+    let summarize=|choice:&Value,trials:&Value,complete:bool|->R<Value>{
+        let rows=trials.as_array().ok_or("E_TYPE: assessed learned hypothesis trials")?;
+        let errors=rows.iter().filter_map(|r|r["loss"].as_f64()).collect::<Vec<_>>();
+        Ok(json!({"hypothesisId":choice["hypothesisId"],"capabilityId":choice["capabilityId"],
+            "independentTrials":trials,"complete":complete,"evaluableCases":errors.len(),"requiredCases":assessment.len(),
+            "meanObservedLoss":if errors.is_empty(){Value::Null}else{json!(errors.iter().sum::<f64>()/errors.len() as f64)},
+            "allCasesEvaluable":complete&&errors.len()==assessment.len(),"causalDirectionEstablished":false,"heldOutTargetLabelsGivenToSkill":false}))
+    };
+    loop{
+        stop(c)?;
+        let si=v["skillIndex"].as_u64().ok_or("E_TYPE: assessed skill index")? as usize;
+        let ri=v["rowIndex"].as_u64().ok_or("E_TYPE: assessed original row index")? as usize;
+        if si>=nominated.len(){return Ok((v["completed"].as_array().cloned().ok_or("E_TYPE: completed assessments")?,None));}
+        let choice=nominated[si];
+        if ri>=assessment.len(){
+            let complete=summarize(choice,&v["trials"],true)?;
+            v["completed"].as_array_mut().ok_or("E_TYPE: completed assessments")?.push(complete);
+            v["skillIndex"]=json!(si+1);v["rowIndex"]=json!(0);v["child"]=Value::Null;v["trials"]=json!([]);continue;
+        }
+        if remaining==0{break;}
+        let r=&assessment[ri];let cap=&q["skills"][st(choice,"capabilityId")?];
+        let held=(v.to_string().len()+cap.to_string().len()) as u64*4+65536;
+        let Some(available)=memory.checked_sub(held).filter(|n|*n>0)else{break;};
+        if v["child"].is_null(){
+            let mut input=json!({});
+            for b in choice["inputBindings"].as_array().unwrap(){
+                let role=st(b,"observedRole")?;let value=&r.values[role];
+                if b["requiredType"]=="integer"&&!value.is_i64()&&!value.is_u64(){return Err("E_TYPE: learned hypothesis integer source field changed".into());}
+                pointer_set(&mut input,st(b,"inputPath")?,value.clone())?;
+            }
+            let run=sha(&json!([choice["capsuleDigest"],r.digest]).to_string());
+            let start=native_skill::start(&json!({"capsule":cap,"inputs":input,"requestId":run,"grant":{"memoryBytes":available}}),c)?;
+            v["child"]=start["checkpoint"].clone();
+        }
+        let work=remaining.min(2000);
+        let result=native_skill::resume(&json!({"checkpoint":v["child"],"grant":{"steps":work,"memoryBytes":available}}),c)?;
+        let used=result["stepsThisGrant"].as_u64().unwrap_or(0);
+        if used>work{return Err("E_RESOURCE: learned hypothesis exceeded bounded assessment grant".into());}
+        remaining-=used;
+        if result["state"]=="suspended"{
+            v["child"]=result["checkpoint"].clone();if used==0{break;}continue;
+        }
+        let mut trial=json!({"independentRowDigest":r.digest,"observedTarget":r.values[target],
+            "originalTargetWitnesses":r.witness[target],"actualNativeExecutionEstablished":result["state"]=="completed",
+            "modelState":result["state"],"loss":Value::Null});
+        if result["state"]=="completed"{
+            if let Some(prediction)=result["results"].pointer(st(choice,"targetOutputPath")?){
+                let pred=if numeric{prediction.as_f64().filter(|x|x.is_finite()).map(Prediction::Numeric)}else{
+                    let mut distribution=BTreeMap::new();distribution.insert(key(prediction),1.0);Some(Prediction::Categorical(distribution))
+                };
+                if let Some(pred)=pred{trial["prediction"]=prediction.clone();trial["loss"]=json!(loss(&pred,&r.values[target],scale));}
+            }
+        }
+        v["trials"].as_array_mut().ok_or("E_TYPE: current assessment trials")?.push(trial);
+        v["rowIndex"]=json!(ri+1);v["child"]=Value::Null;
+    }
+    let mut output=v["completed"].as_array().cloned().ok_or("E_TYPE: completed assessments")?;
+    let si=v["skillIndex"].as_u64().unwrap_or(0) as usize;
+    if let Some(choice)=nominated.get(si){output.push(summarize(choice,&v["trials"],false)?);}
+    let cursor=json!({"body":v,"digest":sha(&v.to_string())});
+    Ok((output,Some(cursor)))
+}
+
+fn attributed_claims(q:&Value,target:&str,roles:&[String],c:&AtomicBool)->R<Vec<Value>>{
+    let mut out=Vec::new();
+    let role_tokens=words(target);
+    let known=roles.iter().flat_map(|r|words(r)).collect::<BTreeSet<_>>();
+    for study in q["sourceResearchStudies"].as_array().into_iter().flatten().take(8){
+        stop(c)?;
+        let original=&study["researchResult"];
+        let receipts=study["originalObservations"].as_array().ok_or("E_EVIDENCE: original research capture receipts")?;
+        super::hybrid_workflow::hybrid_research::validate_result(original,receipts)?;
+        for claim in original["claims"].as_array().into_iter().flatten(){
+            let atom=&claim["atom"];let predicate=atom["predicate"].as_str().unwrap_or("");
+            let relation=words(predicate);
+            if !relation.iter().any(|w|matches!(w.as_str(),"cause"|"causes"|"affect"|"affects"|"lead"|"leads"|"increase"|"increases"|"decrease"|"decreases"|"predict"|"predicts"|"depend"|"depends"|"associate"|"associated"|"correlate"|"correlated")){continue;}
+            let args=atom["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(words).collect::<BTreeSet<_>>();
+            if role_tokens.is_disjoint(&args)||known.is_disjoint(&args){continue;}
+            out.push(json!({"attributedRelation":atom,"sourceRoot":claim["sourceRoot"],"sourceSpan":claim["sourceSpan"],
+                "originalSpan":claim["originalSpan"],"sourceTextSha256":claim["sourceTextSha256"],"sourceReceiptSha256":claim["sourceReceiptSha256"],
+                "claimPolarityPreserved":true,"independentSourceTruthEstablished":false,"causalDirectionEstablished":false}));
+            if out.len()>=64{return Ok(out);}
+        }
+    }
+    Ok(out)
+}
+fn recipe<'a>(q:&'a Value,objective:&str)->R<Option<&'a Value>>{
+    let Some(skill)=q.get("researchSkill")else{return Ok(None)};
+    let b=&skill["body"];
+    if b["schema"]!="asterion.control.reusable-explanatory-research-skill/1"||skill["digest"]!=sha(&b.to_string())||b["originalObjective"]!=objective||
+        b["historicalValuesRetained"]!=false||b["authorityRetained"]!=false||b["requiresFreshOriginalSourceBindings"]!=true{
+        return Err("E_INTEGRITY: exact inert reusable research role schema".into());
+    }
+    Ok(Some(skill))
+}
+fn recipe_roles(skill:&Value)->R<BTreeMap<String,String>>{
+    let b=&skill["body"];let mut result=BTreeMap::new();
+    result.insert(st(b,"targetRole")?.into(),st(b,"targetType")?.into());
+    for r in b["typedExplanatoryRoles"].as_array().ok_or("E_TYPE: acquired research roles")?{
+        if result.insert(st(r,"role")?.into(),st(r,"type")?.into()).is_some(){return Err("E_SCOPE: duplicate acquired research role".into());}
+    }
+    Ok(result)
+}
+fn bind_research_roles(view:&View,roles:&BTreeMap<String,String>,bindings:&Value)->R<View>{
+    let m=bindings.as_object().ok_or("E_SCOPE: explicitly selected fresh research role mappings")?;
+    if m.keys().collect::<BTreeSet<_>>()!=roles.keys().collect::<BTreeSet<_>>(){return Err("E_SCOPE: every acquired research role requires a fresh original field".into());}
+    let mut used=BTreeSet::new();
+    for (role,t) in roles{
+        let physical=m[role].as_str().ok_or("E_TYPE: fresh research field role")?;
+        if !used.insert(physical)||view.fields.get(physical)!=Some(t){return Err("E_SCOPE: fresh role type or identity mapping is ambiguous".into());}
+    }
+    let rows=view.rows.iter().map(|r|{
+        let values=roles.keys().map(|k|(k.clone(),r.values[m[k].as_str().unwrap()].clone())).collect();
+        let w=roles.keys().map(|k|(k.clone(),r.witness[m[k].as_str().unwrap()].clone())).collect();
+        finish_reading(values,w,r.episode.clone())
+    }).collect();
+    let mut descriptor=view.descriptor.clone();descriptor["ownerSelectedLogicalRoleBindings"]=bindings.clone();
+    descriptor["semanticEquivalenceIndependentlyEstablished"]=json!(false);
+    Ok(View{descriptor,rows,fields:roles.clone(),sources:view.sources.clone(),join_key:view.join_key.clone()})
+}
+/// Preserve the original language interpreter's obligation inventory when it
+/// is already available in the shared objective context or previous exact
+/// research agenda. Never reparse or infer that a predictive fit fulfilled it.
+fn attach_source_obligations(q:&Value,agenda:&mut Value,c:&AtomicBool)->R<()>{
+    let objective=st(&agenda["body"],"originalObjective")?;
+    let contract=if q["sourceObligationContract"].is_object(){&q["sourceObligationContract"]}
+        else if q["priorAgenda"]["body"]["sourceObligationContract"].is_object(){
+            &q["priorAgenda"]["body"]["sourceObligationContract"]
+        }else{
+            agenda["body"]["independentOriginalObjectiveCoverageReview"]=json!({"state":"source-obligation-inventory-unavailable",
+                "actualObjectiveFulfillmentEstablished":false,"independentOutcomeEvidenceRequired":true});
+            return Ok(());
+        };
+    let mut matched=BTreeSet::new();
+    if let Some(role)=agenda["body"]["targetRole"].as_str().filter(|r|*r!="not-yet-established"){matched.extend(words(role));}
+    for model in agenda["body"]["predictiveHypotheses"].as_array().into_iter().flatten(){
+        matched.extend(model["predictorRoles"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(words));
+    }
+    for claim in agenda["body"]["attributedOriginalExplanatoryClaims"].as_array().into_iter().flatten(){
+        matched.extend(claim["attributedRelation"]["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(words));
+    }
+    for claim in agenda["body"]["attributedExplanatoryClaims"].as_array().into_iter().flatten(){
+        matched.extend(claim["attributedHypothesis"]["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str).flat_map(words));
+    }
+    let mut trace=BTreeMap::new();
+    for clause in contract["candidateObligations"].as_array().into_iter().flatten(){
+        for role in clause["originalArgumentRoles"].as_array().into_iter().flatten(){
+            let terms=words(role["originalText"].as_str().unwrap_or(""));
+            if !terms.is_empty()&&terms.is_subset(&matched){trace.insert(role["originalSpan"].to_string(),
+                json!({"originalSpan":role["originalSpan"],"originalText":role["originalText"],"basis":"actual nominated explanatory or response role"}));}
+        }
+        let predicate=clause["originalPredicate"].as_str().unwrap_or("").to_ascii_lowercase();
+        if matches!(predicate.as_str(),"explain"|"investigate"|"compare"|"study"|"research"){
+            trace.insert(clause["predicateSpan"].to_string(),json!({"originalSpan":clause["predicateSpan"],"originalText":clause["originalPredicate"],
+                "basis":"literal investigative intent retained by current agenda, not an outcome"}));
+        }
+    }
+    let trace=trace.into_values().collect::<Vec<_>>();
+    let audit=super::objective_audit::review_contract(&json!({"originalObjective":objective,"originalSha256":sha(objective),
+        "candidateOriginalObjective":objective,"candidateTrace":trace,"producerClaimsObjectiveComplete":false}),contract,c)?;
+    agenda["body"]["sourceObligationContract"]=contract.clone();
+    agenda["body"]["originalSourceTrace"]=json!(trace);
+    agenda["body"]["independentOriginalObjectiveCoverageReview"]=audit;
+    Ok(())
+}
+/// Discover actual available source mechanisms and optional pure analysis
+/// chains for nominated *fresh* measurements. A learned model prediction or
+/// a previous observation is never substituted for the requested new reading.
+fn attach_acquisition_plans(q:&Value,agenda:&mut Value,c:&AtomicBool)->R<()>{
+    let mut caps=Vec::new();
+    for(name,cap)in q["skills"].as_object().into_iter().flatten().take(48){
+        stop(c)?;native_skill::validate_capsule(cap)?;caps.push(goal_workflow_discovery::capability(name,cap)?);
+    }
+    let actual_reads=if q["catalog"].is_object(){
+        super::integration::compose_catalog(&json!({"worker":q["catalog"],"partners":[]}))?;
+        q["catalog"]["descriptors"].clone()
+    }else{json!([])};
+    // Formulate a new original-source query from logical roles only, not
+    // observed private condition values. The shared actual service intent
+    // planner nominates existing read mechanisms; the query remains local
+    // and must be reviewed before any public disclosure.
+    let roles=agenda["body"]["missingEvidence"].as_array().into_iter().flatten().filter_map(|m|m["logicalRole"].as_str())
+        .filter(|s|*s!="original requested phenomenon").take(8).collect::<BTreeSet<_>>();
+    let query_text=if roles.is_empty(){"Find original research sources and documented observations of the requested phenomenon; compare independent explanatory evidence.".to_owned()}
+        else{format!("Find original research sources and documented observations about {}; compare explanatory evidence and measurement provenance.",roles.into_iter().collect::<Vec<_>>().join(", "))};
+    let mut public_routes=Vec::new();
+    if q["catalog"].is_object(){
+        match super::integration::execute(&json!({"catalog":q["catalog"],"objective":query_text,"grant":q["grant"]}),c){
+            Ok(plan)=>for o in plan["options"].as_array().into_iter().flatten().filter(|o|matches!(o["access"].as_str(),Some("public-source-read"|"local-read"))).take(4){
+                public_routes.push(json!({"capabilityId":o["capability"],"revision":o["revision"],"proposedOriginalSourceQuery":query_text,
+                    "actualCapabilityIntentWitness":o["evidence"],"requiredUnresolvedInputs":o["missingInputs"],
+                    "queryDisclosedExternally":false,"requiresSeparatePublicSourceAndScopeReview":true}));
+            },
+            Err(e) if c.load(Ordering::Acquire)=>return Err(e),Err(_)=>{}
+        }
+    }
+    agenda["body"]["originalSourceResearchProposals"]=json!(public_routes);
+    let Some(missing)=agenda["body"]["missingEvidence"].as_array_mut()else{return Ok(())};
+    let mut pure_plan_count=0usize;
+    for m in missing{
+        stop(c)?;
+        let role=st(m,"logicalRole")?.to_owned();let wanted=words(&role);
+        let mut options=Vec::new();
+        for src in q["sourceScopes"].as_array().into_iter().flatten(){
+            if src["ownerSelected"]!=true||src["externalEffectsAuthorized"]!=false||!src["scopeDigest"].as_str().is_some_and(hex){continue;}
+            let literal=words(&format!("{} {}",src["name"].as_str().unwrap_or(""),src["description"].as_str().unwrap_or("")));
+            let score=wanted.intersection(&literal).count();
+            options.push((score,json!({"candidateKind":"reviewed-original-source","sourceId":src["sourceId"],"sourceKind":src["sourceKind"],
+                "scopeDigest":src["scopeDigest"],"literalRelevanceTerms":score,"freshMeasurementAvailabilityEstablished":false,
+                "requiresSeparateOriginalSourceReview":true})));
+        }
+        for d in actual_reads.as_array().into_iter().flatten(){
+            if d["externalEffectsAuthorized"]!=false||!d["revision"].as_str().is_some_and(hex)||!matches!(d["access"].as_str(),Some("public-source-read"|"local-read")){continue;}
+            let actual=words(&format!("{} {}",d["title"].as_str().unwrap_or(""),d["description"].as_str().unwrap_or("")));
+            let score=wanted.intersection(&actual).count();if score==0{continue;}
+            options.push((score,json!({"candidateKind":"described-read-mechanism","capabilityId":d["id"],"revision":d["revision"],
+                "requiredArguments":d["inputSchema"]["required"],"literalRelevanceTerms":score,"freshMeasurementAvailabilityEstablished":false,
+                "requiresSeparateConcreteReadApproval":true})));
+        }
+        options.sort_by(|a,b|b.0.cmp(&a.0));
+        m["acquisitionCandidates"]=json!(options.into_iter().take(8).map(|(_,x)|x).collect::<Vec<_>>());
+        if pure_plan_count<3&&!caps.is_empty(){
+            // The same native goal-backward engine discovers analysis skills
+            // that could process a new observation. Old source values are
+            // excluded from these future-source plans by construction.
+            let request=json!({"objective":format!("Derive {role} from a newly acquired original research observation"),
+                "sourceScopes":q["sourceScopes"],"readMechanisms":actual_reads});
+            let plan=goal_workflow_discovery::synthesize(&request,&caps,c)?;
+            if !matches!(plan["state"].as_str(),Some("workflow-competence-unresolved"|"workflow-target-ambiguous")){
+                m["candidatePureAnalysisAfterFreshAcquisition"]=json!({"draft":plan,
+                    "actualFreshObservationStillRequired":true,"predictionIsNotMeasurement":true,"executionAuthorized":false});
+                pure_plan_count+=1;
+            }
+        }
+    }
+    agenda["digest"]=json!(sha(&agenda["body"].to_string()));
+    goal_source_discovery::attach(q,agenda,c)
+}
+/// Research may begin before a single structured observation has been
+/// collected. Actual native-attributed statements can nominate alternative
+/// explanatory variables, but their causal assertions remain unverified.
+fn pre_observation_agenda(q:&Value,objective:&str,c:&AtomicBool)->R<Value>{
+    let objective_terms=words(objective);let mut claims=Vec::new();let mut roles=BTreeMap::<String,usize>::new();
+    for study in q["sourceResearchStudies"].as_array().into_iter().flatten().take(8){
+        stop(c)?;let result=&study["researchResult"];
+        let receipts=study["originalObservations"].as_array().ok_or("E_EVIDENCE: original research capture receipts")?;
+        super::hybrid_workflow::hybrid_research::validate_result(result,receipts)?;
+        for claim in result["claims"].as_array().into_iter().flatten(){
+            let atom=&claim["atom"];
+            let predicate=words(atom["predicate"].as_str().unwrap_or(""));
+            if !predicate.iter().any(|w|matches!(w.as_str(),"cause"|"causes"|"affect"|"affects"|"lead"|"leads"|"increase"|"increases"|"decrease"|"decreases"|"predict"|"predicts"|"depend"|"depends"|"associate"|"associated"|"correlate"|"correlated")){continue;}
+            let args=atom["arguments"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>();
+            if !args.iter().any(|a|!words(a).is_disjoint(&objective_terms)){continue;}
+            for arg in &args{if arg.len()<=96&&!words(arg).is_empty(){*roles.entry((*arg).to_owned()).or_default()+=1;}}
+            claims.push(json!({"attributedHypothesis":atom,"sourceRoot":claim["sourceRoot"],"originalSpan":claim["originalSpan"],
+                "sourceSpan":claim["sourceSpan"],"sourceTextSha256":claim["sourceTextSha256"],"sourceReceiptSha256":claim["sourceReceiptSha256"],
+                "sourceTruthIndependentlyEstablished":false,"causalDirectionEstablished":false}));
+            if claims.len()>=64{break;}
+        }
+    }
+    let mut ranked:Vec<_>=roles.into_iter().collect();ranked.sort_by(|a,b|b.1.cmp(&a.1));
+    let mut missing=Vec::new();
+    for(role,_)in ranked.into_iter().take(12){
+        missing.push(json!({"logicalRole":role,"requiredShape":{"kind":"unestablished"},"reason":"actual measurement role nominated by original attributed explanatory statements; type not independently established",
+            "acquisitionObjective":format!("Obtain exact original observations of {role} with episode identity, source provenance and measurement context that can discriminate the attributed competing relations."),
+            "acquisitionCandidates":[],"newEffectsAuthorized":false}));
+    }
+    if missing.is_empty(){
+        missing.push(json!({"logicalRole":"original requested phenomenon","requiredShape":{"kind":"unestablished"},
+            "acquisitionObjective":format!("Acquire exact independent original observations identifying the phenomenon and plausible explanatory variables for the objective: {objective}; preserve timestamps, episode identity and source provenance."),
+            "acquisitionCandidates":[],"newEffectsAuthorized":false}));
+    }
+    let mut scope_candidates=Vec::new();
+    for s in q["sourceScopes"].as_array().into_iter().flatten(){
+        if s["ownerSelected"]!=true||s["externalEffectsAuthorized"]!=false||!s["scopeDigest"].as_str().is_some_and(hex){continue;}
+        let text=format!("{} {}",s["name"].as_str().unwrap_or(""),s["description"].as_str().unwrap_or(""));
+        let score=words(&text).intersection(&objective_terms).count();
+        scope_candidates.push((score,json!({"sourceId":s["sourceId"],"sourceKind":s["sourceKind"],"scopeDigest":s["scopeDigest"],"literalObjectiveOverlap":score,
+            "actualMeasurementAvailable":false,"requiresSeparateOriginalSourceReview":true})));
+    }
+    scope_candidates.sort_by(|a,b|b.0.cmp(&a.0));
+    let body=json!({"schema":"asterion.control.pre-observation-research-agenda/1","originalObjective":objective,"targetRole":"not-yet-established",
+        "attributedExplanatoryClaims":claims,
+        "competingExplanationClasses":[{"kind":"candidate-direct-influence","groundedCausalMechanismEstablished":false},{"kind":"candidate-reverse-direction","groundedCausalMechanismEstablished":false},
+           {"kind":"candidate-shared-or-unmeasured-driver","groundedCausalMechanismEstablished":false},{"kind":"candidate-measurement-or-selection-effect","groundedCausalMechanismEstablished":false}],
+        "selectedSourceAcquisitionScopes":scope_candidates.into_iter().take(12).map(|(_,x)|x).collect::<Vec<_>>(),
+        "missingEvidence":missing,"sourceTruthIndependentlyEstablished":false,"causalDirectionEstablished":false,
+        "externalEffectsAuthorized":false,"ownerReviewRequired":true});
+    let mut agenda=json!({"state":"research-evidence-acquisition-needed","body":body,"digest":sha(&body.to_string()),"externalEffectsAuthorized":false});
+    attach_source_obligations(q,&mut agenda,c)?;
+    attach_acquisition_plans(q,&mut agenda,c)?;
+    Ok(agenda)
+}
+pub(super) fn study(q:&Value,c:&AtomicBool)->R<Value>{
+    stop(c)?;let objective=st(q,"objective")?;
+    if objective.len()>4096||q.to_string().len()>6*1024*1024||q["externalEffectsAuthorized"]!=false{return Err("E_SCOPE: bounded original research objective".into());}
+    let tables=tables(q,c)?;let views=views(&tables,c)?;
+    if views.is_empty(){return pre_observation_agenda(q,objective,c);}
+    let mut choices=view_choices(objective,&views);
+    let acquired=recipe(q,objective)?;
+    let logical_roles=acquired.map(recipe_roles).transpose()?;
+    if let Some(roles)=&logical_roles{
+        for choice in &mut choices{
+            let fields=choice["fields"].as_object().ok_or("E_TYPE: fresh explanatory fields")?;
+            choice["freshResearchRoleChoices"]=json!(roles.iter().map(|(role,t)|json!({"logicalRole":role,"requiredType":t,
+                "compatibleFreshFields":fields.iter().filter(|(_,v)|v.as_str()==Some(t.as_str())).map(|(k,_)|k).collect::<Vec<_>>(),
+                "ownerBindingRequired":true})).collect::<Vec<_>>());
+        }
+    }
+    let scope=sha(&json!([objective,choices,acquired.map(|r|&r["digest"])]).to_string());
+    let Some(selected)=q.get("selectedStudy")else{
+        return Ok(json!({"state":"review-original-explanatory-evidence","scopeDigest":scope,"views":choices,
+            "missingEvidence":if choices.is_empty(){json!([{"acquisitionObjective":format!("Acquire exact original structured observations with the response phenomenon and its potential explanatory variables for: {objective}")}])}else{json!([])},
+            "causalDirectionEstablished":false,"externalEffectsAuthorized":false}));
+    };
+    if q["scopeDigest"]!=scope{return Err("E_SCOPE: original explanatory source view changed".into());}
+    let original_fit=views.iter().find(|v|v.descriptor["viewDigest"]==selected["fitViewDigest"]).ok_or("E_SCOPE: unreviewed original construction view")?;
+    let rebound=logical_roles.as_ref().map(|roles|bind_research_roles(original_fit,roles,&selected["researchRoleBindings"])).transpose()?;
+    let fit=rebound.as_ref().unwrap_or(original_fit);
+    let target=st(selected,"targetRole")?;
+    if let Some(skill)=acquired{
+        if skill["body"]["targetRole"]!=target{return Err("E_SCOPE: acquired original target role changed".into());}
+    }else if !target_choices(objective,fit).iter().any(|x|x["fieldRole"]==target){return Err("E_SCOPE: requested phenomenon not established in original view".into());}
+    let mut eligible:Vec<_>=fit.fields.keys().filter(|r|r.as_str()!=target&&distinct(&fit.rows,r)>1).cloned().collect();
+    eligible.sort_by_key(|r|std::cmp::Reverse(words(r).intersection(&words(objective)).count()));
+    let excluded:Vec<_>=eligible.iter().skip(8).cloned().collect();eligible.truncate(8);
+    if eligible.is_empty(){return Err("E_EVIDENCE: original observations contain no varying explanatory field".into());}
+    let numeric=fit.fields[target]=="number";
+    let scale=if numeric{ranges(&fit.rows,&[target.into()]).get(target).copied().unwrap_or(1.)}else{1.};
+    let models=model_fit(&fit.rows,target,&eligible,numeric,scale,c)?;
+    let baseline=models.iter().find(|m|m.roles.is_empty()).ok_or("E_INTEGRITY: baseline explanatory model")?.loss;
+    let assessment=if let Some(id)=selected["assessmentViewDigest"].as_str(){
+        let actual=views.iter().find(|v|v.descriptor["viewDigest"]==id).ok_or("E_SCOPE: unreviewed independent assessment view")?;
+        independent_view(fit,actual,&selected["assessmentRoleBindings"],target,&eligible)?
+    }else{vec![]};
+    let mut scored=Vec::new();
+    for model in models.iter().take(12){
+        stop(c)?;let rs=ranges(&fit.rows,&model.roles);let mut observed=Vec::new();
+        for row in &assessment{
+            let p=predict(&fit.rows,row,&model.roles,target,numeric,None,&rs).ok_or("E_EVIDENCE: independent prediction unavailable")?;
+            observed.push(json!({"independentRowDigest":row.digest,"prediction":prediction_value(&p),"observedTarget":row.values[target],
+                "originalTargetWitnesses":row.witness[target],"loss":loss(&p,&row.values[target],scale)}));
+        }
+        let assessment_loss=if observed.is_empty(){Value::Null}else{json!(observed.iter().filter_map(|x|x["loss"].as_f64()).sum::<f64>()/observed.len() as f64)};
+        scored.push(json!({"hypothesisId":model.id,"kind":"observed-neighborhood-conditional-prediction","predictorRoles":model.roles,
+            "responseRole":target,"internalLeaveOneOutLoss":model.loss,"modelComplexityAdjustedCriterion":model.criterion,
+            "independentAssessmentLoss":assessment_loss,"independentTrials":observed,
+            "sourceDisjointAssessmentEstablished":!assessment.is_empty(),"causalDirectionEstablished":false}));
+    }
+    let mut temporal=BTreeMap::new();
+    if let Some(m)=selected["temporalBindings"].as_object(){
+        for (role,v) in m{
+            let field=v.as_str().ok_or("E_TYPE: separately reviewed measurement time role")?;
+            if !fit.fields.contains_key(role)||!fit.fields.contains_key(field)||role==field{return Err("E_SCOPE: original measurement time role missing".into());}
+            temporal.insert(role.clone(),field.to_owned());
+        }
+    }
+    let causal=orientations(&models,target,baseline,&fit.rows,&fit.fields,&temporal,c)?;
+    let claims=attributed_claims(q,target,&eligible,c)?;
+    let observation_requests=observation_plan(&fit.rows,&models,target,numeric,scale,c)?;
+    let learned=skill_hypotheses(q,&fit.fields,target,c)?;
+    let (skill_assessment,skill_checkpoint)=assess_skills(q,&learned,&assessment,target,numeric,scale,c)?;
+    let mut missing=Vec::new();
+    for request in &observation_requests{
+        missing.push(json!({"logicalRole":target,"requiredShape":{"kind":fit.fields[target]},"reason":"fresh original evidence needed to discriminate competing predictions",
+            "acquisitionObjective":request["acquisitionObjective"],"freshObservationDesign":request,"acquisitionCandidates":[],"newEffectsAuthorized":false}));
+    }
+    // Causal orientation alternatives have equal observational status even
+    // when conditional predictions discriminate model families.
+    let predictors:BTreeSet<_>=models.iter().take(4).flat_map(|m|m.roles.iter().cloned()).collect();
+    for role in predictors{
+        missing.push(json!({"logicalRole":role,"requiredShape":{"kind":fit.fields[&role]},"reason":"observationally equivalent causal direction remains unresolved",
+            "acquisitionObjective":format!("Acquire independent original episode chronology and paired measurements of {role} and {target}, including measured covariates, without treating measurement order or conditional association as proof of causation."),
+            "acquisitionCandidates":[],"newEffectsAuthorized":false}));
+    }
+    if assessment.is_empty(){missing.push(json!({"logicalRole":target,"requiredShape":{"kind":fit.fields[target]},"reason":"no independent source-separated assessment",
+        "acquisitionObjective":format!("Acquire a separate original observation set for {target} and its nominated explanatory roles, with distinct episodes and explicit field provenance."),
+        "acquisitionCandidates":[],"newEffectsAuthorized":false}));}
+    let mut revision=Value::Null;
+    if let Some(prior)=q.get("priorAgenda"){
+        if prior["digest"]!=sha(&prior["body"].to_string())||prior["body"]["originalObjective"]!=objective||prior["body"]["targetRole"]!=target{
+            return Err("E_SCOPE: earlier research agenda changed or has a different phenomenon".into());
+        }
+        let old=prior["body"]["predictiveHypotheses"].as_array().ok_or("E_TYPE: earlier hypothesis agenda")?;
+        revision=json!({"priorAgendaDigest":prior["digest"],"recomputedFromCurrentOriginalSources":true,
+            "retainedStructuralHypotheses":scored.iter().filter(|m|old.iter().any(|p|p["hypothesisId"]==m["hypothesisId"])).map(|m|&m["hypothesisId"]).collect::<Vec<_>>(),
+            "changedSupport":scored.iter().filter_map(|m|old.iter().find(|p|p["hypothesisId"]==m["hypothesisId"]).filter(|p|p["internalLeaveOneOutLoss"]!=m["internalLeaveOneOutLoss"]||p["independentAssessmentLoss"]!=m["independentAssessmentLoss"])
+                .map(|p|json!({"hypothesisId":m["hypothesisId"],"earlierExploratoryLoss":p["internalLeaveOneOutLoss"],"currentExploratoryLoss":m["internalLeaveOneOutLoss"],"earlierIndependentLoss":p["independentAssessmentLoss"],"currentIndependentLoss":m["independentAssessmentLoss"]}))).collect::<Vec<_>>(),
+            "historicalAuthorityCarriedForward":false});
+    }
+    let recipe_body=json!({"schema":"asterion.control.reusable-explanatory-research-skill/1","originalObjective":objective,"targetRole":target,
+        "targetType":fit.fields[target],"typedExplanatoryRoles":eligible.iter().map(|r|json!({"role":r,"type":fit.fields[r]})).collect::<Vec<_>>(),
+        "modelFamily":"observed-neighborhood-conditional-comparison","orientationRule":"retain-equivalent-acyclic-directions",
+        "observationSelection":"rank-competing-prediction-disagreement","requiresFreshOriginalSourceBindings":true,
+        "historicalValuesRetained":false,"authorityRetained":false});
+    let body=json!({"schema":"asterion.control.explanatory-research-agenda/1","originalObjective":objective,"targetRole":target,
+        "selectedConstructionView":fit.descriptor,"assessmentSourceSeparated":!assessment.is_empty(),
+        "predictiveHypotheses":scored,"causalOrientationAlternatives":causal,"attributedOriginalExplanatoryClaims":claims,"learnedSkillHypotheses":learned,"learnedSkillIndependentAssessment":skill_assessment,"learnedSkillAssessmentCheckpoint":skill_checkpoint,
+        "discriminatingObservations":observation_requests,"missingEvidence":missing,"unmodeledFields":excluded,"revision":revision,
+        "analysisAssumptions":{"neighbors":"bounded nearest observed episodes, mixed numeric/categorical distance, tie-preserving","categoricalSmoothing":"unit pseudocount","internalComplexityPenalty":0.01,
+        "numericLoss":"absolute prediction error divided by observed construction range","internalLeaveOneOutIsIndependentAssessment":false,
+        "causalConfoundingExcluded":false,"interventionPerformed":false},
+        "reusableResearchSkill":{"body":recipe_body,"digest":sha(&recipe_body.to_string())},
+        "transferredPriorResearchRoleSchema":acquired.map(|r|json!({"skillDigest":r["digest"],"freshRoleBindings":selected["researchRoleBindings"],"historicalValuesReused":false,"externalAuthorityReused":false})),
+        "sourceTruthIndependentlyEstablished":false,"causalDirectionEstablished":false,"externalEffectsAuthorized":false,"ownerReviewRequired":true});
+    let mut agenda=json!({"state":"explanatory-hypotheses-and-observation-agenda","body":body,"digest":sha(&body.to_string()),"externalEffectsAuthorized":false});
+    attach_source_obligations(q,&mut agenda,c)?;
+    attach_acquisition_plans(q,&mut agenda,c)?;
+    Ok(agenda)
+}

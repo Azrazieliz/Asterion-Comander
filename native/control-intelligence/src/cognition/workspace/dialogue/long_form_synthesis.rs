@@ -27,7 +27,7 @@ fn reports(s:&Interaction)->Vec<Value>{s.discourse[CATALOG].as_array().into_iter
 fn write(s:&mut Interaction,rows:&[Value]){if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[CATALOG]=json!(rows);}
 fn source_roots(v:&Value)->BTreeSet<String>{
  fn walk(v:&Value,o:&mut BTreeSet<String>,d:usize){if d>20||o.len()>256{return;}match v{
-  Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"sources"|"sourceRoots"|"supportSources"|"constraintSources"|"referenceSources"){o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s|s.len()<=256).map(str::to_owned));}
+  Value::Object(m)=>for(k,v)in m{if matches!(k.as_str(),"sources"|"sourceRoots"|"supportSources"|"constraintSources"|"referenceSources"|"actualObservationRoots"|"fixedRoleMappingRoots"|"fitObservationRoots"|"heldoutObservationRoots"){o.extend(v.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s|s.len()<=256).map(str::to_owned));}
    else if matches!(k.as_str(),"originalSource"|"goalSource"|"source"|"taskSource"){if let Some(s)=v.as_str().filter(|v|v.len()<=256){o.insert(s.to_owned());}}else{walk(v,o,d+1);}},
   Value::Array(a)=>for v in a.iter().take(128){walk(v,o,d+1)},_=>{}
  }}let mut o=BTreeSet::new();walk(v,&mut o,0);o
@@ -92,7 +92,9 @@ fn source_intent(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<
   }
   let intent=if kinds.contains("document-composition")&&!genres.is_empty(){"document-composition"}else{"argument-analysis"};
   let key=json!([intent,topics.iter().map(|r|&r["entity"]).collect::<Vec<_>>(),targets.iter().map(|r|&r["atom"]).collect::<Vec<_>>()]).to_string();
-  candidates.entry(key).or_insert(json!({"intent":intent,"topics":topics,"explicitTargets":targets,"sourceIntentWitnesses":root_witnesses,"sourceGenreWitnesses":genres,"sourceStructureRank":rank,"originalStructureRevision":model.revision,"originalObjectivePreserved":true}));
+  let semantic=if s.objective_analysis["originalObjective"]==s.text&&s.objective_analysis["structure"]==*g{&s.objective_analysis["semanticGraph"]}else{&Value::Null};
+  let contract=control_language_structure::objective::source_contract_from_graph(model,&s.text,g,semantic).unwrap_or(Value::Null);
+  candidates.entry(key).or_insert(json!({"intent":intent,"topics":topics,"explicitTargets":targets,"sourceIntentWitnesses":root_witnesses,"sourceGenreWitnesses":genres,"sourceStructureRank":rank,"originalStructureRevision":model.revision,"sourceObligationContract":contract,"originalObjectivePreserved":true}));
  }
  if candidates.len()==1{Ok(candidates.into_values().next())}else{Ok(None)}
 }
@@ -203,10 +205,15 @@ fn argument_plan(s:&Interaction,c:&Cursor)->Value{
   if !a_id.is_disjoint(&b_id){edges.push(json!({"from":i,"to":j,"kind":"shared-proof-witness"}));}
  }}
  let topic_sources=s.meaning["topics"].clone();
- json!({"schema":"asterion.control.native-semantic-argument-plan/1","originalObjective":s.meaning["originalObjective"],"topics":topic_sources,"claims":rows,"logicalAndRhetoricalEdges":edges,"targetInquiries":c.targets,"conditionalExplanations":c.hypotheses,"sourceTruthNotAltered":true,"causalIdentificationEstablished":false})
+ let mut trace=topic_sources.as_array().into_iter().flatten().map(|r|json!({"originalSpan":r["sourceSpan"],"originalText":r["originalSourceText"],"candidateRole":"original-topic"})).collect::<Vec<_>>();
+ for target in s.meaning["explicitTargets"].as_array().into_iter().flatten(){trace.push(json!({"originalSpan":target["sourceSpan"],"originalText":target["sourceText"],"candidateRole":"original-proposition"}));}
+ json!({"schema":"asterion.control.native-semantic-argument-plan/1","originalSourceObligationContract":s.meaning["acquiredIntent"]["sourceObligationContract"],"candidateOriginalSourceTrace":trace,"literalTraceNotIndependentFulfillment":true,"originalObjective":s.meaning["originalObjective"],"topics":topic_sources,"claims":rows,"logicalAndRhetoricalEdges":edges,"targetInquiries":c.targets,"conditionalExplanations":c.hypotheses,"sourceTruthNotAltered":true,"causalIdentificationEstablished":false})
 }
 fn finish_report(s:&mut Interaction,c:&Cursor,grant:&Value,cancel:&AtomicBool)->Result<(),String>{
- let plan=argument_plan(s,c);let mut sections=vec![];let labels=s.meaning["topics"].as_array().into_iter().flatten().filter_map(|v|v["originalSourceText"].as_str()).collect::<Vec<_>>();
+ let mut plan=argument_plan(s,c);let mut sections=vec![];
+ let topics=s.meaning["topics"].as_array().into_iter().flatten().filter_map(|r|r["entity"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ let predicates=c.targets.iter().filter_map(|r|r["atom"]["predicate"].as_str()).map(str::to_owned).collect::<BTreeSet<_>>();
+ let learned=super::general_hypothesis::relevant(s,&topics,&predicates);plan["sourceLearnedMechanismHypotheses"]=json!(learned);let labels=s.meaning["topics"].as_array().into_iter().flatten().filter_map(|v|v["originalSourceText"].as_str()).collect::<Vec<_>>();
  if !c.rendered.is_empty(){
   let mut parts=vec![];let mut realization=vec![];
   for chunk in c.rendered.chunks(24){
@@ -232,6 +239,15 @@ fn finish_report(s:&mut Interaction,c:&Cursor,grant:&Value,cancel:&AtomicBool)->
   let mut frequencies=BTreeMap::<String,(Atom,usize)>::new();for r in &verified{for a in decode::<Vec<Atom>>(&r["assumptions"],"hypothesis shared conditions").unwrap_or_default(){frequencies.entry(a.key()).or_insert((a,0)).1+=1;}}
   if verified.len()>1{if let Some((a,n))=frequencies.into_values().max_by_key(|(_,n)|*n).filter(|(_,n)|*n>1){paragraphs.push(format!("A useful common inquiry is {}. It occurs in {n} independently replayed alternatives, so resolving it would clarify more than one possibility.",render(s,&a,grant,cancel)?));}}
   sections.push(json!({"kind":"conditional-explanations-and-novel-inquiries","title":"Possible explanations and what would distinguish them","paragraphs":paragraphs,"worldFactsAsserted":false}));
+ }
+ if !learned.is_empty(){
+  let mut paragraphs=vec![];
+  for h in &learned{
+   let count=h["heldoutExamples"].as_array().map(Vec::len).unwrap_or(0);
+   let body=h["premises"].as_array().into_iter().flatten().map(|a|format!("{}{}",if a["negative"]==true{"not "}else{""},a["predicate"].as_str().unwrap_or("?"))).collect::<Vec<_>>();
+   paragraphs.push(format!("A separately learned candidate mechanism connects {} to {}. It has {count} independent held-out matches in the retained source record; this is a hypothesis, not a universal or observed fact.",body.join(", "),h["conclusion"]["predicate"].as_str().unwrap_or("the outcome")));
+  }
+  sections.push(json!({"kind":"source-learned-mechanism-hypotheses","title":"Previously learned candidate mechanisms","paragraphs":paragraphs,"hypothesesNotUsedAsEstablishedFacts":true,"requiresIndependentTesting":true}));
  }
  let mut gaps=vec![];
  for row in &c.targets{if row["actualProof"]["status"]!="supported"{if let Ok(atom)=decode::<Atom>(&row["atom"],"unresolved synthesis inquiry"){gaps.push(format!("The current evidence does not establish {}. The distinction between missing evidence and explicit contrary evidence remains important.",render(s,&atom,grant,cancel)?));}}}

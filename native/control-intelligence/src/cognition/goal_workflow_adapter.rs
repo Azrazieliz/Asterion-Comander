@@ -19,7 +19,6 @@ fn catalog(q:&Value)->R<Value>{
     Ok(q["catalog"].clone())
 }
 fn analysis(objective:&str,caps:&[discovery::Capability],memory:u64,c:&AtomicBool)->R<Value>{
-    if caps.is_empty(){return Ok(Value::Null);}
     let descriptors:Vec<_>=caps.iter().take(96).map(|cap|json!({"id":cap.id,"title":cap.title,
         "description":format!("{} Produces typed roles {}.",cap.purpose,cap.outputs.iter().map(|p|p.path.as_str()).collect::<Vec<_>>().join(", ")),
         "inputFields":["objective"],"sourceKind":"exact-reviewed-native-skill","pure":true,"publicationAuthorized":false})).collect();
@@ -40,6 +39,72 @@ fn materialize(draft:&Value,skills:&BTreeMap<String,Value>)->R<Value>{
         nodes.push(json!({"id":n["id"],"kind":"native","capsule":cap,"inputs":n["inputs"],"after":[]}));
     }
     Ok(json!({"nodes":nodes,"links":draft["body"]["links"]}))
+}
+/// Compile an explicitly reviewed sealed source-derived draft without parsing
+/// the original language again. Reconfirm exact data values from current
+/// source bytes, retained skill identities and all typed dependency edges.
+pub(super) fn compile_reviewed_goal(q:&Value,draft:&Value,c:&AtomicBool)->R<Value>{
+    let body=&draft["body"];
+    let objective=st(q,"objective")?;
+    if draft["digest"]!=sha(&body.to_string())||body["originalObjective"]!=objective||
+        body["status"]!="review-source-derived-workflow"||body["externalEffectsAuthorized"]!=false||
+        !body["missingEvidence"].as_array().is_some_and(Vec::is_empty){
+        return Err("E_SCOPE: exact complete source-derived workflow draft required".into());
+    }
+    let audit=&body["independentOriginalObjectiveCoverageReview"];
+    let critical=audit["candidateUnrepresentedModifierSignals"].as_array().into_iter().flatten()
+        .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true);
+    if (critical||body["sharedObjectiveAnalysis"]["constraintClauses"].as_array().is_some_and(|v|!v.is_empty()))&&q["originalObjectiveConstraintsReviewed"]!=true{
+        return Ok(json!({"state":"workflow-original-constraints-review-required","draft":draft,"externalEffectsAuthorized":false}));
+    }
+    let mut skills=BTreeMap::new();
+    for(name,cap)in q["skills"].as_object().into_iter().flatten(){
+        native_skill::validate_capsule(cap)?;skills.insert(name.clone(),cap.clone());
+    }
+    let graph=materialize(draft,&skills)?;
+    let explicit=if q["publicInputsDeclared"]==true&&q["publicInputs"].is_object(){q["publicInputs"].clone()}
+        else if let Some((_,tail))=objective.rsplit_once(" with "){serde_json::from_str::<Value>(tail.trim()).unwrap_or(json!({}))}
+        else{json!({})};
+    let mut bound=std::collections::BTreeSet::new();
+    for binding in body["inputBindings"].as_array().ok_or("E_TYPE: exact workflow input witnesses")?{
+        let node=st(binding,"node")?;let path=st(binding,"inputPath")?;
+        if !bound.insert((node,path)){return Err("E_INTEGRITY: duplicate source-derived input witness".into());}
+        let n=graph["nodes"].as_array().unwrap().iter().find(|n|n["id"]==node).ok_or("E_INTEGRITY: selected workflow node absent")?;
+        let actual=n["inputs"].pointer(path).ok_or("E_INTEGRITY: selected input absent")?;
+        if binding["kind"]=="exact-observed-source-field"{
+            let proof=&binding["source"];
+            let source=q["sourceObservations"].as_array().into_iter().flatten().find(|r|r["sourceId"]==proof["sourceId"]&&r["sourceScopeDigest"]==proof["sourceScopeDigest"]&&r["sourceSha256"]==proof["sourceSha256"]&&r["originalSourceSelected"]==true&&r["externalEffectsAuthorized"]==false)
+                .ok_or("E_SCOPE: original observed workflow field no longer selected")?;
+            let raw=st(source,"sourceJson")?;
+            if sha(raw)!=st(proof,"sourceSha256")?{return Err("E_INTEGRITY: original selected source bytes changed".into());}
+            let ptr=st(proof,"originalPointer")?;
+            if source.get("selectedPointers").is_some_and(|p|!p.as_array().is_some_and(|p|p.iter().filter_map(Value::as_str).any(|s|ptr==s||ptr.strip_prefix(s).is_some_and(|tail|tail.starts_with('/'))))){
+                return Err("E_SCOPE: selected original field scope narrowed".into());
+            }
+            let doc:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original observed workflow document")?;
+            if doc.pointer(ptr)!=Some(actual)||sha(&actual.to_string())!=st(proof,"observedValueSha256")?{
+                return Err("E_INTEGRITY: source-bound workflow value changed".into());}
+        }else if binding["kind"]=="explicit-owner-input"{
+            if explicit.get(st(binding,"inputKey")?)!=Some(actual)||sha(&actual.to_string())!=st(binding,"valueSha256")?{
+                return Err("E_SCOPE: exact original explicit input changed".into());
+            }
+        }else{return Err("E_SCOPE: unknown discovered input provenance".into());}
+    }
+    // No embedded data leaf may appear without an exact selected input
+    // witness. A whole array/record input may carry one ancestor pointer.
+    fn covered(v:&Value,path:&str,node:&str,bound:&std::collections::BTreeSet<(&str,&str)>)->bool{
+        if bound.iter().any(|(n,p)|*n==node&&(path==*p||path.strip_prefix(*p).is_some_and(|r|r.starts_with('/')))){return true;}
+        if let Some(m)=v.as_object(){return m.iter().all(|(k,x)|covered(x,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),node,bound));}
+        false
+    }
+    for n in graph["nodes"].as_array().unwrap(){
+        if !covered(&n["inputs"],"",st(n,"id")?,&bound){return Err("E_SCOPE: unreviewed static data in source-derived workflow".into());}
+    }
+    let cat=catalog(q)?;
+    let result=hybrid_workflow::compile(&json!({"catalog":cat,"objective":objective,"nodes":graph["nodes"],"links":graph["links"],"grant":q["grant"]}),c)?;
+    Ok(json!({"state":result["state"],"definition":result["definition"],"nativeObjectivePlan":{"goalBackwardDraft":draft,
+        "originalSourceContractReusedWithoutNewParse":true,"originalSourceCoverageReview":audit,"actualObjectiveFulfillmentEstablished":false},
+        "noConnectorExecuted":true,"externalEffectsAuthorized":false}))
 }
 pub(super) fn discover(q:&Value,c:&AtomicBool,allow_local_compile:bool)->R<Value>{
     let objective=st(q,"objective")?;
@@ -68,7 +133,10 @@ pub(super) fn discover(q:&Value,c:&AtomicBool,allow_local_compile:bool)->R<Value
     let ready=draft["state"]=="review-source-derived-workflow";
     let reviewed=q["reviewedDraftDigest"].as_str()==draft["digest"].as_str();
     let actual_sources=q["sourceObservations"].as_array().is_some_and(|o|!o.is_empty());
-    let unresolved_constraints=input["nativeObjectiveAnalysis"]["constraintClauses"].as_array().is_some_and(|a|!a.is_empty());
+    let literal_review=&draft["body"]["independentOriginalObjectiveCoverageReview"];
+    let unrepresented_hard_modifiers=literal_review["candidateUnrepresentedModifierSignals"].as_array().into_iter().flatten()
+        .any(|m|m["negativePolaritySignal"]==true||m["quantitySignal"]==true);
+    let unresolved_constraints=input["nativeObjectiveAnalysis"]["constraintClauses"].as_array().is_some_and(|a|!a.is_empty())||unrepresented_hard_modifiers;
     if ready&&(reviewed||allow_local_compile&&!actual_sources&&!unresolved_constraints){
         if unresolved_constraints&&q["originalObjectiveConstraintsReviewed"]!=true{
             return Ok(json!({"state":"workflow-original-constraints-review-required","draft":draft,"partialGraph":graph,

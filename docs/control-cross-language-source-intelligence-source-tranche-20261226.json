@@ -1,0 +1,61 @@
+{
+  "schema": "asterion.control.cross-language-source-intelligence-source-tranche/1",
+  "sourceImplementationCompleted": true,
+  "actualIntegratedCompilationOrExecutionQualified": false,
+  "originalSourceIntelligence": [
+    "Rust exact library public ports preserve earlier source identity",
+    "Java and Kotlin exact linked source declarations and value projections",
+    "TypeScript and C/C++ exact original typed declarations and native source linkers",
+    "Python original annotations as intended typed source evidence, no runtime guarantee"
+  ],
+  "newMechanisms": [
+    "Shared exact original source callable inventory, typed input and return projection, language and source ownership provenance, native numeric profile compatibility.",
+    "Mixed-language source closure composition and recovered unsupported-source capabilities using shared native representations.",
+    "Differential original source repair pairs independent callable roles by typed domain containment and unique role identity; exact compiler-owned foreign-language mutation spans and original Rust AST, complete affected native source closure re-link.",
+    "Portable Rust/Python/JavaScript source packages from same exact native program with typed interface, explicit JSON state durability and original target language selection.",
+    "Unsupported requested target package remains an explicitly incomplete target mechanism artifact; no provider or language substitution."
+  ],
+  "sourcePins": [
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/source_port_inventory.rs",
+      "sha256": "e6c21b443267509354fecf026f74b1fdaa154f740a8d8a069322f37605e95fa2"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/source_system_packages.rs",
+      "sha256": "1bd45778e3dc83ca8e13c1f2852eabf0721809f5803cb1cd39c2dc94b837f8f0"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/repository_system_invention.rs",
+      "sha256": "67c269ef10f1b903fb6d31c7db27b954a3cd10d1d49409cfb7ddcdd69ea3947e"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/source_failure_evolution.rs",
+      "sha256": "769eb4a2c36393f453e3ef4e3a31cfdde68740829337113dc71bf88919334e72"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/repository_semantic_search.rs",
+      "sha256": "3d4d049d9b0024c9457effde07ca15098f9fa14fb262e57e537a084b0b32fc30"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/repository_document_semantics.rs",
+      "sha256": "760256d617a7039c888321cc49f24d7949b3e3551789ff77714720becd088db2"
+    },
+    {
+      "path": "native/control-intelligence/src/cognition/engineering/repository_autodiscovery.rs",
+      "sha256": "c5dfb05cb298e9fca78a0f4e43811297a8c30db13686aff386b3a391b6047939"
+    },
+    {
+      "path": "native/control-intelligence/src/reasoning/source/kotlin.rs",
+      "sha256": "b10fc6d606c06a4c710447cffb611e0eb4270dfc0289bb13f361204a9d007706"
+    },
+    {
+      "path": "android/app/src/main/java/com/asterion/control/ControlSourceSystemInvention.java",
+      "sha256": "03eff19422327943503048a2f3e716db973f0dd0249df068a19163c673400e6c"
+    }
+  ],
+  "remaining": [
+    "Consolidated compilation and cross-language independent mixed-source execution, actual emitted Python/JS package qualification, further exact Python/Kotlin cross-file repair mutation spans, explicit JavaScript original typed evidence, complete Android and other target packages where not yet supported."
+  ],
+  "externalEffectsAuthorized": false,
+  "publicationAuthorized": false
+}

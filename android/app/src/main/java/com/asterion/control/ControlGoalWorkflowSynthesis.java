@@ -183,4 +183,171 @@ final class ControlGoalWorkflowSynthesis {
             ControlIntegrationServices.pairedScope(app),call);
     }
 
+    private record ResearchOrigins(JSONArray studies,JSONArray pins,JSONArray dependencies){}
+    private static ResearchOrigins researchOrigins(ControlCognitiveTasks ts,String project,JSONArray selectedResearch)throws Exception{
+        if(selectedResearch.length()>8)throw new SecurityException("Select at most eight original public research results.");
+        JSONArray studies=new JSONArray(),pins=new JSONArray(),deps=new JSONArray();LinkedHashSet<String> seen=new LinkedHashSet<>();
+        for(int i=0;i<selectedResearch.length();i++){
+            JSONObject ref=selectedResearch.getJSONObject(i);
+            String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");
+            if(!seen.add(id))throw new SecurityException("Duplicate original research source.");
+            JSONObject archived=ControlPrivateResearchStudy.archive(ts.task(id),project),origin=archived.getJSONObject("origin");
+            if(!resultPin.equals(origin.optString("resultPin")))throw new SecurityException("Original public research result changed.");
+            studies.put(new JSONObject().put("researchResult",new JSONObject(archived.getString("exactNativeResearchJson")))
+                .put("originalObservations",archived.getJSONArray("observations")));
+            pins.put(origin);deps.put(id);
+        }
+        return new ResearchOrigins(studies,pins,deps);
+    }
+    /** Exact source-bound explanatory research preview, hypothesis comparison
+     * and fresh evidence revision. This route never performs an intervention,
+     * public fetch, or activation of a learned hypothesis as an action. */
+    static JSONObject explanatoryResearch(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            String project,String conversation,String objective,JSONArray selectedSources,JSONArray selectedResearch,JSONObject selectedStudy,
+            String scopeDigest,JSONObject priorAgenda,JSONObject researchSkill,JSONArray selectedHypothesisSkills,ControlNativeCognition.Kernel call)throws Exception{
+        return explanatoryResearch(app,ts,store,cognition,project,conversation,objective,selectedSources,selectedResearch,selectedStudy,scopeDigest,
+            priorAgenda,researchSkill,selectedHypothesisSkills,null,call);
+    }
+    static JSONObject explanatoryResearch(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            String project,String conversation,String objective,JSONArray selectedSources,JSONArray selectedResearch,JSONObject selectedStudy,
+            String scopeDigest,JSONObject priorAgenda,JSONObject researchSkill,JSONArray selectedHypothesisSkills,JSONObject skillAssessmentCheckpoint,ControlNativeCognition.Kernel call)throws Exception{
+        if(project.isBlank()||conversation.isBlank()||objective.isBlank()||objective.length()>4096)
+            throw new SecurityException("Original explanatory objective and current source scope required.");
+        JSONObject ctx=cognition.reviewedContext(project,conversation);
+        JSONObject discourse=ctx==null?null:ctx.optJSONObject("discourse");
+        JSONObject skills=discourse==null?null:discourse.optJSONObject("nativeComputationSkillCatalog");
+        if(skills==null)skills=new JSONObject();
+        Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,true);
+        ResearchOrigins research=researchOrigins(ts,project,selectedResearch);
+        JSONObject q=new JSONObject().put("operation","cognition.integration.hybrid_workflow.explanatory_research")
+            .put("objective",objective).put("sourceObservations",evidence.observations).put("sourceScopes",evidence.scopes)
+            .put("sourceResearchStudies",research.studies).put("skills",skills).put("externalEffectsAuthorized",false)
+            .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",100_000L).put("work",100_000L));
+        JSONObject descriptiveCatalog=ControlIntegrationServices.contextCatalog(app,"research "+objective,call);
+        if(descriptiveCatalog!=null)q.put("catalog",descriptiveCatalog);
+        if(selectedStudy!=null){
+            if(scopeDigest==null||!scopeDigest.matches("[0-9a-f]{64}"))throw new SecurityException("Exact original explanatory view review required.");
+            q.put("selectedStudy",selectedStudy).put("scopeDigest",scopeDigest);
+        }
+        if(priorAgenda!=null)q.put("priorAgenda",priorAgenda);
+        if(researchSkill!=null)q.put("researchSkill",researchSkill);
+        if(selectedHypothesisSkills!=null)q.put("selectedHypothesisSkills",selectedHypothesisSkills);
+        if(skillAssessmentCheckpoint!=null)q.put("skillAssessmentCheckpoint",skillAssessmentCheckpoint);
+        JSONObject result=call.call(q);
+        Selected current=select(app,ts,store,project,conversation,selectedSources,call,false);
+        ResearchOrigins currentResearch=researchOrigins(ts,project,selectedResearch);
+        JSONObject newCtx=cognition.reviewedContext(project,conversation),newDiscourse=newCtx==null?null:newCtx.optJSONObject("discourse");
+        JSONObject currentSkills=newDiscourse==null?null:newDiscourse.optJSONObject("nativeComputationSkillCatalog");
+        if(currentSkills==null)currentSkills=new JSONObject();
+        if(!pin(skills).equals(pin(currentSkills))||!evidence.observations.toString().equals(current.observations.toString())
+            ||!evidence.scopes.toString().equals(current.scopes.toString())||!research.pins.toString().equals(currentResearch.pins.toString())
+            ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
+            throw new SecurityException("Current original explanatory evidence changed during investigation.");
+        LinkedHashSet<String> dependencies=new LinkedHashSet<>();
+        for(JSONArray source:new JSONArray[]{evidence.evidenceDependencies,research.dependencies})
+            for(int i=0;i<source.length();i++)dependencies.add(source.getString(i));
+        return result.put("sourceDependencies",evidence.sourceDependencies).put("hostEvidenceTaskDependencies",new JSONArray(dependencies))
+            .put("hostSelectedOriginalSourcesRevalidated",true).put("interventionAuthorized",false);
+    }
+
+    private static JSONArray settledProgress(ControlCognitiveTasks ts,String project,String conversation,JSONArray selectedWork)throws Exception{
+        if(selectedWork.length()>32)throw new SecurityException("Select at most 32 original progress results.");
+        JSONArray out=new JSONArray();LinkedHashSet<String> seen=new LinkedHashSet<>();
+        for(int i=0;i<selectedWork.length();i++){
+            JSONObject ref=selectedWork.getJSONObject(i);
+            String id=ref.getString("taskId"),resultPin=ref.getString("resultPin");
+            if(!seen.add(id)||!ts.reviewedResultCurrent(id,resultPin,project,conversation))
+                throw new SecurityException("A selected original progress result changed or is no longer available.");
+            JSONObject task=ts.task(id),r=task.getJSONObject("result");
+            if(!pin(r).equals(resultPin)||!Boolean.FALSE.equals(r.opt("externalEffectsAuthorized")))
+                throw new SecurityException("The selected progress result is not an exact settled local observation.");
+            JSONObject row=new JSONObject().put("taskId",id).put("resultPin",resultPin)
+                .put("resultSchema",r.optString("schema")).put("reportedState",r.optString("state"))
+                .put("reportedComplete",r.optBoolean("complete")||r.optBoolean("objectiveComplete"))
+                .put("selectedOriginalWorkRevalidated",true).put("externalEffectsAuthorized",false)
+                .put("producerClaimUsedAsOutcomeEvidence",false).put("independentOutcomeEvidenceEstablished",false);
+            if(Boolean.TRUE.equals(r.opt("editableDocumentTextReadbackVerified"))&&Boolean.TRUE.equals(r.opt("originalObservationsReplayed"))){
+                row.put("actualEditableDocumentEncoded",true).put("originalSourceEvidenceRevalidated",true);
+                JSONObject acquired=r.optJSONObject("sourceWorkSkill");
+                if(acquired!=null)row.put("sourceWorkSkillDigest",acquired.optString("digest"));
+                JSONArray artifacts=r.optJSONArray("generatedArtifacts");
+                if(artifacts!=null)for(int j=0;j<artifacts.length();j++){
+                    JSONObject a=artifacts.getJSONObject(j);
+                    if("original-service-knowledge.json".equals(a.optString("filename")))row.put("knowledgeArtifactDigest",a.optString("sha256"));
+                }
+            }
+            if("asterion.control.independent-project-observation-assessment/1".equals(r.optString("schema"))
+                &&"completed-original-dataset-comparison".equals(r.optString("state"))){
+                row.put("observedBehaviourDisagreementCount",r.optLong("disagreedInputs",0))
+                    .put("contradictoryOriginalObservations",r.optLong("internallyInconsistentObservedInputs",0));
+            }
+            if("asterion.control.frozen-skill-blind-measured-assessment/1".equals(r.optString("schema"))
+                &&"completed-local-blind-experiment".equals(r.optString("state")))
+                row.put("blindMeasuredExperimentReported",true);
+            if("acquired-source-derived-workflow-competence".equals(r.optString("state"))
+                &&Boolean.TRUE.equals(r.opt("sourceDisjointEvaluationPassed"))&&r.optJSONObject("capsule")!=null&&r.optJSONObject("independentAssessment")!=null){
+                row.put("sourceDisjointSkillAssessmentReported",true).put("portableSkillDigest",r.getJSONObject("capsule").optString("digest"))
+                    .put("independentAssessmentReceiptDigest",pin(r.getJSONObject("independentAssessment")));
+            }
+            JSONObject body=r.optJSONObject("body"),research=body==null?null:body.optJSONObject("reusableResearchSkill");
+            if(research!=null)row.put("researchSkillDigest",research.optString("digest"));
+            out.put(row);
+        }
+        return out;
+    }
+    /** Exact current progress supervisor. This may derive a pure local source
+     * candidate or a scoped next-step review, never a generic action executor.
+     * Work settlement metadata is not certified original outcome evidence. */
+    static JSONObject nextDiscovery(Context app,ControlCognitiveTasks ts,ControlCognitiveStore store,ControlNativeCognition cognition,
+            String project,String conversation,String objective,JSONArray selectedSources,JSONArray selectedWork,
+            JSONObject goalDraft,JSONObject researchAgenda,JSONObject priorDiscovery,JSONObject reviewedDiscovery,String selectedActionDigest,
+            JSONObject continuationInputs,ControlNativeCognition.Kernel call)throws Exception{
+        if(project.isBlank()||conversation.isBlank()||objective.isBlank()||objective.length()>4096)
+            throw new SecurityException("Original objective and exact project conversation required.");
+        JSONObject ctx=cognition.reviewedContext(project,conversation),discourse=ctx==null?null:ctx.optJSONObject("discourse");
+        JSONObject skills=discourse==null?null:discourse.optJSONObject("nativeComputationSkillCatalog");
+        if(skills==null)skills=new JSONObject();
+        Selected evidence=select(app,ts,store,project,conversation,selectedSources,call,true);
+        JSONArray progress=settledProgress(ts,project,conversation,selectedWork);
+        JSONObject catalog=ControlIntegrationServices.contextCatalog(app,"build hybrid workflow to "+objective,call);
+        JSONObject q=new JSONObject().put("operation",reviewedDiscovery==null?"cognition.integration.hybrid_workflow.next_discovery":"cognition.integration.hybrid_workflow.advance_next_discovery")
+            .put("objective",objective).put("skills",skills).put("sourceObservations",evidence.observations).put("sourceScopes",evidence.scopes)
+            .put("selectedSettledWork",progress).put("externalEffectsAuthorized",false)
+            .put("grant",new JSONObject().put("memoryBytes",128L<<20).put("steps",8000L).put("work",8000L));
+        if(catalog!=null)q.put("catalog",catalog);
+        if(goalDraft!=null)q.put("goalDraft",goalDraft);
+        if(researchAgenda!=null)q.put("researchAgenda",researchAgenda);
+        if(priorDiscovery!=null)q.put("priorDiscovery",priorDiscovery);
+        if(reviewedDiscovery!=null){
+            if(selectedActionDigest==null||!selectedActionDigest.matches("[0-9a-f]{64}")||goalDraft==null)
+                throw new SecurityException("Exact original discovery action review required.");
+            q.put("reviewedDiscovery",reviewedDiscovery).put("selectedActionDigest",selectedActionDigest);
+        }
+        if(continuationInputs!=null){
+            // Contextual explicit review fields only. A caller cannot replace
+            // live source records, current skills, catalog, objective, or
+            // operation with JSON carried in a continuation.
+            String[] allowed={"publicInputs","publicInputsDeclared","originalObjectiveConstraintsReviewed",
+                "connectorPublicInputs","connectorPublicInputsDeclared","fitSourceIds","evaluationSourceIds","scopeDigest","selectedMappingDigest",
+                "checkpoint","constructionCheckpoint","selectedStudy","researchSkill","selectedHypothesisSkills","priorAgenda","skillAssessmentCheckpoint"};
+            java.util.Set<String> accepted=java.util.Set.of(allowed);
+            for(var keys=continuationInputs.keys();keys.hasNext();){String key=keys.next();if(!accepted.contains(key))throw new SecurityException("Unexpected discovery continuation field.");q.put(key,continuationInputs.get(key));}
+        }
+        JSONObject result=call.call(q);
+        Selected current=select(app,ts,store,project,conversation,selectedSources,call,false);
+        JSONArray currentProgress=settledProgress(ts,project,conversation,selectedWork);
+        JSONObject now=cognition.reviewedContext(project,conversation),next=now==null?null:now.optJSONObject("discourse");
+        JSONObject currentSkills=next==null?null:next.optJSONObject("nativeComputationSkillCatalog");
+        if(currentSkills==null)currentSkills=new JSONObject();
+        if(!pin(skills).equals(pin(currentSkills))||!evidence.observations.toString().equals(current.observations.toString())
+            ||!evidence.scopes.toString().equals(current.scopes.toString())||!progress.toString().equals(currentProgress.toString())
+            ||!Boolean.FALSE.equals(result.opt("externalEffectsAuthorized")))
+            throw new SecurityException("Original discovery evidence or retained capability scope changed during planning.");
+        LinkedHashSet<String> deps=new LinkedHashSet<>();
+        for(int i=0;i<evidence.evidenceDependencies.length();i++)deps.add(evidence.evidenceDependencies.getString(i));
+        for(int i=0;i<progress.length();i++)deps.add(progress.getJSONObject(i).getString("taskId"));
+        return result.put("sourceDependencies",evidence.sourceDependencies).put("hostEvidenceTaskDependencies",new JSONArray(deps))
+            .put("hostSelectedOriginalSourcesRevalidated",true).put("externalEffectsAuthorized",false);
+    }
+
 }

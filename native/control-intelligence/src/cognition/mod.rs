@@ -43,6 +43,7 @@ pub(crate) mod binary_compatibility;
 mod source_visual_objective;
 mod binary_flow;
 mod binary_objective;
+mod objective_audit;
 mod integration_report;
 mod contract_source;
 mod contract_evidence_document;
@@ -66,6 +67,8 @@ mod goal_workflow_discovery;
 mod goal_workflow_adapter;
 mod goal_competence_acquisition;
 mod goal_source_discovery;
+mod research_explanatory_agenda;
+mod next_discovery_supervisor;
 pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let op=request["operation"].as_str().ok_or("E_TYPE: cognitive operation")?;
     if op=="cognition.inspect"{
@@ -78,11 +81,13 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
             "independentRetentionAuthority":"existing host cognition and task stores"}));
     }
     if matches!(op,"cognition.reverse.inspect"|"cognition.reverse.compare"){return binary_compatibility::execute(request,cancel);}
+    if op=="cognition.objective.audit"{return objective_audit::execute(request,cancel);}
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
     if op=="cognition.vision.original_scene_motion"{return control_perception_core::original_scene_motion::run(request,cancel);}
     if op=="cognition.vision.resolve_source_objective"{return source_visual_objective::resolve(request,cancel);}
     if op=="cognition.vision.autonomous_scene_events"{return control_perception_core::autonomous_scene_events::run(request,cancel);}
     if op=="cognition.vision.autonomous_scene_continuity"{return control_perception_core::scene_continuity::run(request,cancel);}
+    if op=="cognition.vision.original_highres_video_context"{return control_perception_core::highres_video::run(request,cancel);}
     if op=="cognition.vision.original_motion_boundary_proposals"{return control_perception_core::original_scene_motion::discover_motion_boundary_regions(request,cancel);}
     if op=="cognition.vision.original_boundary_regions"{return control_perception_core::original_scene_motion::discover_original_boundary_regions(request,cancel);}
     if op=="cognition.vision.original_connected_photo_scene"{let mut source=request.clone();source["nativeConnectedSourceRegions"]=json!(true);return vision::embedded_scene_graph(&source,cancel);}

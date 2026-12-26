@@ -24,7 +24,7 @@ fn query(source:&Value,objective:&str,inputs:Value)->R<Value>{
         "sourceReviewPin":source["sourceScopeDigest"],"objective":objective,
         "publicInputs":inputs,"publicInputsDeclared":true,"reviewedOrigin":format!("https://{host}"),"externalEffectsAuthorized":false}))
 }
-fn compatible(actual:&str,wanted:&str)->bool{actual==wanted||actual=="integer"&&wanted=="number"}
+fn compatible(actual:&str,wanted:&str)->bool{wanted=="unestablished"||actual==wanted||actual=="integer"&&wanted=="number"}
 pub(super) fn attach(q:&Value,draft:&mut Value,c:&AtomicBool)->R<()>{
     let Some(missing)=draft["body"]["missingEvidence"].as_array_mut()else{return Ok(())};
     let mut budget=64usize;
@@ -32,7 +32,7 @@ pub(super) fn attach(q:&Value,draft:&mut Value,c:&AtomicBool)->R<()>{
         if c.load(Ordering::Acquire){return Err("E_CANCELLED: objective source interface discovery".into());}
         let role=st(m,"logicalRole")?.to_owned();
         let wanted=schema_role(m).unwrap_or("").to_owned();
-        if !matches!(wanted.as_str(),"integer"|"number"|"string"|"boolean"){continue;}
+        if !matches!(wanted.as_str(),"integer"|"number"|"string"|"boolean"|"unestablished"){continue;}
         let objective=format!("Find {role}");
         let mut discovered=Vec::new();
         for src in q["sourceObservations"].as_array().into_iter().flatten(){
@@ -49,11 +49,13 @@ pub(super) fn attach(q:&Value,draft:&mut Value,c:&AtomicBool)->R<()>{
             for symbolic in plans["choices"].as_array().into_iter().flatten(){
                 let name=st(&symbolic["output"],"fieldName")?;
                 let typ=st(&symbolic["output"],"type")?;
-                if canon(name)!=canon(&role)||!compatible(typ,&wanted){continue;}
+                let exact=canon(name)==canon(&role);
+                let related=wanted=="unestablished"&&!contract_source::tokens(name).is_disjoint(&contract_source::tokens(&role));
+                if (!exact&&!related)||!compatible(typ,&wanted){continue;}
                 let mut candidate=json!({"candidateKind":"source-derived-original-interface",
                     "sourceId":src["sourceId"],"sourceScopeDigest":src["sourceScopeDigest"],"originalContractSha256":src["sourceSha256"],
-                    "acquisitionObjective":objective,"logicalRole":role,"requiredShape":m["requiredShape"],
-                    "symbolicRequirements":symbolic,"outputAvailabilityEstablished":false,
+                    "acquisitionObjective":objective,"logicalRole":role,"requiredShape":m["requiredShape"],"exactLogicalRoleName":exact,"semanticEquivalenceEstablished":false,
+                    "symbolicRequirements":symbolic,"outputAvailabilityEstablished":false,"observedMeasurementTypeEstablished":false,
                     "requiresSeparateConcreteReadApproval":true,"externalEffectsAuthorized":false});
                 candidate["candidateDigest"]=json!(sha(&candidate.to_string()));discovered.push(candidate);
             }

@@ -14,7 +14,7 @@ pub(super) fn words(source:&str)->BTreeSet<String>{
  }
  if !token.is_empty(){out.insert(token);}out
 }
-fn unit_candidates(unit:&Value)->(Vec<Value>,usize){
+pub(super) fn unit_candidates(unit:&Value)->(Vec<Value>,usize){
  let mut out=vec![];let mut unsupported=0usize;
   for symbol in unit["file"]["symbols"].as_array().into_iter().flatten(){
    if symbol["kind"]!="function"||symbol["has_body"]!=true{continue;}

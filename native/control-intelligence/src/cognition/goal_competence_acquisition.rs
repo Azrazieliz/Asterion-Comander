@@ -70,7 +70,7 @@ fn target(q:&Value)->R<(String,Option<String>,String)>{
         if !matches!(kind,"integer"|"number"|"boolean"|"string"){return Err("E_TYPE: selected target is not a scalar learned interface; use structured project construction".into());}
         Ok((st(found,"logicalRole")?.to_owned(),Some(kind.into()),objective.into()))
     }else{
-        if body["status"]!="workflow-competence-unresolved"{return Err("E_SCOPE: choose exact missing goal role")};
+        if body["status"]!="workflow-competence-unresolved"{return Err("E_SCOPE: choose exact missing goal role".into())};
         Ok((String::new(),None,objective.into()))
     }
 }

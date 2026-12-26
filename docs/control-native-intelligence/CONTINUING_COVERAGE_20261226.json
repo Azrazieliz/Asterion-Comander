@@ -1,0 +1,442 @@
+{
+  "schema": "asterion.control.continuing-coverage/2",
+  "originalRequirementFile": "OWNER_REQUIREMENTS.md",
+  "supersedesNoOwnerRequirements": true,
+  "latestPublishedCheckpoint": "a0c4bf6575bd9dfae81d10a761e4f51175e92ef1",
+  "integratedNativeTypecheckEvidence": "evidence/20261226-integrated-0551-typecheck.json",
+  "focusedEvidenceFiles": [
+    "evidence/20261226-active-source-composition.json",
+    "evidence/20261226-cached-acoustic-transform.json",
+    "evidence/20261226-clean-native-acoustic-build.json",
+    "evidence/20261226-contract-fan-in.json",
+    "evidence/20261226-contract-source-report.json",
+    "evidence/20261226-goal-backward-workflow.json",
+    "evidence/20261226-integrated-0551-typecheck.json",
+    "evidence/20261226-native-playback-articulation-clock.json",
+    "evidence/20261226-original-acoustic-source-restoration.json",
+    "evidence/20261226-recovered-b25-host-build.json",
+    "evidence/20261226-recovered-native-feature-export.json",
+    "evidence/20261226-semantic-work-impact.json",
+    "evidence/20261226-skill-projection.json",
+    "evidence/20261226-source-work-skill-transfer.json"
+  ],
+  "priorFullCoverageReview": "FULL_OWNER_SPECIFICATION_GAP_REVIEW_20261224.json",
+  "finalRequirementsQualified": 0,
+  "physicalAndroidReleaseQualified": false,
+  "frontierParityClaimed": false,
+  "requirements": [
+    {
+      "id": "CI-001",
+      "originalTitle": "Complete reconstruction.",
+      "currentDomain": "overall frontier / full product",
+      "finalRequirementQualified": false,
+      "currentBoundary": "No full product, frontier equivalence, or final requirement acceptance; continue all original scope."
+    },
+    {
+      "id": "CI-002",
+      "originalTitle": "Continuously moving frontier target.",
+      "currentDomain": "overall frontier / full product",
+      "finalRequirementQualified": false,
+      "currentBoundary": "No full product, frontier equivalence, or final requirement acceptance; continue all original scope."
+    },
+    {
+      "id": "CI-003",
+      "originalTitle": "Native and independently functioning.",
+      "currentDomain": "shared native identity / embodiment",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Recovered native host and actual controlled speech-articulation timing; new shared context/affect, source visual perception and autonomy source remain without complete device/Character qualification."
+    },
+    {
+      "id": "CI-004",
+      "originalTitle": "Unified intelligence with a persistent identity.",
+      "currentDomain": "shared native identity / embodiment",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Recovered native host and actual controlled speech-articulation timing; new shared context/affect, source visual perception and autonomy source remain without complete device/Character qualification."
+    },
+    {
+      "id": "CI-005",
+      "originalTitle": "Comprehensive operational self-knowledge.",
+      "currentDomain": "self-evolution and succession",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual source repair/invention, source-derived reusable operators and independent host evaluation; interconnected self-evolution, migration and rollback mechanism implemented in source, not a fully qualified whole-kernel replacement."
+    },
+    {
+      "id": "CI-006",
+      "originalTitle": "Owner philosophy and operational distinction.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-007",
+      "originalTitle": "General intelligence.",
+      "currentDomain": "overall frontier / full product",
+      "finalRequirementQualified": false,
+      "currentBoundary": "No full product, frontier equivalence, or final requirement acceptance; continue all original scope."
+    },
+    {
+      "id": "CI-008",
+      "originalTitle": "Default reasoning behavior.",
+      "currentDomain": "language, reasoning, creativity and authorship",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual original-source scope/visual intent checks and independent native programs; multilingual correction, long-form semantic synthesis, scoped quantifiers, hypothesis acquisition and author adaptation source pending native behavior qualification."
+    },
+    {
+      "id": "CI-009",
+      "originalTitle": "Engineering, programming and science priority.",
+      "currentDomain": "independent engineering",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual independent seven-file package compiled, 25 unseen complete operations and six persistent subprocess invocations; document-derived two-file repair and independently composed source operations. Arbitrary owner repos and cross-language/Android application production still unqualified."
+    },
+    {
+      "id": "CI-010",
+      "originalTitle": "Mathematical and scientific reasoning.",
+      "currentDomain": "language, reasoning, creativity and authorship",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual original-source scope/visual intent checks and independent native programs; multilingual correction, long-form semantic synthesis, scoped quantifiers, hypothesis acquisition and author adaptation source pending native behavior qualification."
+    },
+    {
+      "id": "CI-011",
+      "originalTitle": "Research and autonomous acquisition.",
+      "currentDomain": "autonomous research, skills, planning and work",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual four-skill DAG synthesized/replanned after missing visual evidence, unfamiliar service schema workflow reuse, editable source evidence report. Real live service, broad autonomous skills/crawlers/tasks and cross-app execution remain unfinished."
+    },
+    {
+      "id": "CI-012",
+      "originalTitle": "Multilingual and creative competence.",
+      "currentDomain": "language, reasoning, creativity and authorship",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual original-source scope/visual intent checks and independent native programs; multilingual correction, long-form semantic synthesis, scoped quantifiers, hypothesis acquisition and author adaptation source pending native behavior qualification."
+    },
+    {
+      "id": "CI-013",
+      "originalTitle": "Multimodal perception.",
+      "currentDomain": "perception",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual narrow original-video localization evidence; coordinated open-concept, source memory, high-resolution/scene/document/goal interpretation source. General native perception and physical device still unqualified."
+    },
+    {
+      "id": "CI-014",
+      "originalTitle": "Project-scale cognition.",
+      "currentDomain": "persistent project and knowledge",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual source-lineage Work impact projection and withdrawn correction handling; prior independent source competence retention evidence retained. Current full project-scale memory, all deletion paths, executable knowledge and storage qualification not complete."
+    },
+    {
+      "id": "CI-015",
+      "originalTitle": "Intelligent memory, not indiscriminate accumulation.",
+      "currentDomain": "persistent project and knowledge",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual source-lineage Work impact projection and withdrawn correction handling; prior independent source competence retention evidence retained. Current full project-scale memory, all deletion paths, executable knowledge and storage qualification not complete."
+    },
+    {
+      "id": "CI-016",
+      "originalTitle": "Deletion semantics.",
+      "currentDomain": "persistent project and knowledge",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual source-lineage Work impact projection and withdrawn correction handling; prior independent source competence retention evidence retained. Current full project-scale memory, all deletion paths, executable knowledge and storage qualification not complete."
+    },
+    {
+      "id": "CI-017",
+      "originalTitle": "Full authorized Nexus access.",
+      "currentDomain": "Nexus and ecosystem",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Prior service-boundary evidence preserved; new transferable service contracts and source-driven discovery are local focused/source-level. Full current authorized Nexus and ecosystem acceptance remain separate."
+    },
+    {
+      "id": "CI-018",
+      "originalTitle": "Reusable native knowledge.",
+      "currentDomain": "persistent project and knowledge",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual source-lineage Work impact projection and withdrawn correction handling; prior independent source competence retention evidence retained. Current full project-scale memory, all deletion paths, executable knowledge and storage qualification not complete."
+    },
+    {
+      "id": "CI-019",
+      "originalTitle": "Storage and data integrity.",
+      "currentDomain": "persistent project and knowledge",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual source-lineage Work impact projection and withdrawn correction handling; prior independent source competence retention evidence retained. Current full project-scale memory, all deletion paths, executable knowledge and storage qualification not complete."
+    },
+    {
+      "id": "CI-020",
+      "originalTitle": "Genuine self-evolution from the beginning.",
+      "currentDomain": "self-evolution and succession",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual source repair/invention, source-derived reusable operators and independent host evaluation; interconnected self-evolution, migration and rollback mechanism implemented in source, not a fully qualified whole-kernel replacement."
+    },
+    {
+      "id": "CI-021",
+      "originalTitle": "Autonomous engineering cycle.",
+      "currentDomain": "self-evolution and succession",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual source repair/invention, source-derived reusable operators and independent host evaluation; interconnected self-evolution, migration and rollback mechanism implemented in source, not a fully qualified whole-kernel replacement."
+    },
+    {
+      "id": "CI-022",
+      "originalTitle": "Governed succession and recovery.",
+      "currentDomain": "self-evolution and succession",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual source repair/invention, source-derived reusable operators and independent host evaluation; interconnected self-evolution, migration and rollback mechanism implemented in source, not a fully qualified whole-kernel replacement."
+    },
+    {
+      "id": "CI-023",
+      "originalTitle": "Beyond fixed neural training.",
+      "currentDomain": "self-evolution and succession",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual source repair/invention, source-derived reusable operators and independent host evaluation; interconnected self-evolution, migration and rollback mechanism implemented in source, not a fully qualified whole-kernel replacement."
+    },
+    {
+      "id": "CI-024",
+      "originalTitle": "Proactive initiative.",
+      "currentDomain": "autonomous research, skills, planning and work",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual four-skill DAG synthesized/replanned after missing visual evidence, unfamiliar service schema workflow reuse, editable source evidence report. Real live service, broad autonomous skills/crawlers/tasks and cross-app execution remain unfinished."
+    },
+    {
+      "id": "CI-025",
+      "originalTitle": "Competitive evolution.",
+      "currentDomain": "overall frontier / full product",
+      "finalRequirementQualified": false,
+      "currentBoundary": "No full product, frontier equivalence, or final requirement acceptance; continue all original scope."
+    },
+    {
+      "id": "CI-026",
+      "originalTitle": "Author adaptation.",
+      "currentDomain": "language, reasoning, creativity and authorship",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual original-source scope/visual intent checks and independent native programs; multilingual correction, long-form semantic synthesis, scoped quantifiers, hypothesis acquisition and author adaptation source pending native behavior qualification."
+    },
+    {
+      "id": "CI-027",
+      "originalTitle": "Central head of ecosystem.",
+      "currentDomain": "Nexus and ecosystem",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Prior service-boundary evidence preserved; new transferable service contracts and source-driven discovery are local focused/source-level. Full current authorized Nexus and ecosystem acceptance remain separate."
+    },
+    {
+      "id": "CI-028",
+      "originalTitle": "Genuine tool intelligence.",
+      "currentDomain": "autonomous research, skills, planning and work",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual four-skill DAG synthesized/replanned after missing visual evidence, unfamiliar service schema workflow reuse, editable source evidence report. Real live service, broad autonomous skills/crawlers/tasks and cross-app execution remain unfinished."
+    },
+    {
+      "id": "CI-029",
+      "originalTitle": "Dynamic autonomous agents and parallel working lanes.",
+      "currentDomain": "autonomous research, skills, planning and work",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual four-skill DAG synthesized/replanned after missing visual evidence, unfamiliar service schema workflow reuse, editable source evidence report. Real live service, broad autonomous skills/crawlers/tasks and cross-app execution remain unfinished."
+    },
+    {
+      "id": "CI-030",
+      "originalTitle": "Persistent tasks without artificial duration ceilings.",
+      "currentDomain": "autonomous research, skills, planning and work",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual four-skill DAG synthesized/replanned after missing visual evidence, unfamiliar service schema workflow reuse, editable source evidence report. Real live service, broad autonomous skills/crawlers/tasks and cross-app execution remain unfinished."
+    },
+    {
+      "id": "CI-031",
+      "originalTitle": "Independent development and verification.",
+      "currentDomain": "independent engineering",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual independent seven-file package compiled, 25 unseen complete operations and six persistent subprocess invocations; document-derived two-file repair and independently composed source operations. Arbitrary owner repos and cross-language/Android application production still unqualified."
+    },
+    {
+      "id": "CI-032",
+      "originalTitle": "Authorized reverse engineering and compatibility.",
+      "currentDomain": "authorized reverse engineering",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Source-pinned PE/ELF/DEX/APK static analysis, source-dependent native control/dataflow and objective relevance code. New actual original binary/target qualification outstanding; no claim complete decompilation."
+    },
+    {
+      "id": "CI-033",
+      "originalTitle": "Complete assistant-product functionality.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-034",
+      "originalTitle": "Existing service boundaries.",
+      "currentDomain": "Nexus and ecosystem",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Prior service-boundary evidence preserved; new transferable service contracts and source-driven discovery are local focused/source-level. Full current authorized Nexus and ecosystem acceptance remain separate."
+    },
+    {
+      "id": "CI-035",
+      "originalTitle": "Identity and purpose.",
+      "currentDomain": "shared native identity / embodiment",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Recovered native host and actual controlled speech-articulation timing; new shared context/affect, source visual perception and autonomy source remain without complete device/Character qualification."
+    },
+    {
+      "id": "CI-036",
+      "originalTitle": "Own personality.",
+      "currentDomain": "shared native identity / embodiment",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Recovered native host and actual controlled speech-articulation timing; new shared context/affect, source visual perception and autonomy source remain without complete device/Character qualification."
+    },
+    {
+      "id": "CI-037",
+      "originalTitle": "Computational affect and emotional continuity.",
+      "currentDomain": "shared native identity / embodiment",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Recovered native host and actual controlled speech-articulation timing; new shared context/affect, source visual perception and autonomy source remain without complete device/Character qualification."
+    },
+    {
+      "id": "CI-038",
+      "originalTitle": "Touch and direct physical interaction.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-039",
+      "originalTitle": "Perception-grounded behavior.",
+      "currentDomain": "shared native identity / embodiment",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Recovered native host and actual controlled speech-articulation timing; new shared context/affect, source visual perception and autonomy source remain without complete device/Character qualification."
+    },
+    {
+      "id": "CI-040",
+      "originalTitle": "Replace the voice interface.",
+      "currentDomain": "voice",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual restored 1,438 original speech recordings and 89,740,728 native feature bytes, exact historical feature digest; clean native acquisition binaries, actual new fit underway, independently measured bit-identical FFT speedup and controlled playback articulation. Speech recognition/intelligibility, voice identity, wake behavior and phone playback not qualified."
+    },
+    {
+      "id": "CI-041",
+      "originalTitle": "Native embodiment.",
+      "currentDomain": "shared native identity / embodiment",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Recovered native host and actual controlled speech-articulation timing; new shared context/affect, source visual perception and autonomy source remain without complete device/Character qualification."
+    },
+    {
+      "id": "CI-042",
+      "originalTitle": "Independent presence and initiative.",
+      "currentDomain": "shared native identity / embodiment",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Recovered native host and actual controlled speech-articulation timing; new shared context/affect, source visual perception and autonomy source remain without complete device/Character qualification."
+    },
+    {
+      "id": "CI-043",
+      "originalTitle": "Embodiment acceptance.",
+      "currentDomain": "shared native identity / embodiment",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Recovered native host and actual controlled speech-articulation timing; new shared context/affect, source visual perception and autonomy source remain without complete device/Character qualification."
+    },
+    {
+      "id": "CI-044",
+      "originalTitle": "Full premium UI rework.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-045",
+      "originalTitle": "Autonomous workspace.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-046",
+      "originalTitle": "Owner interaction boundary.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-047",
+      "originalTitle": "Quality before time.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-048",
+      "originalTitle": "Functional interface acceptance.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-049",
+      "originalTitle": "Samsung first, phone-native intelligence.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-050",
+      "originalTitle": "Heterogeneous compute and memory.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-051",
+      "originalTitle": "Health-aware background computation.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-052",
+      "originalTitle": "Benchmark grounding.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-053",
+      "originalTitle": "Dependency, build and deployment integrity.",
+      "currentDomain": "product/device, authority, UI and resource integrity",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Original scope remains binding. Full combined native source typecheck after corrections passed; no new final APK, actual Samsung release, entire application/UI acceptance or physical device/acceleration qualification."
+    },
+    {
+      "id": "CI-054",
+      "originalTitle": "Replace fixed-volume conventional-model evaluation.",
+      "currentDomain": "overall frontier / full product",
+      "finalRequirementQualified": false,
+      "currentBoundary": "No full product, frontier equivalence, or final requirement acceptance; continue all original scope."
+    },
+    {
+      "id": "CI-055",
+      "originalTitle": "Comparative and continuous evidence.",
+      "currentDomain": "overall frontier / full product",
+      "finalRequirementQualified": false,
+      "currentBoundary": "No full product, frontier equivalence, or final requirement acceptance; continue all original scope."
+    },
+    {
+      "id": "CI-056",
+      "originalTitle": "Real engineering acceptance.",
+      "currentDomain": "independent engineering",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual independent seven-file package compiled, 25 unseen complete operations and six persistent subprocess invocations; document-derived two-file repair and independently composed source operations. Arbitrary owner repos and cross-language/Android application production still unqualified."
+    },
+    {
+      "id": "CI-057",
+      "originalTitle": "Native evolution acceptance.",
+      "currentDomain": "self-evolution and succession",
+      "finalRequirementQualified": false,
+      "currentBoundary": "Actual source repair/invention, source-derived reusable operators and independent host evaluation; interconnected self-evolution, migration and rollback mechanism implemented in source, not a fully qualified whole-kernel replacement."
+    },
+    {
+      "id": "CI-058",
+      "originalTitle": "Full product acceptance.",
+      "currentDomain": "overall frontier / full product",
+      "finalRequirementQualified": false,
+      "currentBoundary": "No full product, frontier equivalence, or final requirement acceptance; continue all original scope."
+    },
+    {
+      "id": "CI-059",
+      "originalTitle": "Honest delivery and continuation.",
+      "currentDomain": "overall frontier / full product",
+      "finalRequirementQualified": false,
+      "currentBoundary": "No full product, frontier equivalence, or final requirement acceptance; continue all original scope."
+    }
+  ]
+}

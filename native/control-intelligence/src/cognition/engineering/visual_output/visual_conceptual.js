@@ -94,7 +94,7 @@ const CVConceptual=(()=>{
   }
   if(!nodes.length)throw Error('The original objective did not establish concepts to visualize.');
   const styleText=input.brief+' · '+clauses.filter(c=>/\b(?:composition|background|palette|style|lighting|negative space|visual identity)\b/i.test(c.text)).map(c=>c.text).join(' · ');
-  const style=CVObjective.qualifiers(styleText,{ground:{dark:/\b(dark|midnight|nocturnal)\b/i,light:/\b(light|bright|ivory)\b/i},tone:{warm:/\b(warm|amber|copper)\b/i,cool:/\b(cool|icy|glacial)\b/i},structure:{faceted:/\b(faceted|angular|geometric)\b/i,fluid:/\b(fluid|organic|flowing)\b/i},orientation:{portrait:/\b(portrait|vertical poster)\b/i,landscape:/\b(landscape|horizontal)\b/i,square:/\b(square|album cover)\b/i}});
+  const style=CVObjective.qualifiers(styleText,{ground:{dark:/\b(dark|midnight|nocturnal)\b/i,light:/\b(light|bright|ivory)\b/i},tone:{warm:/\b(warm|amber|copper)\b/i,cool:/\b(cool|icy|glacial)\b/i},structure:{faceted:/\b(faceted|angular|geometric)\b/i,fluid:/\b(fluid|organic|flowing)\b/i},orientation:{portrait:/\b(portrait|vertical poster)\b/i,landscape:/\b(landscape|horizontal)\b/i,square:/\b(square|album cover)\b/i},labeling:{labels:/\b(labelled|labeled|labels)\b/i,unlabeled:/\b(unlabelled|unlabeled|label-free)\b/i}});
   if(style.conflicts.length)unknown.push({source:{text:styleText,start:null,end:null},reason:'Conflicting global visual attributes',conflicts:style.conflicts});
   const author=source.authorVisualPreferenceEvidence||null,appliedAuthorOrders=[];
   const preference=(domain,values,fallback)=>{const explicit=style.requirements.some(r=>r.domain===domain);if(explicit)return style.choose(domain,fallback);
@@ -104,10 +104,10 @@ const CVConceptual=(()=>{
   };
   const p={ground:preference('ground',{dark:'dark background',light:'light background'},'dark'),tone:preference('tone',{warm:'warm palette',cool:'cool palette'},'cool'),
    structure:preference('structure',{faceted:'angular forms',fluid:'smooth forms'},'fluid'),orientation:style.choose('orientation','landscape'),
-   labels:/\b(?:labelled|labeled|labels|diagram|explain|educational)\b/i.test(input.brief),reserve:styleText.match(/\b(?:negative space|empty space|blank space|breathing room)(?:\s+\w+){0,4}?\s+(left|right|top|bottom)\b/i)?.[1]?.toLowerCase()||null,...changes.style,sourceAttributeConstraints:style.requirements};
+   labels:style.choose('labeling',/\b(?:diagram|explain|educational)\b/i.test(input.brief)?'labels':'unlabeled')==='labels',labelingExplicit:style.requirements.some(r=>r.domain==='labeling'),reserve:styleText.match(/\b(?:negative space|empty space|blank space|breathing room)(?:\s+\w+){0,4}?\s+(left|right|top|bottom)\b/i)?.[1]?.toLowerCase()||null,...changes.style,sourceAttributeConstraints:style.requirements};
   p.toneConstrained=style.requirements.some(r=>r.domain==='tone')||appliedAuthorOrders.some(r=>r.visualDomain==='tone')||changes.style?.tone!==undefined;
   const m={nodes,relations,unknown,source:body,brief:input.brief,title:source.title||'Original conceptual composition',p,referenceRoots:reference?.sourceRoots||[],
-   sourceReferenceOpenQuestions:shared?.independentOpenEvidenceQuestions||[],authorEvidence:author,appliedAuthorOrders,symbolicOnly:true};
+   sourceReferenceOpenQuestions:shared?.independentOpenEvidenceQuestions||[],conditionalSourceLayoutTransfers:shared?.conditionalVisualObjectiveTransfer||[],authorEvidence:author,appliedAuthorOrders,symbolicOnly:true};
   for(const n of nodes){n.meaning={...shapeMeaning(n,m),...(changes.geometry?.[n.id]||{})};
    const explicitLayers=n.modifiers.some(v=>['layered','matte','glass','translucent','metallic'].includes(v))||changes.geometry?.[n.id]?.layers!==undefined;
    if(!explicitLayers){const pref=author?.orders?.find(v=>['layered forms','restrained forms'].includes(v.preferredFeature)&&['layered forms','restrained forms'].includes(v.otherFeature));if(pref){n.meaning.layers=pref.preferredFeature==='layered forms'?3:1;appliedAuthorOrders.push({...pref,visualDomain:'material-layers',conceptId:n.id,selectedDefault:n.meaning.layers,originalObjectiveNotOverridden:true});}}
@@ -161,7 +161,7 @@ const CVConceptual=(()=>{
    if(op==='contain'){[a,b]=[b,a];op='inside-aperture';}
    else if(op==='inside')op='inside-aperture';
    else if(['right','below','front','smaller'].includes(op)){[a,b]=[b,a];op={right:'left',below:'above',front:'behind',smaller:'larger'}[op];}
-   add(a,b,op,r.originalPredicate,'original-spatial-objective');
+   add(a,b,op,r.originalPredicate,r.origin==='view-projection'?'inferred-view-convention':'original-spatial-objective');
   }
   // Design conventions for functional relations are deliberately separate
   // from the owner's actual spatial constraints. Keep only cycle-free ranks.
@@ -245,28 +245,36 @@ const CVConceptual=(()=>{
   svg.querySelector('title').textContent=m.title;svg.querySelector('desc').textContent='Original symbolic visual composition. '+m.brief+' · '+m.source;
   return{relationProof,background:bg,labelPlacementProof,reservedRegionEvidence};
  }
- async function compose(input,stage,{width,changes={},prior=null,learnedVocabulary=null,sourceFilesObservedThisOpen=false}){
+ async function prepare(input,{changes={},learnedVocabulary=null,sourceFilesObservedThisOpen=false}={}){
   const m=model(input,changes);if(m.unknown.length)throw Error('Unresolved conceptual objective: '+m.unknown.map(v=>v.reason+' ('+v.source.text+')').join(' · '));
-  const requiresLearned=input.source.kind==='learned-conceptual-illustration'||input.source.kind==='reviewed-learned-conceptual-illustration';
+  const requiresLearned=input.source.kind==='learned-conceptual-illustration'||input.source.kind==='reviewed-learned-conceptual-illustration'||input.source.kind==='learned-visual-artifact'||input.source.kind==='reviewed-learned-visual-artifact';
   if(requiresLearned&&!learnedVocabulary)throw Error('Select original visual forms or a previously induced data-only contour model.');
   const constructed=m.nodes.map(n=>{
    const canInventFromLearned=learnedVocabulary&&['invented-contour','faceted'].includes(n.meaning.geometry);
    if(canInventFromLearned){const result=CVLearnedGeometry.synthesize(n,m.p,learnedVocabulary,m.authorEvidence,n.meaning.explicitColor?colors[n.meaning.explicitColor]:null);if(result)return result;}
    const fallback=glyph(n,m.p,learnedVocabulary);if(learnedVocabulary)fallback.program.learnedOperatorFallbackReason=canInventFromLearned?'No novel qualified silhouette satisfied all original geometry constraints':'Explicit primitive geometry retained; acquired palette used where applicable';return fallback;
-  }),learnedCount=constructed.filter(v=>v.program.learnedContourOperatorsUsed).length,plan=spatialPlan(m),data={brief:m.brief+' '+m.p.ground+' '+m.p.orientation,source:{title:m.title,kind:'source-illustration',assets:constructed.map(v=>v.asset)}};
+  }),learnedCount=constructed.filter(v=>v.program.learnedContourOperatorsUsed).length;
+  const programPins={};for(const v of constructed){const bytes=new TextEncoder().encode(JSON.stringify({program:v.program,asset:v.asset.png}));programPins[v.program.id]=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');}
+  return{input,model:m,constructed,programPins,learnedCount,requiresLearned,learnedVocabulary,sourceFilesObservedThisOpen};
+ }
+ async function renderPrepared(prepared,stage,{width,viewModel=null,viewSemantics=null,layoutRestarts,layoutTurns,fixedBackground=null,fixedBackgroundMinimum=null}={}){
+  const {input,model:original,requiresLearned,learnedCount,learnedVocabulary,sourceFilesObservedThisOpen}=prepared,m=viewModel||original,ids=new Set(m.nodes.map(n=>n.id)),constructed=prepared.constructed.filter(v=>ids.has(v.program.id));
+  if(constructed.length!==m.nodes.length)throw Error('A projected view changed an original visual program identity.');
+  const plan=spatialPlan(m),data={brief:m.brief+' '+m.p.ground+' '+m.p.orientation,source:{title:m.title,kind:'source-illustration',assets:m.nodes.map(n=>constructed.find(v=>v.program.id===n.id).asset)}};
   // The shared aperture/mask solver validates real transformed raster
   // contours from invented glyph programs, not nominal object rectangles.
-  const scene=await CVAssembly.compose(data,stage,{width,revision:{constraints:plan.constraints,locked:[],affected:m.nodes.map((_,i)=>i),removed:[],added:plan.constraints,survivors:[],original:'derived conceptual composition'}});
-  const decoration=decorate(scene,m,constructed.map(v=>v.program)),labelBoxes=[];let clipped=0,overlap=0;
+  const scene=await CVAssembly.compose(data,stage,{width,layoutRestarts,layoutTurns,fixedBackground,fixedBackgroundMinimum,revision:{constraints:plan.constraints,locked:[],affected:m.nodes.map((_,i)=>i),removed:[],added:plan.constraints,survivors:[],original:'derived conceptual composition'}});
+  const decoration=decorate(scene,m,m.nodes.map(n=>constructed.find(v=>v.program.id===n.id).program)),labelBoxes=[];let clipped=0,overlap=0;
   for(const t of scene.svg.querySelectorAll('[data-concept-label]')){const b=t.getBBox();if(b.x<0||b.y<0||b.x+b.width>scene.svg.viewBox.baseVal.width||b.y+b.height>scene.svg.viewBox.baseVal.height)clipped++;for(const a of labelBoxes)if(Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)>.7&&Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>.7)overlap++;labelBoxes.push(b);}
   const report={kind:'invented-conceptual-visual-language',originalObjective:input.brief,originalConceptProse:input.source.prose,
    conceptBindings:m.nodes.map(n=>({id:n.id,label:n.label,descriptionSpans:n.descriptions,meaning:n.meaning,referenceAnchorIds:n.referenceAnchors.map(a=>a.id),referenceAmbiguity:n.referenceAmbiguity||[]})),
-   originalRelations:m.relations,derivedSpatialPlan:plan.evidence,generatedGeometryPrograms:constructed.map(v=>v.program),originalStyleObjective:m.p,
+   originalRelations:m.relations,derivedSpatialPlan:plan.evidence,generatedGeometryPrograms:constructed.map(v=>v.program),retainedProgramPins:Object.fromEntries(m.nodes.map(n=>[n.id,prepared.programPins[n.id]])),viewProjectionSemantics:viewSemantics,originalStyleObjective:m.p,
    actualRasterSceneEvidence:scene.report,decorativeRelationEvidence:decoration.relationProof,actualLabelPlacement:decoration.labelPlacementProof,reservedRegionEvidence:decoration.reservedRegionEvidence,actualLabelBounds:{checked:labelBoxes.length,clipped,overlap},
-   sourceReferenceRoots:m.referenceRoots,sourceReferenceOpenQuestions:m.sourceReferenceOpenQuestions,authorPreferenceEvidence:m.authorEvidence,appliedAuthorPreferenceDefaults:m.appliedAuthorOrders,learnedVisualOperatorEvidence:learnedVocabulary?{modelDigest:learnedVocabulary.digest,sourceFilesObservedThisOpen,sourceReferencePins:learnedVocabulary.samples.map(a=>a.originalPngSha256),operatorSynthesizedConceptCount:learnedCount,originalFilesReopenedDuringRevision:false,sourceObservationAuthorshipReestablished:sourceFilesObservedThisOpen}:null,objectiveInterpretationEstablished:true,
+   sourceReferenceRoots:m.referenceRoots,sourceReferenceOpenQuestions:m.sourceReferenceOpenQuestions,conditionalSourceLayoutTransfers:m.conditionalSourceLayoutTransfers,authorPreferenceEvidence:m.authorEvidence,appliedAuthorPreferenceDefaults:m.appliedAuthorOrders,learnedVisualOperatorEvidence:learnedVocabulary?{modelDigest:learnedVocabulary.digest,sourceFilesObservedThisOpen,sourceReferencePins:learnedVocabulary.samples.map(a=>a.originalPngSha256),operatorSynthesizedConceptCount:learnedCount,originalFilesReopenedDuringRevision:false,sourceObservationAuthorshipReestablished:sourceFilesObservedThisOpen}:null,objectiveInterpretationEstablished:true,
    passMeasuredConstraints:(!requiresLearned||learnedCount>0)&&scene.report.passMeasuredConstraints&&!clipped&&!overlap&&decoration.relationProof.every(v=>v.established)&&decoration.labelPlacementProof.every(v=>!v.clipped&&!v.subjectOrLabelIntersections)&&(!decoration.reservedRegionEvidence||decoration.reservedRegionEvidence.established),
    originalSymbolicGeometryInvented:true,figurativeIdentityEstablished:false,sourceWorldTruthEstablished:false,professionalQualityEstablished:false,externalModelUsed:false,externalEffectsAuthorized:false,editablePrograms:true};
   return{svg:scene.svg,model:m,report};
  }
- return{model,spatialPlan,compose};
+ async function compose(input,stage,options={}){const prepared=await prepare(input,options);return renderPrepared(prepared,stage,options);}
+ return{model,spatialPlan,prepare,renderPrepared,compose};
 })();

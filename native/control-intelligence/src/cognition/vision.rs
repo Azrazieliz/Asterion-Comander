@@ -402,7 +402,8 @@ pub fn embedded_source_ranker()->Result<(&'static super::vision_metric::Supervis
 
 struct AutoGraphRegion{box_:[f64;4],source_candidates:Vec<String>,scores:Vec<f64>,crop_sha:String,proposal:Value}
 struct AutoGraphEdge{a:usize,b:usize,factor:Vec<f64>,relations:Vec<(String,f64,u64)>,best:f64}
-pub fn embedded_scene_graph(q:&Value,c:&AtomicBool)->Result<Value,String>{
+pub fn embedded_scene_graph(q:&Value,c:&AtomicBool)->Result<Value,String>{let mut cache=super::original_scene_motion::SourceBoundaryCache::new(0);embedded_scene_graph_with_boundary_cache(q,c,&mut cache)}
+pub fn embedded_scene_graph_with_boundary_cache(q:&Value,c:&AtomicBool,cache:&mut super::original_scene_motion::SourceBoundaryCache)->Result<Value,String>{
  use super::vision_metric::RegionRanker;
  let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(192<<20);let held=super::engineering::resident_bytes(q)?.saturating_mul(2).saturating_add((EMBEDDED_SCENE_MODEL.len()as u64).saturating_mul(5));let available=memory.checked_sub(held).filter(|v|*v>0).ok_or("E_RESOURCE: embedded visual scene input and model")?;
  let rgb:Vec<u8>=serde_json::from_value(q["rgb"].clone()).map_err(|_|"E_VISUAL_INPUT: source photograph raster")?;
@@ -420,12 +421,11 @@ pub fn embedded_scene_graph(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let proposals=if q["nativeConnectedSourceRegions"]==true {
   // Source pixel hierarchy independent of any learned region inventory. The
   // ranker/graph below stays unchanged, preserving its conditional evidence.
-  if !(64..=480).contains(&w)||!(64..=480).contains(&h)||w*h>160_000||region_memory<((w*h)as u64)*400+12*(1<<20){return Err("E_RESOURCE: native connected source graph grant".into());}
+  if !(64..=4096).contains(&w)||!(64..=4096).contains(&h)||region_memory<((w*h)as u64)*14+12*(1<<20){return Err("E_RESOURCE: native connected source graph grant".into());}
   let original=hash(&rgb);if q.get("rgbSha256").is_some_and(|pin|pin!=&json!(original)){return Err("E_REVISION: original photograph source digest".into());}
-  let mut rgb_hex=String::with_capacity(rgb.len()*2);const H:&[u8]=b"0123456789abcdef";for b in &rgb{rgb_hex.push(H[(b>>4)as usize]as char);rgb_hex.push(H[(b&15)as usize]as char);}
-  let result=super::original_scene_motion::discover_original_boundary_regions(&json!({"width":w,"height":h,"firstFrame":{"rgb":rgb_hex,"rgbSha256":original},"grant":{"memoryBytes":region_memory}}),c)?;
+  let tiles=q["grant"]["sourceOriginalResolutionTileLimit"].as_u64().unwrap_or(8).clamp(1,24)as usize;let result=super::multi_resolution_regions::propose_rgb(&rgb,w,h,&original,q["objective"].as_str(),tiles,region_limit,region_memory,c,cache)?;
   if result["originalRasterSha256"]!=original{return Err("E_REVISION: connected photo source digest".into());}
-  profile=json!({"engine":"original-connected-source-boundary-figure-ground","independentOriginalSegmentationScales":result["independentSourceSegmentationScales"],"sourceMaskOrObjectIdentitySupplied":false});
+  profile=json!({"engine":"original-connected-source-boundary-figure-ground","independentOriginalSegmentationScales":result["independentSourceSegmentationScales"],"actualDerivedOverviewReceipt":result["actualDerivedOverviewReceipt"],"actualOriginalResolutionTileReceipts":result["actualOriginalResolutionTileReceipts"],"uninspectedOriginalResolutionTileCandidates":result["uninspectedOriginalResolutionTileCandidates"],"sourceMaskOrObjectIdentitySupplied":false});
   result["sourceCandidateRegions"].as_array().ok_or("E_EVIDENCE: exact connected source candidates")?.iter().take(region_limit).cloned().collect()
  }else{match super::vision_hierarchy::selected(&rgb,w,h,region_limit,0.75,&profile,region_memory,c){
   Err(e) if profile["sourceRelativeLocalization"]==true&&e.starts_with("E_RESOURCE:")=>{profile["sourceRelativeLocalization"]=false.into();profile["sourceRelativeLocalizationFallback"]=json!(e);super::vision_hierarchy::selected(&rgb,w,h,region_limit,0.75,&profile,region_memory,c)?},

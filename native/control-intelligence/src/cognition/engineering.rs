@@ -35,6 +35,8 @@ mod repository_semantic_search;
 mod repository_system_invention;
 mod self_evolution_bundle;
 mod source_failure_evolution;
+mod source_port_inventory;
+mod android_inferred_system;
 mod repository_missing_callable;
 mod repository_autodiscovery;
 mod repository_investigation;

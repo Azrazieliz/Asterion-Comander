@@ -67,6 +67,21 @@ pub(super) fn source(s:&Interaction,grant:&Value,c:&AtomicBool)->Result<Option<(
    }
   }
   if used{continue;}
+  // Current source-memory regions can supply exact observed geometry alongside
+  // conditional learned language hypotheses. Prior-memory analogies are not
+  // imported as observed current regions.
+  for f in &facts{if f.epistemic!=Epistemic::Hypothesis||!matches!(f.atom.predicate.as_str(),"image_native_visual_source_memory"|"image_native_visual_memory_analogy")||f.atom.arguments.first().and_then(Value::as_str)!=Some(root){continue;}
+   let Some(body)=f.atom.arguments.get(1)else{continue;};let current=if f.atom.predicate=="image_native_visual_memory_analogy"{&body["currentSourceEvidence"]}else{body};
+   if current["schema"]!="asterion.control.source-visual-memory-evidence/1"||current["sourcePerceptualMemoryNotVerifiedIdentity"]!=true||current["externalModel"]!=false{continue;}
+   let group=format!("{root}:actual-current-source");let mut count=0;
+   for region in current["sourceRegionReceipts"].as_array().into_iter().flatten(){let Some(i)=region["regionId"].as_u64()else{continue;};let Some(b)=rect(&region["normalizedBox"]).and_then(|b|norm(b,1.,1.))else{continue;};
+    let id=format!("{group}:region:{i}");let labels=region["openSourceContextPhraseHypotheses"].as_array().into_iter().flatten().take(3).filter_map(|v|v["phraseHypothesis"].as_str().filter(|v|!v.is_empty()&&v.len()<=256).map(|t|json!({"text":t,"epistemic":"conditional-class-hypothesis","sourceContextAnalogyNotObservation":true}))).collect::<Vec<_>>();
+    let witness=json!({"actualOriginalRasterSha256":current["originalRasterSha256"],"actualOriginalCropSha256":region["actualOriginalCropSha256"],"nativeFeatureSha256":region["nativeFeatureSha256"],"sourceMemoryDigest":current["sourceMemoryDigest"],"actualCurrentNormalizedBox":region["normalizedBox"],"sourcePerceptualMemoryNotVerifiedIdentity":true});
+    nodes.push(source_node(&id,root,&group,b,json!(labels),"conditional-source-memory-region",json!([f.id]),witness));count+=1;
+   }
+   if count>0{groups.push(json!({"id":group,"sourceRoot":root,"kind":"actual-current-source-memory","originalExtent":current["originalExtent"],"sourceMemoryDigest":current["sourceMemoryDigest"]}));used=true;}
+  }
+  if used{continue;}
   // New independently learned open visual concepts map exact original crop
   // and fit-exemplar witness pins into the same reusable design component
   // graph. A fit-supported label still remains a conditional concept reading.

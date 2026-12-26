@@ -1223,6 +1223,26 @@ public final class ControlCognitionRuntime {
     JSONObject prepareDiscoveredGoalRead(String project,String conversation,JSONObject goalDraft,String candidateDigest,JSONObject selectedDocument,JSONObject publicInputs)throws Exception{
         return ControlGoalWorkflowSynthesis.prepareDiscoveredRead(app,tasks,cognition,project,conversation,goalDraft,candidateDigest,selectedDocument,publicInputs,this::cognitiveQuantum);
     }
+    JSONObject resumeExplanatoryResearchSkillAssessment(String project,String conversation,String objective,JSONArray selectedSources,JSONArray selectedResearch,
+        JSONObject selectedStudy,String scopeDigest,JSONObject priorAgenda,JSONObject researchSkill,JSONArray selectedHypothesisSkills,JSONObject skillAssessmentCheckpoint)throws Exception{
+        return ControlGoalWorkflowSynthesis.explanatoryResearch(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,selectedResearch,
+            selectedStudy,scopeDigest,priorAgenda,researchSkill,selectedHypothesisSkills,skillAssessmentCheckpoint,this::cognitiveQuantum);
+    }
+    JSONObject explanatoryResearchAgenda(String project,String conversation,String objective,JSONArray selectedSources,JSONArray selectedResearch,
+        JSONObject selectedStudy,String scopeDigest,JSONObject priorAgenda,JSONObject researchSkill,JSONArray selectedHypothesisSkills)throws Exception{
+        return ControlGoalWorkflowSynthesis.explanatoryResearch(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,selectedResearch,
+            selectedStudy,scopeDigest,priorAgenda,researchSkill,selectedHypothesisSkills,this::cognitiveQuantum);
+    }
+    JSONObject nextGoalDiscovery(String project,String conversation,String objective,JSONArray selectedSources,JSONArray selectedWork,
+        JSONObject goalDraft,JSONObject researchAgenda,JSONObject priorDiscovery,JSONObject continuationInputs)throws Exception{
+        return ControlGoalWorkflowSynthesis.nextDiscovery(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,selectedWork,
+            goalDraft,researchAgenda,priorDiscovery,null,null,continuationInputs,this::cognitiveQuantum);
+    }
+    JSONObject advanceGoalDiscovery(String project,String conversation,String objective,JSONArray selectedSources,JSONArray selectedWork,
+        JSONObject goalDraft,JSONObject researchAgenda,JSONObject priorDiscovery,JSONObject reviewedDiscovery,String selectedActionDigest,JSONObject continuationInputs)throws Exception{
+        return ControlGoalWorkflowSynthesis.nextDiscovery(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,selectedWork,
+            goalDraft,researchAgenda,priorDiscovery,reviewedDiscovery,selectedActionDigest,continuationInputs,this::cognitiveQuantum);
+    }
     JSONObject discoverGoalWorkflow(String project,String conversation,String objective,JSONArray selectedSources,JSONObject priorDraft,String reviewedDraftDigest,boolean originalConstraintsReviewed)throws Exception{
         return ControlGoalWorkflowSynthesis.discover(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,priorDraft,reviewedDraftDigest,originalConstraintsReviewed,this::cognitiveQuantum);
     }

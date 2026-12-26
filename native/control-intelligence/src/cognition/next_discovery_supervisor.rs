@@ -1,0 +1,341 @@
+//! Evidence-driven next-step synthesis across native planning, research,
+//! source discovery, competence acquisition and reusable knowledge artifacts.
+//! A recommendation is a source-bound proposal, never a new authority or an
+//! assertion that a capability producer fulfilled the original objective.
+use serde_json::{json,Value};
+use std::collections::{BTreeMap,BTreeSet,VecDeque};
+use std::sync::atomic::{AtomicBool,Ordering};
+use super::{engineering,goal_workflow_adapter,goal_source_discovery,goal_competence_acquisition,research_explanatory_agenda};
+type R<T>=Result<T,String>;
+fn sha(s:&str)->String{asterion_store::persistence::hash(s.as_bytes())}
+fn st<'a>(v:&'a Value,k:&str)->R<&'a str>{v[k].as_str().filter(|s|!s.trim().is_empty()).ok_or_else(||format!("E_TYPE: discovery supervisor {k}"))}
+fn stop(c:&AtomicBool)->R<()> {if c.load(Ordering::Acquire){Err("E_CANCELLED: next discovery synthesis".into())}else{Ok(())}}
+fn hex(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())}
+fn words(s:&str)->BTreeSet<String>{let mut a=String::new();let mut lower=false;for c in s.chars(){if lower&&c.is_uppercase(){a.push(' ');}a.push(if c.is_alphanumeric(){c.to_lowercase().next().unwrap_or(c)}else{' '});lower=c.is_lowercase();}a.split_whitespace().filter(|w|w.len()>1&&!matches!(*w,"the"|"and"|"for"|"from"|"source"|"original"|"actual"|"current"|"selected"|"role"|"evidence"|"with")).map(str::to_owned).collect()}
+fn exact<'a>(v:&'a Value,objective:&str,schemas:&[&str])->R<&'a Value>{
+    let body=&v["body"];
+    if v["digest"]!=sha(&body.to_string())||body["originalObjective"]!=objective||
+        !body["schema"].as_str().is_some_and(|s|schemas.contains(&s))||body["externalEffectsAuthorized"]!=false{
+        return Err("E_INTEGRITY: exact current original-objective draft required".into());
+    }
+    Ok(body)
+}
+fn selected_work(q:&Value)->R<Vec<Value>>{
+    let mut selected=Vec::new();let mut seen=BTreeSet::new();
+    for row in q["selectedSettledWork"].as_array().into_iter().flatten().take(32){
+        let id=st(row,"taskId")?;let result=st(row,"resultPin")?;
+        if !seen.insert(id)||!hex(result)||row["selectedOriginalWorkRevalidated"]!=true||row["externalEffectsAuthorized"]!=false{
+            return Err("E_SCOPE: exact selected settled original Work evidence required".into());
+        }
+        // The metadata itself is an observed settlement, not independent
+        // evidence of the objective or its producer's claimed completion.
+        selected.push(row.clone());
+    }
+    Ok(selected)
+}
+fn revision(q:&Value,goal:&Value,research:&Value,work:&[Value])->String{
+    let skills=q["skills"].as_object().into_iter().flatten().map(|(k,v)|json!([k,v["digest"]])).collect::<Vec<_>>();
+    let sources=q["sourceObservations"].as_array().into_iter().flatten().map(|v|json!([v["sourceId"],v["sourceScopeDigest"],v["sourceSha256"],v["selectedPointers"]])).collect::<Vec<_>>();
+    let scopes=q["sourceScopes"].as_array().into_iter().flatten().map(|v|json!([v["sourceId"],v["scopeDigest"]])).collect::<Vec<_>>();
+    sha(&json!({"objective":q["objective"],"goalDigest":goal["digest"],"researchDigest":research["digest"],"skills":skills,
+        "originalSources":sources,"selectedScopes":scopes,"catalogRevision":q["catalog"]["catalogRevision"],
+        "settledWork":work.iter().map(|v|json!([v["taskId"],v["resultPin"]])).collect::<Vec<_>>()}).to_string())
+}
+fn downstream(body:&Value,start:&str)->usize{
+    let mut visited=BTreeSet::new();let mut queue=VecDeque::from([start.to_owned()]);
+    while let Some(node)=queue.pop_front(){if !visited.insert(node.clone()){continue;}
+        for e in body["links"].as_array().into_iter().flatten().filter(|e|e["fromNode"]==node){
+            if let Some(to)=e["toNode"].as_str(){queue.push_back(to.into());}
+        }
+    }
+    visited.len().max(1)
+}
+#[derive(Clone)]
+struct Proposal{body:Value,base:i64,impact:usize,novel:bool,readiness:i64,roles:BTreeSet<String>}
+fn offer(map:&mut BTreeMap<String,Proposal>,kind:&str,title:&str,scope:Value,role:&str,impact:usize,base:i64,ready:i64,novel:bool){
+    // Identical mechanism and exact source scope can unblock multiple goals.
+    // The merge key excludes presentation text, not the source identity.
+    let id=sha(&json!([kind,scope]).to_string());
+    let p=map.entry(id.clone()).or_insert_with(||Proposal{body:json!({"actionDigest":id,"kind":kind,"title":title,"exactScope":scope,
+        "executionAuthorized":false,"externalEffectsAuthorized":false,"requiresSeparateScopeReview":true,
+        "independentOriginalOutcomeStillRequired":true}),base,impact:0,novel,readiness:ready,roles:BTreeSet::new()});
+    p.impact=p.impact.saturating_add(impact);p.roles.insert(role.to_owned());p.base=p.base.max(base);p.readiness=p.readiness.max(ready);p.novel|=novel;
+}
+fn acquisition_actions(map:&mut BTreeMap<String,Proposal>,m:&Value,draft_digest:&Value,impact:usize,research:bool)->R<()>{
+    let role=st(m,"logicalRole")?;
+    let objective=m["acquisitionObjective"].as_str().unwrap_or("Acquire exact original observation for the selected missing role.");
+    let gap_scope=json!({"sourceDraftDigest":draft_digest,"node":m["node"],"inputPath":m["inputPath"],"logicalRole":role,
+        "requiredShape":m["requiredShape"],"acquisitionObjective":objective,"freshObservationDesign":m["freshObservationDesign"]});
+    let uncertainty=m["freshObservationDesign"]["predictiveDisagreement"].as_f64().filter(|x|x.is_finite()&&*x>=0.0).unwrap_or(0.0);
+    let active_bonus=(uncertainty.ln_1p()*8.).min(20.) as i64;
+    let base=if research{62+active_bonus}else{74};
+    for a in m["acquisitionCandidates"].as_array().into_iter().flatten(){
+        match a["candidateKind"].as_str(){
+            Some("source-derived-original-interface")=>{
+                let scope=json!({"sourceDraftDigest":draft_digest,"candidateDigest":a["candidateDigest"],"sourceId":a["sourceId"],
+                    "sourceScopeDigest":a["sourceScopeDigest"],"originalContractSha256":a["originalContractSha256"],
+                    "requiredOwnerPublicInputs":a["symbolicRequirements"]["requiredOwnerPublicInputs"],
+                    "symbolicRequirementsDigest":a["symbolicRequirements"]["requirementsDigest"],
+                    "nativeContinuation":"cognition.integration.hybrid_workflow.review_discovered_read"});
+                offer(map,"review-discovered-original-interface",&format!("Resolve the original source read for {role}"),scope,role,impact,base+8,if a["symbolicRequirements"]["requiredOwnerPublicInputs"].as_object().is_some_and(|v|v.is_empty()){10}else{4},true);
+            }
+            Some("reviewed-original-source")=>{
+                let scope=json!({"sourceId":a["sourceId"],"sourceKind":a["sourceKind"],"scopeDigest":a["scopeDigest"],"requestedRole":role,
+                    "requiredShape":m["requiredShape"],"acquisitionObjective":objective,"freshObservationRequired":research,
+                    "outputAvailabilityEstablished":false});
+                offer(map,"acquire-original-source-observation",&format!("Acquire the exact original {role} observation"),scope,role,impact,base,6,true);
+            }
+            Some("described-read-mechanism")=>{
+                let scope=json!({"capabilityId":a["capabilityId"],"revision":a["revision"],"requiredArguments":a["requiredArguments"],
+                    "requestedRole":role,"acquisitionObjective":objective,"outputAvailabilityEstablished":false});
+                offer(map,"review-described-observation-mechanism",&format!("Review the actual read mechanism for {role}"),scope,role,impact,base-4,2,true);
+            }
+            _=>{}
+        }
+    }
+    if m["alternativeProducers"].as_array().is_some_and(|v|!v.is_empty()){
+        offer(map,"resolve-ambiguous-typed-producer",&format!("Resolve the competing mechanisms for {role}"),
+            json!({"gap":gap_scope,"actualAlternativeProducers":m["alternativeProducers"]}),role,impact,base+4,3,true);
+    }else if m["acquisitionCandidates"].as_array().is_none_or(Vec::is_empty){
+        let kind=if research{"acquire-fresh-discriminating-observation"}else{"resolve-missing-observation-or-competence"};
+        offer(map,kind,&format!("Obtain the missing original {role} evidence"),gap_scope.clone(),role,impact,base,0,true);
+        if !research&&m["reason"]=="no established producer or original observation"{
+            offer(map,"acquire-missing-workflow-competence",&format!("Learn a genuinely missing mechanism for {role}"),
+                json!({"gap":gap_scope,"sourceDisjointFitAndEvaluationRequired":true,"nativeContinuation":"cognition.integration.hybrid_workflow.acquire_competence"}),
+                role,impact,base-2,0,true);
+        }
+    }
+    Ok(())
+}
+fn obligations(map:&mut BTreeMap<String,Proposal>,goal:&Value,research:&Value,objective:&str){
+    let audit=goal.get("independentOriginalObjectiveCoverageReview").or_else(||research.get("independentOriginalObjectiveCoverageReview"));
+    if let Some(a)=audit{
+        for clause in a["obligationCoverage"].as_array().into_iter().flatten(){
+            let missing=clause["candidateTracePreservesPredicate"]!=true||
+                clause["candidateUnrepresentedArgumentSpans"].as_array().is_some_and(|v|!v.is_empty());
+            if !missing{continue;}
+            let role=clause["predicateOriginalText"].as_str().unwrap_or("original objective obligation");
+            let critical=clause["negativeDirectiveSignal"]==true;
+            offer(map,"resolve-unrepresented-original-obligation",&format!("Account for the original obligation: {role}"),
+                json!({"clauseId":clause["clauseId"],"predicateOriginalText":role,"originalObjectiveSha256":a["originalObjectiveSha256"],
+                    "unrepresentedArgumentSpans":clause["candidateUnrepresentedArgumentSpans"],"semanticScopeAlternatives":clause["semanticScopeAlternatives"],
+                    "outcomeStatus":"independent-observation-required"}),role,2,if critical{120}else{88},1,true);
+        }
+        for m in a["candidateUnrepresentedModifierSignals"].as_array().into_iter().flatten(){
+            if m["negativePolaritySignal"]!=true&&m["quantitySignal"]!=true{continue;}
+            let role=m["token"]["originalText"].as_str().unwrap_or("negative or quantitative source constraint");
+            offer(map,"resolve-unrepresented-literal-constraint",&format!("Preserve the exact constraint ‘{role}’ before execution"),
+                json!({"originalObjectiveSha256":a["originalObjectiveSha256"],"sourceModifier":m,
+                    "meaningEstablished":false,"outcomeStatus":"independent-observation-required"}),role,3,125,1,true);
+        }
+    }
+    offer(map,"independent-original-outcome-observation","Establish actual original-objective fulfillment from independent evidence",
+        json!({"originalObjective":objective,"question":"Obtain or select independently authored behavioral, source or execution evidence that distinguishes success from a producer's own claims.",
+            "producerClaimUsedAsOutcomeEvidence":false,"expectedAnswerInvented":false}),
+        "original independent outcome",1,63,0,true);
+}
+fn work_actions(map:&mut BTreeMap<String,Proposal>,work:&[Value]){
+    for w in work{
+        let id=w["taskId"].as_str().unwrap_or("");let pin=&w["resultPin"];
+        if w["sourceWorkSkillDigest"].as_str().is_some_and(hex){
+            offer(map,"review-reusable-source-work-skill","Transfer a verified original-evidence workflow to fresh selected sources",
+                json!({"taskId":id,"resultPin":pin,"sourceWorkSkillDigest":w["sourceWorkSkillDigest"],
+                    "historicalValuesReusable":false,"freshSelectedSourceBindingsRequired":true,
+                    "hostContinuation":"prepareOriginalServiceSkillTransfer"}),"fresh original evidence skill transfer",2,67,3,true);
+        }
+        if w["researchSkillDigest"].as_str().is_some_and(hex){
+            offer(map,"review-reusable-explanatory-research-skill","Transfer the learned research role schema to new original observations",
+                json!({"taskId":id,"resultPin":pin,"researchSkillDigest":w["researchSkillDigest"],
+                    "historicalValuesReusable":false,"freshSelectedSourceBindingsRequired":true,
+                    "nativeContinuation":"cognition.integration.hybrid_workflow.explanatory_research"}),"fresh explanatory evidence",2,65,3,true);
+        }
+        if w["actualEditableDocumentEncoded"]==true&&w["originalSourceEvidenceRevalidated"]==true{
+            offer(map,"review-original-knowledge-artifact","Use verified source-derived knowledge as a new project evidence input",
+                json!({"taskId":id,"resultPin":pin,"knowledgeArtifactDigest":w["knowledgeArtifactDigest"],
+                    "retainInProjectRequiresOwnerSelection":true,"historicalSourceTruthIndependentlyEstablished":false}),
+                "reusable project knowledge",1,54,4,true);
+        }
+        if let Some(disagreed)=w["observedBehaviourDisagreementCount"].as_u64().filter(|n|*n>0){
+            let conflicts=w["contradictoryOriginalObservations"].as_u64().unwrap_or(0);
+            let (kind,title)=if conflicts>0{("reconcile-contradictory-original-project-observations","Resolve actual conflicting original project behavior records before attributing a defect")}
+                else{("review-original-project-counterfactual-diagnosis","Use the independently observed project disagreement to isolate the actual behavior mechanism")};
+            offer(map,kind,title,json!({"taskId":id,"resultPin":pin,"actualDisagreedInputs":disagreed,
+                "contradictoryOriginalObservations":conflicts,"sourceDefectEstablished":false,
+                "hostContinuation":"projectExperimentChoices","newRepositoryMutationAuthorized":false}),
+                "actual source project behavior",3,if conflicts>0{102}else{94},6,true);
+        }
+        if w["blindMeasuredExperimentReported"]==true{
+            offer(map,"review-measured-reusable-laboratory-competence","Review a genuine original blind experiment for reusable local computation competence",
+                json!({"taskId":id,"resultPin":pin,"observedExperimentSchema":w["resultSchema"],
+                    "producerClaimUsedAsOutcomeEvidence":false,"hostContinuation":"privateMeasuredSkills","activationAuthorized":false}),
+                "source-separated reusable laboratory skill",2,77,5,true);
+        }
+        if w["sourceDisjointSkillAssessmentReported"]==true&&w["portableSkillDigest"].as_str().is_some_and(hex){
+            offer(map,"review-source-acquired-portable-competence","Admit the newly constructed portable mechanism only after exact independent assessment review",
+                json!({"taskId":id,"resultPin":pin,"capsuleDigest":w["portableSkillDigest"],
+                    "independentAssessmentReceiptDigest":w["independentAssessmentReceiptDigest"],
+                    "retentionAuthorityGranted":false,"activationAuthorized":false}),
+                "new reusable native competence",3,93,4,true);
+        }
+        // A producer's report that a source candidate or artifact finished is
+        // a reason to nominate independent outcome evidence, never completion.
+        if w["reportedComplete"]==true&&w["independentOutcomeEvidenceEstablished"]!=true{
+            offer(map,"review-independent-work-outcome",&format!("Review genuine independent outcome evidence for selected Work {id}"),
+                json!({"taskId":id,"resultPin":pin,"reportedResultSchema":w["resultSchema"],
+                    "producerCompletionClaim":w["reportedComplete"],"producerClaimUsedAsOutcomeEvidence":false}),
+                "actual source-work outcome",1,70,2,true);
+        }
+    }
+}
+pub(super) fn propose(q:&Value,c:&AtomicBool)->R<Value>{
+    stop(c)?;let objective=st(q,"objective")?;
+    if objective.len()>4096||q.to_string().len()>8*1024*1024{return Err("E_RESOURCE: original next-discovery scope".into());}
+    let goal=if let Some(g)=q.get("goalDraft"){g.clone()}else{
+        let discovered=goal_workflow_adapter::discover(q,c,false)?;
+        discovered["draft"].clone()
+    };
+    let gb=exact(&goal,objective,&["asterion.control.goal-backward-workflow-draft/1"])?;
+    let research=q.get("researchAgenda").cloned().unwrap_or(Value::Null);
+    let empty=Value::Null;
+    let rb=if research.is_null(){&empty}else{exact(&research,objective,&["asterion.control.explanatory-research-agenda/1","asterion.control.pre-observation-research-agenda/1"])?};
+    let work=selected_work(q)?;
+    let current_revision=revision(q,&goal,&research,&work);
+    let mut proposals=BTreeMap::new();
+    obligations(&mut proposals,gb,rb,objective);
+    for m in gb["missingEvidence"].as_array().into_iter().flatten(){
+        stop(c)?;let impact=downstream(gb,m["node"].as_str().unwrap_or(""));
+        acquisition_actions(&mut proposals,m,&goal["digest"],impact,false)?;
+    }
+    for m in rb["missingEvidence"].as_array().into_iter().flatten(){
+        stop(c)?;acquisition_actions(&mut proposals,m,&research["digest"],2,true)?;
+    }
+    for r in rb["originalSourceResearchProposals"].as_array().into_iter().flatten(){
+        offer(&mut proposals,"review-original-public-research-query","Review the original-source research query and actual read mechanism",
+            json!({"researchAgendaDigest":research["digest"],"capabilityId":r["capabilityId"],"revision":r["revision"],
+                "proposedOriginalSourceQuery":r["proposedOriginalSourceQuery"],"requiredUnresolvedInputs":r["requiredUnresolvedInputs"],
+                "queryDisclosedExternally":false,"separatePublicSourceScopeRequired":true}),"fresh independent research source",2,61,3,true);
+    }
+    if gb["status"]=="workflow-competence-unresolved"{
+        let scope=json!({"goalDraftDigest":goal["digest"],"desiredOutcome":objective,
+            "sourceDisjointFitAndEvaluationRequired":true,"nativeContinuation":"cognition.integration.hybrid_workflow.acquire_competence"});
+        offer(&mut proposals,"acquire-missing-original-goal-competence","Acquire a new original capability that can produce the requested outcome",scope,
+            objective,4,91,0,true);
+        // Existing shared engineering mechanisms can derive an original
+        // construction contract for a genuinely unsupported goal. A probe
+        // nominates the real native construction request, not a fictional skill.
+        let root=format!("original-goal:{}",sha(objective));
+        let memory=q["grant"]["memoryBytes"].as_u64().unwrap_or(128<<20);
+        match engineering::probe_original_construction(objective,&root,memory,c){
+            Ok(Some(request)) if request["externalEffectsAuthorized"]==false&&request["publicationAuthorized"]==false=>{
+                offer(&mut proposals,"review-native-original-project-construction","Develop an original source mechanism from the actual objective contract",
+                    json!({"goalDraftDigest":goal["digest"],"sourceConstructionRequest":request,"constructionRequestDigest":sha(&request.to_string()),
+                        "sourceRoot":root,"publicationAuthorized":false}),objective,4,97,5,true);
+            }
+            Err(e) if c.load(Ordering::Acquire)=>return Err(e),
+            _=>{} // unsupported construction does not hide other evidence routes
+        }
+    }
+    if gb["status"]=="review-source-derived-workflow"{
+        offer(&mut proposals,"review-complete-typed-workflow","Compile the currently complete typed source-derived workflow for exact review",
+            json!({"goalDraftDigest":goal["digest"],"nativeContinuation":"cognition.integration.hybrid_workflow.compile_reviewed_goal",
+                "actualExecutionEstablished":false}),objective,gb["nodes"].as_array().map(Vec::len).unwrap_or(1),83,10,true);
+    }
+    work_actions(&mut proposals,&work);
+    // Previous proposals are not success evidence. Do not endlessly send the
+    // same discovery when no selected source, capability, or result changed.
+    let prior=q.get("priorDiscovery");
+    let mut old_actions=BTreeSet::new();
+    if let Some(p)=prior{
+        let body=exact(p,objective,&["asterion.control.next-discovery-supervisor/1"])?;
+        if body["evidenceRevision"]==current_revision{
+            // Suppress only the recommendation actually presented to the
+            // owner, plus prior unchanged presentations, not every unseen
+            // alternative in the ranked proposal catalog.
+            if let Some(id)=body["recommendedNextDiscovery"]["actionDigest"].as_str(){old_actions.insert(id.to_owned());}
+            old_actions.extend(body["unchangedPreviouslyPresentedActionDigests"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+        }
+    }
+    let mut ranked=Vec::new();
+    for(_,mut p)in proposals{
+        let old=old_actions.contains(st(&p.body,"actionDigest")?);
+        let score=p.base+((p.impact.min(32) as f64).ln_1p()*15.) as i64+p.readiness+if p.novel{8}else{0}-if old{60}else{0};
+        p.body["priority"]=json!({"score":score,"actualGoalOrEvidenceDependenciesUnblocked":p.impact,
+            "newCapabilityOrEvidenceRequested":p.novel,"reviewReadiness":p.readiness,
+            "sameProposalAlreadyPresentedWithUnchangedEvidence":old,"priorityIsNotOutcomeQualification":true});
+        p.body["coveredRoles"]=json!(p.roles);
+        ranked.push((score,p.body));
+    }
+    ranked.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1["actionDigest"].as_str().cmp(&b.1["actionDigest"].as_str())));
+    let actions:Vec<_>=ranked.into_iter().take(32).map(|(_,a)|a).collect();
+    let next=actions.iter().find(|a|a["priority"]["sameProposalAlreadyPresentedWithUnchangedEvidence"]==false).cloned().unwrap_or(Value::Null);
+    let body=json!({"schema":"asterion.control.next-discovery-supervisor/1","originalObjective":objective,
+        "goalDraftDigest":goal["digest"],"researchAgendaDigest":research["digest"],"evidenceRevision":current_revision,
+        "originalSourceObligationContract":gb["sourceObligationContract"],"independentOriginalObjectiveCoverageReview":gb["independentOriginalObjectiveCoverageReview"],
+        "rankedActions":actions,"recommendedNextDiscovery":next,"unchangedPreviouslyPresentedActionDigests":old_actions,"selectedSettledWorkPins":work.iter().map(|w|json!({"taskId":w["taskId"],"resultPin":w["resultPin"]})).collect::<Vec<_>>(),
+        "producerCompletionClaimsUsedAsOutcomeEvidence":false,"actualObjectiveFulfillmentEstablished":false,
+        "automaticExternalExecutionAuthorized":false,"externalEffectsAuthorized":false});
+    Ok(json!({"state":"review-next-discovery-proposals","body":body,"digest":sha(&body.to_string()),"goalDraft":goal,"researchAgenda":research,"externalEffectsAuthorized":false}))
+}
+/// Invoke only a reviewed, currently source-bound, pure local continuation.
+/// External reads are returned for their existing exact-URI review, and
+/// document/skill transfers retain their specialist host review boundaries.
+pub(super) fn advance(q:&Value,c:&AtomicBool)->R<Value>{
+    stop(c)?;
+    let objective=st(q,"objective")?;
+    let agenda=&q["reviewedDiscovery"];let body=exact(agenda,objective,&["asterion.control.next-discovery-supervisor/1"])?;
+    let selected=st(q,"selectedActionDigest")?;
+    let action=body["rankedActions"].as_array().into_iter().flatten().find(|a|a["actionDigest"]==selected).ok_or("E_SCOPE: exact selected next discovery action required")?;
+    let goal=&q["goalDraft"];let _=exact(goal,objective,&["asterion.control.goal-backward-workflow-draft/1"])?;
+    let null=Value::Null;let research=q.get("researchAgenda").unwrap_or(&null);
+    if !research.is_null(){exact(research,objective,&["asterion.control.explanatory-research-agenda/1","asterion.control.pre-observation-research-agenda/1"])?;}
+    let work=selected_work(q)?;
+    if body["evidenceRevision"]!=revision(q,goal,research,&work)||body["goalDraftDigest"]!=goal["digest"]||body["researchAgendaDigest"]!=research["digest"]{
+        return Err("E_SCOPE: next discovery's original evidence and capability state changed; replan".into());
+    }
+    let scope=&action["exactScope"];
+    let result=match action["kind"].as_str(){
+        Some("review-complete-typed-workflow")=>goal_workflow_adapter::compile_reviewed_goal(q,goal,c)?,
+        Some("review-native-original-project-construction")=>{
+            let mut request=scope["sourceConstructionRequest"].clone();
+            if scope["constructionRequestDigest"]!=sha(&request.to_string())||request["externalEffectsAuthorized"]!=false||request["publicationAuthorized"]!=false{
+                return Err("E_SCOPE: exact pure original construction proposal changed".into());
+            }
+            if let Some(cursor)=q.get("constructionCheckpoint"){request["checkpoint"]=cursor.clone();}
+            request["grant"]=q["grant"].clone();
+            engineering::execute_cancelable(&request,c)?
+        }
+        Some("review-discovered-original-interface")=>{
+            let draft=if scope["sourceDraftDigest"]==goal["digest"]{goal}else if scope["sourceDraftDigest"]==research["digest"]{research}else{return Err("E_SCOPE: selected symbolic interface draft changed".into())};
+            let source=q["sourceObservations"].as_array().into_iter().flatten().find(|s|s["sourceId"]==scope["sourceId"]&&s["sourceScopeDigest"]==scope["sourceScopeDigest"]&&s["sourceSha256"]==scope["originalContractSha256"])
+                .ok_or("E_SCOPE: exact original interface document no longer selected")?;
+            goal_source_discovery::review(&json!({"goalDraft":draft,"candidateDigest":scope["candidateDigest"],"originalSource":source,
+                "publicInputs":q["connectorPublicInputs"],"publicInputsDeclared":q["connectorPublicInputsDeclared"]}),c)?
+        }
+        Some("acquire-missing-workflow-competence"|"acquire-missing-original-goal-competence")=>{
+            let mut acquisition=q.clone();acquisition["goalDraft"]=goal.clone();
+            if action["kind"]=="acquire-missing-workflow-competence"{
+                acquisition["selectedGap"]=json!({"node":scope["gap"]["node"],"inputPath":scope["gap"]["inputPath"]});
+            }
+            goal_competence_acquisition::acquire(&acquisition,c)?
+        }
+        Some("acquire-fresh-discriminating-observation"|"review-original-public-research-query"|"acquire-original-source-observation"|
+            "review-described-observation-mechanism"|"resolve-ambiguous-typed-producer"|"resolve-missing-observation-or-competence")=>{
+            json!({"state":"review-next-original-evidence-acquisition","selectedScope":scope,"externalEffectsAuthorized":false,
+                "actualReadAuthorized":false,"providerInvoked":false})
+        }
+        Some("review-reusable-explanatory-research-skill")=>{
+            if q["researchSkill"]["digest"]!=scope["researchSkillDigest"]{return Ok(json!({"state":"review-fresh-explanatory-source-role-bindings","selectedScope":scope,"externalEffectsAuthorized":false}));}
+            research_explanatory_agenda::study(q,c)?
+        }
+        _=>json!({"state":"review-specialist-continuation","selectedScope":scope,"externalEffectsAuthorized":false,
+            "existingSpecialistOwnerReviewRequired":true})
+    };
+    // Underlying pure engine responses may omit the blanket flag; an actual
+    // request to authorize an external effect is never passed through.
+    if result["externalEffectsAuthorized"]==true||result["publicationAuthorized"]==true||result["activationAuthorized"]==true{
+        return Err("E_SCOPE: discovery continuation unexpectedly claimed authority".into());
+    }
+    Ok(json!({"state":"review-next-discovery-continuation","selectedActionDigest":selected,"selectedAction":action,
+        "nativeContinuationResult":result,"originalObjectiveFulfillmentEstablished":false,"externalEffectsAuthorized":false,
+        "separateHostAuthorityStillRequiredForExternalActions":true}))
+}

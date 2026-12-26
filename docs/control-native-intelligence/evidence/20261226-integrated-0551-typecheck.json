@@ -1,0 +1,16 @@
+{
+  "schema": "asterion.control.integrated-native-typecheck/1",
+  "originalCheckpoint": "0551661fb6d62140c83efc21212d99c578b35dfd",
+  "exactLocalSourceCorrectionDiffSha256": "bafd9103af9545ce4c1e92038d924bc75239deee7ea09864f800033e9c6319a3",
+  "corrections": [
+    "goal_competence_acquisition.rs: String error conversion",
+    "author_adaptation.rs: local source identity avoids mutable borrow conflict"
+  ],
+  "checkCommand": "cargo check --locked --offline --lib --bins",
+  "actualIntegratedTypecheckSucceeded": true,
+  "logSha256": "08474e2d69991aa9c17611a1e4f7117346b2cd99a8101af039ce936025288425",
+  "actualFullNativeLinkEstablished": false,
+  "actualAndroidBuildEstablished": false,
+  "actualTargetDeviceQualified": false,
+  "generalIntelligenceQualified": false
+}

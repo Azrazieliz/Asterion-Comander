@@ -226,7 +226,8 @@ pub(super) fn observe_product(s:&mut Interaction)->Result<(),String>{
  }
  if matches!(s.meaning["act"].as_str(),Some("product-original-behavior-example"|"invoke"))||s.answers["status"]=="product-workshop-design-ready"{
   for(component,examples)in body["behaviorExamples"].as_object().into_iter().flat_map(|m|m.iter()){
-   for example in examples.as_array().into_iter().flatten().filter(|r|r["sourceRoot"]==s.source){
+   let owner_source=s.source.clone();
+   for example in examples.as_array().into_iter().flatten().filter(|r|r["sourceRoot"]==owner_source){
     if example["originalSha256"]!=asterion_store::persistence::hash(s.text.as_bytes())||!matches!(example["partition"].as_str(),Some("fit"|"candidate-selection"|"final-evaluation")){continue;}
     let mut roots=BTreeSet::from([s.source.clone(),original.to_owned()]);if let Some(source)=body["decision"]["source"].as_str().filter(|v|registered_utterance(v)){roots.insert(source.to_owned());}
     let record=json!({"kind":"actual-owner-behavior-decision","ownerSource":s.source,"contextSource":original,"ownerText":s.text,"sourceRoots":roots,"scope":{"kind":"task-source","taskSource":original},"component":component,"partition":example["partition"],"input":example["input"],"output":example["output"],"evaluationOnly":example["partition"]!="fit","notAWorldFact":true,"ownerExampleNotGlobalPreference":true,"externalEffectsAuthorized":false});

@@ -1,0 +1,59 @@
+//! Shared value/architecture boundary for independently acquired source in
+//! different languages. Original exact declarations and actual source
+//! importers establish input/output projections; unknown types stay unknown.
+//! No external compiler, source execution authority or language-specific
+//! application operation vocabulary is acquired by this shared representation.
+use super::{analysis,digest,nonempty,repository,repository_autodiscovery,rust_linker,source_project_surface,source_projection,transfer_learning::Budget};
+use serde_json::{json,Value};use std::{collections::{BTreeMap,BTreeSet},sync::atomic::{AtomicBool,Ordering}};
+#[derive(Clone)]pub(super) struct Declaration{pub name:String,pub language:String,pub entry:Value,pub indexed:Value}
+#[derive(Clone)]pub(super) struct Port{pub declaration:Declaration,pub signature:Value,pub program:Value,pub actual_source_binding:Value,pub program_digest:String}
+fn canonical_name(e:&Value)->Result<String,String>{let lang=nonempty(e,"language")?;let path=nonempty(e,"path")?;let symbol=nonempty(e,"symbol")?;let pin=digest("control.source-port.declaration-identity",&json!({"language":lang,"path":path,"symbol":symbol,"type":e["type"],"module":e["module"],"parameterTypes":e["parameterTypes"]}))?;Ok(format!("{lang}:{path}::{symbol}:{}",&pin[..12]))}
+pub(super) fn declarations(snapshot:&Value,grant:&Value,b:&mut Budget,c:&AtomicBool)->Result<Vec<Declaration>,String>{
+ let m=grant["memoryBytes"].as_u64().unwrap_or(128<<20);let files=snapshot["files"].as_array().ok_or("E_SCOPE: original exact repository source extent")?;let rust_roots=files.iter().filter(|v|v["path"].as_str().is_some_and(|p|p=="lib.rs"||p.ends_with("/lib.rs"))).count();
+ let foreign=files.iter().any(|r|r["path"].as_str().is_some_and(|p|[".java",".kt",".kts",".py",".ts",".tsx",".js",".jsx",".c",".h",".cc",".cpp",".hpp"].iter().any(|ext|p.ends_with(*ext))));
+ let mut out=vec![];let mut entries=BTreeSet::new();
+ // Preserve exact existing Rust library exported-name identity. In a mixed
+ // repository also discover ordinary typed owned non-Rust callable roles.
+ if rust_roots==1{for(n,e)in source_project_surface::ports(snapshot,m/4,c)?{entries.insert((e["path"].to_string(),e["symbol"].to_string()));out.push(Declaration{name:n,language:"rust".into(),entry:e,indexed:Value::Null});}}
+ if foreign||rust_roots!=1{
+  let max=grant["maxSourceIndexWork"].as_u64().unwrap_or(512).clamp(1,4096);b.spend(1,max)?;
+  let index=repository::index(&json!({"snapshot":snapshot,"grant":{"memoryBytes":m,"work":max}}),c)?;
+  if index["state"]!="indexed"{return Err("E_RESOURCE: shared source declaration inventory needs a larger bounded index work grant".into());}
+  repository::validate_completed_index(snapshot,&index,c)?;
+  for unit in index["units"].as_array().ok_or("E_SCOPE: exact source index units")?{if c.load(Ordering::Acquire){return Err("E_CANCELLED: multilingual source inventory".into());}if unit["status"]!="indexed"{continue;}let(rows,_unsupported)=repository_autodiscovery::unit_candidates(unit);for row in rows{let e=row["entry"].clone();let lang=nonempty(&e,"language")?;if lang=="rust"&&rust_roots==1{continue;}let name=canonical_name(&e)?;if out.iter().any(|d|d.name==name){return Err("E_SCOPE: ambiguous original typed callable identity".into());}
+   out.push(Declaration{name,language:lang,entry:e,indexed:row});}}
+ }
+ if out.len()>96{return Err("E_RESOURCE: shared source callable inventory exceeds admitted extent".into());}Ok(out)
+}
+pub(super) fn declared(d:&Declaration)->Option<Value>{let s=&d.indexed["declaredValueSignature"];if s["inputProjection"].is_object()&&s["returnProjection"]["shape"].is_object(){Some(json!({"inputProjection":s["inputProjection"],"returnProjection":s["returnProjection"],"originalDeclarationAuthority":"exact retained source index declaration","sourceLanguage":d.language}))}else{None}}
+fn neutral_signature(d:&Declaration,binding:&Value)->Result<Value,String>{
+ let native=&binding["originalDeclaredValueSignature"];let indexed=&d.indexed["declaredValueSignature"];
+ let (input,output,authority)=match d.language.as_str(){
+  "rust"|"typescript"|"c"|"cpp"=>(native["inputProjection"].clone(),native["returnProjection"].clone(),"exact original source declaration plus native original linker"),
+  "java"=>(source_projection::java(binding)?,binding["returnProjection"].clone(),"exact original Java callable declaration and resolved static source"),
+  "kotlin"=>(binding["inputProjection"].clone(),binding["returnProjection"].clone(),"exact original Kotlin resolved value and record declaration"),
+  "python"=>{
+   // Only the original owned declaration annotation, not a result type
+   // guessed from the observed output or a donor field name, supplies the
+   // cross-language contract.
+   let p=if native["inputProjection"].is_object(){native}else{indexed};
+   (p["inputProjection"].clone(),p["returnProjection"].clone(),"exact original Python annotation; runtime enforcement not asserted")
+  },_=>return Err("E_UNSUPPORTED: language has no exact typed native source projection".into())
+ };
+ source_projection::validate(&input)?;if input["shape"]["kind"]!="record"||!output["shape"].is_object(){return Err("E_TYPE: exact original named scalar/record/array source signature required".into());}
+ // Shape validation is separate from semantic admission; a malformed output
+ // type cannot become a guessed domain simply because no examples exist.
+ source_projection::matches_value_shape(&output["shape"],&Value::Null)?;
+ Ok(json!({"schema":"asterion.control.shared-source-value-signature/1","sourceLanguage":d.language,"inputProjection":input,"returnProjection":output,"originalDeclarationAuthority":authority}))
+}
+pub(super) fn link(snapshot:&Value,d:&Declaration,grant:&Value,b:&mut Budget,c:&AtomicBool)->Result<Port,String>{let m=grant["memoryBytes"].as_u64().unwrap_or(128<<20);b.spend(1,1)?;
+ let linked=if d.language=="rust"{rust_linker::import(snapshot,&nonempty(&d.entry,"path")?,&nonempty(&d.entry,"symbol")?,m/4,c)?}else{repository::import(&json!({"snapshot":snapshot,"entry":d.entry,"grant":{"memoryBytes":m/4}}),c)?};
+ if linked["state"]!="linked"{return Err("E_SCOPE: original source closure did not link".into());}let binding=if d.language=="rust"{&linked["binding"]}else{&linked["originalEntryBinding"]};
+ let sig=neutral_signature(d,binding)?;let p=linked["program"].clone();analysis::pure_closed(&p)?;
+ // These linked mechanisms share the checked native reference semantics;
+ // differing top-level numeric policies cannot silently be rebased.
+ if p["numericPolicy"]!="strict-reference-v1"{return Err("E_TYPE: original source numeric policy requires an explicit compatible neutral lowering".into());}
+ let pin=digest("control.target-source-program",&p)?;
+ Ok(Port{declaration:d.clone(),signature:sig,program:p,actual_source_binding:json!({"originalEntryBinding":binding,"actualSourceClosure":linked["sourceClosure"],"actualResolvedSymbols":linked["resolvedSymbols"],"snapshotDigest":linked["snapshotDigest"],"closureDigest":linked["closureDigest"],"sourceLanguage":d.language}),program_digest:pin})
+}
+pub(super) fn manifest(snapshot:&Value)->Result<BTreeMap<String,String>,String>{let mut out=BTreeMap::new();for row in snapshot["files"].as_array().ok_or("E_SCOPE: original source files")?{let path=nonempty(row,"path")?;let sha=asterion_store::persistence::hash(row["source"].as_str().ok_or("E_SCOPE: exact source bytes")?.as_bytes());if row.get("sha256").is_some()&&row["sha256"]!=sha||out.insert(path,sha).is_some(){return Err("E_INTEGRITY: original multilingual source manifest changed".into());}}Ok(out)}

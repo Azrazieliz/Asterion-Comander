@@ -245,6 +245,46 @@ fn explicit_inputs(q:&Value,objective:&str)->R<Value>{
     }
     Ok(json!({}))
 }
+/// Preserve only literal original role/predicate spans actually represented
+/// by the discovered graph's capability/port witnesses. The rest remain
+/// inspectable obligations; the independent audit never certifies execution.
+fn source_trace(contract:&Value,target:&Value,bindings:&[Value],links:&[Value])->Vec<Value>{
+    let witness=&target["selectionWitness"];
+    let mut matched=BTreeSet::<String>::new();
+    for k in ["matchedOutputTerms","matchedIntentTerms"]{
+        matched.extend(witness[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+    }
+    for path in bindings.iter().filter_map(|b|b["inputPath"].as_str())
+        .chain(links.iter().flat_map(|e|[e["fromPath"].as_str(),e["toPath"].as_str()]).flatten())
+        .chain(target["outputPath"].as_str()){
+        matched.extend(terms(&leaf(path)));
+    }
+    let semantic_clauses:BTreeSet<_>=witness["sharedLanguageCapabilityWitness"].as_array().into_iter().flatten()
+        .filter_map(|w|w["clause"].as_u64()).collect();
+    let mut spans=BTreeMap::new();
+    for clause in contract["candidateObligations"].as_array().into_iter().flatten(){
+        if clause["clauseId"].as_u64().is_some_and(|id|semantic_clauses.contains(&id)){
+            let p=&clause["predicateSpan"];let t=&clause["originalPredicate"];
+            spans.insert(p.to_string(),json!({"originalSpan":p,"originalText":t,"basis":"actual shared language capability clause witness"}));
+        }
+        for r in clause["originalArgumentRoles"].as_array().into_iter().flatten(){
+            let role=terms(r["originalText"].as_str().unwrap_or(""));
+            if !role.is_empty()&&role.is_subset(&matched){
+                spans.insert(r["originalSpan"].to_string(),json!({"originalSpan":r["originalSpan"],"originalText":r["originalText"],
+                    "basis":"literal original argument role represented by selected capability or typed dataflow role"}));
+            }
+        }
+    }
+    // A matched lexical token is useful preservation evidence, but an
+    // unrepresented negation/quantifier is never treated as an input value.
+    for r in contract["sourceTokens"].as_array().into_iter().flatten(){
+        let token=terms(r["originalText"].as_str().unwrap_or(""));
+        if !token.is_empty()&&token.is_subset(&matched){
+            spans.entry(r["originalSpan"].to_string()).or_insert_with(||json!({"originalSpan":r["originalSpan"],"originalText":r["originalText"],"basis":"literal selected role token"}));
+        }
+    }
+    spans.into_values().collect()
+}
 pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
     stop(c)?;let objective=st(q,"objective")?;
     if objective.len()>4096||caps.len()>96||q.to_string().len()>6*1024*1024{return Err("E_RESOURCE: original objective or capability extent".into());}
@@ -287,11 +327,18 @@ pub(super) fn synthesize(q:&Value,caps:&[Capability],c:&AtomicBool)->R<Value>{
         json!({"priorDraftDigest":old["digest"],"previouslyMissingRolesNoLongerMissing":previous.iter().filter(|v|!missing_roles.contains(v)).collect::<Vec<_>>(),
             "oldApprovalCarriedForward":false,"recomputedFromCurrentEvidenceAndContracts":true})
     }else{Value::Null};
+    let contract=&q["nativeObjectiveAnalysis"]["sourceObligationContract"];
+    let trace=source_trace(contract,&target,&bindings,&links);
+    let review=if contract.is_object(){
+        super::objective_audit::review_contract(&json!({"originalObjective":objective,"originalSha256":sha(objective),
+            "candidateOriginalObjective":objective,"candidateTrace":trace,"producerClaimsObjectiveComplete":false}),contract,c)?
+    }else{json!({"state":"source-obligation-inventory-unavailable","actualObjectiveFulfillmentEstablished":false,"independentOutcomeEvidenceRequired":true})};
     let body=json!({"schema":"asterion.control.goal-backward-workflow-draft/1","originalObjective":objective,"status":status,
         "selectedGoal":target,"alternativeGoals":choices,"nodes":nodes,"links":links,
         "inputBindings":bindings,"dependencySelectionWitnesses":decisions,"missingEvidence":missing,
         "missingCompetence":if status=="workflow-competence-unresolved"{json!({"desiredOutcome":objective,"reason":"no actual available skill establishes requested output role","requiresNewSourceDerivedCapability":true})}else{Value::Null},
         "evaluationPlan":evaluation,"revision":revision,
+        "sourceObligationContract":contract,"originalSourceTrace":trace,"independentOriginalObjectiveCoverageReview":review,
         "sharedObjectiveAnalysis":{"primaryClauses":q["nativeObjectiveAnalysis"]["primaryClauses"],"constraintClauses":q["nativeObjectiveAnalysis"]["constraintClauses"],"modelRevision":q["nativeObjectiveAnalysis"]["modelRevision"]},
         "userSuppliedGraph":false,"noValuesInvented":true,
         "objectiveSemanticEquivalenceIndependentlyEstablished":false,"actualExecutionEstablished":false,"externalEffectsAuthorized":false,"ownerReviewRequired":true});

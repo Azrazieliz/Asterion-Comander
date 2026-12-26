@@ -54,13 +54,21 @@ final class ControlSourceSystemInvention {
     }
     private static void validateFiles(JSONObject result)throws Exception{
         JSONArray files=result.optJSONArray("generatedFiles");if(files==null)return;
-        if(files.length()<5||files.length()>32||!NexusLibraryProtocol.sha(result.optString("frozenProgramDigest")))throw new SecurityException("Unexpected source package extent.");
+        boolean complete=result.optBoolean("completeTargetSourcePackage",true);
+        if(files.length()>32||complete&&files.length()<5||!NexusLibraryProtocol.sha(result.optString("frozenProgramDigest")))throw new SecurityException("Unexpected source package extent.");
         Set<String> paths=new HashSet<>();
         for(int i=0;i<files.length();i++){JSONObject f=files.getJSONObject(i);String path=f.getString("path"),source=f.getString("source");
             if(path.isBlank()||path.startsWith("/")||path.contains("\\")||path.contains("..")||!paths.add(path)||
                 !NexusLibraryProtocol.hash(source.getBytes(StandardCharsets.UTF_8)).equals(f.opt("sha256")))
                 throw new SecurityException("Generated source package bytes or path changed.");}
-        if(!paths.contains("Cargo.toml")||!paths.contains("src/lib.rs")||!paths.contains("src/main.rs"))throw new SecurityException("Generated source package entry points missing.");
+        if(complete){
+            JSONObject selection=result.optJSONObject("targetLanguageSelection");String language=selection==null?"rust":selection.optString("selectedLanguage");
+            boolean valid=switch(language){case "rust"->paths.contains("Cargo.toml")&&paths.contains("src/lib.rs")&&paths.contains("src/main.rs");
+                case "python"->paths.contains("pyproject.toml")&&paths.contains("system.py")&&paths.contains("cli.py");
+                case "javascript"->paths.contains("package.json")&&paths.contains("system.js")&&paths.contains("cli.js");
+                case "android-kotlin","android-java"->paths.contains("settings.gradle")&&paths.contains("app/build.gradle")&&paths.contains("app/src/main/AndroidManifest.xml")&&paths.contains("app/src/main/assets/interface-plan.json")&&paths.stream().anyMatch(x->x.endsWith("/MainActivity.java"))&&paths.stream().anyMatch(x->x.endsWith("/MechanismEngine.java")||x.endsWith("/MechanismEngine.kt"));default->false;};
+            if(!valid)throw new SecurityException("Generated target language package entry points missing.");
+        }
     }
     static JSONObject quantum(ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostSourceSystemInventionAuthority")))throw new SecurityException("Reviewed original source invention required.");
