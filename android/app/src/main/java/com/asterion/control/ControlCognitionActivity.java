@@ -3009,6 +3009,7 @@ public final class ControlCognitionActivity extends Activity {
         dialog.show();
     }
     private static JSONArray generatedSystemFiles(JSONObject result){
+        if("asterion.control.whole-project-original-goal/1".equals(result.opt("schema"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.TRUE.equals(result.opt("exactReviewedOriginalSourcesStillLive"))){JSONObject selected=result.optJSONObject("selectedGeneratedPackage");return selected==null?null:selected.optJSONArray("generatedFiles");}
         JSONArray protocol=ControlCognitivePresentation.protocolProjectFiles(result);if(protocol!=null)return protocol;
         if("asterion.control.hybrid-work-task/1".equals(result.opt("schema"))&&"completed".equals(result.opt("state"))&&Boolean.TRUE.equals(result.opt("objectiveComplete"))&&Boolean.FALSE.equals(result.opt("publicationAuthorized"))&&Boolean.FALSE.equals(result.opt("externalEffectsAuthorized"))){
             JSONObject execution=result.optJSONObject("execution"),candidate=result.optJSONObject("candidate");

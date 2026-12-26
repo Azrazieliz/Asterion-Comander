@@ -24,9 +24,10 @@ fn rows(s:&Interaction)->impl Iterator<Item=&Value>{s.project_intent_continuity[
 fn identity(s:&Interaction,r:&Value)->Value{json!({"project":s.project_intent_continuity["project"],"taskId":r["taskId"],"requestDigest":r["requestDigest"],"resultDigest":r["resultDigest"]})}
 fn matches_identity(s:&Interaction,r:&Value,id:&Value)->bool{identity(s,r)==*id}
 fn selected(s:&Interaction)->Option<&Value>{rows(s).find(|r|matches_identity(s,r,&s.discourse[SELECT]["identity"]))}
-fn owner_record_valid(s:&Interaction,v:&Value)->bool{v["ownerSource"].as_str().is_some_and(registered_utterance)&&rows(s).any(|r|matches_identity(s,r,&v["identity"]))}
+fn same_request(s:&Interaction,r:&Value,id:&Value)->bool{let actual=identity(s,r);["project","taskId","requestDigest"].iter().all(|k|actual[*k]==id[*k])}
+fn owner_record_valid(s:&Interaction,v:&Value)->bool{v["ownerSource"].as_str().is_some_and(registered_utterance)&&rows(s).any(|r|same_request(s,r,&v["identity"]))}
 fn report_row(s:&Interaction,r:&Value)->Value{
- let corrections=s.discourse[CORRECTIONS].as_array().into_iter().flatten().filter(|v|owner_record_valid(s,v)&&matches_identity(s,r,&v["identity"])).cloned().collect::<Vec<_>>();
+ let corrections=s.discourse[CORRECTIONS].as_array().into_iter().flatten().filter(|v|owner_record_valid(s,v)&&same_request(s,r,&v["identity"])).map(|v|{let mut v=v.clone();v["workResultRevisionChanged"]=json!(v["identity"]["resultDigest"]!=r["resultDigest"]);v}).collect::<Vec<_>>();
  json!({"kind":"host-project-work-intent","identity":identity(s,r),"originalObjective":r["objective"],"hostReportedStatus":r["status"],"hostWorkRoot":r["sourceRoot"],"hostObservedAtMs":r["observedAtMs"],"ownerCorrectionProposals":corrections,"hostStatusIsNotFulfillment":true,"objectiveConditionsNotWorldFacts":true,"externalEffectsAuthorized":false})
 }
 fn set_selection(s:&mut Interaction,r:&Value){if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[SELECT]=json!({"identity":identity(s,r),"ownerSource":s.source});s.discourse.as_object_mut().map(|o|o.remove(PENDING));}
@@ -36,7 +37,7 @@ fn lexical_witness(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Optio
  let memory=grant["memoryBytes"].as_u64().unwrap_or(64<<20);if memory/4<control_language_structure::lexical_knowledge::minimum_verification_memory()?{return Ok(None);}
  let language=if matches!(s.language.as_str(),"en"|"fr"|"de"|"ja"){s.language.clone()}else{automatic_language::candidates(s,grant)?.languages.first().cloned().unwrap_or_else(||"en".into())};
  let pack=if language=="en"{None}else{control_language_structure::multilingual_pack::get(&language,memory)?};
- let model=if language=="en"{control_language_structure::embedded::model(memory)?}else if let Some(ref p)=pack{&p.model}else{return Ok(None);};
+ let model=if language=="en"{match control_language_structure::embedded::model(memory){Ok(m)=>m,Err(e)if e.starts_with("E_RESOURCE")=>return Ok(None),Err(e)=>return Err(e)}}else if let Some(ref p)=pack{&p.model}else{return Ok(None);};
  let graph=control_language_structure::analyze(model,&s.text,memory,cancel)?;let Some(nodes)=graph["tokens"].as_array()else{return Ok(None);};
  let mut english=control_language_structure::lexical_knowledge::Bank::new(memory/4);let mut dictionary=control_language_structure::interlingual_bank::Bank::new(memory/2);
  let categories:[(&str,&[(&str,&str)]);3]=[
@@ -87,24 +88,27 @@ fn work_candidates(s:&Interaction,w:&Value,grant:&Value,cancel:&AtomicBool)->Res
  }
  Ok(if exact.is_empty(){proposed}else{exact})
 }
-fn finish(s:&mut Interaction,r:&Value,w:&Value,explicit:bool)->Result<bool,String>{
+fn finish(s:&mut Interaction,r:&Value,w:&Value,explicit:bool,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
  let language=w["language"].as_str().unwrap_or("en");
  set_selection(s,r);let id=identity(s,r);let correction=w["operation"]=="correction-proposal";
  if correction{
   let owner=w["originalOwnerSource"].as_str().filter(|v|registered_utterance(v)).unwrap_or(&s.source);
   let original=w["originalOwnerText"].as_str().unwrap_or(&s.text).chars().take(8192).collect::<String>();
+  let revision=super::project_revision::construct(s,r["objective"].as_str().unwrap_or(""),w,grant,cancel)?;
   let mut previous=s.discourse[CORRECTIONS].as_array().cloned().unwrap_or_default();
   previous.retain(|v|owner_record_valid(s,v)&&v["ownerSource"]!=owner);
-  previous.push(json!({"identity":id,"ownerSource":owner,"ownerSelectionSource":s.source,"ownerCorrectionText":original,"originalOwnerObligationContract":w["sourceObligationContract"],"ownerSelectedTask":explicit,"state":"owner-revision-proposed","hostObjectiveChanged":false,"requiresWorkReassessment":true,"notWorldFact":true}));
+  previous.push(json!({"identity":id,"ownerSource":owner,"ownerSelectionSource":s.source,"ownerCorrectionText":original,"originalOwnerObligationContract":w["sourceObligationContract"],"ownerSelectedTask":explicit,"revisionProposalDigest":digest("control.project-work-owner-revision",&revision).ok(),"state":"owner-revision-proposed","hostObjectiveChanged":false,"requiresWorkReassessment":true,"notWorldFact":true}));
   if previous.len()>24{previous.drain(..previous.len()-24);}
   s.discourse[CORRECTIONS]=json!(previous);
+  s.answers=json!({"projectRevisionProposal":revision});
  }
  let row=report_row(s,r);
  let objective=r["objective"].as_str().unwrap_or("");let status=r["status"].as_str().unwrap_or("");
  let intro=match(language,correction){("fr",true)=>"J’ai relié votre correction à cet objectif de travail. Elle reste à réévaluer ; l’objectif enregistré n’a pas été modifié.",("de",true)=>"Ich habe Ihre Korrektur diesem Arbeitsziel zugeordnet. Das gespeicherte Ziel wurde nicht geändert und muss erneut bewertet werden.",("ja",true)=>"訂正をこの作業目標に関連付けました。保存済み目標は変更されておらず、再評価が必要です。",(_,true)=>"I’ve linked your correction to this Work objective. The stored objective is unchanged and needs reassessment.",("fr",false)=>"État communiqué par le système de travail (pas une preuve d’achèvement)",("de",false)=>"Vom Arbeitssystem gemeldeter Status (kein Nachweis der Erfüllung)",("ja",false)=>"作業システムの報告状態（達成の証明ではありません）",_=>"Work system status (not proof of fulfillment)"};
  let text=if correction{format!("{intro}\n{objective}")}else{format!("{objective}\n{intro}: {status}.")};
  s.meaning=json!({"act":"source-project-work-context","originalSource":s.source,"projectWorkIdentity":id,"sourceObligationContract":w["sourceObligationContract"],"operation":w["operation"],"readOnly":true});
- s.answers=json!({"status":if correction{"project-work-revision-proposed"}else{"project-work-context-reviewed"},"projectWorkIntent":row,"originalIntentWitness":w,"hostObjectiveChanged":false,"executionInferred":false,"externalEffectsAuthorized":false});
+ let revision=s.answers["projectRevisionProposal"].clone();
+ s.answers=json!({"projectRevisionProposal":revision,"status":if correction{"project-work-revision-proposed"}else{"project-work-context-reviewed"},"projectWorkIntent":row,"originalIntentWitness":w,"hostObjectiveChanged":false,"executionInferred":false,"externalEffectsAuthorized":false});
  s.responses.push(json!({"text":text}));s.language=language.into();s.phase="done".into();s.pending=None;s.blocker=Value::Null;Ok(true)
 }
 pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
@@ -114,11 +118,11 @@ pub(super) fn begin(s:&mut Interaction,grant:&Value,cancel:&AtomicBool)->Result<
   let text=s.text.trim();let n=text.strip_prefix("option ").unwrap_or(text).parse::<usize>().ok().and_then(|v|v.checked_sub(1));
   let exact=choices.iter().filter(|v|v["taskId"].as_str()==Some(text)).collect::<Vec<_>>();
   let choice=n.and_then(|i|choices.get(i)).or_else(||if let [r]=exact.as_slice(){Some(*r)}else{None});
-  if let Some(choice)=choice{let candidate=rows(s).find(|r|matches_identity(s,r,choice)).cloned();if let Some(r)=candidate{return finish(s,&r,&pending["witness"],true);}s.discourse.as_object_mut().map(|o|o.remove(PENDING));}
+  if let Some(choice)=choice{let candidate=rows(s).find(|r|matches_identity(s,r,choice)).cloned();if let Some(r)=candidate{return finish(s,&r,&pending["witness"],true,grant,cancel);}s.discourse.as_object_mut().map(|o|o.remove(PENDING));}
  }
  let Some(w)=lexical_witness(s,grant,cancel)?else{return Ok(false);};let candidates=work_candidates(s,&w,grant,cancel)?;
  if candidates.is_empty(){return Ok(false);}
- if let [v]=candidates.as_slice(){if v["exactTaskOrObjectiveReference"]==true||v["revalidatedSelectedReference"]==true||v["directOriginalWordMentions"].as_array().is_some_and(|a|!a.is_empty()){let row=rows(s).find(|r|matches_identity(s,r,&v["identity"])).cloned();if let Some(r)=row{return finish(s,&r,&w,false);}}}
+ if let [v]=candidates.as_slice(){if v["exactTaskOrObjectiveReference"]==true||v["revalidatedSelectedReference"]==true||v["directOriginalWordMentions"].as_array().is_some_and(|a|!a.is_empty()){let row=rows(s).find(|r|matches_identity(s,r,&v["identity"])).cloned();if let Some(r)=row{return finish(s,&r,&w,false,grant,cancel);}}}
  let identities=candidates.iter().map(|r|r["identity"].clone()).collect::<Vec<_>>();
  let labels=identities.iter().enumerate().filter_map(|(i,id)|rows(s).find(|r|matches_identity(s,r,id)).map(|r|format!("{}. {}",i+1,r["objective"].as_str().unwrap_or("")))).collect::<Vec<_>>().join("\n");
  if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[PENDING]=json!({"ownerSource":s.source,"choices":identities,"witness":w});

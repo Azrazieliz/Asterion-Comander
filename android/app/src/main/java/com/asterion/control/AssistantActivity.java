@@ -590,6 +590,7 @@ public final class AssistantActivity extends Activity {
                     java.util.List<TurnAction> secondary=new java.util.ArrayList<>();
                     if(!m.text.isBlank())tools.addView(iconControl("copy","Copy message",()->copyMessage(c,m)));
                     if(m.role.equals("user")){
+                        if(!m.text.isBlank()&&m.sourceId.isEmpty()&&!m.visual)secondary.add(new TurnAction("Develop project from objective",()->developOriginalProject(c,m)));
                         if(i+1<c.messages.size()&&c.messages.get(i+1).visual)secondary.add(new TurnAction("New image question",this::chooseImage));
                         else if((m.sourceId.isEmpty()||m.sourceProject.equals(c.project))&&(m.reviewedSources==null||m.reviewedSources.project.equals(c.project)))tools.addView(iconControl("edit","Edit message",()->edit(index)));
                     }
@@ -2317,7 +2318,7 @@ public final class AssistantActivity extends Activity {
         EditText question=new EditText(this);question.setText(attempt.owner.draft().strip());
         if(question.length()==0)question.setText("What visual movement trajectories are relevant across this recording?");
         LinearLayout fields=DesignSystem.vertical(this);fields.setPadding(dp(20),dp(10),dp(20),dp(10));
-        fields.addView(label("Control analyzes the selected recording locally, including all decoded-frame temporal measurements and selected higher-detail visual source windows. Only this file is authorized; no camera or microphone is opened. Audio is not analyzed by this route.",14,DesignSystem.MUTED,false));fields.addView(question);
+        fields.addView(label("Control analyzes the selected recording locally, including all decoded-frame temporal measurements and selected higher-detail visual source windows. Only this file is authorized; no camera or microphone is opened. When relevant, a bounded portion of its actual audio can be compared with visual events; speech, music identity and causes are not established.",14,DesignSystem.MUTED,false));fields.addView(question);
         AlertDialog review=new AlertDialog.Builder(this).setTitle("Ask about the selected recording").setView(fields).setPositiveButton("Analyze locally",null).setNegativeButton("Cancel",null).create();
         review.setOnDismissListener(d->sourceIntake.cancel(attempt));
         review.setOnShowListener(d->review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -2439,6 +2440,28 @@ public final class AssistantActivity extends Activity {
             catch(RuntimeException invalid){stopDictation();notice("Android returned invalid speech data. Draft unchanged.");}
         }
 
+    }
+    /** Direct ordinary objective→software Work, without requiring the user
+     * to retype a spec, select a predefined domain generator or import a repo
+     * when they explicitly intend to create a new project from scratch. */
+    private void developOriginalProject(AssistantConversation owner,AssistantConversation.Message message){
+        if(!idle()||session.conversation!=owner||!owner.messages.contains(message)||message.text.isBlank())return;AssistantConversation.Review review=owner.review();String objective=message.text;
+        AssistantProjectSelection selection=message.reviewedSources;java.util.List<AssistantProjectSelection.RepositoryRef> repos=selection!=null&&selection.project.equals(owner.project)?selection.repositories:java.util.List.of();
+        String[] options=repos.isEmpty()?new String[]{"Construct from the original objective","Use an independently authored assessment document"}:new String[]{"Construct with the exact selected repository sources","Construct from objective alone","Use an independently authored assessment document"};
+        new AlertDialog.Builder(this).setTitle("Develop original software project").setItems(options,(dialog,index)->{
+            if(!idle()||!review.matches(session.conversation))return;boolean selectedRepos=!repos.isEmpty()&&index==0,assessment=index==options.length-1;
+            if(selectedRepos){new AlertDialog.Builder(this).setTitle("Use the original reviewed sources?").setMessage("The local native intelligence derives the architecture and source candidate from the original objective and these exact repository snapshots. Originals stay unchanged; no app is installed or published.").setNegativeButton("Cancel",null).setPositiveButton("Develop project",(d,k)->{
+                if(!idle()||!review.matches(session.conversation))return;session.work.execute(()->{String id=null;try{JSONArray selected=new JSONArray();for(AssistantProjectSelection.RepositoryRef repo:repos)selected.put(new JSONObject().put("taskId",repo.taskId()).put("snapshotDigest",repo.snapshotDigest()));id=ControlCognitionRuntime.get(this).submitIndexedWholeProjectGoal(owner.project,owner.id,objective,selected);}catch(Exception unavailable){}final String queued=id;runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice(queued==null?"Original reviewed project sources are unavailable.":"Whole-project software development queued in Work.");});});
+                }).show();return;}
+            if(!assessment){startOriginalProject(owner,review,objective,null);return;}
+            session.work.execute(()->{JSONArray docs=null;try{docs=ControlCognitionRuntime.get(this).sourceSystemInventionChoices(owner.project);}catch(Exception unavailable){}final JSONArray ready=docs;runOnUiThread(()->{if(!alive||!idle()||!review.matches(session.conversation))return;if(ready==null||ready.length()==0){notice("No separately retained original assessment document is available.");return;}try{String[] names=new String[ready.length()];for(int j=0;j<names.length;j++)names[j]=ready.getJSONObject(j).getString("name");new AlertDialog.Builder(this).setTitle("Choose the separate original expected behavior").setItems(names,(d,j)->{try{startOriginalProject(owner,review,objective,ready.getJSONObject(j));}catch(Exception changed){notice("Original assessment document changed.");}}).setNegativeButton("Cancel",null).show();}catch(Exception unavailable){notice("Original assessment choices unavailable.");}});});
+        }).setNegativeButton("Cancel",null).show();
+    }
+    private void startOriginalProject(AssistantConversation owner,AssistantConversation.Review review,String objective,JSONObject independent){
+        if(!idle()||!review.matches(session.conversation))return;
+        new AlertDialog.Builder(this).setTitle("Construct original software?").setMessage("Control will derive requirements and construct source from your original objective. It will keep unsupported or unclear requirements unresolved rather than invent a successful result. No publication or installation.").setNegativeButton("Cancel",null).setPositiveButton("Construct",(d,k)->{
+            if(!idle()||!review.matches(session.conversation))return;session.work.execute(()->{String id=null;try{ControlCognitionRuntime runtime=ControlCognitionRuntime.get(this);JSONObject docs=new JSONObject();if(independent!=null)docs.put("independentEvaluationDocument",independent);JSONObject scope=runtime.reviewWholeProjectGoal(owner.project,objective,new JSONArray(),docs);id=runtime.submitWholeProjectGoal(scope);}catch(Exception unavailable){}final String queued=id;runOnUiThread(()->{if(alive&&review.matches(session.conversation))notice(queued==null?"Whole-project objective could not be admitted.":"Whole-project software development queued in Work.");});});
+        }).show();
     }
     private void reviewOrdinaryFailure(AssistantConversation owner,AssistantConversation.Message reply){
         if(!idle()||session.conversation!=owner||!owner.messages.contains(reply))return;int index=owner.messages.indexOf(reply);if(index<1||!"user".equals(owner.messages.get(index-1).role))return;

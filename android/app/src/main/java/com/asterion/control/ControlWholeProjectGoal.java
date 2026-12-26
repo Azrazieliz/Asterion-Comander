@@ -27,30 +27,34 @@ final class ControlWholeProjectGoal {
         if(!ControlCognitiveTasks.requestSha256(fresh).equals(ControlCognitiveTasks.requestSha256(granted)))throw new SecurityException("Original whole-project objective review changed.");
         JSONArray deps=new JSONArray(),repos=fresh.getJSONArray("reviewedSourceRepositoryDocuments");for(int i=0;i<repos.length();i++)deps.put(repos.getJSONObject(i).getString("sourceRoot"));
         for(String key:OPTIONAL){JSONObject pin=fresh.getJSONObject("reviewedDocuments").optJSONObject(key);if(pin!=null)deps.put(pin.getString("sourceRoot"));}
-        return new JSONObject().put("operation",OP).put("hostWholeProjectGoalAuthority",AUTH).put("reviewedWholeProjectGoal",fresh).put("project",fresh.getString("project")).put("sourceDependencies",deps);
+        return new JSONObject().put("operation",OP).put("hostWholeProjectGoalAuthority",AUTH).put("reviewedWholeProjectGoal",fresh).put("project",fresh.getString("project")).put("sourceDependencies",deps).put("memory_bytes",Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L));
     }
     private static String load(ControlCognitiveStore store,JSONObject pin)throws Exception{
         if(!ControlDocumentObjectiveWork.current(store,pin))throw new SecurityException("Original source evidence revoked.");JSONObject data=store.sourceSnapshot(pin.getString("sourceRoot"));String text=data.getString("text");byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
         if(bytes.length>1024*1024||!NexusLibraryProtocol.hash(bytes).equals(pin.opt("sourceSha256"))||!pin.getString("sourceRevision").equals(data.opt("revision")))throw new SecurityException("Original reviewed source bytes changed.");return text;
     }
     private static JSONObject document(ControlCognitiveStore store,JSONObject pin)throws Exception{return new JSONObject().put("sourceRoot",pin.getString("sourceRoot")).put("sha256",pin.getString("sourceSha256")).put("text",load(store,pin));}
-    private static void validateSourceFiles(JSONObject result)throws Exception{
+    static void validateSourceFiles(JSONObject result)throws Exception{
         JSONArray files=result.optJSONArray("generatedFiles");if(files!=null){if(files.length()>64)throw new SecurityException("Whole-project source package extent.");Set<String> paths=new HashSet<>();for(int i=0;i<files.length();i++){JSONObject row=files.getJSONObject(i);String path=row.getString("path"),source=row.getString("source");if(path.startsWith("/")||path.contains("..")||path.contains("\\")||!paths.add(path)||!NexusLibraryProtocol.hash(source.getBytes(StandardCharsets.UTF_8)).equals(row.opt("sha256")))throw new SecurityException("Whole-project generated source bytes changed.");}}
         if(result.optBoolean("productionActivationAuthorized",false)||result.optBoolean("externalEffectsAuthorized",false)||result.optBoolean("publicationAuthorized",false))throw new SecurityException("Unexpected whole-project construction authority.");
     }
     static JSONObject quantum(ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostWholeProjectGoalAuthority")))throw new SecurityException("Reviewed original whole-project source construction required.");
-        for(String key:new String[]{"snapshot","reviewedSourceRepositories","program","grant","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","independentStateWorkflowDocument","sourceWiring"})if(request.has(key))throw new SecurityException("Caller-directed source machinery not admitted.");
+        for(String key:new String[]{"snapshot","reviewedSourceRepositories","program","independentEvaluationDocument","reviewedServiceContractDocument","independentEffectWorkflowDocument","independentStateWorkflowDocument","sourceWiring"})if(request.has(key))throw new SecurityException("Caller-directed source machinery not admitted.");
         JSONObject scope=request.getJSONObject("reviewedWholeProjectGoal"),check=admit(store,scope);if(!check.getString("project").equals(request.opt("project")))throw new SecurityException("Original project scope changed.");
         JSONObject docs=scope.getJSONObject("reviewedDocuments"),repo=docs.optJSONObject("originalRepository");
         String root=repo==null?"owner-original-whole-project-goal:"+scope.getString("reviewDigest"):repo.getString("sourceRoot");
         JSONArray originalSources=scope.getJSONArray("reviewedSourceRepositoryDocuments"),sources=new JSONArray();for(int i=0;i<originalSources.length();i++){JSONObject pin=originalSources.getJSONObject(i);sources.put(new JSONObject().put("sourceRoot",pin.getString("sourceRoot")).put("snapshot",new JSONObject(load(store,pin))));}
-        JSONObject q=new JSONObject().put("operation",NATIVE).put("sourceRoot",root).put("objective",scope.getString("objective")).put("reviewedSourceRepositories",sources).put("grant",scope.getJSONObject("localBudget"));
+        JSONObject q=new JSONObject().put("operation",NATIVE).put("sourceRoot",root).put("objective",scope.getString("objective")).put("reviewedSourceRepositories",sources).put("grant",ControlSourceSystemInvention.admittedBudget(scope,request));
         if(repo!=null)q.put("snapshot",new JSONObject(load(store,repo)));
         for(String key:OPTIONAL)if(!key.equals("originalRepository")){JSONObject doc=docs.optJSONObject(key);if(doc!=null)q.put(key,document(store,doc));}
         JSONObject r=call.call(q);admit(store,scope);
-        if(!"asterion.control.whole-project-original-goal/1".equals(r.opt("schema"))||!root.equals(r.opt("sourceRoot"))||!scope.getString("objective").equals(r.opt("originalObjective"))||!Boolean.FALSE.equals(r.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(r.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(r.opt("publicationAuthorized")))throw new SecurityException("Unexpected original whole-project result.");
-        JSONArray routes=r.optJSONArray("nativeEngineeringRouteResults");if(routes!=null)for(int i=0;i<routes.length();i++){JSONObject nested=routes.getJSONObject(i).optJSONObject("result");if(nested!=null)validateSourceFiles(nested);}
+        return finalizeResult(r,root,scope.getString("objective"));
+    }
+    static JSONObject finalizeResult(JSONObject r,String root,String objective)throws Exception{
+        if(!"asterion.control.whole-project-original-goal/1".equals(r.opt("schema"))||!root.equals(r.opt("sourceRoot"))||!objective.equals(r.opt("originalObjective"))||!Boolean.FALSE.equals(r.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(r.opt("externalEffectsAuthorized"))||!Boolean.FALSE.equals(r.opt("publicationAuthorized")))throw new SecurityException("Unexpected original whole-project result.");
+        JSONArray routes=r.optJSONArray("nativeEngineeringRouteResults");JSONObject chosen=null;int packages=0;if(routes!=null)for(int i=0;i<routes.length();i++){JSONObject row=routes.getJSONObject(i),nested=row.optJSONObject("result");if(nested!=null){validateSourceFiles(nested);JSONArray files=nested.optJSONArray("generatedFiles");if(files!=null&&files.length()>0){packages++;chosen=new JSONObject().put("route",row.getString("route")).put("generatedFiles",files).put("actualTargetCompilationEstablished",false);}}}
+        if(packages==1)r.put("selectedGeneratedPackage",chosen);
         return r.put("exactReviewedOriginalSourcesStillLive",true).put("complete",true).put("objectiveComplete",false);
     }
 }

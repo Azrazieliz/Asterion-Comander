@@ -81,13 +81,33 @@ fn definition_rows(bank:&mut control_language_structure::lexical_knowledge::Bank
  }
  Ok(readings)
 }
+// Exact original concept ancestry, retained separately for each sense.
+// A shared ancestor supplies a reason for similarity, not referent identity.
+fn ancestor_paths(bank:&mut control_language_structure::lexical_knowledge::Bank,start:&str,cancel:&AtomicBool)->Result<BTreeMap<String,Vec<String>>,String>{
+ let mut paths=BTreeMap::from([(start.to_owned(),vec![start.to_owned()])]);let mut frontier=std::collections::VecDeque::from([start.to_owned()]);
+ while let Some(current)=frontier.pop_front(){if cancel.load(Ordering::Acquire)||paths.len()>=48{break;}let path=paths[&current].clone();if path.len()>=7{continue;}
+  let Some(row)=bank.original_concept(&current,cancel)?else{continue;};let syn=&row["originalSynset"];
+  for k in ["hypernym","instance_hypernym"]{for next in syn[k].as_array().into_iter().flatten().filter_map(Value::as_str){if paths.contains_key(next){continue;}let mut n=path.clone();n.push(next.into());paths.insert(next.into(),n);frontier.push_back(next.into());}}
+ }Ok(paths)
+}
+fn contextual_category_evidence(s:&Interaction,bank:&mut control_language_structure::lexical_knowledge::Bank,term:&Value,readings:&[Value],cancel:&AtomicBool)->Result<Vec<Value>,String>{
+ let label=norm(term["nominalLookupText"].as_str().unwrap_or(""));let mut evidence=vec![];
+ for b in s.knowledge.beliefs.iter().flatten().filter(|b|!b.epistemic.conditional()&&b.valid.contains(s.time)&&!b.atom.negative&&b.atom.predicate=="be"&&b.atom.arguments.len()==2&&b.atom.arguments[0].as_str().is_some_and(|v|norm(v)==label)).take(8){
+  if s.knowledge.beliefs.iter().flatten().any(|o|o.atom==b.atom.opposite()&&!o.epistemic.conditional()&&o.valid.contains(s.time)){continue;}
+  let Some(category)=b.atom.arguments[1].as_str()else{continue;};let targets=bank.original_candidates(category,"n",cancel)?.into_keys().collect::<BTreeSet<_>>();if targets.is_empty(){continue;}
+  for r in readings{let Some(id)=r["sourceSense"]["lexicalSense"]["synset"].as_str()else{continue;};let paths=ancestor_paths(bank,id,cancel)?;
+   for (target,path) in paths.iter().filter(|(k,_)|targets.contains(*k)){evidence.push(json!({"candidateSense":id,"originalCategorySense":target,"actualContextClassAtom":b.atom,"actualContextSources":b.sources,"originalLexicalAncestry":path,"contextRelationNotUniqueSenseProof":true}));}
+  }
+ }Ok(evidence)
+}
 fn lexical_answer(s:&mut Interaction,intent:Value,bank:&mut control_language_structure::lexical_knowledge::Bank,grant:&Value,cancel:&AtomicBool)->Result<bool,String>{
- let mut concepts=vec![];for term in intent["terms"].as_array().into_iter().flatten(){let rows=definition_rows(bank,term,&s.text,cancel)?;if rows.is_empty(){return Ok(false);}
+ let mut concepts=vec![];for term in intent["terms"].as_array().into_iter().flatten(){let mut rows=definition_rows(bank,term,&s.text,cancel)?;if rows.is_empty(){return Ok(false);}
   // Proper names found in owned context are not definition requests for a
   // dictionary namesake. Prefer actual source relationship evidence.
   let label=norm(term["nominalLookupText"].as_str().unwrap_or(""));let named=s.knowledge.bases.iter().any(|f|f.atom.arguments.iter().any(|a|a.as_str().is_some_and(|x|norm(x)==label))&&f.valid.contains(s.time));
   if named&&term["headPartOfSpeech"]=="PROPN"{return Ok(false);}
-  concepts.push(json!({"originalTerm":term,"sourceSenseCandidates":rows,"knownConversationEntity":named,"senseSelectionEstablished":false}));
+  let support=contextual_category_evidence(s,bank,term,&rows,cancel)?;rows.sort_by_key(|r|std::cmp::Reverse(support.iter().filter(|e|e["candidateSense"]==r["sourceSense"]["lexicalSense"]["synset"]).count()));
+  concepts.push(json!({"originalTerm":term,"sourceSenseCandidates":rows,"actualContextCategoryEvidence":support,"knownConversationEntity":named,"senseSelectionEstablished":false}));
  }
  let mut paragraphs=vec![];for c in &concepts{
   let term=c["originalTerm"]["originalText"].as_str().unwrap_or("");let senses=c["sourceSenseCandidates"].as_array().cloned().unwrap_or_default();
@@ -95,15 +115,17 @@ fn lexical_answer(s:&mut Interaction,intent:Value,bank:&mut control_language_str
   let one=senses.len()==1&&senses[0]["wholeOriginalNominal"]==true&&intent["completeSourceCoverage"]==true;
   let header=if one{format!("{term}:")}else{format!("{term} has these source-attested possible meanings:")};
   if one&&intent["kind"]!="classification"{paragraphs.push(format!("{header} {}",senses[0]["sourceDefinition"].as_str().unwrap_or("")));}else{paragraphs.push(format!("{header}\n{}",labels.join("\n")));}
+  if !c["actualContextCategoryEvidence"].as_array().is_none_or(Vec::is_empty){paragraphs.push("The first meanings are compatible with a category established in our earlier conversation. This is contextual evidence, not proof that you intended that particular meaning.".into());}
  }
  let mut comparison=vec![];if concepts.len()==2{
-  let pairs=concepts[0]["sourceSenseCandidates"].as_array().into_iter().flatten().flat_map(|a|concepts[1]["sourceSenseCandidates"].as_array().into_iter().flatten().map(move|b|(a,b)));
+  let pairs=concepts[0]["sourceSenseCandidates"].as_array().into_iter().flatten().take(3).flat_map(|a|concepts[1]["sourceSenseCandidates"].as_array().into_iter().flatten().take(3).map(move|b|(a,b)));
   for(a,b)in pairs{let aid=a["sourceSense"]["lexicalSense"]["synset"].as_str();let bid=b["sourceSense"]["lexicalSense"]["synset"].as_str();
    let aa=a["directOriginalHypernyms"].as_array().into_iter().flatten().filter_map(|r|r["synset"].as_str()).collect::<BTreeSet<_>>();let bb=b["directOriginalHypernyms"].as_array().into_iter().flatten().filter_map(|r|r["synset"].as_str()).collect::<BTreeSet<_>>();let common=aa.intersection(&bb).copied().collect::<Vec<_>>();
-   if aid.is_some()&&aid==bid||!common.is_empty(){comparison.push(json!({"firstOriginalSense":aid,"secondOriginalSense":bid,"sameOriginalSynset":aid.is_some()&&aid==bid,"sharedDirectHypernyms":common,"senseSelectionEstablished":false}));}
+   let mut nearest=Value::Null;if let (Some(aid),Some(bid))=(aid,bid){let aa=ancestor_paths(bank,aid,cancel)?;let bb=ancestor_paths(bank,bid,cancel)?;if let Some((id,path,other))=aa.iter().filter_map(|(id,path)|bb.get(id).map(|p|(id,path,p))).min_by_key(|(_,p,q)|p.len()+q.len()){let original=bank.original_concept(id,cancel)?;nearest=json!({"sharedOriginalSynset":id,"originalMembers":original.as_ref().map(|r|r["originalSynset"]["members"].clone()),"firstOriginalPath":path,"secondOriginalPath":other,"boundedSourceTraversal":true});}}
+   if aid.is_some()&&aid==bid||!common.is_empty()||nearest.is_object(){comparison.push(json!({"firstOriginalSense":aid,"secondOriginalSense":bid,"sameOriginalSynset":aid.is_some()&&aid==bid,"sharedDirectHypernyms":common,"closestSharedSourceAncestor":nearest,"senseSelectionEstablished":false}));}
   }
   if comparison.iter().any(|r|r["sameOriginalSynset"]==true){paragraphs.push("At least one original lexical sense is shared. That does not establish that the terms are interchangeable in every context.".into());}
-  else if !comparison.is_empty(){paragraphs.push("Some meanings share an original broader lexical category, although the specific senses differ.".into());}
+  else if !comparison.is_empty(){let cats=comparison.iter().flat_map(|r|r["closestSharedSourceAncestor"]["originalMembers"].as_array().into_iter().flatten()).filter_map(Value::as_str).take(4).collect::<BTreeSet<_>>();let label=cats.into_iter().collect::<Vec<_>>().join(", ");paragraphs.push(if label.is_empty(){"Some meanings share an original broader lexical category, although the specific senses differ.".into()}else{format!("Some meanings meet in these broader source categories: {label}. Their separate meanings are preserved.")});}
   else{paragraphs.push("The retained lexical records do not establish an exact shared sense or direct category. The definitions above are the source-backed distinction, not a proof of unrelated meanings.".into());}
  }
  if concepts.iter().any(|c|c["sourceSenseCandidates"].as_array().is_some_and(|v|v.len()>1)||c["sourceSenseCandidates"][0]["wholeOriginalNominal"]!=true)||intent["completeSourceCoverage"]!=true{paragraphs.push("The original wording does not uniquely establish which sense you intend. I kept the alternatives separate.".into());}
@@ -161,6 +183,32 @@ fn partial(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>
  text.push_str(" Can you clarify the intended outcome or the specific relationship you want me to address?");
  Ok(Some(json!({"operator":"focused-source-clarification","text":text,"originalSourceObligationContract":source,"exactSourceMentions":salient,"sourceRoleHypotheses":roles,"relatedVerifiedPremises":examples,"wholeMeaningEstablished":false,"externalEffectsAuthorized":false})))
 }
+// Distinguish an unknown conjunction from its individually supported
+// propositions. Preserve exact witnesses and communicate which relation is
+// missing or which shared binding failed, rather than inventing a cause.
+fn partial_query_reasoning(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
+ if s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true||s.meaning["act"]!="query"{return Ok(None);}
+ let Some(rows)=s.answers["conjuncts"].as_array()else{return Ok(None);};if rows.len()<2||rows.len()>12{return Ok(None);}
+ let mut established=vec![];let mut missing=vec![];
+ for row in rows{
+  let Ok(query)=decode::<Atom>(&row["query"],"ordinary unanswered relation")else{continue;};
+  if row["status"]=="supported"{for w in row["positive"].as_array().into_iter().flatten().take(2){let Ok(a)=decode::<Atom>(&w["atom"],"ordinary partial proof")else{continue;};if a.validate(true).is_ok(){established.push(json!({"atom":a,"originalConjunct":query,"witness":w,"text":render(s,&a,grant,cancel)?}));}}}
+  else if row["status"]=="unknown"{missing.push(json!({"originalConjunct":query,"text":render(s,&query,grant,cancel)?,"absenceNotFalse":true}));}
+ }
+ if established.is_empty(){return Ok(None);}
+ let supported=established.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(" ");
+ let unresolved=missing.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join(" ");
+ let text=match(s.language.as_str(),missing.is_empty()){
+ ("fr",true)=>format!("Les relations suivantes sont étayées séparément : {supported} Mais aucun témoin commun ne satisfait la demande entière."),
+ ("de",true)=>format!("Diese Beziehungen sind einzeln belegt: {supported} Ein gemeinsamer Nachweis der gesamten Anfrage fehlt."),
+ ("ja",true)=>format!("各関係には個別の根拠があります：{supported} ただし要求をまとめて満たす根拠はありません。"),
+ (_,true)=>format!("I can establish these relationships separately: {supported} I still have no common binding that establishes the whole request."),
+ ("fr",false)=>format!("Je peux établir séparément : {supported} Les relations suivantes restent à vérifier : {unresolved}"),
+ ("de",false)=>format!("Einzeln belegt ist: {supported} Folgende Beziehungen bleiben ungeklärt: {unresolved}"),
+ ("ja",false)=>format!("個別に確認できる関係：{supported} 未確認の関係：{unresolved}"),
+ _=>format!("I can establish these parts separately: {supported} What remains unresolved is: {unresolved}")};
+ Ok(Some(json!({"operator":"source-independent-partial-query-reasoning","text":text,"actualPartialRelationWitnesses":established,"unresolvedOriginalConjuncts":missing,"wholeQueryStillUnknown":true,"partialWitnessesNotJoined":true,"externalEffectsAuthorized":false})))
+}
 fn unknown_move(s:&Interaction,grant:&Value,cancel:&AtomicBool)->Result<Option<Value>,String>{
  if s.answers["status"]!="unknown"||s.answers["closureComplete"]!=true||s.responses.iter().any(|r|r["basis"].as_str().is_some_and(|v|v.contains("evidence-inquiry")||v.contains("missing-observation")))||!matches!(s.meaning["act"].as_str(),Some("query"|"count-query"|"alternative-query")){return Ok(None);}
  let gap=&s.answers["evidenceGap"];let Ok(next)=decode::<Atom>(&gap["candidateObservation"],"source-selected missing observation")else{return Ok(None);};
@@ -212,6 +260,7 @@ pub(super) fn finalize(s:&mut Interaction,grant:&Value,budget:u64,cancel:&Atomic
    }
   }
   if let Some(p)=partial(s,grant,cancel)?{if let Some(t)=p["text"].as_str(){text.push(t.into());s.responses.push(json!({"text":t,"basis":"source-partial-turn-clarification"}));}moves.push(p);}
+  if let Some(p)=partial_query_reasoning(s,grant,cancel)?{if let Some(t)=p["text"].as_str(){text.push(t.into());s.responses.push(json!({"text":t,"basis":"source-partial-inference-explanation"}));}moves.push(p);}
   if let Some(p)=unknown_move(s,grant,cancel)?{if let Some(t)=p["text"].as_str(){if !text.iter().any(|r|r.contains(t)){text.push(t.into());s.responses.push(json!({"text":t,"basis":"native-typed-next-inquiry"}));}}moves.push(p);}
  }
  if moves.is_empty()&&s.responses.is_empty()&&s.phase=="blocked"{

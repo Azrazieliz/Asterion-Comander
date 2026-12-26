@@ -135,6 +135,11 @@ final class ControlVideoRecordingEvidence {
         JSONArray receipt()throws Exception{JSONArray rows=new JSONArray();for(var f:frames)rows.put(new JSONObject().put("originalDecodedFrameOrdinal",f.ordinal()).put("originalPresentationTimeUs",f.presentationUs()).put("actualSelectedDecodedRasterWidth",f.width()).put("actualSelectedDecodedRasterHeight",f.height()).put("actualSelectedDecodedRasterSha256",f.sha()));return rows;}
         @Override public void close(){for(var f:frames)Arrays.fill(f.rgb(),(byte)0);frames.clear();}
     }
+    private static JSONArray workingReceipts(java.util.List<ControlSourceVisualObjectiveEvidence.Frame> frames)throws Exception{JSONArray rows=new JSONArray();for(var f:frames)rows.put(new JSONObject().put("originalDecodedFrameOrdinal",f.ordinal()).put("originalPresentationTimeUs",f.presentationUs()).put("actualSelectedDecodedRasterWidth",f.width()).put("actualSelectedDecodedRasterHeight",f.height()).put("actualSelectedDecodedRasterSha256",f.sha()));return rows;}
+    private static boolean audioObjective(String objective){if(objective==null)return false;String q=objective.toLowerCase(java.util.Locale.ROOT);return q.matches("(?s).*\\b(audio|sound|sounds|voice|voices|speech|speak|speaking|heard|hear|noise|music|listen|listening|describe|summarize|happens|happened|meaning|context)\\b.*");}
+    private static long audioStart(String objective,long first,long last){String q=objective.toLowerCase(java.util.Locale.ROOT);java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:at|around|near)\\s+(\\d{1,5})\\s*(?:s|sec|seconds)\\b").matcher(q);if(m.find()){try{return Math.max(first,Math.min(last,first+Long.parseLong(m.group(1))*1000000L-4000000L));}catch(NumberFormatException ignored){}}
+        return q.matches("(?s).*\\b(end|ending|last|later|final)\\b.*")?Math.max(first,last-12000000L):first;
+    }
     static JSONObject analyze(Context app,Uri uri,BooleanSupplier cancelled)throws Exception{return analyze(app,uri,"",cancelled);}
     static JSONObject analyze(Context app,Uri uri,String objective,BooleanSupplier cancelled)throws Exception{
         permit(app,uri,cancelled);MediaExtractor extractor=new MediaExtractor();MediaCodec codec=null;
@@ -184,7 +189,6 @@ final class ControlVideoRecordingEvidence {
             if(decoded<2||batch.size()<2)throw new IllegalArgumentException("insufficient_decoded_original_frames");
             result=submit(root,first,batch,checkpoint,true,decoded,cancelled);collect(result,tracks,receipts);
             permit(app,uri,cancelled);
-            if(!original.equals(fileDigest(app,uri,file,cancelled)))throw new SecurityException("original_recording_changed_during_decode");
             JSONArray time=new JSONArray();for(Long pts:timestamps)time.put(pts);
             JSONObject summary=result.getJSONObject("temporalSummary");JSONArray materialized=new JSONArray();for(JSONObject row:tracks)materialized.put(row);
             result.put("temporalContinuity",new JSONObject().put("trackCount",summary.getLong("trackCount")).put("multiPairTrackCount",summary.getLong("multiPairTrackCount"))
@@ -192,17 +196,29 @@ final class ControlVideoRecordingEvidence {
                 .put("tracks",materialized).put("materializedTrackCount",materialized.length()).put("allTrackDetailMaterialized",materialized.length()==summary.getLong("trackCount"))
                 .put("physicalIdentityEstablished",false).put("semanticWorldEventEstablished",false)).put("sourceSegmentReceipts",receipts);
             result.remove("checkpoint");result.remove("segmentReceipt");
-            if(semantic.frames.size()>=2)try{
-                ControlSourceVisualObjectiveEvidence.Result detailed=ControlSourceVisualObjectiveEvidence.inspect(semantic.frames,root,objective,cancelled);
-                JSONArray validated=new JSONArray();for(JSONObject p:detailed.sources())validated.put(p);
-                result.put("nativeVisualObjectiveSourceProjections",validated).put("nativeVisualObjectiveProvisionalSummary",detailed.provisionalSummary())
-                    .put("nativeVisualObjectiveActualWorkingRasterReceipts",semantic.receipt()).put("nativeVisualObjectiveCoverage","selected actual decoded visual windows only; all-frame lower-detail trajectory remains separate")
-                    .put("allFrameSemanticInterpretationEstablished",false);
+            boolean audioAnalyzed=false;
+            if(semantic.frames.size()>=2||audioObjective(objective)&&batch.size()>=2)try{
+                ArrayList<ControlSourceVisualObjectiveEvidence.Frame> chosen=new ArrayList<>(semantic.frames);
+                if(chosen.size()<2){chosen.clear();for(int i=0;i<batch.size();i++){Sample f=batch.get(i);chosen.add(new ControlSourceVisualObjectiveEvidence.Frame(first+i,f.timestampUs,f.width,f.height,f.rgb,f.sha));}}
+                // Release the already-completed video decoder before any
+                // optional same-recording PCM decoding.
+                if(codec!=null){if(started)codec.stop();codec.release();codec=null;started=false;}
+                ControlRecordingAudioSource.Evidence selectedAudio=null;if(audioObjective(objective))try{selectedAudio=ControlRecordingAudioSource.decode(app,uri,file,audioStart(objective,timestamps.get(0),timestamps.get(timestamps.size()-1)),cancelled);}
+                catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve actual original visual source evidence. */}
+                try(ControlRecordingAudioSource.Evidence audio=selectedAudio){
+                    ControlSourceVisualObjectiveEvidence.Result detailed=ControlSourceVisualObjectiveEvidence.inspect(chosen,root,objective,audio,cancelled);
+                    JSONArray validated=new JSONArray();for(JSONObject p:detailed.sources()){validated.put(p);if(p.optString("sourceRoot").startsWith("reviewed-audiovisual-source-context:"))audioAnalyzed=true;}
+                    result.put("nativeVisualObjectiveSourceProjections",validated).put("nativeVisualObjectiveProvisionalSummary",detailed.provisionalSummary())
+                        .put("nativeVisualObjectiveActualWorkingRasterReceipts",workingReceipts(chosen)).put("nativeVisualObjectiveCoverage","selected actual decoded visual windows only; all-frame lower-detail trajectory remains separate")
+                        .put("allFrameSemanticInterpretationEstablished",false);
+                    if(audioAnalyzed&&audio!=null)result.put("nativeActualRecordingAudioReceipt",audio.receipt()).put("nativeRecordingAudioCoverage","bounded contiguous actual decoded source PCM16; coarse changes only, no speech, music, identity or causation established");
+                }
             }catch(InterruptedException stopped){throw stopped;}catch(Exception|OutOfMemoryError unavailable){/* Preserve independent all-frame native temporal observations. */}
             permit(app,uri,cancelled);
+            if(!original.equals(fileDigest(app,uri,file,cancelled)))throw new SecurityException("original_recording_changed_during_decode");
             return result.put("originalEncodedFileSha256",original).put("originalVideoTrack",track).put("declaredRotation",rotation)
                 .put("actualDecoderEndOfStream",true).put("actualDecodedOriginalFrameCount",decoded).put("originalPresentationTimeUs",time)
-                .put("rasterMethod","center-sampled-upright-yuv420-rgb; native temporal inference").put("audioAnalyzed",false).put("externalEffectsAuthorized",false);
+                .put("rasterMethod","center-sampled-upright-yuv420-rgb; native temporal inference").put("audioAnalyzed",audioAnalyzed).put("externalEffectsAuthorized",false);
         }finally{semantic.close();for(Sample frame:batch)Arrays.fill(frame.rgb,(byte)0);if(codec!=null){if(started)try{codec.stop();}catch(Exception ignored){}codec.release();}extractor.release();}
     }
     static String describe(JSONObject result)throws Exception{
@@ -210,6 +226,6 @@ final class ControlVideoRecordingEvidence {
             result.optLong("actualDecodedOriginalFrameCount")!=result.optLong("comparedOriginalFrameCount"))throw new IllegalStateException("video_receipt_incomplete");
         JSONObject graph=result.getJSONObject("temporalContinuity");return "I decoded and compared "+result.getLong("actualDecodedOriginalFrameCount")+" frames from the selected recording. "+
             graph.optInt("multiPairTrackCount")+" local visual movement trajectories were supported across multiple consecutive frame pairs. "+
-            graph.optLong("ambiguousLinkCount")+" competing associations remain unresolved. These are source-pixel observations and movement hypotheses, not established physical identities or interpreted real-world acts. Audio was not analyzed."+(graph.optBoolean("allTrackDetailMaterialized")?"":" Detailed trajectories are partially materialized; all frame comparisons are included in the source trace.");
+            graph.optLong("ambiguousLinkCount")+" competing associations remain unresolved. These are source-pixel observations and movement hypotheses, not established physical identities or interpreted real-world acts."+(result.optBoolean("audioAnalyzed",false)?" A bounded actual original decoded audio interval was analyzed for coarse source-clock acoustic changes, distinct from speech or source identity.":" Audio was not analyzed.")+(graph.optBoolean("allTrackDetailMaterialized")?"":" Detailed trajectories are partially materialized; all frame comparisons are included in the source trace.");
     }
 }

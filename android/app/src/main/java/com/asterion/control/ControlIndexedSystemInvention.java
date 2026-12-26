@@ -38,8 +38,11 @@ final class ControlIndexedSystemInvention {
             .put("originalSourceBytes",bytes).put("localBudget",localBudget).put("publicationAuthorized",false).put("productionActivationAuthorized",false).put("externalEffectsAuthorized",false);
         return reviewed.put("reviewDigest",pin(reviewed));
     }
+    static JSONObject reviewWholeGoal(ControlCognitiveTasks tasks,ControlCognitiveStore store,String project,String conversation,String objective,JSONArray selected)throws Exception{
+        JSONObject scope=review(tasks,store,project,conversation,objective,selected);scope.remove("reviewDigest");scope.put("constructionMode","whole-original-goal").put("localBudget",new JSONObject().put("memoryBytes",224L<<20).put("steps",12000000).put("primitiveWork",450000000).put("maxSourceIndexWork",4096).put("maxRelevantSourceRoles",24).put("maxAssignments",18000).put("maxObservationClasses",3000).put("maxCompositionDepth",3));return scope.put("reviewDigest",pin(scope));
+    }
     static JSONObject admit(ControlCognitiveTasks tasks,ControlCognitiveStore store,JSONObject granted)throws Exception{
-        JSONObject fresh=review(tasks,store,granted.getString("project"),granted.getString("conversation"),granted.getString("originalObjective"),granted.getJSONArray("originalIndexes"));
+        JSONObject fresh="whole-original-goal".equals(granted.opt("constructionMode"))?reviewWholeGoal(tasks,store,granted.getString("project"),granted.getString("conversation"),granted.getString("originalObjective"),granted.getJSONArray("originalIndexes")):review(tasks,store,granted.getString("project"),granted.getString("conversation"),granted.getString("originalObjective"),granted.getJSONArray("originalIndexes"));
         if(!AUTH.equals(granted.opt("schema"))||!pin(fresh).equals(pin(granted)))throw new SecurityException("Exact original source invention scope changed.");
         long reservation=Math.addExact(Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L),Math.multiplyExact(fresh.getLong("originalSourceBytes"),16L));
         return new JSONObject().put("operation",OP).put("hostIndexedSystemInventionAuthority",AUTH)
@@ -60,9 +63,10 @@ final class ControlIndexedSystemInvention {
             sources.put(new JSONObject().put("sourceRoot","reviewed-repository:"+row.getString("snapshotDigest")).put("snapshot",snapshot));
         }
         String source="owner-objective:"+scope.getString("reviewDigest");
-        JSONObject nativeRequest=new JSONObject().put("operation",ControlSourceSystemInvention.NATIVE).put("objective",scope.getString("originalObjective"))
+        boolean whole="whole-original-goal".equals(scope.opt("constructionMode"));JSONObject nativeRequest=new JSONObject().put("operation",whole?ControlWholeProjectGoal.NATIVE:ControlSourceSystemInvention.NATIVE).put("objective",scope.getString("originalObjective"))
             .put("sourceRoot",source).put("reviewedSourceRepositories",sources).put("grant",ControlSourceSystemInvention.admittedBudget(scope,request));
         JSONObject result=call.call(nativeRequest);JSONObject after=admit(tasks,store,scope);
+        if(whole){if(!pin(current).equals(pin(after)))throw new SecurityException("Original whole project source changed.");return ControlWholeProjectGoal.finalizeResult(result,source,scope.getString("originalObjective")).put("sourceSelectedFromExistingRepositoryWork",true);}
         if(!pin(current).equals(pin(after))||!"asterion.control.invented-source-system/1".equals(result.opt("schema"))
             ||!source.equals(result.opt("sourceRoot"))||!scope.getString("originalObjective").equals(result.opt("originalObjective"))
             ||!Boolean.FALSE.equals(result.opt("productionActivationAuthorized"))||!Boolean.FALSE.equals(result.opt("publicationAuthorized"))

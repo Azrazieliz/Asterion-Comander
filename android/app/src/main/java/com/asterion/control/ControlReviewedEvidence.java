@@ -433,7 +433,7 @@ final class ControlReviewedEvidence {
         sources.put(new JSONObject().put("sourceRoot",root).put("sourceRevision",original).put("sourceSha256",sha(description)).put("kind","local-video-measurement").put("text",description).put("facts",facts));
         imageSummary=description;imageEvidence="Original video SHA-256 "+original+"; decoded frame count "+result.getLong("actualDecodedOriginalFrameCount")+".";JSONArray advanced=result.optJSONArray("nativeVisualObjectiveSourceProjections");if(advanced!=null){ArrayList<JSONObject> verified=new ArrayList<>();for(int i=0;i<advanced.length();i++)verified.add(advanced.getJSONObject(i));
             visualSourceObjective(new ControlSourceVisualObjectiveEvidence.Result(java.util.List.copyOf(verified),result.optString("nativeVisualObjectiveProvisionalSummary","")));
-            imageEvidence+=" Additional native semantic evidence is based on selected actual decoded source windows, not every full-resolution frame.";
+            imageEvidence+=" Additional native semantic evidence is based on selected actual decoded source windows, not every full-resolution frame.";if(result.optBoolean("audioAnalyzed",false))imageEvidence+=" Bounded actual original decoded audio supports conditional coarse acoustic change and source-clock relationships, not spoken words or verified cause.";
         }
     }
     void image(OnDeviceVisionImage frame,ControlImageMeasurements.Result measured)throws Exception{image(frame,measured,null);}

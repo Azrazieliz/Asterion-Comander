@@ -30,7 +30,7 @@ final class ControlRepositoryAlgorithmExtension {
         JSONObject fresh=review(store,granted.getString("project"),granted.getString("objective"),granted.getJSONObject("reviewedDocuments"));
         if(!ControlCognitiveTasks.requestSha256(fresh).equals(ControlCognitiveTasks.requestSha256(granted)))throw new SecurityException("Original reviewed repository extension scope changed.");
         JSONArray deps=new JSONArray();for(String key:KEYS)deps.put(fresh.getJSONObject("reviewedDocuments").getJSONObject(key).getString("sourceRoot"));
-        return new JSONObject().put("operation",OP).put("hostRepositoryAlgorithmExtensionAuthority",AUTH).put("reviewedRepositoryAlgorithmExtension",fresh).put("project",fresh.getString("project")).put("sourceDependencies",deps);
+        return new JSONObject().put("operation",OP).put("hostRepositoryAlgorithmExtensionAuthority",AUTH).put("reviewedRepositoryAlgorithmExtension",fresh).put("project",fresh.getString("project")).put("sourceDependencies",deps).put("memory_bytes",Math.multiplyExact(fresh.getJSONObject("localBudget").getLong("memoryBytes"),4L));
     }
     private static String load(ControlCognitiveStore store,JSONObject pin)throws Exception{
         if(!ControlDocumentObjectiveWork.current(store,pin))throw new SecurityException("Original source evidence revoked.");
@@ -41,14 +41,14 @@ final class ControlRepositoryAlgorithmExtension {
     private static JSONObject document(ControlCognitiveStore store,JSONObject pin)throws Exception{return new JSONObject().put("sourceRoot",pin.getString("sourceRoot")).put("sha256",pin.getString("sourceSha256")).put("text",load(store,pin));}
     static JSONObject quantum(ControlCognitiveStore store,JSONObject request,ControlNativeCognition.Kernel call)throws Exception{
         if(!OP.equals(request.opt("operation"))||!AUTH.equals(request.opt("hostRepositoryAlgorithmExtensionAuthority")))throw new SecurityException("Original reviewed repository extension required.");
-        for(String k:new String[]{"snapshot","reviewedInventedAlgorithm","grant","independentEvaluationDocument","independentRepositoryWorkflowDocument","program","binding","entry"})if(request.has(k))throw new SecurityException("Caller-directed source machinery not admitted.");
+        for(String k:new String[]{"snapshot","reviewedInventedAlgorithm","independentEvaluationDocument","independentRepositoryWorkflowDocument","program","binding","entry"})if(request.has(k))throw new SecurityException("Caller-directed source machinery not admitted.");
         JSONObject scope=request.getJSONObject("reviewedRepositoryAlgorithmExtension"),checked=admit(store,scope);
         if(!checked.getString("project").equals(request.opt("project")))throw new SecurityException("Original project scope changed.");
         JSONObject docs=scope.getJSONObject("reviewedDocuments"),repo=docs.getJSONObject("originalRepository");
         JSONObject algorithm=new JSONObject().put("artifact",new JSONObject(load(store,docs.getJSONObject("algorithmArtifact"))))
             .put("originalObjectiveDocument",document(store,docs.getJSONObject("algorithmObjective"))).put("independentEvaluationDocument",document(store,docs.getJSONObject("algorithmAcceptance")));
         JSONObject q=new JSONObject().put("operation",NATIVE).put("objective",scope.getString("objective")).put("sourceRoot",repo.getString("sourceRoot"))
-            .put("snapshot",new JSONObject(load(store,repo))).put("reviewedInventedAlgorithm",algorithm).put("grant",scope.getJSONObject("localBudget"))
+            .put("snapshot",new JSONObject(load(store,repo))).put("reviewedInventedAlgorithm",algorithm).put("grant",ControlSourceSystemInvention.admittedBudget(scope,request))
             .put("independentEvaluationDocument",document(store,docs.getJSONObject("featureAcceptance"))).put("independentRepositoryWorkflowDocument",document(store,docs.getJSONObject("repositoryWorkflowAcceptance")));
         JSONObject r=call.call(q);admit(store,scope);
         if(!"asterion.control.repository-algorithm-extension/1".equals(r.opt("schema"))||r.optBoolean("productionActivationAuthorized",false)||r.optBoolean("externalEffectsAuthorized",false)||r.optBoolean("publicationAuthorized",false))throw new SecurityException("Unexpected repository extension authority.");

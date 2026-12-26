@@ -835,7 +835,7 @@ public final class ControlCognitionRuntime {
         java.util.ArrayList<JSONObject> prepared=new java.util.ArrayList<>();
         JSONArray failures=new JSONArray(),queued=new JSONArray(),approved=admission.approved();
         if(ControlReviewedLocalWork.COMPLETE_SYSTEM.equals(capability.id())){
-            JSONObject exact=ControlIndexedSystemInvention.review(tasks,cognition,project,conversation,plan.getJSONObject("inputs").getString("objective"),approved);
+            JSONObject exact=ControlIndexedSystemInvention.reviewWholeGoal(tasks,cognition,project,conversation,plan.getJSONObject("inputs").getString("objective"),approved);
             if(!admission.current()||!reviewedResearchContextCurrent(project,conversation,context)||!reviewedGoalOffers.remove(scope,offer))
                 throw new SecurityException("reviewed_original_system_source_changed");
             JSONObject request=ControlIndexedSystemInvention.admit(tasks,cognition,exact);
@@ -1261,6 +1261,11 @@ public final class ControlCognitionRuntime {
         return ControlGoalWorkflowSynthesis.nextDiscovery(app,tasks,cognition,nativeCognition,project,conversation,objective,selectedSources,selectedWork,
             goalDraft,researchAgenda,priorDiscovery,reviewedDiscovery,selectedActionDigest,continuationInputs,this::cognitiveQuantum);
     }
+    JSONObject acquireIndependentIntelligenceCases(String project,String conversation,String objective,JSONArray inputRefs,JSONArray oracleRefs,
+        String candidateTaskId,String candidateResultPin,boolean independentlyAuthoredOracleReviewed,String scopeDigest,JSONArray reviewedBindings)throws Exception{
+        return ControlIndependentEvidenceSuiteAcquisition.acquire(app,tasks,cognition,project,conversation,objective,inputRefs,oracleRefs,
+            candidateTaskId,candidateResultPin,independentlyAuthoredOracleReviewed,scopeDigest,reviewedBindings,this::cognitiveQuantum);
+    }
     JSONObject prepareIndependentIntelligenceSuite(String project,String conversation,String objective,JSONArray selectedSources,JSONArray inputSourceIds,
         JSONArray oracleSourceIds,String candidateTaskId,String candidateResultPin,boolean independentlyAuthoredOracleReviewed)throws Exception{
         return ControlGoalWorkflowSynthesis.prepareIndependentIntelligenceSuite(app,tasks,cognition,project,conversation,objective,selectedSources,
@@ -1332,6 +1337,7 @@ public final class ControlCognitionRuntime {
     JSONObject reviewSourceSystemInvention(String project,String objective,JSONArray selected,JSONObject independent)throws Exception{return ControlSourceSystemInvention.review(cognition,project,objective,selected,independent);}
     JSONObject reviewSourceSystemInventionWithEffects(String project,String objective,JSONArray selected,JSONObject independent,JSONObject service,JSONObject workflow)throws Exception{return ControlSourceSystemInvention.reviewWithEffects(cognition,project,objective,selected,independent,service,workflow);}
     JSONObject reviewSourceSystemInventionWithAlgorithms(String project,String objective,JSONArray selected,JSONObject independent,JSONObject service,JSONObject effects,JSONArray algorithms,JSONObject stateWorkflow)throws Exception{return ControlSourceSystemInvention.reviewWithAlgorithms(cognition,project,objective,selected,independent,service,effects,algorithms,stateWorkflow);}
+    String submitIndexedWholeProjectGoal(String project,String conversation,String objective,JSONArray selected)throws Exception{JSONObject scope=ControlIndexedSystemInvention.reviewWholeGoal(tasks,cognition,project,conversation,objective,selected),r=ControlIndexedSystemInvention.admit(tasks,cognition,scope);return submit(new JSONObject().put("objective",objective).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.INDEXED_SYSTEM_INVENTION);}
     JSONObject reviewWholeProjectGoal(String project,String objective,JSONArray sources,JSONObject selected)throws Exception{return ControlWholeProjectGoal.review(cognition,project,objective,sources,selected);}
     String submitWholeProjectGoal(JSONObject scope)throws Exception{JSONObject r=ControlWholeProjectGoal.admit(cognition,scope);return submit(new JSONObject().put("objective",scope.getString("objective")).put("request",r),false,false,false,false,false,false,false,false,ReviewedToolAuthority.WHOLE_PROJECT_GOAL);}
     JSONObject reviewNaturalSourceProject(String project,String objective,String targetLanguage,JSONObject repository,JSONObject independent)throws Exception{return ControlNaturalSourceProject.review(cognition,project,objective,targetLanguage,repository,independent);}
