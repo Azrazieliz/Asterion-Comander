@@ -417,10 +417,20 @@ pub fn embedded_scene_graph(q:&Value,c:&AtomicBool)->Result<Value,String>{
  // This profile was selected on original fit/selection localization groups
  // before held photos were opened. No new annotation is supplied here.
  let mut profile=json!({"boundaryWeight":0.35,"noveltyPower":1.0,"tileWeight":0.5,"sourceRelativeLocalization":q["sourceRelativeLocalization"]==true});
- let proposals=match super::vision_hierarchy::selected(&rgb,w,h,region_limit,0.75,&profile,region_memory,c){
+ let proposals=if q["nativeConnectedSourceRegions"]==true {
+  // Source pixel hierarchy independent of any learned region inventory. The
+  // ranker/graph below stays unchanged, preserving its conditional evidence.
+  if !(64..=480).contains(&w)||!(64..=480).contains(&h)||w*h>160_000||region_memory<((w*h)as u64)*400+12*(1<<20){return Err("E_RESOURCE: native connected source graph grant".into());}
+  let original=hash(&rgb);if q.get("rgbSha256").is_some_and(|pin|pin!=&json!(original)){return Err("E_REVISION: original photograph source digest".into());}
+  let mut rgb_hex=String::with_capacity(rgb.len()*2);const H:&[u8]=b"0123456789abcdef";for b in &rgb{rgb_hex.push(H[(b>>4)as usize]as char);rgb_hex.push(H[(b&15)as usize]as char);}
+  let result=super::original_scene_motion::discover_original_boundary_regions(&json!({"width":w,"height":h,"firstFrame":{"rgb":rgb_hex,"rgbSha256":original},"grant":{"memoryBytes":region_memory}}),c)?;
+  if result["originalRasterSha256"]!=original{return Err("E_REVISION: connected photo source digest".into());}
+  profile=json!({"engine":"original-connected-source-boundary-figure-ground","independentOriginalSegmentationScales":result["independentSourceSegmentationScales"],"sourceMaskOrObjectIdentitySupplied":false});
+  result["sourceCandidateRegions"].as_array().ok_or("E_EVIDENCE: exact connected source candidates")?.iter().take(region_limit).cloned().collect()
+ }else{match super::vision_hierarchy::selected(&rgb,w,h,region_limit,0.75,&profile,region_memory,c){
   Err(e) if profile["sourceRelativeLocalization"]==true&&e.starts_with("E_RESOURCE:")=>{profile["sourceRelativeLocalization"]=false.into();profile["sourceRelativeLocalizationFallback"]=json!(e);super::vision_hierarchy::selected(&rgb,w,h,region_limit,0.75,&profile,region_memory,c)?},
   other=>other?
- };
+ }};
  let mut regions=vec![];for proposal in proposals{
   if c.load(Ordering::Acquire){return Err("E_CANCELLED: original scene region recognition".into());}
   let b:[f64;4]=serde_json::from_value(proposal["box"].clone()).map_err(|_|"E_VISUAL_INPUT: source candidate box")?;
@@ -606,4 +616,9 @@ mod joint_tests{
    assert_eq!(r["state"],"ranked");assert_eq!(r["heldCorrectCandidate"],602);assert_eq!(r["heldCorrectBaseline"],579);
    assert_eq!(r["relationshipExistsEstablished"],false);assert_eq!(r["observedWorldFactsAsserted"],false);
  }
+}
+pub fn native_original_visual_class_labels()->Result<Value,String>{
+ let v:Value=serde_json::from_str(SOURCE).map_err(|e|e.to_string())?;
+ if !v["originalLabels"].is_object(){return Err("E_INTEGRITY: original visual source class vocabulary".into());}
+ Ok(json!({"labels":v["originalLabels"],"sourceDigest":hash(SOURCE.as_bytes())}))
 }

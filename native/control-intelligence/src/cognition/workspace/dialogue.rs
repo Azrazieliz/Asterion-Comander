@@ -1056,8 +1056,50 @@ struct ProofCursor{
     witnesses:BTreeSet<String>,pending:BTreeSet<usize>,position:usize,
     proof:Vec<usize>,numbered:BTreeMap<String,usize>,steps:Vec<Value>,
 }
+/// Select proof leaves according to the original question operator. A
+/// disjunction has independent arms; a conjunction has joined solutions;
+/// conflicting bindings and incomplete conjunctions are different outcomes.
+fn purpose_witnesses(s:&Interaction)->Vec<&Value>{
+    let a=&s.answers;let status=a["status"].as_str().unwrap_or("unknown");
+    let mut roots=vec![];
+    if let Some(alternatives)=a["alternatives"].as_array(){
+        for arm in alternatives{
+            let arm_status=arm["status"].as_str().unwrap_or("unknown");
+            if matches!(arm_status,"supported"|"inconsistent"){roots.extend(arm["positive"].as_array().into_iter().flatten());}
+            if matches!(arm_status,"refuted"|"inconsistent"){roots.extend(arm["negative"].as_array().into_iter().flatten());}
+        }
+    }else if status=="supported"{
+        for row in a["solutions"].as_array().into_iter().flatten(){roots.extend(row["evidence"].as_array().into_iter().flatten());}
+    }else if status=="inconsistent"{
+        for conflict in a["conflicts"].as_array().into_iter().flatten(){
+            if conflict["positive"].is_object(){roots.push(&conflict["positive"]);}
+            roots.extend(conflict["negative"].as_array().into_iter().flatten());
+        }
+    }else{
+        // Partial witnesses explain the gap instead of claiming a joined
+        // witness. The summary explicitly distinguishes this case.
+        for conjunct in a["conjuncts"].as_array().into_iter().flatten(){
+            roots.extend(conjunct["positive"].as_array().into_iter().flatten());
+            roots.extend(conjunct["negative"].as_array().into_iter().flatten());
+        }
+    }
+    roots
+}
+pub(super) fn purpose_explanation_finish(s:&mut Interaction)->Result<bool,String>{
+    let Some(summary)=discourse_purpose::explanation_summary(s)else{return Ok(false);};
+    let context=s.meaning["purposeExplanation"].clone();let roots=purpose_witnesses(s);
+    let unique=roots.into_iter().filter_map(|v|v["belief"].as_str()).collect::<BTreeSet<_>>();
+    let total=unique.len();let selected=unique.into_iter().take(128).map(str::to_owned).collect::<Vec<_>>();
+    s.answers["purposeExplanation"]=json!({"summary":summary,"originalQuestion":context,"queryReplayed":true,"originalProjection":s.meaning["act"],"originalAtoms":s.meaning["atoms"],"originalExclusions":s.meaning["excludedBinding"],"selectedWitnesses":selected,"witnessCount":total,"allWitnessesSelected":total<=128,"actualKnowledgeRevision":s.knowledge.revision,"worldFactsAsserted":false,"externalEffectsAuthorized":false});
+    s.blocker=Value::Null;
+    if total==0{s.phase="done".into();}else{s.phase="explain".into();}
+    Ok(true)
+}
 fn start_proof(s:&Interaction)->Result<ProofCursor,String>{
-    let roots=if s.answers["status"]=="supported"{
+    let roots=if s.meaning["purposeExplanation"].is_object(){
+        let ids=s.answers["purposeExplanation"]["selectedWitnesses"].as_array().ok_or("E_PROOF: scoped explanation selection")?;
+        purpose_witnesses(s).into_iter().filter(|v|ids.iter().any(|id|id==&v["belief"])).collect::<Vec<_>>()
+    }else if s.answers["status"]=="supported"{
         s.answers["solutions"].as_array().into_iter().flatten().flat_map(|v|
             v["evidence"].as_array().into_iter().flatten()).collect::<Vec<_>>()
     }else if s.answers["status"]=="conditional"&&s.answers["reviewedSourceQuery"].is_object(){
@@ -1252,6 +1294,7 @@ pub(super) fn carry_question_agenda(s:&Interaction,out:&mut Value){discourse_que
 pub(super) fn question_agenda_roots(s:&Interaction)->impl Iterator<Item=&str>{discourse_question_agenda::roots(s)}
 
 mod discourse_purpose;
+pub(super) fn explanation_purpose_first(s:&mut Interaction)->Result<bool,String>{discourse_purpose::explanation_first(s)}
 pub(super) fn conversation_purpose_observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool){if let Err(detail)=discourse_purpose::observe(s,grant,budget,cancel){if s.answers.is_object(){s.answers["conversationPurposeReviewError"]=json!({"detail":detail,"ordinaryAnswerPreserved":true});}}}
 pub(super) fn retain_conversation_purposes(s:&Interaction,d:&mut Value){discourse_purpose::carry(s,d)}
 pub(super) fn conversation_purpose_roots(s:&Interaction)->BTreeSet<String>{discourse_purpose::roots(s)}

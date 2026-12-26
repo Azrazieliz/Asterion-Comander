@@ -129,6 +129,32 @@ pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invokeAuthe
     match env.new_string(invoke_host_json(&input)) {Ok(reply) => reply.into_raw(),Err(_) => std::ptr::null_mut()}
 }
 
+/// Binary owner source transport avoids converting entire APKs to JSON hex on Android.
+#[cfg(feature = "full-runtime")]
+#[no_mangle]
+pub extern "system" fn Java_com_asterion_control_NativeControlKernel_invokeArtifactHost(
+ mut env:jni::JNIEnv,_class:jni::objects::JClass,original:jni::objects::JByteArray,original_pin:jni::objects::JString,
+ candidate:jni::objects::JByteArray,candidate_pin:jni::objects::JString,request_id:jni::objects::JString,
+)->jni::sys::jstring{
+ let outcome=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Value,String>{
+  let get=|env:&mut jni::JNIEnv,v:&jni::objects::JByteArray|->Result<Vec<u8>,String>{
+   let n=env.get_array_length(v).map_err(|e|e.to_string())?;
+   if n<=0||n>32<<20{return Err("E_RESOURCE: bounded original artifact extent".into());}
+   env.convert_byte_array(v).map_err(|e|e.to_string())
+  };
+  let id:String=env.get_string(&request_id).map_err(|e|e.to_string())?.into();
+  let sha:String=env.get_string(&original_pin).map_err(|e|e.to_string())?.into();
+  let optional=!candidate.is_null();
+  let csha=if optional{Some(String::from(env.get_string(&candidate_pin).map_err(|e|e.to_string())?))}else{None};
+  let a=get(&mut env,&original)?;
+  let b=if optional{Some(get(&mut env,&candidate)?)}else{None};
+  foundation::with_work(&json!({"requestId":id}),|signal|
+   cognition::binary_compatibility::execute_original(&a,&sha,b.as_deref().zip(csha.as_deref()),signal))
+ }));
+ let envelope=match outcome{Ok(Ok(result))=>json!({"ok":true,"result":result}),Ok(Err(e))=>json!({"ok":false,"error":e}),Err(_)=>json!({"ok":false,"error":"E_INTERNAL: contained static analysis failure"})};
+ match env.new_string(envelope.to_string()){Ok(reply)=>reply.into_raw(),Err(_)=>std::ptr::null_mut()}
+}
+
 #[cfg(all(test, feature = "full-runtime"))]
 mod tests {
     use super::*;

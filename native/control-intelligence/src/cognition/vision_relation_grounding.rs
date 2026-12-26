@@ -62,3 +62,17 @@ pub fn rank(q:&Value,c:&AtomicBool)->Result<Value,String>{
  let scores=logits(&row,&x,&k,&w,&b,gain);let mut order=(0..k.len()).collect::<Vec<_>>();order.sort_by(|&a,&b|scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
  Ok(json!({"schema":"asterion.control.photo-conditioned-relation-hypotheses/1","state":"ranked","modelDigest":q["modelDigest"],"photoSha256":f["sourcePhotoSha256"],"sourceFeatureDigest":ex["digest"],"subjectClassId":f["subjectClassId"],"objectClassId":f["objectClassId"],"subjectBox":f["subjectBox"],"objectBox":f["objectBox"],"rankedRelations":order.into_iter().map(|i|json!({"relation":k[i],"relativeNativeScore":scores[i],"geometryClassPrior":row.prior[&k[i]],"pixelResidual":scores[i]-gain*row.prior[&k[i]]})).collect::<Vec<_>>(),"conditionalOnSuppliedObjectPair":true,"relationshipExistsEstablished":false,"candidateActivated":false,"externalModel":false}))
 }
+// Owned source composition only: same actual four-crop descriptors and
+// original frame/boxes. Recompute just the competing conditional class prior.
+pub(crate) fn recondition_actual_extraction(ex:&Value,subject:&str,object:&str,memory:u64,c:&AtomicBool)->Result<Value,String>{
+ let f=&ex["features"];if f["schema"]!="asterion.control.photo-conditioned-relation-features/1"||f["relationAnnotationSupplied"]!=false||f["externalModel"]!=false||ex["digest"]!=digest("control.photo-relation.features",f)?{return Err("E_EVIDENCE: exact original oriented pixel extraction".into());}
+ let a=read_box(&f["subjectBox"])?;let b=read_box(&f["objectBox"])?;let prior=vision::rank(subject,object,a,b,memory,c)?;
+ if prior["modelSha256"]!=f["priorModelSha256"]{return Err("E_REVISION: original conditional geometry relation source changed".into());}
+ let scores=prior["relationCandidates"].as_array().ok_or("E_EVIDENCE: source relation prior unavailable")?.iter().map(|r|Ok((r["relation"].as_str().ok_or("E_EVIDENCE: prior label")?.to_owned(),r["score"].as_f64().filter(|v|v.is_finite()).ok_or("E_EVIDENCE: prior score")?))).collect::<Result<BTreeMap<_,_>,String>>()?;
+ let mut body=f.clone();body["subjectClassId"]=json!(subject);body["objectClassId"]=json!(object);body["geometryClassPrior"]=json!(scores);
+ Ok(json!({"digest":digest("control.photo-relation.features",&body)?,"features":body}))
+}
+pub(crate) fn embedded_source_photo_relation_candidate()->Result<Value,String>{
+ let model:Value=serde_json::from_str(include_str!("../../assets/visual/owned-photo-relation-grounding-candidate.json")).map_err(|e|e.to_string())?;
+ if model["modelDigest"].as_str().is_none_or(|x|x.len()!=64){return Err("E_INTEGRITY: original native photo relation candidate pin".into());}Ok(model)
+}

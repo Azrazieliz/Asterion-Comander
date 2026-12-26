@@ -70,6 +70,20 @@ public final class ControlAffect {
             .put("reviewed_goal_candidate_established",completed&&reviewedSolved?1:0)
             .put("reviewed_goal_replayed_unestablished",completed&&reviewedUnresolved?1:0);
         ElysiumDiscourseScore.appraise(extra,operation,result,completed);
+        // Keep visual work's affective appraisal consistent with its
+        // source-grounded discourse pose. A partial artifact or a qualified
+        // contextual reading must not become a completed-world assertion.
+        if(extra.has("discourse.present")){
+            if("original-native-document-created".equals(status)){
+                progress=.36;uncertainty=Math.max(.72,extra.optDouble("discourse.reserve",1));agency=.62;
+                extra.put("visual_source_constructed",1).put("visual_render_observed",0).put("unresolved_objective",1);
+            }else if("visual-context-evidence-answered".equals(status)){
+                double reserve=extra.optDouble("discourse.reserve",1),present=extra.optDouble("discourse.present",0);
+                progress=.35+.26*present;uncertainty=Math.max(.25,reserve);agency=.5+.3*present;
+                extra.put("visual_context_interpreted",present).put("visual_context_reservation",reserve)
+                    .put("visual_world_truth_established",0);
+            }
+        }
         return new EventAppraisal(topic,new JSONObject().put("progress",progress).put("uncertainty",uncertainty).put("effort",effort)
             .put("agency",agency).put("novelty",novelty).put("surprise",surprise).put("dimensions",extra));
     }
@@ -291,6 +305,54 @@ final class ElysiumDiscourseScore {
             java.util.Set<String> distinct=new java.util.HashSet<>();
             for(int i=0;i<options.length();i++){if(!(options.opt(i) instanceof String s)||s.isBlank())return;distinct.add(s);}
             compare=sat((distinct.size()-1)/2.0);reserve=.7;yield=1;
+        }else if("answered".equals(r.opt("state"))&&"visual-context-evidence-answered".equals(status)&&no(a,"worldTruthEstablished")){
+            // Cross-source perception is not a chart template. The same evidence
+            // graph used to answer the objective drives a finite presentation:
+            // breadth of sources governs orienting, depth and kinds of inferred
+            // relationships govern uncertainty, and witnessed readings govern
+            // the invitation to inspect. Never move from source content alone.
+            JSONArray roots=a.optJSONArray("sourceRoots"),cards=a.optJSONArray("matchedRegions"),witnesses=a.optJSONArray("exactWitnesses");
+            if(!"asterion.control.visual-context-evidence-query/1".equals(a.opt("schema"))||roots==null||roots.length()<1||roots.length()>64||
+                cards==null||cards.length()<1||cards.length()>12||witnesses==null||witnesses.length()<1||witnesses.length()>2048)return;
+            java.util.Set<String> sources=new java.util.HashSet<>(),proofs=new java.util.HashSet<>(),regions=new java.util.HashSet<>();
+            for(int i=0;i<roots.length();i++){String v=roots.optString(i);
+                if(!v.matches("reviewed-(image|recording|preview):[A-Za-z0-9:_-]{16,256}")||!sources.add(v))return;}
+            for(int i=0;i<witnesses.length();i++){Object v=witnesses.opt(i);if(!(v instanceof String text)||text.isBlank()||text.length()>512)return;proofs.add(text);}
+            int directlyObserved=0,actuallyWitnessed=0,relations=0,inferential=0;
+            double depth=0;
+            for(int i=0;i<cards.length();i++){
+                JSONObject card=cards.optJSONObject(i),node=card==null?null:card.optJSONObject("node");
+                JSONArray edges=card==null?null:card.optJSONArray("evidencePath"),nw=node==null?null:node.optJSONArray("witnesses");
+                if(node==null||edges==null||edges.length()>3||nw==null||!yes(card,"candidateMeaningNotWorldTruth"))return;
+                String source=node.optString("source"),id=node.optString("id");
+                if(!sources.contains(source)||!(id.equals(source)||id.startsWith(source+":"))||!regions.add(id))return;
+                boolean witnessed=false;for(int j=0;j<nw.length();j++)if(proofs.contains(nw.optString(j)))witnessed=true;
+                if(witnessed)actuallyWitnessed++;
+                if(yes(card,"directObservedSourceAnchor")&&witnessed)directlyObserved++;
+                depth+=edges.length();
+                for(int j=0;j<edges.length();j++){
+                    JSONObject e=edges.optJSONObject(j);if(e==null||e.optString("from").isBlank()||e.optString("to").isBlank()||e.optString("relation").isBlank())return;
+                    relations++;String k=e.optString("kind");
+                    if(k.contains("hypothesis")||k.contains("inferred")||k.contains("not-identity")||!k.startsWith("observed"))inferential++;
+                }
+            }
+            if(actuallyWitnessed==0)return;
+            double support=(double)actuallyWitnessed/cards.length(),anchor=(double)directlyObserved/cards.length(),
+                inferred=relations==0?0:(double)inferential/relations;
+            compare=sat(.12+.18*Math.log1p(sources.size()-1)+.32*depth/(cards.length()*3)+.19*inferred);
+            reserve=sat(.22+.35*(1-anchor)+.24*inferred+.19*(1-support));
+            present=sat(.4+.47*support+.13*anchor);yield=.4+.34*reserve;
+        }else if("answered".equals(r.opt("state"))&&"original-native-document-created".equals(status)){
+            JSONObject document=a.optJSONObject("candidate");
+            if(document==null||!"asterion.control.local-visual-document/1".equals(document.opt("schema"))||
+                !yes(document,"actualDocumentSourceCreated")||!no(document,"actualVisualRenderedInThisRequest")||
+                !no(document,"externalEffectsAuthorized")||!no(document,"publicationAuthorized"))return;
+            JSONArray files=document.optJSONArray("generatedFiles");
+            if(files==null||files.length()!=1||files.optJSONObject(0)==null||
+                !files.optJSONObject(0).optString("sha256").matches("[0-9a-f]{64}"))return;
+            // A generated source is an offering for inspection, not proof of
+            // artistic quality. Acknowledge the open visual evaluation.
+            present=.65;reserve=.72;compare=.1;yield=.8;
         }else if("answered".equals(r.opt("state"))&&no(a,"worldTruthEstablished")){
             String root=a.optString("sourceRoot");if(!root.matches("reviewed-image:[0-9a-f]{64}"))return;
             if("source-chart-estimate".equals(status)){

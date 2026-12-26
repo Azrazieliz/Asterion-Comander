@@ -28,6 +28,7 @@ impl Source{
         let invalid=||"E_EVIDENCE: reviewed original relative scene episode binding changed".to_owned();
         if !has_body||facts.len()!=self.facts.len()||!self.rules.is_empty()||!self.source_root.starts_with("reviewed-recording:")||self.source_root!=format!("reviewed-recording:{}",self.source_revision){return Err(invalid());}
         let body:Value=serde_json::from_str(&self.text).map_err(|_|invalid())?;
+        if body.get("initialRegionGeometryAuthority").is_some(){return Err(invalid());}
         let valid_hash=|v:&Value|v.as_str().is_some_and(|x|x.len()==64&&x.bytes().all(|b|b.is_ascii_hexdigit()));
         if !valid_hash(&body["sampleSequenceSha256"])||body["sampleSequenceSha256"]!=self.source_revision||!valid_hash(&body["reviewedInitialFrameSha256"])||!valid_hash(&body["reviewedFirstMaskSha256"])||body["physicalWorldClaims"]!=false{return Err(invalid());}
         let es=body["relationEpisodes"].as_array().ok_or_else(invalid)?;if es.len()!=facts.len()||es.len()>192{return Err(invalid());}
@@ -36,6 +37,25 @@ impl Source{
             if f.epistemic!=Epistemic::Hypothesis||f.atom.negative||args.len()!=3||args[0]!=self.source_root||args[1]!=expected||&args[2]!=p||f.id!=format!("{expected}:fact")||p["sampleSequenceSha256"]!=self.source_revision||p["motionOfCameraOrPeopleNotEstablished"]!=true{return Err(invalid());}
             let ws=p["sourceWitnesses"].as_array().ok_or_else(invalid)?;if ws.len()<3||p["contiguousSupportedFrames"].as_u64()!=Some(ws.len()as u64)||ws.iter().any(|x|x["ordinal"].as_u64().is_none()||!valid_hash(&x["actualRasterSha256"])||!valid_hash(&x["hypothesisDigest"])){return Err(invalid());}
             if ws.windows(2).any(|p|p[0]["ordinal"].as_u64().unwrap()>=p[1]["ordinal"].as_u64().unwrap())||p["firstSupportedOrdinal"]!=ws[0]["ordinal"]||p["lastSupportedOrdinal"]!=ws.last().unwrap()["ordinal"]||!ws.iter().any(|w|w["ordinal"]==p["closestProjectedSourceSample"]["ordinal"]&&w["actualRasterSha256"]==p["closestProjectedSourceSample"]["actualRasterSha256"]){return Err(invalid());}
+        }Ok(())
+    }
+
+    fn semantic_scene_provenance(&self)->Result<(),String>{
+        let facts=self.facts.iter().filter(|f|f.atom.predicate=="recording_semantic_scene_role_event").collect::<Vec<_>>();
+        let has_body=self.kind=="local-video-measurement"&&self.text.starts_with('{')&&serde_json::from_str::<Value>(&self.text).ok().is_some_and(|x|x["schema"]=="asterion.control.reviewed-source-semantic-scene/1");
+        if facts.is_empty()&&!has_body{return Ok(());}
+        let invalid=||"E_EVIDENCE: autonomous conditional scene source revision or role receipt differs".to_owned();
+        if !has_body||facts.len()!=self.facts.len()||!self.rules.is_empty()||self.source_root!=format!("reviewed-recording:{}",self.source_revision){return Err(invalid());}
+        let b:Value=serde_json::from_str(&self.text).map_err(|_|invalid())?;
+        let pin=|v:&Value|v.as_str().is_some_and(|x|x.len()==64&&x.bytes().all(|z|z.is_ascii_hexdigit()));
+        let identity=json!({"sampleSequenceSha256":b["sampleSequenceSha256"],"actualFirstSceneGraphDigest":b["actualFirstSceneGraphDigest"],"actualRankedSourceViewsDigest":b["actualRankedSourceViewsDigest"],"sourceModelDigest":b["sourceModelDigest"],"originalSourceLabelVocabularyDigest":b["originalSourceLabelVocabularyDigest"]});
+        if identity.as_object().unwrap().values().any(|v|!pin(v))||b["semanticSourceRevision"]!=self.source_revision||b["physicalWorldClaims"]!=false||b["humanReviewedInitialMask"]!=false||b["allClassLabelsAndRelationshipsConditional"]!=true||!pin(&b["actualInitialOriginalFrameSha256"]){return Err(invalid());}
+        if asterion_store::persistence::hash(&serde_json::to_vec(&identity).map_err(|_|invalid())?)!=self.source_revision{return Err(invalid());}
+        let rows=b["visualRoleEpisodes"].as_array().ok_or_else(invalid)?;if rows.len()!=facts.len()||rows.len()>192{return Err(invalid());}
+        for(i,(f,e))in facts.into_iter().zip(rows).enumerate(){let id=format!("{}:semantic-episode:{i}",self.source_root);let a=&f.atom.arguments;if f.epistemic!=Epistemic::Hypothesis||f.atom.negative||a.len()!=3||a[0]!=self.source_root||a[1]!=id||&a[2]!=e||f.id!=format!("{id}:fact")||e["semanticSourceRevision"]!=self.source_revision||e["sampleSequenceSha256"]!=b["sampleSequenceSha256"]||e["sourceModelDigest"]!=b["sourceModelDigest"]||e["semanticRolesAndRelationshipBothConditional"]!=true{return Err(invalid());}
+         let ep=&e["regionEpisode"];if ep["motionOfCameraOrPeopleNotEstablished"]!=true||ep["sourceWitnesses"].as_array().is_none_or(|v|v.len()<3||v.iter().any(|r|!pin(&r["actualRasterSha256"])||!pin(&r["hypothesisDigest"])||r["ordinal"].as_u64().is_none())){return Err(invalid());}
+         let rs=e["repeatedPhotoConditionedRelationshipAlternatives"].as_array();if let Some(rs)=rs{if rs.len()>60{return Err(invalid());}for r in rs{if r["conditionalOnBothClassAndSourceRegionHypotheses"]!=true||r["physicalActionOrRelationEstablished"]!=false{return Err(invalid());}let ws=r["actualSourceHypothesisWitnesses"].as_array().ok_or_else(invalid)?;if ws.len()<2||ws.iter().any(|w|!pin(&w["sourceFrameSha256"])||!pin(&w["actualReconditionedHypothesisDigest"])||!ep["sourceWitnesses"].as_array().unwrap().iter().any(|p|p["ordinal"]==w["frameOrdinal"]&&p["actualRasterSha256"]==w["sourceFrameSha256"])){return Err(invalid());}}}
+         for role in ["firstSemanticRole","secondSemanticRole"]{let r=&e[role];let views=r["originalCropWitnesses"].as_array().ok_or_else(invalid)?;let alts=r["repeatedSourceClassAlternatives"].as_array().ok_or_else(invalid)?;if views.is_empty()||views.iter().any(|v|!pin(&v["originalFrameSha256"])||!pin(&v["actualCropRasterSha256"])||!pin(&v["rankDigest"]))||alts.len()>6||alts.iter().any(|a|a["conditionalSemanticLabelOnly"]!=true||a["classId"].as_str().is_none()||a["topFiveOnDistinctSourceFrames"].as_u64().is_none_or(|n|n<2)){return Err(invalid());}}
         }Ok(())
     }
 
@@ -229,7 +249,7 @@ impl Evidence{
                 source.language.is_some() || source.text.len()>262144) {
                 return Err("E_EVIDENCE: transient screen scope required".into());
             }
-            source.browser_provenance()?;source.transition()?;source.local_work_result()?;source.relative_scene_provenance()?;
+            source.browser_provenance()?;source.transition()?;source.local_work_result()?;source.relative_scene_provenance()?;source.semantic_scene_provenance()?;
             if source.kind=="retained-conditional-document"{
                 let grammar=source.grammar_sources.iter().map(String::as_str).collect::<BTreeSet<_>>();
                 let valid=|roots:&[String]|roots.contains(&source.source_root)&&roots.iter().all(|root|root==&source.source_root||grammar.contains(root.as_str()));

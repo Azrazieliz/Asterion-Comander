@@ -136,28 +136,30 @@ fn dex(b:&[u8],c:&AtomicBool)->Result<Value,String>{
  let r=|p,n|number(b,p,n,true);span(b,0,112)?;if &b[..4]!=b"dex\n"||b[7]!=0||r(40,4)?!=0x12345678||r(32,4)?!=b.len()as u64||r(36,4)?!=112{return Err("E_DEX: unsupported original DEX header".into());}
  let table=|at,w|->Result<(usize,usize),String>{let n=us(r(at,4)?)?;let p=us(r(at+4,4)?)?;if n>250_000{return Err("E_RESOURCE: native DEX ID table".into());}span(b,p,mul(n,w)?)?;Ok((n,p))};
  let(sn,sp)=table(56,4)?;let(tn,tp)=table(64,4)?;let(pn,pp)=table(72,12)?;let(mn,mp)=table(88,8)?;let(cn,cp)=table(96,32)?;
- let mut strings=vec![];for i in 0..sn{check(c)?;let mut p=us(r(sp+i*4,4)?)?;uleb(b,&mut p)?;strings.push(text(b,p,32768).unwrap_or_else(|_|"<unavailable-string>".into()));}
- let get=|i:usize|strings.get(i).cloned().unwrap_or_else(||"<invalid-string-index>".into());
+ let mut strings=vec![];let mut string_bytes=0usize;for i in 0..sn{check(c)?;let mut p=us(r(sp+i*4,4)?)?;uleb(b,&mut p)?;let value=text(b,p,32768).unwrap_or_else(|_|"<unavailable-string>".into());string_bytes=string_bytes.saturating_add(value.len());if string_bytes>32<<20{return Err("E_RESOURCE: DEX original string projection exceeds budget".into());}strings.push(value);}
+ let get=|i:usize|strings.get(i).map(String::as_str).unwrap_or("<invalid-string-index>");
  let types=(0..tn).map(|i|r(tp+i*4,4).map(|n|get(n as usize))).collect::<Result<Vec<_>,_>>()?;
- let ty=|i:usize|types.get(i).cloned().unwrap_or_else(||"<invalid-type-index>".into());
- let mut prototypes=vec![];for i in 0..pn{check(c)?;let p=pp+i*12;let ret=ty(r(p+4,4)?as usize);let at=us(r(p+8,4)?)?;let mut args=vec![];if at!=0{let n=us(r(at,4)?)?;if n>4096{return Err("E_DEX: parameter extent".into());}for j in 0..n{args.push(ty(r(at+4+2*j,2)?as usize));}}prototypes.push(json!({"return":ret,"parameters":args}));}
- let mut methods=vec![];for i in 0..mn{check(c)?;let p=mp+i*8;methods.push(json!({"methodIndex":i,"owner":ty(r(p,2)?as usize),"name":get(r(p+4,4)?as usize),"prototype":prototypes.get(r(p+2,2)?as usize),"sourceOffset":p}));}
+ let ty=|i:usize|types.get(i).copied().unwrap_or("<invalid-type-index>");
+ let prototype=|i:usize|->Result<Value,String>{if i>=pn{return Err("E_DEX: prototype index".into());}let p=pp+i*12;let ret=ty(r(p+4,4)?as usize);let at=us(r(p+8,4)?)?;let mut args=vec![];if at!=0{let n=us(r(at,4)?)?;if n>4096{return Err("E_DEX: parameter extent".into());}span(b,at+4,mul(n,2)?)?;for j in 0..n{args.push(ty(r(at+4+2*j,2)?as usize));}}Ok(json!({"return":ret,"parameters":args}))};
+ let mut methods=vec![];let mut method_text_budget=0usize;
+ for i in 0..mn.min(MAX_NAMES){check(c)?;let p=mp+i*8;let row=json!({"methodIndex":i,"owner":ty(r(p,2)?as usize),"name":get(r(p+4,4)?as usize),"prototype":prototype(r(p+2,2)?as usize)?,"sourceOffset":p});
+  method_text_budget=method_text_budget.saturating_add(row.to_string().len());if method_text_budget>8<<20{break;}methods.push(row);}
  let mut classes=vec![];let mut calls=vec![];let mut code=vec![];
  for i in 0..cn.min(MAX_NAMES){check(c)?;let p=cp+i*32;let class=ty(r(p,4)?as usize);let supertype=r(p+8,4)?;let mut d=us(r(p+24,4)?)?;
   classes.push(json!({"name":class,"superclass":if supertype==u32::MAX as u64{None}else{Some(ty(supertype as usize))},"sourceOffset":p}));
   if d==0{continue;}let sf=uleb(b,&mut d)?;let inf=uleb(b,&mut d)?;let direct=uleb(b,&mut d)?;let virt=uleb(b,&mut d)?;
   if sf as u64+inf as u64+direct as u64+virt as u64>MAX_NAMES as u64{return Err("E_DEX: per-class source member extent".into());}
   for _ in 0..sf+inf{uleb(b,&mut d)?;uleb(b,&mut d)?;}
-  for count in [direct,virt]{let mut mid=0u32;for _ in 0..count{check(c)?;mid=mid.checked_add(uleb(b,&mut d)?).ok_or("E_DEX: method index overflow")?;let flags=uleb(b,&mut d)?;let off=uleb(b,&mut d)?as usize;if mid as usize>=methods.len(){return Err("E_DEX: method index exceeds original table".into());}if off==0{continue;}
+  for count in [direct,virt]{let mut mid=0u32;for _ in 0..count{check(c)?;mid=mid.checked_add(uleb(b,&mut d)?).ok_or("E_DEX: method index overflow")?;let flags=uleb(b,&mut d)?;let off=uleb(b,&mut d)?as usize;if mid as usize>=mn{return Err("E_DEX: method index exceeds original table".into());}if off==0{continue;}
    span(b,off,16)?;let n=us(r(off+12,4)?)?;if n>1_000_000{return Err("E_DEX: code item source extent".into());}span(b,off+16,mul(n,2)?)?;
    let ins=(0..n).map(|j|r(off+16+j*2,2).map(|v|v as u16)).collect::<Result<Vec<_>,_>>()?;
    let mut at=0;let mut complete=true;while at<n{check(c)?;let Some(w)=dex_width(&ins,at)else{complete=false;break;};if w==0||at.checked_add(w).is_none_or(|v|v>n){complete=false;break;}
-    let op=ins[at]as u8;if matches!(op,0x6e..=0x72|0x74..=0x78|0xfa|0xfb)&&calls.len()<MAX_NAMES{let target=ins[at+1]as usize;if target<methods.len(){calls.push(json!({"callerMethod":mid,"referencedMethod":target,"opcode":op,"sourceOffset":off+16+at*2,"edgeKind":"observed-static-invoke-reference-not-resolved-dispatch"}));}}at+=w;
+    let op=ins[at]as u8;if matches!(op,0x6e..=0x72|0x74..=0x78|0xfa|0xfb)&&calls.len()<MAX_NAMES{let target=ins[at+1]as usize;if target<mn{calls.push(json!({"callerMethod":mid,"referencedMethod":target,"opcode":op,"sourceOffset":off+16+at*2,"edgeKind":"observed-static-invoke-reference-not-resolved-dispatch"}));}}at+=w;
    }
-   code.push(json!({"methodIndex":mid,"flags":flags,"codeSourceOffset":off,"declaredCodeUnits":n,"registerCount":r(off,2)?,"instructionBoundaryCoverageComplete":complete}));
+   if code.len()<MAX_NAMES{code.push(json!({"methodIndex":mid,"flags":flags,"codeSourceOffset":off,"declaredCodeUnits":n,"registerCount":r(off,2)?,"instructionBoundaryCoverageComplete":complete}));}
   }}
  }
- Ok(json!({"format":"DEX","version":String::from_utf8_lossy(&b[4..7]),"classCount":cn,"methodReferenceCount":mn,"classes":classes,"methods":methods.into_iter().take(MAX_NAMES).collect::<Vec<_>>(),"definedCodeItems":code,"staticInvokeReferences":calls,"dynamicDispatchResolved":false,"semanticBehaviorEstablished":false}))
+ Ok(json!({"format":"DEX","version":String::from_utf8_lossy(&b[4..7]),"classCount":cn,"methodReferenceCount":mn,"classes":classes,"reportedMethodReferenceCount":methods.len(),"methods":methods,"definedCodeItems":code,"staticInvokeReferences":calls,"dynamicDispatchResolved":false,"semanticBehaviorEstablished":false}))
 }
 fn analyze(b:&[u8],c:&AtomicBool)->Result<Value,String>{
  check(c)?;
@@ -221,10 +223,21 @@ fn compare(a:&Value,b:&Value)->Value{
  let mut delta=BTreeMap::new();for key in ["imports","exports","linkedLibraries","sections","classes"]{let x=names(a,key);let y=names(b,key);delta.insert(key,json!({"removedOriginalNames":x.difference(&y).collect::<Vec<_>>(),"addedOriginalNames":y.difference(&x).collect::<Vec<_>>()}));}
  json!({"formatChanged":a["format"]!=b["format"],"machineCodeChanged":a["machineCode"]!=b["machineCode"],"observedInterfaceChanges":delta,"behavioralCompatibilityEstablished":false})
 }
+pub(crate) fn execute_original(a:&[u8],expected:&str,other:Option<(&[u8],&str)>,c:&AtomicBool)->Result<Value,String>{
+ if a.is_empty()||a.len()>MAX_BYTES{return Err("E_RESOURCE: bounded static original artifact extent".into());}
+ let pa=pin(a);if pa!=expected{return Err("E_EVIDENCE: original artifact identity changed".into());}
+ let result=analyze(a,c)?;
+ if let Some((b,expected))=other{
+  if b.is_empty()||b.len()>MAX_BYTES{return Err("E_RESOURCE: bounded static candidate extent".into());}
+  let pb=pin(b);if pb!=expected{return Err("E_EVIDENCE: candidate artifact identity changed".into());}
+  let second=analyze(b,c)?;
+  Ok(json!({"schema":"asterion.control.static-artifact-compatibility/1","originalSha256":pa,"candidateSha256":pb,"original":result,"candidate":second,"observedCompatibility":compare(&result,&second),"executed":false,"externalEffectsAuthorized":false}))
+ }else{Ok(json!({"schema":"asterion.control.static-artifact-analysis/1","originalSha256":pa,"originalBytes":a.len(),"analysis":result,"observedFromOriginalBytes":true,"executed":false,"externalEffectsAuthorized":false}))}
+}
 pub(super) fn execute(q:&Value,c:&AtomicBool)->Result<Value,String>{
- let a=artifact(q)?;let pa=pin(&a);let result=analyze(&a,c)?;
- let output=if q["operation"]=="cognition.reverse.compare"{
-  let other=q.get("candidate").ok_or("E_INPUT: exact candidate artifact descriptor")?;let b=artifact(other)?;let pb=pin(&b);let second=analyze(&b,c)?;
-  json!({"schema":"asterion.control.static-artifact-compatibility/1","originalSha256":pa,"candidateSha256":pb,"original":result,"candidate":second,"observedCompatibility":compare(&result,&second),"executed":false,"externalEffectsAuthorized":false})
- }else{json!({"schema":"asterion.control.static-artifact-analysis/1","originalSha256":pa,"originalBytes":a.len(),"analysis":result,"observedFromOriginalBytes":true,"executed":false,"externalEffectsAuthorized":false})};Ok(output)
+ let a=artifact(q)?;
+ if q["operation"]=="cognition.reverse.compare"{
+  let other=q.get("candidate").ok_or("E_INPUT: exact candidate artifact descriptor")?;let b=artifact(other)?;
+  execute_original(&a,q["artifactSha256"].as_str().unwrap_or(""),Some((&b,other["artifactSha256"].as_str().unwrap_or(""))),c)
+ }else{execute_original(&a,q["artifactSha256"].as_str().unwrap_or(""),None,c)}
 }

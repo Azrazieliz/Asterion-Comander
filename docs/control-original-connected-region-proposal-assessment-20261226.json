@@ -1,0 +1,328 @@
+{
+  "scope": "Focused native original RGB motion and connected boundary proposal mechanism. Not a complete object detector, semantic/video understanding qualification, integrated application or Android execution.",
+  "previousAssessment": [
+    {
+      "sourceSequence": "dog-agility",
+      "actualSourceSampleCount": 9,
+      "independentOriginalObjectRegionCount": 1,
+      "nativeMotionRegionCandidateCount": 16,
+      "motionCandidateCoverageAtIoU30": 1,
+      "motionPlusBoundaryAnyAlternativeCoverageAtIoU30": 1,
+      "actualSourceMotionModelStates": [
+        "dominant-source-image-motion-hypothesis",
+        "dominant-source-image-motion-hypothesis",
+        "dominant-source-image-motion-hypothesis",
+        "dominant-source-image-motion-hypothesis"
+      ],
+      "sourceStaticBoundaryProposalCount": 20,
+      "staticBoundaryProposalCoverageIoU30": 0,
+      "staticBoundaryProposalCoverageIoU50": 0,
+      "nativeSeconds": 1.98
+    },
+    {
+      "sourceSequence": "dogs-scale",
+      "actualSourceSampleCount": 9,
+      "independentOriginalObjectRegionCount": 4,
+      "nativeMotionRegionCandidateCount": 3,
+      "motionCandidateCoverageAtIoU30": 0,
+      "motionPlusBoundaryAnyAlternativeCoverageAtIoU30": 0,
+      "actualSourceMotionModelStates": [
+        "dominant-source-image-motion-hypothesis",
+        "dominant-source-image-motion-hypothesis",
+        "dominant-source-image-motion-hypothesis",
+        "dominant-source-image-motion-hypothesis"
+      ],
+      "sourceStaticBoundaryProposalCount": 20,
+      "staticBoundaryProposalCoverageIoU30": 1,
+      "staticBoundaryProposalCoverageIoU50": 0,
+      "nativeSeconds": 1.43
+    }
+  ],
+  "currentAssessment": [
+    {
+      "sourceSequence": "dog-agility",
+      "actualSourceSampleCount": 9,
+      "independentOriginalObjectRegionCount": 1,
+      "nativeMotionRegionCandidateCount": 16,
+      "motionCandidateCoverageAtIoU30": 1,
+      "motionPlusBoundaryAnyAlternativeCoverageAtIoU30": 1,
+      "actualSourceMotionModelStates": [
+        "dominant-source-image-motion-hypothesis",
+        "dominant-source-image-motion-hypothesis",
+        "dominant-source-image-motion-hypothesis",
+        "dominant-source-image-motion-hypothesis"
+      ],
+      "sourceStaticBoundaryProposalCount": 24,
+      "staticBoundaryProposalCoverageIoU30": 0,
+      "staticBoundaryProposalCoverageIoU50": 0,
+      "nativeSeconds": 1.85
+    },
+    {
+      "sourceSequence": "dogs-scale",
+      "actualSourceSampleCount": 9,
+      "independentOriginalObjectRegionCount": 4,
+      "nativeMotionRegionCandidateCount": 3,
+      "motionCandidateCoverageAtIoU30": 0,
+      "motionPlusBoundaryAnyAlternativeCoverageAtIoU30": 0,
+      "actualSourceMotionModelStates": [
+        "dominant-source-image-motion-hypothesis",
+        "dominant-source-image-motion-hypothesis",
+        "dominant-source-image-motion-hypothesis",
+        "dominant-source-image-motion-hypothesis"
+      ],
+      "sourceStaticBoundaryProposalCount": 24,
+      "staticBoundaryProposalCoverageIoU30": 2,
+      "staticBoundaryProposalCoverageIoU50": 1,
+      "nativeSeconds": 1.87
+    }
+  ],
+  "sourceIdentities": [
+    {
+      "sequence": "dog-agility",
+      "frames": [
+        {
+          "ordinal": 0,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dog-agility/00000.jpg",
+            "sha256": "6e4a434035014290210cabb222654459076acb5863933dee54728759e4f0e94f",
+            "bytes": 128142
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dog-agility/00000.png",
+            "sha256": "d09e01d9cceeec644e94eece61b38fa0b7a9ac3e65ce324d8a9310978110d405",
+            "bytes": 3151
+          }
+        },
+        {
+          "ordinal": 2,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dog-agility/00002.jpg",
+            "sha256": "2d932a68ecd110cf5db7dd399beb1e0f6b39c19b8c2af90677da636e2dfeabc3",
+            "bytes": 129036
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dog-agility/00002.png",
+            "sha256": "e0237b7b57f0dfc02c75a3e257cef21fa767383c3ad800c5e8d6097aa29bdfed",
+            "bytes": 2985
+          }
+        },
+        {
+          "ordinal": 4,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dog-agility/00004.jpg",
+            "sha256": "4fe95c1ed4421c25c5fca4fe30e67a165b9e9f3c0271ebaed2daab4b93b8d02f",
+            "bytes": 130768
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dog-agility/00004.png",
+            "sha256": "eaa4ea8fcc3294bff588bc94209d16b2b9869a82ef8807dc6c0f152e8d041572",
+            "bytes": 2880
+          }
+        },
+        {
+          "ordinal": 6,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dog-agility/00006.jpg",
+            "sha256": "365283ab3a906e7b11a7b7bc6b5cbd44cedde8c2ba5bed04674b16e73b910c38",
+            "bytes": 129607
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dog-agility/00006.png",
+            "sha256": "e8431977363de73b2897790a93f055153f0ff87708d395f12c8ccbc46a544de4",
+            "bytes": 2942
+          }
+        },
+        {
+          "ordinal": 8,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dog-agility/00008.jpg",
+            "sha256": "bc83f0814abd85f0f27a837a3bcd79d4dd4443ded7df534442ce7becd5049198",
+            "bytes": 123648
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dog-agility/00008.png",
+            "sha256": "8ff216e91f50ad730e1955e0b8ae8f0bc129e8b7efd4fb67715767e682a4ef03",
+            "bytes": 3355
+          }
+        },
+        {
+          "ordinal": 10,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dog-agility/00010.jpg",
+            "sha256": "00c08c6936376a73aa61f1011f74b24556b30671388791b9a35e80f47d0fecb2",
+            "bytes": 120025
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dog-agility/00010.png",
+            "sha256": "88802f30b86b99bdd705da1f3cef173bdca4a0cd2218cb028ce363fec369363d",
+            "bytes": 3660
+          }
+        },
+        {
+          "ordinal": 12,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dog-agility/00012.jpg",
+            "sha256": "8e19e34dec2329c252af6748caedd23080cc74d1df5b2ba967acef4a2d0fe98f",
+            "bytes": 117266
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dog-agility/00012.png",
+            "sha256": "1cbc993ae2451c6a82c2e5638df2d1c0bbeee622fce9668b0106443c8d42feb6",
+            "bytes": 3971
+          }
+        },
+        {
+          "ordinal": 14,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dog-agility/00014.jpg",
+            "sha256": "5156c6f40e55834d6d13b8c189c6731d4b35530fbffcfda7881770ad8e0bd363",
+            "bytes": 118034
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dog-agility/00014.png",
+            "sha256": "b90c37d09d2a86886d423e1e7b28fa3754d85cc9fc665711191b3b7b7271aca9",
+            "bytes": 3705
+          }
+        },
+        {
+          "ordinal": 16,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dog-agility/00016.jpg",
+            "sha256": "9cfd43a9c37bdf886272ddc962b8a8bfcd1435c4decdc3ad714646fd13927edd",
+            "bytes": 122550
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dog-agility/00016.png",
+            "sha256": "cc96745e2a11b7399e9e11f586e5deb12454098479973d9e004406cdeeea313c",
+            "bytes": 3857
+          }
+        }
+      ]
+    },
+    {
+      "sequence": "dogs-scale",
+      "frames": [
+        {
+          "ordinal": 0,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dogs-scale/00000.jpg",
+            "sha256": "601dffda0158d9cc39a9a8c9530f4ac966bfe0d40a6d15f9fb3a4f6f4d33f190",
+            "bytes": 118363
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dogs-scale/00000.png",
+            "sha256": "574fdd53a932c2f05f2193faa11612c998ef4dcb9a12f972465bd191a7115b94",
+            "bytes": 6350
+          }
+        },
+        {
+          "ordinal": 2,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dogs-scale/00002.jpg",
+            "sha256": "9057380e48172aab98885198ca30b5eded86ef40d8e64db7761b297ebbfb0a45",
+            "bytes": 119168
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dogs-scale/00002.png",
+            "sha256": "2d92f32de6383a2bc307f7d8b731ac2ed2a2d822aec855034486934df994810b",
+            "bytes": 6277
+          }
+        },
+        {
+          "ordinal": 4,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dogs-scale/00004.jpg",
+            "sha256": "b2eb6c2bf95ada54873767829972fbeccc43ff9551d69d1bbc5acccb69b9e373",
+            "bytes": 121104
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dogs-scale/00004.png",
+            "sha256": "1d4c7ce7c92ec56bcc627e63bf0fc10fe40b3b872aaf3f241d6ab7a3502919c1",
+            "bytes": 6472
+          }
+        },
+        {
+          "ordinal": 6,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dogs-scale/00006.jpg",
+            "sha256": "7b11dafa6d4cc7be944e4971cf61d017c10dfaca0dab333eac1670d092b1bdb3",
+            "bytes": 117014
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dogs-scale/00006.png",
+            "sha256": "50172f69a2215ee60e38521719591f520befaff81ec0794c5a5559eb14fa71c6",
+            "bytes": 6515
+          }
+        },
+        {
+          "ordinal": 8,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dogs-scale/00008.jpg",
+            "sha256": "266d15060d35be19ebd812b01808ff7b925ec7dea4bbd2fc641a5ecbd237c60a",
+            "bytes": 113182
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dogs-scale/00008.png",
+            "sha256": "a2368f4987af8fafa2a9e8caff39d127a64af9679b342c3aa32e479a6a6b8b29",
+            "bytes": 6746
+          }
+        },
+        {
+          "ordinal": 10,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dogs-scale/00010.jpg",
+            "sha256": "84e9fabb454ff19d94a25ebe4782e7c19c57d13080af474f7d4ca8529ef4271a",
+            "bytes": 109177
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dogs-scale/00010.png",
+            "sha256": "bb18c8d25e1f8c658dd520c2cc65c8d77839e91df3b68ab3f46a0c060d5a9136",
+            "bytes": 5789
+          }
+        },
+        {
+          "ordinal": 12,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dogs-scale/00012.jpg",
+            "sha256": "f5d700bd2ec42587218e805cd6ff228483a666078f111a49880fda3814b19bd0",
+            "bytes": 114270
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dogs-scale/00012.png",
+            "sha256": "9c00957cf139d6003c45b37dbc6c7b16339568c72a4a99badfa90af21142cf17",
+            "bytes": 5255
+          }
+        },
+        {
+          "ordinal": 14,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dogs-scale/00014.jpg",
+            "sha256": "d86496e0572181c0a04c12c30dfa620f5c7708c34682a0601155a3a3d0c28b95",
+            "bytes": 111159
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dogs-scale/00014.png",
+            "sha256": "b484b990b024a396c69105db01f9a0ed579352802f0961ac14ca49ec68dee12e",
+            "bytes": 4735
+          }
+        },
+        {
+          "ordinal": 16,
+          "originalFrame": {
+            "archiveEntry": "DAVIS/JPEGImages/480p/dogs-scale/00016.jpg",
+            "sha256": "c4ecc25ad19b0b42db796435b6fbc4b530d46883b1399b11f4dafabdbd1fd304",
+            "bytes": 99055
+          },
+          "independentAnnotation": {
+            "archiveEntry": "DAVIS/Annotations/480p/dogs-scale/00016.png",
+            "sha256": "9995d63a70d55d6dfb471d04d632682ada4cd48fbc8c9d7a6d48d0b9ed4b8f3f",
+            "bytes": 4817
+          }
+        }
+      ]
+    }
+  ],
+  "nativeImplementation": "actual project Rust files imported by a dedicated focused host; no external model or annotation at inference; independent first-frame annotation only read after inference",
+  "architecturalChange": "Source graph soft border-background propagation and local/multiscale colour contrast supporting region proposals; diversity-aware proposal selection across independently generated hierarchy alternatives. Static candidate budget increased from 20 to 24 and quality cannot be attributed solely to rank improvements.",
+  "unresolved": "Only two selected sequences, no new held-out source. Static coverage remains missing dog-agility and half the dogs-scale objects; motion there remains 0/4. Full native video semantic and relational inference, source validator, normal Chat and Elysium integration not qualified by this test."
+}

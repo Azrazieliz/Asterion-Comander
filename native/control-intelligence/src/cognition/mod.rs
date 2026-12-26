@@ -39,7 +39,7 @@ use serde_json::{json, Value};
 use std::sync::atomic::AtomicBool;
 
 pub(crate) mod integration;
-mod binary_compatibility;
+pub(crate) mod binary_compatibility;
 mod integration_report;
 mod contract_source;
 mod project_observation_study;
@@ -71,6 +71,10 @@ pub fn execute_cancelable(request:&Value,cancel:&AtomicBool)->Result<Value,Strin
     if matches!(op,"cognition.reverse.inspect"|"cognition.reverse.compare"){return binary_compatibility::execute(request,cancel);}
     if op.starts_with("cognition.program."){return continuation::execute_cancelable(request,cancel);}
     if op=="cognition.vision.original_scene_motion"{return control_perception_core::original_scene_motion::run(request,cancel);}
+    if op=="cognition.vision.autonomous_scene_events"{return control_perception_core::autonomous_scene_events::run(request,cancel);}
+    if op=="cognition.vision.original_motion_boundary_proposals"{return control_perception_core::original_scene_motion::discover_motion_boundary_regions(request,cancel);}
+    if op=="cognition.vision.original_boundary_regions"{return control_perception_core::original_scene_motion::discover_original_boundary_regions(request,cancel);}
+    if op=="cognition.vision.original_connected_photo_scene"{let mut source=request.clone();source["nativeConnectedSourceRegions"]=json!(true);return vision::embedded_scene_graph(&source,cancel);}
     if op=="cognition.vision.document_viewport"{return control_perception_core::document_viewport::run(request,cancel);}
     if op=="cognition.vision.document_layout"{return control_perception_core::document_layout::analyze(request,cancel);}
     if op=="cognition.vision.objective_relevance"{return vision::objective_relevance(request,cancel);}

@@ -11,18 +11,23 @@ for line in reversed(LOG.read_text().splitlines()):
  for name,path in re.findall(r'--extern\s+(\w+)=([^\s\x27\x60"]+)',line):
   if name not in ex:ex[name]=pathlib.Path(path.rstrip(','))
  if {'serde','serde_json','asterion_store','syn'}<=set(ex):break
-need=('serde','serde_json','asterion_store','syn');assert all(i in ex and ex[i].is_file() for i in need),{k:str(ex.get(k)) for k in need}
+need=('serde','serde_json','asterion_store','syn','sha2');assert all(i in ex and ex[i].is_file() for i in need),{k:str(ex.get(k)) for k in need}
 deps=sorted({str(f.parent) for f in BUILD.rglob('*.rlib')}|{str(f.parent) for f in BUILD.rglob('*.so')});assert deps
 def path(p):return json.dumps(str(p))
 eng=E.read_text();start=eng.index('pub(crate) fn required');end=eng.index('/// Rebase both',start);helpers=eng[start:end]
 tr=(C/'transfer_learning.rs').read_text();budget=tr[tr.index('pub(super) struct Budget '):tr.index('pub(super) fn prefix')];(O/'budget.rs').write_text('use serde_json::{json,Value};use std::sync::atomic::{AtomicBool,Ordering};use super::resident_bytes;use asterion_store::native_program::continuation;\n'+budget)
+# The full repository importer is already the pinned host. Include the exact
+# projection implementation except its unused importer delegation wrapper;
+# source hashes use the exact original hashing implementation.
+projection=(C/'source_projection.rs').read_text();start=projection.index('pub(crate) fn rust_declaration_profiles(');end=projection.index('pub(crate) fn rust(',start)
+(O/'projection.rs').write_text(projection[:start]+projection[end:])
 src='''use serde_json::{json,Value};use std::{io::{Read,Write},sync::atomic::AtomicBool};
 mod engineering {use serde_json::{json,Value};use std::collections::BTreeMap;
 #[path=RESOURCE] mod resource; pub(super) use resource::{resident_bytes,digest};
 HELPERS
 #[path=ANALYSIS] mod analysis; #[path=BUDGET] mod transfer_learning;
-#[path=MECH] mod mechanism_linker;#[path=SURFACE] mod source_project_surface;
-#[path=AUTHORED] mod repository_rust_authored_evidence;
+#[path=MECH] mod mechanism_linker;#[path=SURFACE] mod source_project_surface;#[path=PROJECTION] mod source_projection;
+#[path=AUTHORED] mod repository_rust_authored_evidence;mod python_source {use sha2::{Digest,Sha256};RAW_DIGEST}
 mod rust_linker {use serde_json::{json,Value};use std::sync::atomic::AtomicBool;
 pub(super) fn import(s:&Value,p:&str,n:&str,m:u64,_c:&AtomicBool)->Result<Value,String>{
  let q=json!({"operation":"cognition.engineering.repository.import","snapshot":s,"entry":{"language":"rust","path":p,"symbol":n},"grant":{"memoryBytes":m}});let mut r=crate::original(&q)?;if r["state"]!="linked"{return Err(format!("E_SOURCE: upstream native original could not link: {}",r["state"]));}r["binding"]=r["originalEntryBinding"].clone();Ok(r)}}
@@ -35,7 +40,7 @@ Some("cognition.program.run")=>asterion_store::native_program::continuation::run
 fn original(q:&Value)->Result<Value,String>{use std::process::{Command,Stdio};let mut k=Command::new(KERNEL).arg("--host-continuation").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e|e.to_string())?;k.stdin.take().ok_or("stdin")?.write_all(format!("{}\\n",q).as_bytes()).map_err(|e|e.to_string())?;let o=k.wait_with_output().map_err(|e|e.to_string())?;let v:Value=serde_json::from_slice(&o.stdout).map_err(|e|e.to_string())?;if v["ok"]!=true{return Err(format!("E_SOURCE: {}",v["error"]));}Ok(v["result"].clone())}
 fn main(){let mut s=String::new();std::io::stdin().read_to_string(&mut s).unwrap();let q=serde_json::from_str(&s).unwrap();let r=engineering::run(&q,&AtomicBool::new(false));println!("{}",match r{Ok(v)=>json!({"ok":true,"result":v}),Err(e)=>json!({"ok":false,"error":e})});}
 '''
-for a,b in [('RESOURCE',path(T/'native/control-perception-core/src/resource.rs')),('HELPERS',helpers),('ANALYSIS',path(C/'analysis.rs')),('BUDGET',path(O/'budget.rs')),('MECH',path(C/'mechanism_linker.rs')),('SURFACE',path(C/'source_project_surface.rs')),('AUTHORED',path(C/'repository_rust_authored_evidence.rs')),('LATENT',path(C/'latent_associative_invention.rs')),('KERNEL',path(K))]:src=src.replace(a,b)
+for a,b in [('RESOURCE',path(T/'native/control-perception-core/src/resource.rs')),('HELPERS',helpers),('ANALYSIS',path(C/'analysis.rs')),('BUDGET',path(O/'budget.rs')),('MECH',path(C/'mechanism_linker.rs')),('SURFACE',path(C/'source_project_surface.rs')),('PROJECTION',path(O/'projection.rs')),('RAW_DIGEST',next(x for x in (C/'python_source.rs').read_text().splitlines() if x.startswith('pub(super) fn raw_digest('))),('AUTHORED',path(C/'repository_rust_authored_evidence.rs')),('LATENT',path(C/'latent_associative_invention.rs')),('KERNEL',path(K))]:src=src.replace(a,b)
 (O/'main.rs').write_text(src);cmd=[str(RC),'--edition=2021','-Awarnings','-C','debuginfo=0','-C','codegen-units=8',str(O/'main.rs'),'-o',str(O/'kernel')]
 for n in need:cmd+=['--extern',f'{n}={ex[n]}']
 for p in deps:cmd+=['-L','dependency='+p]

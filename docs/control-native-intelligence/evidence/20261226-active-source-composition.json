@@ -1,0 +1,10 @@
+{
+  "kernelSha256": "5ad2006a29fa5e920d76225b558e0908e4104e0ce743a0cf4218e4163e75b753",
+  "actualIndependentNewTransitions": 80,
+  "nativeProspectiveFrozenQueries": 4,
+  "nativeActiveQueries": 12,
+  "originalSourceUsedOnlyThroughOpaqueQueries": true,
+  "nativeWiredIndependentSourceOperators": 2,
+  "sourcePublished": false,
+  "device": false
+}

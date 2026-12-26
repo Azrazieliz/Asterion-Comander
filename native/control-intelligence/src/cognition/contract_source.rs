@@ -26,13 +26,197 @@ fn tokens(s:&str)->BTreeSet<String>{let mut out=String::new();let mut lower=fals
 struct Inputs{d:Value,base:String,origin:String,data:Value,objective:String,scope:String}
 fn inputs(q:&Value)->R<Inputs>{let raw=st(q,"originalContractJson")?;let goal=st(q,"objective")?;let seeds=&q["publicInputs"];if raw.len()>384*1024||goal.len()>1024||hash(raw)!=st(q,"contractSha256")?||!q["sourceReviewPin"].as_str().is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit()))||q["publicInputsDeclared"]!=true||q["externalEffectsAuthorized"]!=false||!seeds.as_object().is_some_and(|v|v.len()<=12&&v.iter().all(|(k,y)|name(k)&&["string","number","boolean"].iter().any(|t|scalar(y,t)))){return Err("E_SCOPE: one reviewed contract, local purpose and explicitly public named inputs required".into())}let d:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: original OpenAPI JSON")?;let urls=d["servers"].as_array().filter(|s|s.len()==1).ok_or("E_SCOPE: one public server in the selected document")?;let s=st(&urls[0],"url")?;let (origin,base)=public_base(s).ok_or("E_SCOPE: literal public HTTPS service base required")?;if !d["openapi"].as_str().is_some_and(|s|s.starts_with("3.0.")||s.starts_with("3.1."))||d["paths"].as_object().is_none_or(|p|p.len()>96)||urls[0].get("variables").is_some()||origin!=q["reviewedOrigin"].as_str().unwrap_or(""){return Err("E_SCOPE: reviewed OpenAPI subset and origin".into())}let scope=hash(&json!([q["sourceReviewPin"],q["contractSha256"],goal,seeds,origin]).to_string());Ok(Inputs{base:base.into(),origin:origin.into(),d,data:seeds.clone(),objective:goal.into(),scope})}
 fn operations(input:&Inputs)->R<Vec<Get>>{let mut ops=Vec::new();let mut ids=BTreeSet::new();for(k,item)in input.d["paths"].as_object().ok_or("E_TYPE: original paths")?{if let Some(g)=op(&input.d,k,item){if !ids.insert(g.id.clone()){return Err("E_TYPE: duplicate operation identity".into())}ops.push(g)}}Ok(ops)}
-fn bind(next:&Get,route:&[usize],ops:&[Get],seeds:&Value)->Option<Value>{let mut resolved=BTreeMap::new();for p in &next.ports{let mut links=Vec::new();let mut typed=Vec::new();for(i,ix)in route.iter().enumerate(){let prev=&ops[*ix];for f in &prev.fields{if f.typ!=p.typ{continue}let d=json!({"source":"response","step":i,"pointer":f.path,"type":f.typ});if prev.links.iter().any(|(target,k,path)|target==&next.id&&k==&p.key&&path==&f.path){links.push(d.clone())}if !p.kind.is_empty()&&p.kind==f.kind{typed.push(d)}}}let qualified=if !links.is_empty(){links}else{typed};let r=if qualified.len()==1&&seeds.get(&p.key).is_none(){qualified.into_iter().next()?}else if qualified.is_empty()&&seeds.get(&p.key).is_some_and(|x|scalar(x,&p.typ)){json!({"source":"publicInput","key":p.key,"type":p.typ})}else{return None};resolved.insert(&p.key,r);}Some(json!(resolved))}
-fn search(q:&Inputs,ops:&[Get],route:&mut Vec<usize>,steps:&mut Vec<Value>,terms:&BTreeSet<String>,out:&mut Vec<(i64,Value)>,budget:&mut usize,c:&AtomicBool)->R<()>{for (ix,op) in ops.iter().enumerate(){if c.load(Ordering::Acquire){return Err("E_CANCELLED: contract planning".into())}if *budget==0{return Err("E_RESOURCE: contract graph requires narrower objectives".into())}*budget-=1;if route.contains(&ix){continue}let Some(params)=bind(op,route,ops,&q.data)else{continue};if !route.is_empty()&&!params.as_object().is_some_and(|p|p.values().any(|v|v["step"].as_u64()==Some((route.len()-1)as u64))){continue}
- steps.push(json!({"operationId":op.id,"method":"GET","template":op.path,"parameters":params}));route.push(ix);for f in &op.fields{let ft=tokens(&format!("{} {}",f.name,f.hint));let hit=terms.intersection(&ft).count();if hit==0{continue}let oh=terms.intersection(&tokens(&format!("{} {}",op.id,op.hint))).count();let used=steps.iter().flat_map(|s|s["parameters"].as_object().into_iter().flat_map(|o|o.values())).filter(|v|v["source"]=="publicInput").filter_map(|v|v["key"].as_str()).collect::<BTreeSet<_>>();if used.len()!=q.data.as_object().unwrap().len(){continue}let score=(10*hit+2*oh)as i64-route.len()as i64;let mut definition=json!({"schema":"asterion.control.source-bound-public-get-definition/1","steps":steps,"output":{"pointer":f.path,"type":f.typ},"contractSha256":hash(&q.d.to_string()),"origin":q.origin,"externalEffectsAuthorized":false,"approvalCarriedForward":false});definition["definitionDigest"]=json!(hash(&definition.to_string()));out.push((score,definition));if out.len()>512{return Err("E_RESOURCE: too many potential outputs; supply a narrower source".into())}}
- if route.len()<3{search(q,ops,route,steps,terms,out,budget,c)?}route.pop();steps.pop();}Ok(())}
-fn choices(x:&Inputs,ops:&[Get],c:&AtomicBool)->R<Vec<Value>>{let mut out=Vec::new();search(x,ops,&mut Vec::new(),&mut Vec::new(),&tokens(&x.objective),&mut out,&mut 35000,c)?;out.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1["definitionDigest"].as_str().cmp(&b.1["definitionDigest"].as_str())));Ok(out.into_iter().take(16).map(|p|p.1).collect())}
+// Work backwards from the requested output rather than walking a chain of reachable
+// endpoints. Every admitted operation must supply that output or a recursively
+// required input. Independent sources are joined through typed response links,
+// never merely because their names appear in the objective.
+const MAX_OPERATIONS: usize = 8;
+const MAX_GRAPH_EDGES: usize = 24;
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+enum Binding {
+    PublicInput(String),
+    Response { operation: usize, pointer: String },
+}
+struct Planner<'a> {
+    input: &'a Inputs,
+    ops: &'a [Get],
+    // Pre-index possible bindings per exact required port. Explicit links outrank
+    // component identity, but ambiguity in either selected evidence class fails closed.
+    bindings: Vec<Vec<Option<Binding>>>,
+}
+impl<'a> Planner<'a> {
+    fn new(input: &'a Inputs, ops: &'a [Get], c: &AtomicBool) -> R<Self> {
+        let mut bindings = Vec::new();
+        for (next_ix, next) in ops.iter().enumerate() {
+            if c.load(Ordering::Acquire) { return Err("E_CANCELLED: contract dependency planning".into()); }
+            let mut ports = Vec::new();
+            for p in &next.ports {
+                let mut links = BTreeSet::new();
+                let mut typed = BTreeSet::new();
+                for (prev_ix, prev) in ops.iter().enumerate() {
+                    if prev_ix == next_ix { continue; }
+                    for f in &prev.fields {
+                        if f.typ != p.typ { continue; }
+                        let binding = Binding::Response { operation: prev_ix, pointer: f.path.clone() };
+                        if prev.links.iter().any(|(target, k, path)| target == &next.id && k == &p.key && path == &f.path) {
+                            links.insert(binding.clone());
+                        }
+                        if !p.kind.is_empty() && p.kind == f.kind { typed.insert(binding); }
+                    }
+                }
+                let candidates = if links.is_empty() { typed } else { links };
+                // A public input cannot silently override a declared dependency.
+                let selected = match (candidates.len(), input.data.get(&p.key)) {
+                    (0, Some(v)) if scalar(v, &p.typ) => Some(Binding::PublicInput(p.key.clone())),
+                    (1, None) => candidates.into_iter().next(),
+                    _ => None,
+                };
+                ports.push(selected);
+            }
+            bindings.push(ports);
+        }
+        Ok(Self { input, ops, bindings })
+    }
+    fn visit(&self, ix: usize, active: &mut BTreeSet<usize>, order: &mut Vec<usize>,
+             edge_count: &mut usize, c: &AtomicBool) -> R<bool> {
+        if c.load(Ordering::Acquire) { return Err("E_CANCELLED: contract dependency planning".into()); }
+        if order.contains(&ix) { return Ok(true); }
+        if active.len() + order.len() >= MAX_OPERATIONS || !active.insert(ix) {
+            return Ok(false); // cycle, or bounded graph too large to review coherently
+        }
+        for b in &self.bindings[ix] {
+            match b {
+                Some(Binding::PublicInput(_)) => {}
+                Some(Binding::Response { operation, .. }) => {
+                    *edge_count += 1;
+                    if *edge_count > MAX_GRAPH_EDGES || !self.visit(*operation, active, order, edge_count, c)? { return Ok(false); }
+                }
+                None => return Ok(false),
+            }
+        }
+        active.remove(&ix);
+        order.push(ix);
+        Ok(true)
+    }
+    fn steps_for(&self, targets: &[usize], c: &AtomicBool) -> R<Option<(Vec<Value>, BTreeMap<usize, usize>)>> {
+        let mut order = Vec::new();
+        let mut edges = 0;
+        for target in targets {
+            if !self.visit(*target, &mut BTreeSet::new(), &mut order, &mut edges, c)? { return Ok(None); }
+        }
+        let mut used_inputs = BTreeSet::new();
+        let mut steps = Vec::new();
+        let mut positions = BTreeMap::new();
+        for (position, ix) in order.into_iter().enumerate() {
+            let g = &self.ops[ix];
+            let mut params = BTreeMap::new();
+            for (p, b) in g.ports.iter().zip(&self.bindings[ix]) {
+                let value = match b {
+                    Some(Binding::PublicInput(k)) => {
+                        used_inputs.insert(k.clone());
+                        json!({"source":"publicInput","key":k,"type":p.typ})
+                    }
+                    Some(Binding::Response { operation, pointer }) => {
+                        let source_position = positions.get(operation).ok_or("E_INTEGRITY: dependency order")?;
+                        json!({"source":"response","step":source_position,"pointer":pointer,"type":p.typ})
+                    }
+                    None => return Ok(None),
+                };
+                params.insert(p.key.clone(), value);
+            }
+            steps.push(json!({"operationId":g.id,"method":"GET","template":g.path,"parameters":params}));
+            positions.insert(ix, position);
+        }
+        if used_inputs.len() != self.input.data.as_object().unwrap().len() { return Ok(None); }
+        Ok(Some((steps, positions)))
+    }
+}
+fn choices(x: &Inputs, ops: &[Get], c: &AtomicBool) -> R<Vec<Value>> {
+    let planner = Planner::new(x, ops, c)?;
+    let terms = tokens(&x.objective);
+    let mut out = Vec::new();
+    for (ix, g) in ops.iter().enumerate() {
+        let relevant: Vec<_> = g.fields.iter().filter_map(|f| {
+            let hit = terms.intersection(&tokens(&format!("{} {}", f.name, f.hint))).count();
+            (hit > 0).then_some((f, hit))
+        }).collect();
+        if relevant.is_empty() { continue; }
+        let Some((steps, _)) = planner.steps_for(&[ix], c)? else { continue; };
+        let oh = terms.intersection(&tokens(&format!("{} {}",g.id,g.hint))).count();
+        for (f, hit) in relevant {
+            let score = (10 * hit + 2 * oh) as i64 - steps.len() as i64;
+            let mut definition = json!({"schema":"asterion.control.source-bound-public-get-definition/1",
+                "steps":steps,"output":{"pointer":f.path,"type":f.typ},
+                "contractSha256":hash(&x.d.to_string()),"origin":x.origin,
+                "externalEffectsAuthorized":false,"approvalCarriedForward":false});
+            definition["definitionDigest"] = json!(hash(&definition.to_string()));
+            out.push((score, definition));
+            if out.len() > 512 { return Err("E_RESOURCE: too many potential outputs; supply a narrower source".into()); }
+        }
+    }
+    // A report may require separate original values without any terminal join API.
+    // Admit the bundle only for uniquely named, independently supported fields
+    // explicitly present in the objective; retain exact originating observations.
+    let mut named = BTreeMap::<String, Vec<(usize, &Field)>>::new();
+    for (ix, g) in ops.iter().enumerate() {
+        for f in &g.fields {
+            let ft = tokens(&f.name);
+            if !ft.is_empty() && ft.is_subset(&terms) {
+                named.entry(f.name.to_ascii_lowercase()).or_default().push((ix, f));
+            }
+        }
+    }
+    if (2..=8).contains(&named.len()) && named.values().all(|v| v.len() == 1) {
+        let requested: Vec<_> = named.into_values().map(|v| v[0]).collect();
+        let mut targets: Vec<_> = requested.iter().map(|(ix, _)| *ix).collect();
+        targets.sort_unstable();
+        targets.dedup();
+        if targets.len() > 1 {
+            if let Some((steps, positions)) = planner.steps_for(&targets, c)? {
+                let fields: Vec<_> = requested.iter().map(|(ix, f)| json!({
+                    "name": f.name, "step": positions[ix], "pointer": f.path, "type": f.typ,
+                })).collect();
+                let mut definition = json!({
+                    "schema":"asterion.control.source-bound-public-get-definition/1",
+                    "steps":steps, "output":{"kind":"observed-field-bundle","fields":fields},
+                    "contractSha256":hash(&x.d.to_string()),"origin":x.origin,
+                    "externalEffectsAuthorized":false,"approvalCarriedForward":false
+                });
+                definition["definitionDigest"] = json!(hash(&definition.to_string()));
+                out.push((20 * requested.len() as i64 - steps.len() as i64, definition));
+            }
+        }
+    }
+    out.sort_by(|a,b| b.0.cmp(&a.0).then_with(|| a.1["definitionDigest"].as_str().cmp(&b.1["definitionDigest"].as_str())));
+    Ok(out.into_iter().take(16).map(|p| p.1).collect())
+}
 fn enc(v:&Value)->R<String>{let s=match v{Value::String(s)=>s.clone(),Value::Number(n)=>n.to_string(),Value::Bool(b)=>b.to_string(),_=>return Err("E_TYPE: public argument".into())};if s=="."||s==".."||s.contains(['\\','/'])||s.contains('%'){return Err("E_SCOPE: unambiguous single public argument required".into())}let mut x=String::new();for b in s.bytes(){if b.is_ascii_alphanumeric()||b"-._~".contains(&b){x.push(b as char)}else{x.push_str(&format!("%{b:02X}"))}}Ok(x)}
 fn concrete(x:&Inputs,g:&Get,step:&Value,previous:&[Value])->R<Value>{let mut path=g.path.clone();let mut query=Vec::new();let mut exact=BTreeMap::new();for p in &g.ports{let b=&step["parameters"][&p.key];let v=if b["source"]=="publicInput"{x.data.get(&p.key)}else{b["step"].as_u64().and_then(|i|previous.get(i as usize)).and_then(|o|b["pointer"].as_str().and_then(|ptr|o.pointer(ptr)))}.filter(|v|scalar(v,&p.typ)).ok_or("E_EVIDENCE: selected response did not supply the typed next argument")?;let u=enc(v)?;if p.loc=="path"{path=path.replace(&format!("{{{}}}",p.key),&u)}else{query.push(format!("{}={}",p.key,u))}exact.insert(&p.key,v);}let mut url=format!("{}{path}",x.base);if !query.is_empty(){url.push('?');url.push_str(&query.join("&"));}if url.len()>2048{return Err("E_RESOURCE: concrete GET too long".into())}Ok(json!({"method":"GET","url":url,"same_origin":x.origin,"request_digest":hash(&format!("GET\n{}\n{}",x.origin,url)),"disclosedArguments":exact,"operationId":g.id,"requiresSeparateOwnerApproval":true,"robotsPolicyReadAtSameOrigin":true,"credentialsSent":false,"redirectsFollowed":false,"externalEffectsAuthorized":false}))}
 fn original(w:&Value,read:&Value)->R<Value>{let r=w.get("observation").unwrap_or(w);let raw=st(r,"payloadJson")?;if raw.len()>155000||r["schema"]!="asterion.control.integration-observation/1"||r["capability"]!="contract.public_json_read"||r["access"]!="public-source-read"||r["externalEffectsAuthorized"]!=false||r["generalTruthEstablished"]!=false||r["observedOnly"]!=true||r["payloadSha256"]!=hash(raw){return Err("E_SCOPE: actual reviewed worker original required".into())}let p:Value=serde_json::from_str(raw).map_err(|_|"E_TYPE: worker original envelope")?;let doc=st(&p,"responseText")?;if p!=r["payload"]||p["schema"]!="asterion.control.reviewed-get-original/1"||p["method"]!="GET"||p["url"]!=read["url"]||p["origin"]!=read["same_origin"]||p["requestSha256"]!=read["request_digest"]||p["credentialsSent"]!=false||p["redirectsFollowed"]!=false||p["externalEffectsAuthorized"]!=false||p["furtherReadsAuthorized"]!=false||p["observedOnly"]!=true||doc.len()>65536||hash(doc)!=st(&p,"responseSha256")?{return Err("E_INTEGRITY: original HTTP facts or review changed".into())}let obj:Value=serde_json::from_str(doc).map_err(|_|"E_TYPE: admitted original JSON")?;if !obj.is_object(){return Err("E_TYPE: admitted object required".into())}Ok(obj)}
 pub(crate) fn step(q:&Value,c:&AtomicBool)->R<Value>{let x=inputs(q)?;let ops=operations(&x)?;let candidates=choices(&x,&ops,c)?;if q["selectedDefinition"].is_null(){return Ok(json!({"state":"review-source-derived-read-definitions","scopeDigest":x.scope,"choices":candidates,"constructionBasis":"declared response link or unique named component; original public inputs","originalServiceContacted":false,"readAuthorized":false,"externalEffectsAuthorized":false}))}let definition=candidates.iter().find(|p|p==&&q["selectedDefinition"]).ok_or("E_SCOPE: no current reviewed source-derived definition")?;let steps=definition["steps"].as_array().ok_or("E_TYPE: route")?;let history=q["observations"].as_array().ok_or("E_TYPE: prior separately approved observations")?;if history.len()>steps.len(){return Err("E_SCOPE: unexpected extra read".into())};let mut prev=Vec::new();let mut receipt_pins=Vec::new();for(i,s)in steps.iter().enumerate(){let g=ops.iter().find(|g|s["operationId"]==g.id).ok_or("E_SCOPE: definition source changed")?;let exact=concrete(&x,g,s,&prev)?;if let Some(w)=history.get(i){if w["approvedConcreteRead"]!=exact{return Err("E_SCOPE: previous concrete GET review changed".into())}prev.push(original(w,&exact)?);receipt_pins.push(w["observation"]["payloadSha256"].clone())}else{return Ok(json!({"state":"review-one-concrete-public-get","scopeDigest":x.scope,"sourceBoundReadDefinition":definition,"stepIndex":i,"priorObservationDigests":receipt_pins,"nextRead":exact,"newNetworkReadExecuted":false,"externalEffectsAuthorized":false}))}}
- let val=prev.last().and_then(|p|p.pointer(definition["output"]["pointer"].as_str()?)).filter(|y|scalar(y,definition["output"]["type"].as_str().unwrap_or(""))).ok_or("E_EVIDENCE: required original typed output not observed")?;Ok(json!({"state":"observed-original-service-result","scopeDigest":x.scope,"sourceBoundReadDefinition":definition,"selectedOriginalValue":val,"sourceReceiptDigests":receipt_pins,"observedOnly":true,"sourceTruthIndependentlyEstablished":false,"automaticallyReusableAuthority":false,"externalEffectsAuthorized":false}))}
+ let out = &definition["output"];
+ let (val, evidence) = if out["kind"] == "observed-field-bundle" {
+     let mut values = BTreeMap::new();
+     let mut evidence = BTreeMap::new();
+     for f in out["fields"].as_array().ok_or("E_INTEGRITY: expected selected output fields")? {
+         let ix = f["step"].as_u64().ok_or("E_INTEGRITY: output source step")? as usize;
+         let pointer = st(f,"pointer")?;
+         let name = st(f,"name")?;
+         let v = prev.get(ix).and_then(|p|p.pointer(pointer)).filter(|y|scalar(y,f["type"].as_str().unwrap_or("")))
+             .ok_or("E_EVIDENCE: required original typed output not observed")?;
+         values.insert(name, v);
+         evidence.insert(name, json!({"step":ix,"pointer":pointer,"sourceReceiptDigest":receipt_pins[ix]}));
+     }
+     (json!(values), json!(evidence))
+ } else {
+     let val=prev.last().and_then(|p|p.pointer(out["pointer"].as_str()?)).filter(|y|scalar(y,out["type"].as_str().unwrap_or("")))
+         .ok_or("E_EVIDENCE: required original typed output not observed")?;
+     (val.clone(),json!({"step":prev.len()-1,"pointer":out["pointer"],"sourceReceiptDigest":receipt_pins.last()}))
+ };
+ let mut result = json!({"state":"observed-original-service-result","scopeDigest":x.scope,"sourceBoundReadDefinition":definition,
+     "selectedOriginalValue":val,"sourceReceiptDigests":receipt_pins,"observedOnly":true,"sourceTruthIndependentlyEstablished":false,
+     "automaticallyReusableAuthority":false,"externalEffectsAuthorized":false});
+ // Preserve the established single-result shape for existing retained Work.
+ if out["kind"] == "observed-field-bundle" { result["fieldEvidence"] = evidence; }
+ Ok(result)
+}

@@ -18,6 +18,7 @@ mod visual_scene_dialogue;
 mod visual_table_dialogue;
 mod visual_context_graph;
 mod visual_scene_motion_dialogue;
+mod semantic_visual_scene_dialogue;
 mod visual_interface_feedback;
 mod visual_output_dialogue;
 mod event_comparison;
@@ -933,6 +934,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             if s.pending.is_none()&&event_comparison::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_interface_feedback::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_output_dialogue::begin(s,grant,cancel)?{return Ok(());}
+            if s.pending.is_none()&&semantic_visual_scene_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_scene_motion_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_context_graph::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&visual_table_dialogue::answer(s,grant,cancel)?{return Ok(());}
@@ -953,6 +955,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 }
             }
             if s.pending.is_none()&&integration_dialogue::choose(s)?{return Ok(());}
+            if s.pending.is_none()&&dialogue::explanation_purpose_first(s)?{return Ok(());}
             if s.pending.is_none()&&research_compare::begin(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&observed_relational_dialogue::answer(s,grant,cancel)?{return Ok(());}
             if s.pending.is_none()&&integration_dialogue::recall(s)?{return Ok(());}
@@ -1471,6 +1474,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
             }
         },
         "reason"=>{
+            if !s.meaning["purposeExplanation"].is_object(){
             if !dialogue::taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if !dialogue::interlingual_taxonomy_prepare(s,grant,cancel)?{return Ok(());}
             if matches!(s.meaning["act"].as_str(),Some("goal"|"query"|"count-query"|"alternative-query")){
@@ -1478,6 +1482,7 @@ fn step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&AtomicBool)->Re
                 if !evidence::project_image_relations(s,&requested,grant,cancel)?{return Ok(());}
             }
             if !evidence::prepare_dependency_paths(s,grant,cancel)?{return Ok(());}
+            }
             let result=semantic::execute_cancelable(&json!({"operation":"cognition.semantic.reason","checkpoint":s.knowledge,
                 "workGrant":grant["work"].as_u64().unwrap_or(10000),"memoryBytes":grant["memoryBytes"].as_u64().unwrap_or(64<<20)}),cancel)?;
             s.knowledge=decode(&result["checkpoint"],"semantic result")?;
@@ -1682,6 +1687,7 @@ fn continue_step(s:&mut Interaction,grant:&Value,time:Option<i64>,cancel:&Atomic
             experience(s,"semantic.query",result["progress"]["workThisGrant"].as_u64().unwrap_or(0),(result["complete"]==true).then_some(result["answer"]["status"]=="supported"||result["answer"]["status"]=="refuted"),result["answer"].clone());
             if result["complete"]==true{
                 s.answers=result["answer"].clone();s.pending=None;
+                if dialogue::purpose_explanation_finish(s)?{return Ok(());}
                 if projection==query::Projection::GroundedAlternatives{
                     if let Some(reply)=dialogue::verified_alternative_reply(s){
                         s.responses.push(json!({"text":reply}));s.phase="done".into();s.blocker=Value::Null;
@@ -2077,6 +2083,12 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     let purpose_budget=limit.saturating_sub(s.total_work-before).min(8192);dialogue::conversation_purpose_observe(&mut s,&grant,purpose_budget,cancel);
     dialogue::conversational_gap(&mut s);
     let mut answer=s.responses.iter().filter_map(|r|r["text"].as_str()).collect::<Vec<_>>().join("\n");
+    if s.phase=="done"{
+        if let Some(summary)=s.answers["purposeExplanation"]["summary"].as_str(){
+            let note=if s.answers["purposeExplanation"]["allWitnessesSelected"]==false{" The following proof shows a bounded selection of the available witnesses."}else{""};
+            answer=if answer.is_empty(){format!("{summary}{note}")}else{format!("{summary}{note}\n{answer}")};
+        }
+    }
     if !answer.is_empty()&&s.answers["reviewedSourceQuery"].is_object(){
         let contrary=s.answers["conditionalSolutions"].as_array().into_iter().flatten().any(|row|
             row["contraryEvidence"].as_array().is_some_and(|e|!e.is_empty()))||
@@ -2093,7 +2105,7 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
     // A verified answer to a proposed query establishes the answer, not the
     // proposed interpretation. Future references keep the independent focus.
     let updates_discourse=s.phase=="done"&&!read_only_context(&s.meaning)&&!s.answers["reviewedSourceQuery"].is_object()&&
-        matches!(s.meaning["act"].as_str(),Some("assert"|"query"|"count-query"|"topic-summary"));
+        matches!(s.meaning["act"].as_str(),Some("assert"|"query"|"count-query"|"alternative-query"|"topic-summary"));
     let mut discourse=if updates_discourse{
         let mut focus=Vec::new();let mut seen=BTreeSet::new();
         for solution in s.answers["solutions"].as_array().into_iter().flatten(){
@@ -2106,6 +2118,12 @@ pub fn execute_cancelable(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
                 for evidence in conjunct["negative"].as_array().into_iter().flatten(){
                     let a=&evidence["atom"];if seen.insert(a.to_string()){focus.push(a.clone());}
                 }
+            }
+        }
+        for alternative in s.answers["alternatives"].as_array().into_iter().flatten(){
+            let key=match alternative["status"].as_str(){Some("supported")=>"positive",Some("refuted")=>"negative",_=>continue};
+            for witness in alternative[key].as_array().into_iter().flatten(){
+                let a=&witness["atom"];if seen.insert(a.to_string()){focus.push(a.clone());}
             }
         }
         let mut focus_query=s.meaning.clone();

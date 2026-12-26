@@ -7,6 +7,8 @@ use super::*;
 use super::super::query::{self,Projection};
 const FIELD:&str="sourceDialoguePurposes";
 const FOCUS:&str="activeSourceDialoguePurpose";
+const EXPLAIN_SELECTION:&str="pendingSourcePurposeExplanation";
+const LAST_TURN:&str="lastSourcePurposeDialogueTurn";
 const SCHEMA:&str="asterion.control.grounded-conversation-purpose/1";
 const MAX:usize=12;
 fn projection(act:&str)->Option<Projection>{match act{"query"=>Some(Projection::Bindings),"count-query"=>Some(Projection::DistinctCount),"alternative-query"=>Some(Projection::GroundedAlternatives),_=>None}}
@@ -36,7 +38,7 @@ fn outcome(a:&Value)->Option<Value>{
  Some(json!({"status":status,"conjunctStates":states,"supportedBindings":tuples(&a["solutions"])?,"conflictingBindings":tuples(&a["conflicts"])?,"aggregate":a["aggregate"],"absenceIsFalse":false}))
 }
 fn capture(s:&Interaction)->Result<Option<Value>,String>{
- if !s.knowledge.complete()||s.phase!="done"||!registered_utterance(&s.source)||s.text.is_empty()||s.text.len()>4096||read_only_context(&s.meaning)||s.meaning["clarifiedBy"].is_object()||s.answers["reviewedSourceQuery"].is_object(){return Ok(None);}
+ if !s.knowledge.complete()||!matches!(s.phase.as_str(),"done"|"blocked")||!registered_utterance(&s.source)||s.text.is_empty()||s.text.len()>4096||read_only_context(&s.meaning)||s.meaning["purposeExplanation"].is_object()||s.meaning["clarifiedBy"].is_object()||s.answers["reviewedSourceQuery"].is_object(){return Ok(None);}
  let Some(act)=s.meaning["act"].as_str().filter(|v|projection(v).is_some())else{return Ok(None);};let Some(previous)=outcome(&s.answers)else{return Ok(None);};let queries=atoms(&s.meaning)?;if queries.is_empty()||queries.len()>8||queries.iter().any(|q|q.validate(false).is_err()){return Ok(None);}
  query::validate_exclusion(&queries,s.meaning.get("excludedBinding"))?;
  let query=json!({"act":act,"atoms":queries,"excludedBinding":s.meaning["excludedBinding"]});let key=digest("control.dialogue-purpose-query",&json!([query,s.time]))?;
@@ -83,9 +85,9 @@ fn feedback_text(s:&Interaction,r:&Value,old:&Value,next:&Value)->String{
 /// unsolicited conversational update. The new query uses precisely the
 /// same bounded native conjunctive/alternative/count proof mechanism.
 pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicBool)->Result<(),String>{
- if s.phase!="done"||!s.knowledge.complete()||!registered_utterance(&s.source)||cancel.load(Ordering::Acquire){return Ok(());}
+ if !matches!(s.phase.as_str(),"done"|"blocked")||!s.knowledge.complete()||!registered_utterance(&s.source)||cancel.load(Ordering::Acquire){return Ok(());}
  let mut records=entries(s);let changes=changed_predicates(s);let current_utterance_is_mutation=matches!(s.meaning["act"].as_str(),Some("assert"|"rule"));
- if current_utterance_is_mutation&&!changes.is_empty()&&s.language=="en"&&budget>0{
+ if s.phase=="done"&&current_utterance_is_mutation&&!changes.is_empty()&&s.language=="en"&&budget>0{
   let mut remaining=budget;let mut feedback=vec![];let mut evaluated=0;
   let revision=s.knowledge.revision.clone();
   for r in &mut records{if remaining<16||evaluated>=4||feedback.len()>=2||cancel.load(Ordering::Acquire){break;}if r["lastEvaluatedRevision"]==revision||r["originalTime"]!=json!(s.time)||r["originalSource"]==s.source{continue;}
@@ -102,15 +104,97 @@ pub(super) fn observe(s:&mut Interaction,grant:&Value,budget:u64,cancel:&AtomicB
   }
   if !feedback.is_empty(){s.answers["conversationPurposeUpdates"]=json!(feedback);}
  }
- if let Some(r)=capture(s)?{records.retain(|p|p["queryIdentity"]!=r["queryIdentity"]);records.insert(0,r);}
+ if let Some(r)=capture(s)?{if !s.discourse.is_object(){s.discourse=json!({});}s.discourse[FOCUS]=r["queryIdentity"].clone();records.retain(|p|p["queryIdentity"]!=r["queryIdentity"]);records.insert(0,r);}
  records.truncate(MAX);write(s,&records);Ok(())
 }
-pub(super) fn carry(s:&Interaction,d:&mut Value){let r=entries(s);if !d.is_object(){if r.is_empty(){return;}*d=json!({});}if r.is_empty(){d.as_object_mut().map(|v|v.remove(FIELD));d.as_object_mut().map(|v|v.remove("sourceDialoguePurposeGraph"));}else{d["sourceDialoguePurposeGraph"]=json!({"purposes":r.iter().map(|v|&v["queryIdentity"]).collect::<Vec<_>>(),"relations":neighbors(&r),"worldFactsAsserted":false,"externalEffectsAuthorized":false});d[FIELD]=json!(r);}}
-pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut roots=BTreeSet::new();for r in entries(s){roots.extend(r["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(r["proofRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}roots}
+pub(super) fn carry(s:&Interaction,d:&mut Value){let r=entries(s);if !d.is_object(){if r.is_empty(){return;}*d=json!({});}if r.is_empty(){d.as_object_mut().map(|v|v.remove(FIELD));d.as_object_mut().map(|v|v.remove("sourceDialoguePurposeGraph"));}else{d["sourceDialoguePurposeGraph"]=json!({"purposes":r.iter().map(|v|&v["queryIdentity"]).collect::<Vec<_>>(),"relations":neighbors(&r),"worldFactsAsserted":false,"externalEffectsAuthorized":false});d[FIELD]=json!(r);if r.iter().any(|v|v["queryIdentity"]==s.discourse[FOCUS]){d[FOCUS]=s.discourse[FOCUS].clone();}if valid_selection(s,&r){d[EXPLAIN_SELECTION]=s.discourse[EXPLAIN_SELECTION].clone();}if matches!(s.phase.as_str(),"done"|"blocked")&&registered_utterance(&s.source){d[LAST_TURN]=json!(s.source);}}}
+pub(super) fn roots(s:&Interaction)->BTreeSet<String>{let mut roots=BTreeSet::new();for r in entries(s){roots.extend(r["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));roots.extend(r["proofRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));}if let Some(source)=s.discourse[EXPLAIN_SELECTION]["source"].as_str().filter(|v|registered_utterance(v)){roots.insert(source.to_owned());}roots}
 /// Revoking an earlier answer's proof never retains the withdrawn answer,
 /// even if the original independently authored question remains legitimate.
 pub(super) fn surviving(s:&Interaction,removed:&BTreeSet<String>,rules_removed:bool)->Value{
  let mut out=vec![];for mut r in entries(s){let mut meaning=r["meaningRoots"].as_array().into_iter().flatten().filter_map(Value::as_str);if meaning.any(|id|removed.contains(id)){continue;}let revoked=r["proofRoots"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|id|removed.contains(id));
   if revoked||rules_removed{r["lastOutcome"]=Value::Null;r["proofRoots"]=json!([]);r["lastEvaluatedRevision"]=Value::Null;}if let Ok(record)=pin(r){out.push(record);}
  }json!(out)
+}
+
+/// A question is a semantic object, not the set of example witnesses that
+/// happened to answer it. The follow-up can select its original object even
+/// when an intervening topic replaced the ordinary entity focus.
+fn comparable(text:&str)->String{
+ text.split_whitespace().map(|w|w.trim_matches(|c:char|!c.is_alphanumeric()).to_lowercase()).filter(|w|!w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+fn valid_selection(s:&Interaction,records:&[Value])->bool{
+ let selection=&s.discourse[EXPLAIN_SELECTION];
+ registered(&selection["source"])&&selection["ids"].as_array().is_some_and(|ids|{
+  (2..=MAX).contains(&ids.len())&&ids.iter().all(|id|records.iter().any(|r|&r["queryIdentity"]==id))
+ })
+}
+fn choose(s:&mut Interaction,r:&Value)->Result<(),String>{
+ let mut meaning=r["query"].clone();
+ if meaning["excludedBinding"].is_null(){meaning.as_object_mut().unwrap().remove("excludedBinding");}
+ meaning["explain"]=json!(true);meaning["composition"]=json!("relational-discourse/1");
+ meaning["purposeExplanation"]=json!({"queryIdentity":r["queryIdentity"],"originalSource":r["originalSource"],"originalText":r["originalText"],"originalTime":r["originalTime"],"previousOutcome":r["lastOutcome"],"previousKnowledgeRevision":r["lastEvaluatedRevision"],"meaningRoots":r["meaningRoots"],"originalQueryPreserved":true,"readOnly":true});
+ s.discourse[FOCUS]=r["queryIdentity"].clone();s.discourse.as_object_mut().map(|o|o.remove(EXPLAIN_SELECTION));
+ s.interpretations=json!([{"meaning":meaning,"utteranceSource":s.source,"priorSource":r["originalSource"],"independentComposition":"source-purpose-replay/1"}]);
+ s.meaning=meaning;s.language="en".into();s.phase="reason".into();s.blocker=Value::Null;
+ experience(s,"language.explanation-purpose-selection",1,Some(true),Value::Null);Ok(())
+}
+fn select_or_ask(s:&mut Interaction,records:&[Value])->Result<bool,String>{
+ if records.is_empty(){return Ok(false);}
+ if records.len()==1{choose(s,&records[0])?;return Ok(true);}
+ let questions=records.iter().enumerate().map(|(i,r)|format!("{}. {}",i+1,r["originalText"].as_str().unwrap_or_default())).collect::<Vec<_>>();
+ s.discourse[EXPLAIN_SELECTION]=json!({"source":s.source,"ids":records.iter().map(|r|&r["queryIdentity"]).collect::<Vec<_>>()});
+ s.responses.push(json!({"text":format!("Which earlier question would you like me to explain?\n{}",questions.join("\n")),"state":"clarification"}));
+ reject(s,"explanation-purpose-selection",json!({"options":records.iter().map(|r|&r["originalText"]).collect::<Vec<_>>(),"originalQueryPreserved":true}));Ok(true)
+}
+pub(super) fn explanation_first(s:&mut Interaction)->Result<bool,String>{
+ if !matches!(s.language.as_str(),"en"|"auto"){return Ok(false);}
+ let text=comparable(&s.text);let records=entries(s).into_iter().filter(|r|r["originalTime"]==json!(s.time)).collect::<Vec<_>>();
+ if records.is_empty(){return Ok(false);}
+ if valid_selection(s,&records){
+  let ids=s.discourse[EXPLAIN_SELECTION]["ids"].as_array().unwrap().clone();
+  let options=ids.iter().filter_map(|id|records.iter().find(|r|&r["queryIdentity"]==id).cloned()).collect::<Vec<_>>();
+  let ordinal=text.strip_prefix("option ").unwrap_or(&text).parse::<usize>().ok().and_then(|n|n.checked_sub(1)).or_else(||match text.as_str(){"the first one"|"first"=>Some(0),"the second one"|"second"=>Some(1),"the third one"|"third"=>Some(2),_=>None});
+  if let Some(record)=ordinal.and_then(|i|options.get(i)){choose(s,record)?;return Ok(true);}
+  let matching=options.into_iter().filter(|r|comparable(r["originalText"].as_str().unwrap_or_default())==text).collect::<Vec<_>>();
+  if !matching.is_empty(){return select_or_ask(s,&matching);}
+ }
+ // Explicit mention of the original question can recall its scope without
+ // requiring the older facts or answer witnesses to still be true.
+ let reference=["explain your answer to ","explain the answer to ","explain why you answered ","explain the earlier question ","explain ","why did you answer ","why did you say "].iter().find_map(|p|text.strip_prefix(p));
+ if let Some(reference)=reference{
+  let candidates=records.iter().filter(|r|comparable(r["originalText"].as_str().unwrap_or_default())==reference).cloned().collect::<Vec<_>>();
+  if !candidates.is_empty(){return select_or_ask(s,&candidates);}
+ }
+ let earlier=matches!(text.as_str(),"explain your earlier answer"|"explain your previous answer"|"explain the earlier answer"|"explain the previous answer"|"explain the earlier question"|"why did you answer that earlier"|"why did you say that earlier");
+ if earlier{return select_or_ask(s,&records);}
+ let bare=matches!(text.as_str(),"why"|"why is that"|"how do you know"|"how do you know that"|"explain that"|"explain your answer");
+ if !bare||s.discourse["lastConditionalQuery"].is_object(){return Ok(false);}
+ let direct=records.iter().filter(|r|r["originalSource"]==s.discourse[LAST_TURN]||r["originalSource"]==s.discourse["source"]&&s.discourse[LAST_TURN].is_null()||r["queryIdentity"]==s.discourse[FOCUS]&&s.discourse["meaning"]["purposeExplanation"]["queryIdentity"]==r["queryIdentity"]).cloned().collect::<Vec<_>>();
+ if !direct.is_empty(){return select_or_ask(s,&direct);}
+
+ Ok(false)
+}
+/// The current scoped result remains independent of the old answer. The
+/// summary explains the operation, records changed evidence, and explicitly
+/// distinguishes a proof of an entire conjunction from partial support.
+pub(super) fn explanation_summary(s:&Interaction)->Option<String>{
+ let context=&s.meaning["purposeExplanation"];if !context.is_object(){return None;}
+ let original=context["originalText"].as_str()?;let current=outcome(&s.answers)?;
+ let mut text=format!("For your earlier question, “{original}”:");
+ let previous=&context["previousOutcome"];
+ if previous.is_object()&&previous!=&current{text.push_str(" The evidence has changed since my last retained evaluation.");}
+ match s.meaning["act"].as_str(){
+  Some("count-query")=>{
+   if let Some(count)=current["aggregate"]["count"].as_u64(){text.push_str(&format!(" I found {count} distinct verified matches. Repeated proofs of a match are counted only once; this is not a claim that no other matches exist."));}
+   else{text.push_str(" The current evidence does not establish a verified count.");}
+  },
+  Some("alternative-query")=>{let supported=s.answers["alternativesSupported"].as_u64().unwrap_or(0);let refuted=s.answers["alternativesRefuted"].as_u64().unwrap_or(0);let total=s.answers["alternatives"].as_array().map(Vec::len).unwrap_or(0);
+   text.push_str(&format!(" Of {total} alternatives, {supported} are supported and {refuted} explicitly refuted. Unsupported alternatives are not necessarily false."));}
+  _=>{
+   match current["status"].as_str(){Some("supported")=>{let n=current["supportedBindings"].as_array().map(Vec::len).unwrap_or(0);text.push_str(if n>1{" These conclusions satisfy the original conditions together, with the same bindings in each match."}else{" The evidence satisfies the original conditions together."});},Some("refuted")=>text.push_str(" Explicit contrary evidence prevents the original conclusion."),Some("inconsistent")=>text.push_str(" The evidence conflicts; I cannot establish a consistent conclusion."),_=>text.push_str(" The current evidence does not establish the whole conclusion. Individual matching premises do not show that they hold together.")};
+  }
+ }
+ if !s.meaning["excludedBinding"].is_null(){text.push_str(" The original exclusions still apply.");}
+ Some(text)
 }

@@ -33,3 +33,5 @@ pub mod vision_temporal;
 pub mod vision_raw_encoder;
 #[path="../../control-intelligence/src/cognition/vision_metric.rs"]
 pub mod vision_metric;
+
+pub mod autonomous_scene_events;

@@ -1,0 +1,14 @@
+{
+  "schema": "asterion.control.recovery-host-execution/1",
+  "date": "2026-12-26",
+  "recoveredSourceCheckpoint": "dcd65c412a04edc01c7cf2da1d65fa92680036b8",
+  "buildAdjustment": "temporary rlib crate-type and cognition-visible research_revision::step",
+  "hostBinarySha256": "708e2aa9ad3ff7041339f48442e4663d75a1f9581b9b97b244fc984cf2e2355d",
+  "buildLogSha256": "04623e39f43abd0f67a14d9840bc01e3fdb476e16197b0d9b7b5035c872f8fbb",
+  "buildCompleted": true,
+  "hostCognitionInspectExecuted": true,
+  "reportedExternalIntelligence": false,
+  "targetDeviceQualified": false,
+  "newerMergedSourceNotIncluded": true,
+  "fullCapabilityOrAndroidQualificationEstablished": false
+}

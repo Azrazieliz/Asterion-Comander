@@ -30,6 +30,32 @@ fn verified_observations(q:&Value)->Result<BTreeMap<String,Observed>,String>{
   if rows.insert(id.to_owned(),observed).is_some(){return Err("E_EVIDENCE: duplicate observed request identity".into());}
  }Ok(rows)
 }
+// A reviewed connector response is an exact response document embedded as
+// bytes-as-text in the worker envelope. It is not the worker's request
+// metadata, nor a synthetic receipt. A caller must explicitly select this
+// projection rather than treating an arbitrary string as another authority.
+fn response_document(observation: &Observed) -> Result<Value, String> {
+    let p = &observation.payload;
+    if observation.capability != "contract.public_json_read"
+        || p["schema"] != "asterion.control.reviewed-get-original/1"
+        || p["method"] != "GET" || p["credentialsSent"] != false
+        || p["redirectsFollowed"] != false || p["externalEffectsAuthorized"] != false
+        || p["furtherReadsAuthorized"] != false || p["observedOnly"] != true {
+        return Err("E_SCOPE: explicit original reviewed GET response required".into());
+    }
+    let raw = field(p, "responseText")?;
+    let sha = field(p, "responseSha256")?;
+    let url = field(p, "url")?;
+    let origin = field(p, "origin")?;
+    let request = field(p, "requestSha256")?;
+    if raw.len() > 65536 || asterion_store::persistence::hash(raw.as_bytes()) != sha
+        || asterion_store::persistence::hash(format!("GET\n{origin}\n{url}").as_bytes()) != request {
+        return Err("E_INTEGRITY: original reviewed GET response or request changed".into());
+    }
+    let value: Value = serde_json::from_str(raw).map_err(|_| "E_TYPE: original GET JSON response")?;
+    if !value.is_object() { return Err("E_TYPE: original reviewed GET response object required".into()); }
+    Ok(value)
+}
 /// A source-root label or the digest of caller-provided bytes does not make
 /// them trusted world facts. The host supplies admitted receipts, and the
 /// bridge only certifies that these exact bytes entered the pure computation.
@@ -48,10 +74,18 @@ pub(crate) fn bind(q:&Value,cancel:&AtomicBool)->Result<Value,String>{
   let Some(target)=stages.iter().find(|s|s["id"]==stage)else{return Err("E_SCOPE: observed input target stage does not exist".into());};
   if !target["sourceInputPaths"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|p|overlap(p,to)){return Err("E_SCOPE: original native program does not read the observed input port".into());}
   let shape=shape_at(&target["inputShape"],&path).ok_or("E_TYPE: observed input is not a known source-shaped native skill port")?;
-  let observation=observations.get(request).ok_or("E_EVIDENCE: no such observed connector request")?;let value=observation.payload.pointer(from).ok_or("E_EVIDENCE: original payload field not observed")?;
+  let observation=observations.get(request).ok_or("E_EVIDENCE: no such observed connector request")?;
+  let projected = match b["payloadProjection"].as_str() {
+      None if b.get("payloadProjection").is_none() => None,
+      Some("reviewed-json-response") => Some(response_document(observation)?),
+      _ => return Err("E_SCOPE: unknown explicitly selected observation projection".into()),
+  };
+  let value=projected.as_ref().unwrap_or(&observation.payload).pointer(from).ok_or("E_EVIDENCE: original payload field not observed")?;
   if !check(value,shape){return Err("E_TYPE: observed connector field does not conform to native skill port shape".into());}
   if !inputs.as_object().unwrap().contains_key(stage)&&path.is_empty(){inputs[stage]=value.clone();}else{insert(inputs.as_object_mut().unwrap().entry(stage.to_owned()).or_insert(Value::Null),&path,value)?;}
-  seen.insert((stage.to_owned(),to.to_owned()));mapped.push(json!({"requestId":request,"capability":observation.capability,"originalCapabilityRevision":observation.revision,"sourceRoot":observation.root,"originalReceiptSha256":observation.sha,"payloadPath":from,"stageId":stage,"inputPath":to,"targetShape":shape,"observedValueDigest":pin("control.native-skill.observed-port",value)?}));
+  seen.insert((stage.to_owned(),to.to_owned()));let mut receipt=json!({"requestId":request,"capability":observation.capability,"originalCapabilityRevision":observation.revision,"sourceRoot":observation.root,"originalReceiptSha256":observation.sha,"payloadPath":from,"stageId":stage,"inputPath":to,"targetShape":shape,"observedValueDigest":pin("control.native-skill.observed-port",value)?});
+  if projected.is_some(){receipt["payloadProjection"]=json!("reviewed-json-response");receipt["originalResponseSha256"]=observation.payload["responseSha256"].clone();receipt["originalRequestSha256"]=observation.payload["requestSha256"].clone();}
+  mapped.push(receipt);
  }
  let body=json!({"schema":"asterion.control.native-skill-observation-binding/1","skillDigest":capsule["digest"],"externalInputDigest":pin("control.native-skill.inputs",&inputs)?,"bindings":mapped,"sourceTruthIndependentlyEstablished":false,"hostSourceAuthorityGranted":false,"externalEffectsAuthorized":false});
  let receipt=json!({"body":body,"digest":pin("control.native-skill.observation-binding",&body)?});
