@@ -10,13 +10,16 @@ fn local_text(raw:&str,tokens:&[Value],clause:&Value,excluded:&BTreeSet<u64>)->O
  let a=parts.first()?.0;let b=parts.last()?.1;if parts.windows(2).any(|p|raw.get(p[0].1..p[1].0).is_none_or(|v|!v.chars().all(char::is_whitespace))){return None;}
  Some(json!({"exactOriginalContent":raw.get(a..b)?,"exactContentSpan":[a,b],"originalPredicate":clause["predicate"],"originalRoleWitnesses":clause["argumentRoleWitnesses"],"localOperatorWitnesses":clause["localOperatorWitnesses"],"participantIdentityNotEstablished":true}))
 }
+#[path="document_condition_plan.rs"]mod condition_plan;
+pub(super) fn circumstance_assessment(s:&Interaction,composition:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{condition_plan::assessment(s,composition,grant,c)}
+pub(super) fn realize_circumstance(assessment:&Value)->Vec<String>{condition_plan::realize_assessment(assessment)}
 fn project(raw:&str,scope:&Value)->Option<Value>{
  let tokens=scope["originalSourceTokens"].as_array()?;let clauses=scope["clauses"].as_array()?;
  if tokens.iter().any(|t|span(t).and_then(|(a,b)|raw.get(a..b))!=t["originalText"].as_str())||scope["unassignedOriginalTokens"].as_array()?.iter().any(|t|t["predictedPartOfSpeech"]!="PUNCT"){return None;}
- let mut result=vec![];
+ let plan=condition_plan::project(raw,scope);let mut result=vec![];
  // A complete two-clause scope with a single independently classified
  // marker. Reject unassigned roles/third clauses rather than flattening them.
- if clauses.len()==2{
+ if clauses.len()==2&&plan.is_none(){
   let edges=scope["scopeEdges"].as_array()?;let [edge]=edges.as_slice()else{return None;};
   let marks=edge["originalOperatorMarkers"].as_array()?;let [mark]=marks.as_slice()else{return None;};let meanings=mark["candidateOperatorMeanings"].as_array()?;
   if meanings.is_empty()||meanings.iter().any(|m|m=="unclassified-subordinate-scope"||m=="coordination-scope-unresolved")||!mark["originalMarkerModifiers"].as_array()?.is_empty(){return None;}
@@ -31,10 +34,10 @@ fn project(raw:&str,scope:&Value)->Option<Value>{
   // Preserve actual modal and negation in the content. The modal may be
   // inside the contiguous clause so deleting it would fabricate a span.
   let content=local_text(raw,tokens,clause,&BTreeSet::new())?;result.push(json!({"operatorKind":"modal-scope","actualOperatorSource":op,"possibleOperatorMeanings":kinds,"originalMainClause":content,"modalNegationScopeNotResolved":true}));
- }else{return None;}
- Some(json!({"act":"source-attributed-operator-scope","actualSourceScopeRelations":result,"originalSourceStructureRevision":scope["sourceStructureRevision"],"originalSourceLanguage":scope["sourceLanguage"],"completeLocalSourceTokenCoverage":true,"semanticAlternativesNotResolved":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))
+ }else if plan.is_none(){return None;}
+ Some(json!({"act":"source-attributed-operator-scope","actualSourceScopeRelations":result,"actualSourceConditionalPlan":plan,"originalSourceStructureRevision":scope["sourceStructureRevision"],"originalSourceLanguage":scope["sourceLanguage"],"completeLocalSourceTokenCoverage":true,"semanticAlternativesNotResolved":true,"worldFactsAsserted":false,"externalEffectsAuthorized":false}))
 }
-fn signature(v:&Value)->Value{let r=&v["actualSourceScopeRelations"][0];json!([r["operatorKind"],r["possibleOperatorMeanings"],r["originalMainClause"]["exactContentSpan"],r["originalMainClause"]["originalPredicate"]["originalSpan"],r["originalSubordinateClause"]["exactContentSpan"],r["originalSubordinateClause"]["originalPredicate"]["originalSpan"]])}
+fn signature(v:&Value)->Value{let r=&v["actualSourceScopeRelations"][0];json!([r["operatorKind"],r["possibleOperatorMeanings"],r["originalMainClause"]["exactContentSpan"],r["originalMainClause"]["originalPredicate"]["originalSpan"],r["originalSubordinateClause"]["exactContentSpan"],r["originalSubordinateClause"]["originalPredicate"]["originalSpan"],condition_plan::signature(&v["actualSourceConditionalPlan"])])}
 pub(super) fn acquire(raw:&str,root:&str,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{
  if raw.len()>800||raw.trim_end().ends_with(['?','？']){return Ok(None);}
  let model=control_language_structure::embedded::model(memory)?;let graph=control_language_structure::analyze(model,raw,memory,c)?;let scope=control_language_structure::conceptual_roles::structural_scope(model,&graph,raw,0)?;let Some(mut reading)=project(raw,&scope)else{return Ok(None);};
@@ -48,6 +51,7 @@ pub(super) fn acquire(raw:&str,root:&str,memory:u64,c:&AtomicBool)->Result<Optio
 pub(super) fn realize(composition:&Value,language:&str)->Vec<String>{
  let mut out=vec![];let mut seen=BTreeSet::new();
  for row in composition["actualAttributedOperatorScopes"].as_array().into_iter().flatten(){let m=&row["exactSourceOperatorScope"];if m["alternativeScopeAgreement"]!=true||m["originalSourceLanguage"]!=language{continue;}
+ let plan=&m["actualSourceConditionalPlan"];if plan["completeOriginalClauseScope"]==true&&plan["possibleGuardMeanings"]==json!(["conditional-trigger"]){if let Some(result)=plan["originalGuardedConsequence"]["exactOriginalContent"].as_str(){let conditions=plan["originalGuardClauses"].as_array().into_iter().flatten().filter_map(|g|g["exactOriginalContent"].as_str()).collect::<Vec<_>>();if !conditions.is_empty(){let guard=conditions.join(if plan["guardCombination"]=="any"{" or "}else{" and "});if seen.insert(json!([guard,result]).to_string()){out.push(format!("Source condition reading: {guard}. Stated consequence under that condition: {result}."));}}}if out.len()>=3{return out;}}
  for r in m["actualSourceScopeRelations"].as_array().into_iter().flatten(){let Some(main)=r["originalMainClause"]["exactOriginalContent"].as_str()else{continue;};if r["operatorKind"]=="modal-scope"{let kinds=r["possibleOperatorMeanings"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>();if !kinds.is_empty()&&seen.insert(json!([main,kinds]).to_string()){out.push(format!("Source-stated modal constraint ({}, not an observed outcome): {main}.",kinds.join(" / ")));}if out.len()>=3{return out;}continue;}let Some(sub)=r["originalSubordinateClause"]["exactOriginalContent"].as_str()else{continue;};let key=json!([main,sub,r["possibleOperatorMeanings"]]).to_string();if !seen.insert(key){continue;}
   // Exact scope decomposition highlights the condition/decision without
   // claiming its clauses independently true or composing an unqualified rule.

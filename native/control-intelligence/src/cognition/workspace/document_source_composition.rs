@@ -96,8 +96,9 @@ fn conditional_chains(rules:&[RuleRow],nodes:&[Node],current:&BTreeSet<String>,c
 /// remains in the structured proof rather than inventing a readable entity.
 #[path="document_attributed_scope.rs"]mod attributed_scope;
 pub(super) fn acquire_attributed_scope(raw:&str,root:&str,memory:u64,c:&AtomicBool)->Result<Option<Value>,String>{attributed_scope::acquire(raw,root,memory,c)}
+pub(super) fn circumstance_assessment(s:&Interaction,composition:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{attributed_scope::circumstance_assessment(s,composition,grant,c)}
 pub(super) fn realize_source_conditionals(s:&Interaction,composition:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<String>,String>{
- let mut output=attributed_scope::realize(composition,&s.language);let mut seen=BTreeSet::new();let lang=s.language.as_str();
+ let computed;let assessment=if composition["actualCurrentQuestionCircumstanceAssessment"].is_object(){&composition["actualCurrentQuestionCircumstanceAssessment"]}else{computed=circumstance_assessment(s,composition,grant,c)?;&computed};let mut output=attributed_scope::realize_circumstance(assessment);if output.is_empty(){output.extend(attributed_scope::realize(composition,&s.language));}let mut seen=BTreeSet::new();let lang=s.language.as_str();
  for chain in composition["actualUnobservedSourceConditionalChains"].as_array().into_iter().flatten().filter(|r|r["groundExpression"]==true).take(4){
   stop(c)?;let Some(pre)=chain["conditionalPremises"].as_array()else{continue;};if pre.is_empty()||pre.len()>5||chain["exactGroundContraryEvidence"]==true{continue;}
   let key=json!([pre,chain["conditionalConclusion"]]).to_string();if !seen.insert(key){continue;}

@@ -17,7 +17,7 @@ const CVConstraintGraph=(()=>{
  };
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),supported=kind=>!!operators[kind],patterns=Object.entries(operators).filter(([,v])=>!v.group).map(([k,v])=>[k,v.patterns]),center=(r,a)=>a==='x'?r.cx:r.cy;
  const edgeDistance=(a,b)=>Math.hypot(Math.max(0,b.left-a.right,a.left-b.right),Math.max(0,b.top-a.bottom,a.top-b.bottom));
- function measure(r,obs){const a=obs[r.x],b=obs[r.y],op=operators[r.op];if(!op||!a||!b)return null;let error,target,actual,unit,delta=null;
+ function measure(r,obs){if(typeof CVGroupGeometry!=='undefined'&&CVGroupGeometry.supported(r.op))return CVGroupGeometry.measure(r,obs);const a=obs[r.x],b=obs[r.y],op=operators[r.op];if(!op||!a||!b)return null;let error,target,actual,unit,delta=null;
   if(op.axis){const k=op.edge||('c'+op.axis);actual=a[k]-b[k];target=0;error=Math.max(0,Math.abs(actual)-.025);unit='normalized position difference';delta=op.axis==='x'?[actual,0]:[0,actual];}
   else if(r.op==='equal-size'){actual=Math.log(Math.sqrt(a.count/b.count));target=0;error=Math.max(0,Math.abs(actual)-Math.log(1.12));unit='log ratio of square-root painted area';}
   else if(r.op==='centered-on'){actual=Math.hypot(a.cx-b.cx,a.cy-b.cy);target=0;error=Math.max(0,actual-.035);unit='normalized center distance';delta=[a.cx-b.cx,a.cy-b.cy];}
@@ -26,7 +26,7 @@ const CVConstraintGraph=(()=>{
   if(!Number.isFinite(error))return null;return{...r,actual,target,error,loss:3*error**2,established:error<=.006,unit,delta};}
  // Propose using measured residual, without changing visual programs. The
  // caller re-renders the resulting candidate and accepts only lowered loss.
- function propose(receipt,layout,locked,gain=1){if(!receipt||receipt.established)return;const r=receipt,a=r.x,b=r.y,lockA=locked.has(a),lockB=locked.has(b);if(r.groupCorrections){for(const v of r.groupCorrections)if(!locked.has(v.i))layout[v.i][r.axis]+=clamp(v.offset*gain,-.12,.12);return;}if(lockA&&lockB)return;
+ function propose(receipt,layout,locked,gain=1){if(!receipt||receipt.established)return;if(receipt.groupVectorCorrections){CVGroupGeometry.propose(receipt,layout,locked,gain);return;}const r=receipt,a=r.x,b=r.y,lockA=locked.has(a),lockB=locked.has(b);if(r.groupCorrections){for(const v of r.groupCorrections)if(!locked.has(v.i))layout[v.i][r.axis]+=clamp(v.offset*gain,-.12,.12);return;}if(lockA&&lockB)return;
   const wa=lockA?0:lockB?1:.5,wb=lockB?0:lockA?1:.5;if(r.op==='equal-size'){const factor=clamp(r.actual*gain,-.24,.24);layout[a].scale*=Math.exp(-factor*wa);layout[b].scale*=Math.exp(factor*wb);}else if(r.delta){const [x,y]=r.delta.map(v=>clamp(v*gain,-.12,.12));layout[a].x-=x*wa;layout[b].x+=x*wb;layout[a].y-=y*wa;layout[b].y+=y*wb;}}
  return{supported,patterns,measure,propose};
 })();

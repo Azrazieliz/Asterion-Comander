@@ -103,6 +103,7 @@ fn acquire_selected_clause(s:&Interaction,row:&Value,terms:&BTreeSet<String>,mem
 // The shared bounded source-proof composer preserves independent alternatives
 // and actual prerequisite chains; retrieval never acts as proof.
 #[path="document_source_composition.rs"]mod document_source_composition;
+pub(super) fn circumstance_assessment(s:&Interaction,composition:&Value,grant:&Value,c:&AtomicBool)->Result<Value,String>{document_source_composition::circumstance_assessment(s,composition,grant,c)}
 pub(super) fn realize_source_conditionals(s:&Interaction,composition:&Value,grant:&Value,c:&AtomicBool)->Result<Vec<String>,String>{document_source_composition::realize_source_conditionals(s,composition,grant,c)}
 pub(super) fn retain_source_composition(s:&mut Interaction,composition:&Value){document_source_composition::retain(s,composition)}
 /// Read-only, bounded native discourse plan over actually admitted original
